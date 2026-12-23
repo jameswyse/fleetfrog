@@ -51,7 +51,7 @@ test(
       yield* UsageCounter.use(({ countStale }) => countStale).pipe(
         Effect.provide(UsageCounter.layer),
       );
-      const { cost } = yield* sessionTotals(reader, SessionId.make(claude));
+      const { cost } = yield* sessionTotals(reader, [SessionId.make(claude)]);
       assert.deepEqual(cost, { known: 4, complete: false });
     }).pipe(Effect.provide(upgrade)),
   ),

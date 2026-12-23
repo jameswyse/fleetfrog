@@ -219,7 +219,7 @@ if (phase === "owner") {
     const receipts = [];
 
     for (const session of [removed.session, randomUUID()]) {
-      const receipt = await rpc("Purge", { session }, { cookie });
+      const receipt = await rpc("Purge", { session, otherCopies: 0 }, { cookie });
 
       assert.equal(receipt.session, session);
       receipts.push(receipt);

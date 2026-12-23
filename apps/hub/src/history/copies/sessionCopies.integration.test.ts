@@ -1,0 +1,858 @@
+import { randomUUID } from "node:crypto";
+
+import { Array, Effect, Struct } from "effect";
+import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import { NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { hubSessionId } from "../historyIngest.ts";
+import { claudeResponse, common, folder, line, origin, usageRead } from "../testHistory.ts";
+import { sessionLibrary } from "../testSessions.ts";
+
+import type { HistoryPosition } from "@fleetfrog/protocol/agent/history";
+import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type { SessionId } from "@fleetfrog/protocol/domain/history";
+
+const time = (minute: number) => new Date(Date.UTC(2026, 5, 3, 10, minute)).toISOString();
+
+const start = line({ ...common, at: time(0), kind: "session", body: folder });
+
+const prompt = (body: string) => line({ ...common, kind: "user", body });
+
+const reply = (minute: number, body: string) =>
+  line({ ...common, at: time(minute), kind: "assistant", body });
+
+const turn = (number: number) => [
+  prompt(`Question ${number}`),
+  line({
+    ...common,
+    at: time(number * 2),
+    kind: "call",
+    call: `call-${number}`,
+    name: "Read",
+    body: `pond-${number}`,
+  }),
+  line({ ...common, kind: "result", call: `call-${number}`, body: `Depth ${number}` }),
+  reply(number * 2 + 1, `Answer ${number}`),
+];
+
+const turns = (count: number) => [start, ...Array.range(1, count).flatMap(turn)];
+
+interface Recorded {
+  readonly id: typeof SessionId.Type;
+  readonly native: string;
+  readonly position: HistoryPosition;
+}
+
+const recordings = Effect.gen(function* () {
+  const hub = yield* sessionLibrary;
+  const { history, machineId, claude, position, copyFinder } = hub;
+
+  const append = Effect.fnUntraced(function* (
+    pieces: readonly string[],
+    {
+      native = randomUUID(),
+      from = null,
+      parent = null,
+      tool = claude.tool,
+      after = position,
+      target = pieces.length,
+    }: {
+      native?: string;
+      from?: Recorded | null;
+      parent?: Recorded | null;
+      tool?: "claude-code" | "codex";
+      after?: HistoryPosition;
+      target?: number;
+    } = {},
+  ) {
+    const session = parent ? parent.native : native;
+    const subagent = parent ? SubagentId.make(native) : null;
+
+    const appended = yield* history.append(machineId, {
+      ...claude,
+      tool,
+      session,
+      subagent,
+      position: after,
+      target,
+      pieces,
+      origin: { ...origin, forkedFrom: from && from.native, parent: parent && parent.native },
+    });
+
+    return {
+      appended,
+      id: hubSessionId(tool, { session: NativeSessionId.make(session), subagent }),
+      native,
+    };
+  });
+
+  const upload = Effect.fnUntraced(function* (...input: Parameters<typeof append>) {
+    const { appended, ...recorded } = yield* append(...input);
+    assert(appended._tag === "Position");
+
+    return { ...recorded, position: appended.position };
+  });
+
+  const record = (...input: Parameters<typeof append>) =>
+    upload(...input).pipe(Effect.tap(copyFinder.findCopies));
+
+  return { ...hub, append, upload, record };
+});
+
+const bySession = <Row extends { readonly session: string }>(rows: ReadonlyArray<Row>) =>
+  rows.toSorted((a, b) => (a.session < b.session ? -1 : 1));
+
+const listed = (client: Client, search: { readonly text?: string; readonly limit?: number } = {}) =>
+  client("Sessions", { ...search, startedBy: null }).pipe(
+    Effect.map(({ sessions }) =>
+      bySession(sessions.map(Struct.pick(["session", "conversation", "latest"]))),
+    ),
+  );
+
+const alone = (session: typeof SessionId.Type) => ({
+  session,
+  conversation: session,
+  latest: null,
+});
+
+test(
+  "copies of a conversation are one row with the latest in front and its ID unchanged as copies arrive",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, project } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(2));
+      assert.deepEqual(yield* listed(client), [alone(first.id)]);
+
+      const second = yield* record(turns(3), { from: first });
+      const row = { conversation: first.id, latest: null };
+      assert.deepEqual(yield* listed(client), [{ ...row, session: second.id }]);
+
+      const third = yield* record(turns(4), { from: second });
+      assert.match((yield* client("Sessions", {})).sessions, [
+        { ...row, session: third.id, prompts: 4 },
+      ]);
+      assert.match(yield* client("RecentSessions", { project }), [{ ...row, session: third.id }]);
+      assert.match(yield* client("SessionCounts", {}), [{ project, sessions: 1 }]);
+
+      const outline = (session: typeof SessionId.Type) => client("Outline", { session });
+      assert.match(yield* outline(third.id), { session: { latest: null }, otherCopies: 2 });
+      assert.match(yield* outline(first.id), { session: { latest: third.id }, otherCopies: 2 });
+      assert.equal((yield* client("Session", { session: first.id })).events.length, 9);
+    }),
+  ),
+);
+
+test(
+  "a fork with replies or tool calls of its own stays a separate row",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const main = yield* record(turns(3));
+      const replied = yield* record([...turns(2), reply(5, "A different answer")], { from: main });
+
+      const called = yield* record(
+        [
+          ...turns(1),
+          line({ ...common, at: time(4), kind: "call", call: "own", name: "Read", body: "reeds" }),
+        ],
+        { from: main },
+      );
+
+      const repeated = yield* record([...turns(1), reply(5, "Answer 1")], { from: main });
+
+      assert.deepEqual(
+        yield* listed(reader.client),
+        bySession([main, replied, called, repeated].map(({ id }) => alone(id))),
+      );
+    }),
+  ),
+);
+
+test(
+  "sessions that only share a start, a prompt or a parent stay separate",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const main = yield* record(turns(2));
+      yield* record([start, prompt("Question 1")]);
+      yield* record([start, prompt("Question 1"), reply(4, "Answer 1")]);
+      yield* record(turns(2), { tool: "codex" });
+      yield* record(turns(1), { parent: main, native: "one" });
+      yield* record(turns(1), { parent: main, native: "two" });
+
+      const rows = yield* listed(client);
+      assert.equal(rows.length, 4);
+      assert(rows.every(({ session, conversation }) => session === conversation));
+      assert.match(yield* client("Outline", { session: main.id }), {
+        subagents: 2,
+        otherCopies: 0,
+      });
+    }),
+  ),
+);
+
+test(
+  "a copy that gains work of its own becomes a separate row, and the remaining copies stay together",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(1));
+      const second = yield* record(turns(2), { from: first });
+      const third = yield* record(turns(3), { from: second });
+      assert.equal((yield* listed(client)).length, 1);
+
+      const more = [prompt("Go back"), reply(30, "Taking another path")];
+      yield* record(more, {
+        native: second.native,
+        after: second.position,
+        target: turns(2).length + more.length,
+      });
+
+      const rows = yield* listed(client);
+      assert.equal(rows.length, 2);
+      assert.deepEqual(rows.find(({ session }) => session === second.id)?.latest, null);
+      const { latest } = (yield* client("Session", { session: first.id })).session;
+      assert(latest === second.id || latest === third.id);
+    }),
+  ),
+);
+
+test(
+  "an earlier copy that someone returns to is the latest again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(1));
+
+      const dated = (minute: number, body: string) =>
+        line({ ...common, at: time(minute), kind: "user", body });
+
+      const second = yield* record([...turns(1), dated(20, "Carry on")], { from: first });
+      const row = { conversation: first.id, latest: null };
+      assert.deepEqual(yield* listed(client), [{ ...row, session: second.id }]);
+
+      yield* record([dated(30, "One more thing")], {
+        native: first.native,
+        after: first.position,
+        target: turns(1).length + 1,
+      });
+
+      assert.deepEqual(yield* listed(client), [{ ...row, session: first.id }]);
+    }),
+  ),
+);
+
+test(
+  "a copy that leaves its conversation joins another that holds all its work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const shared = reply(20, "Plant the reeds");
+      const first = yield* record(turns(1));
+      const second = yield* record([...turns(1), reply(30, "Drain the pond")], { from: first });
+      const third = yield* record([...turns(1), shared, reply(21, "Water them")], { from: first });
+
+      yield* record([shared], {
+        native: first.native,
+        after: first.position,
+        target: turns(1).length + 1,
+      });
+
+      assert.deepEqual(
+        yield* listed(client),
+        bySession([{ session: third.id, conversation: first.id, latest: null }, alone(second.id)]),
+      );
+    }),
+  ),
+);
+
+test(
+  "re-uploading the latest copy with other work in it brings the earlier one back as its own row",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(3));
+      const second = yield* record(turns(4), { from: first });
+      assert.match(yield* listed(client), [{ session: second.id }]);
+
+      const rewritten = Array.range(3, 9).map((minute) => reply(minute * 3, `Changed ${minute}`));
+      yield* record([...turns(3), ...rewritten], { native: second.native, from: first });
+      assert.equal((yield* listed(client)).length, 1);
+
+      yield* record([...turns(2), ...rewritten, ...rewritten], {
+        native: second.native,
+        from: first,
+      });
+      assert.deepEqual(yield* listed(client), bySession([alone(first.id), alone(second.id)]));
+    }),
+  ),
+);
+
+const interrupted = Effect.gen(function* () {
+  const hub = yield* recordings;
+  const { record } = hub;
+  const lost = prompt("Check the heron nest");
+  const older = yield* record([...turns(2), lost]);
+  const notice = line({ ...common, at: time(6), kind: "system", body: "Interrupted" });
+  const newer = yield* record([...turns(2), lost, notice], { from: older });
+  const latest = yield* record(turns(3), { from: newer });
+
+  return { ...hub, older, newer, latest };
+});
+
+test(
+  "what only an earlier copy holds is found once and named in the latest",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, newer, older, latest } = yield* interrupted;
+      const { client } = reader;
+      const search = { text: "heron nest" };
+      const only = { session: newer.id, ordinal: 9 };
+
+      assert.match((yield* client("Search", search)).hits, [{ ...only, latest: latest.id }]);
+      assert.match((yield* client("Sessions", search)).sessions, [
+        { session: newer.id, conversation: older.id, latest: latest.id, match: { ordinal: 9 } },
+      ]);
+      assert.match(yield* client("SessionCounts", search), [{ sessions: 1 }]);
+      assert.match((yield* client("Outline", { session: latest.id })).earlierCopies, [
+        {
+          session: newer.id,
+          prompts: 3,
+          onlyHere: [{ ordinal: 9, text: "Check the heron nest" }],
+        },
+        { session: older.id, prompts: 3, onlyHere: [] },
+      ]);
+      assert.match((yield* client("Search", { ...search, session: older.id })).hits, [
+        { session: older.id, ordinal: 9 },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a prompt sent again in the latest copy is no longer only in an earlier one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const lost = prompt("Check the heron nest");
+      const older = yield* record([...turns(2), lost]);
+      const latest = yield* record(turns(3), { from: older });
+      const again = [lost, reply(8, "Two eggs")];
+
+      yield* record(again, {
+        native: latest.native,
+        after: latest.position,
+        target: turns(3).length + again.length,
+      });
+
+      assert.match((yield* client("Search", { text: "heron nest" })).hits, [
+        { session: latest.id, latest: null },
+      ]);
+      assert.match((yield* client("Outline", { session: latest.id })).earlierCopies, [
+        { session: older.id, onlyHere: [] },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a prompt two earlier copies hold stays searchable after one becomes a fork and is deleted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, record } = yield* recordings;
+      const { client } = reader;
+      const lost = prompt("Check the heron nest");
+      const older = yield* record([...turns(2), lost]);
+      const notice = line({ ...common, at: time(6), kind: "system", body: "Interrupted" });
+      const middle = yield* record([...turns(2), lost, notice], { from: older });
+      yield* record(turns(3), { from: middle });
+      const own = [reply(30, "Two eggs")];
+
+      yield* record(own, {
+        native: middle.native,
+        after: middle.position,
+        target: turns(2).length + 2 + own.length,
+      });
+
+      const purge = { _tag: "Purge", session: middle.id, otherCopies: 0 };
+      assert.equal((yield* rpc(owner, purge)).outcome, "Success");
+      assert.match((yield* client("Search", { text: "heron nest" })).hits, [{ session: older.id }]);
+    }),
+  ),
+);
+
+test(
+  "a reply that a rewritten copy dropped stays listed when a newer copy arrives at the same time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload } = yield* recordings;
+      const { client } = reader;
+      const older = yield* record([...turns(2), reply(6, "A kingfisher")]);
+
+      const middle = yield* record([...turns(2), reply(6, "A kingfisher"), ...turn(4)], {
+        from: older,
+      });
+
+      const rewritten = [...turns(2), ...turn(4), ...turn(5)];
+      yield* upload(rewritten, { native: middle.native, from: older });
+      const latest = yield* record([...rewritten, ...turn(6)], { from: middle });
+
+      assert.deepEqual(
+        (yield* listed(client)).map(({ session }) => session),
+        [older.id, latest.id].toSorted(),
+      );
+      assert.match((yield* client("Search", { text: "kingfisher" })).hits, [{ session: older.id }]);
+    }),
+  ),
+);
+
+test(
+  "a new copy counts towards its conversation until the moment it joins",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload, copyFinder, database } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(1));
+
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.andThen(
+          sql`create function refuse_joining() returns trigger language plpgsql as
+            $$ begin raise exception 'interrupted'; end $$`,
+          sql`create trigger refuse_joining before update on history_sessions for each row
+            when (new.copy_of is not null) execute function refuse_joining()`,
+        ),
+      ).pipe(Effect.provide(database));
+
+      yield* upload(turns(2), { from: first });
+      yield* Effect.exit(copyFinder.findCopies);
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 1 });
+    }),
+  ),
+);
+
+test(
+  "a word in over a thousand messages still finds the conversation whose earlier copy alone has it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, database } = yield* recordings;
+      const { client } = reader;
+      const older = yield* record([...turns(1), prompt("Count the reeds")]);
+      const latest = yield* record(turns(2), { from: older });
+
+      const crowded = yield* record([
+        line({ ...common, at: time(-60), kind: "session", body: folder }),
+        reply(-50, "Reeds everywhere"),
+      ]);
+
+      yield* record([
+        line({ ...common, at: time(-90), kind: "session", body: folder }),
+        reply(-80, "Reeds by the gate"),
+      ]);
+
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.andThen(
+          sql`insert into history_events(owner,session,ordinal,kind,body,prompt,details)
+            select owner,session,n,kind,body,prompt,details
+            from history_events cross join generate_series(2,1101) n
+            where session=${crowded.id} and ordinal=1`,
+          sql`update history_sessions set events=1102,target=1102,compared_events=1102
+            where session=${crowded.id}`,
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(yield* listed(client, { text: "reeds", limit: 1 }), [
+        { session: older.id, conversation: older.id, latest: latest.id },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "text every copy holds is found once, in the latest",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, older, latest } = yield* interrupted;
+      const { client } = reader;
+      const search = { text: "Answer 2" };
+
+      assert.match((yield* client("Search", search)).hits, [{ session: latest.id, latest: null }]);
+      assert.deepEqual(yield* listed(client, search), [
+        { session: latest.id, conversation: older.id, latest: null },
+      ]);
+      assert.match(yield* client("SessionCounts", search), [{ sessions: 1 }]);
+    }),
+  ),
+);
+
+test(
+  "sessions started from any copy sit beneath the conversation",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, upload, copyFinder, database } = yield* recordings;
+      const { client } = reader;
+      const first = yield* upload(turns(1));
+      const second = yield* upload(turns(2), { from: first });
+      const children = [yield* upload([start]), yield* upload([start])];
+      const [early, late] = children;
+      assert(early && late);
+
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.forEach(
+          [
+            [early, first],
+            [late, second],
+          ] as const,
+          ([child, starter]) =>
+            sql`update history_sessions set started_by=${starter.id} where session=${child.id}`,
+        ),
+      ).pipe(Effect.provide(database));
+      yield* copyFinder.findCopies;
+
+      const [row, ...others] = (yield* client("Sessions", { startedBy: null })).sessions;
+      assert.match(row, { session: second.id, started: 2 });
+      assert.deepEqual(others, []);
+
+      for (const starter of [first, second]) {
+        const beneath = yield* client("Sessions", { startedBy: starter.id });
+        assert.deepEqual(
+          beneath.sessions.map(({ session }) => session).toSorted(),
+          children.map(({ id }) => id).toSorted(),
+        );
+        assert.match(yield* client("Session", { session: starter.id }), {
+          session: { started: 2 },
+        });
+      }
+    }),
+  ),
+);
+
+test(
+  "a conversation that a session started is one entry in its timeline, with what every copy used",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, upload, copyFinder, usageCounter, database } = yield* recordings;
+      const { client } = reader;
+      const starter = yield* upload([start, prompt("Survey the pond")]);
+      const spent = (message: string, minute: number) => claudeResponse(message, time(minute), 20);
+      const first = yield* upload([...turns(1), spent("one", 3)]);
+      const second = yield* upload([...turns(2), spent("two", 5)], { from: first });
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set started_by=${starter.id}
+            where session in (${first.id},${second.id})`,
+      ).pipe(Effect.provide(database));
+      yield* copyFinder.findCopies;
+      yield* usageCounter.countStale;
+
+      assert.match(yield* client("Timeline", { session: starter.id, order: "cost" }), {
+        prompts: [
+          {
+            startedCount: 1,
+            started: [
+              {
+                session: second.id,
+                tokens: { input: 20, cacheRead: 200, cacheWrite: 10, output: 40 },
+              },
+            ],
+          },
+        ],
+      });
+    }),
+  ),
+);
+
+test(
+  "a client that can read only an earlier copy sees it as a session of its own",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* interrupted;
+      const { reader, rpc, owner, project, otherProject, limitReader, database } = hub;
+      const { older, newer, latest } = hub;
+      const { client } = reader;
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set assigned_project=${otherProject} where session=${latest.id}`,
+      ).pipe(Effect.provide(database));
+
+      const dashboard = (yield* rpc(owner, { _tag: "Sessions" })).value;
+      assert.match(dashboard, { sessions: [{ session: latest.id }] });
+
+      yield* limitReader([project]);
+      const rows = yield* listed(client);
+      assert.deepEqual(
+        rows.map(({ session }) => session).toSorted(),
+        [older.id, newer.id].toSorted(),
+      );
+      assert(rows.every((row) => row.latest === null && row.conversation === row.session));
+
+      for (const copy of [older, newer]) {
+        assert.match(yield* client("Outline", { session: copy.id }), {
+          session: { latest: null },
+          otherCopies: 0,
+          earlierCopies: [],
+        });
+      }
+
+      const { hits } = yield* client("Search", { text: "Answer 2" });
+      assert.deepEqual(
+        hits.map(({ session }) => session).toSorted(),
+        [older.id, newer.id].toSorted(),
+      );
+      assert(hits.every((hit) => hit.latest === null));
+      assert.notContains(JSON.stringify([rows, hits]), latest.id);
+      assert.equal(
+        (yield* client("Outline", { session: latest.id }).pipe(Effect.flip))._tag,
+        "Denied",
+      );
+    }),
+  ),
+);
+
+test(
+  "a client that can read only the latest copy learns nothing about the earlier ones",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* interrupted;
+      const { reader, otherProject, limitReader, database, latest } = hub;
+      const { client } = reader;
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set assigned_project=${otherProject} where session=${latest.id}`,
+      ).pipe(Effect.provide(database));
+      yield* limitReader([hub.project, otherProject]);
+      assert.equal((yield* listed(client)).length, 1);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set project=${otherProject} where session=${latest.id}`,
+      ).pipe(Effect.provide(database));
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set project=null where session<>${latest.id}`,
+      ).pipe(Effect.provide(database));
+
+      assert.deepEqual(yield* listed(client), [alone(latest.id)]);
+      assert.match(yield* client("Outline", { session: latest.id }), {
+        otherCopies: 0,
+        earlierCopies: [],
+      });
+      assert.deepEqual((yield* client("Search", { text: "heron nest" })).hits, []);
+    }),
+  ),
+);
+
+test(
+  "deleting a conversation deletes every copy with its subagents, once the number matches",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, record, append } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(1));
+      yield* record([start], { parent: first, native: "helper" });
+      const second = yield* record(turns(2), { from: first });
+      const unrelated = yield* record([start, prompt("Another pond"), reply(9, "Hello")]);
+
+      const purge = (otherCopies: number) =>
+        rpc(owner, { _tag: "Purge", session: second.id, otherCopies });
+
+      assert.equal((yield* purge(0)).outcome, "Conflict");
+      assert.equal((yield* listed(client)).length, 2);
+
+      assert.equal((yield* purge(1)).outcome, "Success");
+      assert.equal((yield* purge(1)).outcome, "Success");
+      assert.deepEqual(yield* listed(client), [alone(unrelated.id)]);
+      assert.equal((yield* rpc(owner, { _tag: "PurgeCount" })).value, 3);
+
+      const late = yield* append(turns(3), { from: second });
+      assert.equal(late.appended._tag, "Held");
+      assert.deepEqual(yield* listed(client), [alone(unrelated.id)]);
+    }),
+  ),
+);
+
+test(
+  "deleting a conversation includes a copy that is still uploading",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, record, append } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(2));
+      const partial = turns(2).slice(0, 4);
+      const copy = yield* record(partial, { from: first, target: 20 });
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 1 });
+
+      const purge = { _tag: "Purge", session: first.id, otherCopies: 1 };
+      assert.equal((yield* rpc(owner, purge)).outcome, "Success");
+      assert.deepEqual(yield* listed(client), []);
+
+      const rest = yield* append(turns(2).slice(4), {
+        native: copy.native,
+        after: copy.position,
+        target: 20,
+      });
+
+      assert.equal(rest.appended._tag, "Held");
+    }),
+  ),
+);
+
+test(
+  "deleting a session that is still uploading includes a copy that finished first",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(2).slice(0, 4), { target: 20 });
+      yield* record(turns(2), { from: first });
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 1 });
+
+      const purge = { _tag: "Purge", session: first.id, otherCopies: 1 };
+      assert.equal((yield* rpc(owner, purge)).outcome, "Success");
+      assert.deepEqual(yield* listed(client), []);
+    }),
+  ),
+);
+
+test(
+  "a session that is still uploading takes in the whole conversation its copy belongs to",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(2).slice(0, 4), { target: 20 });
+      const second = yield* record(turns(2), { from: first });
+      yield* record(turns(3), { from: second });
+
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 2 });
+    }),
+  ),
+);
+
+test(
+  "a fork with replies of its own doesn't count as a copy when it uploads again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record([...turns(1), reply(10, "Plant reeds")]);
+      const own = [...turns(1), reply(11, "Drain the pond")];
+      const fork = yield* record(own, { from: first });
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 0 });
+
+      yield* upload([...own, reply(12, "Fill it again")], { native: fork.native, from: first });
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 0 });
+    }),
+  ),
+);
+
+test(
+  "a session with the same ID in another account doesn't count as a copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, database } = yield* recordings;
+      const { client } = reader;
+      const session = yield* record(turns(1));
+
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.andThen(
+          sql`insert into users(id,email,display_name,role,created_at)
+            values ('neighbour','neighbour@example.test','Neighbour','member',now())`,
+          sql`insert into history_sessions(owner,session,machine,events,target,started_at)
+            values ('neighbour',${session.id},'barn',1,1,${time(-5)})`,
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.match(yield* client("Outline", { session: session.id }), { otherCopies: 0 });
+    }),
+  ),
+);
+
+test(
+  "moving a conversation moves every copy, and a new copy joins it there from its first upload",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* recordings;
+      const { reader, rpc, owner, record, upload, project, otherProject, limitReader } = hub;
+      const { client } = reader;
+      const first = yield* record(turns(1));
+      const second = yield* record(turns(2), { from: first });
+      const move = { _tag: "Move", session: second.id, from: project, project: otherProject };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+
+      const third = yield* upload(turns(3), { from: second });
+
+      for (const { id } of [first, second, third]) {
+        assert.match(yield* client("Session", { session: id }), {
+          session: { project: otherProject },
+        });
+      }
+
+      yield* limitReader([project]);
+      assert.deepEqual(yield* listed(client), []);
+    }),
+  ),
+);
+
+test(
+  "a Codex fork of a moved session goes to the project its folder matches",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, upload, project, otherProject } = yield* recordings;
+      const tool = "codex";
+      const main = yield* upload(turns(1), { tool });
+      const move = { _tag: "Move", session: main.id, from: project, project: otherProject };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      const fork = yield* upload(turns(1), { tool, from: main });
+      assert.match(yield* reader.client("Session", { session: fork.id }), { session: { project } });
+    }),
+  ),
+);
+
+test(
+  "a conversation costs what all its copies used, counted once",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, usageCounter, project } = yield* recordings;
+      const { client } = reader;
+
+      const spent = (message: string, minute: number) =>
+        claudeResponse(message, time(minute), 20).replace("heron", "claude-sonnet-4-5");
+
+      const first = yield* record([...turns(1), spent("one", 3)]);
+      yield* record([start, spent("helper", 4)], { parent: first, native: "helper" });
+      const second = yield* record([...turns(2), spent("two", 5)], { from: first });
+      yield* usageCounter.countStale;
+
+      const usage = yield* client("Usage", { ...usageRead, by: "project" });
+      assert.match(usage.groups, [{ id: project, sessions: 2 }]);
+      assert.match(usage.topSessions, {
+        cost: [{ session: second.id }],
+        tokens: [{ session: second.id, tokens: 405 }],
+      });
+
+      const outline = yield* client("Outline", { session: second.id });
+      assert.deepEqual(outline.tokens, { known: 270, complete: true });
+      assert.match(outline, { subagents: 1 });
+      assert.match(yield* client("Outline", { session: first.id }), {
+        tokens: outline.tokens,
+        cost: outline.cost,
+        subagents: 1,
+      });
+      assert.match(yield* client("Timeline", { session: second.id, order: "cost" }), {
+        earlierCopies: [first.id],
+      });
+    }),
+  ),
+);

@@ -219,6 +219,7 @@ for (const protocol of protocols) {
 
         const source = {
           session: key.session,
+          latest: null,
           tool: "codex",
           project,
           projectName: "Orchard",
