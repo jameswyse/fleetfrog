@@ -61,9 +61,12 @@ const withoutCompiling = { jit: "off" };
 
 const createSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql`select to_regnamespace('hub') is not null as created`;
 
-  if (found?.created) {
+  const [schema] = yield* sql`
+    select has_schema_privilege(to_regnamespace('hub'), 'create') as usable
+  `;
+
+  if (schema?.usable) {
     return;
   }
 
@@ -73,6 +76,10 @@ const createSchema = Effect.gen(function* () {
     ),
   );
 });
+
+const unusableDatabase = explain(
+  "The hub couldn't prepare its database. Check that the database in FLEETFROG_DATABASE_URL exists, and that the hub's user owns it and any schema named hub in it.",
+);
 
 const hubClient = Layer.effectDiscard(createSchema).pipe(
   Layer.provideMerge(
@@ -101,6 +108,8 @@ const hubClient = Layer.effectDiscard(createSchema).pipe(
     AuthorizationError: explain(
       "The hub's database user isn't allowed to create FleetFrog's tables. Make it the owner of the database.",
     ),
+    SqlSyntaxError: unusableDatabase,
+    UnknownError: unusableDatabase,
   }),
   Layer.effectContext,
 );
