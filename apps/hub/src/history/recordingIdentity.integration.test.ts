@@ -116,7 +116,7 @@ test(
         first,
       } = yield* sharedSessionId;
 
-      const purge = yield* rpc(owner, { _tag: "Purge", session: recorded });
+      const purge = yield* rpc(owner, { _tag: "Purge", session: recorded, otherCopies: 0 });
       assert.equal(purge.outcome, "Success");
       assert.match(purge.value, { session: recorded });
       assert.equal((yield* history.append(machineId, batch))._tag, "Held");

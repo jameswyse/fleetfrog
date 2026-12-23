@@ -47,6 +47,7 @@ const place = {
 
 export const listedSession = [
   "session",
+  "latest",
   "title",
   "startedBy",
   "started",

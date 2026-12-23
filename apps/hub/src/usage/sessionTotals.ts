@@ -3,12 +3,14 @@ import { SqlClient } from "effect/sql";
 
 import { SessionCost, SessionOutline, SessionTimeline } from "@fleetfrog/protocol/domain/history";
 
+import { conversationSessions } from "../history/copies/conversationCopies.ts";
 import { readableBy, type HistoryReader } from "../history/visibleHistory.ts";
 import { pricedUsage } from "./pricedUsage.ts";
 
 import type { Statement } from "effect/sql";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const decodeTotals = Schema.decodeUnknownEffect(
   Schema.Tuple([
@@ -22,14 +24,52 @@ const decodeTotals = Schema.decodeUnknownEffect(
   ]),
 );
 
-export function familyTotals(
+const decodeTokens = Schema.decodeUnknownEffect(
+  Schema.Tuple([
+    Schema.Struct({
+      known: Schema.NullOr(SessionOutline.fields.tokens.members[0].fields.known),
+      complete: Schema.Boolean,
+    }),
+  ]),
+);
+
+export const conversationTokens = Effect.fnUntraced(function* (
+  owner: UserId,
+  recordings: ReadonlyArray<typeof SessionId.Type>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [{ known, complete }] = yield* sql`select sum(u.tokens)::double precision as known,
+      bool_and(s.counted and not s.usage_unresolved) as complete
+    from retained_history_sessions s left join (
+      select session,sum(input+cache_read+cache_write+output) as tokens from history_usage
+      where owner=${owner} and session=any(${recordings}::uuid[]) group by session
+    ) u using(session)
+    where s.owner=${owner} and s.session=any(${recordings}::uuid[])`.pipe(
+    Effect.flatMap(decodeTokens),
+  );
+
+  return known === null ? null : { known, complete };
+});
+
+export function conversations(
   sql: SqlClient.SqlClient,
   reader: HistoryReader,
   chosen: Statement.Fragment,
 ) {
+  return sql`select s.session as root,unnest(${conversationSessions(sql, reader, "s")}) as session
+    from retained_history_sessions s where ${readableBy(sql, reader, "s")} and ${chosen}`;
+}
+
+export function familyTotals(
+  sql: SqlClient.SqlClient,
+  reader: HistoryReader,
+  recordings: Statement.Fragment,
+) {
   return sql`with recursive family as (
-      select s.session as root,s.session,s.counted,s.usage_unresolved,s.events
-      from retained_history_sessions s where ${readableBy(sql, reader, "s")} and ${chosen}
+      select r.root,s.session,s.counted,s.usage_unresolved,s.events
+      from (${recordings}) r join retained_history_sessions s using(session)
+      where ${readableBy(sql, reader, "s")}
       union
       select f.root,s.session,s.counted,s.usage_unresolved,s.events from retained_history_sessions s
       join family f on s.parent=f.session where ${readableBy(sql, reader, "s")}
@@ -50,14 +90,14 @@ export function familyTotals(
 
 export const sessionTotals = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  session: typeof SessionId.Type,
+  recordings: ReadonlyArray<typeof SessionId.Type>,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   const [{ known, complete, counted, events, tokens }] = yield* familyTotals(
     sql,
     reader,
-    sql`s.session=${session}`,
+    sql`select null as root,unnest(${recordings}::uuid[]) as session`,
   ).pipe(Effect.flatMap(decodeTotals));
 
   return { events, counted, tokens, complete, cost: known === null ? null : { known, complete } };

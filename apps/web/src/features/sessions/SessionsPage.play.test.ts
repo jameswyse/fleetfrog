@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "./openSessionsPage.ts";
-import { lidSession, orchard, pumpSession, valveSession } from "./testSessions.ts";
+import { lidSession, orchard, pumpCopy, pumpSession, valveSession } from "./testSessions.ts";
 
 const link = (name: RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -474,6 +474,73 @@ test(
       assert.equal(address(), "/sessions");
       yield* play.expect(link(/Print a lid/)).toExist();
       yield* play.expect(link(/Which pump/)).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "deleting a session names a copy that arrived while the dialog was open, before deleting both",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass, address } = yield* openPage(reader());
+      yield* play.click(button("Session options"));
+      yield* play.click(button("Delete session…"));
+      yield* hub.copyPump;
+      yield* play.click(button("Delete session"));
+      yield* pass("300 millis");
+      assert.equal(address(), `/sessions/${pumpSession}`);
+      yield* play.expect(Locator.text("deletes this session and its other copy")).toExist();
+
+      yield* play.click(button("Delete session"));
+      yield* pass("300 millis");
+      assert.equal(address(), "/sessions");
+      yield* play.expect(link(/Which pump/)).toBeAbsent();
+      assert.deepEqual(
+        hub.requests.flatMap(({ tag, payload }) => (tag === "Purge" ? [payload] : [])),
+        [
+          { session: pumpSession, otherCopies: 0 },
+          { session: pumpSession, otherCopies: 1 },
+        ],
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a reader stays in the copy they opened, which links to the latest and back to what only it holds",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass, follow, address } = yield* openPage(reader());
+      yield* play.expect(link(/Open the latest copy/)).toBeAbsent();
+      yield* hub.copyPump;
+      yield* pass("30 seconds");
+      assert.equal(address(), `/sessions/${pumpSession}`);
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+
+      yield* follow(link(/Open the latest copy/));
+      assert.equal(address(), `/sessions/${pumpCopy}`);
+      yield* follow(HtmlLocator.role("link", { name: "Fit the spare valve", hidden: true }));
+      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+
+      yield* follow(link(/Open the latest copy/));
+      yield* follow(HtmlLocator.role("link", { name: /^Copy up to/, hidden: true }));
+      assert.equal(address(), `/sessions/${pumpSession}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session stays open in the list when a later copy takes its place",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass, follow, address } = yield* openPage(list);
+      yield* play.click(button(/started by Which pump/));
+      yield* play.expect(link(/Compare the valves/)).toExist();
+      yield* hub.copyPump;
+      yield* pass("30 seconds");
+      yield* play.expect(link(/Compare the valves/)).toExist();
+      yield* follow(link(/Which pump/));
+      assert.equal(address(), `/sessions/${pumpCopy}`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
