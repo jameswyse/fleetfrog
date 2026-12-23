@@ -10,8 +10,10 @@ import {
   ProviderRejected,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
+import { OidcField } from "@fleetfrog/protocol/domain/hubEvent";
 import { AuthSettings } from "@fleetfrog/protocol/domain/user";
 
+import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { fetchProviderIcon } from "../auth/fetchProviderIcon.ts";
@@ -21,6 +23,9 @@ import { iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { logStorageFailure, rpcStorage } from "../persistence/storageFailure.ts";
+import { dashboardActor } from "./dashboardActor.ts";
+
+import type { OidcSettings } from "@fleetfrog/protocol/domain/user";
 
 const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);
 
@@ -31,6 +36,16 @@ function sameSecret(previous: string, next: string) {
   return saved.length === submitted.length && timingSafeEqual(saved, submitted);
 }
 
+function changedFields(previous: OidcSettings | null, next: OidcSettings) {
+  return OidcField.literals.filter((field) =>
+    previous === null
+      ? next[field] !== null
+      : field === "clientSecret"
+        ? !sameSecret(previous.clientSecret, next.clientSecret)
+        : previous[field] !== next[field],
+  );
+}
+
 export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
   Effect.gen(function* () {
     const auth = yield* AuthSettingsStore;
@@ -39,6 +54,7 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
     const config = yield* HubConfig;
     const oidc = yield* OidcSignIn;
     const buttonIcon = yield* ProviderIconStore;
+    const audit = yield* AuditLog;
 
     const useProviderIcon = Effect.fnUntraced(function* (issuerUrl: string) {
       const replacing = yield* SubscriptionRef.get(buttonIcon.current);
@@ -131,6 +147,20 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
                 }
 
                 yield* sessions.endOthers(viewer.sessionHash);
+              }
+
+              const by = yield* dashboardActor;
+              const fields = changedFields(previous, settings);
+
+              if (fields.length > 0) {
+                yield* audit.record({ _tag: "OidcSettingsChanged", fields }, by);
+              }
+
+              if (disable) {
+                yield* audit.record(
+                  { _tag: "SignInMethodChanged", method: "provider", enabled: false },
+                  by,
+                );
               }
 
               return [

@@ -1,0 +1,226 @@
+import { agentNames } from "#/ui/agentNames.ts";
+import { formatBytes } from "#/ui/formatBytes.ts";
+import {
+  HubEvent,
+  type AccountField,
+  type OidcField,
+  type OwnerDetail,
+  type ProjectChange,
+} from "@fleetfrog/protocol/domain/hubEvent";
+
+import type { ActivityEntry } from "@fleetfrog/protocol/domain/activity";
+
+type EventEntry = Extract<ActivityEntry, { _tag: "Event" }>;
+
+const list = new Intl.ListFormat("en-AU", { type: "conjunction" });
+
+const accountFields = {
+  Name: "name",
+  Email: "email",
+  Role: "role",
+  Password: "password",
+  Provider: "OpenID Connect sign-in",
+  Tailscale: "Tailscale sign-in",
+} satisfies Record<AccountField, string>;
+
+const oidcFields = {
+  providerName: "name",
+  issuerUrl: "issuer URL",
+  clientId: "client ID",
+  clientSecret: "client secret",
+  dashboardUrl: "dashboard URL",
+  adminGroup: "admin group",
+  requiredGroup: "required group",
+} satisfies Record<OidcField, string>;
+
+const signInMethods = {
+  passwords: "password sign-in",
+  provider: "OpenID Connect sign-in",
+  tailscale: "Tailscale sign-in",
+} satisfies Record<Extract<HubEvent, { _tag: "SignInMethodChanged" }>["method"], string>;
+
+const projectChanges = {
+  RepositoryLinked: (project) => `Linked a repository to the project ${project}`,
+  RepositoryChanged: (project) => `Changed a repository link in the project ${project}`,
+  RepositoryUnlinked: (project) => `Unlinked a repository from the project ${project}`,
+  ReferenceAdded: (project) => `Added a reference to the project ${project}`,
+  ReferenceChanged: (project) => `Changed a reference in the project ${project}`,
+  ReferenceRemoved: (project) => `Removed a reference from the project ${project}`,
+  RecordAdded: (project) => `Added a record to the project ${project}`,
+  RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
+  RecordDeleted: (project) => `Deleted a record from the project ${project}`,
+} satisfies Record<ProjectChange, (project: string) => string>;
+
+const revocations = {
+  Owner: (client) => `Revoked access for ${client}`,
+  SignedOut: (client) => `Signed out ${client}`,
+  CodeReused: (client) => `Disconnected ${client} because its sign-in code was used twice`,
+} satisfies Record<
+  Extract<HubEvent, { _tag: "ClientRevoked" }>["reason"],
+  (client: string) => string
+>;
+
+const roles = { admin: "an admin", user: "a user" } as const;
+
+function libraryTarget({ name, version }: OwnerDetail) {
+  if (name === undefined) {
+    return "a Library item";
+  }
+
+  return version === undefined ? `“${name}”` : `version ${version} of “${name}”`;
+}
+
+const groupMembership = {
+  admin: "because they’re in the OpenID Connect admin group",
+  user: "because they’re not in the OpenID Connect admin group",
+} as const;
+
+function describeAccountChange({
+  name,
+  fields,
+  role,
+  roleFrom,
+}: Extract<HubEvent, { _tag: "AccountChanged" }>) {
+  const others = fields.filter((field) => field !== "Role").map((field) => accountFields[field]);
+
+  if (!fields.includes("Role")) {
+    return `Changed ${name}’s ${list.format(others)}`;
+  }
+
+  const assigned = `Made ${name} ${roles[role]}`;
+
+  if (roleFrom === "ProviderGroup") {
+    return `${assigned} ${groupMembership[role]}`;
+  }
+
+  return others.length === 0 ? assigned : `${assigned} and changed their ${list.format(others)}`;
+}
+
+function describeItemChange({ name, previousName, projectsChanged }: OwnerDetail) {
+  if (name === undefined) {
+    return "Changed a Library item";
+  }
+
+  if (previousName === undefined) {
+    return `Changed the project of “${name}”`;
+  }
+
+  const renamed = `Renamed “${previousName}” to “${name}” in the Library`;
+
+  return projectsChanged ? `${renamed} and changed its project` : renamed;
+}
+
+function describeClientChange({ name, previousName, projectsChanged, sessionAccess }: OwnerDetail) {
+  const changes: Array<(client: string) => string> = [];
+
+  if (previousName !== undefined) {
+    changes.push((client) => `Renamed the client ${previousName} to ${client}`);
+  }
+
+  if (projectsChanged) {
+    changes.push((client) => `Changed the projects ${client} can use`);
+  }
+
+  if (sessionAccess !== undefined) {
+    changes.push((client) =>
+      sessionAccess
+        ? `Allowed ${client} to read sessions`
+        : `Stopped ${client} from reading sessions`,
+    );
+  }
+
+  const [first, ...rest] = changes;
+
+  if (first === undefined) {
+    return name === undefined ? "Changed a client" : `Named the client ${name}`;
+  }
+
+  return list.format([
+    first(name ?? "a client"),
+    ...rest.map((change) => change("it").toLowerCase()),
+  ]);
+}
+
+export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "detail">): string {
+  const { name, previousName, change, version } = detail ?? {};
+  const item = libraryTarget(detail ?? {});
+  const client = name ?? "a client";
+
+  return HubEvent.match(event, {
+    MachinePaired: ({ machineName }) => `Paired ${machineName}`,
+    MachineRemoved: ({ machineName }) => `Removed ${machineName}`,
+    MachineRenamed: ({ from, to }) => `Renamed ${from} to ${to}`,
+    DiscoveryRootsChanged: ({ machineName, roots }) =>
+      roots.length === 0
+        ? `Removed every repository folder on ${machineName}`
+        : `Set the repository folders on ${machineName} to ${roots.join(", ")}`,
+    PollingChanged: () => "Changed the polling intervals",
+    IntegrationsChanged: () => "Changed the integration settings",
+    CleanupChanged: () => "Changed the branches to ignore when tidying",
+    ArchiveFolderChanged: ({ machineName, folder }) =>
+      folder === null
+        ? `Turned off archiving on ${machineName}`
+        : `Set the Archive folder on ${machineName} to ${folder}`,
+    RepositoryFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
+    AgentUpdateStarted: ({ machineName, version: target }) =>
+      `Started updating ${machineName} to ${target}`,
+    SessionCollectionChanged: ({ machineName, tool, enabled }) =>
+      enabled
+        ? `Started collecting ${agentNames[tool]} sessions from ${machineName}`
+        : `Stopped collecting ${agentNames[tool]} sessions from ${machineName}`,
+    LibrarySettingsChanged: ({ maximumFileBytes }) =>
+      `Set the largest file the Library accepts to ${formatBytes(maximumFileBytes)}`,
+    AccountCreated: ({ name: person, role, roleFrom }) =>
+      role === "admin" && roleFrom === "ProviderGroup"
+        ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`
+        : `Added ${person} as ${roles[role]}`,
+    AccountChanged: describeAccountChange,
+    AccountDeleted: ({ name: person }) => `Deleted ${person}’s account`,
+    SignInMethodChanged: ({ method, enabled }) =>
+      enabled ? `Turned on ${signInMethods[method]}` : `Turned off ${signInMethods[method]}`,
+    SignInTurnedOff: () => "Turned off sign-in",
+    OidcSettingsChanged: ({ fields }) =>
+      `Changed the OpenID Connect ${list.format(fields.map((field) => oidcFields[field]))}`,
+    ProjectCreated: () =>
+      name === undefined ? "Created a project" : `Created the project ${name}`,
+    ProjectRenamed: () =>
+      name === undefined || previousName === undefined
+        ? "Renamed a project"
+        : `Renamed the project ${previousName} to ${name}`,
+    ProjectChanged: () =>
+      name === undefined || change === undefined
+        ? "Changed a project"
+        : projectChanges[change](name),
+    ProjectDeleted: () =>
+      name === undefined ? "Deleted a project" : `Deleted the project ${name}`,
+    LibraryVersionSaved: () =>
+      name !== undefined && version === 1 ? `Saved “${name}” to the Library` : `Saved ${item}`,
+    LibraryItemChanged: () => describeItemChange(detail ?? {}),
+    LibraryTrashed: () => `Moved ${item} to the Library trash`,
+    LibraryRestored: () => `Restored ${item} from the Library trash`,
+    LibraryErased: () => `Permanently deleted ${item} from the Library trash`,
+    ClientConnected: ({ through }) =>
+      through === "SignIn"
+        ? `Connected ${client} by signing in`
+        : `Connected ${client} with a token`,
+    ClientChanged: () => describeClientChange(detail ?? {}),
+    ClientRevoked: ({ reason }) => revocations[reason](client),
+    SessionDeleted: () => "Deleted a session’s history",
+  });
+}
+
+export function describeActor({ by, detail }: Pick<EventEntry, "by" | "detail">): string | null {
+  if (by === null) {
+    return null;
+  }
+
+  return by.viaClient ? `${detail?.viaClient ?? "a client"} for ${by.name}` : by.name;
+}
+
+export function eventMachine(event: HubEvent): string {
+  if (event._tag === "MachineRenamed") {
+    return event.to;
+  }
+
+  return "machineName" in event ? event.machineName : "";
+}
