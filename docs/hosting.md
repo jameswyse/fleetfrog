@@ -140,13 +140,15 @@ Restore into a new installation. Put `compose.yaml` and `.env` in a new folder w
 
 2. The backup also brings back clients, machines and sessions you've removed since. If there are any, [remove them again](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions) now, while nobody can reach the hub.
 
-3. Start the hub.
+3. If you've removed people or changed passwords since the backup, keep the hub private until you've corrected them, because those people and the old passwords work again. In `compose.yaml`, change the ports to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, which a proxy doesn't forward to either.
+
+4. Start the hub.
 
    ```sh
    docker compose up -d --wait
    ```
 
-   People you've removed since the backup can sign in again, and old passwords work. If there are any, publish the ports as `127.0.0.1:7420:7420` and `127.0.0.1:7421:7421` before you start the hub. Open the dashboard on that machine, remove the people and change the passwords under **Settings › Authentication › Users**. Then put the ports back and start it again.
+5. If you changed the ports, open `http://127.0.0.1:17420` on that machine. Remove the people and change the passwords under **Settings › Authentication › Users**, then put the ports back and run the command again.
 
 Paired machines reconnect on their own if the new installation has the original's address.
 
