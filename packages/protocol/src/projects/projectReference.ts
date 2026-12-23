@@ -16,7 +16,12 @@ const slug = Schema.String.check(Schema.isPattern(referencePatterns.slug));
 
 export const ProjectLocation = Schema.Struct({
   machineId: Id,
-  path: Schema.String.check(Schema.isMaxLength(4096), Schema.isPattern(referencePatterns.path)),
+  path: Schema.String.check(
+    Schema.isMaxLength(4096),
+    Schema.isPattern(referencePatterns.path, {
+      expected: "an absolute folder path without a trailing slash or any . or .. segments",
+    }),
+  ),
 });
 export type ProjectLocation = typeof ProjectLocation.Type;
 

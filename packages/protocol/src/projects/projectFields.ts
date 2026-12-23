@@ -8,7 +8,9 @@ export const Name = Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(
 export const link = {
   linkId: Id,
   key: Schema.String.check(
-    Schema.isPattern(/^(?:remote|root):[\s\S]+$/u),
+    Schema.isPattern(/^(?:remote|root):[\s\S]+$/u, {
+      expected: "a repository key from list, such as remote:github.com/acme/shop",
+    }),
     Schema.isMaxLength(2048),
   ),
   title: Schema.optionalKey(Schema.Trim.check(Schema.isMaxLength(100))),

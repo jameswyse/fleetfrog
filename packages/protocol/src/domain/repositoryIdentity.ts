@@ -19,6 +19,9 @@ export function repositoryKey(identity: RepositoryIdentity): RepositoryKey {
   });
 }
 
+const remoteForms =
+  "a Git remote with its host, such as https://github.com/acme/shop.git, git@github.com:acme/shop.git or github.com/acme/shop";
+
 const scpLikeRemote = /^(?:[^@/]+@)?(?<host>[^:/]+):(?!\/)(?<path>.+)$/u;
 const parseUrl = Option.liftThrowable((text: string) => new URL(text));
 const decodePath = Option.liftThrowable(decodeURIComponent);
@@ -53,12 +56,20 @@ export function remoteKey(remote: string) {
   );
 }
 
+const hostAndPath = /^(?:remote:)?(?<address>[a-z0-9-]+(?:\.[a-z0-9-]+)+\/.+)$/iu;
+
+function keyFromAddress(remote: string) {
+  const { address } = hostAndPath.exec(remote.trim())?.groups ?? {};
+
+  return remoteKey(address === undefined ? remote : `https://${address}`);
+}
+
 export const RepositoryKeyFromRemote = Schema.String.pipe(
   Schema.decodeTo(RepositoryKey, {
     decode: SchemaGetter.transformEffect((remote, options) =>
       Effect.fromOption(
-        remoteKey(remote),
-        () => new SchemaIssue.InvalidValue({ expected: "a Git remote URL" }, "[remote]", options),
+        keyFromAddress(remote),
+        () => new SchemaIssue.InvalidValue({ expected: remoteForms }, "[remote]", options),
       ),
     ),
     encode: SchemaGetter.forbidden(() => "A repository key can't become a remote URL"),

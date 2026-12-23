@@ -5,7 +5,7 @@ import { Command, Flag } from "effect/cli";
 import { HttpClientRequest } from "effect/http";
 
 import {
-  Invalid,
+  invalidArguments,
   LocalFileExists,
   LocalFileUnwritable,
   LocalFolderLinked,
@@ -89,7 +89,7 @@ export const libraryDownload = Command.make(
   },
   Effect.fnUntraced(function* ({ item, version, to }) {
     const input = yield* decodeInput({ item, ...(version !== undefined && { version }) }).pipe(
-      Effect.mapError(() => new Invalid()),
+      Effect.mapError(invalidArguments),
     );
 
     const { client, origin, headers } = yield* hubConnection;

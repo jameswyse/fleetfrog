@@ -96,15 +96,19 @@ export type Event = typeof Event.Type;
 
 export const ProjectId = uuid;
 
+const fromPreviousPage = { expected: "the before value from the previous page" };
+
 const sessionCursor = Schema.String.check(
   Schema.isPattern(
     /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
+    fromPreviousPage,
   ),
 );
 
 const matchCursor = Schema.String.check(
   Schema.isPattern(
     /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
+    fromPreviousPage,
   ),
 );
 
@@ -113,7 +117,12 @@ const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
 
 export const minSearchLength = 3;
 
-const longEnough = Schema.String.check(Schema.isMinCodePoints(minSearchLength));
+const longEnough = Schema.String.check(
+  Schema.isMinCodePoints(minSearchLength, {
+    message: `Search text needs at least ${minSearchLength} characters`,
+  }),
+);
+
 export const isLongEnoughToSearch = Schema.is(longEnough);
 
 const phrase = longEnough.check(
@@ -179,6 +188,9 @@ export const HistoryRead = {
     session: SessionId,
     window: Schema.optionalKey(BodyWindow),
     from: Schema.optionalKey(ordinal),
+    limit: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: eventsPerWindow })),
+    ),
   }),
 };
 export type HistoryRead = {

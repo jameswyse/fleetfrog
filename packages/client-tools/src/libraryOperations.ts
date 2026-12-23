@@ -59,7 +59,10 @@ const destination = Effect.fnUntraced(function* ({
     return New.make({ title, project: project ?? null });
   }
 
-  return yield* new Invalid();
+  return yield* new Invalid({
+    problem:
+      "Give title for a new item, with project if it belongs to one. To add a version, give item and expectedVersion instead, without project.",
+  });
 });
 
 export const startSave = Effect.fnUntraced(function* (

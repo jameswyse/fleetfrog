@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, SchemaIssue } from "effect";
 
 import {
   Conflict,
@@ -6,7 +6,6 @@ import {
   EditRejection,
   SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { minSearchLength } from "@fleetfrog/protocol/domain/history";
 import {
   LibraryChecksumNeeded,
   LibraryFileMissing,
@@ -22,12 +21,8 @@ import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: unique symbol }>()(
   "Invalid",
-  {},
+  { problem: Schema.optionalKey(Schema.String) },
 ) {}
-export class SearchTooShort extends Schema.TaggedError<
-  SearchTooShort,
-  { readonly brand: unique symbol }
->()("SearchTooShort", {}) {}
 export class PlanLimitsDenied extends Schema.TaggedError<
   PlanLimitsDenied,
   { readonly brand: unique symbol }
@@ -99,7 +94,6 @@ export class Unconfirmed extends Schema.TaggedError<
 
 export type ClientFailure =
   | Invalid
-  | SearchTooShort
   | PlanLimitsDenied
   | Configuration
   | Unavailable
@@ -119,7 +113,6 @@ export type ClientFailure =
 
 const messages = {
   Invalid: "Check the arguments against the command or tool description.",
-  SearchTooShort: `Search text needs at least ${minSearchLength} characters.`,
   Configuration:
     "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
   Conflict:
@@ -161,6 +154,31 @@ const messages = {
   CommandIdReused: "Use a new command ID for a different change.",
 };
 
+const mostProblems = 5;
+
+const problemsIn = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: (issue) => {
+    if (issue._tag === "MissingKey") {
+      return "Required";
+    }
+
+    return issue._tag === "UnexpectedKey"
+      ? "Not an argument here"
+      : SchemaIssue.defaultLeafHook(issue);
+  },
+});
+
+export const invalidArguments = ({ issue }: Schema.SchemaError) =>
+  new Invalid({
+    problem: problemsIn(issue)
+      .issues.slice(0, mostProblems)
+      .map(({ path = [], message }) =>
+        path.length === 0 ? message : `${path.map(String).join(".")}: ${message}`,
+      )
+      .join(". ")
+      .concat("."),
+  });
+
 export const internalError = {
   reason: "InternalError",
   message:
@@ -195,7 +213,7 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>) {
     reason: reason._tag,
     ...("path" in reason && { path: reason.path }),
     ...("limit" in reason && { limit: reason.limit }),
-    message: messages[reason._tag],
+    message: ("problem" in reason && reason.problem) || messages[reason._tag],
   };
 }
 

@@ -1,12 +1,10 @@
-import { Effect, Predicate, Schema } from "effect";
+import { Effect, Schema } from "effect";
 
-import { isLongEnoughToSearch } from "@fleetfrog/protocol/domain/history";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 
 import {
-  Invalid,
+  invalidArguments,
   Rejected,
-  SearchTooShort,
   Unavailable,
   type ClientFailure,
   type LibraryRefusal,
@@ -114,11 +112,6 @@ export const readNames = (client: Client) =>
     }),
   );
 
-const hasShortSearch = (args: unknown) =>
-  Predicate.hasProperty(args, "text") &&
-  Predicate.isString(args.text) &&
-  !isLongEnoughToSearch(args.text);
-
 export type NewId = "projectId" | "commandId" | "linkId" | "save";
 
 interface Answer {
@@ -137,13 +130,10 @@ export function answeringOperation<const Name extends string, A>(
     args: unknown,
     connection: Effect.Effect<Connection, E, R>,
   ) {
-    const input = yield* Schema.decodeUnknownEffect(schema, { onExcessProperty: "error" })(
-      args,
-    ).pipe(
-      Effect.mapError(() =>
-        name.startsWith("history-") && hasShortSearch(args) ? new SearchTooShort() : new Invalid(),
-      ),
-    );
+    const input = yield* Schema.decodeUnknownEffect(schema, {
+      errors: "all",
+      onExcessProperty: "error",
+    })(args).pipe(Effect.mapError(invalidArguments));
 
     const { client, origin } = yield* connection;
 

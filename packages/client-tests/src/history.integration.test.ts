@@ -412,6 +412,20 @@ test(
         events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
       });
       assert.equal(page.usage, undefined);
+
+      const one = yield* cli(
+        "history-session",
+        "--session",
+        key.session,
+        "--from",
+        "2",
+        "--limit=1",
+      );
+
+      assert.match(JSON.parse(one), {
+        events: [{ ordinal: 2, event: { body: firstPart + text } }],
+        from: 3,
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
