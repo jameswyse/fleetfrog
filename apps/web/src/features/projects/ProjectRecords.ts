@@ -10,6 +10,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
@@ -355,10 +356,16 @@ export const ProjectRecords = Html.component({
             ? h.ul
                 .class("divide-y divide-line rounded-xl border border-line bg-surface")
                 .children((all ? current : current.slice(0, previewSize)).map(row))
-            : !AsyncResult.isFailure(query) &&
+            : loading
+              ? PanelLoading(
+                  h,
+                  "Loading records…",
+                  "rounded-xl border border-dashed border-line px-5 py-4",
+                )
+              : !AsyncResult.isFailure(query) &&
                 h.p
                   .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
-                  .children(loading ? "Loading records…" : "No decisions or results yet."),
+                  .children("No decisions or results yet."),
           h.p
             .attr("role", "status")
             .class(problem ? "text-ink-muted" : "sr-only")

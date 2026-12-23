@@ -6,8 +6,9 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
-import { Button, Spinner } from "#/ui/Button.ts";
+import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
@@ -51,6 +52,7 @@ export const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
 export type ItemRoute = typeof ItemRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
+  Opened: {},
   ChoseFile: { path: Schema.String },
   Pictured: { item: LibraryPreview },
   Retried: {},
@@ -179,6 +181,7 @@ export const LibraryItemPage = Html.component({
     sort: Schema.NullOr(LibrarySort),
   }),
   model: Schema.Struct({
+    opened: Schema.Boolean,
     deleted: Schema.NullOr(LibraryTarget),
     problem: Schema.NullOr(Schema.String),
   }),
@@ -192,6 +195,7 @@ export const LibraryItemPage = Html.component({
       query: ReadItem,
       dropPrevious: true,
       args: ({ props: { owner, route } }) => ({ owner, ...route.params }),
+      onChange: (result) => (AsyncResult.isInitial(result) ? undefined : Message.Opened()),
     },
     neighbours: {
       query: ReadNeighbours,
@@ -205,8 +209,9 @@ export const LibraryItemPage = Html.component({
   },
 })
   .make({
-    init: () => ({ deleted: null, problem: null }),
+    init: () => ({ opened: false, deleted: null, problem: null }),
     update: {
+      Opened: ($) => $.evolve({ opened: true }),
       ChoseFile: ($, { path }) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, { file: path }).pipe(Command.asNoop)),
       Pictured: ($, { item }) =>
@@ -243,7 +248,7 @@ export const LibraryItemPage = Html.component({
 
       return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
     },
-    view: (h, { deleted, problem }) => {
+    view: (h, { opened, deleted, problem }) => {
       const { owner, route, overview } = h.props;
       const search = listSearch(route);
       const loaded = keepLoaded(h.queries.item);
@@ -404,10 +409,8 @@ export const LibraryItemPage = Html.component({
             .class(body)
             .children(
               h.div
-                .class(frameClass + frameSize + " items-center justify-center text-ink-muted")
-                .children(
-                  h.p.class("flex items-center gap-2").children(Spinner(h), "Loading this item…"),
-                ),
+                .class(frameClass + frameSize)
+                .children(opened ? paneLoadingMark(h, "size-full") : pageLoadingMark(h)),
             ),
         );
       }

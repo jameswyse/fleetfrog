@@ -10,7 +10,7 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const labels = {
-  Connecting: ["Connecting to hub…", "bg-ink-muted"],
+  Connecting: ["Connecting…", "bg-ink-muted"],
   Live: ["Connected", "bg-clean"],
   Reconnecting: ["Hub unreachable, retrying", "bg-danger"],
   Outdated: ["Out of date", "bg-changes"],
@@ -55,8 +55,16 @@ export const HubStatus = Html.component({
           tabindex: stale ? "0" : undefined,
           "aria-describedby": stale ? "hub-details" : undefined,
         })
-        .class("peer flex items-center gap-2 rounded-md text-sm text-ink-muted")
-        .children(h.span.attr("aria-hidden", "true").class("size-2 rounded-full " + tone), label),
+        .class("peer rounded-md text-sm text-ink-muted")
+        .children(
+          h.span
+            .key(status)
+            .class("flex items-center gap-2 " + (status === "Connecting" ? "appears-late" : ""))
+            .children(
+              h.span.attr("aria-hidden", "true").class("size-2 rounded-full " + tone),
+              label,
+            ),
+        ),
       stale &&
         h.div
           .attr("id", "hub-details")

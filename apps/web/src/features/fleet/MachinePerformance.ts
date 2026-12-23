@@ -8,6 +8,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
@@ -175,7 +176,7 @@ function missingHistory(h: Html.H<Message>, machine: Machine, failed: boolean) {
         h.p.attr("role", "alert").children("Unable to load the history."),
         Button(h, { onPress: Message.Retried() }).children("Try again"),
       ]
-    : "Loading the history…";
+    : PanelLoading(h, "Loading the history…", "");
 }
 
 export const MachinePerformance = Html.component({
