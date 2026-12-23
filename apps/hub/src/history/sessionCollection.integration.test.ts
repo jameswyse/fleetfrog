@@ -422,11 +422,14 @@ test(
       yield* history.append(machineId, { ...batch, pieces: [header, prompt("[redacted]")] });
 
       const again = { ...batch, pieces: [header, prompt("Water the pears")] };
-      const gone = { ...origin, repository: null };
-      yield* history.append(machineId, { ...again, origin: gone });
-      assert.equal(yield* projectOf(hub, key.session), project);
+      const parent = { ...origin.repository, path: "farm" };
 
-      const elsewhere = { ...gone, folder: "/elsewhere" };
+      for (const repository of [null, parent]) {
+        yield* history.append(machineId, { ...again, origin: { ...origin, repository } });
+        assert.equal(yield* projectOf(hub, key.session), project);
+      }
+
+      const elsewhere = { ...origin, repository: null, folder: "/elsewhere" };
       yield* history.append(machineId, { ...batch, pieces: [header, call], origin: elsewhere });
       assert.equal(yield* projectOf(hub, key.session), null);
     }),

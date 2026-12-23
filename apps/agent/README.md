@@ -33,7 +33,7 @@ Run `pnpm test:unit` in this folder to test the agent. The tests create temporar
 ## Runtime behaviour
 
 - Release builds can update to the hub's version with `fleetfrog update` or when the hub requests it.
-- The agent collects sessions while connected, starting with the most recent. The hub chooses which tools to collect. Run `fleetfrog deny sessions` to stop all collection from the machine. The agent filters known credential formats and omits thinking blocks and attachments.
+- The agent collects sessions while connected, starting with the most recent. The hub chooses which tools to collect. Run `fleetfrog deny sessions` to stop all collection from the machine. The agent filters known credential formats and omits thinking blocks and attachments. It can miss a credential written another way, such as a plain word after `pass:`, `PASS: hunter2` or a `.netrc` entry for `default`.
   - For Codex and Claude Code it checks `CODEX_HOME` and `CLAUDE_CONFIG_DIR`, the default `~/.codex` and `~/.claude` folders and other folders such as `~/.codex-t3` and `~/.claude-work`.
   - For [DeepSeek Harness v4 logs](../../docs/design/deepseek-and-grok-history.md) it checks `DSH_HOME`, `~/.dsh` and folders such as `~/.dsh-work`.
   - For [Grok Build](../../docs/design/deepseek-and-grok-history.md#grok-build) it reads the session transcripts and selected columns of the run index under `~/.cursor/projects`, including sessions started through T3 Code. It keeps prompts, tool inputs and final answers confirmed by the index. It omits text between steps because the transcript can mix it with private reasoning. It skips the encryption key and the separate message store, and doesn't read standalone terminal sessions under `~/.grok/sessions`.

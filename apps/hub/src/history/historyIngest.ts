@@ -233,9 +233,9 @@ const restart = Effect.fnUntraced(function* (
     title: null,
     reply: null,
   })},repository=case
-      when excluded.repository is null
-        and excluded.folder is not distinct from history_sessions.folder
-      then history_sessions.repository else excluded.repository end`;
+      when excluded.folder is not distinct from history_sessions.folder
+      then coalesce(history_sessions.repository,excluded.repository)
+      else excluded.repository end`;
 
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
 

@@ -2,7 +2,9 @@
 //! line is finished by `\n` and redrawn after `\r`, and only its final form is kept.
 
 use std::collections::VecDeque;
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex};
+
+use regex::Regex;
 
 /// How many of Git's last lines travel with an action's outcome.
 const KEPT_LINES: usize = 50;
@@ -24,28 +26,13 @@ fn push_capped(text: &mut String, more: &str, limit: usize) {
     text.push_str(&more[..cut]);
 }
 
+static USER_INFO: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r#"://(?:[^\s/"\\]|\\+u)*@"#).unwrap());
+
 /// Removes the user name and password a URL can carry, as `https://user:token@host/…` does, so a
 /// line of Git's output never brings credentials to the hub.
 pub fn redact_credentials(text: &str) -> String {
-    let mut redacted = String::with_capacity(text.len());
-    let mut rest = text;
-
-    while let Some(start) = rest.find("://") {
-        let after_scheme = start + "://".len();
-        let authority = rest[after_scheme..]
-            .split(|character: char| {
-                character.is_whitespace() || matches!(character, '/' | '"' | '\\')
-            })
-            .next()
-            .unwrap_or_default();
-        let host = authority.rfind('@').map_or(0, |at| at + 1);
-
-        redacted.push_str(&rest[..after_scheme]);
-        rest = &rest[after_scheme + host..];
-    }
-
-    redacted.push_str(rest);
-    redacted
+    USER_INFO.replace_all(text, "://").into_owned()
 }
 
 #[derive(Default)]
@@ -241,6 +228,12 @@ mod tests {
             redact_credentials("https://user:p@ss@github.com/x/y.git"),
             "https://github.com/x/y.git"
         );
+        for escaped in [r"\u0026", r"\\u0026"] {
+            assert_eq!(
+                redact_credentials(&format!("postgres://robin:p{escaped}ss@db.test/orchard")),
+                "postgres://db.test/orchard"
+            );
+        }
         let pair = r#"{"site":"https://orchard.test","owner":"robin@orchard.test"}"#;
         assert_eq!(redact_credentials(pair), pair);
 

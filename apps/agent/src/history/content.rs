@@ -28,9 +28,10 @@ static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
         r#"(?x)
     (?i:-u|--user)\s+(?:[^\s:]*[^\s:\d][^\s:]*:\S|\d+:\d*[^\s\d"'\\),;])|
     (?i:authorization)["'`\\\s\]]*[,=]\s*\\*["'`](?i:bearer|basic)\s+[\w+/]|
-    (?:^|[^A-Za-z0-9]|\\[nrt])[Pp]ass["'\\\s]*:\s*(?:
-    \\*["'][^\s"'\\,;)}\]]|[A-Za-z]{16}|
-    [^\s"'\\,;)}\]]*(?:[A-Za-z][^\s"'\\,;)}\]]*\d|\d[^\s"'\\,;)}\]]*[A-Za-z]))|
+    (?:(?:^|[^A-Za-z0-9]|\\[nrt])[Pp]ass|[_-]PASS|["']PASS\\*["'])["'\\\s]*(?:
+    (?::|=>)\s*\\*["'][^\s"'\\,;)}\]]|
+    :\s*(?:[A-Za-z]{16}|[A-Za-z][^\s"'\\]*\d|\d[^\s"'\\,;)}\]]*[A-Za-z]|
+    [^\s"'\\A-Za-z0-9][^\s"'\\]*(?:[A-Za-z][^\s"'\\]*\d|\d[^\s"'\\]*[A-Za-z])))|
     (?:^|[^A-Za-z0-9]|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\[[0-9;?]*[A-Za-z])(?:
     sk-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|
     xai-[A-Za-z0-9]{20}|sk_(?:live|test)_[A-Za-z0-9]{16}|
@@ -53,7 +54,7 @@ static ENCODED: LazyLock<Regex> = LazyLock::new(|| {
 static NETRC_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
     let gap = r"(?:\\[nrt]|[^A-Za-z])+";
     Regex::new(&format!(
-        r#"machine{gap}[^\s\\]*\.[^\s\\]*{gap}login{gap}[^\s\\]+{gap}password{gap}[^\s\\"]+"#
+        r#"machine{gap}[^\s\\]*\.[^\s\\]*{gap}login{gap}[^\s\\]+{gap}password(?:\s|\\+[nrt])+[^\s\\"]+"#
     ))
     .unwrap()
 });
@@ -243,6 +244,14 @@ mod tests {
             "OLD_PWD=$(pwd)",
             "script_pwd = os.getcwd()",
             "headers.set('Authorization', `Bearer ${token}`);",
+            "{pass:12,fail:0}",
+            "tests.filter(pass => pass.ok)",
+            "'pass' => 12,",
+            "'pass' => true,",
+            "PASS: 12 tests",
+            r#"echo "PASS: parser2""#,
+            "results.filter(pass => pass.score>=0.5)",
+            r#"{"PASS": 12}"#,
             r#"allowedHeaders: ["Authorization", "Content-Type"]"#,
         ] {
             assert_eq!(clean(text), text);
@@ -283,6 +292,18 @@ mod tests {
             "Admin Pass: 2026!orchard",
             "  pass: hunter2 # main",
             "  pass: abcdefghijklmnop",
+            "SMTP_PASS: hunter2",
+            r#"DB_PASS: "orchard""#,
+            r#"{"env":{"SMTP_PASS":"hunter2"}}"#,
+            r#"{"PASS":"hunter2"}"#,
+            "MAIL_PASS: Tr0ub4dor&3",
+            "'pass' => 'orchard'",
+            r#":pass => "orchard""#,
+            "pass: P@ss,word1",
+            "pass: aB,c9dE",
+            "pass: }k2Fq9xZ",
+            "pass: ;2orchard",
+            r#"{"machine":"example.test","login":"robin","password":"two words"}"#,
             r#"{"content":"curl\nBearer abc123def456"}"#,
             "Bearer 7Kqwertyuiopasdfghjklzxcvb",
             r#"req.Header.Set("Authorization", "Bearer orchard-admin-token")"#,
@@ -325,6 +346,10 @@ mod tests {
             (
                 "+machine example.test\n+  login robin\n+  password hunter2",
                 "+[redacted]",
+            ),
+            (
+                "machine one.test login robin password 2468\nmachine two.test login robin password hunter2",
+                "[redacted]\n[redacted]",
             ),
         ] {
             assert_eq!(clean(text), cleaned);
