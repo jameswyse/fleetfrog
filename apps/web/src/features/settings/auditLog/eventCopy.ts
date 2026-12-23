@@ -50,6 +50,7 @@ const projectChanges = {
   RecordConfirmed: (project) => `Confirmed a result in the project ${project}`,
   RecordDeleted: (project) => `Deleted a record from the project ${project}`,
   ProblemReported: (project) => `Reported a problem in the project ${project}`,
+  ProblemEdited: (project) => `Edited a problem in the project ${project}`,
   ProblemFixed: (project) => `Marked a problem as fixed in the project ${project}`,
   ProblemDismissed: (project) => `Marked a problem as not worth fixing in the project ${project}`,
   ProblemReopened: (project) => `Reopened a problem in the project ${project}`,

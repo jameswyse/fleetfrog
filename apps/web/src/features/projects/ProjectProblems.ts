@@ -1,12 +1,11 @@
 import { Effect, Layer, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Query, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
-import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
-import { stayRefused } from "#/rpc/stayRefused.ts";
+import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { plural } from "#/ui/plural.ts";
@@ -18,32 +17,17 @@ import { instant } from "../sessions/sessionsView.ts";
 import { clientNames, ReadClients, type ClientNames } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { action, subtle } from "./directoryModel.ts";
+import { ProblemForm } from "./ProblemForm.ts";
+import { refused } from "./recordFields.ts";
 import { recorderName, recordOrigin } from "./recordOrigin.ts";
+import { ReadProblems, recordsOf } from "./recordQueries.ts";
 
 const heading = Html.ref("Problems", "h3");
 const toggle = Html.ref("Closed problems toggle", "button");
+const addButton = Html.ref("Add problem", "button");
+const editButton = Html.ref("Edit problem", "button");
 const firstAction = Html.ref("First problem action", "button");
 const previewSize = 5;
-const refused = "The hub refused this request. Check which account you're using.";
-
-const project = { owner: Schema.String, projectId: RecordTarget.fields.projectId };
-
-class ReadProblems extends Query.Service<ReadProblems>()("Projects/problems", {
-  args: project,
-  success: Schema.Array(ProjectProblem),
-  error: ClientError,
-  staleTime: "30 seconds",
-  refetchInterval: "30 seconds",
-  idleTimeToLive: "30 seconds",
-}) {
-  static readonly layer = this.toLayer(
-    stayRefused(({ owner, projectId }) =>
-      OwnerClient.use((api) =>
-        api.request(owner, (client) => client("ReadProblems", { projectId })),
-      ),
-    ),
-  );
-}
 
 const Change = UiSchema.TaggedEnum({
   Close: { as: Schema.Literals(["fixed", "dismissed"]) },
@@ -56,7 +40,10 @@ const change = { problemId: ProjectProblem.fields.problemId, change: Change };
 
 const Message = UiSchema.TaggedEnum({
   ToggledClosed: {},
-  LostToggle: {},
+  LostFocus: {},
+  OpenedForm: { editing: Schema.NullOr(ProjectProblem) },
+  ClosedForm: {},
+  Saved: { problemId: ProjectProblem.fields.problemId, announcement: Schema.String },
   RequestedDeletion: { problemId: ProjectProblem.fields.problemId },
   Cancelled: {},
   Submitted: change,
@@ -76,7 +63,7 @@ const changed = (problem: ProjectProblem, next: Change): ProjectProblem =>
     : { ...problem, status: next._tag === "Close" ? next.as : "open", closing: null };
 
 class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changeProblem", {
-  args: { ...project, ...change },
+  args: { ...recordsOf, ...change },
   success: Message,
   group: ["problemId"],
   invalidates: ({ owner, projectId }) => [ReadProblems.entry({ owner, projectId })],
@@ -232,27 +219,42 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
         ),
       h.div
         .class(
-          "flex min-h-9 items-center justify-end gap-2 max-sm:-me-2.5 max-sm:gap-1.5 sm:col-start-2 min-[72rem]:col-start-3",
+          "flex min-h-9 items-center justify-end gap-2 max-sm:-me-2.5 max-sm:gap-1.5 sm:col-start-2 min-[72rem]:col-start-3 min-[72rem]:-my-2 min-[72rem]:self-start",
         )
         .children(
           problemActions(h, problem, state),
-          h.button
-            .key("delete")
-            .class(subtle + " hover:text-danger")
-            .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
-            .disabled(saving)
-            .on("click", Message.RequestedDeletion({ problemId }))
-            .children(icon(h, "trash")),
+          h.span
+            .key("manage")
+            .class("flex")
+            .children(
+              h.button
+                .key("edit")
+                .ref(editButton.at(problemId))
+                .class(subtle)
+                .attrs({ "aria-label": `Edit ${title}`, title: "Edit problem" })
+                .disabled(saving)
+                .on("click", Message.OpenedForm({ editing: problem }))
+                .children(icon(h, "edit")),
+              h.button
+                .key("delete")
+                .class(subtle + " hover:text-danger")
+                .attrs({ "aria-label": `Delete ${title}`, title: "Delete problem" })
+                .disabled(saving)
+                .on("click", Message.RequestedDeletion({ problemId }))
+                .children(icon(h, "trash")),
+            ),
         ),
     );
 }
 
 export const ProjectProblems = Html.component({
   name: "ProjectProblems",
-  props: Schema.Struct({ ...project, machines: ProjectSnapshot.fields.machines }),
+  props: Schema.Struct({ ...recordsOf, machines: ProjectSnapshot.fields.machines }),
   model: Schema.Struct({
     announcement: Schema.String,
     closed: Schema.Boolean,
+    saved: Schema.Array(ProjectProblem.fields.problemId),
+    form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectProblem) })),
     placed: Schema.Array(
       Schema.Struct({ problemId: ProjectProblem.fields.problemId, amongClosed: Schema.Boolean }),
     ),
@@ -272,6 +274,8 @@ export const ProjectProblems = Html.component({
     init: () => ({
       announcement: "",
       closed: false,
+      saved: [],
+      form: null,
       placed: [],
       deleting: null,
       error: null,
@@ -279,9 +283,25 @@ export const ProjectProblems = Html.component({
     update: {
       ToggledClosed: ($) =>
         $.evolve({ closed: !$.model.closed, placed: [] }).run(
-          HtmlCommand.focus(toggle, ({ found }) => (found ? Component.noop : Message.LostToggle())),
+          HtmlCommand.focus(toggle, ({ found }) => (found ? Component.noop : Message.LostFocus())),
         ),
-      LostToggle: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
+      LostFocus: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
+      OpenedForm: ($, { editing }) =>
+        $.evolve({ form: { editing }, announcement: "", error: null }),
+      ClosedForm: ($) => $.evolve({ form: null }),
+      Saved: ($, { problemId, announcement: said }) => {
+        const returnTo = $.model.form?.editing ? editButton.at(problemId) : addButton;
+
+        return $.evolve({
+          form: null,
+          saved: [...$.model.saved, problemId],
+          announcement: said,
+        }).run(
+          HtmlCommand.focus(returnTo, ({ found }) =>
+            found ? Component.noop : Message.LostFocus(),
+          ),
+        );
+      },
       RequestedDeletion: ($, { problemId }) => $.evolve({ deleting: problemId, error: null }),
       Cancelled: ($) => $.evolve({ deleting: null, error: null }),
       Submitted: ($, { problemId, change: next }) => {
@@ -339,9 +359,11 @@ export const ProjectProblems = Html.component({
       const deleting =
         selected !== undefined && h.isRunning(ChangeProblem, { problemId: selected.problemId });
 
-      const justChanged = model.announcement !== "";
-      const present = problems.length > 0 || failed !== null || justChanged;
-      const shown = model.closed ? [...listed, ...closed] : listed.slice(0, previewSize);
+      const preview = listed.filter(
+        ({ problemId }, index) => index < previewSize || model.saved.includes(problemId),
+      );
+
+      const shown = model.closed ? [...listed, ...closed] : preview;
 
       return h.section
         .attr(
@@ -351,27 +373,27 @@ export const ProjectProblems = Html.component({
             : "false",
         )
         .class(
-          "peer/problems space-y-2 text-sm peer-aria-busy/records:hidden aria-busy:hidden [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20" +
-            (present ? "" : " hidden"),
+          "peer/problems space-y-2 text-sm peer-aria-busy/records:hidden aria-busy:hidden [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20",
         )
         .children(
-          present &&
-            h.div.class("flex min-h-9 items-center justify-between gap-2").children(
-              h.h3
-                .ref(heading)
-                .attr("tabindex", "-1")
-                .class("scroll-mt-48 font-semibold lg:scroll-mt-20")
-                .children("Problems"),
-              (listed.length > previewSize ||
+          h.div.class("flex min-h-9 items-center justify-between gap-2").children(
+            h.h3
+              .ref(heading)
+              .attr("tabindex", "-1")
+              .class("scroll-mt-48 font-semibold lg:scroll-mt-20")
+              .children("Problems"),
+            h.div.class("flex items-center gap-1").children(
+              (listed.length > preview.length ||
                 closed.length > 0 ||
                 listed.some(({ status }) => status !== "open")) &&
                 h.button
+                  .key("closed")
                   .ref(toggle)
                   .class(action)
                   .attr("aria-expanded", model.closed ? "true" : "false")
                   .on("click", Message.ToggledClosed())
                   .children(
-                    listed.length > previewSize
+                    listed.length > preview.length
                       ? model.closed
                         ? "Show fewer"
                         : "Show all"
@@ -379,7 +401,15 @@ export const ProjectProblems = Html.component({
                         ? "Hide closed"
                         : "Show closed",
                   ),
+              h.button
+                .key("add")
+                .ref(addButton)
+                .class(action)
+                .attr("aria-label", "Add problem")
+                .on("click", Message.OpenedForm({ editing: null }))
+                .children(icon(h, "plus"), "Add"),
             ),
+          ),
           shown.length > 0
             ? h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
                 shown.map((problem) =>
@@ -391,7 +421,7 @@ export const ProjectProblems = Html.component({
                   }),
                 ),
               )
-            : (problems.length > 0 || justChanged) &&
+            : failed === null &&
                 h.p
                   .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
                   .children("No open problems."),
@@ -399,6 +429,22 @@ export const ProjectProblems = Html.component({
             .attr("role", "status")
             .class(failed === null ? "sr-only" : "text-ink-muted")
             .children(failed ?? model.announcement),
+          model.form &&
+            ProblemForm(h, {
+              key: model.form.editing?.problemId ?? "new",
+              props: {
+                owner: h.props.owner,
+                projectId: h.props.projectId,
+                editing: model.form.editing,
+                latest:
+                  loadedValue(query) === null
+                    ? model.form.editing
+                    : (problems.find(
+                        ({ problemId }) => problemId === model.form?.editing?.problemId,
+                      ) ?? null),
+              },
+              onEmit: { Closed: () => Message.ClosedForm(), Saved: Message.Saved },
+            }),
           selected &&
             Dialog(h, {
               key: "delete-problem",

@@ -104,7 +104,7 @@ Agents often work around something broken in a project without saying so. These 
 - `problems` lists a project's problems, open ones first and the most reported at the top. Ask "Fix the top three problems in this project" and the agent can start from there.
 - `fix-problem` marks one as fixed, with a note about how. The client must be allowed to edit projects.
 
-Review them under **Problems** on the project page, where only you can decide that one isn't worth fixing.
+Review them under **Problems** on the project page. You can add your own there or reword one, and only you can decide that one isn't worth fixing.
 
 Search matches a phrase exactly, ignoring case. A word or two that someone probably used works better than a description. `history-sessions` and `history-search` return 10 results unless the agent sets `limit`, up to 50.
 

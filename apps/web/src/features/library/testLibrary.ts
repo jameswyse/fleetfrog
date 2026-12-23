@@ -98,7 +98,7 @@ export function savedItem(
   };
 }
 
-function listing({ versions, files, ...item }: TestItem): LibraryListing {
+export function listing({ versions, files, ...item }: TestItem): LibraryListing {
   const [latest] = versions;
 
   const results = versions.flatMap(({ version, filesMissing, results: about }) =>
