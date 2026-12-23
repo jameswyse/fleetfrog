@@ -3,7 +3,7 @@
   <img alt="FleetFrog" src="docs/images/logo-light.svg" width="304" height="64">
 </picture>
 
-FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code and DeepSeek Harness sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
+FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code, DeepSeek Harness and Grok Build sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
 
 Run the hub with Docker Compose on a Linux machine on your own network, then pair each machine you work on. Version 1 starts with a new database, so a 0.x installation can't be upgraded.
 
@@ -40,7 +40,7 @@ FleetFrog collects Grok Build sessions saved under `~/.cursor/projects`, includi
 
 ### Usage
 
-An estimate of what the work cost by project, machine, model, agent or day, at API list prices, and how much of each Claude and Codex plan you've used.
+An estimate of what the work cost by project, machine, model, agent or day, at API list prices, and how much of each Claude, Codex and Grok Build plan you've used.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
