@@ -9,21 +9,10 @@ import { Menu } from "#/ui/Menu.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 
 import { repositoryMatches } from "./checkoutSummary.ts";
+import { filterChoices } from "./filterChoices.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { Filter, GridOptions } from "./gridLayout.ts";
 import { ViewControls } from "./ViewControls.ts";
-
-import type { RepositoryFilter } from "./checkoutSummary.ts";
-
-const filters: ReadonlyArray<{
-  readonly value: RepositoryFilter;
-  readonly label: string;
-  readonly symbol: { readonly text: string; readonly className: string } | null;
-}> = [
-  { value: "all", label: "All", symbol: null },
-  { value: "changes", label: "Has changes", symbol: { text: "●", className: "text-changes" } },
-  { value: "out-of-sync", label: "Out of sync", symbol: { text: "↑↓", className: "text-sync" } },
-];
 
 const search = Html.ref("Repository search", "input");
 
@@ -85,44 +74,15 @@ export const RepositoryToolbar = Html.component({
         onSearch: (value) => Message.Searched({ query: value }),
         onClear: Message.Cleared(),
       }),
-      h.fieldset
-        .class("flex justify-between rounded-md border border-line bg-surface p-0.5")
-        .children(
-          h.legend.class("sr-only").children("Show"),
-          filters.map(({ value, label, symbol }) =>
-            h.label
-              .key(value)
-              .attr("title", label)
-              .class(
-                "flex cursor-pointer items-baseline gap-1.5 rounded px-2.5 @max-[26rem]:px-1.5 py-1.5 text-sm text-ink-muted hover:text-ink has-checked:bg-accent-soft has-checked:text-ink has-checked:ring-1 has-checked:ring-accent/60 has-checked:ring-inset has-focus-visible:outline-2 has-focus-visible:outline-accent",
-              )
-              .children(
-                h.input
-                  .attrs({ type: "radio", name: "filter", value })
-                  .checked(filter === value)
-                  .on("change", Message.Filtered({ filter: value }))
-                  .class("sr-only"),
-                symbol === null
-                  ? label
-                  : [
-                      h.span
-                        .attr("aria-hidden", "true")
-                        .class(symbol.className)
-                        .children(symbol.text),
-                      h.span.class("sr-only").children(label + ","),
-                    ],
-                h.span
-                  .class("tabular-nums")
-                  .children(
-                    String(
-                      repositories.filter((repository) =>
-                        repositoryMatches({ repository, filter: value, query }),
-                      ).length,
-                    ),
-                  ),
-              ),
-          ),
-        ),
+      filterChoices(h, {
+        filter,
+        labelClass: "sr-only",
+        count: (value) =>
+          repositories.filter((repository) =>
+            repositoryMatches({ repository, filter: value, query }),
+          ).length,
+        onChoose: (value) => Message.Filtered({ filter: value }),
+      }),
       archived > 0 &&
         h.a
           .key("archive")

@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeFileSystem } from "@effect/platform-node";
-import { DateTime, Effect, Fiber, FileSystem, Layer, Option, Stream } from "effect";
+import { DateTime, Effect, Fiber, FileSystem, Layer, Option, Schedule, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
@@ -13,6 +14,7 @@ import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
@@ -269,6 +271,69 @@ test(
         _tag: "Finished",
         outcome: { _tag: "Succeeded", result },
       });
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "running actions keep updating while reports arrive without a pause",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard } = yield* connected;
+      const activity = yield* ActivityFeed;
+
+      yield* activity.invalidate.pipe(
+        Effect.repeat(Schedule.spaced("25 millis")),
+        Effect.forkScoped,
+      );
+
+      const updates = yield* dashboard
+        .WatchRuns()
+        .pipe(Stream.take(3), Stream.runCount, Effect.timeout("5 seconds"));
+
+      assert.equal(updates, 3);
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "a run lost while the database refuses writes ends as interrupted once it accepts them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, sessions, machineId, path, key } = yield* connected;
+      const sql = yield* SqlClient.SqlClient;
+
+      const batch = yield* dashboard.StartBatch({
+        request: {
+          _tag: "Pull",
+          scope: { _tag: "All" },
+          targets: [{ machineId, path, repositoryKey: key }],
+        },
+      });
+
+      yield* sql`create sequence refusals`;
+      yield* sql`create function refuse_write() returns trigger language plpgsql as
+        'begin perform nextval(''refusals''); raise exception ''disk full'' using errcode = ''53100''; end'`;
+      yield* sql`create trigger refuse_write before update on action_runs
+        for each statement execute function refuse_write()`;
+
+      yield* sessions.disconnect(machineId);
+      yield* sql`select 1 from refusals where is_called`.pipe(
+        Effect.repeat({
+          until: (refused) => refused.length > 0,
+          schedule: Schedule.spaced("10 millis"),
+        }),
+      );
+      yield* sql`drop trigger refuse_write on action_runs`;
+
+      const ended = yield* dashboard.WatchBatch(batch).pipe(
+        Stream.filter((detail) => detail.batch.finishedAt !== null),
+        Stream.runHead,
+        Effect.map(Option.getOrThrow),
+        Effect.timeout("10 seconds"),
+      );
+
+      assert.equal(ended.batch.counts.Interrupted, 1);
     }).pipe(Effect.scoped, Effect.provide(services)),
   ),
 );

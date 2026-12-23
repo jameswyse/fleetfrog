@@ -3,11 +3,9 @@ import { CircleDashed, Pin } from "lucide";
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
 
-import { RunActivity } from "../actions/RunActivity.ts";
-import { activeCloneFor, activeRunOn, latestCloneFor } from "../actions/runLookup.ts";
-import { CellContent } from "./CellContent.ts";
 import { cellFor } from "./cellSummary.ts";
 import { cellRef, dragType, focusRing, pinButton, GridMessage as Message } from "./gridMessages.ts";
+import { machineCell } from "./machineCell.ts";
 import { selectionKey } from "./RepositorySelection.ts";
 
 import type { View } from "effect/ui";
@@ -20,26 +18,7 @@ import type { RepositorySelection } from "./RepositorySelection.ts";
 
 type GridView = Html.H<typeof Message.Type>;
 
-function MissingCell(h: GridView, repository: Repository, machine: Machine, runs: RunsSnapshot) {
-  if (machine.lastDiscoveryAt === null) {
-    return h.span.class("text-ink-muted italic").children("Not scanned");
-  }
-
-  const target = { machineId: machine.id, repositoryKey: repository.key };
-  const cloning = activeCloneFor(runs, target);
-
-  if (cloning !== undefined) {
-    return h.span
-      .class("w-full min-w-0 text-xs")
-      .children(RunActivity(h, { run: cloning, layout: "Stacked", align: "Center" }));
-  }
-
-  const last = latestCloneFor(runs, target);
-
-  if (last?.state._tag === "Finished" && last.state.outcome._tag !== "Succeeded") {
-    return h.span.class("text-xs font-medium text-danger").children("Clone failed");
-  }
-
+function absentMark(h: GridView, machine: Machine) {
   return [
     Icon(h, CircleDashed, "text-ink-muted/40"),
     h.span
@@ -204,7 +183,6 @@ export function RepositoryRow<R>(
       fleet.machines.map((machine, index) => {
         const cell = cellFor(repository, machine.id);
         const offline = machine.connection._tag === "Offline";
-        const active = cell === null ? undefined : activeRunOn(runs, cell.entries);
         const background = rowSelected ? "bg-accent-soft" : columnBackground(machine);
 
         return h.td
@@ -218,24 +196,13 @@ export function RepositoryRow<R>(
                 `flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 text-center hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset ${offline ? "opacity-75" : ""}`,
               )
               .children(
-                cell === null
-                  ? MissingCell(h, repository, machine, runs)
-                  : h.span.class("w-full min-w-0").children(
-                      CellContent(h, {
-                        cell,
-                        align: "Center",
-                        activity:
-                          active === undefined
-                            ? null
-                            : h.span.class("mt-0.5 block text-xs").children(
-                                RunActivity(h, {
-                                  run: active,
-                                  layout: "Inline",
-                                  align: "Center",
-                                }),
-                              ),
-                      }),
-                    ),
+                machineCell(h, {
+                  repository,
+                  machine,
+                  runs,
+                  align: "Center",
+                  absent: absentMark(h, machine),
+                }),
                 offline && h.span.class("sr-only").children(", last known state, machine offline"),
               ),
           );

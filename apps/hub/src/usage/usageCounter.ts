@@ -8,8 +8,11 @@ import { lockHistory } from "../history/lockHistory.ts";
 import { readTime } from "../history/sessionSummary.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
-import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
-import { isDatabaseUnavailable } from "../persistence/watchDatabase.ts";
+import {
+  isDatabaseUnavailable,
+  logStorageFailure,
+  type StorageError,
+} from "../persistence/storageFailure.ts";
 import { modelResponses, type ModelResponse } from "./modelResponses.ts";
 import { totalsBy, usageRows } from "./usageTotals.ts";
 

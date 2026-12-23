@@ -10,7 +10,7 @@ import { ActivityFeed } from "../activity/activityFeed.ts";
 import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { watchDatabase } from "../persistence/watchDatabase.ts";
+import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { planBatch } from "./planBatch.ts";
 
 import type {
@@ -104,7 +104,7 @@ export class ActionDispatcher extends Context.Service<
       yield* sessions.changes.pipe(
         Stream.merge(Stream.fromQueue(dispatchedBatches)),
         Stream.runForEach(() => interruptLostRuns),
-        watchDatabase,
+        (work) => repeatInBackground(work, "Ending lost actions"),
       );
 
       return {
