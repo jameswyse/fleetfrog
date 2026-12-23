@@ -20,23 +20,15 @@ library_source() {
   if [[ -s $state/library ]]; then cat "$state/library"; else echo fleetfrog-library; fi
 }
 
-library_mount() {
-  local source type=volume
-  source=$(library_source)
-  if [[ $source = /* ]]; then type=bind; else docker volume create "$source" >/dev/null; fi
-  echo "type=$type,source=$source,target=$1"
-}
-
 move_library() {
-  local folder=$1 from installation
+  local folder=$1 installation
   [[ $folder = /* && $folder != *[,:]* && -d $folder && $(realpath "$folder")/ != "$PWD/"* && $(realpath "$folder")/ != "$(realpath "$state")/"* ]] ||
     fail "Choose an existing absolute folder outside the checkout and installation directory, with no comma or colon in its path."
   folder=$(realpath "$folder")
   installation=$(admin -Atc 'SELECT installation FROM hub.library_storage WHERE claimed') ||
     fail "The Library's records couldn't be read. Nothing was changed."
-  from=$(library_mount /library)
   docker run --rm --network none --user 1000:1000 --entrypoint sh \
-    --mount "$from,readonly" --mount "type=bind,source=$folder,target=/to" "$(cat "$state/image")" -ec '
+    --volume "$(library_source):/library:ro" --mount "type=bind,source=$folder,target=/to" "$(cat "$state/image")" -ec '
       installation=$1
       check=$(mktemp /to/.fleetfrog-check.XXXXXX)
       rm "$check"
@@ -97,9 +89,10 @@ deploy() (
   shift
   export FLEETFROG_IMAGE FLEETFROG_LIBRARY
   FLEETFROG_IMAGE=$(cat "$state/image")
-  library_mount /library >/dev/null
   FLEETFROG_LIBRARY=$(library_source)
   docker image inspect "$FLEETFROG_IMAGE" >/dev/null
+  docker run --rm --network none --entrypoint true --volume "$FLEETFROG_LIBRARY:/library" "$FLEETFROG_IMAGE" ||
+    fail "Docker can't open the Library's storage at $FLEETFROG_LIBRARY."
   : > "$state/backup"
   password=$(cat "$state/hub")
   export FLEETFROG_DATABASE_URL="postgresql://fleetfrog_hub:$password@postgres:5432/fleetfrog"

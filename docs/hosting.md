@@ -82,13 +82,13 @@ Alchemy has a ten-minute limit per deployment including the runner build. Swarm 
 
 The [Library](design/library.md) keeps its details in Postgres and its files in a separate Docker volume called `fleetfrog-library`. Installing or upgrading creates the volume if it doesn't exist and never replaces or removes it. You can use a folder on the host instead, such as a mounted NAS.
 
-Mount a NAS on the host, not through Docker. Docker refuses to start the hub if it can't reach a share it mounts itself, but with a host mount only the Library's files become unavailable. In `/etc/fstab`, use `soft` so a lost NAS returns an error instead of hanging, and `nofail` so the machine still starts without it.
+Mount a NAS on the host, not through Docker. Docker refuses to start the hub if it can't reach a share it mounts itself, but with a host mount only the Library's files become unavailable. In `/etc/fstab`, use `soft` so a lost NAS returns an error instead of hanging, and `nofail` so the machine still starts without it. Choose the folder where the share is mounted, not one inside it, because a folder inside disappears with the share and the hub can't start without it.
 
 To move the Library to a folder, stop the applications and copy everything, including the hidden files at the top. The hub runs as user 1000, which must be able to write there.
 
 ```sh
 pnpm exec bash tools/hosting/host.sh stop
-folder=/mnt/nas/fleetfrog
+folder=/mnt/fleetfrog-library
 pnpm exec docker run --rm --network none --user 1000:1000 --entrypoint cp \
   --mount type=volume,source=fleetfrog-library,target=/library,readonly \
   --mount "type=bind,source=$folder,target=/to" \
