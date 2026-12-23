@@ -92,7 +92,7 @@ test(
         Effect.provide(context),
       );
 
-      yield* play.expect(Locator.text("Runs out in 30 min")).toExist();
+      yield* play.expect(Locator.text("Runs out in about 30 min")).toExist();
       assert(play.root.query(Locator.text("40% of the time passed")));
 
       yield* TestClock.adjust("1 hour");

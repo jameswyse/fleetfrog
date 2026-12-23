@@ -93,13 +93,17 @@ function WindowFact<M>(h: Html.H<M>, window: LimitWindow, readAt: DateTime.Utc, 
       pace &&
         h.span.class("sr-only").children(`${wholePercent.format(pace.passed)} of the time passed`),
     ),
-    h.div
-      .class(`${factNote} leading-5 ${window.minutes === null ? "" : "min-h-10"}`)
-      .children(
-        h.p.children(text),
-        pace?.runsOutAt &&
-          h.p.class("font-medium text-ink").children(describeRunOut(pace.runsOutAt, now)),
-      ),
+    h.div.class(`${factNote} leading-5 ${window.minutes === null ? "" : "min-h-10"}`).children(
+      h.p.children(text),
+      pace?.runsOutAt &&
+        h.p.class("font-medium text-ink").children(
+          h.span.class("max-sm:sr-only").children(describeRunOut(pace.runsOutAt, now, "about ")),
+          h.span
+            .attr("aria-hidden", "true")
+            .class("sm:hidden")
+            .children(describeRunOut(pace.runsOutAt, now, "~")),
+        ),
+    ),
   );
 }
 

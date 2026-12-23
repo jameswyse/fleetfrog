@@ -6,6 +6,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   describeAvailableResets,
   describeBalance,
+  describeRunOut,
   describeSpending,
   describeWindow,
   paceWhenRead,
@@ -73,6 +74,27 @@ test("a limit has no pace when it is used up or its place in the period is unkno
   assert.equal(paceAfter(4, 50, { resetsAt: null }), null);
   assert.equal(paceAfter(-0.1, 50), null);
   assert.equal(paceAfter(10, 50), null);
+});
+
+test("when a limit runs out is rounded down, so it never reads later than the prediction", () => {
+  const runsOutIn = (minutes: number) =>
+    describeRunOut(DateTime.makeUnsafe(minutes * 60_000), 0, "about ");
+
+  assert.equal(runsOutIn(9), "Runs out soon");
+  assert.match(runsOutIn(19), /about 10 min/);
+  assert.match(runsOutIn(59), /about 50 min/);
+  assert.match(runsOutIn(119), /about 1\.5 hr/);
+  assert.match(runsOutIn(23 * 60 + 59), /about 23\.5 hr/);
+  assert.equal(runsOutIn(0), "May have run out");
+
+  const wholeHour = new Date(2026, 5, 3, 11).getTime();
+  const beforeNextHour = DateTime.makeUnsafe(wholeHour + 59 * 60_000);
+  const twoDaysEarlier = wholeHour - 48 * hourMillis;
+
+  assert.equal(
+    describeRunOut(beforeNextHour, twoDaysEarlier, "about "),
+    describeRunOut(DateTime.makeUnsafe(wholeHour), twoDaysEarlier, "about "),
+  );
 });
 
 test("each reset is listed soonest first, and any without details are counted apart", () => {
