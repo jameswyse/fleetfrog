@@ -633,7 +633,7 @@ test(
 );
 
 test(
-  "a timeline counts copied usage once, and still says the figures are complete",
+  "a timeline counts copied usage only in the original, and says the fork's figures are incomplete",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* sessionLibrary;
@@ -649,14 +649,15 @@ test(
 
       const [parent] = yield* hub.record([{ at: time("10:00:00"), events: opening }]);
       const forkSpent = tokenMeter();
-      forkSpent("10:00:09", "first", 1000, 100);
 
       const [fork] = yield* hub.record([
         {
           at: time("10:00:10"),
           parent,
           events: [
-            ...opening,
+            ask("10:00:10", "Fix the pump"),
+            say("10:00:10", "Looking."),
+            forkSpent("10:00:10", "first", 1000, 100),
             { kind: "developer", at: time("10:00:10"), body: "You are a helper." },
             ask("10:00:11", "Check the seal"),
             forkSpent("10:00:40", "own", 500, 50),
@@ -669,7 +670,7 @@ test(
       const whole = { tokens: tokensOf(1500, 150), complete: true };
       assert.match(yield* read(parent), { total: whole, prompts: [whole] });
       assert.match(yield* read(fork), {
-        total: { tokens: tokensOf(500, 50), complete: true },
+        total: { tokens: tokensOf(500, 50), complete: false },
         prompts: [
           { tokens: null, complete: false },
           { tokens: tokensOf(500, 50), complete: true },
@@ -1096,7 +1097,7 @@ test(
 );
 
 test(
-  "a Grok Build timeline has a total, and says each prompt's own figures are missing",
+  "a Grok Build timeline has a total that isn't called complete, because no prompt has figures",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* sessionLibrary;
@@ -1110,23 +1111,50 @@ test(
       const { total, prompts } = yield* hub.reader.client("Timeline", { session, order: "cost" });
 
       assert.close(total.cost ?? 0, 0.00036, 1e-10);
-      assert(total.tokens && total.complete);
+      assert(total.tokens && !total.complete);
       assert.match(prompts, [{ tokens: null, cost: null, complete: false }]);
+    }),
+  ),
+);
 
-      yield* hub.record([
+test(
+  "a subagent that repeats an earlier report hasn't reported its later work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const spent = tokenMeter()("10:00:10", "helper", 500, 50);
+
+      const [parent] = yield* hub.record([
         {
-          tool: "grok-build",
-          at: time("10:00:05"),
-          parent: session,
-          events: [say("10:00:08", "The valve is fine.")],
+          at: time("10:00:00"),
+          events: [
+            ask("10:00:00", "Check the pump"),
+            tokenMeter()("10:00:05", "parent", 1000, 100),
+          ],
+        },
+      ]);
+
+      const [helper] = yield* hub.record([
+        {
+          at: time("10:00:06"),
+          parent,
+          events: [
+            ask("10:00:06", "Check the valve"),
+            spent,
+            ask("10:00:20", "And the seal"),
+            { ...spent, at: time("10:00:21") },
+            say("10:00:22", "It leaks."),
+          ],
         },
       ]);
 
       yield* hub.usageCounter.countStale;
 
-      const withHelper = yield* hub.reader.client("Timeline", { session, order: "cost" });
-
-      assert.match(withHelper.total, { cost: total.cost, complete: false });
+      const incomplete = { tokens: tokensOf(1500, 150), complete: false };
+      assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+        total: incomplete,
+        prompts: [{ ...incomplete, started: [{ session: helper, complete: false }] }],
+      });
     }),
   ),
 );
@@ -1166,17 +1194,17 @@ test(
     Effect.gen(function* () {
       const hub = yield* sessionLibrary;
 
-      const [parent] = yield* hub.record([
-        {
-          at: time("10:00:00"),
-          events: [
-            ask("10:00:00", "Check the pump"),
-            tokenMeter()("10:00:10", "first", 1000, 100),
-            ask("10:01:00", "And the seal"),
-            say("10:01:10", "It leaks."),
-          ],
-        },
-      ]);
+      const spent = tokenMeter()("10:00:10", "first", 1000, 100);
+
+      const events = [
+        ask("10:00:00", "Check the pump"),
+        spent,
+        ask("10:01:00", "And the seal"),
+        { ...spent, at: time("10:01:05") },
+        say("10:01:10", "It leaks."),
+      ];
+
+      const [parent] = yield* hub.record([{ at: time("10:00:00"), events }]);
 
       const read = hub.reader.client("Timeline", { session: parent, order: "time" });
 

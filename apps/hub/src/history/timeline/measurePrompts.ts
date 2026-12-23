@@ -17,36 +17,26 @@ import type { Run } from "./placeRuns.ts";
 import type { RunTotal } from "./runTotals.ts";
 
 const decodeActivity = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      at: Schema.NullOr(Schema.String),
-      worked: Schema.Boolean,
-      reported: Schema.Boolean,
-    }),
-  ),
+  Schema.Array(Schema.Struct({ at: Schema.NullOr(Schema.String), worked: Schema.Boolean })),
 );
 
 const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly Run[]) {
   const sql = yield* SqlClient.SqlClient;
   const spans = JSON.stringify(runs.map(({ session, from, to }) => ({ session, from, to })));
 
-  const activity = yield* sql`select a.at,a.worked,a.reported
+  const activity = yield* sql`select a.at,a.worked
     from jsonb_array_elements(${spans}::jsonb) with ordinality r(span,position)
     cross join lateral (
       select max(e.details::json->>'at')
           filter (where e.details::json->>'at' like '____-__-__T__:__:__%Z') as at,
-        coalesce(bool_or(e.kind in ('assistant','call')),false) as worked,
-        coalesce(bool_or(e.kind='usage'),false) as reported
+        coalesce(bool_or(e.kind in ('assistant','call')),false) as worked
       from ${promptEvents(sql)} where e.owner=${owner} and e.session=(r.span->>'session')::uuid
         and e.ordinal>=(r.span->>'from')::integer and e.ordinal<(r.span->>'to')::integer
         and e.kind in ('assistant','call','result','usage')
     ) a order by r.position`.pipe(Effect.flatMap(decodeActivity));
 
   return new Map(
-    Array.zip(runs, activity).map(([run, { at, worked, reported }]) => [
-      run,
-      { at: eventTime(at), worked, reported: reported || !worked },
-    ]),
+    Array.zip(runs, activity).map(([run, { at, worked }]) => [run, { at: eventTime(at), worked }]),
   );
 });
 
@@ -85,7 +75,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
         known: cost?.known ?? null,
         complete: isSettled(run) && cost?.complete !== false,
         tokens: (responsesOf.get(run) ?? []).reduce(addTokens, null),
-        reported: activity.get(run)?.reported !== false,
+        reported: reported.has(run) || !workedItself(run),
       };
     },
     (host, run) => ({
