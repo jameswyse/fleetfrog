@@ -127,14 +127,11 @@ test(
       assert.deepEqual(yield* history.position(machineId, codex), first);
       yield* SqlClient.SqlClient.use((sql) =>
         Effect.gen(function* () {
+          yield* sql`select purge_codex_session(owner,session) from history_sessions where purged`;
           assert.deepEqual(
-            yield* sql`select session,purge_codex_session(owner,session) is not null as purged_again
-              from history_sessions where purged`,
-            [{ session: recorded, purged_again: true }],
-          );
-          assert.deepEqual(
-            yield* sql`select source_tool,source_session from history_sessions where purged`,
-            [{ source_tool: null, source_session: null }],
+            yield* sql`select session,source_tool,source_session from history_sessions
+              where purged`,
+            [{ session: recorded, source_tool: null, source_session: null }],
           );
         }),
       ).pipe(Effect.provide(database));

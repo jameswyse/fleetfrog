@@ -185,7 +185,6 @@ test("links to the old history pages open the same session, project or settings"
     [`/history?session=${session}`, `/sessions/${session}`],
     [`/history?list=all&session=${session}&from=40&event=47`, `/sessions/${session}?at=47`],
     [`/history?session=${session}&from=40`, `/sessions/${session}?at=40`],
-    ["/history?view=sources", "/settings/sessions"],
     [`/projects/${project}?view=sessions&list=${project}`, projects],
     [`/projects/${project}?view=sessions`, projects],
     [`/projects/${project}?view=sessions&session=${session}`, `/sessions/${session}`],
@@ -193,6 +192,7 @@ test("links to the old history pages open the same session, project or settings"
     assert.equal(redirectFor(parse(old), "user"), next);
   }
 
+  assert.equal(redirectFor(parse("/history?view=sources"), "admin"), "/settings/sessions");
   assert.equal(redirectFor(parse(`/projects/${project}`), "user"), null);
   assert.equal(redirectFor(parse("/history"), "Open"), "/fleet");
 });
