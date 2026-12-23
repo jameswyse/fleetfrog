@@ -35,9 +35,6 @@ export class HubConfig extends Context.Service<
     Effect.gen(function* () {
       const config = yield* Config.all({
         dataDirectory: Config.String("FLEETFROG_DATA_DIR").pipe(Config.withDefault("data")),
-        libraryDirectory: Config.NonEmptyString("FLEETFROG_LIBRARY_DIR").pipe(
-          Config.withDefault(null),
-        ),
         host: Config.NonEmptyString("FLEETFROG_HOST").pipe(Config.withDefault(null)),
         dashboardPort: Config.Port("FLEETFROG_DASHBOARD_PORT").pipe(Config.withDefault(7420)),
         agentPort: Config.Port("FLEETFROG_AGENT_PORT").pipe(Config.withDefault(7421)),
@@ -69,10 +66,7 @@ export class HubConfig extends Context.Service<
         return { ...config, libraryDirectory, projects: "memory" as const, authModeOverride: null };
       }
 
-      return {
-        ...config,
-        libraryDirectory: config.libraryDirectory ?? path.join(config.dataDirectory, "library"),
-      };
+      return { ...config, libraryDirectory: path.join(config.dataDirectory, "library") };
     }),
   ).pipe(Layer.provide(NodeFileSystem.layer));
 }

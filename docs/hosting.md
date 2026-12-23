@@ -9,7 +9,7 @@ FleetFrog runs as two containers, the hub and its PostgreSQL database. You need 
    ```sh
    mkdir fleetfrog
    cd fleetfrog
-   curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/main/compose.yaml
+   curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compose.yaml
    ```
 
 2. Create the database password. You never type it again, but PostgreSQL keeps the first one it's given, so leave the file alone afterwards.
@@ -63,12 +63,15 @@ fleetfrog.example.com {
 
 Another proxy needs to:
 
-- Keep the browser's `Host` header, including a port, and set `X-Forwarded-Proto` to `https`. Signing in fails with a 403 error otherwise.
+- Keep the browser's `Host` header, including a port. Signing in fails with a 403 error otherwise.
+- Set `X-Forwarded-Proto` to `https`. Without it, browsers may send the sign-in cookie over plain HTTP, and MCP clients can't sign in.
 - Forward WebSocket connections.
 - Send responses from `/client` straight on without buffering them, and let quiet connections stay open.
 - Accept large uploads to `/library-uploads` without buffering them. The limit is 2 GB unless you change it in **Settings › Library**.
 
 If the proxy signs people in itself, let requests to `/mcp`, `/oauth/register`, `/oauth/token`, `/oauth/revoke` and paths under `/.well-known/oauth-` through without that, with their `Authorization` header, because [MCP clients](mcp.md) call them without a browser. Keep `/oauth/authorize` behind it, because people open that page.
+
+Once the dashboard opens through the proxy, let only the proxy reach port 7420, for example by publishing it as `127.0.0.1:7420:7420` when the proxy runs on the same machine.
 
 ### Choose how agents connect
 
@@ -124,18 +127,25 @@ docker compose start hub
 
 ## Restore
 
-Restore into a new installation, with the original stopped. Put `compose.yaml` and `.env` in a folder with the backup, then run:
+Restore into a new installation. Put `compose.yaml` and `.env` in a new folder with the backup. If the original is on the same machine, stop it with `docker compose down` and give the new one its own name on the first line of its `compose.yaml`, such as `name: fleetfrog-restored`. The original's data stays in its volumes in case you need it.
 
-```sh
-docker compose up -d --wait postgres
-docker compose exec -T postgres pg_restore -U fleetfrog -d fleetfrog --exit-on-error < fleetfrog.dump
-docker compose run --rm -T --no-deps hub tar -C /data -x < fleetfrog-data.tar
-docker compose up -d --wait
-```
+1. Restore the database and the files. If the Library is in a folder, user 1000 needs to own it.
+
+   ```sh
+   docker compose up -d --wait postgres
+   docker compose exec -T postgres pg_restore -U fleetfrog -d fleetfrog --exit-on-error < fleetfrog.dump
+   docker compose run --rm -T --no-deps hub tar -C /data -x < fleetfrog-data.tar
+   ```
+
+2. The backup also brings back passwords, people, clients, machines and sessions you've changed or removed since. If that matters, [remove them again](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions) now, while nobody can reach the hub.
+
+3. Start the hub.
+
+   ```sh
+   docker compose up -d --wait
+   ```
 
 Paired machines reconnect on their own if the new installation has the original's address.
-
-The restore also brings back passwords, people, clients and machines you've changed or removed since the backup. Before other people and machines can reach it, check **Settings › Authentication**, **Settings › Clients** and **Fleet**, and [remove deleted sessions again](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions).
 
 ## Upgrade
 
@@ -146,6 +156,6 @@ docker compose pull
 docker compose up -d --wait
 ```
 
-The `1` tag in `compose.yaml` gets every version 1 release and never moves you to version 2. An older hub refuses a database that a newer one has used, so going back needs the backup.
+The `1` tag in `compose.yaml` gets every version 1 release and never moves you to version 2. An older hub refuses a database that a newer one has used. To go back, [restore](#restore) the backup with the earlier version in the image's tag, such as `fleetfrog-hub:1.2.3`.
 
 Then open each machine in **Fleet** and choose **Update to** the hub's version, or run `fleetfrog update` on it. If its owner has denied updates from the hub, only the second works.

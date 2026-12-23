@@ -39,7 +39,7 @@ export function installation({
 `,
   );
 
-  function compose(arguments_: readonly string[], input?: Uint8Array) {
+  function compose(arguments_: readonly string[], input?: string | Uint8Array) {
     return execFileSync(
       "docker",
       ["compose", "--project-name", name, "--file", composeFile, "--file", override, ...arguments_],
@@ -52,13 +52,20 @@ export function installation({
     );
   }
 
+  function start() {
+    try {
+      compose(["up", "--detach", "--wait", "--wait-timeout", "120"]);
+    } catch (error) {
+      process.stderr.write(compose(["logs", "--no-color"]));
+      throw error;
+    }
+  }
+
   return {
     url: `http://127.0.0.1:${ports.dashboard}`,
     agentUrl: `wss://127.0.0.1:${ports.agents}`,
     compose,
-    start: () => compose(["up", "--detach", "--wait", "--wait-timeout", "120"]),
-    [Symbol.dispose]: () => {
-      compose(["down", "--volumes", "--timeout", "5"]);
-    },
+    start,
+    remove: () => compose(["down", "--volumes", "--timeout", "5"]),
   };
 }
