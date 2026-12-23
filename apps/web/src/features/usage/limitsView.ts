@@ -1,9 +1,14 @@
-import { DateTime } from "effect";
+import { Array, DateTime, Order } from "effect";
 
 import { folderName } from "#/ui/folderName.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 
-import type { AccountLimits, LimitWindow } from "@fleetfrog/protocol/domain/limits";
+import type {
+  AccountLimits,
+  LimitCredits,
+  LimitReset,
+  LimitWindow,
+} from "@fleetfrog/protocol/domain/limits";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const hour = 60;
@@ -11,6 +16,7 @@ const day = 24 * hour;
 const week = 7 * day;
 
 const dayMillis = day * 60 * 1000;
+const expiresSoonMillis = 2 * dayMillis;
 
 const weekdayFormat = new Intl.DateTimeFormat(undefined, {
   weekday: "short",
@@ -45,30 +51,70 @@ export function describeWindow({ minutes, name }: LimitWindow) {
   return [length, name].filter((part) => part !== null).join(", ") || "Limit";
 }
 
+function describeMoment(at: DateTime.Utc, now: number) {
+  const left = DateTime.toEpochMillis(at) - now;
+
+  if (left < dayMillis) {
+    return `in ${formatDuration(left)}`;
+  }
+
+  return (left < 6 * dayMillis ? weekdayFormat : dateFormat).format(DateTime.toDate(at));
+}
+
 export function describeReset({ resetsAt }: LimitWindow, now: number) {
   if (resetsAt === null) {
     return { over: false, text: null };
   }
 
-  const left = DateTime.toEpochMillis(resetsAt) - now;
-
-  if (left <= 0) {
-    return { over: true, text: "Has reset" };
-  }
-
-  if (left < dayMillis) {
-    return { over: false, text: `Resets in ${formatDuration(left)}` };
-  }
-
-  const format = left < 6 * dayMillis ? weekdayFormat : dateFormat;
-
-  return { over: false, text: `Resets ${format.format(DateTime.toDate(resetsAt))}` };
+  return DateTime.toEpochMillis(resetsAt) <= now
+    ? { over: true, text: "Has reset" }
+    : { over: false, text: `Resets ${describeMoment(resetsAt, now)}` };
 }
 
-export function describePlan(plan: string) {
-  const words = plan.replaceAll("_", " ");
+const wholeCredits = new Intl.NumberFormat(undefined, {
+  maximumFractionDigits: 0,
+  roundingMode: "floor",
+});
 
-  return words.charAt(0).toUpperCase() + words.slice(1);
+export function describeBalance({ balance, unlimited }: LimitCredits) {
+  if (unlimited) {
+    return "Unlimited";
+  }
+
+  if (balance === null) {
+    return "Available";
+  }
+
+  return balance > 0 && balance < 1 ? "<1" : wholeCredits.format(balance);
+}
+
+const soonestFirst = Order.mapInput(Order.Number, ({ expiresAt }: LimitReset) =>
+  expiresAt === null ? Infinity : DateTime.toEpochMillis(expiresAt),
+);
+
+export function describeResets(resets: readonly LimitReset[], now: number) {
+  const detailed = resets.filter(({ name, expiresAt }) => name !== null || expiresAt !== null);
+
+  const kinds = Object.entries(
+    Array.groupBy(Array.sort(detailed, soonestFirst), ({ name }) => name ?? "Reset"),
+  );
+
+  return {
+    available: resets.reduce((total, { count }) => total + count, 0),
+    kinds: kinds.map(([name, ofKind]) => ({
+      name,
+      expiries: ofKind.flatMap(({ expiresAt }) =>
+        expiresAt === null
+          ? []
+          : [
+              {
+                soon: DateTime.toEpochMillis(expiresAt) - now < expiresSoonMillis,
+                text: describeMoment(expiresAt, now),
+              },
+            ],
+      ),
+    })),
+  };
 }
 
 function describePlaces(

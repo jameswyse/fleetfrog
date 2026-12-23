@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::program::{Home, Program};
 use super::{Reading, account_key, decode};
 use crate::machine::AGENT_VERSION;
-use crate::protocol::LimitWindow;
+use crate::protocol::{LimitCredits, LimitReset, LimitWindow};
 use crate::time::Utc;
 
 const SHARED_LIMIT: &str = "codex";
@@ -31,6 +31,8 @@ struct Account {
 #[serde(rename_all = "camelCase")]
 struct Limits {
     account_id: Option<String>,
+    ordinary_usage_allowed: Option<bool>,
+    rate_limit_reset_credits: Option<Resets>,
     rate_limits: Bucket,
     rate_limits_by_limit_id: Option<BTreeMap<String, Bucket>>,
 }
@@ -42,6 +44,30 @@ struct Bucket {
     plan_type: Option<String>,
     primary: Option<Window>,
     secondary: Option<Window>,
+    credits: Option<Credits>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Credits {
+    has_credits: bool,
+    unlimited: bool,
+    balance: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Resets {
+    available_count: u32,
+    credits: Option<Vec<Reset>>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Reset {
+    status: String,
+    title: Option<String>,
+    expires_at: Option<i64>,
 }
 
 #[derive(Deserialize)]
@@ -50,6 +76,10 @@ struct Window {
     used_percent: f64,
     window_duration_mins: Option<u32>,
     resets_at: Option<i64>,
+}
+
+fn from_seconds(seconds: i64) -> Utc {
+    Utc::from_millis(seconds.saturating_mul(1000))
 }
 
 async fn ask(program: &mut Program, id: u8, method: &str, params: Value) -> io::Result<Value> {
@@ -82,15 +112,59 @@ fn read_windows((id, bucket): (String, Bucket)) -> impl Iterator<Item = LimitWin
             minutes: window.window_duration_mins,
             name: name.clone(),
             used_percent: window.used_percent.max(0.0),
-            resets_at: window
-                .resets_at
-                .map(|seconds| Utc::from_millis(seconds.saturating_mul(1000))),
+            resets_at: window.resets_at.map(from_seconds),
         })
+}
+
+fn read_credits(credits: Credits, included_usage_allowed: Option<bool>) -> Option<LimitCredits> {
+    let balance = credits
+        .balance
+        .and_then(|balance| balance.parse::<f64>().ok())
+        .filter(|balance| balance.is_finite());
+    let spendable =
+        credits.unlimited || (credits.has_credits && balance.is_none_or(|left| left > 0.0));
+
+    spendable.then(|| LimitCredits {
+        balance: balance.map(|left| left.max(0.0)),
+        unlimited: credits.unlimited,
+        paying: included_usage_allowed == Some(false),
+    })
+}
+
+fn read_resets(resets: Resets) -> Vec<LimitReset> {
+    let mut found: Vec<LimitReset> = resets
+        .credits
+        .into_iter()
+        .flatten()
+        .filter(|reset| reset.status == "available")
+        .map(|reset| LimitReset {
+            count: 1,
+            name: reset.title,
+            expires_at: reset.expires_at.map(from_seconds),
+        })
+        .collect();
+    let detailed = u32::try_from(found.len()).unwrap_or(u32::MAX);
+    let undetailed = resets.available_count.saturating_sub(detailed);
+
+    if undetailed > 0 {
+        found.push(LimitReset {
+            count: undetailed,
+            name: None,
+            expires_at: None,
+        });
+    }
+
+    found
 }
 
 fn read_reply(email: Option<String>, reply: Value) -> io::Result<Option<Reading>> {
     let limits: Limits = decode(reply)?;
     let plan = limits.rate_limits.plan_type.clone();
+    let credits = limits
+        .rate_limits
+        .credits
+        .clone()
+        .and_then(|credits| read_credits(credits, limits.ordinary_usage_allowed));
     let buckets = limits
         .rate_limits_by_limit_id
         .filter(|buckets| !buckets.is_empty())
@@ -103,6 +177,11 @@ fn read_reply(email: Option<String>, reply: Value) -> io::Result<Option<Reading>
         account: account_key(limits.account_id, email),
         plan,
         windows,
+        credits,
+        resets: limits
+            .rate_limit_reset_credits
+            .map(read_resets)
+            .unwrap_or_default(),
     }))
 }
 
@@ -181,6 +260,96 @@ mod tests {
             Some(Utc::from_millis(1_780_000_000_000))
         );
     }
+
+    fn read_with(fields: Value) -> Reading {
+        let mut reply = json!({"rateLimits": {"primary": {"usedPercent": 100}}});
+
+        for (key, value) in fields.as_object().unwrap() {
+            reply[key] = value.clone();
+        }
+
+        read_reply(None, reply).unwrap().unwrap()
+    }
+
+    #[test]
+    fn credits_pay_once_included_use_has_run_out() {
+        let credits = |allowed: Option<bool>, credits: Value| {
+            read_with(json!({
+                "ordinaryUsageAllowed": allowed,
+                "rateLimits": {"primary": {"usedPercent": 100}, "credits": credits},
+            }))
+            .credits
+        };
+        let some = json!({"hasCredits": true, "unlimited": false, "balance": "1250.5000"});
+        let found = |balance, unlimited, paying| {
+            Some(LimitCredits {
+                balance,
+                unlimited,
+                paying,
+            })
+        };
+
+        assert_eq!(
+            credits(Some(false), some.clone()),
+            found(Some(1250.5), false, true)
+        );
+        assert_eq!(
+            credits(Some(true), some.clone()),
+            found(Some(1250.5), false, false)
+        );
+        assert_eq!(credits(None, some), found(Some(1250.5), false, false));
+        assert_eq!(
+            credits(
+                Some(false),
+                json!({"hasCredits": true, "unlimited": true, "balance": null})
+            ),
+            found(None, true, true)
+        );
+        assert_eq!(
+            credits(
+                Some(false),
+                json!({"hasCredits": true, "unlimited": false, "balance": "unclear"})
+            ),
+            found(None, false, true)
+        );
+
+        for none in [
+            json!({"hasCredits": false, "unlimited": false, "balance": "0"}),
+            json!({"hasCredits": true, "unlimited": false, "balance": "0.00"}),
+            Value::Null,
+        ] {
+            assert_eq!(credits(Some(false), none), None);
+        }
+    }
+
+    #[test]
+    fn every_available_reset_is_counted_even_without_details() {
+        let resets = |available: u32, credits: Value| {
+            read_with(json!({
+                "rateLimitResetCredits": {"availableCount": available, "credits": credits},
+            }))
+            .resets
+        };
+        let full = json!({"status": "available", "title": "Full reset", "expiresAt": 1780000000});
+        let used = json!({"status": "redeemed", "title": "Full reset", "expiresAt": 1780000000});
+        let detailed = LimitReset {
+            count: 1,
+            name: Some("Full reset".into()),
+            expires_at: Some(Utc::from_millis(1_780_000_000_000)),
+        };
+        let undetailed = |count| LimitReset {
+            count,
+            name: None,
+            expires_at: None,
+        };
+
+        assert_eq!(resets(3, json!([full])), [detailed.clone(), undetailed(2)]);
+        assert_eq!(resets(2, Value::Null), [undetailed(2)]);
+        assert_eq!(resets(0, json!([full, used])), [detailed]);
+        assert_eq!(resets(0, json!([])), []);
+        assert_eq!(read_with(json!({})).resets, []);
+    }
+
     #[test]
     fn only_the_same_person_in_the_same_workspace_shares_an_account() {
         let account = |workspace: &str, email: Option<&str>| {

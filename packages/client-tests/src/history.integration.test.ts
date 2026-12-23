@@ -429,7 +429,7 @@ test(
           tool: "claude-code",
           home: "/private-folder",
           account: "private-account",
-          plan: "max",
+          plan: "Claude Ultra",
           windows: [{ ...window, resetsAt: DateTime.makeUnsafe(resetsAt) }],
         }),
       ]);
@@ -440,7 +440,7 @@ test(
         accounts: [
           {
             tool: "claude-code",
-            plan: "max",
+            plan: "Ultra",
             accountNumber: 1,
             ageSeconds: Schema.is(Count),
             readAt: /^\d{4}-\d{2}-\d{2}T/,
