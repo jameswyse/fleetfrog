@@ -21,14 +21,14 @@ Repeat these steps when you update the hub, then restart any running MCP servers
 
 To try an unreleased hub from a checkout, run `pnpm install --frozen-lockfile` and `pnpm --filter @fleetfrog/cli build` at the repository root. Install `apps/cli/dist/fleetfrog-cli.mjs` as above.
 
-## Connect a reader
+## Create a token
 
-1. Sign in to the dashboard and open **Settings › Clients**. Choose **Connect reader**.
-2. Name the client, choose **Selected projects only** and select the projects to share. The reader can see their Library items, folder paths and repository copies, and the hostname, operating system, hardware, online status and latest reading of the machines they're on. The default selection shares all current and future projects and everything in the Library.
-3. Choose **Review access**, check the selection, then choose **Create token** and **Show token**. Save the token in your secret manager before choosing **Done**. You can only reveal it once.
-4. To let the reader search and read collected conversations, choose **Edit access**, select **Allow reading sessions**, review the projects and choose **Save access**. This can expose prompts and tool results. A reader with session access to all current and future projects can also read your Claude Code, Codex and Grok Build plan limits, credit balance, pay-as-you-go spending and available limit resets.
+1. Sign in to the dashboard and open **Settings › Clients**. Choose **Create token**.
+2. Name the client, choose **Selected projects** and select the projects to share. The client can see their Library items, folder paths and repository copies, and the hostname, operating system, hardware, online status and latest reading of the machines they're on. **All projects** also shares new projects, everything in the Library, every machine's details, and active repository keys and labels across the fleet.
+3. Choose **Create token**, then **Copy token**. If your browser can't copy, choose **Show token**. Save the token in your secret manager before choosing **Done**, because you won't see it again.
+4. To let the client search and read collected conversations, choose **Edit**, select **Allow reading sessions**, then choose **Save access**. This can expose prompts and tool results. A client with selected projects can read a session only if it can read every project the hub recorded for that session. A client with session access to all projects can also read your Claude Code, Codex and Grok Build plan limits, credit balance, pay-as-you-go spending and available limit resets.
 
-Use a separate grant per client so you can revoke each one independently. To remove a client's access, choose **Revoke access**. The hub checks the grant on each call.
+Create a separate token for each client so you can revoke each one independently. To remove a client's access, choose **Revoke**, then **Revoke access**. The hub checks the token on each call.
 
 ## Run a command
 

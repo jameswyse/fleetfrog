@@ -138,7 +138,8 @@ const messages = {
   LibraryChecksumNeeded: "Give the SHA-256 checksum of every file.",
   LibraryFileMissing:
     "That file isn't in this version, or the hub no longer has it. Check the path against the version's files.",
-  LibraryFileTooLarge: "A file is larger than the hub allows. The owner can raise the limit.",
+  LibraryFileTooLarge:
+    "A file is over the maximum upload size. An admin can raise it in Settings › Library.",
   LibraryFileUnexpected: "That file wasn't listed when the save started. Start a new save.",
   LibraryFull:
     "The hub doesn't have enough free space. Tell the owner, because nothing else can be saved until there is.",

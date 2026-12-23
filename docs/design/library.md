@@ -130,5 +130,5 @@ Comparing two versions side by side, comments that an agent can read back, and s
 1. **FleetFrog keeps every version** until you delete one, and shows how much space each item uses. Deleting old versions automatically could remove the one a result points to.
 2. **Deleted items go to the trash for 30 days**, where you can restore them.
 3. **The Library opens as a list**, with a grid in View.
-4. **A file can be up to 2 GB.** The owner can change this in Settings. FleetFrog also refuses a save that would leave the storage nearly full.
+4. **The maximum upload size is 2 GB.** An admin can change it in **Settings › Library**. FleetFrog also refuses a save that would leave the storage nearly full.
 5. **Every account gets its own private Library**, including people who aren't admins.

@@ -23,7 +23,6 @@ import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/Ov
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { SaveState } from "../settings/SaveState.ts";
-import { CostNote } from "../usage/CostNote.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { editorProps, Page } from "./directoryModel.ts";
@@ -316,8 +315,6 @@ export const ProjectsOverview = Html.component({
                   Button(h, { onPress: Message.ShowedAll() }).children("Show all projects"),
                 ),
           ),
-          !view.hiddenColumns.includes("cost") &&
-            CostNote(h, { costs, failed: AsyncResult.isFailure(h.queries.usage), by: "project" }),
           dialogs,
         );
     },
