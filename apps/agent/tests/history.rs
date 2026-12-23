@@ -813,7 +813,7 @@ async fn links_children_and_forks_to_the_sessions_they_came_from() {
         json!({
             "forked_from_id":ONE,
             "parent_thread_id":ONE,
-            "git":{"repository_url":"https://user:synthetic_marker@example.test/Fruit/Mango.git"}
+            "git":{"repository_url":"https://user:synthetic_marker_1@example.test/Fruit/Mango.git"}
         }),
     );
     let spawned = json!({"source":{"subagent":{"thread_spawn":{"parent_thread_id":ONE}}}});
@@ -994,7 +994,7 @@ async fn filters_secrets_and_private_content_and_keeps_calls_and_usage() {
     assert_eq!(events[4]["call"], "call_one");
     assert_eq!(
         events[4]["body"],
-        "failed Result_50%/end.ts\n[redacted]\nhttps://example.test/log"
+        "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://example.test/log"
     );
     assert_eq!(events[6]["kind"], "gap");
     assert_eq!(events[7]["body"], "Fixed by switching to revision two.");
@@ -1068,14 +1068,14 @@ async fn deepseek_filters_the_whole_reply_and_keeps_only_original_tool_results()
         json!({"type":"user/message","data":{"source":{"kind":"runtime-context"},"content":"Setup"}}),
         json!({"type":"user/message","data":{"source":{"kind":"user"},"content":"Read the file"}}),
         json!({"type":"assistant/message","data":{"message":{"id":"a","content":[
-            {"type":"text","text":"password:"},{"type":"text","text":"invented-marker"}
+            {"type":"text","text":"password:"},{"type":"text","text":"invented-marker-1"}
         ]}}}),
         json!({"type":"assistant/message","data":{"message":{"id":"b","content":[
-            {"type":"text","text":"Authorization: Bearer "},{"type":"text","text":"invented-marker"}
+            {"type":"text","text":"Authorization: Bearer "},{"type":"text","text":"invented-marker-1"}
         ]}}}),
         json!({"type":"tool/call","data":{"name":"read","callId":"call_ab|fc_cd","arguments":"fruit.txt"}}),
         json!({"type":"tool/result","data":{"message":{"toolCallId":"call_ab|fc_cd","content":[
-            {"type":"text","text":"First\nAuthorization: Bearer "},{"type":"text","text":"invented-marker"}
+            {"type":"text","text":"First\nAuthorization: Bearer "},{"type":"text","text":"invented-marker-1"}
         ]}}}),
         json!({"type":"tool/result","surfaceOp":{"op":"replace","startSeq":3,"endSeq":3},"data":{"message":{"toolCallId":"call_ab|fc_cd","content":"Shorter"}}}),
     ];
@@ -1094,10 +1094,10 @@ async fn deepseek_filters_the_whole_reply_and_keeps_only_original_tool_results()
         [
             "",
             "Read the file",
-            "[redacted]",
-            "[redacted]",
+            "password:[redacted]",
+            "Authorization: Bearer [redacted]",
             "fruit.txt",
-            "First\n[redacted]"
+            "First\nAuthorization: Bearer [redacted]"
         ]
     );
     let call = events.iter().find(|event| event["kind"] == "call").unwrap();
@@ -1273,7 +1273,7 @@ async fn grok_keeps_turns_in_order_and_leaves_missing_or_inconsistent_usage_unkn
     let dir = format!("{root}/agent-transcripts/agent-{ONE}");
     let db = grok_database(&world, root);
     db.execute_batch(&format!(r#"
-        update agents set name='password=private-title', workspace_ref='/orchard/token=private-folder';
+        update agents set name='password=private-title-1', workspace_ref='/orchard/token=private-folder-1';
         insert into runs values('agent-{ONE}','run-3',3,'unknown','2026-06-03T11:00:00.000Z',null,
         '{{"inputTokens":20,"cacheReadTokens":80,"cacheWriteTokens":0,"outputTokens":2,"totalTokens":22}}',null);
         insert into runs values('agent-{ONE}','run-2',2,'grok-4.7','2026-06-03T10:30:00.000Z',null,

@@ -27,7 +27,7 @@ fn push_capped(text: &mut String, more: &str, limit: usize) {
 }
 
 static USER_INFO: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r#"://(?:[^\s/"\\]|\\+u)*@"#).unwrap());
+    LazyLock::new(|| Regex::new(r#"://(?:[^\s/?#"\\]|\\+u)*@"#).unwrap());
 
 /// Removes the user name and password a URL can carry, as `https://user:token@host/…` does, so a
 /// line of Git's output never brings credentials to the hub.
@@ -234,8 +234,13 @@ mod tests {
                 "postgres://db.test/orchard"
             );
         }
-        let pair = r#"{"site":"https://orchard.test","owner":"robin@orchard.test"}"#;
-        assert_eq!(redact_credentials(pair), pair);
+        for text in [
+            r#"{"site":"https://orchard.test","owner":"robin@orchard.test"}"#,
+            "https://orchard.test?owner=robin@example.test",
+            "https://orchard.test#robin@example.test",
+        ] {
+            assert_eq!(redact_credentials(text), text);
+        }
 
         let output = ActionOutput::new();
 
