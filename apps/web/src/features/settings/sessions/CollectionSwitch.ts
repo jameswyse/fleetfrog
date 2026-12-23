@@ -3,10 +3,10 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
+import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { save, SaveState, SaveStatus } from "../SaveState.ts";
 import { CollectedText, longCollectedText } from "./collectedText.ts";
 
 const Message = UiSchema.TaggedEnum({

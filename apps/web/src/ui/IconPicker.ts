@@ -11,7 +11,7 @@ import { PickedIcon } from "./PickedIcon.ts";
 import { drawImage } from "./resizeImage.ts";
 import { SymbolGrid } from "./SymbolGrid.ts";
 
-export const IconEvents = UiSchema.TaggedEnum({
+const IconEvents = UiSchema.TaggedEnum({
   ChangedIcon: { icon: DirectoryIcon },
   StartedReading: {},
   RefusedImage: { message: Schema.String },
@@ -117,7 +117,7 @@ function isAccepted(file: File) {
   return imageMediaTypes.some((type) => type === file.type) && file.size <= 5 * 1024 * 1024;
 }
 
-export const readIcon = Command.make(
+const readIcon = Command.make(
   "web/ReadIcon",
   { args: { file: Schema.instanceOf(File) }, mode: "switch" },
   ({ file }) =>

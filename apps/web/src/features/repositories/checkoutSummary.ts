@@ -7,7 +7,7 @@ import type {
   PullRequest,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 export type CheckoutSummary =
   | { readonly _tag: "Unreadable"; readonly message: string }
@@ -122,8 +122,4 @@ export function repositoryMatches(options: {
 
     return options.filter === "changes" ? summary.hasChanges : summary.outOfSync;
   });
-}
-
-export function checkoutKey({ machineId, checkout }: MachineCheckout): string {
-  return `${machineId}:${checkout.path}`;
 }

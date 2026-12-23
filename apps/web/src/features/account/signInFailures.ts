@@ -21,7 +21,7 @@ const copy = {
   WrongAdminAccount:
     "Sign in with the provider account linked to your admin account, or use the same email address when linking it for the first time.",
   NotInAdminGroup:
-    "You aren't in the provider's admin group, so turning this on would lock you out of Settings.",
+    "You aren't in the provider's admin group. Join it, or clear the admin group, then try again.",
   EmailTaken:
     "Another FleetFrog user already has your email. If it's yours, ask your provider's admin to mark it verified.",
 } satisfies Record<SignInFailure, string>;

@@ -15,16 +15,13 @@ export function visibleSpaces(value: string) {
     : value;
 }
 
-export function projectName(snapshot: ProjectSnapshot | null, id: string | null) {
-  if (id === null) {
-    return "No project";
-  }
+const unknownProject = "Unknown project";
 
-  const projects = snapshot?.projects ?? [];
+export function projectName({ projects }: ProjectSnapshot, id: string) {
   const project = projects.find((p) => p.projectId === id);
 
   if (!project) {
-    return id;
+    return unknownProject;
   }
 
   const prefix = id.slice(0, 8);
@@ -46,7 +43,7 @@ export function projectTitle(snapshot: ProjectSnapshot, { projectId, name }: Pro
 export function projectTitleById(snapshot: ProjectSnapshot | null, id: string) {
   const project = snapshot?.projects.find(({ projectId }) => projectId === id);
 
-  return snapshot && project ? projectTitle(snapshot, project) : id;
+  return snapshot && project ? projectTitle(snapshot, project) : unknownProject;
 }
 
 export function repositoryTitle({ title, key, copies }: ProjectLink) {

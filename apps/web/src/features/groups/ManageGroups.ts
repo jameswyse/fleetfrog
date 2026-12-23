@@ -8,8 +8,8 @@ import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 
-import { SaveState } from "../settings/SaveState.ts";
 import { ArrangeGroups, Group } from "./groupCommands.ts";
 import { GroupEditor } from "./GroupEditor.ts";
 import { groupIcon } from "./groupIcon.ts";

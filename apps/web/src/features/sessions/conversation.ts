@@ -1,5 +1,6 @@
 import { Html } from "effect/ui/html";
 
+import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { CopyMessage } from "./CopyMessage.ts";
@@ -15,18 +16,15 @@ import type { Message, Turn } from "./sessionTurns.ts";
 
 export const conversationEvent = Html.ref("Session event", "div");
 
-export const anchorClass = "scroll-mt-32 rounded-lg ";
+const anchorClass = "scroll-mt-32 rounded-lg ";
 
-const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
-const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
-
-export function timeOf<M>(h: Html.H<M>, at: string | null, format = time) {
+export function timeOf<M>(h: Html.H<M>, at: string | null, format = timeOfDay) {
   const date = instant(at)?.epochMilliseconds;
 
   return (
     date !== undefined &&
     at !== null &&
-    h.time.attrs({ datetime: at, title: full.format(date) }).children(format.format(date))
+    h.time.attrs({ datetime: at, title: dateAndTime.format(date) }).children(format.format(date))
   );
 }
 

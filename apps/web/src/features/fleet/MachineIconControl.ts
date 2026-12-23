@@ -10,11 +10,10 @@ import { Icon } from "#/ui/Icon.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { resizeImage } from "#/ui/resizeImage.ts";
+import { save, SaveState } from "#/ui/SaveState.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { NamedMachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
-
-import { save, SaveState } from "../settings/SaveState.ts";
 
 import type { MachineIconChoice } from "@fleetfrog/protocol/domain/machineIcon";
 

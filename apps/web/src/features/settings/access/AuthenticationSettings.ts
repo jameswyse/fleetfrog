@@ -8,12 +8,12 @@ import { signInFailureMessage } from "#/features/account/signInFailures.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 
-import { save, SaveState, SaveStatus } from "../SaveState.ts";
-import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 import { LiveAuth } from "./liveAccess.ts";
 import { Method, MethodDialog } from "./MethodDialog.ts";
 import { UserDialog } from "./UserDialog.ts";

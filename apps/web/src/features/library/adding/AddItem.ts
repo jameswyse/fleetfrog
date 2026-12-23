@@ -9,10 +9,10 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { FileButton } from "#/ui/FileButton.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 import { Select } from "#/ui/Select.ts";
 import { LibrarySave, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
-import { filesLabel } from "../libraryLabels.ts";
 import { describeProblems, titleFrom, whyNotReady } from "./chosenFiles.ts";
 import { Upload, UploadItem } from "./UploadItem.ts";
 
@@ -244,7 +244,8 @@ export const AddItem = Html.component({
             .attr("role", "status")
             .class("sr-only")
             .children(
-              uploading && (interrupted ? interruption : `Uploading ${filesLabel(files.length)}.`),
+              uploading &&
+                (interrupted ? interruption : `Uploading ${plural(files.length, "file")}.`),
             ),
           uploading
             ? [

@@ -4,7 +4,7 @@ import { Query } from "effect/ui";
 
 import { Hub } from "./Hub.ts";
 
-export const DashboardVersionState = Schema.Literals(["Current", "Replaced", "Incompatible"]);
+const DashboardVersionState = Schema.Literals(["Current", "Replaced", "Incompatible"]);
 
 const runningScript = Effect.sync(() => {
   const script = document.querySelector<HTMLScriptElement>('script[type="module"][src]');

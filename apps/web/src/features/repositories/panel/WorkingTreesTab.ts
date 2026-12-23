@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { canRun } from "#/rpc/viewerRole.ts";
 import { folderName } from "#/ui/folderName.ts";
 import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
@@ -14,7 +15,7 @@ import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
 import { ReviewProps } from "../../cleanup/worktreeReview.ts";
 import { cellFor } from "../cellSummary.ts";
 import { outlineCell, workingTreesOf, type CloneOutline } from "../workingTrees.ts";
-import { panelQueries, canRun, runsOf } from "./panelQueries.ts";
+import { panelQueries, runsOf } from "./panelQueries.ts";
 import { ParkedBranches } from "./ParkedBranches.ts";
 import { StashesSection } from "./StashesSection.ts";
 import { SuggestedActions } from "./SuggestedActions.ts";

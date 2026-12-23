@@ -14,11 +14,11 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { SettingsSection } from "../SettingsSection.ts";
 import { LiveAuth, LiveUsers } from "./liveAccess.ts";
 import { UserAction, UserDialog } from "./UserDialog.ts";
 

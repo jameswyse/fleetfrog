@@ -12,7 +12,7 @@ import type { Day, SearchText } from "./sessionQueries.ts";
 
 type SessionsRoute = Extract<AppRoute, { _tag: "Sessions" }>;
 
-export interface SessionListing {
+interface SessionListing {
   readonly owner: string;
   readonly route: SessionsRoute;
   readonly shown: boolean;

@@ -9,7 +9,7 @@ import type {
 } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-export type BranchStanding =
+type BranchStanding =
   | { readonly _tag: "Merged" }
   | { readonly _tag: "MergedPullRequest"; readonly pullRequest: MergedPullRequest }
   | { readonly _tag: "Pushed" }
@@ -22,12 +22,12 @@ export interface TidyCandidate {
   readonly isDefault: boolean;
 }
 
-export interface KeptBranch {
+interface KeptBranch {
   readonly name: string;
   readonly reason: string;
 }
 
-export interface BranchTidying {
+interface BranchTidying {
   readonly candidates: ReadonlyArray<TidyCandidate>;
   readonly kept: ReadonlyArray<KeptBranch>;
   readonly ignored: ReadonlyArray<string>;

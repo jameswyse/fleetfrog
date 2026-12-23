@@ -14,7 +14,7 @@ import type { MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
 import type { MergeProof } from "../branches/branchTidying.ts";
 
-export type WorkingTreeLifecycle =
+type WorkingTreeLifecycle =
   | { readonly _tag: "Active" }
   | { readonly _tag: "Finished"; readonly pullRequest: number | null }
   | { readonly _tag: "RemoteGone" };

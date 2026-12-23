@@ -3,12 +3,11 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
+import { save, SaveState } from "#/ui/SaveState.ts";
 import { Select } from "#/ui/Select.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
-
-import { save, SaveState } from "../settings/SaveState.ts";
 
 const Message = UiSchema.TaggedEnum({
   Chose: { groupId: Schema.NullOr(MachineGroupId) },

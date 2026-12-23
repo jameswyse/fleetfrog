@@ -8,10 +8,9 @@ import { Avatar } from "#/ui/Avatar.ts";
 import { Button } from "#/ui/Button.ts";
 import { FileButton } from "#/ui/FileButton.ts";
 import { resizeImage } from "#/ui/resizeImage.ts";
+import { saveFailure, SaveStatus, SaveState } from "#/ui/SaveState.ts";
+import { SettingsSection, SettingsRow } from "#/ui/SettingsSection.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
-
-import { saveFailure, SaveStatus, SaveState } from "../settings/SaveState.ts";
-import { SettingsSection, SettingsRow } from "../settings/SettingsSection.ts";
 
 const PictureFile = Schema.NullOr(Schema.instanceOf(File));
 

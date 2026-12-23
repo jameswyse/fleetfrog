@@ -2,6 +2,7 @@ import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { plural } from "#/ui/plural.ts";
 
@@ -16,8 +17,6 @@ import type { SessionPlaces } from "../sessionsView.ts";
 import type { DatedGroup, GroupedSession, Period, SessionGroup } from "./sessionGroups.ts";
 
 export const sessionName = Html.ref("Started session", "a");
-
-const dates = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
 const exactTimes = new Intl.DateTimeFormat(undefined, {
   month: "short",
@@ -68,7 +67,7 @@ function groupHeading<M>(h: Html.H<M>, group: SessionGroup) {
                 .class("block font-medium tabular-nums")
                 .children(
                   group.kind === "dated"
-                    ? dates.formatRange(group.start, group.end)
+                    ? dateAndTime.formatRange(group.start, group.end)
                     : "Start time unknown",
                 ),
               " ",

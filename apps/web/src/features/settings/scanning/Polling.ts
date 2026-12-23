@@ -2,9 +2,8 @@ import { Effect, Layer, Schema, Semaphore, Stream, Struct, SubscriptionRef } fro
 import { Command, Query } from "effect/ui";
 
 import { Hub, requestError, WriteRejected } from "#/rpc/Hub.ts";
+import { saveFailure, SaveState } from "#/ui/SaveState.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
-
-import { saveFailure, SaveState } from "../SaveState.ts";
 
 export const Name = Schema.Literals(Struct.keys(PollingSettings.fields));
 

@@ -4,6 +4,7 @@ import { HtmlCommand, Html } from "effect/ui/html";
 import { CircleDashed, FolderDown, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { isAdmin } from "#/rpc/viewerRole.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { cloneSource, suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
@@ -23,7 +24,7 @@ import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, latestCloneFor } from "../../actions/runLookup.ts";
 import { StartBatch, startBatch, batchResults } from "../../actions/StartBatch.ts";
 import { focusPanel } from "./PanelHeader.ts";
-import { isAdmin, panelQueries, runsOf } from "./panelQueries.ts";
+import { panelQueries, runsOf } from "./panelQueries.ts";
 import { PanelSection } from "./PanelSection.ts";
 
 import type { ActionRun } from "@fleetfrog/protocol/domain/activity";

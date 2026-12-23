@@ -6,6 +6,7 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -120,11 +121,6 @@ function eventRow<M>(
   );
 }
 
-const momentFormat = new Intl.DateTimeFormat(undefined, {
-  dateStyle: "medium",
-  timeStyle: "short",
-});
-
 const linkClass = "text-sm text-accent-text underline-offset-2 hover:underline";
 
 function olderHref(
@@ -199,7 +195,7 @@ export const AuditLogPage = Html.component({
         content: [
           before !== undefined &&
             h.p.class("mb-3 text-sm text-ink-muted").children(
-              `Entries up to ${momentFormat.format(DateTime.toEpochMillis(before))}. `,
+              `Entries up to ${dateAndTime.format(DateTime.toEpochMillis(before))}. `,
               h.a
                 .attr("href", AppRoute.AuditLog.href({ search: newest }))
                 .class(linkClass)

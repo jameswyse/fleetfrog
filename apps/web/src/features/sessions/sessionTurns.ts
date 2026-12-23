@@ -3,7 +3,7 @@ import type { ConversationEntry, SessionOutline } from "@fleetfrog/protocol/doma
 export type Message = Extract<ConversationEntry, { kind: "user" | "assistant" }>;
 export type Step = Exclude<ConversationEntry, Message>;
 
-export type Block =
+type Block =
   | { readonly kind: "message"; readonly message: Message }
   | { readonly kind: "steps"; readonly steps: readonly [Step, ...Step[]] };
 
@@ -83,7 +83,7 @@ export function anchorOf(turns: ReadonlyArray<Turn>, ordinal: number) {
   )?.anchor;
 }
 
-export function promptAt(prompts: SessionOutline["prompts"], ordinal: number) {
+function promptAt(prompts: SessionOutline["prompts"], ordinal: number) {
   return prompts.findLastIndex((prompt) => prompt.ordinal <= ordinal);
 }
 

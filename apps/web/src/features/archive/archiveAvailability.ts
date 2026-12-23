@@ -10,7 +10,7 @@ import { machineBlocker } from "../actions/actionAvailability.ts";
 import type { Checkout, LinkedWorktree } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
-export interface FolderMove {
+interface FolderMove {
   readonly from: string;
   readonly to: string;
 }
@@ -24,7 +24,7 @@ export type ArchivePlan =
   | { readonly _tag: "NeedsFolder"; readonly problem: string | null }
   | { readonly _tag: "Blocked"; readonly reason: string };
 
-export type UnarchivePlan =
+type UnarchivePlan =
   | { readonly _tag: "Ready"; readonly destination: string }
   | { readonly _tag: "Blocked"; readonly reason: string };
 

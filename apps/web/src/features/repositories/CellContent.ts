@@ -72,7 +72,7 @@ export function CellState<M>(h: Html.H<M>, cell: CellSummary) {
     : Glyph(h, { className: "text-clean", symbol: "✓", meaning: "Clean and up to date" });
 }
 
-export function describeHoldings(cell: CellSummary): string {
+function describeHoldings(cell: CellSummary) {
   return [
     cell.branches > 1 && plural(cell.branches, "branch", "branches"),
     cell.worktrees > 0 && plural(cell.worktrees, "worktree"),

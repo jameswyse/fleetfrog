@@ -5,7 +5,7 @@ import { Predicate, Record, Struct } from "effect";
 
 import { startsLog } from "@fleetfrog/protocol/transcript/pastedCode";
 
-export type CodeColour = "comment" | "string" | "keyword" | "number" | "inserted" | "deleted";
+type CodeColour = "comment" | "string" | "keyword" | "number" | "inserted" | "deleted";
 
 export interface ColouredRange {
   readonly from: number;
