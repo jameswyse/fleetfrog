@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { AgentRpcs, CurrentMachine, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
@@ -18,6 +19,7 @@ import { InspectionRequests } from "./inspectionRequests.ts";
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const auth = yield* AuthSettingsStore;
     const history = yield* HistoryIngest;
     const sessions = yield* AgentSessions;
     const machines = yield* MachineStore;
@@ -77,7 +79,11 @@ export const AgentHandlers = AgentRpcs.toLayer(
           const { id } = yield* CurrentMachine;
 
           return yield* recordLimits({ machine: id, homes, online: yield* sessions.online });
-        }).pipe(Effect.provideService(SqlClient.SqlClient, sql), rpcStorage),
+        }).pipe(
+          Effect.provideService(SqlClient.SqlClient, sql),
+          Effect.provideService(AuthSettingsStore, auth),
+          rpcStorage,
+        ),
       HistoryPositions: (payload) => CurrentMachine.use(({ id }) => history.positions(id, payload)),
       HistoryBatch: (payload) => CurrentMachine.use(({ id }) => history.append(id, payload)),
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),

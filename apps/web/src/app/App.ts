@@ -6,8 +6,10 @@ import { Html } from "effect/ui/html";
 import { LoginPage } from "#/features/account/LoginPage.ts";
 import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
 import { AppShell, Reload } from "#/features/shell/AppShell.ts";
+import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
+import { isEditing } from "#/ui/isEditing.ts";
 import { pageLoadingMark, settingsLoadingMark } from "#/ui/Loading.ts";
 
 import { redirectFor } from "./redirectFor.ts";
@@ -25,6 +27,14 @@ class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLoc
     ),
   );
 }
+
+const ReloadUnlessEditing = Command.make("web/ReloadUnlessEditing", { args: {} }, () =>
+  Effect.sync(() => {
+    if (!isEditing(document)) {
+      window.location.reload();
+    }
+  }),
+);
 
 function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
   return besideSettingsMenu(route) ? settingsLoadingMark(h) : pageLoadingMark(h);
@@ -48,18 +58,43 @@ function shellKey(route: AppRoute, owner: ReturnType<typeof viewer>) {
 }
 
 const location = Schema.Struct({ route: AppRoute, hash: Schema.String });
-const Message = UiSchema.TaggedEnum({ ChangedRoute: location.fields, RequestedReload: {} });
+
+const Message = UiSchema.TaggedEnum({
+  ChangedRoute: location.fields,
+  RequestedReload: {},
+  BecameIncompatible: {},
+});
 
 export const App = Html.component({
   name: "App",
   props: location,
   model: location,
   message: Message,
-  queries: { session: { query: CurrentSession, args: () => ({}) } },
+  queries: {
+    session: { query: CurrentSession, args: () => ({}) },
+    version: {
+      query: DashboardVersion,
+      args: () => ({}),
+      onChange: (version) =>
+        AsyncResult.isSuccess(version) && version.value === "Incompatible"
+          ? Message.BecameIncompatible()
+          : undefined,
+    },
+  },
 }).make({
   init: ($) => $.props,
   update: {
     ChangedRoute: ($, { route, hash }) => {
+      const { version } = $.queries;
+
+      if (
+        route._tag !== $.model.route._tag &&
+        AsyncResult.isSuccess(version) &&
+        version.value !== "Current"
+      ) {
+        return $.run(Reload.make({}).pipe(Command.asNoop));
+      }
+
       const next = $.set({ route, hash });
       const change = [$.model.route._tag, route._tag].join(" to ");
 
@@ -77,6 +112,7 @@ export const App = Html.component({
       }
     },
     RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
+    BecameIncompatible: ($) => $.run(ReloadUnlessEditing.make({}).pipe(Command.asNoop)),
   },
   subscriptions: ({ model }) => [
     Router.subscription(AppRoute, model.route, (route, { hash }) =>

@@ -1,14 +1,19 @@
-import { DateTime, Effect, Fiber, Layer, Option, Stream } from "effect";
+import { randomUUID } from "node:crypto";
+
+import { NodeFileSystem } from "@effect/platform-node";
+import { DateTime, Effect, Fiber, FileSystem, Layer, Option, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
@@ -16,8 +21,10 @@ import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
 import { demoMachines, demoRepositories } from "../demo/demoFleetData.ts";
 import { machineInfo, buildWorld, renderCheckouts } from "../demo/demoWorld.ts";
-import { HubServices } from "../hubServices.ts";
+import { HubServices, StoredServices } from "../hubServices.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
+import { TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 
 const services = Layer.mergeAll(
@@ -27,6 +34,54 @@ const services = Layer.mergeAll(
   DashboardHandlers,
   DashboardAuthenticationLive,
 ).pipe(Layer.provideMerge(HubServices), Layer.provideMerge(testHubConfig({ demo: true })));
+
+test(
+  "a run that a hub restart cut off ends as interrupted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const dataDirectory = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped());
+      const database = Layer.succeedContext(yield* Layer.build(TestDatabase));
+
+      const store = yield* ActivityStore.pipe(
+        Effect.provide(ActivityStore.layer.pipe(Layer.provide(database))),
+      );
+
+      const batchId = BatchId.make(randomUUID());
+
+      yield* store.createBatch({
+        id: batchId,
+        kind: "Fetch",
+        scope: { _tag: "All" },
+        requestedAt: yield* DateTime.now,
+        requestedBy: null,
+        runs: [
+          {
+            id: RunId.make(randomUUID()),
+            machineId: MachineId.make(randomUUID()),
+            machineName: "Studio",
+            repositoryKey: null,
+            repositoryName: "orchard",
+            path: "/orchard",
+            request: { _tag: "Fetch", path: "/orchard" },
+            outcome: null,
+          },
+        ],
+      });
+
+      yield* Layer.build(StoredServices).pipe(
+        Effect.provide(
+          configuredStore.pipe(
+            Layer.provideMerge(Layer.merge(database, testHubConfig({ dataDirectory }))),
+          ),
+        ),
+      );
+
+      assert.match((yield* store.batch(batchId)).runs, [
+        { run: { state: { _tag: "Finished", outcome: { _tag: "Interrupted" } } } },
+      ]);
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  ),
+);
 
 const connected = Effect.gen(function* () {
   const dashboard = yield* RpcTest.makeClient(DashboardRpcs);

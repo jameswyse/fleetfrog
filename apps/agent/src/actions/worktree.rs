@@ -1,10 +1,12 @@
 use super::archive::Folders;
 use super::git_actions::delete_branches;
 use crate::discovery::recovery_checkout;
-use crate::inspect::inspect_worktree;
+use crate::git::list_worktrees;
+use crate::inspect::{inspect_worktree, read_uncommitted_files};
 use crate::process::{GitAction, GitError, run_git_action};
 use crate::protocol::{
-    ActionOutcome, ActionResult, BranchAtCommit, SkipReason, WorktreeInspection, skipped, succeeded,
+    ActionOutcome, ActionResult, BranchAtCommit, SkipReason, WorktreeInspection, failed, skipped,
+    succeeded,
 };
 use crate::time::{Utc, stash_date};
 
@@ -40,6 +42,16 @@ pub async fn remove_worktree(
     )
     .await?;
     let path = &survivor.path;
+
+    if !list_worktrees(path)
+        .await?
+        .iter()
+        .any(|record| record.path == worktree)
+    {
+        return Ok(skipped(SkipReason::NoSuchWorktree));
+    }
+
+    let uncommitted_before = read_uncommitted_files(worktree).await.ok();
     let Some(inspection) =
         inspect_worktree(path, &repository.common_directory, worktree, context.cancel).await?
     else {
@@ -47,9 +59,7 @@ pub async fn remove_worktree(
     };
 
     if let Some(nested) = &inspection.nested_repository {
-        return Ok(crate::protocol::failed(
-            crate::inspect::nested_repository_problem(nested),
-        ));
+        return Ok(failed(crate::inspect::nested_repository_problem(nested)));
     }
 
     if inspection.fingerprint != fingerprint {
@@ -90,34 +100,44 @@ pub async fn remove_worktree(
         (None, Some(sha)) => keep_detached_commits(path, sha, context).await?,
         _ => 0,
     };
-    let unchanged = crate::git::list_worktrees(path)
-        .await?
-        .into_iter()
-        .any(|record| {
-            record.path == worktree
-                && record.sha == inspection.sha
-                && record.branch == inspection.branch
-                && record.locked == inspection.locked
-                && record.prunable == inspection.missing.is_some()
-        });
-    if !unchanged {
-        if changed_files > 0 {
-            return Ok(crate::protocol::failed(if discarded {
-                "The worktree changed during cleanup. It was kept. You can restore the discarded changes from Trash."
-            } else {
-                "The worktree changed during cleanup. It was kept. Check its stashes for your changes."
-            }));
+    let unchanged = list_worktrees(path).await?.into_iter().any(|record| {
+        record.path == worktree
+            && record.sha == inspection.sha
+            && record.branch == inspection.branch
+            && record.locked == inspection.locked
+            && record.prunable == inspection.missing.is_some()
+    });
+    let changed = || {
+        if changed_files == 0 {
+            skipped(SkipReason::ChangedSinceInspection)
+        } else if discarded {
+            failed(
+                "The worktree changed during cleanup. It was kept. You can restore the discarded changes from Trash.",
+            )
+        } else {
+            failed(
+                "The worktree changed during cleanup. It was kept. Check its stashes for your changes.",
+            )
         }
-        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    };
+
+    if !unchanged {
+        return Ok(changed());
     }
     if inspection.missing.is_none() {
         if let Some(nested) = crate::inspect::nested_repository(worktree).await? {
-            return Ok(crate::protocol::failed(
-                crate::inspect::nested_repository_problem(&nested),
-            ));
+            return Ok(failed(crate::inspect::nested_repository_problem(&nested)));
         }
         if !crate::git::links_back(worktree, &repository.common_directory) {
-            return Ok(skipped(SkipReason::ChangedSinceInspection));
+            return Ok(changed());
+        }
+
+        let now = read_uncommitted_files(worktree).await?;
+        let nothing_saved_since = !now.has_changes
+            && uncommitted_before.is_some_and(|before| before.ignored == now.ignored);
+
+        if !nothing_saved_since {
+            return Ok(changed());
         }
     }
     let mut args = vec!["worktree", "remove"];

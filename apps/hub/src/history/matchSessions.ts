@@ -135,7 +135,8 @@ export const repositoriesWithoutProject = Effect.fn("History.repositoriesWithout
     return yield* sql`select repository,count(*)::integer as sessions,
         ${isoTime(sql, sql`max(active_at)`)} as "activeAt"
       from retained_history_sessions h
-      where owner=${owner} and project is null and repository is not null and not ${hasParent(sql)}
+      where owner=${owner} and project is null and repository is not null and copy_of is null
+        and not ${hasParent(sql)}
       group by repository order by max(active_at) desc nulls last,repository`.pipe(
       Effect.flatMap(decodeRepositories),
     );

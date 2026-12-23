@@ -61,6 +61,7 @@
         "$TURBO_ROOT$/tools/database/localDockerArgs.ts",
         "$TURBO_ROOT$/tools/database/startPostgres.ts",
         "$TURBO_ROOT$/tools/database/withPostgres.ts",
+        "$TURBO_ROOT$/tools/e2e/**",
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json"
@@ -97,6 +98,7 @@
         "$TURBO_ROOT$/.github/**",
         "$TURBO_ROOT$/package.json",
         "$TURBO_ROOT$/pnpm-workspace.yaml",
+        "$TURBO_ROOT$/compose.yaml",
         "$TURBO_ROOT$/turbo.json",
         "$TURBO_ROOT$/tsconfig.json",
         "$TURBO_ROOT$/tsconfig.base.json",
@@ -105,7 +107,7 @@
         "$TURBO_ROOT$/oxfmt.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/.vscode/**",
-        "$TURBO_ROOT$/tests/e2e/**",
+        "$TURBO_ROOT$/tests/**",
         "$TURBO_ROOT$/e2e.config.ts",
         "$TURBO_ROOT$/package.json"
       ],
@@ -126,7 +128,7 @@
         "$TURBO_ROOT$/tsconfig.node.json",
         "$TURBO_ROOT$/oxfmt.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
-        "$TURBO_ROOT$/tests/e2e/**",
+        "$TURBO_ROOT$/tests/**",
         "$TURBO_ROOT$/e2e.config.ts",
         "$TURBO_ROOT$/package.json"
       ],
@@ -139,7 +141,7 @@
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json",
         "$TURBO_ROOT$/tsconfig.tooling.json",
-        "$TURBO_ROOT$/tests/e2e/**",
+        "$TURBO_ROOT$/tests/**",
         "$TURBO_ROOT$/e2e.config.ts",
         "$TURBO_ROOT$/package.json"
       ],

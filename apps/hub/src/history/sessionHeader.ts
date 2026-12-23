@@ -1,3 +1,4 @@
+import { conversationSessions, isEarlierCopy } from "./copies/conversationCopies.ts";
 import { excerptLength } from "./sessionSummary.ts";
 import { readableBy } from "./visibleHistory.ts";
 
@@ -25,9 +26,14 @@ export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {
   ) end as "startedBy"`;
 }
 
-export function startedCount(sql: SqlClient.SqlClient, counted: Statement.Fragment) {
+export function startedCount(
+  sql: SqlClient.SqlClient,
+  reader: HistoryReader,
+  counted: Statement.Fragment,
+) {
   return sql`(select count(*)::integer from retained_history_sessions c
-    where c.starter=s.session and ${counted}) as started`;
+    where c.starter=any(${conversationSessions(sql, reader, "s")}) and ${counted}
+      and not ${isEarlierCopy(sql, reader, "c")}) as started`;
 }
 
 export function sessionHeader(sql: SqlClient.SqlClient, reader: HistoryReader) {

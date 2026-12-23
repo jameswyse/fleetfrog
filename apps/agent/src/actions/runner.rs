@@ -927,7 +927,8 @@ impl ActionRunner {
 
         match inspect_checkout(&location, fetch, stop).await {
             Ok(inspection) => InspectionResult::Inspected { inspection },
-            Err(error) => failed(error.message),
+            Err(GitError::Failed(message)) => failed(message),
+            Err(GitError::Interrupted) => stopped(),
         }
     }
 }

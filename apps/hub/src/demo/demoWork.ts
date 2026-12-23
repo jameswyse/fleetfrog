@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 
+import { CopyFinder } from "../history/copies/copyFinder.ts";
 import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { seedClient } from "./demoClient.ts";
@@ -10,7 +11,7 @@ import { seedLibrary } from "./seedLibrary.ts";
 import { seedProjects } from "./seedProjects.ts";
 import { seedSessions } from "./seedSessions.ts";
 
-export const DemoProjects = Layer.effectDiscard(DemoFleet.use(({ world }) => seedProjects(world)));
+const DemoProjects = Layer.effectDiscard(DemoFleet.use(({ world }) => seedProjects(world)));
 
 export const DemoWork = Layer.effectDiscard(
   Effect.gen(function* () {
@@ -24,6 +25,7 @@ export const DemoWork = Layer.effectDiscard(
     yield* seedAuditLog;
     yield* UsageCounter.use(({ countStale }) => countStale);
     yield* SessionDescriber.use(({ describeUnread }) => describeUnread);
+    yield* CopyFinder.use(({ findCopies }) => findCopies);
 
     yield* Effect.logInfo(
       "Demo mode: the dashboard shows simulated machines, and nothing is saved when the hub stops",

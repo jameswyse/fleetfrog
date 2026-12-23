@@ -16,6 +16,7 @@ import { UserStore } from "./auth/userStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
+import { CopyFinder } from "./history/copies/copyFinder.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
 import { SessionDescriber } from "./history/sessionDescriber.ts";
 import { folderStorage } from "./library/folderStorage.ts";
@@ -63,6 +64,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
 const Requests = Layer.mergeAll(
   HistoryIngest.layer,
   SessionDescriber.layer,
+  CopyFinder.layer,
   UsageCounter.layer,
   ActionDispatcher.layer,
   FolderRequests.layer,

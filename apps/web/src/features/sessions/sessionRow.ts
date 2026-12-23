@@ -98,6 +98,7 @@ export const startedCount = (sessions: number) => `+${plural(sessions, "session"
 
 const excerptId = (session: string) => `match-${session}`;
 const starterId = (session: string) => `starter-${session}`;
+const copyId = (session: string) => `copy-${session}`;
 
 function excerpt<M>(
   h: Html.H<M>,
@@ -113,20 +114,35 @@ function excerpt<M>(
     .children(highlighted(h, nearMatch(snippet, wanted), wanted));
 }
 
-function summary<M>(
-  h: Html.H<M>,
-  { session, startedBy, reply, folder, incomplete }: ListedSession,
-  compact: boolean,
-) {
-  const said = reply?.trim() || null;
-  const text = said ?? folder;
-
-  const notes = [
+function describeOrigin<M>(h: Html.H<M>, { session, startedBy, latest }: ListedSession) {
+  return [
     startedBy !== null &&
       h.span
         .key("starter")
         .attrs({ id: starterId(session), dir: "auto" })
         .children(starterText(startedBy)),
+    latest !== null &&
+      h.span.key("copy").attr("id", copyId(session)).children("Only in an earlier copy"),
+  ].filter((note) => note !== false);
+}
+
+function noteLine<M>(h: Html.H<M>, notes: ReadonlyArray<View.Content<M>>) {
+  return (
+    notes.length > 0 &&
+    h.span
+      .key("notes")
+      .class(detailNote(false))
+      .children(notes.flatMap((note, index) => (index === 0 ? [note] : [" · ", note])))
+  );
+}
+
+function summary<M>(h: Html.H<M>, item: ListedSession, compact: boolean) {
+  const { reply, folder, incomplete } = item;
+  const said = reply?.trim() || null;
+  const text = said ?? folder;
+
+  const notes = [
+    ...describeOrigin(h, item),
     !compact && incomplete && incompleteNote(h).key("incomplete"),
     !compact &&
       text !== null &&
@@ -136,12 +152,7 @@ function summary<M>(
         .children(text),
   ].filter((note) => note !== false);
 
-  return (
-    notes.length > 0 &&
-    h.span
-      .class(detailNote(false))
-      .children(notes.flatMap((note, index) => (index === 0 ? [note] : [" · ", note])))
-  );
+  return noteLine(h, notes);
 }
 
 function identity<M>(
@@ -154,7 +165,7 @@ function identity<M>(
   },
 ) {
   const { text, compact, depth } = options;
-  const { session, match, started, startedBy } = item;
+  const { session, match, started } = item;
   const nested = depth > 0;
 
   const size = nested
@@ -184,15 +195,7 @@ function identity<M>(
         ),
       match === undefined
         ? !nested && summary(h, item, compact)
-        : [
-            startedBy !== null &&
-              h.span
-                .key("starter")
-                .attrs({ id: starterId(session), dir: "auto" })
-                .class(detailNote(false))
-                .children(starterText(startedBy)),
-            excerpt(h, session, match, text).key("match"),
-          ],
+        : [noteLine(h, describeOrigin(h, item)), excerpt(h, session, match, text).key("match")],
     );
 }
 
@@ -210,7 +213,7 @@ export function sessionLink<M>(
 ) {
   const { places, text, view, depth, date, zone } = options;
   const { compact, hiddenColumns } = view;
-  const { session, match, startedBy } = item;
+  const { session, match, startedBy, latest } = item;
   const nested = depth > 0;
   const started = startOf(item);
   const startedOn = startDay(item, zone);
@@ -278,6 +281,7 @@ export function sessionLink<M>(
 
   const describedBy = [
     ...(startedBy !== null && !nested ? [starterId(session)] : []),
+    ...(latest !== null && !nested ? [copyId(session)] : []),
     ...(match === undefined ? [] : [excerptId(session)]),
   ].join(" ");
 

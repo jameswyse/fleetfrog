@@ -1093,6 +1093,7 @@ test(
         total,
         prompts: [thanks],
         after: null,
+        earlierCopies: [],
       });
 
       const inTime = yield* client("Timeline", {

@@ -5,7 +5,7 @@
 
 FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code and DeepSeek Harness sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
 
-FleetFrog v1 runs on a private Linux host. The hub, dashboard and agents use the same release. Start with a new database and pair each machine afresh.
+Run the hub with Docker Compose on a Linux machine on your own network, then pair each machine you work on. Version 1 starts with a new database, so a 0.x installation can't be upgraded.
 
 ## What it shows
 
@@ -60,11 +60,20 @@ Open the address the command prints. The demo signs you in as Kit, an admin with
 
 ## Run the hub
 
-Follow the [hosting guide](docs/hosting.md) to install the hub, Projects runner and PostgreSQL 17 on a dedicated single-node Docker Swarm. Start the services privately, then publish the dashboard through an HTTPS proxy and allow paired machines to reach the agent port. The hub image alone can't run the stack.
+The hub and its PostgreSQL database run from one [Compose file](compose.yaml). Set a database password and start it, in a terminal or in a tool such as Portainer, Dockge or Arcane:
+
+```sh
+mkdir fleetfrog && cd fleetfrog
+curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compose.yaml
+(umask 077 && echo "FLEETFROG_DATABASE_PASSWORD=$(openssl rand -hex 32)" > .env)
+docker compose up -d --wait
+```
+
+Then open `http://<hub machine>:7420` in a browser. The [hosting guide](docs/hosting.md) covers signing in, HTTPS, backups and upgrades.
 
 ## Sign in
 
-Sign in with the owner email and password you supplied at installation. Add accounts under **Settings › Authentication › Users**.
+Turn on password sign-in under **Settings › Authentication** as soon as the hub starts. Until you do, anyone who can open the dashboard is an admin. Add accounts under **Settings › Authentication › Users**.
 
 To use an OpenID Connect provider such as Authentik, create a confidential client and register the redirect URI shown under **Settings › Authentication › OpenID Connect**. Enter the issuer URL, client ID and client secret there and save.
 
@@ -74,7 +83,7 @@ Admins can use everything. Users can see everything and fetch, pull, clone, swit
 
 A session lasts 30 days from the last visit.
 
-Once an owner starts a private write, including issuing a client grant, the hub records the Projects store and refuses to start with sign-in off.
+Once the hub has held a private project, client grant, Library item or session, sign-in stays on for good, even after you delete them. It also stays on while the hub holds a machine's plan limits. You can't turn it off then, and the hub won't start with `FLEETFROG_AUTH_MODE=none`. If you use a provider, keep **Email and password** on too, so you can still sign in when the provider isn't working. While sign-in is off, anyone who can open the dashboard can use all of it, including Settings, where they can turn sign-in on and take over an account. The hub collects no sessions or plan limits until it's on.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 
@@ -92,7 +101,7 @@ Open **Fleet › Add machine**. Follow the [pairing steps](docs/hosting.md#add-a
 
 ## Update
 
-[Back up and upgrade the installation](docs/hosting.md#upgrade-within-v1), reload the dashboard and install the same release on each machine. The installer replaces the binary. [Restart each affected instance](docs/hosting.md#update-the-agents) so it runs the new version.
+[Back up the hub, get its new image and restart it](docs/hosting.md#upgrade), then update each machine's agent from **Fleet** or with `fleetfrog update`.
 
 ## Actions
 
@@ -136,17 +145,15 @@ A build from source never updates itself, so a release can't replace your own ch
 
 Install Git, [pnpm](https://pnpm.io/installation) 12.30.1, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent/rust-toolchain.toml`.
 
-Start with a fresh PostgreSQL 17 database. As the database administrator, run these commands in the new database using `psql`. The password prompt keeps the password out of shell history.
+Start with an empty PostgreSQL 17 database that the hub's role owns. As the database administrator, run these commands using `psql`. The password prompt keeps the password out of shell history.
 
 ```sql
-CREATE EXTENSION pg_trgm;
-CREATE ROLE fleetfrog_hub LOGIN;
-\password fleetfrog_hub
-CREATE SCHEMA hub AUTHORIZATION fleetfrog_hub;
-ALTER ROLE fleetfrog_hub SET search_path = hub, public;
+CREATE ROLE fleetfrog LOGIN;
+\password fleetfrog
+CREATE DATABASE fleetfrog OWNER fleetfrog;
 ```
 
-Set `FLEETFROG_DATABASE_URL` in your environment to the PostgreSQL URL for that role and database. The hub runs migrations on startup. For a temporary fleet, skip database setup and run `pnpm dev:demo` in place of `pnpm dev`. The demo, hub tests, screenshots and end-to-end tests start a private `postgres:17` container through Docker and discard it when they finish.
+Set `FLEETFROG_DATABASE_URL` in your environment to `postgresql://fleetfrog@localhost:5432/fleetfrog` and `FLEETFROG_DATABASE_PASSWORD` to the password. The hub creates its tables on first start and runs migrations on later ones. For a temporary fleet, skip database setup and run `pnpm dev:demo` in place of `pnpm dev`. The demo, hub tests, screenshots and end-to-end tests start a private `postgres:17` container through Docker and discard it when they finish.
 
 From your v1 checkout, start the hub, dashboard and website.
 

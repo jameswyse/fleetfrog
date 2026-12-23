@@ -9,7 +9,7 @@
     "tools/e2e/**/*.ts",
     "tools/demo/**/*.ts",
     "tools/performance/**/*.ts",
-    "tests/e2e/**/*.ts",
+    "tests/**/*.ts",
     "e2e.config.ts",
     "oxfmt.config.ts",
     "oxlint.config.ts"

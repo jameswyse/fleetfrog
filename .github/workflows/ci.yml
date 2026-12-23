@@ -85,6 +85,7 @@ jobs:
 
   agents-macos:
     name: Agents on macOS
+    if: github.event_name == 'push' || github.base_ref == 'main'
     runs-on: macos-15
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,9 +101,11 @@ jobs:
           workspaces: apps/agent -> target
       - run: pnpm test:unit --filter=@fleetfrog/agent
 
+  # Builds the image, then installs it with compose.yaml, kills it, and restores a backup of it.
   hub-image:
     name: Hub image
     runs-on: ubuntu-24.04
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -112,6 +115,17 @@ jobs:
         with:
           context: .
           file: apps/hub/Dockerfile
-          push: false
+          load: true
+          tags: fleetfrog-hub:test
           cache-from: type=gha,scope=hub-amd64
           cache-to: type=gha,scope=hub-amd64,mode=max
+      - run: rustup toolchain install
+        working-directory: apps/agent
+      - uses: pnpm/setup@731dfb6463bbd11c11fd0ee11fe00ed0e36d48a1 # v3.2.0
+        with:
+          cache: true
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: apps/agent -> target
+      - run: pnpm --filter @fleetfrog/agent build
+      - run: pnpm test:compose fleetfrog-hub:test

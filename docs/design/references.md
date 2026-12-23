@@ -18,7 +18,7 @@ Docker starts [Jaeger](https://www.jaegertracing.io/docs/2.23/getting-started/) 
 
 Start the hub with `FLEETFROG_TRACE_PORT=14318` and run one of the examples below. After the first batch arrives, open `http://127.0.0.1:16686` on the same machine. Under **Service**, select **fleetfrog-hub**. Choose a **Span Name** and select **Find Traces**. Open a result to see its timeline. If the service list is empty, give the hub a few seconds to send its first batch, then reload.
 
-The viewer runs separately from the Alchemy Domain trial. Keep `ALCHEMY_TELEMETRY_DISABLED=1` for Alchemy commands. The viewer [disables its own tracing](https://www.jaegertracing.io/docs/2.23/operations/monitoring/) so searches show only the services that sent it spans.
+The viewer runs separately from the Alchemy Domain trial. The viewer [disables its own tracing](https://www.jaegertracing.io/docs/2.23/operations/monitoring/) so searches show only the services that sent it spans.
 
 ## Trace a machine rename
 
@@ -54,7 +54,7 @@ The agent sends no spans or trace IDs, so the hub starts a trace for each reques
 | `HistoryBatch`                          | Count requests to measure activity. A repeated batch can acknowledge data the hub already has.                                                                                       |
 | `History.positions` or `History.append` | The time before `History.transaction` includes input checks and waiting for one of two import slots. The transaction includes acquiring a connection and committing or rolling back. |
 
-Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. `History.append.Denied` means the tool is turned off for that machine, the machine has no owner, history is quarantined or the batch was malformed. For `Unavailable`, check the hub and database.
+Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. `History.append.Denied` means sign-in is off, the tool is turned off for that machine, the machine has no owner, history is quarantined or the batch was malformed. For `Unavailable`, check the hub and database.
 
 The hub groups moves, deletions, malformed input and requests refused before decoding under `History.request`. For reads, look for `History.Sessions`, `History.Search`, `History.Session` or `History.Usage`.
 
@@ -92,7 +92,7 @@ In Executor's `apps/hosted/self-host`, start at `Dockerfile`. Follow `executor-h
 
 Compare that with `apps/hosted/cloud/alchemy.run.ts` and `apps/hosted/cloud/src/infrastructure/database.ts`. To see where the two deployments share schema changes, follow `migrateHostedSchemas` and `migrateHostedDatabase` in `apps/hosted/server/src/implementation/migrations.ts`. These examples don't establish whether Alchemy Cluster can use embedded Postgres.
 
-In Alchemy, compare `packages/effect-cluster/src/Docker/SwarmPool.ts` and `Database.ts` with `packages/integration-tests/test/Cluster/Domain.test.ts` and `fixtures/domain/crash.ts` beside it. Check how many runners a recovery test needs. For command retries and immediate reads across clients, see `packages/integration-tests/test/Domain/Ai.test.ts` and [command consistency](https://alchemy.run/domain/command/).
+In Alchemy, `packages/effect-cluster/src/Host.ts` and `ObjectHost.ts` show what a runner's host receives, and `packages/integration-tests/test/Cluster/Domain.test.ts` with `fixtures/domain/crash.ts` beside it shows how a killed runner recovers. FleetFrog's [`projectRunner.ts`](../../apps/hub/src/projects/projectRunner.ts) takes the place of Alchemy's Docker pool, so compare them again before each Alchemy upgrade. For command retries and immediate reads across clients, see `packages/integration-tests/test/Domain/Ai.test.ts` and [command consistency](https://alchemy.run/domain/command/).
 
 ## Review a FleetFrog change
 

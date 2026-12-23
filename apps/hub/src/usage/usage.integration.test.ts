@@ -306,7 +306,7 @@ test(
       const longest = sessions.toSorted((left, right) => right.events - left.events)[0];
       assert(longest);
       assert.equal(
-        (yield* rpc(owner, { _tag: "Purge", session: longest.session })).outcome,
+        (yield* rpc(owner, { _tag: "Purge", session: longest.session, otherCopies: 0 })).outcome,
         "Success",
       );
       assert.match(yield* readTokens(hub, reader.client), [{ sessions: 1, output: 3 }]);
@@ -325,7 +325,7 @@ test(
       const shortest = sessions.toSorted((left, right) => left.events - right.events)[0];
       assert(shortest);
       assert.equal(
-        (yield* rpc(owner, { _tag: "Purge", session: shortest.session })).outcome,
+        (yield* rpc(owner, { _tag: "Purge", session: shortest.session, otherCopies: 0 })).outcome,
         "Success",
       );
       assert.match(yield* readTokens(hub, reader.client), [{ sessions: 1, output: 7 }]);
@@ -526,7 +526,7 @@ const spentSessions = Effect.gen(function* () {
     readUsage({ owner, projects }, usageRead).pipe(Effect.map(({ topSessions }) => topSessions));
 
   const cost = (session: typeof SessionId.Type, projects: HistoryReader["projects"] = "all") =>
-    sessionTotals({ owner, projects }, session).pipe(Effect.map((totals) => totals.cost));
+    sessionTotals({ owner, projects }, [session]).pipe(Effect.map((totals) => totals.cost));
 
   return { spend, top, cost };
 });
