@@ -160,6 +160,8 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 
 - **npm packages.** The agent through npm, as a wrapper package with one package per platform, and `@fleetfrog/protocol` built to JavaScript for other clients. The service must not run a binary from inside a Node.js installation, because nvm and similar tools remove it when Node.js changes.
 
+- **An upgrade test with an earlier agent.** Tests check that the hub reads the messages recorded from earlier agents, but no test connects an earlier agent to the new hub. `pnpm test:compose:upgrade` could pair the last released agent, upgrade the hub, then check that the agent reconnects and updates. That would also catch a change to the connection, which comes from Effect's RPC, or to a command or reply that earlier agents can't read.
+
 ## Demo mode
 
 - **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode signs every visitor in as the same admin, who can change settings, users and sign-in, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.

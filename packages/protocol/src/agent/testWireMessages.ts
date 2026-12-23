@@ -49,16 +49,17 @@ const machines = [
     githubCli: tag("Available", { login: "fixture" }),
     system: {
       ...system,
-      model: { name: "fixture", detail: null },
+      model: { name: "fixture", detail: kind === "laptop" ? "fixture" : null },
       kind,
       hypervisor: kind === "cloud" ? "fixture" : null,
     },
   })),
   {
     ...machine,
+    prettyName: "Fixture",
     platform: "linux",
     githubCli: tag("Unavailable", { reason: "missing" }),
-    system: { ...system, model: null, kind: null, hypervisor: null },
+    system: { ...system, versions: { git: null }, model: null, kind: null, hypervisor: null },
   },
 ];
 
@@ -109,6 +110,8 @@ const capabilities = {
   refreshesLimits: true,
 };
 
+const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
+
 const configuration = {
   discoveryRoots: ["/fixture"],
   schedule: { statusSeconds: 10, discoverySeconds: 600, githubSeconds: 300 },
@@ -132,6 +135,8 @@ const stream = [
   tag("Update", { version }),
 ];
 
+const weekly = { minutes: 10_080, name: null, usedPercent: 0.5, resetsAt: at };
+
 const Pair = rpc(
   machines.map((info) => ({ code: "fixture", info, suggestedRoots: ["/fixture"] })),
   [{ machineId: id, token: "synthetic" }],
@@ -139,7 +144,10 @@ const Pair = rpc(
 );
 
 const Connect = {
-  ...rpc(machines.map((info) => ({ info, capabilities }))),
+  ...rpc([
+    ...machines.map((info) => ({ info, capabilities })),
+    { info: machines[0], capabilities: unreadablePolicy },
+  ]),
   stream,
 };
 
@@ -207,6 +215,26 @@ const other = {
   status: tag("Failed", { message }),
 };
 
+const minimal = {
+  ...full,
+  placement: tag("Archive", { originalPath: null, archivedAt: null }),
+  status: tag("Read", {
+    git: {
+      ...fullGit,
+      head: tag("Branch", { name: branch, upstream: null }),
+      lastCommit: null,
+      changed: capped({ path: "new", originalPath: null, staged: "A", unstaged: "." }),
+      lastFetchedAt: null,
+      operation: null,
+      stashes: capped({ index: 1, message: "fixture", sha: null }),
+      branches: capped({ name: branch, upstream: null, tip: null }),
+      defaultBranch: null,
+      worktrees: [{ path: worktree, branch: null, state: "Present" }],
+    },
+  }),
+  github: { ...github, trackingSha: sha, mergedPullRequests: [] },
+};
+
 const changedFiles = fileStates.map((state) => ({
   path: "new",
   originalPath: "old",
@@ -217,6 +245,7 @@ const changedFiles = fileStates.map((state) => ({
 const checkouts = [
   full,
   other,
+  minimal,
   ...operations.map((operation) => ({
     ...full,
     status: tag("Read", {
@@ -258,7 +287,14 @@ const Report = rpc(
     tag("Trash", {
       items: [
         { ...trash, worktrees: [{ originalPath: worktree, trashedPath: "/fixture/trash" }] },
-        { ...trash, id: secondId, identity: rootIdentity, worktrees: [] },
+        {
+          ...trash,
+          id: secondId,
+          identity: rootIdentity,
+          branch: null,
+          lastCommit: null,
+          worktrees: [],
+        },
       ],
     }),
   ].map(reported),
@@ -365,7 +401,7 @@ const inspection = {
 const inspectionCases = [
   ...operations.map((operation) => ({ operation, remote: tag("Fetched") })),
   { operation: null, remote: tag("NoRemote") },
-  { operation: null, remote: tag("Unreachable", { message }) },
+  { operation: null, remote: tag("Unreachable", { message }), deletionProblem: message },
 ];
 
 const worktreeInspection = {
@@ -428,7 +464,7 @@ export const wireMessages = {
   Pair,
   Connect,
   Report,
-  Advertise: rpc([{ capabilities }]),
+  Advertise: rpc([{ capabilities }, { capabilities: unreadablePolicy }]),
   ReportAction,
   ReportFolder: rpc(
     [tag("Created"), tag("AlreadyThere"), tag("Failed", { message })].map((outcome) => ({
@@ -442,6 +478,15 @@ export const wireMessages = {
         cpuUsedShare: 0.375,
         disk: { totalBytes: 100, freeBytes: 50, purgeableBytes: 10 },
         memoryUsedBytes: 300,
+        loadAverage: [1.25, 0.5, 0.25],
+        sampledAt: at,
+      },
+    },
+    {
+      usage: {
+        cpuUsedShare: null,
+        disk: null,
+        memoryUsedBytes: null,
         loadAverage: [1.25, 0.5, 0.25],
         sampledAt: at,
       },
@@ -466,7 +511,7 @@ export const wireMessages = {
           changedFiles: 0,
           untrackedFiles: 0,
           unreachableCommits: 0,
-          nestedRepository: null,
+          nestedRepository: path,
           ignored: capped(),
           caches: [],
         },
@@ -504,11 +549,19 @@ export const wireMessages = {
             ],
           }),
           tag("Read", {
+            tool: "codex",
+            home: "/fixture/.codex-work",
+            account: null,
+            plan: null,
+            windows: [weekly],
+            credits: { balance: null, unlimited: true, paying: false },
+          }),
+          tag("Read", {
             tool: "claude-code",
             home: "/fixture/.claude",
             account: null,
             plan: null,
-            windows: [],
+            windows: [weekly],
             payAsYouGo: { used: 12.5, limit: 50.5, currency: "AUD" },
           }),
           tag("Read", {
@@ -516,7 +569,7 @@ export const wireMessages = {
             home: "/fixture/.grok",
             account: "fixture",
             plan: "Fixture",
-            windows: [{ minutes: 10_080, name: null, usedPercent: 0.5, resetsAt: at }],
+            windows: [weekly],
             payAsYouGo: { used: 0.5, limit: null, currency: "USD" },
           }),
           ...(["claude-code", "codex", "grok-build"] as const).flatMap((tool) =>
@@ -538,8 +591,8 @@ export const wireMessages = {
         version: 4,
         tool: "claude-code",
         sessions: [
-          { session, subagent: null },
           { session, subagent: "a1b2c3" },
+          { session, subagent: null },
         ],
       },
     ],
