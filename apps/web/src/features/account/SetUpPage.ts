@@ -138,13 +138,6 @@ export const SetUpPage = Html.component({
                     " in the hub's container to get a code. It makes you an admin and sets your password.",
                   ]),
             ),
-          !h.props.newHub &&
-            h.a
-              .attr("href", AppRoute.Login.href())
-              .class(
-                "inline-flex min-h-10 items-center text-sm font-medium text-accent-text underline-offset-4 hover:underline",
-              )
-              .children("Sign in instead"),
           h.form
             .attrs({ novalidate: "", method: "post" })
             .class("space-y-4")
@@ -184,6 +177,13 @@ export const SetUpPage = Html.component({
                 className: "min-h-10 w-full",
               }).children(pending && Spinner(h), "Set up account"),
             ),
+          !h.props.newHub &&
+            h.a
+              .attr("href", AppRoute.Login.href())
+              .class(
+                "flex min-h-10 items-center justify-center text-sm font-medium text-accent-text underline-offset-4 hover:underline",
+              )
+              .children("Sign in instead"),
         ],
       });
     },
