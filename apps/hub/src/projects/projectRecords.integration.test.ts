@@ -8,6 +8,7 @@ import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { common, header, line, origin, setup } from "../history/testHistory.ts";
 
 const result = (projectId: string) =>
@@ -23,7 +24,7 @@ test(
   "only the signed-in owner can confirm a current result or delete a record",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { editor, reader, project, owner, rpc, signIn, url } = yield* setup;
+      const { editor, reader, project, owner, rpc, signIn, url, database } = yield* setup;
       const input = result(project);
       const { recordId } = yield* editor.client("Record", input);
       const target = { projectId: project, recordId };
@@ -46,6 +47,7 @@ test(
         { recordId, recordedBy: editor.id, confirmedAt: null, source: null },
       ]);
       yield* dashboard("ConfirmRecord", target);
+      yield* dashboard("ConfirmRecord", target);
       assert((yield* read)[0]?.confirmedAt);
       const decision = yield* editor.client("Record", { ...result(project), kind: "decision" });
       assert.equal(
@@ -59,6 +61,20 @@ test(
         (yield* read).map((r) => r.recordId),
         [decision.recordId],
       );
+      yield* dashboard("DeleteRecord", target);
+
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      const entries = yield* recordedEntries(sql, ["Projects"]);
+      assert.deepEqual(
+        entries.slice(-4).map(({ detail, by }) => [detail?.change, by?.viaClient ?? false]),
+        [
+          ["RecordAdded", true],
+          ["RecordConfirmed", false],
+          ["RecordAdded", true],
+          ["RecordDeleted", false],
+        ],
+      );
+      assert.notContains(JSON.stringify(entries), input.title);
     }),
   ),
 );

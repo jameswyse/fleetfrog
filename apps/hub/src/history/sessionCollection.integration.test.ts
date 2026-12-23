@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Effect, Schema } from "effect";
+import { Array, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -9,6 +9,8 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { AuditLog } from "../activity/auditLog.ts";
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { execute } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
@@ -434,7 +436,7 @@ test(
           subagent: "a1b2c3",
           origin: { ...origin, parent: claude.session },
         }),
-      ).pipe(Effect.provide(database));
+      ).pipe(Effect.provide(AuditLog.layer.pipe(Layer.provideMerge(database))));
 
       assert.equal(reply._tag, "Held");
       assert.deepEqual((yield* reader.client("Sessions", {})).sessions, []);
@@ -464,10 +466,10 @@ test(
 );
 
 test(
-  "a fork that was collected before its original was purged keeps collecting",
+  "a fork that was collected before its original was purged keeps collecting, and the purge is recorded once",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, key, position, reader, rpc, owner } = yield* collected;
+      const { history, machineId, key, position, reader, rpc, owner, database } = yield* collected;
       const session = randomUUID();
 
       const fork = {
@@ -480,7 +482,13 @@ test(
       };
 
       yield* history.append(machineId, fork);
-      yield* rpc(owner, { _tag: "Purge", session: key.session });
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      const purge = { _tag: "Purge", session: key.session };
+      yield* rpc(owner, purge);
+      yield* rpc(owner, purge);
+      const recorded = yield* recordedEntries(sql, ["Sessions"]);
+      assert.match(recorded, [{ event: { _tag: "SessionDeleted" }, detail: {} }]);
+      assert.notContains(JSON.stringify(recorded), key.session);
       const rewritten = { ...fork, target: 2, pieces: [header, correction] };
       assert.equal((yield* history.append(machineId, rewritten))._tag, "Position");
       assert.match((yield* reader.client("Sessions", {})).sessions, [{ session, events: 2 }]);
@@ -619,7 +627,7 @@ test(
       const [, reply] = yield* overlapWrites(
         uploadedElsewhere(hub, machineId),
         history.append(second, { ...key, position, target: 2, pieces: [header, call] }),
-      ).pipe(Effect.provide(database));
+      ).pipe(Effect.provide(AuditLog.layer.pipe(Layer.provideMerge(database))));
 
       assert.equal(reply._tag, "Held");
       assert.match((yield* reader.client("Sessions", {})).sessions, [
@@ -642,7 +650,7 @@ test(
       const [, reply] = yield* overlapWrites(
         uploadedElsewhere(hub, second),
         history.position(third, key),
-      ).pipe(Effect.provide(database));
+      ).pipe(Effect.provide(AuditLog.layer.pipe(Layer.provideMerge(database))));
 
       assert.equal(reply._tag, "Held");
       assert.equal((yield* history.position(second, key))._tag, "Position");

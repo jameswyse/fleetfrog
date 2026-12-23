@@ -17,6 +17,7 @@ import {
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
@@ -28,9 +29,12 @@ import {
 } from "../actions/testActionTargets.ts";
 import { pressEscape } from "../cleanup/testCleanupDialog.ts";
 import { CancelButton } from "./CancelButton.ts";
+import { describeEvent } from "./eventCopy.ts";
 import { HistoryFilters } from "./HistoryFilters.ts";
 import { HistoryPage } from "./HistoryPage.ts";
 import { RunningPage } from "./RunningPage.ts";
+
+import type { HubEvent, OwnerDetail } from "@fleetfrog/protocol/domain/hubEvent";
 
 const at = DateTime.makeUnsafe(0);
 
@@ -148,6 +152,90 @@ test("History distinguishes an empty history, no matches and an unavailable hist
   assert(filtered.query(button("Clear filters")));
 });
 
+test("History names a client acting for its owner, and hides its name and the project's from an admin", () => {
+  const entry = {
+    _tag: "Event",
+    at,
+    event: { _tag: "ProjectRenamed" },
+    by: {
+      userId: UserId.make("aaaaaaaa-0000-4000-8000-000000000031"),
+      name: "Ada",
+      viaClient: true,
+    },
+  } as const;
+
+  const detail = { name: "Garden", previousName: "Orchard", viaClient: "Notebook" };
+
+  const scene = HtmlScene.start(HistoryPage, { route: AppRoute.Activity() }).loaded("page", {
+    _tag: "Ready",
+    value: {
+      entries: [
+        { ...entry, detail },
+        { ...entry, detail: null },
+      ],
+      hasMore: false,
+    },
+  });
+
+  assert(scene.query(Locator.text("Renamed the project Orchard to Garden")));
+  assert(scene.query(Locator.text("by Notebook for Ada")));
+  assert(scene.query(Locator.text("Renamed a project")));
+  assert(scene.query(Locator.text("by a client for Ada")));
+});
+
+test("one entry names everything that was changed together", () => {
+  const described = (event: HubEvent, detail: OwnerDetail | null) =>
+    describeEvent({ event, detail });
+
+  const client = { _tag: "ClientChanged" } as const;
+  const ada = { userId: UserId.make("aaaaaaaa-0000-4000-8000-000000000031"), name: "Ada" };
+  assert.deepEqual(
+    [
+      described(client, {
+        name: "Study",
+        previousName: "Notebook",
+        projectsChanged: true,
+        sessionAccess: true,
+      }),
+      described(client, { name: "Study", projectsChanged: true, sessionAccess: false }),
+      described(client, { name: "Study" }),
+      described(client, null),
+      described(
+        { _tag: "LibraryItemChanged" },
+        { name: "Lid drawing", previousName: "Lid", projectsChanged: true },
+      ),
+      described(
+        {
+          _tag: "AccountChanged",
+          ...ada,
+          role: "admin",
+          fields: ["Name", "Email", "Role"],
+        },
+        null,
+      ),
+      described(
+        {
+          _tag: "AccountChanged",
+          ...ada,
+          role: "user",
+          fields: ["Role"],
+          roleFrom: "ProviderGroup",
+        },
+        null,
+      ),
+    ],
+    [
+      "Renamed the client Notebook to Study, changed the projects it can use and allowed it to read sessions",
+      "Changed the projects Study can use and stopped it from reading sessions",
+      "Named the client Study",
+      "Changed a client",
+      "Renamed “Lid” to “Lid drawing” in the Library and changed its project",
+      "Made Ada an admin and changed their name and email",
+      "Made Ada a user because they’re not in the OpenID Connect admin group",
+    ],
+  );
+});
+
 test(
   "History hides rows from previous filters while the next results load",
   testEffect(() =>
@@ -177,6 +265,7 @@ test(
                 at,
                 event: { _tag: "MachineRenamed", machineId: machine.id, from: "old", to: "new" },
                 by: null,
+                detail: null,
               },
             ],
             hasMore: false,

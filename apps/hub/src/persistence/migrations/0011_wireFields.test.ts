@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { liveEffect } from "@fleetfrog/testing/effectTest";
+import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../../activity/activityStore.ts";
 import { CheckoutStore } from "../../catalogue/checkoutStore.ts";
@@ -179,7 +179,7 @@ const upgrade = upgradedTestDatabase(
 
 test(
   "upgrades stored readings and activity without granting discard permission or losing recorded values",
-  liveEffect(() =>
+  testEffect(() =>
     Effect.gen(function* () {
       const machines = yield* MachineStore;
       assert.match(yield* machines.find(machine), {

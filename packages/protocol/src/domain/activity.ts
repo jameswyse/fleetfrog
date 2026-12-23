@@ -9,10 +9,9 @@ import {
   requestTier,
   TargetedRequest,
 } from "./action.ts";
-import { CleanupChange, CleanupSettings } from "./cleanup.ts";
 import { Count } from "./count.ts";
+import { ActivityKind, HubEvent, OwnerDetail } from "./hubEvent.ts";
 import { MachineId } from "./machine.ts";
-import { PollingPatch } from "./polling.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
 import { UserId } from "./user.ts";
 
@@ -152,7 +151,13 @@ export const RunCounts = Schema.Struct({
 export type RunCounts = typeof RunCounts.Type;
 export type RunStatus = keyof RunCounts;
 
-export const Actor = Schema.NullOr(Schema.Struct({ userId: UserId, name: Schema.String }));
+export const Actor = Schema.NullOr(
+  Schema.Struct({
+    userId: UserId,
+    name: Schema.String,
+    viaClient: Schema.optionalKey(Schema.Literal(true)),
+  }),
+);
 export type Actor = typeof Actor.Type;
 
 export const ActionBatch = Schema.Struct({
@@ -179,36 +184,14 @@ export const BatchDetail = Schema.Struct({
 });
 export type BatchDetail = typeof BatchDetail.Type;
 
-export const HubEvent = Schema.TaggedUnion({
-  MachinePaired: { machineId: MachineId, machineName: Schema.String },
-  MachineRemoved: { machineId: MachineId, machineName: Schema.String },
-  MachineRenamed: { machineId: MachineId, from: Schema.String, to: Schema.String },
-  DiscoveryRootsChanged: {
-    machineId: MachineId,
-    machineName: Schema.String,
-    roots: Schema.Array(Schema.String),
-  },
-  PollingChanged: { patch: PollingPatch },
-  IntegrationsChanged: {},
-  CleanupChanged: {
-    change: Schema.Union([CleanupChange, Schema.TaggedStruct("Replaced", CleanupSettings.fields)]),
-  },
-  ArchiveFolderChanged: {
-    machineId: MachineId,
-    machineName: Schema.String,
-    folder: Schema.NullOr(Schema.String),
-  },
-  RepositoryFolderCreated: {
-    machineId: MachineId,
-    machineName: Schema.String,
-    path: Schema.String,
-  },
-});
-export type HubEvent = typeof HubEvent.Type;
-
 export const ActivityEntry = Schema.TaggedUnion({
   Batch: { batch: ActionBatch },
-  Event: { at: Schema.DateTimeUtc, event: HubEvent, by: Actor },
+  Event: {
+    at: Schema.DateTimeUtc,
+    event: HubEvent,
+    by: Actor,
+    detail: Schema.NullOr(OwnerDetail),
+  },
 });
 export type ActivityEntry = typeof ActivityEntry.Type;
 
@@ -218,8 +201,18 @@ export const ActivityFilter = Schema.Struct({
   machineIds: Schema.Array(MachineId).check(Schema.isMaxLength(activityFilterLimit)),
   repositoryKeys: Schema.Array(RepositoryKey).check(Schema.isMaxLength(activityFilterLimit)),
   outcomes: Schema.Array(OutcomeKind).check(Schema.isMaxLength(activityFilterLimit)),
+  kinds: Schema.Array(ActivityKind).check(Schema.isMaxLength(activityFilterLimit)),
+  userIds: Schema.Array(UserId).check(Schema.isMaxLength(activityFilterLimit)),
 });
 export type ActivityFilter = typeof ActivityFilter.Type;
+
+export const everyActivity: ActivityFilter = {
+  machineIds: [],
+  repositoryKeys: [],
+  outcomes: [],
+  kinds: [],
+  userIds: [],
+};
 
 export const ActivityPage = Schema.Struct({
   entries: Schema.Array(ActivityEntry),
@@ -234,4 +227,4 @@ export const RunsSnapshot = Schema.Struct({
 });
 export type RunsSnapshot = typeof RunsSnapshot.Type;
 
-export const activityRetentionDays = 30;
+export const activityRetentionDays = 365;

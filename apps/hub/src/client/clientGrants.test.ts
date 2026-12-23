@@ -9,6 +9,7 @@ import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { usageRead } from "../history/testHistory.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { execute, installation, installationWithMachine } from "./testInstallation.ts";
@@ -322,7 +323,7 @@ test(
   "a reader can retain a deleted project's history but cannot add it back",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { rpc, signIn } = yield* installation;
+      const { rpc, signIn, sql } = yield* installation;
       const owner = yield* signIn("owner");
       const current = randomUUID();
       const deleted = randomUUID();
@@ -369,6 +370,16 @@ test(
       assert.equal(
         (yield* rpc(owner, { ...update, revision: 2, projects: [current] })).outcome,
         "Success",
+      );
+
+      const entries = yield* recordedEntries(sql, ["Clients"]);
+      assert.deepEqual(
+        entries.map(({ detail }) => detail),
+        [
+          { name: "Client" },
+          { name: "Renamed", previousName: "Client" },
+          { name: "Renamed", projectsChanged: true },
+        ],
       );
       assert.equal((yield* rpc(owner, { ...update, revision: 3 })).outcome, "Denied");
     }),

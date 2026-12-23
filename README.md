@@ -96,7 +96,7 @@ Open **Fleet › Add machine**. Follow the [pairing steps](docs/hosting.md#add-a
 
 ## Actions
 
-The dashboard can fetch a repository's remotes, pull (fetch, then fast-forward only) and clone a repository onto machines that don't have it. The Activity page shows running actions and 30 days of history, with Git's output for each run.
+The dashboard can fetch a repository's remotes, pull (fetch, then fast-forward only) and clone a repository onto machines that don't have it. The Activity page shows running actions and a year of history, with Git's output for each run.
 
 The hub never sends commands. It asks for a named action on a checkout the agent reported, and the agent decides whether to run it:
 
