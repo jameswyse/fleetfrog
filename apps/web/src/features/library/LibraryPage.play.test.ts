@@ -520,9 +520,10 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, address } = yield* startInterruptedUpload;
-      yield* Ref.set(hub.failing, []);
+      yield* TestClock.adjust("31 seconds");
       yield* Ref.set(hub.publishedMeanwhile, true);
-      yield* TestClock.adjust("1 minute");
+      yield* Ref.set(hub.failing, []);
+      yield* TestClock.adjust("32 seconds");
       yield* TestHost.settle;
       assert.equal(address(), `/library/${addedItem}`);
       assert.deepEqual(hub.cancelled, []);

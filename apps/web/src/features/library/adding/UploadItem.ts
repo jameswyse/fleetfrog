@@ -37,7 +37,6 @@ const reconnecting = Schedule.exponential("1 second").pipe(Schedule.upTo({ times
 
 const passing: ReadonlySet<Refusal["_tag"]> = new Set([
   "ConnectionFailed",
-  "LibraryUploadClosed",
   "StorageUnavailable",
   "UploadInterrupted",
 ]);
@@ -147,6 +146,14 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
                   },
                 }),
               { concurrency: 3, discard: true },
+            ).pipe(
+              Effect.catchTag("LibraryUploadClosed", (closed) =>
+                Effect.filterOrFail(
+                  start,
+                  ({ _tag }) => _tag === "Saved",
+                  () => closed,
+                ),
+              ),
             );
 
             return started.item;
