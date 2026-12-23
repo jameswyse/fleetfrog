@@ -239,3 +239,12 @@ test("a client's sign-in request survives signing in to the dashboard unchanged"
     }
   }
 });
+
+test("a link to a project's usage by tokens from before the tabs opens its Usage tab", () => {
+  const path = "/projects/f036d74d-b741-4c46-a7ea-cf941322049a";
+  const target = redirectFor(parse(path + "?measure=tokens"), "admin");
+  assert(target !== null);
+  assert.deepEqual(parse(target).search, { measure: "tokens", tab: "usage" });
+  assert.equal(redirectFor(parse(target), "admin"), null);
+  assert.equal(redirectFor(parse(path), "admin"), null);
+});

@@ -1,6 +1,6 @@
 import { AsyncResult } from "effect/reactivity";
 
-import { pageLoadingMark, settingsLoadingMark } from "./Loading.ts";
+import { pageLoadingMark, paneLoadingMark, settingsLoadingMark } from "./Loading.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -15,17 +15,23 @@ function hubNotice<M>(h: Html.H<M>, title: string, text: string) {
     );
 }
 
+const loadingMarks = {
+  page: pageLoadingMark,
+  settings: settingsLoadingMark,
+  pane: paneLoadingMark,
+};
+
 export function waitingForHub<M>(
   h: Html.H<M>,
   hub: AsyncResult.AsyncResult<HubState>,
-  place: "page" | "settings",
+  place: keyof typeof loadingMarks,
 ) {
   const status = AsyncResult.isSuccess(hub) ? hub.value.status : "Connecting";
 
   switch (status) {
     case "Connecting":
     case "Live":
-      return place === "page" ? pageLoadingMark(h) : settingsLoadingMark(h);
+      return loadingMarks[place](h);
     case "Reconnecting":
       return hubNotice(
         h,

@@ -19,6 +19,7 @@ import { kinds } from "./libraryTypes.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { LibraryColumn, LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import type { LibraryListing, LibrarySort } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -59,7 +60,7 @@ export function libraryHeader<M>(
     readonly found: number | null;
     readonly view: LibraryView;
     readonly defaultSort: LibrarySort;
-    readonly onSort: (sort: LibrarySort) => M;
+    readonly onSort: ((sort: LibrarySort) => M) | null;
   },
 ) {
   const { found, view, defaultSort, onSort } = options;
@@ -86,7 +87,7 @@ export function libraryHeader<M>(
 
       const sorted = sortOf(column);
 
-      return sorted === undefined
+      return sorted === undefined || onSort === null
         ? h.span
             .key(column)
             .attr("aria-hidden", "true")
@@ -110,12 +111,13 @@ export interface ItemRowOptions {
   readonly places: SessionPlaces;
   readonly view: LibraryView;
   readonly available: boolean;
+  readonly openedFrom?: typeof ProjectId.Type;
 }
 
 export function libraryRow<M>(
   h: Html.H<M>,
   item: LibraryListing,
-  { places, view: { compact, hiddenColumns }, available }: ItemRowOptions,
+  { places, view: { compact, hiddenColumns }, available, openedFrom }: ItemRowOptions,
 ) {
   const [newestResult] = item.results;
   const saved = instant(item.savedAt);
@@ -149,7 +151,10 @@ export function libraryRow<M>(
 
   return OverviewRow(h, {
     id: item.item,
-    href: AppRoute.LibraryItem.href({ params: { item: item.item } }),
+    href: AppRoute.LibraryItem.href({
+      params: { item: item.item },
+      ...(openedFrom && { search: { project: openedFrom } }),
+    }),
     label: item.title,
     compact,
     grid: "wideName",

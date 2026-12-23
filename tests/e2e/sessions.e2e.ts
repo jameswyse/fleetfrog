@@ -109,7 +109,7 @@ testOwner(
     recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
-    await link(screen, "Sessions").click();
+    await link(screen, "Sessions").first().click();
     await screen
       .getByRole("link", { name: /Find the failing revision/ })
       .click({ timeout: 60_000 });
@@ -125,6 +125,7 @@ testOwner(
 
     await link(screen, "Projects").click();
     await link(screen, "Orchard").click();
+    await link(screen, "Links").click();
     await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
   },
 );
@@ -135,11 +136,12 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clean-project");
+    await link(screen, "Links").click();
     await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
     recordCodexSession(fleet.directory);
 
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
-    await link(screen, "Sessions").click();
+    await link(screen, "Sessions").first().click();
     await expect(session).toBeVisible({ timeout: 60_000 });
     await expect(session).toContainText("Fixed by switching to revision two.");
 

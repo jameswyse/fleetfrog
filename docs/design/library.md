@@ -18,7 +18,7 @@ The Library page works like Repos, Projects and Sessions: one row with the type 
 
 An item opens on its own page. The preview gets most of the width, with the project, session, files, results and versions beside it. There is no sidebar of other items, because a library can hold thousands and a list that long doesn't help you find one. Previous and Next step through the list you came from, in its order and with its filters. A preview can also fill the screen.
 
-A project's page shows its latest items below its results. The Library link there opens the list filtered to that project.
+A project's Library tab shows its latest items. Open in Library goes to the full list, filtered to that project.
 
 ## Saving an item
 
