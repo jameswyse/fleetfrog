@@ -372,6 +372,13 @@ test(
         title: "The drain works",
       });
 
+      yield* editor.client("ReportProblem", {
+        commandId: randomUUID(),
+        projectId: project,
+        title: "The pump guide is wrong",
+        workaround: "Prime the pump first",
+      });
+
       const connections = yield* Effect.forEach(protocols, (protocol) =>
         connect(reader.env, protocol).pipe(
           Effect.map((connection) => ({ protocol, ...connection })),
@@ -406,7 +413,13 @@ test(
           matches: [{ projectId: project }],
         });
         assert.match(reply(yield* call("locate", { jira })), {
-          matches: [{ references: [{}], records: [{ confirmedAt: null, source: null }] }],
+          matches: [
+            {
+              references: [{}],
+              records: [{ confirmedAt: null, source: null }],
+              problems: [{ title: "The pump guide is wrong", status: "open" }],
+            },
+          ],
         });
         yield* call("list");
         yield* call("read", { projectId: project });
@@ -541,6 +554,7 @@ test(
       yield* denied(oneEvent);
       yield* denied(limited.call("history-sessions", { text: "private blue" }));
       yield* denied(limited.call("read", { projectId: project }));
+      yield* denied(limited.call("problems", { projectId: project }));
 
       const allowed = {
         _tag: "Update",
@@ -564,6 +578,15 @@ test(
       const reading = yield* connect(reader.env);
       const created = { projectId: randomUUID(), commandId: randomUUID(), name: "Extra" };
       yield* denied(reading.call("create", created));
+      const change = { projectId: project, commandId: randomUUID() };
+      const report = { ...change, title: "The guide is wrong", workaround: "Ask first" };
+      yield* denied(reading.call("report-problem", report));
+      const fix = { ...change, problem: randomUUID(), note: "Rewritten" };
+      yield* denied(reading.call("fix-problem", fix));
+      assert.deepEqual(reply(yield* reading.call("problems", { projectId: project })), {
+        problems: [],
+        more: 0,
+      });
 
       const editing = yield* connect(editor.env);
       assert(!(yield* editing.call("create", created)).isError);
