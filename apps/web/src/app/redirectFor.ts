@@ -1,6 +1,6 @@
 import { localPath } from "@fleetfrog/protocol/dashboard/auth";
 
-import { AppRoute } from "./routes.ts";
+import { AppRoute, libraryTrashHref } from "./routes.ts";
 
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
@@ -10,7 +10,6 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Sessions",
   "Session",
   "Library",
-  "LibraryTrash",
   "LibraryItem",
   "LibraryVersion",
   "Usage",
@@ -18,7 +17,7 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "ClientSettings",
 ];
 
-const adminPath = /^\/(settings|fleet|cleanup)(\/|$)/u;
+const adminPath = /^\/(settings|fleet|repos\/archive)(\/|$)/u;
 
 export function startPage(access: Role | "Open") {
   return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
@@ -46,6 +45,13 @@ function sessionsAddress(route: AppRoute) {
   return AppRoute.Sessions.href({ search: project === "all" ? {} : { projects: [project] } });
 }
 
+const movedPages: ReadonlyMap<AppRoute["_tag"], string> = new Map([
+  ["Cleanup", AppRoute.Trash.href()],
+  ["CleanupTrash", AppRoute.Trash.href()],
+  ["CleanupArchive", AppRoute.Archive.href()],
+  ["LibraryTrash", libraryTrashHref],
+]);
+
 export function redirectFor(
   route: AppRoute,
   access: Role | "SignedOut" | "Open" | "Unreachable",
@@ -59,6 +65,12 @@ export function redirectFor(
     return route._tag === "Login"
       ? null
       : AppRoute.Login.href({ search: { redirect: AppRoute.print(route) + hash } });
+  }
+
+  const moved = movedPages.get(route._tag);
+
+  if (moved !== undefined) {
+    return moved;
   }
 
   const start = startPage(access);
@@ -95,10 +107,6 @@ export function redirectFor(
 
   if (access === "user" && adminPath.test(path)) {
     return start;
-  }
-
-  if (route._tag === "Cleanup") {
-    return AppRoute.Archive.href();
   }
 
   return null;

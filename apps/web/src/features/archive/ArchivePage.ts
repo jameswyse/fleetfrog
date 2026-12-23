@@ -14,28 +14,14 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
-import { Machine, machineLabel, type Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
 import { StartBatch, batchResults, startBatch } from "../actions/StartBatch.ts";
-import { linkedWorktrees, planUnarchive } from "../archive/archiveAvailability.ts";
-import { TrashCheckoutDialog } from "./TrashCheckoutDialog.ts";
-
-function archivedEntries(fleet: Fleet) {
-  const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
-
-  return fleet.archive.flatMap((repository) =>
-    repository.checkouts.flatMap(({ machineId, checkout }) => {
-      const machine = machines.get(machineId);
-
-      return machine === undefined || checkout.worktree._tag === "Linked"
-        ? []
-        : [{ repository, machine, checkout }];
-    }),
-  );
-}
+import { TrashCheckoutDialog } from "../cleanup/TrashCheckoutDialog.ts";
+import { archivedCheckouts, linkedWorktrees, planUnarchive } from "./archiveAvailability.ts";
 
 const Entry = Schema.Struct({ machine: Machine, label: Schema.String, checkout: Checkout });
 
@@ -179,50 +165,53 @@ export const ArchivePage = Html.component({
     const { hub, runs } = h.queries;
     const fleet = AsyncResult.isSuccess(hub) ? hub.value.snapshot?.fleet : null;
     const active = AsyncResult.isSuccess(runs) ? runs.value.active : [];
-    const entries = fleet ? archivedEntries(fleet) : [];
+    const entries = fleet ? archivedCheckouts(fleet) : [];
 
     return SidebarPage(h, {
       title: "Archive",
+      parents: [{ label: "Repos", href: AppRoute.Repositories.href() }],
       content: [
-        fleet &&
-          h.p
-            .class("max-w-prose text-sm text-ink-muted")
-            .children(
-              fleet.machines.some(({ archiveFolder }) => archiveFolder !== null)
-                ? "Checkouts in each machine's Archive folder. They stay on disk but leave the Repos page. Archive one from its checkout panel."
-                : h.span.children(
-                    "Archiving is off. ",
-                    h.a
-                      .attr("href", AppRoute.Fleet.href())
-                      .class("text-accent-text underline-offset-2 hover:underline")
-                      .children("Set an Archive folder"),
-                    " on a machine to move checkouts you no longer work on out of its repository folders.",
-                  ),
+        h.div.class("mx-auto w-full max-w-4xl space-y-8").children(
+          fleet &&
+            h.p
+              .class("max-w-prose text-sm text-ink-muted")
+              .children(
+                fleet.machines.some(({ archiveFolder }) => archiveFolder !== null)
+                  ? "Checkouts in each machine's Archive folder. They stay on disk but leave the Repos page. Archive one from its checkout panel."
+                  : h.span.children(
+                      "Archiving is off. ",
+                      h.a
+                        .attr("href", AppRoute.Fleet.href())
+                        .class("text-accent-text underline-offset-2 hover:underline")
+                        .children("Set an Archive folder"),
+                      " on a machine to move checkouts you no longer work on out of its repository folders.",
+                    ),
+              ),
+          !fleet &&
+            h.p.class("py-16 text-center text-sm text-ink-muted").children("Waiting for the hub…"),
+          fleet &&
+            entries.length === 0 &&
+            h.div
+              .class("rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm")
+              .children(
+                h.p.class("font-medium").children("Nothing is archived"),
+                h.p.class("mt-1 text-ink-muted").children("Archived checkouts appear here."),
+              ),
+          entries.length > 0 &&
+            h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
+              entries.map(({ repository, machine, checkout }) =>
+                ArchivedRow(h, {
+                  key: `${machine.id}:${checkout.path}`,
+                  props: {
+                    entry: { label: repository.label, machine, checkout },
+                    run: active.find(
+                      (run) => run.machineId === machine.id && run.path === checkout.path,
+                    ),
+                  },
+                }),
+              ),
             ),
-        !fleet &&
-          h.p.class("py-16 text-center text-sm text-ink-muted").children("Waiting for the hub…"),
-        fleet &&
-          entries.length === 0 &&
-          h.div
-            .class("rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm")
-            .children(
-              h.p.class("font-medium").children("Nothing is archived"),
-              h.p.class("mt-1 text-ink-muted").children("Archived checkouts appear here."),
-            ),
-        entries.length > 0 &&
-          h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
-            entries.map(({ repository, machine, checkout }) =>
-              ArchivedRow(h, {
-                key: `${machine.id}:${checkout.path}`,
-                props: {
-                  entry: { label: repository.label, machine, checkout },
-                  run: active.find(
-                    (run) => run.machineId === machine.id && run.path === checkout.path,
-                  ),
-                },
-              }),
-            ),
-          ),
+        ),
       ],
     });
   },
