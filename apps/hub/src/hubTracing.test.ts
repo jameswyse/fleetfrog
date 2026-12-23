@@ -24,7 +24,7 @@ import { readSpans, traceReceiver } from "./testTraceReceiver.ts";
 
 const dashboard = Layer.merge(DashboardHandlers, DashboardAuthenticationLive).pipe(
   Layer.provideMerge(HubServices),
-  Layer.provide(testHubConfig({ demo: true })),
+  Layer.provide(testHubConfig({ demo: true, authModeOverride: "none" })),
 );
 
 const id = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
@@ -143,7 +143,7 @@ test(
 
       const agents = Layer.merge(AgentHandlers, AgentAuthenticationLive).pipe(
         Layer.provide(HubServices),
-        Layer.provide(testHubConfig({ demo: true })),
+        Layer.provide(testHubConfig({ demo: true, authModeOverride: "none" })),
       );
 
       yield* Effect.gen(function* () {
