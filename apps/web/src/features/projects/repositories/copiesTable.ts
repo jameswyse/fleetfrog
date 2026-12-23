@@ -3,13 +3,13 @@ import { CircleDashed } from "lucide";
 
 import { gitHost } from "#/ui/gitHost.ts";
 import { HostIcon, Icon } from "#/ui/Icon.ts";
-import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { RunActivity } from "../../actions/RunActivity.ts";
-import { activeCloneFor, activeRunOn } from "../../actions/runLookup.ts";
-import { CellContent } from "../../repositories/CellContent.ts";
+import { unfinishedCloneFor } from "../../actions/runLookup.ts";
+import { machineCell } from "../../repositories/machineCell.ts";
+import { selectionKey } from "../../repositories/RepositorySelection.ts";
 import { repositoryTarget } from "../destinations.ts";
+import { machineName } from "./machineName.ts";
 
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -17,6 +17,7 @@ import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryCopies } from "../projectRepositories.ts";
 
 export const repositoryLink = Html.ref("Repository in the project", "a");
+export const copyLink = Html.ref("Copy in the project", "a");
 
 interface CopiesTable {
   readonly machines: ReadonlyArray<Machine>;
@@ -25,87 +26,78 @@ interface CopiesTable {
   readonly href: (key: string, machine?: Machine) => string;
 }
 
-function machineHeading<M>(h: Html.H<M>, machine: Machine) {
-  const online = machine.connection._tag === "Online";
+export const involves =
+  ({ id }: Machine, runs: RunsSnapshot) =>
+  ({ repository, cells }: RepositoryCopies) =>
+    cells.has(id) ||
+    (repository !== null &&
+      unfinishedCloneFor(runs, { machineId: id, repositoryKey: repository.key }) !== undefined);
 
+function machineHeading<M>(h: Html.H<M>, machine: Machine) {
   return h.th
     .key(machine.id)
     .attr("scope", "col")
     .class("w-42 border-s border-line px-4 py-2 text-start font-semibold")
     .children(
-      h.span
-        .class("flex items-center gap-2")
-        .children(
-          h.span
-            .class("size-2 shrink-0 rounded-full " + (online ? "bg-clean" : "bg-ink-muted"))
-            .attr("title", online ? "Online" : "Offline"),
-          MachineGlyph(h, { key: machine.id, machine, className: "size-4.5 shrink-0" }),
-          h.span
-            .class("line-clamp-2 leading-tight wrap-break-word")
-            .children(machineLabel(machine)),
-          !online && h.span.class("text-xs font-normal text-ink-muted").children("Offline"),
-        ),
+      machineName(h, {
+        key: machine.id,
+        machine,
+        className: "line-clamp-2 wrap-break-word",
+      }),
     );
 }
 
 function copyCell<M>(
   h: Html.H<M>,
   { runs, href }: CopiesTable,
-  { key, title, repository, cells }: RepositoryCopies,
+  copies: RepositoryCopies,
   machine: Machine,
 ) {
-  const cell = cells.get(machine.id);
-  const name = machineLabel(machine);
+  const { key, title, repository, cells } = copies;
 
-  if (repository === null) {
-    return h.td.key(machine.id).class("border-s border-line @max-machines:hidden");
-  }
-
-  const run = cell
-    ? activeRunOn(runs, cell.entries)
-    : activeCloneFor(runs, { machineId: machine.id, repositoryKey: repository.key });
-
-  const activity =
-    run &&
-    h.span
-      .class("mt-0.5 block text-xs")
-      .children(RunActivity(h, { run, layout: "Inline", align: "Start" }));
-
-  return h.td
+  const place = h.td
     .key(machine.id)
     .class(
-      "border-line p-0 @machines:border-s @max-machines:block @max-machines:border-t" +
-        (cell || run ? "" : " @max-machines:hidden"),
+      "border-line p-0 @machines:border-s @max-machines:block @max-machines:border-t",
+      machine.connection._tag === "Offline" && "@machines:bg-canvas",
+    );
+
+  if (repository === null) {
+    return place.class("@max-machines:hidden");
+  }
+
+  const link = h.a
+    .attr("href", href(key, machine))
+    .class(
+      "flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-surface-raised focus-visible:-outline-offset-2",
     )
     .children(
-      h.a
-        .attr("href", href(key, machine))
-        .class(
-          "flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-surface-raised focus-visible:-outline-offset-2",
-        )
-        .children(
-          h.span.class("sr-only @max-machines:hidden").children(`${title} on ${name}: `),
-          h.span
-            .class("flex w-32 shrink-0 items-center gap-2 text-ink-muted @machines:hidden")
-            .children(
-              MachineGlyph(h, {
-                key: `${key}-${machine.id}`,
-                machine,
-                className: "size-4 shrink-0",
-              }),
-              h.span.class("truncate").children(name),
-            ),
-          h.span
-            .class("min-w-0 flex-1")
-            .children(
-              cell
-                ? CellContent(h, { cell, activity: activity ?? null, align: "Start" })
-                : (activity ?? [
-                    Icon(h, CircleDashed, "size-4.5 text-ink-muted/40"),
-                    h.span.class("sr-only").children("no copy"),
-                  ]),
-            ),
-        ),
+      h.span
+        .class("sr-only @max-machines:hidden")
+        .children(`${title} on ${machineLabel(machine)}: `),
+      h.span
+        .class("w-34 shrink-0 text-ink-muted @machines:hidden")
+        .children(machineName(h, { key: `${key}-${machine.id}`, machine, className: "truncate" })),
+      h.span.class("min-w-0 flex-1").children(
+        machineCell(h, {
+          repository,
+          machine,
+          runs,
+          align: "Start",
+          absent: [
+            Icon(h, CircleDashed, "size-4.5 text-ink-muted/40"),
+            h.span.class("sr-only").children("no copy"),
+          ],
+        }),
+      ),
+    );
+
+  return place
+    .class(!involves(machine, runs)(copies) && "@max-machines:hidden")
+    .children(
+      cells.has(machine.id)
+        ? link.ref(copyLink.at(selectionKey({ repository: repository.key, machine: machine.id })))
+        : link,
     );
 }
 
@@ -117,7 +109,7 @@ function repositoryNote({ link, repository }: RepositoryCopies) {
   return link.copies.some(({ archived }) => archived) ? "Only in the archive" : "No copies found";
 }
 
-function repositoryHeading<M>(h: Html.H<M>, { href }: CopiesTable, copies: RepositoryCopies) {
+function repositoryRowHeader<M>(h: Html.H<M>, { href }: CopiesTable, copies: RepositoryCopies) {
   const { key, title, repository } = copies;
   const note = repositoryNote(copies);
   const target = repositoryTarget(key);
@@ -188,7 +180,7 @@ export function copiesTable<M>(h: Html.H<M>, table: CopiesTable) {
                   "border-line @machines:border-t @max-machines:block @max-machines:overflow-hidden @max-machines:rounded-xl @max-machines:border @max-machines:bg-surface",
                 )
                 .children(
-                  repositoryHeading(h, table, repository),
+                  repositoryRowHeader(h, table, repository),
                   machines.map((machine) => copyCell(h, table, repository, machine)),
                 ),
             ),

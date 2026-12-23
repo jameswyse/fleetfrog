@@ -1,6 +1,8 @@
 import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 
+import { isPlainClick } from "./plainClick.ts";
+
 import type { Html } from "effect/ui/html";
 
 const highestShown = 99;
@@ -63,9 +65,7 @@ export function PageTabs<M>(
           .class(
             "relative inline-flex min-h-11 shrink-0 items-center gap-2 rounded-t-md px-3 font-medium whitespace-nowrap text-ink-muted hover:bg-fill hover:text-ink focus-visible:-outline-offset-2 aria-[current]:text-ink aria-[current]:after:absolute aria-[current]:after:inset-x-3 aria-[current]:after:bottom-0 aria-[current]:after:h-0.5 aria-[current]:after:bg-accent",
           )
-          .on("click", ({ ctrl, meta, shift, alt }) =>
-            current && !ctrl && !meta && !shift && !alt ? onChooseCurrent : undefined,
-          )
+          .on("click", (event) => (current && isPlainClick(event) ? onChooseCurrent : undefined))
           .children(label, total !== undefined && totalLabel(h, total)),
       ),
     );

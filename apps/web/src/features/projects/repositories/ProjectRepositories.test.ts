@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue, Stream } from "effect";
+import { Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 import { LiveFleet, LiveRuns, Hub } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
@@ -20,14 +21,17 @@ import { orchard } from "../../sessions/testSessions.ts";
 import { openProjectTab } from "../testProjectTab.ts";
 import { ProjectRepositories } from "./ProjectRepositories.ts";
 
+import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { Project } from "@fleetfrog/protocol/projects";
 
 import type { ProjectRoute } from "../projectSelection.ts";
 
+const studio: Machine = { ...machine, lastDiscoveryAt: machine.pairedAt };
+
 const garage: Machine = {
-  ...machine,
+  ...studio,
   id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000000"),
   customName: "garage",
 };
@@ -76,25 +80,34 @@ const project: Project = {
   })),
 };
 
-const openRepositories = Effect.fnUntraced(function* (
-  search: ProjectRoute["search"] = {},
-  shown: Project = project,
-) {
+const openRepositories = Effect.fnUntraced(function* ({
+  search = {},
+  shown = project,
+  inventory = repositories,
+  runs = { active: [], activeBatches: [], latest: [] },
+}: {
+  readonly search?: ProjectRoute["search"];
+  readonly shown?: Project;
+  readonly inventory?: ReadonlyArray<Repository>;
+  readonly runs?: RunsSnapshot;
+}) {
   const dashboard = yield* testDashboard;
+
+  const live = (scanned: ReadonlyArray<Repository>) => ({
+    status: "Live" as const,
+    snapshot: {
+      fleet: { ...fleet, machines: [studio, garage], repositories: scanned },
+      receivedAt: machine.pairedAt,
+    },
+  });
+
+  const state = yield* SubscriptionRef.make(live(inventory));
 
   const { play, history } = yield* openProjectTab(
     Layer.mergeAll(
       Layer.mock(Hub, dashboard.hub),
-      LiveFleet.toLayer(() =>
-        Stream.make({
-          status: "Live" as const,
-          snapshot: {
-            fleet: { ...fleet, machines: [machine, garage], repositories },
-            receivedAt: machine.pairedAt,
-          },
-        }),
-      ),
-      LiveRuns.toLayer(() => Stream.make({ active: [], activeBatches: [], latest: [] })),
+      LiveFleet.toLayer(() => SubscriptionRef.changes(state)),
+      LiveRuns.toLayer(() => Stream.make(runs)),
       CurrentSession.toLayer(() => Stream.never),
       CurrentLayout.toLayer(() => Stream.make(unsavedRepositoryLayout.layout)),
       Layer.mock(RepositoryLayoutService, {}),
@@ -103,7 +116,12 @@ const openRepositories = Effect.fnUntraced(function* (
     (h, route) => ProjectRepositories(h, { props: { project: shown, route } }),
   );
 
-  return { play, history, requests: dashboard.requests };
+  return {
+    play,
+    history,
+    requests: dashboard.requests,
+    rescan: (scanned: ReadonlyArray<Repository>) => SubscriptionRef.set(state, live(scanned)),
+  };
 });
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
@@ -113,19 +131,20 @@ test(
   "a filter is in the address, and Fetch acts on the repositories it shows",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, history, requests } = yield* openRepositories();
+      const { play, history, requests } = yield* openRepositories({});
 
       assert(play.root.query(link("clean")));
-      assert(play.root.query(button("Fetch all")));
+      assert(play.root.query(button("Fetch 2 repositories")));
 
       yield* play.click(HtmlLocator.role("radio", { name: /Has changes/ }));
       yield* TestHost.settle;
 
-      assert.match(history.entries()[0], /filter=changes/);
+      assert.equal(history.entries().length, 2);
+      assert.match(history.entries()[1], /filter=changes/);
       assert.equal(play.root.query(link("clean")), undefined);
       assert(play.root.query(link("edited")));
 
-      yield* play.click(button("Fetch this one"));
+      yield* play.click(button("Fetch 1 repository"));
       const { payload } = yield* Queue.take(requests);
 
       assert.match(payload, {
@@ -147,7 +166,9 @@ test(
   "a repository opens on a machine that has it, and links to its others with the same filter",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openRepositories({ repo: edited.key, filter: "changes" });
+      const { play } = yield* openRepositories({
+        search: { repo: edited.key, filter: "changes" },
+      });
 
       assert(play.root.query(copy("edited on garage")));
       assert.equal(play.root.get(copyOn(/garage/)).attrs?.["aria-current"], "page");
@@ -169,7 +190,10 @@ test(
   "a machine without the repository offers to clone it",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openRepositories({ repo: edited.key, machine: machine.id });
+      const { play } = yield* openRepositories({
+        search: { repo: edited.key, machine: machine.id },
+      });
+
       const clone = Locator.inside(copy("edited on studio"), button("Clone to studio"));
 
       assert(play.root.query(clone));
@@ -200,14 +224,86 @@ test(
         copies,
       });
 
-      const { play } = yield* openRepositories(
-        {},
-        { ...project, links: [linkTo("retired", [archivedCopy]), linkTo("lost", [])] },
-      );
+      const { play } = yield* openRepositories({
+        shown: { ...project, links: [linkTo("retired", [archivedCopy]), linkTo("lost", [])] },
+      });
 
       const rows = play.root.all(HtmlLocator.role("rowheader")).map(Locator.textOf);
 
       assert.deepEqual(rows, ["retiredOnly in the archive", "lostNo copies found"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const behind = {
+  ...mainGit,
+  head: {
+    _tag: "Branch",
+    name: "main",
+    upstream: { name: "origin/main", ahead: 0, behind: 1, gone: false },
+  },
+} satisfies GitStatus;
+
+test(
+  "Pull keeps the repositories it opened with when one leaves the filter",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const waiting = repositoryWith("clean", behind, [machine]);
+      const other = repositoryWith("edited", behind, [machine]);
+
+      const { play, requests, rescan } = yield* openRepositories({
+        search: { filter: "out-of-sync" },
+        inventory: [waiting],
+      });
+
+      yield* play.click(button("Pull 1 repository…"));
+      yield* rescan([repositoryWith("clean", mainGit, [machine]), other]);
+      yield* play.expect(button("Pull 1 repository…")).toExist();
+      yield* rescan([waiting, other]);
+      yield* play.expect(button("Pull 2 repositories…")).toExist();
+      yield* play.click(button("Pull 1 checkout"));
+      const { payload } = yield* Queue.take(requests);
+
+      assert.match(payload, { request: { scope: { repositoryKeys: [waiting.key] } } });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a machine whose first clone failed gets a column that says so",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRepositories({
+        inventory: [edited],
+        runs: {
+          active: [],
+          activeBatches: [],
+          latest: [
+            {
+              id: RunId.make("aaaaaaaa-0000-4000-8000-000000000001"),
+              batchId: BatchId.make("bbbbbbbb-0000-4000-8000-000000000001"),
+              machineId: machine.id,
+              machineName: "studio",
+              repositoryKey: edited.key,
+              repositoryName: edited.name,
+              path: "/work/edited",
+              request: {
+                _tag: "Clone",
+                url: "https://github.com/acme/edited.git",
+                destination: "/work/edited",
+              },
+              state: {
+                _tag: "Finished",
+                startedAt: null,
+                finishedAt: machine.pairedAt,
+                outcome: { _tag: "MachineOffline" },
+              },
+            },
+          ],
+        },
+      });
+
+      assert(play.root.query(link(/^edited on studio.*Clone failed$/)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

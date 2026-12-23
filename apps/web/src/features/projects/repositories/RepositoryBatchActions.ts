@@ -8,6 +8,7 @@ import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
+import { plural } from "#/ui/plural.ts";
 import { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
@@ -31,8 +32,7 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
 });
 
-const shownWords = (shown: number) =>
-  shown === 0 ? "all" : shown === 1 ? "this one" : `these ${shown}`;
+const named = (label: string) => ({ "aria-label": label, title: label });
 
 export const RepositoryBatchActions = Html.component({
   name: "RepositoryBatchActions",
@@ -41,7 +41,6 @@ export const RepositoryBatchActions = Html.component({
     live: Schema.Boolean,
     title: Schema.String,
     repositories: Schema.Array(Repository),
-    filtered: Schema.Boolean,
   }),
   model: Schema.Struct({
     ...submission,
@@ -82,14 +81,14 @@ export const RepositoryBatchActions = Html.component({
       FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
     },
     view: (h, { open, dialog, chosen, pending, error }) => {
-      const { fleet, live, title, repositories, filtered } = h.props;
+      const { fleet, live, title, repositories } = h.props;
 
       const scope = repositoriesScope(
         title,
         repositories.map(({ key }) => key),
       );
 
-      const which = shownWords(filtered ? repositories.length : 0);
+      const count = plural(repositories.length, "repository", "repositories");
 
       return h.div
         .class("ms-auto flex flex-wrap items-center justify-end gap-2 @max-[36rem]:w-full")
@@ -103,15 +102,19 @@ export const RepositoryBatchActions = Html.component({
             disabled: !live || !canFetch(fleet, repositories),
             focusableWhenDisabled: true,
             onPress: Message.RequestedFetch(),
-          }).children(
-            Icon(h, CloudDownload, "size-4 text-ink-muted"),
-            pending ? "Starting…" : `Fetch ${which}`,
-          ),
+          })
+            .attrs(pending ? {} : named(`Fetch ${count}`))
+            .children(
+              Icon(h, CloudDownload, "size-4 text-ink-muted"),
+              pending ? "Starting…" : "Fetch",
+            ),
           Button(h, {
             className: "@max-[36rem]:flex-1",
             disabled: !live || scope === null || !canPull(fleet, scope),
             onPress: Message.Opened({ dialog: "Pull" }),
-          }).children(Icon(h, ArrowDownToLine, "size-4 text-ink-muted"), `Pull ${which}…`),
+          })
+            .attrs(named(`Pull ${count}…`))
+            .children(Icon(h, ArrowDownToLine, "size-4 text-ink-muted"), "Pull…"),
           Menu(h, {
             key: "more",
             label: "More repository actions",
@@ -128,7 +131,7 @@ export const RepositoryBatchActions = Html.component({
                   MenuItem(
                     h,
                     FolderDown,
-                    `Clone ${which} to a machine…`,
+                    `Clone ${count} to a machine…`,
                     Message.Opened({ dialog: "Clone" }),
                     { disabled: !live || !canCloneAny(fleet, repositories) },
                   ).key("clone"),

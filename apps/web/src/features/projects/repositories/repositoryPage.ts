@@ -1,15 +1,14 @@
-import { Html } from "effect/ui/html";
+import { Effect } from "effect";
+import { Component, Mount } from "effect/ui";
 import { ChevronLeft } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { centreCurrent } from "#/ui/PageTabs.ts";
+import { isPlainClick } from "#/ui/plainClick.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { RunActivity } from "../../actions/RunActivity.ts";
-import { activeCloneFor, activeRunOn } from "../../actions/runLookup.ts";
-import { CellContent } from "../../repositories/CellContent.ts";
 import { cellFor, openPullRequests } from "../../repositories/cellSummary.ts";
+import { machineCell } from "../../repositories/machineCell.ts";
 import { AboutTab } from "../../repositories/panel/AboutTab.ts";
 import { CloneSections } from "../../repositories/panel/CloneSections.ts";
 import { ListSection } from "../../repositories/panel/ListSection.ts";
@@ -19,14 +18,29 @@ import { WorkingTreesTab } from "../../repositories/panel/WorkingTreesTab.ts";
 import { RepositoryActions } from "../../repositories/RepositoryActions.ts";
 import { selectionKey } from "../../repositories/RepositorySelection.ts";
 import { outlineCell } from "../../repositories/workingTrees.ts";
+import { machineName } from "./machineName.ts";
 
 import type { DateTime } from "effect";
+import type { Html } from "effect/ui/html";
 
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
-export const repositoryHeading = Html.ref("Repository", "h3");
-export const copyRegion = Html.ref("Copy on a machine", "section");
+const focusOnOpen = Mount.make("FocusRepository", {}, (heading: HTMLElement) =>
+  Effect.sync(() => {
+    heading.focus({ preventScroll: true });
+
+    return Component.noop;
+  }),
+);
+
+export function repositoryHeading<M>(h: Html.H<M>, title: string) {
+  return h.h3
+    .onMount(focusOnOpen({}))
+    .attr("tabindex", "-1")
+    .class("text-lg leading-tight font-semibold wrap-anywhere focus-visible:outline-none")
+    .children(title);
+}
 
 export function backToRepositories<M>(h: Html.H<M>, href: string) {
   return h.a
@@ -45,44 +59,29 @@ function machineChoice<M>(
     readonly runs: RunsSnapshot;
     readonly current: boolean;
     readonly href: string;
+    readonly onChoose: M;
   },
 ) {
-  const { repository, machine, runs, current, href } = options;
-  const cell = cellFor(repository, machine.id);
-  const online = machine.connection._tag === "Online";
-
-  const run =
-    cell === null
-      ? activeCloneFor(runs, { machineId: machine.id, repositoryKey: repository.key })
-      : activeRunOn(runs, cell.entries);
-
-  const activity =
-    run === undefined
-      ? null
-      : h.span
-          .class("mt-0.5 block text-xs")
-          .children(RunActivity(h, { run, layout: "Inline", align: "Start" }));
+  const { repository, machine, runs, current, href, onChoose } = options;
 
   return h.a
     .key(machine.id)
     .attrs({ href, "aria-current": current ? "page" : undefined })
+    .on("click", (event) => (isPlainClick(event) ? onChoose : undefined), { preventDefault: true })
     .class(
       "min-h-20 w-52 shrink-0 grow rounded-xl border border-line bg-surface px-3.5 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2 aria-[current]:border-accent aria-[current]:bg-accent-soft aria-[current]:ring-1 aria-[current]:ring-accent aria-[current]:ring-inset @machines:max-w-80",
     )
     .children(
       h.span
-        .class("mb-1 flex items-center gap-2 font-semibold")
-        .children(
-          h.span
-            .class("size-2 shrink-0 rounded-full " + (online ? "bg-clean" : "bg-ink-muted"))
-            .attr("title", online ? "Online" : "Offline"),
-          MachineGlyph(h, { key: machine.id, machine, className: "size-4.5 shrink-0" }),
-          h.span.class("truncate").children(machineLabel(machine)),
-          !online && h.span.class("text-xs font-normal text-ink-muted").children("Offline"),
-        ),
-      cell === null
-        ? (activity ?? h.span.class("text-[13px] text-ink-muted").children("No copy"))
-        : CellContent(h, { cell, activity, align: "Start" }),
+        .class("mb-1 block font-semibold")
+        .children(machineName(h, { key: machine.id, machine, className: "truncate" })),
+      machineCell(h, {
+        repository,
+        machine,
+        runs,
+        align: "Start",
+        absent: h.span.class("text-[13px] text-ink-muted").children("No copy"),
+      }),
     );
 }
 
@@ -98,10 +97,11 @@ export function repositoryPage<M>(
     readonly machine: Machine["id"] | null;
     readonly path: string | null;
     readonly href: (machine: Machine) => string;
+    readonly onChooseMachine: (machine: Machine) => M;
     readonly onChoosePath: (path: string) => M;
   },
 ) {
-  const { fleet, receivedAt, runs, repository, title, purpose, path, href, onChoosePath } = options;
+  const { fleet, receivedAt, runs, repository, title, purpose, path, href } = options;
   const holds = ({ id }: Machine) => repository.checkouts.some(({ machineId }) => machineId === id);
 
   const machines = fleet.machines.toSorted(
@@ -143,7 +143,7 @@ export function repositoryPage<M>(
           ignoredBranches,
           selectedPath: shown.checkout.path,
         },
-        onEmit: { ChosePath: (event) => onChoosePath(event.path) },
+        onEmit: { ChosePath: (event) => options.onChoosePath(event.path) },
       }),
       h.div.class("min-w-0 space-y-5").children(
         pulls,
@@ -163,11 +163,7 @@ export function repositoryPage<M>(
         h.div
           .class("flex min-w-0 items-center gap-1.5")
           .children(
-            h.h3
-              .ref(repositoryHeading)
-              .attr("tabindex", "-1")
-              .class("text-lg leading-tight font-semibold wrap-anywhere focus-visible:outline-none")
-              .children(title),
+            repositoryHeading(h, title),
             RepositoryActions(h, { key: repository.key, props: { fleet, repository } }),
           ),
         h.div
@@ -189,16 +185,15 @@ export function repositoryPage<M>(
             runs,
             current: item === machine,
             href: href(item),
+            onChoose: options.onChooseMachine(item),
           }),
         ),
       ),
     machine &&
       h.section
-        .key(machine.id)
-        .ref(copyRegion)
-        .attrs({ tabindex: "-1", "aria-label": `${title} on ${machineLabel(machine)}` })
+        .attr("aria-label", `${title} on ${machineLabel(machine)}`)
         .class(
-          "focus-visible:outline-none grid grid-cols-[minmax(0,1fr)] items-start gap-5 @min-[56rem]:grid-cols-[minmax(0,1fr)_20rem]",
+          "grid grid-cols-[minmax(0,1fr)] items-start gap-5 @min-[56rem]:grid-cols-[minmax(0,1fr)_20rem]",
         )
         .children(copy(machine)),
   ];

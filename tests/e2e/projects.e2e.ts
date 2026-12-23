@@ -73,7 +73,7 @@ testOwner(
       );
     }
 
-    await link(screen, "Repositories").click();
+    await screen.getByRole("link", { name: /^Repositories/ }).click();
     await screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }).click();
     const copy = screen.getByRole("region", { name: "clone-project on E2E clone machine" });
     await expect(copy).toContainText(`${fleet.directory}/second-projects/clone-project`);
@@ -82,7 +82,13 @@ testOwner(
     await browser.back();
     await expect(copy).toBeVisible();
     await browser.back();
-    await expect(link(screen, "clone-project")).toBeFocused();
+    await expect(
+      screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }),
+    ).toBeFocused();
+
+    await link(screen, "Overview").click();
+    await screen.getByRole("link", { name: /^E2E clone machine/ }).click();
+    await expect(screen.getByRole("heading", { name: "clone-project" })).toBeFocused();
 
     await browser.setViewport({ width: 390, height: 500 });
     await link(screen, "Overview").click();

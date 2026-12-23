@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery, currentSnapshot } from "#/rpc/fleetQuery.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Project } from "@fleetfrog/protocol/projects";
 
 import { repositoryMatches } from "../../repositories/checkoutSummary.ts";
@@ -14,27 +15,27 @@ import { filterChoices } from "../../repositories/filterChoices.ts";
 import { Filter } from "../../repositories/gridLayout.ts";
 import { missingRepository } from "../../repositories/panel/missingRepository.ts";
 import { isAdmin, panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
+import { RepositorySelection, selectionKey } from "../../repositories/RepositorySelection.ts";
+import { repositoryTitle } from "../projectLabels.ts";
 import { attentionFirst, projectRepositories } from "../projectRepositories.ts";
-import { copiesTable, repositoryLink } from "./copiesTable.ts";
+import { copiesTable, copyLink, involves, repositoryLink } from "./copiesTable.ts";
 import { RepositoryBatchActions } from "./RepositoryBatchActions.ts";
 import { repositoryHref } from "./repositoryHref.ts";
-import {
-  backToRepositories,
-  copyRegion,
-  repositoryHeading,
-  repositoryPage,
-} from "./repositoryPage.ts";
+import { backToRepositories, repositoryHeading, repositoryPage } from "./repositoryPage.ts";
 
 import type { RepositoryFilter } from "../../repositories/checkoutSummary.ts";
 import type { RepositoryCopies } from "../projectRepositories.ts";
 
 const Message = UiSchema.TaggedEnum({
   Filtered: { filter: Filter },
+  ChoseMachine: { machine: MachineId },
   ChosePath: { path: Schema.String },
-  OpenedRepository: {},
-  ChoseMachine: {},
-  LeftRepository: { key: Schema.String },
+  LeftRepository: { left: RepositorySelection },
+  LostCopy: { key: Schema.String },
+  LostRow: {},
 });
+
+const tabHeading = Html.ref("Repositories tab heading", "h3");
 
 const nothingShown = {
   all: "No repositories linked yet.",
@@ -57,33 +58,50 @@ export const ProjectRepositories = Html.component({
 }).make({
   init: () => null,
   onPropsChange: ({ route }, previous) => {
-    const { repo, machine } = route.search;
-    const { repo: left, machine: before } = previous.route.search;
+    const { repo: repository, machine = null } = previous.route.search;
 
-    if (repo === undefined) {
-      return left && Message.LeftRepository({ key: left });
-    }
-
-    if (repo !== left) {
-      return Message.OpenedRepository();
-    }
-
-    return machine === before ? undefined : Message.ChoseMachine();
+    return repository !== undefined && route.search.repo === undefined
+      ? Message.LeftRepository({ left: { repository, machine } })
+      : undefined;
   },
   update: {
     Filtered: ($, { filter }) =>
       $.run(
-        Router.patchSearch(AppRoute, $.props.route, {
-          filter: filter === "all" ? undefined : filter,
-        }).pipe(Command.asNoop),
+        Router.patchSearch(
+          AppRoute,
+          $.props.route,
+          { filter: filter === "all" ? undefined : filter },
+          { history: "push" },
+        ).pipe(Command.asNoop),
+      ),
+    ChoseMachine: ($, { machine }) =>
+      $.run(
+        Router.patchSearch(
+          AppRoute,
+          $.props.route,
+          { machine, path: undefined },
+          { history: "push" },
+        ).pipe(Command.asNoop),
       ),
     ChosePath: ($, { path }) =>
-      $.run(Router.patchSearch(AppRoute, $.props.route, { path }).pipe(Command.asNoop)),
-    OpenedRepository: ($) => $.run(HtmlCommand.focus(repositoryHeading, () => Component.noop)),
-    ChoseMachine: ($) =>
-      $.run(HtmlCommand.focus(copyRegion, () => Component.noop, { preventScroll: true })),
-    LeftRepository: ($, { key }) =>
-      $.run(HtmlCommand.focus(repositoryLink.at(key), () => Component.noop)),
+      $.run(
+        Router.patchSearch(AppRoute, $.props.route, { path }, { history: "push" }).pipe(
+          Command.asNoop,
+        ),
+      ),
+    LeftRepository: ($, { left }) =>
+      $.run(
+        HtmlCommand.focus(copyLink.at(selectionKey(left)), ({ found }) =>
+          found ? Component.noop : Message.LostCopy({ key: left.repository }),
+        ),
+      ),
+    LostCopy: ($, { key }) =>
+      $.run(
+        HtmlCommand.focus(repositoryLink.at(key), ({ found }) =>
+          found ? Component.noop : Message.LostRow(),
+        ),
+      ),
+    LostRow: ($) => $.run(HtmlCommand.focus(tabHeading, () => Component.noop)),
   },
   view: (h) => {
     const { project, route } = h.props;
@@ -99,10 +117,8 @@ export const ProjectRepositories = Html.component({
       }
 
       const { fleet, receivedAt } = snapshot;
-      const copies = projectRepositories(links, fleet).repositories.find(({ key }) => key === repo);
-
-      const repository =
-        copies?.repository ?? fleet.repositories.find(({ key }) => key === repo) ?? null;
+      const link = links.find(({ key }) => key === repo);
+      const repository = fleet.repositories.find(({ key }) => key === repo);
 
       const page = h.section
         .key(repo)
@@ -117,21 +133,14 @@ export const ProjectRepositories = Html.component({
           ),
         );
 
-      if (repository === null) {
+      if (repository === undefined) {
         const { title, reason } = missingRepository(h, {
           fleet,
           repository: repo,
           admin: isAdmin(h.queries.session),
         });
 
-        return page.children(
-          h.h3
-            .ref(repositoryHeading)
-            .attr("tabindex", "-1")
-            .class("text-lg font-semibold focus-visible:outline-none")
-            .children(title),
-          reason,
-        );
+        return page.children(repositoryHeading(h, title), reason);
       }
 
       return page.children(
@@ -140,8 +149,8 @@ export const ProjectRepositories = Html.component({
           receivedAt,
           runs,
           repository,
-          title: copies?.title ?? repository.label,
-          purpose: copies?.link.purpose ?? "",
+          title: link ? repositoryTitle(link) : repository.label,
+          purpose: link?.purpose ?? "",
           machine: machine ?? null,
           path: path ?? null,
           href: ({ id }) =>
@@ -150,12 +159,17 @@ export const ProjectRepositories = Html.component({
               machine: id,
               ...(filter && { filter }),
             }),
+          onChooseMachine: ({ id }) => Message.ChoseMachine({ machine: id }),
           onChoosePath: (chosen) => Message.ChosePath({ path: chosen }),
         }),
       );
     }
 
-    const heading = h.h3.class("font-semibold").children("Repositories");
+    const heading = h.h3
+      .ref(tabHeading)
+      .attr("tabindex", "-1")
+      .class("font-semibold focus-visible:outline-none")
+      .children("Repositories");
 
     const empty = (text: string) =>
       h.p
@@ -186,7 +200,7 @@ export const ProjectRepositories = Html.component({
 
     const { fleet } = snapshot;
     const chosen = filter ?? "all";
-    const { machines, repositories } = projectRepositories(links, fleet);
+    const { repositories } = projectRepositories(links, fleet);
     const shown = attentionFirst(repositories.filter(isShown(chosen)));
 
     return h.section.class("@container space-y-3").children(
@@ -205,14 +219,13 @@ export const ProjectRepositories = Html.component({
             live: AsyncResult.isSuccess(hub) && hub.value.status === "Live",
             title: name,
             repositories: shown.flatMap(({ repository }) => repository ?? []),
-            filtered: chosen !== "all",
           },
         }),
       ),
       shown.length === 0
         ? empty(nothingShown[chosen])
         : copiesTable(h, {
-            machines,
+            machines: fleet.machines.filter((on) => repositories.some(involves(on, runs))),
             repositories: shown,
             runs,
             href: (key, on) =>
