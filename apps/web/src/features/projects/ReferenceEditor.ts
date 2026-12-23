@@ -51,7 +51,7 @@ function machineOptions(
     h.option.attr("value", "").children(machinePrompt(machines)),
     machineId &&
       !machines.some((item) => item.machineId === machineId) &&
-      h.option.attr("value", machineId).children(`Unavailable · ${machineId}`),
+      h.option.attr("value", machineId).children(`Unknown machine · ${machineId}`),
     ...machines.map((item) =>
       h.option
         .key(item.machineId)

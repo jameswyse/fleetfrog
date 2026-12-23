@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { execFile, spawn } from "node:child_process";
 import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import {
@@ -17,6 +17,7 @@ import { createServer } from "node:net";
 import path from "node:path";
 import { setImmediate, setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { promisify } from "node:util";
 
 import { Effect, Predicate, Schema, Stream } from "effect";
 
@@ -261,16 +262,15 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
 
     const hubEnvironment = {
       ...environment,
-      FLEETFROG_PROJECTS: "memory",
       FLEETFROG_DATABASE_URL: database.url,
     };
 
-    const startHub = async () => {
+    const startHub = async (settings: Readonly<Record<string, string>> = {}) => {
       const hub = start(
         "hub",
         process.execPath,
         ["--import", "./tools/e2e/testHubFetch.ts", "apps/hub/src/main.ts"],
-        hubEnvironment,
+        { ...hubEnvironment, ...settings },
       );
 
       const deadline = Date.now() + 30_000;
@@ -307,7 +307,17 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       return hub;
     };
 
-    const hub = await startHub();
+    const createSetUpCode = async () => {
+      const { stdout } = await promisify(execFile)(
+        process.execPath,
+        ["apps/hub/src/command.ts", "set-up-code"],
+        { cwd: repository, env: hubEnvironment },
+      );
+
+      return stdout.split("\n", 1).join("");
+    };
+
+    const hub = await startHub({ FLEETFROG_AUTH_MODE: "none" });
 
     await withDashboard(
       url,
@@ -399,22 +409,11 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
     );
 
     if (access === "owner") {
-      const response = await fetch(`${url}/auth/methods`, {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Origin: url },
-        body: JSON.stringify({ _tag: "EnablePasswords", ...owner }),
-        signal,
-      });
-
-      if (!response.ok) {
-        throw new Error(`Could not enable owner sign-in: ${response.status}`);
-      }
-
       await stop(hub);
       await startHub();
     }
 
-    return { directory, url, close };
+    return { directory, url, createSetUpCode, close };
   } catch (error) {
     try {
       await close("failed");

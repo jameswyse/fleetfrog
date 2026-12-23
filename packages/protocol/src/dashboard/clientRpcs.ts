@@ -70,7 +70,6 @@ import {
   HistoryChange,
   MachineCollection,
   MoveReceipt,
-  PermitReceipt,
   PurgeReceipt,
   RepositorySessions,
 } from "./history.ts";
@@ -333,10 +332,6 @@ export const HistoryRpcs = RpcGroup.make(
     success: UsageReport,
   }),
   Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),
-  Rpc.make("Permit", {
-    payload: HistoryChange.Permit,
-    success: PermitReceipt,
-  }),
   Rpc.make("Move", {
     payload: HistoryChange.Move,
     success: MoveReceipt,
@@ -438,9 +433,4 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("MissingLibraryFiles", { payload: {}, success: MissingLibraryFiles }),
 ).middleware(ClientAuthentication);
 
-export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs).annotateRpcs(
-  Rpc.ParseOptions,
-  {
-    onExcessProperty: "error",
-  },
-);
+export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs);

@@ -9,6 +9,8 @@ import { HubConfig } from "../hubConfig.ts";
 import { migrations } from "./migrations/migrations.ts";
 import { logStorageFailure } from "./storageFailure.ts";
 
+import type { SqlError } from "effect/sql";
+
 export class InvalidHubSetup extends Schema.TaggedError<
   InvalidHubSetup,
   { readonly brand: unique symbol }
@@ -111,27 +113,8 @@ const unusableDatabase = explain(
   "The hub couldn't prepare its database. Check that the database in FLEETFROG_DATABASE_URL exists, and that the hub's user owns it and any schema named hub or runner in it.",
 );
 
-const hubClient = Layer.effectDiscard(createSchemas).pipe(
-  Layer.provideMerge(
-    Layer.unwrap(
-      databaseLogin.pipe(
-        Effect.map((login) =>
-          PgClient.layer({
-            ...login,
-            maxMessageSize,
-            startupParameters: {
-              ...withoutCompiling,
-              ...stoppingWithTheHub,
-              search_path: "hub, public",
-            },
-            acquireTimeout: "5 seconds",
-          }),
-        ),
-      ),
-    ),
-  ),
-  Layer.build,
-  Effect.catchReasons("SqlError", {
+const explainFailures = <A, E, R>(effect: Effect.Effect<A, E | SqlError.SqlError, R>) =>
+  Effect.catchReasons(effect, "SqlError", {
     ConnectionError: explain(
       "The hub couldn't connect to PostgreSQL. Check that it's running, and that FLEETFROG_DATABASE_URL has the right host, port and sslmode, as in postgresql://user@host:5432/database. Put the password in FLEETFROG_DATABASE_PASSWORD.",
     ),
@@ -143,8 +126,34 @@ const hubClient = Layer.effectDiscard(createSchemas).pipe(
     ),
     SqlSyntaxError: unusableDatabase,
     UnknownError: unusableDatabase,
-  }),
+  });
+
+const connected = Layer.effectDiscard(SqlClient.SqlClient.use((sql) => sql`select 1`));
+
+export const HubConnection = Layer.unwrap(
+  databaseLogin.pipe(
+    Effect.map((login) =>
+      PgClient.layer({
+        ...login,
+        maxMessageSize,
+        startupParameters: {
+          ...withoutCompiling,
+          ...stoppingWithTheHub,
+          search_path: "hub, public",
+        },
+        acquireTimeout: "5 seconds",
+      }),
+    ),
+  ),
+).pipe(
+  (client) => Layer.provideMerge(connected, client),
+  Layer.build,
+  explainFailures,
   Layer.effectContext,
+);
+
+const hubClient = Layer.effectDiscard(createSchemas.pipe(explainFailures)).pipe(
+  Layer.provideMerge(HubConnection),
 );
 
 export const DisposableClient = Layer.unwrap(

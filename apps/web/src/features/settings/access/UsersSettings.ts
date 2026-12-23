@@ -57,7 +57,7 @@ export const UsersSettings = Html.component({
           return closed.run(HtmlCommand.focus(add, () => Component.noop));
         }
 
-        return action !== null && "user" in action && action.user !== null
+        return action !== null && "user" in action
           ? closed.run(
               HtmlCommand.focus(actions.at(action.user.id), ({ found }) =>
                 found ? Component.noop : Message.LostTrigger(),
@@ -86,7 +86,7 @@ export const UsersSettings = Html.component({
 
       const addUser = {
         _tag: "Add",
-        passwordsOn: settings !== null && settings.passwords && !settings.overridden,
+        passwordsOn: settings !== null && settings.passwords,
       } as const;
 
       const action =
@@ -101,7 +101,6 @@ export const UsersSettings = Html.component({
         (selected?._tag === "Edit" && (!editedUser || !settings));
 
       const request = (next: typeof UserAction.Type) => Message.RequestedAction({ action: next });
-      const muted = "py-16 text-center text-sm text-ink-muted";
 
       return SidebarPage(h, {
         title: "Users",
@@ -113,10 +112,6 @@ export const UsersSettings = Html.component({
           .ref(add)
           .children(Icon(h, Plus), "Add user"),
         content: [
-          current?._tag === "Open" &&
-            h.p
-              .class("rounded-xl border border-line bg-surface px-5 py-4 text-sm text-ink-muted")
-              .children("Turn on sign-in under Authentication to use these accounts."),
           list === null && waitingForHub(h, h.queries.fleet, "settings"),
           list?._tag === "Failed" &&
             h.p
@@ -124,88 +119,81 @@ export const UsersSettings = Html.component({
               .class("py-16 text-center text-sm text-danger")
               .children(list.message),
           list?._tag === "Ready" &&
-            (list.value.length === 0
-              ? h.p
-                  .class(muted)
-                  .children("No users yet. Turning on password sign-in creates your account.")
-              : SettingsSection(h, {
-                  title: plural(list.value.length, "user", "users"),
-                  children: [
-                    h.ul.class("divide-y divide-line").children(
-                      list.value.map((user) => {
-                        const isMe = user.id === signedIn?.user.id;
+            SettingsSection(h, {
+              title: plural(list.value.length, "user", "users"),
+              children: [
+                h.ul.class("divide-y divide-line").children(
+                  list.value.map((user) => {
+                    const isMe = user.id === signedIn?.user.id;
 
-                        return h.li
-                          .key(user.id)
-                          .class("flex items-center gap-4 px-5 py-3")
-                          .children(
-                            Avatar(h, { key: user.id, props: { ...user, size: 36 } }),
-                            h.div
-                              .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-4")
-                              .children(
-                                h.div
-                                  .class("min-w-0 flex-1 basis-56")
-                                  .children(
-                                    h.p
-                                      .class("flex items-center gap-2 text-sm font-medium")
-                                      .children(
-                                        h.span.class("truncate").children(user.displayName),
-                                        isMe && Chip(h, "neutral").children("You"),
-                                        user.role === "admin" &&
-                                          Chip(h, "neutral").children("Admin"),
-                                      ),
-                                    h.p
-                                      .attr("data-personal", "")
-                                      .class("truncate text-sm text-ink-muted")
-                                      .children(user.email),
-                                  ),
-                                h.p.class("text-sm text-ink-muted").children(
-                                  user.lastSignedInAt === null ? "Never signed in" : "Signed in ",
-                                  user.lastSignedInAt !== null &&
-                                    RelativeTime(h, {
-                                      key: user.id,
-                                      props: { at: user.lastSignedInAt },
-                                    }),
+                    return h.li
+                      .key(user.id)
+                      .class("flex items-center gap-4 px-5 py-3")
+                      .children(
+                        Avatar(h, { key: user.id, props: { ...user, size: 36 } }),
+                        h.div.class("flex min-w-0 flex-1 flex-wrap items-center gap-x-4").children(
+                          h.div
+                            .class("min-w-0 flex-1 basis-56")
+                            .children(
+                              h.p
+                                .class("flex items-center gap-2 text-sm font-medium")
+                                .children(
+                                  h.span.class("truncate").children(user.displayName),
+                                  isMe && Chip(h, "neutral").children("You"),
+                                  user.role === "admin" && Chip(h, "neutral").children("Admin"),
                                 ),
+                              h.p
+                                .attr("data-personal", "")
+                                .class("truncate text-sm text-ink-muted")
+                                .children(user.email),
+                            ),
+                          h.p.class("text-sm text-ink-muted").children(
+                            user.lastSignedInAt === null ? "Never signed in" : "Signed in ",
+                            user.lastSignedInAt !== null &&
+                              RelativeTime(h, {
+                                key: user.id,
+                                props: { at: user.lastSignedInAt },
+                              }),
+                          ),
+                        ),
+                        Menu(h, {
+                          key: user.id,
+                          label: "Actions for " + user.displayName,
+                          open: model.menu === user.id,
+                          initialFocus: false,
+                          triggerRef: actions.at(user.id),
+                          onOpenChange: (open) =>
+                            Message.ChangedMenu({ userId: open ? user.id : null }),
+                          trigger: [Icon(h, Ellipsis)],
+                          triggerClass:
+                            "-me-2 grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
+                          content: [
+                            h.button
+                              .attr("type", "button")
+                              .class(menuItemClass)
+                              .on("click", request({ _tag: "Edit", user, isMe, roleFromGroup }))
+                              .children(Icon(h, Pencil, "text-ink-muted"), "Edit…"),
+                            h.button
+                              .attr("type", "button")
+                              .class(menuItemClass)
+                              .on("click", request({ _tag: "Password", user }))
+                              .children(
+                                Icon(h, KeyRound, "text-ink-muted"),
+                                user.hasPassword ? "Set a new password…" : "Set a password…",
                               ),
-                            Menu(h, {
-                              key: user.id,
-                              label: "Actions for " + user.displayName,
-                              open: model.menu === user.id,
-                              initialFocus: false,
-                              triggerRef: actions.at(user.id),
-                              onOpenChange: (open) =>
-                                Message.ChangedMenu({ userId: open ? user.id : null }),
-                              trigger: [Icon(h, Ellipsis)],
-                              triggerClass:
-                                "-me-2 grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
-                              content: [
-                                h.button
-                                  .attr("type", "button")
-                                  .class(menuItemClass)
-                                  .on("click", request({ _tag: "Edit", user, isMe, roleFromGroup }))
-                                  .children(Icon(h, Pencil, "text-ink-muted"), "Edit…"),
-                                h.button
-                                  .attr("type", "button")
-                                  .class(menuItemClass)
-                                  .on("click", request({ _tag: "Password", user }))
-                                  .children(
-                                    Icon(h, KeyRound, "text-ink-muted"),
-                                    user.hasPassword ? "Set a new password…" : "Set a password…",
-                                  ),
-                                !isMe &&
-                                  h.button
-                                    .attr("type", "button")
-                                    .class(menuItemClass + " text-danger")
-                                    .on("click", request({ _tag: "Delete", user }))
-                                    .children(Icon(h, Trash2, "text-ink-muted"), "Delete…"),
-                              ],
-                            }),
-                          );
-                      }),
-                    ),
-                  ],
-                })),
+                            !isMe &&
+                              h.button
+                                .attr("type", "button")
+                                .class(menuItemClass + " text-danger")
+                                .on("click", request({ _tag: "Delete", user }))
+                                .children(Icon(h, Trash2, "text-ink-muted"), "Delete…"),
+                          ],
+                        }),
+                      );
+                  }),
+                ),
+              ],
+            }),
           action !== null &&
             UserDialog(h, {
               key: "edit",

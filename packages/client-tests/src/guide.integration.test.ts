@@ -24,3 +24,21 @@ test(
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
+
+test(
+  "the CLI run without a command prints the same help as --help, and no error",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const [alone, help] = yield* Effect.forEach([[], ["--help"]], (args) =>
+        spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args]), {
+          includeStderr: true,
+        }),
+      );
+
+      assert.contains(help, "library-save");
+      assert.equal(alone, help);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);

@@ -2,6 +2,7 @@ import { NodeRuntime } from "@effect/platform-node";
 import { Effect, Layer } from "effect";
 
 import { AgentServer } from "./agents/agentServer.ts";
+import { announceAccess } from "./auth/announceAccess.ts";
 import { DashboardServer } from "./dashboard/dashboardServer.ts";
 import { DemoFleet } from "./demo/demoFleet.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demo/demoVisitor.ts";
@@ -11,7 +12,9 @@ import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
 
-const PairedHub = Layer.merge(AgentServer, DashboardServer);
+const PairedHub = Layer.merge(AgentServer, DashboardServer).pipe(
+  Layer.provide(Layer.effectDiscard(announceAccess)),
+);
 
 const DemoHub = DashboardServer.pipe(
   Layer.provide(VisitorSignedIn),

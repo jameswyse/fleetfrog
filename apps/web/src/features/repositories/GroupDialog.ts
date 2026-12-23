@@ -199,6 +199,7 @@ export const GroupDialog = Html.component({
         open: true,
         title: creating ? "New group" : `Edit ${h.props.name}`,
         onClose: Message.Closed(),
+        dismissible: !saving,
         content: [
           h.form
             .attr("novalidate", "")
@@ -243,7 +244,8 @@ export const GroupDialog = Html.component({
                     .on("input", ({ value }) => Message.Filtered({ query: value }))
                     .on(
                       "keydown",
-                      ({ key }) => (key === "Enter" ? Message.Filtered({ query }) : undefined),
+                      ({ key, composing }) =>
+                        key === "Enter" && !composing ? Message.Filtered({ query }) : undefined,
                       { preventDefault: true },
                     )
                     .class("min-h-9 w-full rounded-md border border-line bg-canvas ps-8 pe-2.5"),
@@ -303,7 +305,7 @@ export const GroupDialog = Html.component({
               ),
               h.p.attr("role", "status").class("text-danger").children(error),
               h.div.class("flex flex-wrap justify-end gap-3").children(
-                Button(h, { onPress: Message.Closed() }).children("Cancel"),
+                Button(h, { onPress: Message.Closed(), disabled: saving }).children("Cancel"),
                 Button(h, {
                   tone: "primary",
                   type: "submit",

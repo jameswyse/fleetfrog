@@ -10,7 +10,6 @@ const copy = {
   NotSetUp: "No sign-in provider is set up. Sign in another way.",
   OtherBrowser: "That sign-in started in another browser. Try again here.",
   Expired: "That sign-in expired, was already used or no longer matches your settings. Try again.",
-  SignInOff: "FLEETFROG_AUTH_MODE on the hub keeps sign-in off.",
   ProviderUnreachable:
     "FleetFrog couldn't reach the sign-in provider. Try again later. The hub's log has the details.",
   ProviderRefused: "The provider didn't sign you in. Try again. The hub's log has the details.",

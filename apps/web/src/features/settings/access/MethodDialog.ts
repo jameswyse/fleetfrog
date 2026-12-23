@@ -6,10 +6,9 @@ import { sessionFailure } from "#/features/account/signInFailures.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
-import { AuthSettingsView, isSignInOn } from "@fleetfrog/protocol/domain/user";
+import { AuthSettingsView } from "@fleetfrog/protocol/domain/user";
 
 const DirectMethod = Schema.Literals([
-  "TurnOff",
   "DisablePasswords",
   "DisableProvider",
   "DisableTailscale",
@@ -55,9 +54,7 @@ function confirmation(method: Method, settings: AuthSettingsView, pending: boole
     return {
       title: `Sign in with ${providerName}?`,
       label: `Sign in with ${providerName}`,
-      body: isSignInOn(settings)
-        ? `Sign in with your admin account through ${providerName} to turn on OpenID Connect. If you haven't linked an account yet, use the same email address.`
-        : `Sign-in is off, so OpenID Connect turns on once you've signed in through ${providerName}, which checks it works. Then everyone has to sign in, and you stay an admin.`,
+      body: `Sign in with your admin account through ${providerName} to turn on OpenID Connect. If you haven't linked an account yet, use the same email address.`,
     };
   }
 
@@ -65,17 +62,7 @@ function confirmation(method: Method, settings: AuthSettingsView, pending: boole
     return {
       title: "Turn on Tailscale sign-in?",
       label: pending ? "Turning on…" : "Turn on",
-      body:
-        "People on your tailnet sign in as their Tailscale account, which becomes a FleetFrog user the first time. Your Tailscale account becomes an admin, and you're signed in with it." +
-        (isSignInOn(settings) ? "" : " Everyone else has to sign in."),
-    };
-  }
-
-  if (method === "TurnOff") {
-    return {
-      title: "Turn off sign-in?",
-      label: pending ? "Turning off…" : "Turn off sign-in",
-      body: "Anyone who can reach the dashboard will be able to use all of it, including the repos trash and Settings. Do this only on a private network, or behind a proxy that signs people in.",
+      body: "People on your tailnet sign in as their Tailscale account, which becomes a FleetFrog user the first time. Your Tailscale account becomes an admin, and you're signed in with it.",
     };
   }
 
@@ -139,10 +126,6 @@ export const MethodDialog = Html.component({
         content: [
           h.div.class("space-y-4 text-sm").children(
             h.p(body),
-            method === "TurnOff" &&
-              h.p
-                .class("text-ink-muted")
-                .children("Accounts stay, ready for when you turn sign-in back on."),
             h.p.attr("role", "status").class("text-danger empty:hidden").children(failure),
             (activate
               ? h.form.attrs({ method: "post", action: "/auth/oidc/activate", rel: "external" })

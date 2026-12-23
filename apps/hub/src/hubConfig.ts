@@ -50,9 +50,6 @@ export class HubConfig extends Context.Service<
         authModeOverride: Config.Literals(["none"], "FLEETFROG_AUTH_MODE").pipe(
           Config.withDefault(null),
         ),
-        projects: Config.Literals(["memory", "cluster"], "FLEETFROG_PROJECTS").pipe(
-          Config.withDefault("cluster" as const),
-        ),
         demo: Config.Boolean("FLEETFROG_DEMO").pipe(Config.withDefault(false)),
       });
 
@@ -66,7 +63,11 @@ export class HubConfig extends Context.Service<
         return { ...config, libraryDirectory, projects: "memory" as const, authModeOverride: null };
       }
 
-      return { ...config, libraryDirectory: path.join(config.dataDirectory, "library") };
+      return {
+        ...config,
+        libraryDirectory: path.join(config.dataDirectory, "library"),
+        projects: "cluster" as const,
+      };
     }),
   ).pipe(Layer.provide(NodeFileSystem.layer));
 }

@@ -32,7 +32,6 @@ export async function startDemoHub(options: {
     cwd: repository,
     env: {
       ...environment,
-      FLEETFROG_PROJECTS: "memory",
       FLEETFROG_DEMO: "1",
       FLEETFROG_TEST_DATABASE_URL: database.url,
       FLEETFROG_HOST: "127.0.0.1",

@@ -138,9 +138,6 @@ test("[deterministic] all dashboard sections load through their route", async ({
     ["/repos", "Repos"],
     ["/fleet", "Fleet"],
     ["/settings/scanning", "Scanning"],
-    ["/settings/authentication", "Authentication"],
-    ["/settings/authentication/users", "Users"],
-    ["/settings/authentication/oidc", "OpenID Connect"],
     ["/account", "Appearance"],
   ] as const) {
     await app.open(route);
