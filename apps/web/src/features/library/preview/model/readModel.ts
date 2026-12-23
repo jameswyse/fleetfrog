@@ -9,13 +9,13 @@ export const largestModel = 150_000_000;
 
 const stlHeaderBytes = 84;
 const stlTriangleBytes = 50;
+const textStart = "solid";
+const lastTextStart = 4;
 const largestUnpacked = 400_000_000;
 
 const isMesh = (part: Object3D): part is Mesh => part instanceof Mesh;
 
 function checkStl(bytes: ArrayBuffer) {
-  const starts = new TextDecoder().decode(bytes.slice(0, 80)).trimStart().toLowerCase();
-
   if (bytes.byteLength >= stlHeaderBytes) {
     const triangles = new DataView(bytes).getUint32(80, true);
 
@@ -24,7 +24,9 @@ function checkStl(bytes: ArrayBuffer) {
     }
   }
 
-  if (!starts.startsWith("solid")) {
+  const start = new TextDecoder("latin1").decode(bytes.slice(0, lastTextStart + textStart.length));
+
+  if (!start.includes(textStart)) {
     throw new Error("The STL file is incomplete.");
   }
 }
