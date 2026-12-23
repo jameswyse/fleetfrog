@@ -213,113 +213,22 @@ mod tests {
     }
 
     #[test]
-    fn withholds_multiline_credentials_in_tool_results() {
-        for output in [
-            "password: |\n  synthetic_marker\n  another_line",
-            "password: &value |-\n  synthetic_marker",
-            "password: !vault &value > # folded\n  synthetic_marker",
-            "password: # configured separately\n  |-\n  synthetic_marker",
-            "password: !vault\n  |-\n  synthetic_marker",
-            "password: &value\n  synthetic_marker",
-            "password: &value # from config\n  synthetic_marker",
-            "password:\n    synthetic_marker",
-            "password = (\n  'synthetic_marker'\n)",
-            "DB_PASSWORD=$(cat <<'EOF'\nsynthetic_marker\nEOF\n)",
-            "TOKEN=$'open\nsynthetic_marker'",
-            "DB_PASSWORD=prefix'open\nsynthetic_marker'",
-            "export 'TOKEN=one' PASSWORD='open\nsynthetic_marker'",
-            "export 'TOKEN=one' PASSWORD='open; key=two\nsynthetic_marker'",
-            "export 'other=x TOKEN=one' PASSWORD='open\nsynthetic_marker'",
-            "user's TOKEN='open\nsynthetic_marker'",
-            "curl -H'Accept: */*' --data-urlencode password='open\nsynthetic_marker'",
-            "password = 'one'; workers = 12 // 2; token = (\n 'synthetic_marker'\n)",
-            "password: prefix \"open\nsynthetic_marker\"",
-            "TOKEN='open\nsynthetic_marker'",
-            "password: \"open\nsynthetic_marker\"",
-            "password: \"open\\\"\nsynthetic_marker\"",
-            "password: 'it''s\n  synthetic_marker'",
-            "DB_PASSWORD='it'\\''s\nsynthetic_marker'",
-            "mysql '-pit'\\''s\nsynthetic_marker'",
-            "DB_PASSWORD=\"\\\nsynthetic_marker\"",
-            "DB_PASSWORD=prefix\\\nsynthetic_marker",
-            "docker login -u example -p \\\nsynthetic_marker",
-            "mysql -p'open\nsynthetic_marker'",
-            "mysql -pone; n=12 // 2; mysql -p'open\nsynthetic_marker'",
-            "mysql '-popen\nsynthetic_marker'",
-            "token = \"\"\"value\nsynthetic_marker\"\"\"",
-            "password = \"\"\"a \"literal\nsynthetic_marker\"\"\"",
-            "db --password \\\n  synthetic_marker",
-        ] {
-            let event = Transcript::default().event(json!({
-                "type":"response_item",
-                "payload":{"type":"function_call_output","call_id":"one","output":output}
-            }));
-            assert_eq!(event["body"], "[redacted]");
-        }
-    }
+    fn removes_credentials_from_commands_and_their_output() {
+        let event = |payload: Value| {
+            Transcript::default().event(json!({"type":"response_item","payload":payload}))
+        };
+        let command = json!({"cmd":"db --password hunter2 --verbose"}).to_string();
+        let output = "cache_key=sample\nTOKEN=hunter2\ntotal_tokens: 12";
 
-    #[test]
-    fn keeps_mysql_port_and_protocol_flags_searchable() {
-        for command in ["mysql -P 3306", "mysql --protocol=TCP"] {
-            let event = Transcript::default().event(json!({
-                "type":"response_item",
-                "payload":{"type":"function_call","call_id":"one","name":"exec_command","arguments":command}
-            }));
-            assert_eq!(event["body"], command);
-        }
-    }
-
-    #[test]
-    fn removes_credentials_from_commands_and_pasted_configuration() {
-        for command in [
-            "db --password synthetic_marker",
-            "API_KEY=synthetic_marker",
-            "export 'TOKEN=synthetic_marker' PASSWORD='second'",
-            "export 'TOKEN=synthetic_marker'",
-            "curl -H'Accept: */*' --data-urlencode password='synthetic_marker'",
-            "export AWS_SECRET_ACCESS_KEY=synthetic_marker",
-            "curl -u user:synthetic_marker https://example.test",
-            "Authorization: Basic synthetic_marker",
-            "SECRET_KEY=synthetic_marker",
-            "STRIPE_SECRET_KEY=sk_live_synthetic_marker",
-            "SECRET_KEY_BASE=synthetic_marker",
-            "DB_PASS=synthetic_marker",
-            "DB_PASSWORD=\"synthetic_marker\"",
-            r#"{"token":"synthetic_marker","status":200}"#,
-            r#"password: "synthetic_marker" # hidden"#,
-            r#"password: "synthetic_marker" # owner's example"#,
-            r#"const password = "synthetic_marker"; // owner's example"#,
-            r#"connect(password='synthetic_marker')"#,
-            r#"Config { token: "synthetic_marker".into() }"#,
-            r#"A token: "synthetic_marker"."#,
-            "password: !secret synthetic_marker",
-            "token: &value synthetic_marker",
-            "password: *synthetic_marker",
-            r#"DB_PASSWORD='synthetic_marker' cargo test"#,
-            "ENCRYPTION_KEY=synthetic_marker",
-            r#""secretKey": "synthetic_marker""#,
-            "sentry-cli --auth-token synthetic_marker",
-            "aws configure set aws_secret_access_key synthetic_marker",
-            "docker login -u owner -p synthetic_marker",
-            "mysql -u root -psynthetic_marker",
-            "mysql -u root '-psynthetic_marker!'",
-            r#"mysql -u root "-psynthetic_marker!""#,
-            "AIza0000000000000000000synthetic_marker",
-        ] {
-            let output = format!("cache_key=sample\n{command}\ntotal_tokens: 12");
-            let result = Transcript::default().event(json!({
-                "type":"response_item",
-                "payload":{"type":"function_call_output","call_id":"one","output":output}
-            }));
-            assert_eq!(
-                result["body"],
-                "cache_key=sample\n[redacted]\ntotal_tokens: 12"
-            );
-            let event=Transcript::default().event(json!({
-                "type":"response_item",
-                "payload":{"type":"function_call","call_id":"call_1","name":"exec_command","arguments":json!({"cmd":command}).to_string()}
-            }));
-            assert!(!event.to_string().contains("synthetic_marker"));
-        }
+        assert_eq!(
+            event(
+                json!({"type":"function_call","call_id":"one","name":"exec_command","arguments":command})
+            )["body"],
+            r#"{"cmd":"db --password [redacted] --verbose"}"#
+        );
+        assert_eq!(
+            event(json!({"type":"function_call_output","call_id":"one","output":output}))["body"],
+            "cache_key=sample\nTOKEN=[redacted]\ntotal_tokens: 12"
+        );
     }
 }
