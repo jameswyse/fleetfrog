@@ -69,11 +69,17 @@ curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compos
 docker compose up -d --wait
 ```
 
-Then open `http://<hub machine>:7420` in a browser. It asks for a set-up code, which `docker compose logs hub` shows, and then creates your account. The [hosting guide](docs/hosting.md) covers HTTPS, backups and upgrades.
+Then open `http://<hub machine>:7420` in a browser. It asks for a set-up code to create your account. This prints one:
+
+```sh
+docker compose exec hub fleetfrog-hub set-up-code
+```
+
+The [hosting guide](docs/hosting.md) covers HTTPS, backups and upgrades.
 
 ## Sign in
 
-The first account is an admin, and only someone with the [set-up code](docs/hosting.md#create-your-account) from the hub's log can create it. Add more under **Settings › Authentication › Users**.
+The first account is an admin, and only someone with a [set-up code](docs/hosting.md#create-your-account) from the hub's machine can create it. Add more under **Settings › Authentication › Users**.
 
 To use an OpenID Connect provider such as Authentik, create a confidential client and register the redirect URI shown under **Settings › Authentication › OpenID Connect**. Enter the issuer URL, client ID and client secret there and save.
 
@@ -99,7 +105,7 @@ For a terminal, or a client that starts a local MCP server, [install fleetfrog-c
 
 The agent runs on Linux on x86-64 or ARM64 and on macOS on Apple silicon. It needs Git and reads pull requests through the GitHub CLI when `gh` is signed in.
 
-Open **Fleet › Add machine**. Follow the [pairing steps](docs/hosting.md#add-a-machine) to install the matching agent and start its service. The installer needs curl and OpenSSH's `ssh-keygen`. It checks the signed checksums and installs the binary at `~/.local/bin/fleetfrog`. Set `FLEETFROG_INSTALL_DIR` to install it elsewhere.
+Open **Fleet › Add machine**, choose **Create pairing code** and [run the command it gives you](docs/hosting.md#add-a-machine) on the new machine. It installs the matching agent, pairs it and starts it. The installer needs curl and OpenSSH's `ssh-keygen`. It checks the signed checksums and installs the binary at `~/.local/bin/fleetfrog`. Set `FLEETFROG_INSTALL_DIR` to install it elsewhere.
 
 ## Update
 
@@ -174,7 +180,7 @@ To populate the dashboard, build the native agent in another terminal:
 pnpm --filter @fleetfrog/agent build
 ```
 
-In the dashboard, open **Fleet › Add machine** and create a pairing code. Use only the part of the pairing command beginning with `ffp1_` in place of `<pairing-string>`.
+In the dashboard, open **Fleet › Add machine** and create a pairing code. Use only the part of the command beginning with `ffp1_` in place of `<pairing-string>`.
 
 ```sh
 export FLEETFROG_INSTANCE=dev

@@ -137,8 +137,6 @@ const checkEveryFile = Effect.gen(function* () {
 
   if (missing > 0) {
     yield* Effect.logWarning(`${missing} of the Library's ${files} files are missing.`);
-  } else if (files > 0) {
-    yield* Effect.logInfo(`None of the Library's ${files} files are missing.`);
   }
 });
 

@@ -189,6 +189,21 @@ test("[deterministic] archive folder validates paths and creates a missing direc
     .toBe(fixtures.archive);
 });
 
+test("[deterministic] the pairing command copies over plain HTTP, where browsers have no clipboard API", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.addInitScript("delete Navigator.prototype.clipboard");
+  await app.open("/fleet/pair");
+  await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
+  await screen.getByRole("button", { name: "Copy command", exact: true }).click();
+  await expect(screen.getByRole("status").filter({ hasText: "Copied" })).toBeVisible();
+  const search = screen.getByRole("searchbox", { name: "Search machines" });
+  await search.press("ControlOrMeta+V");
+  await expect(search).toHaveValue(/ffp1_/);
+});
+
 test("[deterministic] pairing codes rotate, pair a temporary agent and remove its machine", async ({
   app,
   screen,
@@ -199,8 +214,8 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
 
   const readInvitation = async () =>
     (await browser.locator("code").allTextContents())
-      .find((text) => text.startsWith("fleetfrog pair ffp1_"))
-      ?.slice("fleetfrog pair ".length);
+      .map((text) => /ffp1_[\w-]+/.exec(text)?.[0])
+      .find((invitation) => invitation !== undefined);
 
   await expect.poll(async () => (await readInvitation()) !== undefined).toBe(true);
   const first = await readInvitation();

@@ -2,6 +2,8 @@
 
 FleetFrog runs as two containers, the hub and its PostgreSQL database. You need a Linux machine with Docker 25 or later and Compose, on x86-64 or ARM64. Your browser and every machine you add must be able to reach it over a private network or VPN.
 
+A coding agent can follow this guide for you, except for two steps that are yours. It should start the hub, then give you the dashboard's address and a set-up code so you can [create your account](#create-your-account). If you want the agent to use FleetFrog, it can then [add the hub as an MCP server](mcp.md), and you choose **Allow access** on the page that opens.
+
 ## Start the hub
 
 1. Save [compose.yaml](../compose.yaml) in a folder of its own.
@@ -26,23 +28,11 @@ FleetFrog runs as two containers, the hub and its PostgreSQL database. You need 
 
 In Portainer, Dockge or Arcane, create a stack from the contents of `compose.yaml` and set `FLEETFROG_DATABASE_PASSWORD` as one of its environment variables before you deploy it.
 
-If the hub doesn't start, `docker compose logs` says what to change.
+If the hub doesn't start, `docker compose logs` says what to change. If port 7420 or 7421 is already in use, change the number before the colon under `ports` in `compose.yaml`, such as `8420:7420`. When you change 7421, also [set the address agents use](#choose-how-agents-connect).
 
 ## Create your account
 
-Open `http://<hub machine>:7420`. It asks for a set-up code, so that only someone who can see the hub's log can create the first account. The hub prints the code when it starts.
-
-```sh
-docker compose logs hub
-```
-
-In Portainer, Dockge or Arcane, open the `hub` container's log instead.
-
-Enter the code, your name, your email address and a password. The code works once, for an hour. To get another, run `docker compose restart hub` and use the last code in the log. You can [add people or an OpenID Connect provider](../README.md#sign-in) under **Settings › Authentication** afterwards.
-
-### If nobody can sign in
-
-When you've lost a password, or your OpenID Connect provider isn't working, get a new code from the hub's container:
+Open `http://<hub machine>:7420`. It asks for a set-up code, so that only someone with access to the hub's machine can create the first account. Get one in the folder with `compose.yaml`:
 
 ```sh
 docker compose exec hub fleetfrog-hub set-up-code
@@ -50,24 +40,29 @@ docker compose exec hub fleetfrog-hub set-up-code
 
 In Portainer, Dockge or Arcane, open a console in the `hub` container and run `fleetfrog-hub set-up-code`.
 
-Then open `http://<hub machine>:7420/set-up` and enter it with your email address and a new password. The account with that address becomes an admin and signs out of every other browser, and password sign-in turns on. Clients you've connected keep their access.
+Enter the code, your name, your email address and a password. The code works once, for an hour, and running the command again gives you another. You can [add people or an OpenID Connect provider](../README.md#sign-in) under **Settings › Authentication** afterwards.
+
+### If nobody can sign in
+
+When you've lost a password, or your OpenID Connect provider isn't working, get a set-up code with the same command. Then open `http://<hub machine>:7420/set-up` and enter it with your email address and a new password. The account with that address becomes an admin and signs out of every other browser, and password sign-in turns on. Clients you've connected keep their access.
 
 ## Add a machine
 
 If agents should connect through a proxy or on another port, [set their address](#serve-it-over-https) first.
 
-1. Open **Fleet › Add machine**. On the machine you're adding, use the account that owns your checkouts, and check that Git, curl and OpenSSH are installed.
-2. Run the install command from the dashboard. It installs the agent that matches your hub in `~/.local/bin`, which has to be on your `PATH`.
-3. Choose **Create pairing code** and run the `fleetfrog pair` command it shows within ten minutes. To keep the machine's sessions off the hub, run `fleetfrog deny sessions` next.
-4. Start the agent and keep it running.
+1. Open **Fleet › Add machine** and choose **Create pairing code**.
+2. Within ten minutes, run the command it gives you on the machine you're adding. Use the account that owns your checkouts. The machine needs Git, curl and OpenSSH.
 
-   ```sh
-   fleetfrog service install
-   ```
+The command installs the agent that matches your hub in `~/.local/bin`, pairs it and starts it in the background. On Linux, also run `loginctl enable-linger` if it should keep running after you log out.
 
-   On Linux, also run `loginctl enable-linger` if it should keep running after you log out.
+The machine appears in **Fleet** within a few seconds. If it doesn't, the command says why. Agents connect to port 7421 at the host name in the dashboard's address, and check the hub's own certificate against the pairing code.
 
-The machine appears in **Fleet** within a few seconds. If it doesn't, run `fleetfrog status` on it. Agents connect to port 7421 at the host name in the dashboard's address, and check the hub's own certificate against the pairing code.
+The agent collects the machine's Codex, Claude Code, DeepSeek Harness and Grok Build sessions. To keep them off the hub, run this on the machine before you add it:
+
+```sh
+curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
+~/.local/bin/fleetfrog deny sessions
+```
 
 ## Serve it over HTTPS
 
@@ -78,6 +73,8 @@ fleetfrog.example.com {
 	reverse_proxy <hub machine>:7420
 }
 ```
+
+Caddy gets its certificate from Let's Encrypt, which has to reach that name from the internet. If it can't, set Caddy up with a [DNS challenge](https://caddyserver.com/docs/automatic-https#dns-challenge). If all your devices are on a tailnet, you can use [Tailscale Serve](https://tailscale.com/docs/features/tailscale-serve) instead of Caddy.
 
 Another proxy needs to:
 
@@ -208,7 +205,7 @@ To go back to a backup in the installation you already use, run `docker compose 
 
 If every address stays the same, point its DNS record at the new machine and you're done. Otherwise, update what still uses the old address:
 
-- **Machines**, if the address agents use has changed. Open each one in **Fleet**, choose **Pair again** under **Settings**, create a code and run the command it shows on that machine. Then run `fleetfrog service install` there to connect it. It keeps its name, settings and history. **Add machine** would list it as a new machine.
+- **Machines**, if the address agents use has changed. Open each one in **Fleet**, choose **Pair again** under **Settings**, create a code and run the command it gives you on that machine. It keeps its name, settings and history. **Add machine** would list it as a new machine.
 - **Clients.** Change the MCP address in each one. A client that signed in has to sign in again, and a [token](mcp.md#use-a-token-instead) keeps working.
 - **Links** to the old address stop working unless its proxy redirects them. With Caddy, use `redir https://fleetfrog.example.com{uri}`.
 

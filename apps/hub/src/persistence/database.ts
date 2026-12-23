@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 
 import { NodeServices } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import { Effect, Layer, Record, Schema } from "effect";
+import { Effect, Layer, Predicate, Record, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
 import { StartingPage } from "../dashboard/startingPage.ts";
@@ -10,7 +10,7 @@ import { HubConfig } from "../hubConfig.ts";
 import { copyBeforeUpgrade, refuseNewerDatabase } from "../installation/upgrade.ts";
 import { explain } from "../invalidHubSetup.ts";
 import { databaseLogin, databaseUrl } from "./databaseLogin.ts";
-import { refuseSkippedMigrations } from "./migrationHistory.ts";
+import { databaseMigration, refuseSkippedMigrations } from "./migrationHistory.ts";
 import { migrations } from "./migrations/migrations.ts";
 import { logStorageFailure } from "./storageFailure.ts";
 
@@ -22,10 +22,33 @@ const loggedMigrations = Record.map(migrations, (migration, name) =>
   Effect.andThen(Effect.logInfo(`Updating the database: ${name}`), migration),
 );
 
+function isDiskFull(error: unknown): boolean {
+  return (
+    (Predicate.hasProperty(error, "code") && error.code === "53100") ||
+    (Predicate.hasProperty(error, "cause") && isDiskFull(error.cause))
+  );
+}
+
+const explainFullDisk = <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+  Effect.catchIf(
+    effect,
+    isDiskFull,
+    explain(
+      "PostgreSQL's disk is full, so the hub couldn't prepare its database. Free some space on the machine that runs PostgreSQL, then start the hub again.",
+    ),
+  );
+
 export const Migrations = Layer.effectDiscard(
-  migrate({ loader: Migrator.fromRecord(loggedMigrations) }).pipe(
-    Effect.andThen(refuseSkippedMigrations),
-  ),
+  Effect.gen(function* () {
+    const isNew = (yield* databaseMigration) === null;
+
+    if (isNew) {
+      yield* Effect.logInfo("Creating the database");
+    }
+
+    yield* migrate({ loader: Migrator.fromRecord(isNew ? migrations : loggedMigrations) });
+    yield* refuseSkippedMigrations;
+  }).pipe(explainFullDisk),
 );
 
 const UpgradeBehindStartingPage = Layer.effectDiscard(
@@ -106,7 +129,7 @@ export const HubConnection = Layer.unwrap(
   Layer.effectContext,
 );
 
-const hubClient = Layer.effectDiscard(createSchemas.pipe(explainFailures)).pipe(
+const hubClient = Layer.effectDiscard(createSchemas.pipe(explainFullDisk, explainFailures)).pipe(
   Layer.provideMerge(HubConnection),
 );
 

@@ -15,6 +15,7 @@ fetch() {
 }
 
 main() {
+  pairing_string="${1:-}"
   version="${FLEETFROG_VERSION:-latest}"
   install_dir="${FLEETFROG_INSTALL_DIR:-$HOME/.local/bin}"
 
@@ -96,7 +97,13 @@ main() {
   mv -f "$download" "$install_dir/fleetfrog"
   echo "Installed the FleetFrog agent $installed at $install_dir/fleetfrog."
 
-  echo "For a new pairing, open Fleet › Add machine. To update an existing agent, restart its service."
+  if [ -n "$pairing_string" ]; then
+    "$install_dir/fleetfrog" pair "$pairing_string" >/dev/null
+    echo "Paired this machine with the hub."
+    "$install_dir/fleetfrog" service install
+  else
+    echo "To pair this machine, open Fleet › Add machine. To update an existing agent, restart its service."
+  fi
 
   case ":$PATH:" in
     *":$install_dir:"*) ;;

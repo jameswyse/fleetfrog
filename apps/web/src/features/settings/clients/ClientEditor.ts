@@ -5,13 +5,13 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
+import { CopyButton } from "#/ui/CopyButton.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { projectTitleById } from "../../projects/projectLabels.ts";
 import { choice, control } from "./accessStyles.ts";
-import { CopyButton } from "./CopyButton.ts";
 import { guideLink } from "./guideLink.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
