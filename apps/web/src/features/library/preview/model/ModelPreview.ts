@@ -1,7 +1,7 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Plus } from "lucide";
+import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Minus, Move, Plus } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
@@ -16,6 +16,8 @@ import { largestModel, ModelTooLarge } from "./readModel.ts";
 const View = Schema.Literals(["corner", "front", "side", "top"]);
 const Format = Schema.Literals(["stl", "3mf"]);
 const Step = Schema.Literals([-1, 0, 1]);
+const Steps = Schema.Struct({ across: Schema.Int, up: Schema.Int });
+type Steps = typeof Steps.Type;
 
 const Drawing = UiSchema.TaggedEnum({
   Loading: {},
@@ -31,6 +33,7 @@ const Message = UiSchema.TaggedEnum({
   ...Pictured,
   Changed: { drawing: Drawing },
   Turned: { view: View },
+  ChangedArrows: { moving: Schema.Boolean },
   Nudged: { across: Step, up: Step },
   Zoomed: { by: Schema.Literals([1, -1]) },
 });
@@ -40,14 +43,25 @@ type Message = typeof Message.Type;
 const Events = UiSchema.TaggedEnum(Pictured);
 
 const zoomStep = 1.35;
-const nudgeStep = Math.PI / 12;
+const turnStep = Math.PI / 12;
+const moveStep = 48;
 
 const nudges = [
-  { name: "Turn left", icon: ArrowLeft, across: -1, up: 0 },
-  { name: "Turn right", icon: ArrowRight, across: 1, up: 0 },
-  { name: "Turn up", icon: ArrowUp, across: 0, up: 1 },
-  { name: "Turn down", icon: ArrowDown, across: 0, up: -1 },
+  { name: "left", icon: ArrowLeft, across: -1, up: 0 },
+  { name: "right", icon: ArrowRight, across: 1, up: 0 },
+  { name: "up", icon: ArrowUp, across: 0, up: 1 },
+  { name: "down", icon: ArrowDown, across: 0, up: -1 },
 ] as const;
+
+const addSteps = (to: Steps, by: Steps): Steps => ({
+  across: to.across + by.across,
+  up: to.up + by.up,
+});
+
+const stepsBetween = (from: Steps, to: Steps): Steps => ({
+  across: to.across - from.across,
+  up: to.up - from.up,
+});
 
 const showModel = Mount.makeStream(
   "ShowModel",
@@ -58,12 +72,16 @@ const showModel = Mount.makeStream(
       view: View,
       turns: Schema.Int,
       zoom: Schema.Int,
-      across: Schema.Int,
-      up: Schema.Int,
+      turned: Steps,
+      moved: Steps,
       wantsPicture: Schema.Boolean,
     },
   },
-  (container: HTMLElement, { address, format, turns, zoom, across, up, wantsPicture }, changes) =>
+  (
+    container: HTMLElement,
+    { address, format, turns, zoom, turned, moved, wantsPicture },
+    changes,
+  ) =>
     Stream.callback<Message>(
       Effect.fnUntraced(
         function* (queue) {
@@ -90,7 +108,7 @@ const showModel = Mount.makeStream(
             Message.Changed({ drawing: Drawing.Shown({ size: drawn.size }) }),
           );
 
-          let applied = { turns, zoom, across, up };
+          let applied = { turns, zoom, turned, moved };
 
           yield* Stream.runForEach(changes, (next) =>
             Effect.sync(() => {
@@ -98,12 +116,11 @@ const showModel = Mount.makeStream(
                 drawn.look(next.view);
               }
 
-              if (next.across !== applied.across || next.up !== applied.up) {
-                drawn.turn(
-                  nudgeStep * (next.across - applied.across),
-                  nudgeStep * (next.up - applied.up),
-                );
-              }
+              const turn = stepsBetween(applied.turned, next.turned);
+              const move = stepsBetween(applied.moved, next.moved);
+
+              drawn.turn(turn.across * turnStep, turn.up * turnStep);
+              drawn.move(move.across * moveStep, move.up * moveStep);
 
               if (next.zoom !== applied.zoom) {
                 drawn.zoom(zoomStep ** (next.zoom - applied.zoom));
@@ -156,8 +173,9 @@ export const ModelPreview = Html.component({
     view: View,
     turns: Schema.Int,
     zoom: Schema.Int,
-    across: Schema.Int,
-    up: Schema.Int,
+    moving: Schema.Boolean,
+    turned: Steps,
+    moved: Steps,
   }),
   message: Message,
   events: Events,
@@ -167,17 +185,22 @@ export const ModelPreview = Html.component({
     view: "corner" as const,
     turns: 0,
     zoom: 0,
-    across: 0,
-    up: 0,
+    moving: false,
+    turned: { across: 0, up: 0 },
+    moved: { across: 0, up: 0 },
   }),
   update: {
     Changed: ($, { drawing }) => $.evolve({ drawing }),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
     Turned: ($, { view }) => $.evolve({ view, turns: (turns) => turns + 1 }),
-    Nudged: ($, by) => $.evolve({ across: (across) => across + by.across, up: (up) => up + by.up }),
+    ChangedArrows: ($, { moving }) => $.evolve({ moving }),
+    Nudged: ($, by) =>
+      $.model.moving
+        ? $.evolve({ moved: (moved) => addSteps(moved, by) })
+        : $.evolve({ turned: (turned) => addSteps(turned, by) }),
     Zoomed: ($, { by }) => $.evolve({ zoom: (zoom) => zoom + by }),
   },
-  view: (h, { drawing, view, turns, zoom, across, up }) => {
+  view: (h, { drawing, view, turns, zoom, moving, turned, moved }) => {
     const { address, format, title, fileName, kind, wantsPicture } = h.props;
     const dimensions = drawing._tag === "Shown" ? drawing.size.map(length).join(" × ") : "";
 
@@ -200,7 +223,7 @@ export const ModelPreview = Html.component({
             "aria-label": dimensions === "" ? title : `${title}, ${dimensions}`,
           })
           .class("absolute inset-0 overflow-hidden")
-          .onMount(showModel({ address, format, view, turns, zoom, across, up, wantsPicture })),
+          .onMount(showModel({ address, format, view, turns, zoom, turned, moved, wantsPicture })),
       drawing._tag === "Shown" && [
         h.p
           .key("size")
@@ -227,14 +250,27 @@ export const ModelPreview = Html.component({
               ),
             ),
             h.div.class("flex gap-0.5").children(
-              nudges.map(({ name, icon, ...by }) =>
-                h.button
+              h.button
+                .key("moving")
+                .attrs({
+                  type: "button",
+                  "aria-label": "Arrows move the model",
+                  title: "Arrows move the model",
+                  "aria-pressed": moving ? "true" : "false",
+                })
+                .on("click", Message.ChangedArrows({ moving: !moving }))
+                .class(tool + " aria-pressed:bg-accent-soft aria-pressed:text-accent-text")
+                .children(Icon(h, Move)),
+              nudges.map(({ name, icon, ...by }) => {
+                const label = `${moving ? "Move" : "Turn"} ${name}`;
+
+                return h.button
                   .key(name)
-                  .attrs({ type: "button", "aria-label": name, title: name })
+                  .attrs({ type: "button", "aria-label": label, title: label })
                   .on("click", Message.Nudged(by))
                   .class(tool)
-                  .children(Icon(h, icon)),
-              ),
+                  .children(Icon(h, icon));
+              }),
               h.button
                 .key("out")
                 .attrs({ type: "button", "aria-label": "Zoom out", title: "Zoom out" })

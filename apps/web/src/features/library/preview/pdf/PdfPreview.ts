@@ -87,8 +87,10 @@ export const PdfPreview = Html.component({
   view: (h, drawing) => {
     const { address, fileName, kind, wantsPicture } = h.props;
 
-    return h.div.class("relative min-h-full").children(
-      drawing._tag !== "Shown" &&
+    const isShown = drawing._tag === "Shown";
+
+    return h.div.class("relative " + (isShown ? "min-h-full" : "h-full overflow-hidden")).children(
+      !isShown &&
         h.div
           .key("note")
           .attr("role", "status")
@@ -100,7 +102,7 @@ export const PdfPreview = Html.component({
           ),
       h.div
         .key("pages")
-        .class("space-y-4 p-3 sm:p-5" + (drawing._tag === "Shown" ? "" : " invisible"))
+        .class("space-y-4 p-3 sm:p-5" + (isShown ? "" : " invisible"))
         .onMount(showPdf({ address, wantsPicture })),
     );
   },

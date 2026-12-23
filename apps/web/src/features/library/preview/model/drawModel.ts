@@ -99,6 +99,10 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
     controls.rotateUp(-up);
   };
 
+  const move = (across: number, up: number) => {
+    controls.pan(across, -up);
+  };
+
   const resize = (width: number, height: number, pixelRatio: number) => {
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
@@ -136,6 +140,7 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
     look,
     zoom,
     turn,
+    move,
     picture,
     close: () => {
       resized.disconnect();

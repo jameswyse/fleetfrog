@@ -24,6 +24,7 @@ const pageClass =
 function drawPage(pdf: PDFDocumentProxy, number: number, box: HTMLElement) {
   const page = box.ownerDocument;
   let opened: PDFPageProxy | undefined;
+  let text: ReturnType<PDFPageProxy["getTextContent"]> | undefined;
   let task: RenderTask | undefined;
   let wanted = 0;
 
@@ -39,6 +40,7 @@ function drawPage(pdf: PDFDocumentProxy, number: number, box: HTMLElement) {
     wanted += 1;
     task?.cancel();
     task = undefined;
+    text = undefined;
     opened?.cleanup();
     box.replaceChildren();
   };
@@ -48,7 +50,13 @@ function drawPage(pdf: PDFDocumentProxy, number: number, box: HTMLElement) {
     const current = wanted;
     task?.cancel();
     const { loaded, size } = await open();
-    const { items } = await loaded.getTextContent();
+
+    if (current !== wanted) {
+      return;
+    }
+
+    text ??= loaded.getTextContent();
+    const { items } = await text;
 
     if (current !== wanted) {
       return;
@@ -191,14 +199,26 @@ export async function drawPdf(address: string, container: HTMLElement, signal: A
 
   container.replaceChildren(...pages.map(({ box }) => box));
 
-  for (const { box, open } of pages) {
-    if (scroller === null || box.offsetTop > scroller.clientHeight) {
-      break;
+  const nextScreen = 2 * (scroller?.clientHeight ?? 0);
+
+  const sizePages = async (onReady: () => void) => {
+    for (const { box, open } of pages) {
+      if (box.offsetTop > nextScreen) {
+        onReady();
+      }
+
+      await Promise.allSettled([open()]);
+
+      if (signal.aborted) {
+        break;
+      }
     }
 
-    await Promise.allSettled([open()]);
-    signal.throwIfAborted();
-  }
+    onReady();
+  };
+
+  await new Promise<void>((resolve) => void sizePages(resolve));
+  signal.throwIfAborted();
 
   pages.forEach(({ box }) => near.observe(box));
   resized.observe(container);
