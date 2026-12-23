@@ -171,7 +171,7 @@ export const GroupEditor = Html.component({
           h.div.class("space-y-4 text-sm").children(
             h.p(count === 0 ? "The group is empty." : `Its ${plural(count, kind)} ${words.kept}`),
             status,
-            h.div.class("flex justify-end gap-3").children(
+            h.div.class("flex flex-wrap justify-end gap-3").children(
               Button(h, { onPress: Message.KeptGroup(), disabled: pending }).children("Cancel"),
               Button(h, {
                 tone: "danger",

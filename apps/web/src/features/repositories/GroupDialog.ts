@@ -302,7 +302,7 @@ export const GroupDialog = Html.component({
                   ),
               ),
               h.p.attr("role", "status").class("text-danger").children(error),
-              h.div.class("flex justify-end gap-3").children(
+              h.div.class("flex flex-wrap justify-end gap-3").children(
                 Button(h, { onPress: Message.Closed() }).children("Cancel"),
                 Button(h, {
                   tone: "primary",

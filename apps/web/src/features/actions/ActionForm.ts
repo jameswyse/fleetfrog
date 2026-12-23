@@ -62,7 +62,7 @@ export function ActionForm<M, R>(
           .attr("role", "status")
           .class("text-danger")
           .children(Predicate.isString(options.error) ? options.error : options.error?.message),
-        h.div.class("flex justify-end gap-3").children(
+        h.div.class("flex flex-wrap justify-end gap-3").children(
           Button(h, { onPress: options.onClose })
             .attr("autofocus", options.focusCancel ? "" : undefined)
             .children(options.label === null ? "Close" : "Cancel"),

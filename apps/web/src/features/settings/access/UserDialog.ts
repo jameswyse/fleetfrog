@@ -383,7 +383,7 @@ export const UserDialog = Html.component({
                     ? "User or sign-in settings unavailable. Check the user list and try again."
                     : model.failure,
                 ),
-              h.div.class("flex justify-end gap-3").children(
+              h.div.class("flex flex-wrap justify-end gap-3").children(
                 Button(h, { disabled: pending, onPress: Message.Cancelled() }).children("Cancel"),
                 Button(h, {
                   tone: deleting ? "danger" : "primary",
