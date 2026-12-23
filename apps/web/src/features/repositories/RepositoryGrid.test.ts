@@ -327,6 +327,27 @@ test("a missing checkout distinguishes first scan, absence, offline results and 
   assert.equal(scene.query(Locator.text("Clone failed")), undefined);
 });
 
+test("a fleet without repositories is only waiting until its machines have been searched", () => {
+  const empty = (machines: (typeof fleet)["machines"]) =>
+    HtmlScene.start(RepositoryGrid, { ...props, fleet: { ...fleet, machines, repositories: [] } });
+
+  const heading = (name: string) => HtmlLocator.role("heading", { name });
+  const searched = { ...machine, lastDiscoveryAt: machine.pairedAt };
+
+  const unsearched = {
+    ...searched,
+    id: MachineId.make(crypto.randomUUID()),
+    lastDiscoveryAt: null,
+  };
+
+  assert(empty([searched, unsearched]).query(heading("Waiting for the first scan")));
+
+  const finished = empty([searched]);
+
+  assert(finished.query(heading("No repositories found")));
+  assert(finished.query(Locator.attr("href", `/fleet/${machine.id}?tab=settings`)));
+});
+
 test("an owner section counts affected repositories and retains the row selection", () => {
   const dirty = checkoutWith({
     ...mainGit,

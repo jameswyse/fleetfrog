@@ -107,7 +107,7 @@ main() {
 
   case ":$PATH:" in
     *":$install_dir:"*) ;;
-    *) echo "Add $install_dir to your PATH to run fleetfrog by name." ;;
+    *) printf "To run fleetfrog by name, add this line to your shell's profile:\n  export PATH=\"%s:\$PATH\"\n" "$install_dir" ;;
   esac
 }
 

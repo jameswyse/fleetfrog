@@ -18,7 +18,7 @@ export function copyIconButton<M>(
   h: Html.H<M>,
   { label, outcome, onPress }: { label: string; outcome: CopyOutcome; onPress: M },
 ) {
-  return h.span.class("inline-flex min-h-7").children(
+  return h.span.class("inline-flex").children(
     h.button
       .attrs({
         type: "button",

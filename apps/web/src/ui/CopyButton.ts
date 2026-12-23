@@ -12,7 +12,7 @@ const Message = UiSchema.TaggedEnum({
 
 const Text = Schema.Redacted(Schema.String);
 
-const copy = Command.make("Clients/copy", { args: { text: Text } }, ({ text }) =>
+const copy = Command.make("CopyButton/copy", { args: { text: Text } }, ({ text }) =>
   Effect.map(copyText(Redacted.value(text)), (success) => Message.FinishedCopy({ success })),
 );
 

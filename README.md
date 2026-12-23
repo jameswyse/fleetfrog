@@ -180,7 +180,7 @@ To populate the dashboard, build the native agent in another terminal:
 pnpm --filter @fleetfrog/agent build
 ```
 
-In the dashboard, open **Fleet › Add machine** and create a pairing code. Use only the part of the command beginning with `ffp1_` in place of `<pairing-string>`.
+In the dashboard, open **Fleet › Add machine** and create a pairing code. Copy only the pairing string from the command, the word beginning with `ffp1_`, in place of `<pairing-string>`.
 
 ```sh
 export FLEETFROG_INSTANCE=dev

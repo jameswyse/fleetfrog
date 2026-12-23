@@ -129,7 +129,7 @@ function instructions(
     h.p(
       released
         ? `Create a code, then run the command it gives you on ${name}, as the user who owns its repositories. The command installs the agent, pairs it with this hub and starts it.`
-        : `This hub was built from source, so build the agent from the same revision on ${name}. Then create a code and run the command it gives you, which pairs the agent and starts it.`,
+        : `This hub was built from source, so build the agent from the same revision on ${name}. Then create a code and run the command it gives you, which pairs the agent and starts it. If fleetfrog isn't on your PATH, use apps/agent/dist/fleetfrog in its place.`,
     ),
     h.p.class("text-ink-muted").children("A code works once and expires in 10 minutes."),
   ];
@@ -164,7 +164,7 @@ function instructions(
           .children(h.code.class("block font-mono text-xs break-all select-all").children(command)),
         h.div.class("flex flex-wrap items-center gap-3").children(
           CopyButton(h, {
-            key: command,
+            key: String(DateTime.toEpochMillis(expiresAt)),
             props: {
               text: Redacted.make(command),
               label: "Copy command",
@@ -203,8 +203,8 @@ function pairedStatus(h: Html.H<typeof PairMessage.Type>, machine: Machine) {
   return [
     h.span.class("font-semibold").children(machineLabel(machine)),
     machine.connection._tag === "Online"
-      ? " is connected. Its repositories appear on the Repos page after its first scan."
-      : " is paired and connects when its agent starts. If it stays offline, check what the command printed on it.",
+      ? " is connected. The repositories it finds appear on the Repos page."
+      : " is paired and connects when its agent starts. If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.",
   ];
 }
 

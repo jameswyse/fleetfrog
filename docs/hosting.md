@@ -55,7 +55,11 @@ If agents should connect through a proxy or on another port, [set their address]
 
 The command installs the agent that matches your hub in `~/.local/bin`, pairs it and starts it in the background. On Linux, also run `loginctl enable-linger` if it should keep running after you log out.
 
-The machine appears in **Fleet** within a few seconds. If it doesn't, the command says why. Agents connect to port 7421 at the host name in the dashboard's address, and check the hub's own certificate against the pairing code.
+The machine appears in **Fleet** within a few seconds. If it doesn't, the command says why. If it appears but stays offline, run `~/.local/bin/fleetfrog status` on it to see where the agent's log is.
+
+The agent looks for checkouts in `~/Projects`, `~/projects`, `~/code`, `~/src` and `~/dev`. If yours are somewhere else, add that folder in the machine's settings.
+
+Agents connect to port 7421 at the host name in the dashboard's address, and check the hub's own certificate against the pairing code.
 
 The agent collects the machine's Codex, Claude Code, DeepSeek Harness and Grok Build sessions. To keep them off the hub, run this on the machine before you add it:
 

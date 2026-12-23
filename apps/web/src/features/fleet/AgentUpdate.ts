@@ -114,7 +114,7 @@ function describeVersion(machine: Machine, hubVersion: string) {
   }
 
   if (!machine.connection.capabilities.updatesItself) {
-    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. This agent can't update itself. Run the install command on the machine, or pull and rebuild the agent if it runs from source.`;
+    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. It was built from source, so it can't update itself. Pull the hub's revision on the machine and rebuild it.`;
   }
 
   if (!machine.connection.capabilities.allowedTiers.includes("update")) {
