@@ -40,7 +40,7 @@ export function selectedWorkingTree(screen: Screen, branch: string) {
 export async function mainNavigation(screen: Screen) {
   await expect(screen.getByRole("banner")).toBeVisible();
 
-  const menu = screen.getByRole("button", { name: /^(Menu|.+, menu)$/ });
+  const menu = screen.getByRole("button", { name: /^(Menu|.+, menu)(, updates available)?$/ });
 
   if (await menu.isVisible()) {
     await menu.click();

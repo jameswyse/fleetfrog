@@ -10,6 +10,8 @@ import { Role } from "@fleetfrog/protocol/domain/user";
 
 const Message = UiSchema.TaggedEnum({ ChangedMenu: { open: Schema.Boolean } });
 
+const updatesAvailable = ", updates available";
+
 export const MainNavigation = Html.component({
   name: "MainNavigation",
   props: Schema.Struct({
@@ -43,6 +45,9 @@ export const MainNavigation = Html.component({
       { href: AppRoute.Settings.href(), label: "Settings" },
     ].filter((section) => section !== false);
 
+    const noticeDot = () =>
+      h.span.attr("aria-hidden", "true").class("size-1.5 shrink-0 rounded-full bg-changes");
+
     const nav = (listClass: string, linkClass: string) =>
       h.nav.attr("aria-label", "Main").children(
         h.ul.class(listClass).children(
@@ -54,9 +59,8 @@ export const MainNavigation = Html.component({
                 .class(linkClass)
                 .children(
                   label,
-                  notice &&
-                    h.span.attr("aria-hidden", "true").class("size-1.5 rounded-full bg-changes"),
-                  notice && h.span.class("sr-only").children(", updates available"),
+                  notice && noticeDot(),
+                  notice && h.span.class("sr-only").children(updatesAvailable),
                 ),
             ),
           ),
@@ -64,6 +68,7 @@ export const MainNavigation = Html.component({
       );
 
     const shown = sections.find(({ href }) => isCurrent(href))?.label;
+    const noticed = sections.some(({ notice }) => notice);
 
     return h.div.class("min-w-0 md:shrink-0").children(
       h.div
@@ -77,7 +82,8 @@ export const MainNavigation = Html.component({
       h.div.class("md:hidden").children(
         Menu(h, {
           key: "sections",
-          label: shown === undefined ? "Menu" : `${shown}, menu`,
+          label:
+            (shown === undefined ? "Menu" : `${shown}, menu`) + (noticed ? updatesAvailable : ""),
           open,
           onOpenChange: (next) => Message.ChangedMenu({ open: next }),
           align: "start",
@@ -85,6 +91,7 @@ export const MainNavigation = Html.component({
             "flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-2 text-base font-semibold hover:bg-surface-raised",
           trigger: [
             h.span.class("truncate").children(shown ?? "Menu"),
+            noticed && noticeDot(),
             Icon(h, ChevronDown, "text-ink-muted"),
           ],
           content: [
