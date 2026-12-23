@@ -1,4 +1,5 @@
 import { Duration, Effect, Option } from "effect";
+import { SqlClient } from "effect/sql";
 
 import {
   CurrentViewer,
@@ -10,6 +11,7 @@ import {
   WrongPassword,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
+import { AuditLog } from "../activity/auditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { LoginThrottle } from "../auth/loginThrottle.ts";
@@ -21,6 +23,9 @@ import { PreferencesStore } from "../settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "../settings/repositoryLayoutStore.ts";
 
 import type { UserNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import type { AccountField } from "@fleetfrog/protocol/domain/hubEvent";
+
+import type { UserRecord } from "../auth/userStore.ts";
 
 export const AccountHandlers = AccountRpcs.toLayer(
   Effect.gen(function* () {
@@ -30,6 +35,19 @@ export const AccountHandlers = AccountRpcs.toLayer(
     const auth = yield* AuthSettingsStore;
     const throttle = yield* LoginThrottle;
     const dashboardSessions = yield* DashboardSessions;
+    const audit = yield* AuditLog;
+    const sql = yield* SqlClient.SqlClient;
+
+    const recordOwnChange = Effect.fnUntraced(function* (
+      { id, role }: UserRecord,
+      field: AccountField,
+    ) {
+      const by = yield* audit.person(id);
+
+      if (by !== null) {
+        yield* audit.record({ _tag: "AccountChanged", ...by, role, fields: [field] }, by);
+      }
+    });
 
     const signedIn = Effect.gen(function* () {
       const viewer = yield* CurrentViewer;
@@ -54,9 +72,15 @@ export const AccountHandlers = AccountRpcs.toLayer(
             return yield* new ManagedByProvider();
           }
 
-          yield* users
-            .setDisplayName({ userId: record.id, displayName })
-            .pipe(missingUserAsSignedOut);
+          if (displayName !== record.displayName) {
+            yield* users
+              .setDisplayName({ userId: record.id, displayName })
+              .pipe(
+                Effect.andThen(recordOwnChange(record, "Name")),
+                sql.withTransaction,
+                missingUserAsSignedOut,
+              );
+          }
 
           return yield* ownRecord.pipe(Effect.flatMap(users.describe));
         }).pipe(rpcStorage),
@@ -122,6 +146,7 @@ export const AccountHandlers = AccountRpcs.toLayer(
               yield* users
                 .setPasswordHash({ userId: record.id, passwordHash: replacement })
                 .pipe(
+                  Effect.andThen(recordOwnChange(record, "Password")),
                   Effect.andThen(dashboardSessions.endForUser(record.id, { except: sessionHash })),
                   missingUserAsSignedOut,
                 );

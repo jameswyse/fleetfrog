@@ -12,29 +12,16 @@ import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/r
 import {
   ActivityFilter,
   activityRetentionDays,
-  HubEvent,
+  everyActivity,
   type ActionBatch,
   type ActivityEntry,
 } from "@fleetfrog/protocol/domain/activity";
 
-import { describeBatch, describeEvent } from "../actions/actionCopy.ts";
+import { describeBatch } from "../actions/actionCopy.ts";
 import { BatchDetailPanel } from "./BatchDetailPanel.ts";
+import { describeActor, describeEvent, eventMachine } from "./eventCopy.ts";
 import { LiveActivity } from "./liveActivity.ts";
 import { RunCountChips } from "./RunCountChips.ts";
-
-function eventMachine(event: HubEvent) {
-  return HubEvent.match(event, {
-    MachinePaired: ({ machineName }) => machineName,
-    MachineRemoved: ({ machineName }) => machineName,
-    MachineRenamed: ({ to }) => to,
-    DiscoveryRootsChanged: ({ machineName }) => machineName,
-    RepositoryFolderCreated: ({ machineName }) => machineName,
-    PollingChanged: () => "",
-    IntegrationsChanged: () => "",
-    CleanupChanged: () => "",
-    ArchiveFolderChanged: ({ machineName }) => machineName,
-  });
-}
 
 const cellClass = "px-4 py-3 align-top max-md:px-3";
 const actionClass = `${cellClass} text-start max-md:wrap-anywhere`;
@@ -94,6 +81,7 @@ function eventRow<M>(
   entry: Extract<ActivityEntry, { _tag: "Event" }>,
   index: number,
 ) {
+  const actor = describeActor(entry);
   const key = `${entry.event._tag}:${entry.at.epochMilliseconds}:${index}`;
 
   return h.tr.key(key).children(
@@ -102,9 +90,8 @@ function eventRow<M>(
       .attr("scope", "row")
       .class(`${actionClass} font-normal`)
       .children(
-        describeEvent(entry.event),
-        entry.by !== null &&
-          h.span.class("block text-sm text-ink-muted").children(`by ${entry.by.name}`),
+        describeEvent(entry),
+        actor !== null && h.span.class("block text-sm text-ink-muted").children(`by ${actor}`),
       ),
     h.td.class(`${cellClass} text-ink-muted ${hiddenOnPhone}`).children(eventMachine(entry.event)),
     h.td.class(cellClass),
@@ -127,6 +114,7 @@ export const HistoryPage = Html.component({
         const { machines, repositories, outcomes } = props.route.search;
 
         const filter = {
+          ...everyActivity,
           machineIds: machines ?? [],
           repositoryKeys: repositories ?? [],
           outcomes: outcomes ?? [],

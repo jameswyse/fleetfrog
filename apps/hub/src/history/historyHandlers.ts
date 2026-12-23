@@ -29,6 +29,7 @@ import { readStartedTotals } from "./timeline/readStartedTotals.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
+import type { AuditLog } from "../activity/auditLog.ts";
 import type { HistoryReader } from "./visibleHistory.ts";
 
 const denied = new Denied();
@@ -52,7 +53,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
         .pipe(rpcStorage);
 
     const manage = <A, E>(
-      run: (owner: UserId) => Effect.Effect<A, E, SqlClient.SqlClient>,
+      run: (owner: UserId) => Effect.Effect<A, E, SqlClient.SqlClient | AuditLog>,
       intent: "read" | "write" = "write",
     ) =>
       sql
