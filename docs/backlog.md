@@ -104,6 +104,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Copies of one conversation.** Forking or resuming can leave several sessions that share a thread and most of their messages. Show them as one row. This could also settle some of the starters FleetFrog leaves unknown because more than one copy fits.
 - **Prompts an agent wrote.** A session's page labels every prompt You, including one another agent sent through an app. Name the agent or app instead.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
+- **Cost by repository in Usage.** Usage breaks cost down by project, model, agent, machine and day. Add repositories, so someone can see what each one cost, including work outside a project.
 
 ## Library
 

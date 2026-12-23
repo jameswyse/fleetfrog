@@ -129,17 +129,6 @@ export const RepositoriesPage = Html.component({
           ? next.run(FocusFullScreenPanel.make().pipe(Command.asNoop))
           : next;
       },
-      ChoseMode: ($, { mode }) =>
-        $.run(
-          Router.patchSearch(
-            AppRoute,
-            $.props.route,
-            {
-              mode: mode === "git" ? undefined : mode,
-            },
-            { history: "push" },
-          ).pipe(Command.asNoop),
-        ),
       Searched: ($, { query }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { q: query || undefined }).pipe(
@@ -250,10 +239,6 @@ export const RepositoriesPage = Html.component({
       const props = {
         fleet,
         layout: layout.value,
-        history:
-          AsyncResult.isSuccess(session) && session.value._tag === "SignedIn"
-            ? { owner: session.value.user.id, mode: search.mode ?? ("git" as const) }
-            : undefined,
         live: state.status === "Live",
         filter: search.filter ?? ("all" as const),
         query: search.q ?? "",
@@ -270,16 +255,12 @@ export const RepositoriesPage = Html.component({
         .attr("data-fills-viewport", "")
         .class("flex min-h-0 flex-1 flex-col lg:flex-row")
         .children(
-          h.div.class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 sm:px-6").children(
+          h.div.class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
             h.h1.class("sr-only").children("Repos"),
             RepositoryToolbar(h, {
               key: "toolbar",
               props: { ...props, covered: narrow && selection !== null },
-              onEmit: {
-                ChoseMode: Message.ChoseMode,
-                Searched: Message.Searched,
-                Filtered: Message.Filtered,
-              },
+              onEmit: { Searched: Message.Searched, Filtered: Message.Filtered },
             }),
             RepositoryGrid(h, {
               key: "grid",

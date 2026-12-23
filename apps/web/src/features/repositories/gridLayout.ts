@@ -10,7 +10,6 @@ import {
   RepositoryLayout,
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
-import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { repositoryMatches } from "./checkoutSummary.ts";
 import {
@@ -27,11 +26,8 @@ import type { ArrangedSection } from "./repositoryLayout.ts";
 
 export const Filter = Schema.Literals(["all", "changes", "out-of-sync"]);
 
-export const GridMode = Schema.Literals(["git", "activity", "usage"]);
-
 export const GridOptions = Schema.Struct({
   fleet: Fleet,
-  history: Schema.optional(Schema.Struct({ owner: UserId, mode: GridMode })),
   layout: RepositoryLayout,
   live: Schema.Boolean,
   filter: Filter,
@@ -46,7 +42,6 @@ export const Dragged = Schema.TaggedUnion({
 export function gridLayout(
   { fleet, layout, filter, query }: typeof GridOptions.Type,
   dragged: typeof Dragged.Type | null,
-  rank?: (repository: Repository) => number,
 ) {
   const searching = query.trim() !== "";
 
@@ -57,7 +52,6 @@ export function gridLayout(
 
   const arrangement = arrangeRepositories({
     repositories: fleet.repositories,
-    rank,
     layout,
     matches: (repository) => repositoryMatches({ repository, filter, query }),
     filtering: searching || filter !== "all",

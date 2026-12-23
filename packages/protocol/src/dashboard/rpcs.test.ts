@@ -12,7 +12,6 @@ test("opens only the agreed RPCs to users, leaving every other one to admins", (
     "Cancel",
     "ChangePassword",
     "ReadMachineReadings",
-    "ReadRepositoryHistory",
     "Refresh",
     "SetAvatar",
     "SetPreferences",

@@ -28,7 +28,6 @@ import {
 import { GroupDialog } from "./GroupDialog.ts";
 import { RepositoryActionMenu } from "./RepositoryActionMenu.ts";
 import { RepositoryActionDialog } from "./RepositoryActions.ts";
-import { historyGrid, ReadRepositoryHistory, visibleHistoryGrid } from "./repositoryHistory.ts";
 import { groupSectionId, visibleRows } from "./repositoryLayout.ts";
 import { columnBackground, RepositoryRow } from "./RepositoryRow.ts";
 import { EmptySection, SectionHeader } from "./RepositorySection.ts";
@@ -44,14 +43,6 @@ const Events = UiSchema.TaggedEnum(GridEvents);
 
 const firstScan = Html.ref("Waiting for the first scan", "h2");
 const noMatches = Html.ref("No repositories match", "p");
-
-const captions = {
-  git: "Repositories by machine. Choose a repository or a cell to see its details.",
-  activity: "Repositories by machine, latest session first. Choose a session to read it.",
-  usage:
-    "Repositories by machine, highest cost first. Estimates in US dollars at API list prices for the last 30 days.",
-};
-
 const grid = Html.ref("Repositories", "table");
 const focusGrid = HtmlCommand.focus(grid, () => Component.noop);
 const idle = { dragged: null, over: null };
@@ -68,17 +59,7 @@ export const RepositoryGrid = Html.component({
   }),
   message: Message,
   events: Events,
-  queries: {
-    history: {
-      query: ReadRepositoryHistory,
-      dropPrevious: true,
-      args: ({ props: { history } }) =>
-        history && history.mode !== "git"
-          ? { owner: history.owner, mode: history.mode }
-          : undefined,
-    },
-    runs: { query: LiveRuns, args: () => ({}) },
-  },
+  queries: { runs: { query: LiveRuns, args: () => ({}) } },
   children: ({ props: { fleet }, model: { dialog } }) => {
     const repositories = HashMap.fromIterable<string, Repository>(
       fleet.repositories.map((repository) => [repository.key, repository]),
@@ -187,10 +168,8 @@ export const RepositoryGrid = Html.component({
     view: (h, { dragged, over, dialog, error }) => {
       const { fleet, live, layout, selection } = h.props;
       const { machines } = fleet;
-      const summary = historyGrid(h.props, h.queries.history);
-      const { arrangement, dragging } = gridLayout(h.props, dragged, summary?.rank);
+      const { arrangement, dragging } = gridLayout(h.props, dragged);
       const rows = visibleRows(arrangement);
-      const history = visibleHistoryGrid(summary, rows);
 
       const runs = AsyncResult.isSuccess(h.queries.runs)
         ? h.queries.runs.value
@@ -224,7 +203,7 @@ export const RepositoryGrid = Html.component({
                 .children("No repositories match.")
           : h.div
               .class(
-                `relative min-h-0 w-full max-w-repositories scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto [overflow-anchor:none] rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
+                `relative min-h-0 w-full max-w-repositories scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,
               )
               .children(
                 h.table
@@ -232,7 +211,11 @@ export const RepositoryGrid = Html.component({
                   .attr("tabindex", "-1")
                   .class("w-full border-separate border-spacing-0 text-sm")
                   .children(
-                    h.caption.class("sr-only").children(captions[history?.mode ?? "git"]),
+                    h.caption
+                      .class("sr-only")
+                      .children(
+                        "Repositories by machine. Choose a repository or a cell to see its details.",
+                      ),
                     h.thead(
                       h.tr(
                         h.th
@@ -240,19 +223,7 @@ export const RepositoryGrid = Html.component({
                           .class(
                             "sticky start-0 top-0 z-[4] w-sm border-e border-b border-line bg-surface px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold",
                           )
-                          .children(
-                            history?.mode === "usage"
-                              ? [
-                                  h.span.class("sr-only").children("Repository, "),
-                                  h.span.class("block text-xs").children("Last 30 days"),
-                                  h.span
-                                    .class(
-                                      "block text-xs font-normal leading-[0.875rem] text-ink-muted",
-                                    )
-                                    .children("Estimates at API list prices"),
-                                ]
-                              : "Repository",
-                          ),
+                          .children("Repository"),
                         machines.map((machine) =>
                           h.th
                             .key(machine.id)
@@ -300,7 +271,6 @@ export const RepositoryGrid = Html.component({
                           repositories.map((repository) =>
                             RepositoryRow(h, {
                               fleet,
-                              history,
                               actions: h.children.actions(repository.key),
                               rows,
                               row: row++,
@@ -315,13 +285,6 @@ export const RepositoryGrid = Html.component({
                     }),
                   ),
               ),
-        h.div
-          .attr("role", "status")
-          .class("-mt-2 h-6 shrink-0 overflow-auto text-xs text-ink-muted")
-          .children(
-            h.span.class(history?.counting ? "" : "sr-only").children(history?.status ?? ""),
-            history?.omitted && "See Sessions for past checkouts.",
-          ),
         dialog?.action === "Delete" &&
           DeleteGroupDialog(h, {
             key: dialog.group.id,
@@ -345,4 +308,4 @@ export const RepositoryGrid = Html.component({
       );
     },
   })
-  .pipe(Component.provide([EditGrid.layer, ReadRepositoryHistory.layer]));
+  .pipe(Component.provide(EditGrid.layer));
