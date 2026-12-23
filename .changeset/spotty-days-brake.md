@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-Sign-in stays on for good once the hub has held a collected session, as it already did for projects, and while it holds plan limits. While sign-in is off, the hub collects neither.
+A hub that has held a collected session can't run without sign-in, as was already true for projects, and neither can one that holds plan limits. Without sign-in, the hub collects neither.

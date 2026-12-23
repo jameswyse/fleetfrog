@@ -34,7 +34,7 @@ test("a user stream failure is distinct from an empty user list", () => {
   assert(scene.query(HtmlLocator.role("alert")));
   scene.loaded("users", { _tag: "Ready", value: [] });
   assert.equal(scene.query(HtmlLocator.role("alert")), undefined);
-  assert(scene.query(Locator.text("No users yet.", { exact: false })));
+  assert(scene.query(HtmlLocator.role("heading", { name: "0 users" })));
 });
 
 test(
@@ -56,7 +56,7 @@ test(
       const first = yield* Queue.take(requests);
       const auth = first.tag === "WatchAuthSettings" ? first : yield* Queue.take(requests);
 
-      const update = (settings: { passwords: boolean; overridden: boolean }) =>
+      const update = (settings: { passwords: boolean }) =>
         write({
           _tag: "Chunk",
           clientId: 0,
@@ -71,13 +71,13 @@ test(
           ],
         });
 
-      yield* update({ passwords: false, overridden: false });
+      yield* update({ passwords: false });
       yield* play.click(HtmlLocator.role("button", { name: "Add user" }));
       yield* play.expect(Locator.text("Password (optional)")).toHaveCount(1);
-      yield* update({ passwords: true, overridden: false });
+      yield* update({ passwords: true });
       yield* play.expect(Locator.text("Password (optional)")).toBeAbsent();
       assert(play.root.query(HtmlLocator.label("Password")));
-      yield* update({ passwords: true, overridden: true });
+      yield* update({ passwords: false });
       yield* play.expect(Locator.text("Password (optional)")).toHaveCount(1);
     }),
   ),
@@ -129,7 +129,7 @@ test(
               requiredGroup: null,
             },
             tailscaleAvailable: false,
-            overridden: false,
+
             icon: null,
           },
         ],
@@ -147,9 +147,7 @@ test(
         _tag: "Chunk",
         clientId: 0,
         requestId: auth.id,
-        values: [
-          { ...defaultAuthSettings, tailscaleAvailable: false, overridden: false, icon: null },
-        ],
+        values: [{ ...defaultAuthSettings, tailscaleAvailable: false, icon: null }],
       });
       yield* play.expect(Locator.text("Members of the operators group")).toBeAbsent();
       const changed = { ...admin, role: "user" as const };
@@ -211,14 +209,14 @@ test(
         _tag: "Chunk",
         clientId: 0,
         requestId: users.tag === "WatchUsers" ? users.id : auth.id,
-        values: [[]],
+        values: [[admin]],
       });
-      yield* play.expect(Locator.text("No users yet.", { exact: false })).toHaveCount(1);
+      yield* play.expect(HtmlLocator.role("heading", { name: "1 user" })).toHaveCount(1);
       yield* Scope.close(first.connection, Exit.void);
       yield* SubscriptionRef.set(first.current, null);
       yield* SubscriptionRef.set(first.current, second.client);
       yield* TestClock.adjust("2 seconds");
-      yield* play.expect(Locator.text("No users yet.", { exact: false })).toHaveCount(1);
+      yield* play.expect(HtmlLocator.role("heading", { name: "1 user" })).toHaveCount(1);
       const subscriptions = yield* Queue.clear(second.requests);
       const resumed = subscriptions.find((request) => request.tag === "WatchUsers");
       assert(resumed);

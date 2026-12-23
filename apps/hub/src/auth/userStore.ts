@@ -367,7 +367,7 @@ export class UserStore extends Context.Service<
               const roleChanged = record.role !== role;
               const shown = describeUser(record, describing(yield* auth.current));
 
-              if (roleChanged && (yield* rolesManagedByGroup)) {
+              if (roleChanged && actorId !== null && (yield* rolesManagedByGroup)) {
                 return yield* new RoleManagedByGroup();
               }
 

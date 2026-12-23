@@ -28,7 +28,8 @@ RUN apt-get update \
 RUN groupadd --gid 1000 node \
     && useradd --uid 1000 --gid node --create-home --shell /usr/sbin/nologin node \
     && mkdir /data \
-    && chown node:node /data
+    && chown node:node /data \
+    && ln -s /app/dist/command.mjs /usr/local/bin/fleetfrog-hub
 # The runtime stage needs Node.js but not pnpm, so it takes the binary pnpm installed.
 COPY --from=build /repo/node_modules/.bin/node /usr/local/bin/node
 COPY --from=build /deploy/node_modules ./node_modules
