@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 
+import { setUpOwner } from "../../tools/e2e/environment.ts";
 import { step, temporaryInstallations } from "./installation.ts";
 import { bundleWithAnotherMigration } from "./newerVersion.ts";
 import {
@@ -9,7 +10,6 @@ import {
   pairMachine,
   plantOrchard,
   recoverOwner,
-  setUpOwner,
   trashedTitles,
 } from "./orchard.ts";
 import { composeFileWithPostgres17 } from "./postgres17.ts";
@@ -114,7 +114,10 @@ const restore = ["fleetfrog-hub", "restore"];
 const signedInAgain = await step("A second installation restored the backup", async () => {
   restored.compose(["run", "--rm", "-T", "hub", ...restore], backup);
   await restored.start();
-  await assert.rejects(setUpOwner(restored, setUpCode), "A set-up code in the backup still works");
+  await assert.rejects(
+    setUpOwner(restored.url, setUpCode),
+    "A set-up code in the backup still works",
+  );
   const signedIn = { ...orchard, cookie: await recoverOwner(restored) };
   await checkOrchard(restored, signedIn, 3);
   assert.deepEqual(await trashedTitles(restored, signedIn), ["Old map"], "The trash was emptied");

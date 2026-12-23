@@ -25,8 +25,8 @@ import {
   agentBinary,
   freePort,
   inheritedEnvironment,
-  owner,
   runCommand,
+  setUpOwner,
   stop,
 } from "../e2e/environment.ts";
 import { claudeTurn, createSampleHome } from "./sampleHome.ts";
@@ -149,7 +149,7 @@ async function startHub() {
           throw new Error(`The hub answered ${status}.`);
         }
       },
-      catch: () => `The hub did not start:\n${readFileSync(hubLog, "utf8")}`,
+      catch: (error) => `The hub did not start. ${String(error)}\n${readFileSync(hubLog, "utf8")}`,
     }).pipe(
       Effect.retry({
         schedule: Schedule.spaced("200 millis"),
@@ -248,30 +248,13 @@ async function caughtUp(agent: ChildProcess, times: number) {
   }
 }
 
-async function setUpOwner() {
-  const code = execFileSync(process.execPath, ["apps/hub/src/command.ts", "set-up-code"], {
-    env: hubEnvironment,
-    encoding: "utf8",
-  })
-    .split("\n", 1)
-    .join("");
-
-  const response = await fetch(`${url}/auth/set-up`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", Origin: url },
-    body: JSON.stringify({ ...owner, code }),
-  });
-
-  const [cookie] = response.headers.getSetCookie();
-
-  if (!response.ok || cookie === undefined) {
-    throw new Error(`Could not set up the hub's owner: ${response.status}`);
-  }
-
-  return cookie.split(";", 1).join("");
-}
-
 const hub = await startHub();
+
+const [setUpCode = ""] = execFileSync(
+  process.execPath,
+  ["apps/hub/src/command.ts", "set-up-code"],
+  { env: hubEnvironment, encoding: "utf8" },
+).split("\n", 1);
 
 const invitation = await withDashboard(
   url,
@@ -282,7 +265,7 @@ const invitation = await withDashboard(
 
       return encodePairingString({ agentUrl, code, certificateFingerprint });
     }),
-  { cookie: await setUpOwner() },
+  { cookie: await setUpOwner(url, setUpCode) },
 );
 
 await runCommand(binary, ["pair", invitation], environment);
