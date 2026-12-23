@@ -112,6 +112,11 @@ export class MachineStore extends Context.Service<
       readonly pairedAt: DateTime.Utc;
       readonly owner: UserId | null;
     }) => Effect.Effect<void, StorageError>;
+    readonly pairAgain: (pairing: {
+      readonly machineId: MachineId;
+      readonly tokenHash: string;
+      readonly pairedAt: DateTime.Utc;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly recordConnection: (connection: {
       readonly machineId: MachineId;
       readonly info: MachineInfo;
@@ -249,6 +254,13 @@ export class MachineStore extends Context.Service<
               : sql`select id from users where id = ${machine.owner}`
           }) where id = ${machine.id}`;
         }, sql.withTransaction),
+        pairAgain: Effect.fn("MachineStore.pairAgain")(({ machineId, tokenHash, pairedAt }) =>
+          updateOne(
+            machineId,
+            sql`update machines set token_hash = ${tokenHash}, paired_at = ${DateTime.formatIso(pairedAt)}
+              where id = ${machineId} returning id`,
+          ),
+        ),
         recordConnection: Effect.fn("MachineStore.recordConnection")(function* ({
           machineId,
           info,

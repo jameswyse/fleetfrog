@@ -22,6 +22,7 @@ import { MachineProjects } from "./MachineProjects.ts";
 import { MachineRepositories } from "./MachineRepositories.ts";
 import { ActionsText } from "./MachineStatus.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
+import { unpairedMachine } from "./unpairedMachine.ts";
 
 const tabs = [
   { tab: undefined, label: "Overview" },
@@ -76,15 +77,7 @@ export const MachinePage = Html.component({
       (removing?.id === machineId ? removing : null);
 
     if (machine === null) {
-      return h.div
-        .class("py-16 text-center")
-        .children(
-          h.h2
-            .attrs({ tabindex: "-1", autofocus: "" })
-            .class("text-xl font-semibold tracking-tight")
-            .children("This machine isn't paired"),
-          h.p.class("mt-1 text-ink-muted").children("It may have been removed."),
-        );
+      return unpairedMachine(h);
     }
 
     const { tab, ...charted } = route.search;
@@ -117,6 +110,17 @@ export const MachinePage = Html.component({
             SettingsRow(h, {
               title: "What the hub can do",
               description: ActionsText(h, { machine }),
+            }),
+            SettingsRow(h, {
+              title: "Pair again",
+              description:
+                "Reconnect this machine when the hub has a new address, or after you reinstall its system. It keeps its name, settings and history.",
+              control: h.a
+                .attr("href", AppRoute.Pair.href({ search: { machine: machineId } }))
+                .class(
+                  "inline-flex min-h-9 items-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised",
+                )
+                .children("Pair again"),
             }),
             SettingsRow(h, {
               title: "Remove machine",

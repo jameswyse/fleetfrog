@@ -50,7 +50,6 @@ const setup = Effect.gen(function* () {
     issuerUrl: "https://issuer.example.test",
     clientId: "dashboard",
     clientSecret: randomUUID(),
-    dashboardUrl: "https://dashboard.example.test",
     requiredGroup: null,
     adminGroup: null,
   };
@@ -76,7 +75,6 @@ test(
       for (const settings of [
         { ...oidc, requiredGroup: "other", clientSecret: null },
         { ...oidc, clientSecret: randomUUID() },
-        { ...oidc, dashboardUrl: "https://other.example.test", clientSecret: null },
       ]) {
         const change = client.SetOidcSettings({ settings }, { headers });
         assert.equal((yield* Effect.flip(change))._tag, "ProviderRejected");
@@ -100,7 +98,7 @@ test(
       });
 
       const save = (settings: OidcInput) => client.SetOidcSettings({ settings }, { headers });
-      yield* save({ ...oidc, providerName: "New name", dashboardUrl: oidc.dashboardUrl + "/" });
+      yield* save({ ...oidc, providerName: "New name" });
       assert((yield* auth.methods).provider);
       yield* sessions.viewer(other);
       yield* save({ ...oidc, adminGroup: "ops" });
@@ -116,8 +114,8 @@ test(
       assert.deepEqual(
         entries.map(({ event }) => event),
         [
-          { _tag: "OidcSettingsChanged", fields: ["providerName", "dashboardUrl"] },
-          { _tag: "OidcSettingsChanged", fields: ["providerName", "dashboardUrl", "adminGroup"] },
+          { _tag: "OidcSettingsChanged", fields: ["providerName"] },
+          { _tag: "OidcSettingsChanged", fields: ["providerName", "adminGroup"] },
           { _tag: "SignInMethodChanged", method: "provider", enabled: false },
           { _tag: "OidcSettingsChanged", fields: ["clientSecret"] },
         ],

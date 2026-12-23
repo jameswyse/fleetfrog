@@ -65,7 +65,10 @@ export const FleetPage = Html.component({
               key: current.params.machineId,
               props: { route: current, owner, overview: model.overview },
             })
-          : PairMachine(h, { props: { route: current } }),
+          : PairMachine(h, {
+              key: current.search.machine ?? "new",
+              props: { route: current },
+            }),
       ],
     });
   },

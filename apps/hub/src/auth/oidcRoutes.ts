@@ -5,6 +5,7 @@ import { localPath } from "@fleetfrog/protocol/dashboard/auth";
 import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
+import { requestOrigin } from "../http/requestOrigin.ts";
 import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
 import { authResponse, cookieOptions, forbidden } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
@@ -29,8 +30,16 @@ function failed({ intent, kind }: Pick<OidcFailure, "intent" | "kind" | "detail"
 const toProvider = Effect.fnUntraced(function* (request: OidcStart) {
   const provider = yield* OidcSignIn;
   const incoming = yield* HttpServerRequest.HttpServerRequest;
+  const origin = requestOrigin(incoming);
 
-  return yield* provider.start(request).pipe(
+  if (Option.isNone(origin)) {
+    return HttpServerResponse.text(
+      "The request doesn't say which address you opened. Check that your proxy passes on the Host header.",
+      { status: 400 },
+    );
+  }
+
+  return yield* provider.start(request, origin.value).pipe(
     Effect.flatMap(({ url, state }) =>
       HttpServerResponse.setCookie(
         HttpServerResponse.redirect(url, { status: 303 }),

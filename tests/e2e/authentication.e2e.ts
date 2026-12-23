@@ -250,8 +250,6 @@ testOwner(
       await screen.getByRole("textbox", { name: "Client ID", exact: true }).fill("fleetfrog-e2e");
       const secret = screen.getByLabel("Client secret", { exact: true });
       await secret.fill(provider.clientSecret);
-
-      await screen.getByRole("textbox", { name: "Dashboard URL", exact: true }).fill(fleet.url);
       await screen
         .getByRole("textbox", { name: "Sign-in group (optional)", exact: true })
         .fill("fleetfrog-users");

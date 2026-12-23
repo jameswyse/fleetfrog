@@ -108,7 +108,6 @@ test(
           issuerUrl: "https://issuer.example.test",
           clientId: "dashboard",
           clientSecret: "secret",
-          dashboardUrl: "https://dashboard.example.test",
           adminGroup: "operators",
           requiredGroup: null,
         },

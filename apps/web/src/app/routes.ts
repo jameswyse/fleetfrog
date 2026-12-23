@@ -192,7 +192,7 @@ export const AppRoute = Route.union({
       filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineFilter))),
     },
   }),
-  Pair: Route.make("/fleet/pair"),
+  Pair: Route.make("/fleet/pair", { search: { machine: Schema.optionalKey(MachineId) } }),
   Machine: Route.make("/fleet/:machineId", {
     params: { machineId: MachineId },
     search: {

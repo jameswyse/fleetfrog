@@ -78,7 +78,6 @@ export const OidcSettings = Schema.Struct({
   issuerUrl: HttpUrl,
   clientId: Schema.Trim.check(Schema.isMinLength(1)),
   clientSecret: Schema.String.check(Schema.isMinLength(1)),
-  dashboardUrl: HttpUrl,
   adminGroup: Group,
   requiredGroup: Group,
 });
