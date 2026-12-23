@@ -855,7 +855,7 @@ fn first_limit_tools() -> Vec<HistoryTool> {
 }
 
 impl Configuration {
-    pub fn read_limits(&self) -> Vec<HistoryTool> {
+    pub fn tools_with_limits(&self) -> Vec<HistoryTool> {
         let mut tools = self.collect_sessions.clone();
 
         tools.retain(|tool| self.limit_tools.contains(tool));
@@ -993,7 +993,7 @@ mod tests {
                     configuration.collect_sessions,
                     [HistoryTool::Codex, HistoryTool::GrokBuild]
                 );
-                assert_eq!(configuration.read_limits(), [HistoryTool::Codex]);
+                assert_eq!(configuration.tools_with_limits(), [HistoryTool::Codex]);
             }
             other => panic!("unexpected {other:?}"),
         }

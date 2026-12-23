@@ -77,14 +77,11 @@ function CreditsFact<M>(h: Html.H<M>, credits: LimitCredits) {
 }
 
 function SpendingFact<M>(h: Html.H<M>, spending: LimitSpending) {
-  const { used, limit } = describeSpending(spending);
+  const { spent, note } = describeSpending(spending);
 
   return h.li
     .class("min-w-0")
-    .children(
-      FactHeading(h, "Pay as you go", used),
-      limit !== null && h.p.class(factNote).children(limit),
-    );
+    .children(FactHeading(h, "Pay as you go", spent), h.p.class(factNote).children(note));
 }
 
 function ResetsFact<M>(h: Html.H<M>, resets: readonly LimitReset[], now: number) {

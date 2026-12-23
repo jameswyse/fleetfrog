@@ -92,15 +92,11 @@ export function describeBalance({ balance, unlimited }: LimitCredits) {
 }
 
 export function describeSpending({ used, limit, currency }: LimitSpending) {
-  const money = new Intl.NumberFormat(undefined, {
-    style: "currency",
-    currency,
-    currencyDisplay: "narrowSymbol",
-  });
+  const money = new Intl.NumberFormat(undefined, { style: "currency", currency });
 
   return {
-    used: `${money.format(used)} used`,
-    limit: limit === null ? null : `${money.format(limit)} limit`,
+    spent: money.format(used),
+    note: limit === null ? "Spent so far" : `Spent of ${money.format(limit)} limit`,
   };
 }
 

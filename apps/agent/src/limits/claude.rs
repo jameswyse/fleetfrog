@@ -4,7 +4,7 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::program::{Home, Program};
-use super::{Money, Reading, WEEK, account_key, decode, spending};
+use super::{Reading, WEEK, account_key, decode, spending};
 use crate::protocol::{LimitSpending, LimitWindow};
 use crate::time::Utc;
 
@@ -65,15 +65,6 @@ struct Amount {
     currency: String,
 }
 
-impl Amount {
-    fn money(&self) -> Money {
-        Money {
-            minor: self.amount_minor,
-            exponent: self.exponent,
-        }
-    }
-}
-
 #[derive(Deserialize)]
 struct Window {
     utilization: Option<f64>,
@@ -104,8 +95,9 @@ fn read_spend(reply: Value) -> Option<LimitSpending> {
     } = serde_json::from_value(reply).ok()?;
 
     spending(
-        used.money(),
-        limit.map(|limit| limit.money()),
+        used.amount_minor,
+        limit.map(|limit| limit.amount_minor),
+        used.exponent,
         used.currency,
     )
     .filter(|_| enabled)

@@ -12,6 +12,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { snapshot } from "../projects/testProjects.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
+import { describeSpending } from "./limitsView.ts";
 import { ReadLimits } from "./readLimits.ts";
 
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
@@ -122,9 +123,12 @@ test(
   "an account that pays as it goes shows what it has spent",
   testEffect(() =>
     Effect.gen(function* () {
+      const payAsYouGo = { used: 3.4, limit: 25, currency: "USD" };
+      const { spent, note } = describeSpending(payAsYouGo);
+
       const context = yield* showing(
         Effect.succeed([
-          { ...account, payAsYouGo: { used: 3.4, limit: 25, currency: "USD" } },
+          { ...account, payAsYouGo },
           { ...account, tool: "grok-build", plan: "Heron" },
         ]),
       );
@@ -134,8 +138,8 @@ test(
       );
 
       yield* play.expect(Locator.text("Pay as you go")).toExist();
-      assert(play.root.query(Locator.text("$3.40 used")));
-      assert(play.root.query(Locator.text("$25.00 limit")));
+      assert(play.root.query(Locator.text(spent)));
+      assert(play.root.query(Locator.text(note)));
       assert(play.root.query(Locator.text("Grok Build")));
       assert(play.root.query(Locator.text("Heron")));
     }).pipe(Effect.provide(TestHost.layer())),

@@ -6,7 +6,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Value;
 
 use super::program::{Home, Program};
-use super::{Money, Reading, WEEK, account_key, decode, spending};
+use super::{Reading, WEEK, account_key, decode, spending};
 use crate::paths;
 use crate::protocol::{LimitSpending, LimitWindow};
 use crate::time::Utc;
@@ -57,19 +57,22 @@ fn read_spend(reply: Value) -> Option<LimitSpending> {
         used_cents,
         limit_cents,
     } = serde_json::from_value(reply).ok()?;
-    let cents = |minor| Money { minor, exponent: 2 };
 
-    spending(cents(used_cents), limit_cents.map(cents), "USD".into())
+    spending(used_cents, limit_cents, 2, "USD".into())
 }
 
-fn read_reply(user: Option<User>, usage: Usage) -> io::Result<Option<Reading>> {
-    if usage.status != "ok" {
-        return Ok(None);
+fn read_reply(user: User, usage: Usage) -> io::Result<Option<Reading>> {
+    let unavailable = || Err(io::Error::other("Grok could not fetch its limits"));
+
+    match usage.status.as_str() {
+        "ok" => {}
+        "managedByTeam" | "apiKey" | "modelEndpoint" | "selfMetered" => return Ok(None),
+        _ => return unavailable(),
     }
 
     let Some(used_percent) = usage.used_percent else {
         return match usage.partial_failure {
-            Some(_) => Err(io::Error::other("Grok could not fetch its limits")),
+            Some(_) => unavailable(),
             None => Ok(None),
         };
     };
@@ -78,12 +81,9 @@ fn read_reply(user: Option<User>, usage: Usage) -> io::Result<Option<Reading>> {
         Some("monthly") => (None, Some("Month".into())),
         _ => (None, None),
     };
-    let (user_id, email) = user.map_or((None, None), |user| {
-        (Some(user.user_id.to_string()), user.email)
-    });
 
     Ok(Some(Reading {
-        account: account_key(user_id, email),
+        account: account_key(Some(user.user_id.to_string()), user.email),
         plan: usage.plan,
         windows: vec![LimitWindow {
             minutes,
@@ -114,7 +114,11 @@ pub async fn read(home: &Home<'_>) -> io::Result<Option<Reading>> {
         return Ok(None);
     }
 
-    read_reply(sign_in.user_info, ask(home, &["usage", "--json"]).await?)
+    let user = sign_in
+        .user_info
+        .ok_or_else(|| io::Error::other("Grok did not say who is signed in"))?;
+
+    read_reply(user, ask(home, &["usage", "--json"]).await?)
 }
 
 #[cfg(test)]
@@ -123,15 +127,13 @@ mod tests {
 
     use super::*;
 
-    fn robin() -> Option<User> {
-        Some(User {
+    fn reply(usage: Value) -> io::Result<Option<Reading>> {
+        let robin = User {
             user_id: 7,
             email: Some("robin@example.test".into()),
-        })
-    }
+        };
 
-    fn reply(usage: Value) -> io::Result<Option<Reading>> {
-        read_reply(robin(), decode(usage).unwrap())
+        read_reply(robin, decode(usage).unwrap())
     }
 
     #[test]
@@ -203,6 +205,11 @@ mod tests {
 
     #[test]
     fn a_limit_grok_could_not_fetch_is_a_failed_read() {
-        assert!(reply(json!({"status": "ok", "partialFailure": "planUsage"})).is_err());
+        for usage in [
+            json!({"status": "ok", "partialFailure": "planUsage"}),
+            json!({"status": "heron"}),
+        ] {
+            assert!(reply(usage).is_err());
+        }
     }
 }

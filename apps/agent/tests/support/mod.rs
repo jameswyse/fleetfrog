@@ -55,7 +55,7 @@ pub struct State {
     pub requests: Vec<String>,
     pub reports: Vec<Value>,
     pub limits: Option<Value>,
-    pub limits_answers: VecDeque<Value>,
+    pub limits_answers: VecDeque<Answer>,
     pub counts: Value,
     pub positions_answers: VecDeque<Answer>,
     pub batch_answers: VecDeque<Option<Answer>>,
@@ -160,7 +160,9 @@ impl State {
             }
             "ReportLimits" => {
                 self.limits = Some(payload.clone());
-                Answer::Reply(self.limits_answers.pop_front().unwrap_or_default())
+                self.limits_answers
+                    .pop_front()
+                    .unwrap_or(Answer::Reply(Value::Null))
             }
             "ReportSessions" => {
                 self.counts = payload["counts"].clone();

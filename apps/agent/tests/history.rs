@@ -1563,6 +1563,10 @@ async fn world_with_grok_session() -> World {
     world
 }
 
+fn read_grok() -> Answer {
+    Answer::Reply(json!({"_tag": "Read", "home": 0}))
+}
+
 const GROK_USAGE: &str = r#"{
   "status": "ok",
   "plan": "Heron",
@@ -1588,10 +1592,7 @@ async fn a_signed_in_grok_reports_its_limit_without_the_email_address() {
         0,
     );
     world.write("answers/usage.json", GROK_USAGE, 0);
-    world
-        .state()
-        .limits_answers
-        .push_back(json!({"_tag": "Read", "home": 0}));
+    world.state().limits_answers.push_back(read_grok());
     world.start();
     world.until("the limit is reported", signed_in).await;
 
@@ -1610,10 +1611,7 @@ async fn a_signed_out_grok_has_no_limit_and_is_not_asked_for_one() {
 
     world.write("answers/whoami.json", r#"{"isAuthenticated": false}"#, 0);
     world.write("answers/usage.json", GROK_USAGE, 0);
-    world
-        .state()
-        .limits_answers
-        .push_back(json!({"_tag": "Read", "home": 0}));
+    world.state().limits_answers.push_back(read_grok());
     world.start();
     world
         .until("grok has no limits", |state| {
@@ -1626,14 +1624,12 @@ async fn a_signed_out_grok_has_no_limit_and_is_not_asked_for_one() {
 }
 
 #[tokio::test]
-async fn a_program_that_keeps_failing_is_logged_once() {
+async fn a_program_that_keeps_failing_is_logged_once_even_after_reconnecting() {
     let world = world_with_grok_session().await;
-    let reads = 3;
+    let answers = [read_grok(), read_grok(), Answer::Drop, read_grok()];
+    let reports = answers.len();
 
-    world
-        .state()
-        .limits_answers
-        .extend(vec![json!({"_tag": "Read", "home": 0}); reads]);
+    world.state().limits_answers.extend(answers);
 
     let log = world.path("agent.log");
     let _agent = world
@@ -1647,7 +1643,7 @@ async fn a_program_that_keeps_failing_is_logged_once() {
         .until("every read has failed", |state| {
             let asked = state.requests.iter().filter(|tag| *tag == "ReportLimits");
 
-            asked.count() > reads
+            asked.count() > reports
         })
         .await;
 

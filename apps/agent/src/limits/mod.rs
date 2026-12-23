@@ -5,7 +5,7 @@ mod program;
 
 use std::collections::{BTreeSet, HashSet};
 use std::io;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
@@ -38,26 +38,26 @@ pub struct Reading {
     pay_as_you_go: Option<LimitSpending>,
 }
 
-struct Money {
-    minor: f64,
-    exponent: i32,
-}
+#[derive(Clone, Default)]
+pub struct FailingHomes(Arc<Mutex<HashSet<ToolHome>>>);
 
-impl Money {
-    fn major(&self) -> Option<f64> {
-        let amount = self.minor / 10_f64.powi(self.exponent);
+fn spending(
+    used: f64,
+    limit: Option<f64>,
+    exponent: i32,
+    currency: String,
+) -> Option<LimitSpending> {
+    let major = |minor: f64| {
+        let amount = minor / 10_f64.powi(exponent);
 
         (amount.is_finite() && amount >= 0.0).then_some(amount)
-    }
-}
-
-fn spending(used: Money, limit: Option<Money>, currency: String) -> Option<LimitSpending> {
+    };
     let known_currency =
         currency.len() == 3 && currency.bytes().all(|letter| letter.is_ascii_uppercase());
 
     Some(LimitSpending {
-        used: used.major().filter(|_| known_currency)?,
-        limit: limit.and_then(|limit| limit.major()),
+        used: major(used).filter(|_| known_currency)?,
+        limit: limit.and_then(major),
         currency,
     })
 }
@@ -72,16 +72,17 @@ fn decode<T: DeserializeOwned>(reply: Value) -> io::Result<T> {
 }
 
 async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
-    let variable = match home.tool {
-        HistoryTool::GrokBuild => Some(grok::HOME_VARIABLE),
-        _ => home.variable(),
-    };
-    let Some(variable) = variable else {
-        return Ok(None);
-    };
-    let selected = Home {
-        variable,
-        path: (!home.is_default()).then_some(home.path.as_path()),
+    let path = home.path.as_path();
+    let selected = match (home.tool, home.variable()) {
+        (HistoryTool::GrokBuild, _) => Home {
+            variable: grok::HOME_VARIABLE,
+            path: Some(path),
+        },
+        (_, Some(variable)) => Home {
+            variable,
+            path: (!home.is_default()).then_some(path),
+        },
+        (_, None) => return Ok(None),
     };
     let reading = async {
         match home.tool {
@@ -99,13 +100,13 @@ async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
     }
 }
 
-async fn check(home: &ToolHome, failing: &mut HashSet<ToolHome>) -> HomeLimits {
+async fn check(home: &ToolHome, FailingHomes(failing): &FailingHomes) -> HomeLimits {
     let tool = home.tool;
     let path = home.path.to_string_lossy().into_owned();
     let result = read(home).await;
 
     if result.is_ok() {
-        failing.remove(home);
+        failing.lock().unwrap().remove(home);
     }
 
     match result {
@@ -128,7 +129,7 @@ async fn check(home: &ToolHome, failing: &mut HashSet<ToolHome>) -> HomeLimits {
         },
         Ok(None) => HomeLimits::NoLimits { tool, home: path },
         Err(error) => {
-            if failing.insert(home.clone()) {
+            if failing.lock().unwrap().insert(home.clone()) {
                 log::warning(&format!("Could not read the plan limits for {path}"), error);
             }
             HomeLimits::Failed { tool, home: path }
@@ -162,9 +163,12 @@ async fn send(client: &HubClient, homes: Vec<HomeLimits>) -> Result<LimitsTurn, 
     serde_json::from_value(reply).map_err(|error| error.to_string())
 }
 
-pub async fn report(client: Arc<HubClient>, mut configured: watch::Receiver<Vec<HistoryTool>>) {
+pub async fn report(
+    client: Arc<HubClient>,
+    mut configured: watch::Receiver<Vec<HistoryTool>>,
+    failing: FailingHomes,
+) {
     let mut checked: Option<(ToolHome, HomeLimits)> = None;
-    let mut failing = HashSet::new();
 
     if configured.changed().await.is_err() {
         return;
@@ -196,7 +200,7 @@ pub async fn report(client: Arc<HubClient>, mut configured: watch::Receiver<Vec<
                 if let Some(home) =
                     turn.filter(|home| permitted_tools(&configured).contains(&home.tool))
                 {
-                    let limits = check(&home, &mut failing).await;
+                    let limits = check(&home, &failing).await;
 
                     checked = Some((home, limits));
                 }

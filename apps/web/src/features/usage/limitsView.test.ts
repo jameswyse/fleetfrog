@@ -65,15 +65,17 @@ test("a balance is never rounded up or shown as nothing while some is left", () 
   );
 });
 
-test("spending is shown in the account's own currency, with its limit when it has one", () => {
-  assert.deepEqual(describeSpending({ used: 12.5, limit: null, currency: "USD" }), {
-    used: "$12.50 used",
-    limit: null,
-  });
-  assert.deepEqual(describeSpending({ used: 0, limit: 50, currency: "EUR" }), {
-    used: "€0.00 used",
-    limit: "€50.00 limit",
-  });
+test("spending never makes one currency look like another", () => {
+  const spent = (currency: string) => describeSpending({ used: 12.5, limit: null, currency }).spent;
+
+  assert.equal(new Set(["USD", "AUD", "CAD"].map(spent)).size, 3);
+});
+
+test("spending names its limit when it has one", () => {
+  const note = (limit: number | null) => describeSpending({ used: 0, limit, currency: "USD" }).note;
+
+  assert.equal(note(null), "Spent so far");
+  assert.match(note(50), /^Spent of \D+50\.00 limit$/);
 });
 
 test("accounts of one agent are told apart by computer, then by folder", () => {

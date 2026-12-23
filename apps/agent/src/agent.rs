@@ -21,7 +21,7 @@ use crate::cpu_usage::CpuUsage;
 use crate::folders::create_repository_folder;
 use crate::history::Collector;
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
-use crate::limits;
+use crate::limits::{self, FailingHomes};
 use crate::log;
 use crate::machine::{read_machine_info, read_system_usage};
 use crate::protocol::{
@@ -300,7 +300,7 @@ impl Session {
                     if collection_changed {
                         self.collected_tools
                             .send_replace(next.collect_sessions.clone());
-                        self.limit_tools.send_replace(next.read_limits());
+                        self.limit_tools.send_replace(next.tools_with_limits());
                     }
 
                     *self.folders.lock().unwrap() = Folders {
@@ -457,6 +457,7 @@ async fn run_session(
     stopping: &crate::process::Cancel,
     reports: &PendingReports,
     cpu: &CpuUsage,
+    failing_limits: &FailingHomes,
 ) -> SessionEnd {
     let client = match unless_stopped(stopping, HubClient::connect(config)).await {
         None => return SessionEnd::Closed,
@@ -526,6 +527,7 @@ async fn run_session(
     session.track(tokio::spawn(limits::report(
         client.clone(),
         session.limit_tools.subscribe(),
+        failing_limits.clone(),
     )));
 
     let usage = {
@@ -648,12 +650,13 @@ pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
 
     let reports = PendingReports::default();
     let cpu = CpuUsage::default();
+    let failing_limits = FailingHomes::default();
     let mut delay = FIRST_RETRY_DELAY;
 
     loop {
         let started = Instant::now();
 
-        match run_session(&config, &stopping, &reports, &cpu).await {
+        match run_session(&config, &stopping, &reports, &cpu, &failing_limits).await {
             SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
             _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },
