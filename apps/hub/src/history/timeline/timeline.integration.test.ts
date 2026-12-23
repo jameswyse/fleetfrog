@@ -247,6 +247,46 @@ test(
 );
 
 test(
+  "Grok Build counts a run in the session without assigning its cost or a reply to either prompt",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+
+      const [session] = yield* hub.record([
+        {
+          tool: "grok-build",
+          events: [
+            ...recorded["grok-build"].slice(1),
+            { kind: "user", body: "Only count ripe lemons." },
+            { kind: "assistant", body: "Twelve are ripe." },
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const outline = yield* client("Outline", { session });
+      const totals = yield* client("PromptTotals", { session });
+
+      assert.close(outline.cost?.known ?? 0, 0.00036, 1e-10);
+      assert.deepEqual(
+        totals.map(({ ordinal, cost }) => [ordinal, cost]),
+        [
+          [2, null],
+          [7, null],
+        ],
+      );
+
+      const opening = yield* client("PromptSteps", { session, at: 0 });
+
+      assert.deepEqual(opening.runs[0].steps, []);
+      assert.equal(opening.runs[0].cost, null);
+    }),
+  ),
+);
+
+test(
   "a recorded DeepSeek session times its replies and agrees with its header's cost",
   liveEffect(() =>
     Effect.gen(function* () {

@@ -1,10 +1,11 @@
 import { Schema } from "effect";
-import { Mount, UiSchema } from "effect/ui";
+import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CloudOff, FileX, Maximize, Minimize } from "lucide";
 
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { libraryFileAddress, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -12,18 +13,30 @@ import { kinds } from "../libraryTypes.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { MediaPreview } from "./MediaPreview.ts";
 import { previewKind } from "./previewKind.ts";
-import { previewNotice } from "./previewNotice.ts";
+import { previewLoading, previewNotice } from "./previewNotice.ts";
 import { TextPreview } from "./TextPreview.ts";
 
 import type { ItemFile } from "./fileBeside.ts";
 
+const LazyPdfPreview = Component.lazy("PdfPreview", () =>
+  import("./pdf/PdfPreview.ts").then((module) => module.PdfPreview),
+);
+
+const LazyModelPreview = Component.lazy("ModelPreview", () =>
+  import("./model/ModelPreview.ts").then((module) => module.ModelPreview),
+);
+
 const Message = UiSchema.TaggedEnum({
+  Pictured: { image: UploadedImage },
   ChoseFile: { path: Schema.String },
   ChangedScreen: { supported: Schema.Boolean, filled: Schema.Boolean },
 });
 type Message = typeof Message.Type;
 
-const Events = UiSchema.TaggedEnum({ ChoseFile: { path: Schema.String } });
+const Events = UiSchema.TaggedEnum({
+  ChoseFile: { path: Schema.String },
+  Pictured: { image: UploadedImage },
+});
 
 export const frameSize =
   "rounded-xl border h-[60dvh] min-h-80 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]";
@@ -80,6 +93,7 @@ export const FilePreview = Html.component({
     path: Schema.String,
     files: LibraryItem.fields.shown.fields.files,
     available: Schema.Boolean,
+    wantsPicture: Schema.Boolean,
   }),
   model: Schema.Struct({
     supported: Schema.Boolean,
@@ -91,10 +105,11 @@ export const FilePreview = Html.component({
   init: () => ({ supported: false, filled: false }),
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
+    Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
     ChangedScreen: ($, { supported, filled }) => $.evolve({ supported, filled }),
   },
   view: (h, { supported, filled }) => {
-    const { item, title, kind, version, path, files, available } = h.props;
+    const { item, title, kind, version, path, files, available, wantsPicture } = h.props;
     const address = (name: string) => libraryFileAddress(item, version, name);
     const file = files.find((other) => other.path === path) ?? files[0];
     const source = address(file.path);
@@ -122,6 +137,16 @@ export const FilePreview = Html.component({
 
       const type = previewKind(file);
 
+      const unopened = ({ _tag }: { readonly _tag: string }) =>
+        _tag === "Failure"
+          ? previewNotice(
+              h,
+              kinds[kind].icon,
+              fileName(file.path),
+              "The viewer didn’t load. Reload the page to try again, or download the file.",
+            )
+          : previewLoading(h);
+
       if (type === "none") {
         return previewNotice(
           h,
@@ -143,6 +168,28 @@ export const FilePreview = Html.component({
               fileName: fileName(file.path),
               kind,
             },
+          });
+        case "pdf":
+          return LazyPdfPreview(h, {
+            key: source,
+            props: { address: source, fileName: fileName(file.path), kind, wantsPicture },
+            onEmit: { Pictured: ({ image }) => Message.Pictured({ image }) },
+            fallback: unopened,
+          });
+        case "model":
+          return LazyModelPreview(h, {
+            key: source,
+            props: {
+              address: source,
+              format: file.mediaType === "model/3mf" ? "3mf" : "stl",
+              title,
+              fileName: fileName(file.path),
+              kind,
+              size: file.size,
+              wantsPicture,
+            },
+            onEmit: { Pictured: ({ image }) => Message.Pictured({ image }) },
+            fallback: unopened,
           });
         case "markdown":
         case "text":

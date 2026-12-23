@@ -1,10 +1,12 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
+import { pdfjsFiles } from "./pdfjsFiles.ts";
+
 const hubUrl = process.env.FLEETFROG_HUB_URL ?? "http://localhost:7420";
 
 export default defineConfig({
-  plugins: [tailwindcss()],
+  plugins: [tailwindcss(), pdfjsFiles()],
   server: {
     port: 5173,
     proxy: {

@@ -43,7 +43,12 @@ test("each filter counts what choosing it would show alongside the other filters
     Workshop: 0,
   });
 
-  assert.deepEqual(counts(described.agents), { "Claude Code": 2, Codex: 4, "DeepSeek Harness": 0 });
+  assert.deepEqual(counts(described.agents), {
+    "Claude Code": 2,
+    Codex: 4,
+    "DeepSeek Harness": 0,
+    "Grok Build": 0,
+  });
 });
 
 test("groups count every session, and only known projects belong to one", () => {

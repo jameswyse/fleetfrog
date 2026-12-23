@@ -20,13 +20,13 @@ jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
 
 Set `folder` to the absolute checkout path from one copy.
 
-The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can now read Codex, Claude Code and DeepSeek Harness history across all your projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. For a named client, use [Edit access](projects-prototype.md#limit-a-reader-to-orchard) to enable history. The earlier `Permit` command can still disable history for any client.
+The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can now read Codex, Claude Code, DeepSeek Harness and Grok Build history across all your projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. For a named client, use [Edit access](projects-prototype.md#limit-a-reader-to-orchard) to enable history. The earlier `Permit` command can still disable history for any client.
 
 ## Collect a Codex session
 
-The agent collects every Codex, Claude Code and DeepSeek Harness session it finds on its machine. It reads `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when they are set, the default `~/.codex` and `~/.claude` folders, and other folders in the home directory whose names extend those with a hyphen or underscore, such as `~/.codex-work`. It also reads `DSH_HOME` when set, the default `~/.dsh` folder and other folders such as `~/.dsh-work` for DeepSeek Harness v4 logs. Collection starts on its own, newest session first, and continues as sessions grow. The agent also [reads the plan limits](architecture.md#reading-subscription-limits) of the Claude Code and Codex accounts on the machine.
+The agent collects every Codex, Claude Code and DeepSeek Harness session it finds on its machine. It reads `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when they are set, the default `~/.codex` and `~/.claude` folders, and other folders in the home directory whose names extend those with a hyphen or underscore, such as `~/.codex-work`. It also reads `DSH_HOME` when set, the default `~/.dsh` folder and other folders such as `~/.dsh-work` for DeepSeek Harness v4 logs. For Grok Build it reads the session transcripts and the run index alongside them under `~/.cursor/projects`, without an account, including sessions started through T3 Code. It doesn't collect standalone terminal sessions under `~/.grok/sessions`. Collection starts on its own, newest session first, and continues as sessions grow. The agent also [reads the plan limits](architecture.md#reading-subscription-limits) of the Claude Code and Codex accounts on the machine.
 
-After a hub upgrade, [rebuild the trial agent](../../apps/agent/README.md#build-and-install). Keep the synthetic files inside the private `trial` directory and restart the test agent with these variables, including `DSH_HOME`, so it never reads your own sessions. The [DeepSeek Harness example](deepseek-and-grok-history.md#deepseek-harness) describes its separate fixture.
+After a hub upgrade, [rebuild the trial agent](../../apps/agent/README.md#build-and-install). Keep the synthetic files inside the private `trial` directory and restart the test agent with these variables, including `DSH_HOME`, so it never reads your own sessions. The [DeepSeek Harness example](deepseek-and-grok-history.md#deepseek-harness) describes its separate fixture. Grok Build reads `~/.cursor/projects` under `HOME`, so the same setting keeps it away from your own sessions.
 
 ```sh
 test -n "${trial:?Set trial to the private directory}"
@@ -112,7 +112,7 @@ A session without a project offers more. Collect one from a repository that no p
 
 ## Collect a Claude Code session from the same checkout
 
-Clients with history access can read all three tools in their permitted projects. With the agent from the earlier step still running, add a synthetic session to the private Claude Code folder. By default the agent reads [Claude Code's local history](https://code.claude.com/docs/en/how-claude-code-works) under `~/.claude/projects`.
+Clients with history access can read Codex, Claude Code, DeepSeek Harness and Grok Build sessions in their permitted projects. With the agent from the earlier step still running, add a synthetic session to the private Claude Code folder. By default the agent reads [Claude Code's local history](https://code.claude.com/docs/en/how-claude-code-works) under `~/.claude/projects`.
 
 ```sh
 mkdir -p "$CLAUDE_CONFIG_DIR/projects/orchard"

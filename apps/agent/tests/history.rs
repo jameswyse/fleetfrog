@@ -1101,3 +1101,449 @@ async fn deepseek_distinguishes_headless_ids_and_links_an_sdk_fork_without_repla
     assert_eq!(events[1]["body"], "Select pears");
     assert_eq!(events[2]["response"]["uncached"], 3);
 }
+
+const GROK: &str = include_str!("fixtures/grok-build.jsonl");
+const GROK_INDEX: &str = include_str!("fixtures/grok-build.sql");
+
+fn grok_database(world: &World, root: &str) -> rusqlite::Connection {
+    let path = world.path(&format!("{root}/sdk-agent-store/local/index.db"));
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.execute_batch(GROK_INDEX).unwrap();
+    db
+}
+
+#[tokio::test]
+async fn grok_collects_a_late_commit_and_a_replaced_transcript_beside_an_unreadable_store() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let transcript = format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&transcript, GROK, 10);
+    world.write(
+        &format!("{root}/sdk-agent-store/other/index.db"),
+        "not a database",
+        1,
+    );
+    let copy = ".cursor/projects/newer";
+    let unfinished = grok_database(&world, copy);
+    unfinished
+        .execute_batch("update runs set usage_json=null, finished_at=null,result=null;")
+        .unwrap();
+    world.write(
+        &format!("{copy}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl"),
+        GROK,
+        1,
+    );
+    let db = grok_database(&world, root);
+    db.execute_batch(
+        "update runs set finished_at=null,usage_json=null,result=null; begin immediate;",
+    )
+    .unwrap();
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    world
+        .until("initial Grok report", |state| {
+            state.counts[0]["collected"] == 1
+        })
+        .await;
+    let first = world.stored(&id);
+    assert_eq!(first.origin["folder"], "/orchard");
+    let events = first.events();
+    assert_eq!(events[0]["sourceTitle"], "Lemon harvest");
+    assert_eq!(events[0]["at"], "2026-06-03T10:00:00.000Z");
+    assert_eq!(events[2]["body"], "Count the lemons.");
+    assert!(events[2]["at"].is_null());
+    assert_eq!(events[4]["name"], "read");
+    assert!(events[4]["body"].as_str().unwrap().contains("lemons.txt"));
+    assert!(
+        !serde_json::to_string(&events)
+            .unwrap()
+            .contains("invented-marker")
+    );
+    assert!(
+        !first.text.contains("Checking the orchard.")
+            && !first.text.contains("There are 17 lemons.")
+    );
+    assert!(events[1]["response"]["uncached"].is_null());
+    let counts = json!({"inputTokens":180,"cacheReadTokens":80,"cacheWriteTokens":0,"outputTokens":20,"reasoningTokens":7,"totalTokens":200});
+    db.execute(
+        "update runs set result='There are 17 lemons.',usage_json=?1,finished_at='2026-06-03T10:01:00.000Z'",
+        [counts.to_string()],
+    )
+    .unwrap();
+    db.execute_batch("commit").unwrap();
+    world.check_again();
+    world
+        .until("the committed run is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    let updated = world.stored(&id).events();
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../packages/protocol/src/domain/history.recorded.json"
+    ))
+    .unwrap();
+    assert_eq!(json!(updated), examples["grok-build"]);
+
+    for project in [root, copy] {
+        let file = format!("{project}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+        world.write("replacement", GROK.repeat(2), 1);
+        fs::rename(world.path("replacement"), world.path(&file)).unwrap();
+    }
+    world.check_again();
+    world
+        .until("the replaced transcript is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 2
+        })
+        .await;
+    let replaced = world.stored(&id).events();
+    assert_eq!(replaced.iter().filter(|e| e["kind"] == "user").count(), 2);
+    assert_eq!(replaced[1]["response"]["uncached"], 100);
+}
+
+#[tokio::test]
+async fn grok_keeps_turns_in_order_and_leaves_missing_or_inconsistent_usage_unknown() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let dir = format!("{root}/agent-transcripts/agent-{ONE}");
+    let db = grok_database(&world, root);
+    db.execute_batch(&format!(r#"
+        update agents set name='password=private-title', workspace_ref='/orchard/token=private-folder';
+        insert into runs values('agent-{ONE}','run-3',3,'unknown','2026-06-03T11:00:00.000Z',null,
+        '{{"inputTokens":20,"cacheReadTokens":80,"cacheWriteTokens":0,"outputTokens":2,"totalTokens":22}}',null);
+        insert into runs values('agent-{ONE}','run-2',2,'grok-4.7','2026-06-03T10:30:00.000Z',null,
+        '{{"inputTokens":20,"cacheReadTokens":80,"cacheWriteTokens":0,"outputTokens":2,"totalTokens":102}}',null);
+    "#)).unwrap();
+    world.write(
+        &format!("{dir}/agent-{ONE}.jsonl"),
+        GROK.repeat(3) + GROK.lines().next().unwrap() + "\n",
+        10,
+    );
+    world.write(&format!("{dir}/subagents/picker.jsonl"), GROK, 10);
+    world.write(
+        &format!(".cursor/projects/copy/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl"),
+        GROK,
+        1,
+    );
+    world.write(
+        &format!("{root}/agent-transcripts/agent-{TWO}/agent-{TWO}.jsonl"),
+        GROK,
+        5,
+    );
+    world.start();
+
+    let id = key("grok-build", ONE, None);
+    let child = key("grok-build", ONE, Some("picker"));
+    let orphan = key("grok-build", TWO, None);
+    world
+        .until_collected(&[id.clone(), child.clone(), orphan.clone()])
+        .await;
+    let stored = world.stored(&id);
+    assert!(stored.origin["folder"].is_null());
+    assert!(!stored.text.contains("private-"));
+    let events = stored.events();
+    let reports: Vec<_> = events.iter().filter(|e| e["kind"] == "usage").collect();
+    assert_eq!(reports.len(), 3);
+    let before_prompts = events.iter().take_while(|row| row["kind"] != "user");
+    assert_eq!(
+        before_prompts.filter(|row| row["kind"] == "usage").count(),
+        3
+    );
+    assert!(events.iter().all(|event| event["turn"].is_null()));
+    assert_eq!(reports[1]["response"]["uncached"], 20);
+    assert_eq!(reports[1]["response"]["cached"], 80);
+    assert!(reports[1]["response"]["reasoning"].is_null());
+    assert!(reports[2]["response"]["uncached"].is_null());
+    assert_eq!(world.stored(&child).origin["parent"], ONE);
+    for key in [child, orphan] {
+        let transcript = world.stored(&key).events();
+        assert_eq!(transcript.len(), 6);
+        assert_eq!(
+            transcript.iter().filter(|row| row["kind"] == "gap").count(),
+            2
+        );
+        assert!(
+            transcript
+                .iter()
+                .all(|event| event["at"].is_null() && event["kind"] != "usage")
+        );
+    }
+}
+
+#[tokio::test]
+async fn grok_resuming_in_a_new_folder_keeps_completed_runs_from_both_copies() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let original = ".cursor/projects/orchard";
+    let copy = ".cursor/projects/copy";
+    let path = format!("agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&format!("{original}/{path}"), GROK, 10);
+    let _first = grok_database(&world, original);
+    world.start();
+    let key = key("grok-build", ONE, None);
+    world.until_collected(std::slice::from_ref(&key)).await;
+    let db = grok_database(&world, copy);
+    db.execute_batch("update runs set usage_json=null,finished_at=null;
+        insert into runs select agent_id,'run-2',2,model,'2026-06-04T10:00:00.000Z',null,
+        '{\"inputTokens\":20,\"cacheReadTokens\":80,\"cacheWriteTokens\":0,\"outputTokens\":2,\"totalTokens\":102}',null from runs;").unwrap();
+    world.write(&format!("{copy}/{path}"), GROK.repeat(2), 1);
+    world.check_again();
+    world
+        .until("the second turn is collected", |state| {
+            state
+                .stored
+                .get(&key)
+                .is_some_and(|s| s.is_complete() && s.text.contains("run-2"))
+        })
+        .await;
+    let events = world.stored(&key).events();
+    let reports: Vec<_> = events.iter().filter(|e| e["kind"] == "usage").collect();
+    assert_eq!(reports.len(), 2);
+    assert_eq!(reports[0]["response"]["uncached"], 100);
+    assert_eq!(reports[0]["at"], "2026-06-03T10:01:00.000Z");
+    assert_eq!(reports[1]["response"]["uncached"], 20);
+    assert_eq!(events.iter().filter(|e| e["kind"] == "user").count(), 2);
+}
+
+#[tokio::test]
+async fn grok_keeps_the_uploaded_run_until_its_index_becomes_readable_again() {
+    grok_temporarily_unreadable("sdk-agent-store/local").await;
+}
+
+#[tokio::test]
+async fn grok_keeps_the_uploaded_run_when_only_an_unindexed_copy_remains_readable() {
+    grok_temporarily_unreadable("agent-transcripts").await;
+}
+
+#[tokio::test]
+async fn grok_keeps_usage_when_its_index_disappears() {
+    grok_temporarily_unreadable("sdk-agent-store/local/index.db").await;
+}
+
+#[tokio::test]
+async fn grok_filters_standalone_keys_and_keeps_only_the_confirmed_answer() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let path = format!(".cursor/projects/orchard/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    let db = grok_database(&world, ".cursor/projects/orchard");
+    let key_text = format!("xai-{}", "example".repeat(9));
+    let answer = format!("There are 17 lemons.\n\n{key_text}");
+    let transcript = GROK
+        .replace(
+            "Count the lemons.",
+            &format!("Count the lemons.\\n{key_text}"),
+        )
+        .replace("There are 17 lemons.", &answer.replace('\n', "\\n"));
+    db.execute(
+        "update runs set result=?1",
+        [format!("\nThere are 17 lemons.\n\n\n{key_text} ")],
+    )
+    .unwrap();
+    world.write(&path, transcript, 1);
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let stored = world.stored(&id);
+    assert!(!stored.text.contains("xai-"));
+    assert!(!stored.text.contains("Internal notes"));
+    assert!(stored.text.contains("Count the lemons."));
+    assert!(stored.text.contains("lemons.txt"));
+    assert!(stored.text.contains("There are 17 lemons."));
+    db.execute_batch("update runs set result='Unmatched summary'")
+        .unwrap();
+    world.check_again();
+    world
+        .until("only the result changed", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    let changed = world.stored(&id);
+    assert!(!changed.text.contains("Unmatched summary"));
+    assert!(!changed.text.contains("There are 17 lemons."));
+}
+
+#[tokio::test]
+async fn grok_replaces_a_child_transcript_when_parent_counts_disappear() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let child = format!("{root}/agent-transcripts/agent-{ONE}/subagents/picker.jsonl");
+    let db = grok_database(&world, root);
+    world.write(&child, GROK, 10);
+    world.start();
+    let id = key("grok-build", ONE, Some("picker"));
+    world.until_collected(std::slice::from_ref(&id)).await;
+    world
+        .until("first scan", |state| state.counts[0]["collected"] == 1)
+        .await;
+    db.execute_batch("update runs set usage_json=null").unwrap();
+    world.write(
+        &child,
+        GROK.repeat(2)
+            .replace("Count the lemons.", "Count the ripe lemons."),
+        1,
+    );
+    world.check_again();
+    world
+        .until("the rewritten child is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    let updated = world.stored(&id);
+    assert!(updated.text.contains("Count the ripe lemons."));
+    assert_eq!(updated.origin["folder"], "/orchard");
+    assert!(updated.events().iter().all(|e| e["kind"] != "usage"));
+}
+
+async fn grok_temporarily_unreadable(source: &str) {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let path = format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&path, GROK, 10);
+    let _db = grok_database(&world, root);
+    let copy = format!(".cursor/projects/copy/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&copy, GROK, 5);
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world
+        .until("the run is collected", |state| {
+            state.counts[0]["collected"] == 1
+        })
+        .await;
+    let store = world.path(&format!("{root}/{source}"));
+    let missing_index = store.is_file();
+    if missing_index {
+        grok_database(&world, ".cursor/projects/copy")
+            .execute_batch("update runs set usage_json=null")
+            .unwrap();
+        fs::rename(&store, world.path("offline")).unwrap();
+    } else {
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o000)).unwrap();
+    }
+    append(&world, &copy, GROK);
+    world.check_again();
+    world
+        .until("the extended transcript is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    if missing_index {
+        fs::rename(world.path("offline"), &store).unwrap();
+    } else {
+        fs::set_permissions(&store, fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let saved = world.stored(&id);
+    assert_eq!(saved.origin["folder"], "/orchard");
+    assert_eq!(saved.events()[0]["sourceTitle"], "Lemon harvest");
+    assert_eq!(saved.events()[1]["response"]["uncached"], 100);
+    world.check_again();
+    world
+        .until("collection catches up", |state| {
+            state.counts[0]["collected"] == 1
+        })
+        .await;
+    assert_eq!(
+        world
+            .stored(&id)
+            .events()
+            .iter()
+            .filter(|e| e["kind"] == "user")
+            .count(),
+        2
+    );
+}
+
+#[tokio::test]
+async fn grok_replaced_copy_does_not_override_newer_contributor() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let path = format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    let copy = format!(".cursor/projects/copy/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&path, GROK, 10);
+    world.write(&copy, GROK, 5);
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world
+        .until("first scan", |state| state.counts[0]["collected"] == 1)
+        .await;
+    fs::set_permissions(world.path(&copy), fs::Permissions::from_mode(0o000)).unwrap();
+    let _db = grok_database(&world, root);
+    world.check_again();
+    world
+        .until("index is uploaded", |state| state.batches.len() > 1)
+        .await;
+    assert_eq!(world.stored(&id).events()[1]["response"]["uncached"], 100);
+    fs::set_permissions(
+        world.path(&format!("{root}/sdk-agent-store/local")),
+        fs::Permissions::from_mode(0o000),
+    )
+    .unwrap();
+    world.write("replacement", GROK.repeat(2), 1);
+    fs::rename(world.path("replacement"), world.path(&copy)).unwrap();
+    world.check_again();
+    world
+        .until("new copy checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 2
+        })
+        .await;
+    fs::set_permissions(
+        world.path(&format!("{root}/sdk-agent-store/local")),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert_eq!(world.stored(&id).origin["folder"], "/orchard");
+}
+
+#[tokio::test]
+async fn grok_reenable_with_inaccessible_neighbour() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build", "codex"]);
+    let root = ".cursor/projects/orchard";
+    let path = format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
+    world.write(&path, GROK, 10);
+    let _db = grok_database(&world, root);
+    let other = world.path(".cursor/projects/unrelated/agent-transcripts");
+    fs::create_dir_all(&other).unwrap();
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o000)).unwrap();
+    world.start();
+    let id = key("grok-build", ONE, None);
+    world
+        .until("first scan", |state| {
+            state
+                .counts
+                .as_array()
+                .is_some_and(|v| v.iter().any(|n| n["collected"] == 1))
+        })
+        .await;
+    world.collect(&["codex"]);
+    world
+        .until("only codex", |state| {
+            state
+                .counts
+                .as_array()
+                .is_some_and(|v| v.len() == 1 && v[0]["tool"] == "codex")
+        })
+        .await;
+    append(&world, &path, GROK);
+    world.collect(&["grok-build", "codex"]);
+    world
+        .until("restored", |state| {
+            state.counts.as_array().is_some_and(|v| v.len() == 2) || state.batches.len() > 1
+        })
+        .await;
+    fs::set_permissions(&other, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        world
+            .stored(&id)
+            .events()
+            .iter()
+            .filter(|e| e["kind"] == "user")
+            .count(),
+        2
+    );
+}

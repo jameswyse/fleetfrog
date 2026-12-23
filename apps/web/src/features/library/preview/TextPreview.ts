@@ -3,13 +3,14 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 
-import { Button, Spinner } from "#/ui/Button.ts";
+import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { libraryFileAddress, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 import { markdownViews } from "../../markdown/markdownViews.ts";
 import { ReadText, refreshItem, shownTextBytes } from "../libraryQueries.ts";
 import { fileBeside, type ItemFile } from "./fileBeside.ts";
+import { previewLoading } from "./previewNotice.ts";
 
 const { files: filesSchema } = LibraryItem.fields.shown.fields;
 
@@ -114,9 +115,7 @@ export const TextPreview = Html.component({
       }
 
       if (!AsyncResult.isSuccess(text)) {
-        return h.p
-          .class(centred + " text-ink-muted")
-          .children(h.span.class("flex items-center gap-2").children(Spinner(h), "Loading…"));
+        return previewLoading(h);
       }
 
       if (text.value === "") {

@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 
-export const HistoryTool = Schema.Literals(["codex", "claude-code", "deepseek"]);
+export const HistoryTool = Schema.Literals(["codex", "claude-code", "deepseek", "grok-build"]);
 export type HistoryTool = typeof HistoryTool.Type;
 
 export const CollectionCounts = Schema.Struct({
@@ -67,19 +67,27 @@ export const Usage = Schema.Struct({
 });
 export type Usage = typeof Usage.Type;
 
+export const ToolCall = Schema.Struct({
+  ...common,
+  kind: Schema.Literal("call"),
+  call: identifier,
+  name: identifier,
+  body: text,
+});
+
 export const Event = Schema.Union([
   Schema.Struct({
     ...common,
-    kind: Schema.Literals(["session", "context", "user", "assistant", "developer", "system"]),
+    kind: Schema.Literal("session"),
+    sourceTitle: Schema.optionalKey(text),
     body: text,
   }),
   Schema.Struct({
     ...common,
-    kind: Schema.Literal("call"),
-    call: identifier,
-    name: identifier,
+    kind: Schema.Literals(["context", "user", "assistant", "developer", "system"]),
     body: text,
   }),
+  ToolCall,
   Schema.Struct({ ...common, kind: Schema.Literal("result"), call: identifier, body: text }),
   Schema.Struct({ ...common, kind: Schema.Literals(["gap", "notice"]) }),
   Usage,

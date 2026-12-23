@@ -233,6 +233,10 @@ export function GroupPicture<M>(
     }
 
     case "model":
+      if (id?.startsWith("grok-")) {
+        return AgentIcon(h, "grok-build", "size-5");
+      }
+
       if (id?.split("/").at(-1)?.startsWith("deepseek-")) {
         return AgentIcon(h, "deepseek", "size-5");
       }

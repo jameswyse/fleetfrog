@@ -34,9 +34,7 @@ function between(low: number, high: number, ...seed: ReadonlyArray<string>) {
   return Math.round(low + share * (high - low));
 }
 
-function modelResponses({ id, minutes, turns }: Pick<Recording, "id" | "minutes" | "turns">) {
-  const needed = turns.reduce((sum, { steps = [] }) => sum + steps.length + 1, 0);
-  const count = Math.max(needed, Math.round(minutes * 0.7));
+function modelResponses(id: string, count: number) {
   let context = openingContext;
 
   return Array.from({ length: count }, (_, index): Response => {
@@ -66,7 +64,7 @@ function claudeUsage(responses: ReadonlyArray<Response>) {
   }));
 }
 
-function deepseekUsage(responses: ReadonlyArray<Response>) {
+function responseUsage(responses: ReadonlyArray<Response>) {
   return responses.map(({ id, cached, added, output }) => ({
     request: null,
     response: { message: id, uncached: added, cached, cacheWrite: null, output, reasoning: null },
@@ -136,22 +134,53 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
   const { id, agent, folder, startedAt, minutes, thread = null } = recording;
   const { tool, model } = demoAgents[agent];
 
+  const at = DateTime.formatIso(startedAt);
+  const events: Event[] = [{ kind: "session", at, model: null, turn: null, body: folder }];
+
+  if (tool === "grok-build") {
+    const reports = responseUsage(modelResponses(id, recording.turns.length));
+
+    for (const [index, usage] of reports.entries()) {
+      const minutesSpent = (minutes * (index + 1)) / reports.length;
+      const finished = DateTime.formatIso(DateTime.add(startedAt, { minutes: minutesSpent }));
+      events.push({ at: finished, model, turn: null, kind: "usage", ...usage });
+    }
+
+    const about = { at: null, model: null, turn: null };
+
+    for (const { prompt, steps = [], reply } of recording.turns) {
+      events.push({ ...about, kind: "user", body: prompt });
+
+      for (const step of steps) {
+        events.push({
+          ...about,
+          kind: "call",
+          call: `grok:${events.length}`,
+          ...toolCall(tool, step),
+        });
+      }
+
+      events.push({ ...about, kind: "assistant", body: reply });
+    }
+
+    return events;
+  }
+
   const turns = recording.turns.map((turn, index) =>
     index === 0 && thread !== null
       ? { ...turn, steps: [threadLookup(thread), ...(turn.steps ?? [])] }
       : turn,
   );
 
-  const responses = modelResponses({ id, minutes, turns });
+  const needed = turns.reduce((sum, { steps = [] }) => sum + steps.length + 1, 0);
+  const responses = modelResponses(id, Math.max(needed, Math.round(minutes * 0.7)));
 
-  const report = { codex: codexUsage, "claude-code": claudeUsage, deepseek: deepseekUsage }[tool];
+  const report = { codex: codexUsage, "claude-code": claudeUsage, deepseek: responseUsage }[tool];
 
   const usages = shareOut<Pick<Usage, "request" | "claude" | "response" | "last" | "total">>(
     report(responses),
     turns.map(({ steps = [] }) => steps.length + 1),
   );
-
-  const at = DateTime.formatIso(startedAt);
 
   const worked = turns.map(({ prompt, steps = [], reply }, index): ReadonlyArray<Moment> => {
     const about = { at, model, turn: `turn-${index + 1}` };
@@ -209,7 +238,6 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
   const length = minutes * 60_000;
   const work = worked.flat().reduce((sum, { after }) => sum + after, 0);
   const wait = (length * (1 - shareWorked)) / turns.length;
-  const events: Event[] = [{ kind: "session", at, model: null, turn: null, body: folder }];
   let passed = 0;
 
   for (const moments of worked) {

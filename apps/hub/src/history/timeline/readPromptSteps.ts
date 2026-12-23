@@ -1,11 +1,12 @@
-import { DateTime, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { responseCosts } from "../../usage/responseCosts.ts";
 import { callSummary } from "../callSummary.ts";
 import { excerptLength } from "../sessionSummary.ts";
+import { promptEvents } from "../usageFormats.ts";
 import { buildSteps } from "./buildSteps.ts";
-import { eventTime, later, offsetFrom } from "./eventTime.ts";
+import { eventTime, formatTime, later, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
 import { addCosts, costOf, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
@@ -79,7 +80,7 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
           || E'\\n' || right(e.body,${failureEnding}::integer) end as text,
       case when e.kind='call' then ${callSummary(sql)} end as summary
     from jsonb_to_recordset(${spans}::jsonb) as r(run integer,session uuid,"from" integer,"to" integer)
-    join history_events e on e.owner=${owner} and e.session=r.session
+    join ${promptEvents(sql)} on e.owner=${owner} and e.session=r.session
       and e.ordinal>=r."from" and e.ordinal<r."to"
     where e.kind in ('user','developer','system','assistant','call','result','usage')
     order by r.run,e.ordinal`.pipe(Effect.flatMap(decodeEvents));
@@ -201,7 +202,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
   };
 
   return {
-    startedAt: prompt.at === null ? null : DateTime.formatIso(DateTime.makeUnsafe(prompt.at)),
+    startedAt: formatTime(prompt.at),
     runs: [timelineRun(prompt), ...working.filter((run) => run !== prompt).map(timelineRun)],
   } satisfies PromptSteps;
 });

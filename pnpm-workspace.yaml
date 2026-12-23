@@ -88,5 +88,6 @@ update:
     - "@types/node"
 
 overrides:
+  "pdfjs-dist>@napi-rs/canvas": "-"
   "ubqtest>playwright-core": "-"
   "ubqtest>wrangler": "-"

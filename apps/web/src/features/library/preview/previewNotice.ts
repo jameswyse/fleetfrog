@@ -1,3 +1,4 @@
+import { Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import type { Html } from "effect/ui/html";
@@ -7,10 +8,16 @@ export const previewNotice = <M>(h: Html.H<M>, icon: IconNode, heading: string, 
   h.div
     .key("notice")
     .class(
-      "grid size-full place-content-center grid-cols-[minmax(0,max-content)] justify-items-center gap-3 p-6 text-center",
+      "grid min-h-full w-full place-content-center grid-cols-[minmax(0,max-content)] justify-items-center gap-3 p-6 text-center",
     )
     .children(
       Icon(h, icon, "size-10 text-ink-muted"),
       h.p.attr("dir", "auto").class("text-base font-semibold wrap-anywhere").children(heading),
       h.p.class("max-w-sm text-ink-muted").children(text),
     );
+
+export const previewLoading = <M>(h: Html.H<M>) =>
+  h.p
+    .key("loading")
+    .class("grid size-full place-content-center p-6 text-ink-muted")
+    .children(h.span.class("flex items-center gap-2").children(Spinner(h), "Loading…"));

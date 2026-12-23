@@ -704,3 +704,42 @@ test(
     }),
   ),
 );
+
+test(
+  "Grok Build keeps its recorded title when the opening prompt identifies another session as the starter",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, history, machineId, key, position, reader, describer } =
+        yield* sessionLibrary;
+
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+
+      const pieces = [
+        line({
+          ...common,
+          kind: "session",
+          body: origin.folder,
+          at: time(10),
+          sourceTitle: "Pump repair",
+        }),
+        line({
+          ...common,
+          ...prompt(
+            '[T3 Code: the agent in T3 thread "orchard" sent this message, not the user.]\n\nDrain the pond',
+          ),
+        }),
+      ];
+
+      yield* history.append(machineId, {
+        ...key,
+        tool: "grok-build",
+        position,
+        target: pieces.length,
+        pieces,
+      });
+      yield* describer.describeUnread;
+      const { sessions } = yield* reader.client("Sessions", { startedBy: starter });
+      assert.match(sessions, [{ tool: "grok-build", title: "Pump repair" }]);
+    }),
+  ),
+);
