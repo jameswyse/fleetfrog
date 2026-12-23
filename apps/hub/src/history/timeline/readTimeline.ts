@@ -5,6 +5,8 @@ import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { addTokens } from "../../usage/modelResponses.ts";
 import { sessionTotals } from "../../usage/sessionTotals.ts";
+import { openSession } from "../openSession.ts";
+import { usageFormats } from "../usageFormats.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
 import { measurePrompts, timeTaken } from "./measurePrompts.ts";
 import { readStartedSessions } from "./readStartedTotals.ts";
@@ -66,19 +68,27 @@ function inOrder(prompts: readonly Prompt[], order: HistoryRead["Timeline"]["ord
   return prompts.toSorted((left, right) => mostFirst(amount(left), amount(right)));
 }
 
-function subagentsDuring(prompt: Run, totals: ReadonlyMap<Run, PromptTotal>) {
-  const runs = [...totals].filter(([{ host }]) => host === prompt);
+type Totals = ReadonlyMap<Run, PromptTotal>;
 
-  return [...Map.groupBy(runs, ([{ session }]) => session)].map(
-    ([session, spent]): StartedSession => ({
-      session,
-      kind: "subagent",
-      startedAt: formatTime(spent[0]?.[0].at ?? null),
-      ...describeSpent(
-        spent.reduce((sum, [, total]) => addSpent(sum, spentDuring(total)), nothingSpent),
-      ),
-    }),
+function subagentRuns(runs: readonly Run[], totals: Totals) {
+  const bySession = [...Map.groupBy(runs, ({ session }) => session).values()];
+
+  const listed = bySession.flatMap((own) =>
+    own.filter((run, index) => index === 0 || totals.has(run)),
   );
+
+  return Map.groupBy(listed, ({ host }) => host);
+}
+
+function describeSubagents(runs: readonly Run[], totals: Totals) {
+  return [...Map.groupBy(runs, ({ session }) => session)].map(([session, own]): StartedSession => ({
+    session,
+    kind: "subagent",
+    startedAt: formatTime(own[0]?.at ?? null),
+    ...describeSpent(
+      own.reduce((sum, run) => addSpent(sum, spentDuring(totals.get(run))), nothingSpent),
+    ),
+  }));
 }
 
 function promptDuring(prompts: readonly Run[], time: number | null) {
@@ -91,7 +101,8 @@ export const readTimeline = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session, order, after, limit = historyPageSize }: HistoryRead["Timeline"],
 ) {
-  const { prompts, totals } = yield* measurePrompts(reader, session);
+  const { tool } = yield* openSession(reader, session);
+  const { prompts, runs, totals } = yield* measurePrompts(reader, session);
   const { tokens, cost, complete } = yield* sessionTotals(reader, session);
 
   const throughApps = Map.groupBy(
@@ -99,11 +110,13 @@ export const readTimeline = Effect.fnUntraced(function* (
     ({ startedAt }) => promptDuring(prompts, eventTime(startedAt)),
   );
 
+  const subagents = subagentRuns(runs, totals);
+
   const measured = prompts.map((prompt): Prompt => {
     const total = totals.get(prompt);
 
     const started = [
-      ...subagentsDuring(prompt, totals),
+      ...describeSubagents(subagents.get(prompt) ?? [], totals),
       ...(throughApps.get(prompt) ?? []).map(
         ({ session: other, kind, startedAt, ...spent }): StartedSession => ({
           session: other,
@@ -129,9 +142,11 @@ export const readTimeline = Effect.fnUntraced(function* (
     };
   });
 
-  const everyPromptComplete = prompts
-    .flatMap((prompt) => totals.get(prompt) ?? [])
-    .every((total) => describeSpent(spentDuring(total)).complete);
+  const everyPromptComplete =
+    usageFormats[tool].scope === "prompt" &&
+    prompts
+      .flatMap((prompt) => totals.get(prompt) ?? [])
+      .every((total) => describeSpent(spentDuring(total)).complete);
 
   const ordered = inOrder(measured, order);
   const from = ordered.findIndex(({ ordinal }) => ordinal === after) + 1;

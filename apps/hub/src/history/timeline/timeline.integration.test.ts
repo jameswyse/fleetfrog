@@ -1097,22 +1097,76 @@ test(
 );
 
 test(
+  "a timeline lists a subagent that hasn't replied yet, under the prompt that started it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const spent = tokenMeter();
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            ask("10:00:00", "Check the pump"),
+            spent("10:00:10", "first", 1000, 100),
+            ask("10:01:00", "And the seal"),
+            spent("10:01:10", "second", 500, 50),
+          ],
+        },
+      ]);
+
+      const [helper] = yield* hub.record([
+        { at: time("10:00:05"), parent, events: [ask("10:00:05", "Check the valve")] },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+        total: { complete: true },
+        prompts: [
+          {
+            tokens: tokensOf(1000, 100),
+            complete: true,
+            startedCount: 1,
+            started: [{ session: helper, startedAt: time("10:00:05"), tokens: null }],
+          },
+          { startedCount: 0, started: [] },
+        ],
+      });
+    }),
+  ),
+);
+
+test(
   "a Grok Build timeline has a total that isn't called complete, because no prompt has figures",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* sessionLibrary;
 
-      const [session] = yield* hub.record([
-        { tool: "grok-build", events: recorded["grok-build"].slice(1) },
+      const events = recorded["grok-build"].slice(1);
+
+      const withoutReplies = events.flatMap(({ response, ...event }) => {
+        if (event.kind === "assistant" || event.kind === "call") {
+          return [];
+        }
+
+        return response ? { ...event, response: { ...response, message: "run-2" } } : event;
+      });
+
+      const sessions = yield* hub.record([
+        { tool: "grok-build", events },
+        { tool: "grok-build", events: withoutReplies },
       ]);
 
       yield* hub.usageCounter.countStale;
 
-      const { total, prompts } = yield* hub.reader.client("Timeline", { session, order: "cost" });
+      for (const session of sessions) {
+        const { total, prompts } = yield* hub.reader.client("Timeline", { session, order: "cost" });
 
-      assert.close(total.cost ?? 0, 0.00036, 1e-10);
-      assert(total.tokens && !total.complete);
-      assert.match(prompts, [{ tokens: null, cost: null, complete: false }]);
+        assert.close(total.cost ?? 0, 0.00036, 1e-10);
+        assert(total.tokens && !total.complete);
+        assert.match(prompts, [{ tokens: null, cost: null, complete: false }]);
+      }
     }),
   ),
 );

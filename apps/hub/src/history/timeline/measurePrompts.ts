@@ -93,6 +93,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
 
   return {
     prompts: asked.length === 0 || totals.has(opening) ? prompts : asked,
+    runs,
     totals,
     ownDuration: (prompt: Run) =>
       workedItself(prompt) ? timeTaken(prompt.at, activity.get(prompt)?.at ?? null) : 0,

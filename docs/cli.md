@@ -148,7 +148,7 @@ Find the prompts that made a session slow or costly:
 fleetfrog-cli history-timeline --session "$session"
 ```
 
-It lists the 10 costliest prompts, without their text. Set `--order` to `tokens`, `duration` or `time` to sort them another way, and `--limit` for up to 50. Pass the returned `after` value as `--after`, with the same order, for the next page. `durationMs` includes the time spent waiting for approval. Costs are estimates in US dollars at API list prices, and `complete` is false when some usage is missing or has no known price. The `total` is complete only when every prompt that did any work is.
+It lists the 10 costliest prompts, without their text. Set `--order` to `tokens`, `duration` or `time` to sort them another way, and `--limit` for up to 50. Pass the returned `after` value as `--after`, with the same order, for the next page. `durationMs` includes the time spent waiting for approval. Costs are estimates in US dollars at API list prices, and `complete` is false when an entry has no tokens, a subagent in it worked without reporting any, or a model has no known price. It can't show when only some of a prompt's replies went unreported. The `total` is complete only when every prompt that did any work is.
 
 Prompts copied into a forked session have no tokens or cost there, because their usage counts in the original session. Grok Build prompts have none either, because Grok Build reports usage for the whole session. Both kinds of session still have a `total`, but its `complete` is false.
 
