@@ -199,6 +199,16 @@ test(
 );
 
 test(
+  "a result about an older version names it in the list",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(AppRoute.Library());
+      assert.equal(play.root.all(Locator.text("for v6")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a new item appears in a list you have opened further",
   testEffect(() =>
     Effect.gen(function* () {

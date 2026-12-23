@@ -208,7 +208,7 @@ export const ClientSignInPage = Html.component({
               h.p
                 .class("mt-1 text-ink-muted")
                 .children(
-                  "Read all current and future projects, active repository keys and labels across the fleet, and the hostname, operating system, hardware, online status and latest reading of every machine.",
+                  "Read all current and future projects, everything in the Library, active repository keys and labels across the fleet, and the hostname, operating system, hardware, online status and latest reading of every machine.",
                 ),
               h.label.class(`${choice} mt-2 font-medium`).children(
                 h.input
@@ -236,12 +236,14 @@ export const ClientSignInPage = Html.component({
                   })
                   .checked(model.editing)
                   .on("change", ({ checked }) => ClientSignInMessage.CheckedEditing({ checked })),
-                "Allow editing projects",
+                "Allow editing projects and saving to the Library",
               ),
               h.p
                 .attr("id", "editing-help")
                 .class("-mt-1.5 ps-8 text-ink-muted")
-                .children("Create and change projects."),
+                .children(
+                  "Create and change projects, and save new items and versions to the Library.",
+                ),
             ),
           h.p
             .class("text-ink-muted")

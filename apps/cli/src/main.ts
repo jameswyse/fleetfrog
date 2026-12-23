@@ -9,7 +9,23 @@ import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import packageJson from "../package.json" with { type: "json" };
 import { hubConnection } from "./hubConnection.ts";
+import { libraryDownload } from "./libraryDownload.ts";
+import { librarySave } from "./librarySave.ts";
 import { mcp } from "./mcp.ts";
+
+const json = (name: string) =>
+  Flag.String(name).pipe(Flag.withSchema(Schema.fromJsonString(Schema.Json)));
+
+const help = new Map<string, string>([
+  [
+    "history-session",
+    " Use --from for more events. Add --offset to read part of the first event, starting at that character.",
+  ],
+  [
+    "library-read",
+    " This command only describes an image. Use library-download, then open the file to see it.",
+  ],
+]);
 
 const commands = operations.map(({ name, newIds, description, schema, run }) => {
   const flags = Record.map(schema.fields, (field, key) => {
@@ -17,11 +33,17 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
     const flagName = String.kebabCase(key);
 
     if (key === "target") {
-      return Flag.String(flagName).pipe(
-        Flag.withSchema(Schema.fromJsonString(Schema.Json)),
+      return json(flagName).pipe(
         Flag.withDescription(
           'JSON with "_tag" and string fields. Use Folder with machineId and absolute path, JiraProject with site hostname and key, JiraBoard with site hostname and boardId, SentryProject with organization slug and projectId, or AwsAccount with accountId and optional region.',
         ),
+      );
+    }
+
+    if (key === "library") {
+      return json(flagName).pipe(
+        Flag.withDefault(undefined),
+        Flag.withDescription('JSON with the item ID and version number: {"item":"…","version":1}.'),
       );
     }
 
@@ -45,11 +67,6 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
       : Flag.withDescription(flag, "Required.");
   });
 
-  const help =
-    name === "history-session"
-      ? " Use --from for more events. Add --offset to read part of the first event, starting at that character."
-      : "";
-
   return Command.make(name, flags, (args) =>
     Effect.gen(function* () {
       if (newIds.length > 0) {
@@ -57,22 +74,24 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
         yield* Console.error(JSON.stringify({ projectId, commandId, linkId }));
       }
 
-      const result = yield* run(
+      const { value: result } = yield* run(
         Record.filter(args, (value) => value !== undefined),
         hubConnection,
       );
 
       yield* Console.log(JSON.stringify(result, null, 2));
     }),
-  ).pipe(Command.withDescription(description + help));
+  ).pipe(Command.withDescription(description + (help.get(name) ?? "")));
 });
 
 Command.make("fleetfrog-cli").pipe(
   Command.withDescription(
-    "Manage FleetFrog projects and read history. Set FLEETFROG_HUB_URL and FLEETFROG_PROJECTS_TOKEN.",
+    "Manage FleetFrog projects, read history, and save and find files in the Library. Set FLEETFROG_HUB_URL and FLEETFROG_PROJECTS_TOKEN.",
   ),
   Command.withSubcommands([
     ...commands,
+    librarySave,
+    libraryDownload,
     Command.make("mcp", {}, () => mcp).pipe(
       Command.withDescription("Start the MCP server on standard input and output."),
     ),

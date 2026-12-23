@@ -10,7 +10,6 @@ import {
   libraryFilesPath,
   libraryPreviewsPath,
   LibrarySaveProgress,
-  LibraryTarget,
   LibraryUploadError,
   libraryUploadsPath,
 } from "@fleetfrog/protocol/library/libraryItem";
@@ -19,9 +18,15 @@ import { authenticate } from "../client/clientAuthenticationLive.ts";
 import { byteRange } from "../http/byteRange.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { requireLibrary } from "./installedLibrary.ts";
-import { libraryReader, openItems, transaction } from "./libraryAccess.ts";
+import { libraryReader, transaction } from "./libraryAccess.ts";
+import { downloadRoute, openDownload } from "./libraryDownloads.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { receiveFile } from "./saveToLibrary.ts";
+import { findFile, openVersion, VersionAddress } from "./versionFiles.ts";
+
+import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
+
+import type { LibraryReader } from "./libraryAccess.ts";
 
 const safeHeaders = {
   "content-security-policy":
@@ -38,6 +43,11 @@ const databaseUnavailable = HttpServerResponse.text(
 );
 
 const notFound = HttpServerResponse.text("No such file.", { status: 404 });
+
+const downloadNotFound = HttpServerResponse.text(
+  "No such file, or this address has expired. Ask for a new download address.",
+  { status: 404 },
+);
 
 const shownInBrowser = (mediaType: string) =>
   /^(?:image|video)\//u.test(mediaType) || mediaType === "application/pdf";
@@ -71,28 +81,9 @@ const alreadyHas = (request: HttpServerRequest.HttpServerRequest, etag: string) 
     ?.split(",")
     .some((tag) => tag.trim().replace(/^W\//u, "") === etag) ?? false;
 
-const VersionNumber = Schema.FiniteFromString.check(
-  Schema.isInt(),
-  Schema.isBetween({ minimum: 1, maximum: 2 ** 31 - 1 }),
-);
-
-const decodeVersionAddress = Schema.decodeUnknownOption(
-  Schema.Struct({ item: LibraryTarget.fields.item, version: VersionNumber }),
-);
+const decodeVersionAddress = Schema.decodeUnknownOption(VersionAddress);
 
 const decodePath = Schema.decodeUnknownOption(FilePath);
-
-const decodeFile = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      item: Schema.String,
-      folder: Schema.String,
-      path: Schema.String,
-      size: Schema.Finite,
-      sha256: Schema.String,
-    }),
-  ),
-);
 
 const decodePreview = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -100,53 +91,46 @@ const decodePreview = Schema.decodeUnknownEffect(
   ),
 );
 
-const openVersion = Effect.fnUntraced(function* () {
-  const request = yield* HttpServerRequest.HttpServerRequest;
+const requestedVersion = Effect.gen(function* () {
+  const { headers } = yield* HttpServerRequest.HttpServerRequest;
   const address = decodeVersionAddress(yield* HttpRouter.params);
 
   if (Option.isNone(address)) {
     return null;
   }
 
-  const { item, version } = address.value;
-  const sql = yield* SqlClient.SqlClient;
-  const caller = yield* authenticate(request.headers);
+  const caller = yield* authenticate(headers);
   const reader = yield* libraryReader.pipe(Effect.provideService(CurrentCaller, caller));
 
-  return sql`library_versions v join library_items i on i.id=v.item_id
-    and ${openItems(sql, reader)} ${reader.trash ? sql`` : sql`and i.trashed_at is null`}
-    and i.id=${item} and v.number=${version} and v.trashed_at is null`;
+  return { reader, version: address.value };
 });
 
-const findFile = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const path = decodePath((yield* HttpRouter.params)["*"]);
-  const version = yield* openVersion();
+const downloadedVersion = HttpRouter.params.pipe(Effect.flatMap(openDownload));
 
-  if (version === null || Option.isNone(path)) {
-    return undefined;
-  }
+const requestedFile = <E, R>(
+  opened: Effect.Effect<{ reader: LibraryReader; version: LibraryVersion } | null, E, R>,
+) =>
+  Effect.gen(function* () {
+    const path = decodePath((yield* HttpRouter.params)["*"]);
+    const found = yield* opened;
 
-  const [file] = yield* sql`select v.item_id as item,v.folder,f.path,f.size::float8 as size,f.sha256
-    from ${version} join library_files f on f.save_id=v.save_id and f.path=${path.value}`.pipe(
-    Effect.flatMap(decodeFile),
-  );
+    return found === null || Option.isNone(path)
+      ? undefined
+      : yield* findFile(found.reader, found.version, path.value);
+  }).pipe(transaction);
 
-  return file;
-}).pipe(transaction);
-
-const serveFile = Effect.gen(function* () {
-  const file = yield* findFile;
-
+const sendFile = Effect.fnUntraced(function* (
+  file: Effect.Success<ReturnType<typeof findFile>>,
+  { download }: { readonly download: boolean },
+) {
   if (!file) {
     return notFound;
   }
 
   const request = yield* HttpServerRequest.HttpServerRequest;
-  const search = yield* HttpServerRequest.ParsedSearchParams;
   const { headers } = request;
   const { size, sha256, path } = file;
-  const { contentType, attached } = delivery(path, "download" in search);
+  const { contentType, attached } = delivery(path, download);
   const etag = `"${sha256}"`;
 
   const described = {
@@ -191,18 +175,31 @@ const serveFile = Effect.gen(function* () {
   });
 });
 
+const serveFile = Effect.gen(function* () {
+  const file = yield* requestedFile(requestedVersion);
+
+  return yield* sendFile(file, {
+    download: "download" in (yield* HttpServerRequest.ParsedSearchParams),
+  });
+});
+
+const serveDownload = requestedFile(downloadedVersion).pipe(
+  Effect.flatMap((file) =>
+    file ? sendFile(file, { download: true }) : Effect.succeed(downloadNotFound),
+  ),
+);
+
 const servePreview = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const version = yield* openVersion();
+  const found = yield* requestedVersion;
 
-  if (version === null) {
+  if (found === null) {
     return notFound;
   }
 
   const [preview] = yield* sql`select p.media_type as "mediaType",p.data,p.save_id as save
-    from ${version} join library_previews p on p.save_id=v.save_id`.pipe(
-    Effect.flatMap(decodePreview),
-  );
+    from ${openVersion(sql, found.reader, found.version)}
+    join library_previews p on p.save_id=v.save_id`.pipe(Effect.flatMap(decodePreview));
 
   if (!preview) {
     return notFound;
@@ -272,6 +269,9 @@ const receiveUpload = Effect.gen(function* () {
 
 export const LibraryRoutes = Layer.mergeAll(
   HttpRouter.add("GET", `${libraryFilesPath}/:item/:version/*`, answerReader(serveFile)),
+  HttpRouter.add("GET", downloadRoute, answerReader(serveDownload), {
+    redactedParams: ["signature"],
+  }),
   HttpRouter.add("GET", `${libraryPreviewsPath}/:item/:version`, answerReader(servePreview)),
   HttpRouter.add(
     "PUT",

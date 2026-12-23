@@ -129,21 +129,27 @@ function latestSave(item: DemoLibraryItem) {
   const { title, project, versions } = item;
   const version = versions.length;
   const { files } = versions.at(-1) ?? versions[0];
-  const saved = { item: libraryItemId(item), save: librarySaveId(item, version) };
+  const id = libraryItemId(item);
+  const save = librarySaveId(item, version);
+  const receipt = { item: id, save, status: "SavingToLibrary" };
+  const link = `https://hub.example.com/library/${id}/versions/${version}`;
 
   const target =
     version > 1
-      ? `--item ${saved.item} --expected-version ${version - 1}`
-      : `--title "${title}"${project ? ` --project-id ${uuidFrom("project", project)}` : ""}`;
+      ? `--item ${id} --expected-version ${version - 1}`
+      : `--title "${title}"${project ? ` --project ${uuidFrom("project", project)}` : ""}`;
 
   return {
-    command: `fleetfrog-cli save ${target} ${files.map(({ path }) => path).join(" ")}`,
+    command: `fleetfrog-cli library-save ${files.map(({ path }) => path).join(" ")} ${target}`,
     output: [
-      JSON.stringify({ ...saved, status: "SavingToLibrary" }),
-      JSON.stringify({ ...saved, version, status: "Saved" }, null, 2),
+      JSON.stringify({ save }),
+      JSON.stringify(receipt),
+      JSON.stringify({ receipt, version, link }, null, 2),
     ].join("\n"),
   };
 }
+
+export const checkoutStepsPictured = { item: libraryItemId(checkoutSteps), version: 1 };
 
 export const webhooksSaved = latestSave(webhooks);
 export const checkoutStepsSaved = latestSave(checkoutSteps);

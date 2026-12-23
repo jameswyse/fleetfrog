@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 import {
+  itemsPerPage,
   LibraryCounts,
   LibraryItem,
   LibraryItemMissing,
@@ -15,6 +16,7 @@ import {
 import { receiptSource } from "../history/receiptSources.ts";
 import { runSearch } from "../history/searchText.ts";
 import { isoTime } from "../history/sessionHeader.ts";
+import { resultsFor } from "../projects/projectRecords.ts";
 import { libraryReader, openItems, transaction } from "./libraryAccess.ts";
 
 import type { Statement } from "effect/sql";
@@ -28,7 +30,6 @@ import type {
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { LibraryReader } from "./libraryAccess.ts";
 
-const itemsPerPage = 60;
 const excerptLength = 600;
 const shortestIndexedText = 3;
 
@@ -136,7 +137,7 @@ const search = <A>(
 export const readItems = Effect.fn("Library.items")(function* (input: LibraryRead["Items"]) {
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
-  const { after, sort, text } = input;
+  const { after, sort, text, limit = itemsPerPage } = input;
   const key = sortKey(sql, sort);
   const direction = sort.descending ? sql`desc` : sql`asc`;
   const beyond = sort.descending ? sql`<` : sql`>`;
@@ -144,13 +145,16 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
   const found = yield* sql`with page as (
       select i.id,v.save_id,${key.value} as key ${yield* matching(reader, input)}
       ${after ? sql`and (${key.value},i.id)${beyond}(${after.key}::${key.type},${after.item}::uuid)` : sql``}
-      order by key ${direction},i.id ${direction} limit ${itemsPerPage + 1}
+      order by key ${direction},i.id ${direction} limit ${limit + 1}
     )
     select case when ${sort.by === "title"} then to_json(p.key) else to_json(p.key::text::float8) end as key,
       i.id as item,json_build_object('path',l.path,'size',l.size) as lead,
       left(l.body,${excerptLength}) as excerpt,
       json_build_object('item',i.id,'title',i.title,'project',i.project_id,
-        ${describeVersion(sql, yield* versionSource())},'result',null,
+        ${describeVersion(sql, yield* versionSource())},
+        'result',(select row_to_json(r) from (
+          ${resultsFor(sql, reader.projects, sql`s.item_id=i.id and s.trashed_at is null`)}
+          order by r.sequence desc limit 1) r),
         'preview',exists (select 1 from library_previews where save_id=v.save_id)) as listing
     from page p join library_items i using(id) join library_versions v using(save_id)
     ${versionTotals(sql)} join library_files l on l.save_id=v.save_id and l.position=v.lead
@@ -158,7 +162,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
     search(text, rows),
   );
 
-  const rows = found.slice(0, itemsPerPage);
+  const rows = found.slice(0, limit);
   const last = rows.at(-1);
 
   return yield* decodePage({
@@ -167,7 +171,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
 
       return { ...listing, lead: { ...lead, mediaType }, excerpt };
     }),
-    next: last && found.length > itemsPerPage ? { key: last.key, item: last.item } : null,
+    next: last && found.length > limit ? { key: last.key, item: last.item } : null,
   });
 }, transaction);
 
@@ -257,7 +261,9 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
   }
 
   const versions = yield* sql`select v.number as version,v.lead,v.save_id as save,t.size,
-      json_build_object(${describeVersion(sql, yield* versionSource())},'results','[]'::json) as details
+      json_build_object(${describeVersion(sql, yield* versionSource())},
+        'results',(select coalesce(json_agg(r order by r.sequence desc),'[]')
+          from (${resultsFor(sql, reader.projects, sql`s.save_id=v.save_id`)}) r)) as details
     from library_versions v join library_items i on i.id=v.item_id ${versionTotals(sql)}
     where v.item_id=${input.item} and v.number is not null and v.trashed_at is null
     order by v.number desc`.pipe(Effect.flatMap(decodeVersions));
