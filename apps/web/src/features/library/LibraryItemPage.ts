@@ -6,6 +6,7 @@ import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
+import { backToList } from "#/ui/backToList.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
@@ -292,6 +293,7 @@ export const LibraryItemPage = Html.component({
                     title: "Back to the Library",
                   })
                   .class(iconButton + " -ms-2")
+                  .onMount(backToList())
                   .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
                 h.div.class("min-w-0").children(
                   h.h1
