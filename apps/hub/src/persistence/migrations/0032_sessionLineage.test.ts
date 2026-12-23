@@ -18,6 +18,7 @@ const starter = newId();
 const child = newId();
 const subagent = newId();
 const untouched = newId();
+const reuploading = newId();
 
 const plugins = "<recommended_plugins>\n- pond\n</recommended_plugins>";
 
@@ -109,6 +110,12 @@ const upgrade = upgradedTestDatabase(
         ["user", "Count the fish"],
       ],
     );
+    yield* store({ session: reuploading, title: null, minutes: [2, 3] }, [
+      ["session", "/pond"],
+      ["user", "Feed the fish"],
+      ["user", plugins],
+    ]);
+    yield* sql`update history_sessions set events=2,prompts=1 where session=${reuploading}`;
     yield* store({ session: untouched, title: "<recommended_plugins>…", minutes: [1, 2] }, [
       ["session", "/pond"],
       ["user", `${plugins} is what I see. Why?`],
@@ -140,6 +147,13 @@ test(
             title: "Count the fish",
             prompts: 1,
             startedBy: { kind: "subagent", ...fromStarter },
+            started: 0,
+          },
+          {
+            session: reuploading,
+            title: "Feed the fish",
+            prompts: 1,
+            startedBy: null,
             started: 0,
           },
           {

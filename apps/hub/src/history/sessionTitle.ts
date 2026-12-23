@@ -5,7 +5,7 @@ const enoughToRecognise = 40;
 const sentences = new Intl.Segmenter("en", { granularity: "sentence" });
 const roleIntroduction = /^(?:act as|you are|you're)\s+(?:the|an?)\s+/i;
 const headingMarks = /^#{1,6}\s+/;
-const link = /\[([^\]\n]+)\]\([^)\s]+\)/g;
+const link = /\[([^[\]\n]+)\]\([^()\s]+\)/g;
 const bold = /(?<![\w*])\*\*(?=\S)([^*\n]+)(?<=\S)\*\*(?![\w*])/g;
 
 function openingSentences(paragraph: string) {
@@ -19,7 +19,7 @@ function openingSentences(paragraph: string) {
     opening += segment;
   }
 
-  return opening.trim().replace(/(?<!\.)\.$/, "");
+  return opening.trim().replace(/(?<=[^\s.])\.$/, "");
 }
 
 function titleOf(request: string) {

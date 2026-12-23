@@ -7,7 +7,7 @@ import { countableMatches, newestFirst, readNewestMatches, startedAfter } from "
 import { openSession } from "./openSession.ts";
 import { runSearch, matchedText } from "./searchText.ts";
 import { isoTime, sessionHeader, startedCount } from "./sessionHeader.ts";
-import { visibleHistory } from "./visibleHistory.ts";
+import { isMainSession, visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -159,12 +159,12 @@ export const readRecentSessions = Effect.fnUntraced(function* (
   { project }: HistoryRead["RecentSessions"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const input: Sessions = { projects: [project], startedBy: null };
+  const input: Sessions = { projects: [project] };
   const visible = yield* chosenSessions(reader, input, "s");
 
   return yield* selectSessions(reader, {
     columns: sql`s.*`,
-    from: sql`where ${visible} ${yield* beneath(reader, input)}`,
+    from: sql`where ${visible} and ${isMainSession(sql, reader)}`,
     order: sql`s.active_at desc nulls last,s.session`,
     most: recentlyActive,
     counted: yield* chosenSessions(reader, input, "c"),

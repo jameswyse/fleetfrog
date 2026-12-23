@@ -22,6 +22,11 @@ export function readableBy(
     ${projects === "all" ? sql`` : sql`and ${sql(session)}.required_projects <@ ${projects}::text[]`}`;
 }
 
+export function isMainSession(sql: SqlClient.SqlClient, reader: HistoryReader) {
+  return sql`not exists(select 1 from retained_history_sessions p
+    where p.session=s.parent and ${readableBy(sql, reader, "p")})`;
+}
+
 export const visibleHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,
   selected?: ReadonlyArray<string | null>,

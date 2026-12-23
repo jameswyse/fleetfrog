@@ -22,20 +22,22 @@ export function readAppPrompt(prompt: string) {
 }
 
 const offeredTools = apps.flatMap((app) =>
-  app.tools.map((tool) => ({
-    app,
-    tool,
-    name: `mcp__${app.server}__${tool}`,
-    scripted: new RegExp(
-      `${RegExp.escape(`mcp__${app.server.replaceAll("-", "_")}__${tool}`)}\\s*\\(\\s*(\\{[^}]*\\})`,
-      "g",
-    ),
-  })),
+  app.tools.map((tool) => {
+    const scriptedName = `mcp__${app.server.replaceAll("-", "_")}__${tool}`;
+
+    return {
+      app,
+      tool,
+      name: `mcp__${app.server}__${tool}`,
+      scriptedName,
+      scripted: new RegExp(`${RegExp.escape(scriptedName)}\\s*\\((?:\\s*(\\{[^{}]*\\}))?`, "g"),
+    };
+  }),
 );
 
 export const appToolNames = offeredTools.map(({ name }) => name);
 export const scriptTool = "exec";
-export const appToolMention = offeredTools.map(({ tool }) => tool).join("|");
+export const scriptedAppCall = `(${offeredTools.map(({ scriptedName }) => scriptedName).join("|")})\\s*\\(`;
 
 interface RecordedCall {
   readonly name: string;
@@ -50,15 +52,15 @@ function callsOf({ name, input, result }: RecordedCall, offered: (typeof offered
     return [{ tool, input, result }];
   }
 
-  if (name !== scriptTool || !input.includes(tool)) {
+  if (name !== scriptTool) {
     return [];
   }
 
-  const literal = Array.from(input.matchAll(scripted), ([, given]) => given ?? null);
-
-  return literal.length > 0
-    ? literal.map((given) => ({ tool, input: given, result: result.replaceAll('\\"', '"') }))
-    : [{ tool, input: null, result }];
+  return Array.from(input.matchAll(scripted), ([, given = null]) => ({
+    tool,
+    input: given,
+    result: result.replaceAll('\\"', '"'),
+  }));
 }
 
 export function readAppCalls(call: RecordedCall): readonly AppFacts[] {

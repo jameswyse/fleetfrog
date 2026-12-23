@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { overlapWrites } from "../persistence/testDatabase.ts";
 import { common, header, line, setup } from "./testHistory.ts";
 import { sessionLibrary } from "./testSessions.ts";
 
@@ -113,6 +114,31 @@ test(
       assert.match(outline, { session: { started: 2 }, subagents: 0 });
       assert(alone.cost !== null);
       assert.deepEqual(outline.cost, alone.cost);
+    }),
+  ),
+);
+
+test(
+  "a project's recent sessions show the latest work, even when another session started it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, project, record } = yield* sessionLibrary;
+      const [starter] = yield* record([inThread("orchard", 0, 30)]);
+      const work = sentFrom("orchard", 10);
+
+      const [child] = yield* record([
+        {
+          ...work,
+          events: [...(work.events ?? []), { kind: "assistant", body: "Drained.", at: time(50) }],
+        },
+      ]);
+
+      yield* record([{ at: time(55), parent: child }]);
+
+      assert.match(yield* reader.client("RecentSessions", { project }), [
+        { session: child, startedBy: { kind: "app", session: starter, title: "Plan the orchard" } },
+        { session: starter, startedBy: null },
+      ]);
     }),
   ),
 );
@@ -389,7 +415,7 @@ test(
 );
 
 test(
-  "a script that calls an app's tools shows which thread it ran in, unless it named another",
+  "a script shows which thread it ran in only when it calls an app's tool and one thread answers",
   liveEffect(() =>
     Effect.gen(function* () {
       const { reader, record } = yield* sessionLibrary;
@@ -398,13 +424,23 @@ test(
       const update = (input: string) =>
         `text(await tools.mcp__t3_code__t3_thread_update(${input}))`;
 
-      const listed = JSON.stringify({ threads: [], currentThreadId: "listed" });
+      const listed = (thread: string) => JSON.stringify({ threads: [], currentThreadId: thread });
 
       const scripts = [
-        ["listed", "const tool = ALL_TOOLS.find((t) => t.name.endsWith('t3_thread_list'))", listed],
+        [
+          "listed",
+          "text(await tools.mcp__t3_code__t3_thread_list({ limit: 5 }))",
+          listed("listed"),
+        ],
         ["nested", update('{ title: "Plan" }'), JSON.stringify({ text: updated("nested") })],
         ["named", update('{ threadId: "named", title: "Plan" }'), updated("named")],
+        [
+          "several",
+          update('{ threadId: "other", title: "Else" }') + update('{ title: "Plan" }'),
+          updated("several") + updated("other"),
+        ],
         ["searched", "rg t3_thread_update src", updated("searched")],
+        ["read", "rg -o 't3_thread_list.*' logs", listed("read")],
       ] as const;
 
       const starters = yield* record(
@@ -423,7 +459,7 @@ test(
 
       assert.deepEqual(
         placed.map((starter) => starter?.session),
-        [starters[0], starters[1], null, null],
+        [starters[0], starters[1], null, null, null, null],
       );
     }),
   ),
@@ -486,6 +522,36 @@ test(
         ["Drain the pond", 0],
         ["Paint the shed", 0],
       ]);
+    }),
+  ),
+);
+
+test(
+  "a session that is still uploading while it is described keeps its title and starter",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, describer, database } = yield* setup;
+      const child = { ...key, session: randomUUID(), target: 3 };
+      const opened = yield* history.append(machineId, { ...child, position, pieces: [header] });
+      assert(opened._tag === "Position");
+
+      yield* overlapWrites(
+        history.append(machineId, {
+          ...child,
+          position: opened.position,
+          pieces: (sentFrom("orchard", 10).events ?? []).map((event) =>
+            line(Struct.assign({ ...common, at: time(10) }, event)),
+          ),
+        }),
+        describer.describeUnread,
+      ).pipe(Effect.provide(database));
+
+      const { sessions } = yield* reader.client("Sessions", {});
+
+      assert.deepEqual(
+        sessions.filter(({ prompts }) => prompts > 0).map(Struct.pick(["title", "startedBy"])),
+        [{ title: "Drain the pond", startedBy: unknownStarter }],
+      );
     }),
   ),
 );

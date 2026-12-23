@@ -11,7 +11,7 @@ import {
 import { pricedUsage, usagePeriod } from "../usage/pricedUsage.ts";
 import { checkHistoryAccess } from "./manageHistory.ts";
 import { isoTime } from "./sessionHeader.ts";
-import { visibleHistory } from "./visibleHistory.ts";
+import { isMainSession, visibleHistory } from "./visibleHistory.ts";
 
 const decodeActivity = Schema.decodeUnknownEffect(RepositoryHistory.cases.Activity.fields.cells);
 
@@ -36,8 +36,7 @@ export const readRepositoryHistory = Effect.fn("readRepositoryHistory")(function
   if (view._tag === "Activity") {
     const cells = yield* sql`select distinct on (s.repository,s.machine)
         s.repository,s.machine,s.session,s.title,s.tool,${isoTime(sql, sql`s.active_at`)} as "activeAt"
-      from retained_history_sessions s where ${inRepo} and not exists(
-        select 1 from retained_history_sessions p where p.owner=s.owner and p.session=s.parent)
+      from retained_history_sessions s where ${inRepo} and ${isMainSession(sql, reader)}
       order by s.repository,s.machine,s.active_at desc nulls last,s.session`.pipe(
       Effect.flatMap(decodeActivity),
     );

@@ -7,7 +7,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
-import { appToolMention, appToolNames, readAppCalls, scriptTool } from "./apps/sessionApps.ts";
+import { appToolNames, readAppCalls, scriptedAppCall, scriptTool } from "./apps/sessionApps.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { promptBody } from "./sessionHeader.ts";
 import { readTime } from "./sessionSummary.ts";
@@ -58,7 +58,7 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
   return yield* sql`with unread as materialized (
       select owner,session,read_events,events,parent,title,active_at from history_sessions
       where owner=${owner} and read_events<events
-      order by active_at desc nulls last,session limit ${sessionsPerPass} for update
+      order by active_at desc nulls last,session limit ${sessionsPerPass}
     )
     select s.session,s.read_events as read,s.events,s.parent is not null as subagent,s.title,
       array(select ${promptBody(sql)} from history_events e
@@ -99,7 +99,7 @@ const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly U
       order by ordinal desc limit 1
     ) c
     where c.details::json->>'name'=any(${appToolNames}::text[])
-      or c.details::json->>'name'=${scriptTool} and c.body ~ ${appToolMention}
+      or c.details::json->>'name'=${scriptTool} and c.body ~ ${scriptedAppCall}
     order by s.session,r.ordinal`.pipe(Effect.flatMap(decodeCalls));
 });
 

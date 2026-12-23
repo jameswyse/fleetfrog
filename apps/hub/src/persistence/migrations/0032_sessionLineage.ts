@@ -29,10 +29,14 @@ export const sessionLineage = Effect.gen(function* () {
       where prompt and starts_with(body,'<recommended_plugins>') and body ~ ${
         "</recommended_plugins>\\s*(# AGENTS\\.md instructions.*</INSTRUCTIONS>\\s*)?" +
         "(<environment_context>.*</environment_context>\\s*)?$"
-      } returning owner,session
+      } returning owner,session,ordinal
     )
     update history_sessions s set prompts=s.prompts-c.count
-    from (select owner,session,count(*)::integer as count from corrected group by owner,session) c
+    from (
+      select owner,session,count(*)::integer as count
+      from corrected join history_sessions using(owner,session)
+      where ordinal<events group by owner,session
+    ) c
     where s.owner=c.owner and s.session=c.session`;
 
   yield* sql`create or replace function clear_session_metadata() returns trigger language plpgsql as $$
