@@ -147,7 +147,7 @@ A build from source never updates itself, so a release can't replace your own ch
 
 Install Git, [pnpm](https://pnpm.io/installation) 12.30.1, [rustup](https://rustup.rs/), and a C compiler and linker. Use `build-essential` on Debian or Ubuntu, or Xcode Command Line Tools on macOS. Rustup uses the toolchain pinned in `apps/agent/rust-toolchain.toml`.
 
-Start with an empty PostgreSQL 17 database that the hub's role owns. As the database administrator, run these commands using `psql`. The password prompt keeps the password out of shell history.
+Start with an empty PostgreSQL 18 database that the hub's role owns. As the database administrator, run these commands using `psql`. The password prompt keeps the password out of shell history.
 
 ```sql
 CREATE ROLE fleetfrog LOGIN;
@@ -155,7 +155,7 @@ CREATE ROLE fleetfrog LOGIN;
 CREATE DATABASE fleetfrog OWNER fleetfrog;
 ```
 
-Set `FLEETFROG_DATABASE_URL` in your environment to `postgresql://fleetfrog@localhost:5432/fleetfrog` and `FLEETFROG_DATABASE_PASSWORD` to the password. The hub creates its tables on first start and runs migrations on later ones. For a temporary fleet, skip database setup and run `pnpm dev:demo` in place of `pnpm dev`. The demo, hub tests, screenshots and end-to-end tests start a private `postgres:17` container through Docker and discard it when they finish.
+Set `FLEETFROG_DATABASE_URL` in your environment to `postgresql://fleetfrog@localhost:5432/fleetfrog` and `FLEETFROG_DATABASE_PASSWORD` to the password. The hub creates its tables on first start and runs migrations on later ones. For a temporary fleet, skip database setup and run `pnpm dev:demo` in place of `pnpm dev`. The demo, hub tests, screenshots and end-to-end tests start a private `postgres:18` container through Docker and discard it when they finish.
 
 From your v1 checkout, start the hub, dashboard and website.
 
