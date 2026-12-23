@@ -61,6 +61,7 @@ async function addItem(
 testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
     await addItem({ fleet, browser, screen }, "Pump lid", { "manual.pdf": pdf, "lid.stl": stl });
 
     await screen.getByRole("button", { name: /^lid\.stl/ }).click();
@@ -73,7 +74,24 @@ testOwner(
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
     await openPage(screen, "Library");
-    await expect(screen.getByRole("link", { name: /^Pump lid/ })).toBeVisible();
+    const lid = screen.getByRole("link", { name: /^Pump lid/ });
+    await expect(lid).toBeVisible();
+
+    await browser.setViewport({ width: 390, height: 250 });
+    await browser.evaluate(`(() => {
+      Object.defineProperty(document, "fullscreenEnabled", { value: false });
+      scrollTo(0, 100);
+    })()`);
+    await lid.click();
+    await button(screen, "Fill the screen").click();
+    await expect(link(screen, "Back to the Library")).toBeHidden();
+    await expect(screen.getByRole("region", { name: "Preview" })).toBeVisible();
+    await button(screen, "Leave full screen").click();
+    await link(screen, "Next item").click();
+    await expect(screen.getByRole("heading", { name: "Pump notes" })).toBeVisible();
+    await link(screen, "Back to the Library").click();
+    await expect(lid).toBeVisible();
+    await expect.poll(() => browser.evaluate("scrollY")).toBe(100);
   },
 );
 

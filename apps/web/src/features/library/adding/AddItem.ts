@@ -6,6 +6,7 @@ import { FilePlus2, X } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
+import { FileButton } from "#/ui/FileButton.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Select } from "#/ui/Select.ts";
@@ -144,27 +145,14 @@ export const AddItem = Html.component({
             (over ? "border-accent bg-accent-soft" : "border-ink-muted/50 bg-canvas"),
         )
         .children(
-          h.label
-            .class(
-              "relative inline-flex min-h-9 cursor-pointer items-center gap-2 rounded-md border border-line bg-surface px-3 font-medium focus-within:ring-2 focus-within:ring-accent hover:bg-surface-raised has-disabled:cursor-not-allowed has-disabled:opacity-60",
-            )
-            .children(
-              Icon(h, FilePlus2),
-              "Choose files",
-              h.input
-                .class(
-                  "absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-not-allowed",
-                )
-                .attrs({
-                  type: "file",
-                  multiple: "",
-                  "aria-label": "Choose files",
-                  "aria-describedby": "add-item-limit",
-                })
-                .disabled(uploading)
-                .value("")
-                .on("change", (chosen) => Message.ChoseFiles({ files: chosen.files })),
-            ),
+          FileButton(h, {
+            label: "Choose files",
+            icon: FilePlus2,
+            multiple: true,
+            describedBy: "add-item-limit",
+            disabled: uploading,
+            onChoose: (chosen) => Message.ChoseFiles({ files: chosen }),
+          }),
           h.p
             .attr("id", "add-item-limit")
             .class("text-[0.8125rem] text-ink-muted")

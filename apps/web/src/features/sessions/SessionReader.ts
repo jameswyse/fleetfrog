@@ -7,6 +7,7 @@ import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoaded, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { backToList } from "#/ui/backToList.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -423,7 +424,9 @@ export const SessionReader = Html.component({
         const patch = { at, offset: undefined, step: undefined, subagent: undefined };
 
         const open = (changes: typeof patch & { readonly view?: "timeline" }) =>
-          Router.patchSearch(AppRoute, route, changes, { history: "push" }).pipe(Command.asNoop);
+          Router.patchSearch(AppRoute, route, changes, {
+            history: keepFocus ? "replace" : "push",
+          }).pipe(Command.asNoop);
 
         if (viewOf(route) === "sessions") {
           return next.evolve({ locating: true }).run(open({ ...patch, view: "timeline" }));
@@ -474,6 +477,7 @@ export const SessionReader = Html.component({
         .class(
           "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
         )
+        .onMount(backToList())
         .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100"));
 
       if (failure !== undefined || outline === null || purges === null) {

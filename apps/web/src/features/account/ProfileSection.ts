@@ -6,6 +6,7 @@ import { Hub, WriteRejected } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Avatar } from "#/ui/Avatar.ts";
 import { Button } from "#/ui/Button.ts";
+import { FileButton } from "#/ui/FileButton.ts";
 import { resizeImage } from "#/ui/resizeImage.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
@@ -23,12 +24,10 @@ const Message = UiSchema.TaggedEnum({
   EditedName: { name: Schema.String },
   PressedEnter: {},
   LeftName: {},
-  RequestedUpload: {},
   SelectedPicture: { file: PictureFile },
   FinishedSave: { state: SaveState },
 });
 
-const picker = Html.ref("Avatar", "input");
 const nameInput = Html.ref("ProfileName", "input");
 
 class SaveProfile extends Command.Service<SaveProfile>()("web/SaveProfile", {
@@ -101,7 +100,6 @@ export const ProfileSection = Html.component({
           submit({ _tag: "Name", displayName }),
         );
       },
-      RequestedUpload: ($) => $.run(HtmlCommand.showPicker(picker, () => Component.noop)),
       SelectedPicture: ($, { file }) =>
         $.evolve({ state: SaveState.Saving() }).run(submit({ _tag: "Picture", file })),
       FinishedSave: ($, { state }) => $.evolve({ state, draft: null }),
@@ -119,24 +117,12 @@ export const ProfileSection = Html.component({
             control: h.div.class("flex flex-wrap items-center gap-3").children(
               Avatar(h, { key: "profile", props: { ...user, size: 48 } }),
               user.avatar._tag !== "Provider" &&
-                h.input
-                  .ref(picker)
-                  .attrs({
-                    type: "file",
-                    accept: "image/png,image/jpeg,image/webp",
-                    tabindex: "-1",
-                    "aria-hidden": "true",
-                  })
-                  .class("sr-only")
-                  .value("")
-                  .on(
-                    "change",
-                    ({ files }) => files[0] && Message.SelectedPicture({ file: files[0] }),
-                  ),
-              user.avatar._tag !== "Provider" &&
-                Button(h, { disabled: saving, onPress: Message.RequestedUpload() }).children(
-                  user.avatar._tag === "Uploaded" ? "Change…" : "Upload…",
-                ),
+                FileButton(h, {
+                  label: user.avatar._tag === "Uploaded" ? "Change…" : "Upload…",
+                  accept: "image/png,image/jpeg,image/webp",
+                  disabled: saving,
+                  onChoose: ([file]) => file && Message.SelectedPicture({ file }),
+                }),
               user.avatar._tag === "Uploaded" &&
                 Button(h, {
                   disabled: saving,

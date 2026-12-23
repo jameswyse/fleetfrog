@@ -2,6 +2,7 @@ import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 import { ArrowLeft, ChevronDown } from "lucide";
 
+import { backToList } from "#/ui/backToList.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
@@ -71,6 +72,7 @@ export function OverviewSidebar<M, R>(
       h.a
         .attrs({ href: overviewUrl, "aria-label": words.all, title: words.all })
         .class(toolClass)
+        .onMount(backToList())
         .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
       SearchBox(h, {
         inputRef: searchRef,

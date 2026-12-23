@@ -102,10 +102,10 @@ test(
 );
 
 test(
-  "stepping through a session's matches goes past the fiftieth to the last",
+  "stepping through a session's matches goes past the fiftieth to the last, and Back leaves them all",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, follow, pass, address } = yield* openPage(list);
+      const { play, hub, follow, pass, address, back } = yield* openPage(list);
 
       const earlier = Array.from({ length: 49 }, (_, index) => ({
         ordinal: 10 + index,
@@ -125,6 +125,8 @@ test(
       yield* play.click(button("Next match"));
       yield* play.expect(Locator.text("Match 51 of 51")).toExist();
       assert.equal(address(), `/sessions/${pumpSession}?at=503`);
+      yield* back;
+      yield* play.expect(link(/Which pump/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
