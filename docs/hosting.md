@@ -97,7 +97,7 @@ pnpm exec bash tools/hosting/host.sh library "$folder"
 pnpm exec bash tools/hosting/host.sh start
 ```
 
-The `library` command changes nothing unless user 1000 can write to the folder and it holds every file at its full size, along with the hidden file that identifies this Library. Keep the original files until you have opened a few items from the new folder.
+The `library` command changes nothing unless user 1000 can write to the folder and it holds every file at its full size, along with the hidden file that identifies this Library. If the current storage is offline, the command can only check that hidden file, so the hub looks for missing files after it starts. Keep the original files until you have opened a few items from the new folder.
 
 If the NAS is mounted after the hub starts, restart the hub with `stop` and `start`. Until then the container sees the empty folder underneath, and the Library says its files are unavailable.
 
@@ -244,7 +244,9 @@ pnpm exec docker run --rm --network none --user 1000:1000 --entrypoint cp \
   "$(cat "$FLEETFROG_STATE/image")" -R /from/. /library
 ```
 
-After the hub starts, it checks every file and marks the versions with missing files. Its log says how many files are missing, or that none are. If the files are newer than the database, the hub starts the 30 days again for everything in the trash and erases none of the newer files.
+After the hub starts, it checks every file and marks the versions with missing files. Its log says how many files are missing, or that none are.
+
+The files can be newer than the database. To protect them, the restore starts the 30 days again for everything in the trash and forgets unfinished saves, which must start again.
 
 If you have no copy of the files, run `pnpm exec bash tools/hosting/host.sh library empty` while the applications are stopped. The next save sets up the empty storage. Earlier items keep their details without their files, and unfinished saves must start again.
 

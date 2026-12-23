@@ -174,10 +174,11 @@ if host library "$library"; then fail "The Library moved before its files were c
 docker run --rm --network none --user 1000:1000 --entrypoint cp \
   --mount type=volume,source=fleetfrog-library,target=/library,readonly --mount "type=bind,source=$library,target=/to" \
   "$(cat "$FLEETFROG_STATE/image")" -R /library/. /to
-lost=$(find "$library/items" -type f)
-mv "$lost" "$work/lost-file"
-if host library "$library"; then fail "The Library moved without one of its files."; fi
-mv "$work/lost-file" "$lost"
+mv "$library/items" "$library/copied"
+mkdir -m 755 "$library/items"
+if host library "$library"; then fail "The Library moved without its files."; fi
+rmdir "$library/items"
+mv "$library/copied" "$library/items"
 host library "$library"
 host start
 probe library-read < "$work/client"
@@ -213,6 +214,8 @@ host approve "$work/retained" "$work/purges"
 [[ $(admin -Atc 'SELECT count(*) FROM hub.history_sessions WHERE purged') == 2 ]]
 echo "Recovery applied both purges, including the session missing from the backup."
 if host publish; then fail "Publication bypassed private startup."; fi
+mkdir -m 777 "$work/restored/library"
+if host library "$work/restored/library"; then fail "The Library moved to an empty folder while its files were away."; fi
 host library empty
 [[ $(admin -Atc 'SELECT claimed FROM hub.library_storage') == f ]]
 host start

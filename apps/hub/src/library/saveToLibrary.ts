@@ -26,7 +26,7 @@ import { ProjectStore } from "../projects/projectStore.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { claimLibrary, requireLibrary } from "./installedLibrary.ts";
 import { libraryEditor, projectsReady, requireProject, transaction } from "./libraryAccess.ts";
-import { LibraryStorage, type StorageSpace } from "./libraryStorage.ts";
+import { LibraryStorage } from "./libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "./saveContents.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
@@ -209,10 +209,7 @@ const refuseUnsuitable = Effect.fnUntraced(function* (
   return undefined;
 });
 
-const requireSpace = Effect.fnUntraced(function* (
-  { files }: LibrarySave,
-  { free, total }: StorageSpace,
-) {
+const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select pg_advisory_xact_lock(hashtextextended('library space',0))`;
 
@@ -224,6 +221,7 @@ const requireSpace = Effect.fnUntraced(function* (
     ),
   );
 
+  const { free, total } = yield* LibraryStorage.use((storage) => storage.space);
   const needed = files.reduce((sum, { size }) => sum + size, reserved.bytes);
 
   if (free - needed < Math.min(total / 10, largestReserve)) {
@@ -257,7 +255,6 @@ export const startSave = Effect.fn("Library.startSave")(function* (input: Librar
   yield* refuseUnsuitable(caller, input);
   yield* projectsReady(project);
   yield* claimLibrary;
-  const space = yield* LibraryStorage.use((storage) => storage.space);
 
   return yield* transaction(
     Effect.gen(function* () {
@@ -267,7 +264,7 @@ export const startSave = Effect.fn("Library.startSave")(function* (input: Librar
         return latest.progress;
       }
 
-      yield* requireSpace(input, space);
+      yield* requireSpace(input);
 
       return yield* insertSave(latest.caller, input, request);
     }),

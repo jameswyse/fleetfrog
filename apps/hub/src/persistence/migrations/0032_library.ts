@@ -7,8 +7,7 @@ export const library = Effect.gen(function* () {
   yield* sql`create table library_storage (
     id integer primary key check (id=1),
     installation uuid not null default gen_random_uuid(),
-    claimed boolean not null default false,
-    sweeps integer not null default 0
+    claimed boolean not null default false
   )`;
   yield* sql`insert into library_storage(id) values (1)`;
 

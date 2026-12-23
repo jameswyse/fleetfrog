@@ -28,24 +28,27 @@ library_mount() {
 }
 
 move_library() {
-  local folder=$1 from
+  local folder=$1 from installation
   [[ $folder = /* && $folder != *[,:]* && -d $folder && $(realpath "$folder")/ != "$PWD/"* && $(realpath "$folder")/ != "$(realpath "$state")/"* ]] ||
     fail "Choose an existing absolute folder outside the checkout and installation directory, with no comma or colon in its path."
   folder=$(realpath "$folder")
+  installation=$(admin -Atc 'SELECT installation FROM hub.library_storage WHERE claimed') ||
+    fail "The Library's records couldn't be read. Nothing was changed."
   from=$(library_mount /library)
   docker run --rm --network none --user 1000:1000 --entrypoint sh \
     --mount "$from,readonly" --mount "type=bind,source=$folder,target=/to" "$(cat "$state/image")" -ec '
+      installation=$1
       check=$(mktemp /to/.fleetfrog-check.XXXXXX)
       rm "$check"
-      if [ -e /library/.fleetfrog-library ]; then
-        cmp /library/.fleetfrog-library /to/.fleetfrog-library
+      [ -z "$installation" ] || [ "$(cat /to/.fleetfrog-library)" = "$installation" ]
+      if [ -n "$installation" ] && [ -e /library/.fleetfrog-library ]; then
         for copy in library to; do
           (cd "/$copy" && find items -type f -printf "%s %p\n") > "/tmp/$copy"
           LC_ALL=C sort -o "/tmp/$copy" "/tmp/$copy"
         done
         [ -z "$(LC_ALL=C comm -23 /tmp/library /tmp/to)" ]
       fi
-    ' >/dev/null 2>&1 ||
+    ' sh "$installation" >/dev/null 2>&1 ||
     fail "User 1000 must be able to write to $folder, and it must hold a complete copy of the current Library, including its hidden files. Nothing was changed."
   printf '%s\n' "$folder" > "$state/library.tmp"
   mv "$state/library.tmp" "$state/library"
@@ -226,6 +229,8 @@ restore_apps() {
   docker image load -i "$backup/runner.tar" >/dev/null
   hub_sql < apps/hub/sql/quarantine.sql > "$state/access.tmp" 2>/dev/null ||
     fail "Quarantine failed. Keep this manager offline and retry on a fresh one."
+  hub_sql < apps/hub/sql/restored-library.sql >/dev/null 2>&1 ||
+    fail "The Library couldn't be prepared. Keep this manager offline and retry on a fresh one."
   mv "$state/access.tmp" "$state/access"
   echo "Review the private access report and newer removal records. The applications are offline."
 }

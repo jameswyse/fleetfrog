@@ -133,5 +133,12 @@ export const librarySetup = Effect.gen(function* () {
     query = "",
   ) => request(libraryFileAddress(item, version, path) + query, { headers, ...init });
 
-  return { ...hub, dashboard, sql, request, put, beginPut, start, save, download };
+  const runScript = Effect.fnUntraced(function* (name: string) {
+    const script = join(import.meta.dirname, "../../sql", name);
+    const lines = (yield* Effect.promise(() => fs.readFile(script, "utf8"))).trim().split("\n");
+    assert.deepEqual([lines.at(0), lines.at(-1)], ["begin;", "commit;"]);
+    yield* sql.withTransaction(Effect.forEach(lines.slice(1, -1), (line) => sql.unsafe(line)));
+  });
+
+  return { ...hub, dashboard, sql, request, put, beginPut, start, save, download, runScript };
 });

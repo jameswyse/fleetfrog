@@ -571,37 +571,6 @@ test(
 );
 
 test(
-  "a sweep that can't leave its note still erases, and the next one doesn't mistake it for a restore",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { editor, dashboard, save, start, put, libraryDirectory, libraryUpkeep } =
-        yield* librarySetup;
-
-      const erased = { item: (yield* save(report)).item, version: null };
-      const trashed = { item: (yield* save(report)).item, version: null };
-      const open = yield* start(editor.client, newItem(report));
-      yield* dashboard("TrashFromLibrary", trashed);
-      yield* dashboard("TrashFromLibrary", erased);
-      yield* dashboard("EraseFromLibrary", erased);
-      const trash = yield* dashboard("LibraryTrash", {});
-
-      const incoming = path.join(libraryDirectory, "incoming");
-      yield* Effect.promise(() => fs.chmod(incoming, 0o555));
-      assert.equal((yield* Effect.flip(libraryUpkeep.sweep))._tag, "LibraryUnavailable");
-      yield* Effect.promise(() => fs.chmod(incoming, 0o755));
-      yield* libraryUpkeep.sweep;
-
-      assert.deepEqual(
-        yield* Effect.promise(() => fs.readdir(path.join(libraryDirectory, "items"))),
-        [trashed.item],
-      );
-      assert.deepEqual(yield* dashboard("LibraryTrash", {}), trash);
-      assert.equal((yield* put(open.address, "report.md", report["report.md"]))._tag, "Saved");
-    }),
-  ),
-);
-
-test(
   "when the storage goes away, files are refused, nothing is written or erased, and lists still work",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -659,8 +628,17 @@ test(
   "starting again with empty storage lists every lost file and forgets unfinished saves",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { editor, dashboard, save, start, put, libraryDirectory, libraryUpkeep, sql } =
-        yield* librarySetup;
+      const {
+        editor,
+        dashboard,
+        save,
+        start,
+        put,
+        libraryDirectory,
+        libraryUpkeep,
+        runScript,
+        sql,
+      } = yield* librarySetup;
 
       const lost = yield* save(report);
       const unfinished = newItem({ "a.txt": "a", "b.txt": "b" });
@@ -669,12 +647,7 @@ test(
 
       yield* Effect.promise(() => fs.rm(libraryDirectory, { recursive: true }));
       yield* Effect.promise(() => fs.mkdir(libraryDirectory));
-      const script = path.join(import.meta.dirname, "../../sql/empty-library.sql");
-      const lines = (yield* Effect.promise(() => fs.readFile(script, "utf8"))).trim().split("\n");
-      assert.deepEqual([lines.at(0), lines.at(-1)], ["begin;", "commit;"]);
-      yield* Effect.forEach(lines.slice(1, -1), (line) => sql.unsafe(line)).pipe(
-        sql.withTransaction,
-      );
+      yield* runScript("empty-library.sql");
 
       const [missing] =
         yield* sql`select count(*)::integer as files from library_files where missing`;
@@ -705,6 +678,7 @@ test(
         download,
         libraryDirectory,
         libraryUpkeep,
+        runScript,
         sql,
       } = yield* librarySetup;
 
@@ -719,7 +693,7 @@ test(
       yield* sql`update library_items set trashed_at=now()-interval '40 days' where id=${restored.item}`;
       yield* sql`insert into library_removals(folder,item_id)
         select folder,item_id from library_versions where item_id=${lost.item}`;
-      yield* sql`update library_storage set sweeps=sweeps-1`;
+      yield* runScript("restored-library.sql");
       yield* libraryUpkeep.sweep;
 
       const items = path.join(libraryDirectory, "items");
