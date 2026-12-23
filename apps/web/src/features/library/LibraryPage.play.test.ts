@@ -325,6 +325,27 @@ test(
 );
 
 test(
+  "a long line after a short heading still shows",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(latest(1), {
+        text: "Readings\n" + "7 ".repeat(1000),
+        items: [
+          savedItem(1, {
+            title: "Readings",
+            kind: "document",
+            files: [savedFile("report.md", 600 * 1024)],
+          }),
+        ],
+      });
+
+      yield* play.expect(Locator.text("7 7 7")).toExist();
+      assert.equal(play.root.all(Locator.text("This is the first ")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an HTML file shows its source and never opens as a page",
   testEffect(() =>
     Effect.gen(function* () {
