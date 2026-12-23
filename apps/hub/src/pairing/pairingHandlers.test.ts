@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Layer, Option } from "effect";
+import { DateTime, Effect, Layer, Option, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -11,6 +11,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { StoredServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
@@ -97,6 +98,26 @@ test(
         yield* machines.findIdByTokenHash(hashAgentToken(first.token)),
         Option.none(),
       );
+    }).pipe(Effect.scoped, Effect.provide(services)),
+  ),
+);
+
+test(
+  "pairing a machine again ends the connection made with its old token",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sessions = yield* AgentSessions;
+      const { machineId } = yield* pair({ kind: "NewMachine", owner: null });
+
+      const commands = yield* sessions.connect({
+        machineId,
+        capabilities: { allowedTiers: [], policyReadable: true, updatesItself: false },
+      });
+
+      yield* pair({ kind: "KnownMachine", machineId });
+      yield* Stream.runDrain(commands);
+
+      assert(!(yield* sessions.online).has(machineId));
     }).pipe(Effect.scoped, Effect.provide(services)),
   ),
 );

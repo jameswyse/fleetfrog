@@ -8,6 +8,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { InvalidPairingCode, PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 
 import { AuditLog } from "../activity/auditLog.ts";
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
@@ -21,6 +22,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
     const machines = yield* MachineStore;
     const feed = yield* FleetFeed;
     const audit = yield* AuditLog;
+    const sessions = yield* AgentSessions;
 
     return {
       Pair: ({ code, info, suggestedRoots }) =>
@@ -57,6 +59,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
               }),
             )
             .pipe(Effect.catchTag("MachineNotFound", () => Effect.fail(new InvalidPairingCode())));
+          yield* sessions.disconnect(machineId);
           yield* feed.invalidate;
           yield* Effect.logInfo("Paired machine").pipe(Effect.annotateLogs({ machineId }));
 
