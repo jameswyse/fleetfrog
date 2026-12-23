@@ -37,6 +37,8 @@ export function startPostgres(mode: "app" | "tests" = "app") {
         "--env",
         "POSTGRES_PASSWORD",
         "postgres:17",
+        "-c",
+        "max_connections=200",
       ],
       {
         stdio: "ignore",

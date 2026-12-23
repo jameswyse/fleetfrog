@@ -36,6 +36,7 @@ test("a later batch keeps the first start and takes the latest reply", () => {
 
   const second = summarise(first, [
     user("And the plums", "2026-01-02T11:00:00.000Z"),
+    { ...common, at: "2026-13-01T11:30:00Z", kind: "assistant", body: "Watering again." },
     { ...common, at: "not a date", kind: "assistant", body: "🍐".repeat(200) },
     { ...common, at: "2026-01-02T10:30:00.000Z", kind: "assistant", body: " \n" },
   ]);
