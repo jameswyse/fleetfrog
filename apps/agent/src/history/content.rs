@@ -54,7 +54,7 @@ static ENCODED: LazyLock<Regex> = LazyLock::new(|| {
 static NETRC_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
     let gap = r"(?:\\[nrt]|[^A-Za-z])+";
     Regex::new(&format!(
-        r#"machine{gap}[^\s\\]*\.[^\s\\]*{gap}login{gap}[^\s\\]+{gap}password(?:\s|\\+[nrt])+[^\s\\"]+"#
+        r#"machine{gap}[^\s\\]*\.[^\s\\]*{gap}login{gap}[^\s\\]+{gap}password(?:\s|\\+[nrt])+(?:\\*"[^"\\\n]+|[^\s\\"]+)"#
     ))
     .unwrap()
 });
@@ -350,6 +350,14 @@ mod tests {
             (
                 "machine one.test login robin password 2468\nmachine two.test login robin password hunter2",
                 "[redacted]\n[redacted]",
+            ),
+            (
+                "machine one.test login robin password \"orchard nine\"\nDone",
+                "[redacted]\"\nDone",
+            ),
+            (
+                r#"{"content":"machine one.test login robin password \"orchard nine\"\nDone"}"#,
+                r#"{"content":"[redacted]\"\nDone"}"#,
             ),
         ] {
             assert_eq!(clean(text), cleaned);
