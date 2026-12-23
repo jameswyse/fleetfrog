@@ -390,6 +390,7 @@ test(
                 "history-sessions",
                 "history-search",
                 "history-session",
+                "history-timeline",
                 "library-show",
                 "library-show-files",
               ],
@@ -558,6 +559,7 @@ test(
       yield* denied(limited.call("history-sessions", { project }));
       yield* denied(limited.call("history-session", { session: key.session }));
       yield* denied(oneEvent);
+      yield* denied(limited.call("history-timeline", { session: key.session }));
 
       const reading = yield* connect(reader.env);
       const created = { projectId: randomUUID(), commandId: randomUUID(), name: "Extra" };
@@ -566,6 +568,12 @@ test(
       const editing = yield* connect(editor.env);
       assert(!(yield* editing.call("create", created)).isError);
       yield* denied(editing.call("history-sessions", {}));
+      yield* denied(editing.call("history-timeline", { session: key.session }));
+
+      const timeline = yield* reading.call("history-timeline", { session: key.session });
+      assert(!timeline.isError);
+      assert.contains(JSON.stringify(timeline), `/sessions/${key.session}?view=timeline&at=`);
+      assert.notContains(JSON.stringify(timeline), question);
 
       const open = reading.call("history-session", { session: key.session });
       assert(!(yield* open).isError);

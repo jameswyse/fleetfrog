@@ -185,6 +185,7 @@ fn read_reply(email: Option<String>, reply: Value) -> io::Result<Option<Reading>
             .rate_limit_reset_credits
             .map(read_resets)
             .unwrap_or_default(),
+        pay_as_you_go: None,
     }))
 }
 

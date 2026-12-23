@@ -10,7 +10,7 @@ The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent
 
 Every client you allow can read all your current and future projects, everything in the Library, the details of every machine, and active repository keys and labels across the fleet. Two choices are off until you select them:
 
-- **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code and Codex plan limits, credit balance and available limit resets.
+- **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code, Codex and Grok Build plan limits, credit balance, pay-as-you-go spending and available limit resets.
 - **Allow editing projects and saving to the Library** lets the client create and change projects, and save new items and versions to the Library.
 
 Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, close the page, because allowing it would give them access.
@@ -83,9 +83,10 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 - `history-sessions` finds sessions by phrase, project, machine, agent or day. Each result has the title, project, machine, date, what started the session and a link. With a phrase, it includes a short excerpt of the first match, and the link opens the dashboard at that message.
 - `history-search` lists each message, tool call and tool result that contains a phrase, in one session or across all of them.
 - `history-session` reads a page of a session from a given message, or only that message with `limit` set to 1.
+- `history-timeline` shows which prompts made a session slow or costly, without their text. Each prompt has its start, duration, tokens, estimated cost and a link to its place in the dashboard, with the sessions it started. Durations include the time spent waiting for approval.
 - `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it and the number of Library items it has. Set `only` to `projects` to get just the matching IDs and names.
 
-`list`, `read`, `library-show` and these four tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
+`list`, `read`, `library-show` and these five tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
 
 An agent that can edit projects can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
 

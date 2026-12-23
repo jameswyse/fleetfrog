@@ -88,6 +88,7 @@ const reads = new Set([
   "PromptTotals",
   "StartedTotals",
   "PromptSteps",
+  "Timeline",
   "Search",
   "SessionMatches",
   "Usage",

@@ -5,6 +5,7 @@ import {
   SearchResults,
   SessionList,
   SessionPage,
+  SessionTimeline,
   ToolCall,
 } from "@fleetfrog/protocol/domain/history";
 import { Project, ProjectRecord, ProjectSnapshot } from "@fleetfrog/protocol/projects";
@@ -98,4 +99,11 @@ export const SessionAnswer = Schema.Struct({
     }),
   ),
   link: Schema.String,
+});
+
+const { duration, ...prompt } = SessionTimeline.fields.prompts.value.fields;
+
+export const TimelineAnswer = Schema.Struct({
+  ...SessionTimeline.fields,
+  prompts: Schema.Array(Schema.Struct({ ...prompt, durationMs: duration, link: Schema.String })),
 });

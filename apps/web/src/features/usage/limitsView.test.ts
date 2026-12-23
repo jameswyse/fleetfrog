@@ -6,6 +6,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   describeAvailableResets,
   describeBalance,
+  describeSpending,
   describeWindow,
   tellApart,
 } from "./limitsView.ts";
@@ -62,6 +63,19 @@ test("a balance is never rounded up or shown as nothing while some is left", () 
     [balance(1240.9), balance(0.4), balance(null), balance(null, true)],
     ["1,240", "<1", "Available", "Unlimited"],
   );
+});
+
+test("spending never makes one currency look like another", () => {
+  const spent = (currency: string) => describeSpending({ used: 12.5, limit: null, currency }).spent;
+
+  assert.equal(new Set(["USD", "AUD", "CAD"].map(spent)).size, 3);
+});
+
+test("spending names its limit when it has one", () => {
+  const note = (limit: number | null) => describeSpending({ used: 0, limit, currency: "USD" }).note;
+
+  assert.equal(note(null), "Pay as you go");
+  assert.match(note(50), /^Pay as you go, \D+50\.00 limit$/);
 });
 
 test("accounts of one agent are told apart by computer, then by folder", () => {
