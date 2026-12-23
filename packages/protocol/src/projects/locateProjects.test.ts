@@ -135,7 +135,12 @@ test("a repository key from list finds its project, whatever its host and path l
   const [project] = snapshot.projects;
   assert(project);
 
-  for (const key of ["remote:nas/garden/tools", "remote:example.test/a#b", "root:4b825dc6"]) {
+  for (const key of [
+    "remote:nas/garden/tools",
+    "remote:example.test/a#b",
+    "remote:example.test/shop ",
+    "root:4b825dc6",
+  ]) {
     const linked = { ...project, links: [{ ...link, key }] };
     assert.match(locate({ remote: key }, { ...snapshot, projects: [linked] }), [
       { projectId: orchard, links: [{ key }] },
