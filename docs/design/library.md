@@ -34,7 +34,7 @@ FleetFrog doesn't collect files by itself. A document that Claude Code wrote in 
 
 Agents get three tools, on the command line and MCP, with the same access rules as the dashboard.
 
-- **Search** by title, project, type, machine and date, and by the text inside Markdown, HTML and other text files. Results name the item, its latest version and any result that points to it. Text inside PDFs can follow.
+- **Search** by title, project, type, machine and date, and by the text inside Markdown, HTML and other text files. Results name the item, its latest version and any result that points to it. Text inside PDFs can follow. A search shorter than three characters looks only at titles, and text files over 1 MiB are found by title and file name.
 - **Read** a version. Text comes back a page at a time and an image comes back as an image. Anything else returns its details and a download address.
 - **Download** a version to a folder with the command line, with every file under its original name. This is how an agent picks up a model to edit it. MCP returns a short-lived address for the same files.
 
@@ -101,6 +101,8 @@ Public links need a separate address, so that a public page never shares one wit
 | Share publicly, once built | Yes                  | No                   | No                        |
 
 A client limited to some projects sees only their items. An item without a project is visible to you and to clients that can read every project. A link to a session follows that session's own access rules.
+
+Deleting a project keeps its items, which then have no project. Deleting an account erases its items and their files, including anything in the trash.
 
 ## Order of work
 

@@ -35,7 +35,15 @@ export const boundedFileCalls = Effect.gen(function* () {
   const permits = Semaphore.makeUnsafe(Math.max(1, Math.floor(threads / 2)));
   const stalled = new Set<object>();
 
-  return <A>(
+  const finish = (run: () => Promise<void>) =>
+    Effect.tryPromise({ try: run, catch: failure }).pipe(
+      Semaphore.withPermits(permits, 1),
+      Effect.ignore,
+      Effect.forkDetach,
+      Effect.asVoid,
+    );
+
+  const attempt = <A>(
     run: () => Promise<A>,
     {
       patience = defaultPatience,
@@ -82,6 +90,8 @@ export const boundedFileCalls = Effect.gen(function* () {
           ),
     );
   };
+
+  return { attempt, finish };
 });
 
 export type FileCallError = FileCallStalled | FileCallFailed | FileMissing;

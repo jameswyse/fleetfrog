@@ -66,6 +66,11 @@ function disposition(path: string, attached: boolean) {
   return `${attached ? "attachment" : "inline"}; filename="${plain}"; filename*=UTF-8''${encoded}`;
 }
 
+const alreadyHas = (request: HttpServerRequest.HttpServerRequest, etag: string) =>
+  request.headers["if-none-match"]
+    ?.split(",")
+    .some((tag) => tag.trim().replace(/^W\//u, "") === etag) ?? false;
+
 const VersionNumber = Schema.FiniteFromString.check(
   Schema.isInt(),
   Schema.isBetween({ minimum: 1, maximum: 2 ** 31 - 1 }),
@@ -90,7 +95,9 @@ const decodeFile = Schema.decodeUnknownEffect(
 );
 
 const decodePreview = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ mediaType: ImageMediaType, data: Schema.Uint8Array })),
+  Schema.Array(
+    Schema.Struct({ mediaType: ImageMediaType, data: Schema.Uint8Array, save: Schema.String }),
+  ),
 );
 
 const openVersion = Effect.fnUntraced(function* () {
@@ -149,9 +156,7 @@ const serveFile = Effect.gen(function* () {
     etag,
   };
 
-  if (
-    headers["if-none-match"]?.split(",").some((tag) => tag.trim().replace(/^W\//u, "") === etag)
-  ) {
+  if (alreadyHas(request, etag)) {
     return HttpServerResponse.empty({ status: 304, headers: described });
   }
 
@@ -194,17 +199,21 @@ const servePreview = Effect.gen(function* () {
     return notFound;
   }
 
-  const [preview] = yield* sql`select p.media_type as "mediaType",p.data
+  const [preview] = yield* sql`select p.media_type as "mediaType",p.data,p.save_id as save
     from ${version} join library_previews p on p.save_id=v.save_id`.pipe(
     Effect.flatMap(decodePreview),
   );
 
-  return preview
-    ? HttpServerResponse.uint8Array(preview.data, {
-        contentType: preview.mediaType,
-        headers: { "cache-control": "private, max-age=3600" },
-      })
-    : notFound;
+  if (!preview) {
+    return notFound;
+  }
+
+  const etag = `"${preview.save}"`;
+  const headers = { "cache-control": privately, etag };
+
+  return alreadyHas(yield* HttpServerRequest.HttpServerRequest, etag)
+    ? HttpServerResponse.empty({ status: 304, headers })
+    : HttpServerResponse.uint8Array(preview.data, { contentType: preview.mediaType, headers });
 }).pipe(transaction);
 
 const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>

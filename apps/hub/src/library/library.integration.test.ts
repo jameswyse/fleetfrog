@@ -2,11 +2,12 @@ import { randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import path from "node:path";
 
-import { Effect } from "effect";
+import { Array as Arr, Effect } from "effect";
 import { assert, test } from "ubqtest";
 
 import {
   libraryPreviewAddress,
+  maximumFileBytes,
   type FilesUnavailable,
   type LibrarySave,
 } from "@fleetfrog/protocol/library/libraryItem";
@@ -194,6 +195,71 @@ test(
 );
 
 test(
+  "a file still arriving when its save is cancelled or its client revoked is never published",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, start, put, beginPut, download, dashboard, libraryUpkeep, sql } =
+        yield* librarySetup;
+
+      const contents = { "a.txt": "first file", "b.txt": "second file" };
+      const input = newItem(contents);
+      const cancelled = yield* start(editor.client, input);
+      const arriving = yield* beginPut(cancelled.address, "a.txt", contents["a.txt"]);
+      yield* editor.client("CancelLibrarySave", input);
+      const again = yield* start(editor.client, input);
+      assert.equal((yield* arriving.finish)._tag, "LibraryUploadClosed");
+      assert.match(yield* put(again.address, "b.txt", contents["b.txt"]), { waiting: ["a.txt"] });
+      yield* put(again.address, "a.txt", contents["a.txt"]);
+      yield* libraryUpkeep.sweep;
+      const response = yield* download({ item: again.item, version: 1 }, "a.txt");
+      assert.equal(yield* Effect.promise(() => response.text()), contents["a.txt"]);
+
+      const revoked = yield* start(editor.client, newItem(report));
+      const arrivingLater = yield* beginPut(revoked.address, "report.md", report["report.md"]);
+      yield* sql`delete from project_grants where id=${editor.id}`;
+      assert.equal((yield* arrivingLater.finish)._tag, "LibraryUploadClosed");
+      assert.deepEqual(
+        (yield* dashboard("LibraryItems", list)).items.map(({ item }) => item),
+        [again.item],
+      );
+    }),
+  ),
+);
+
+test(
+  "saves started together can't promise more space than the storage can spare",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, save, libraryDirectory, librarySettings } = yield* librarySetup;
+      yield* save(report);
+      yield* librarySettings.update({ maximumFileBytes: maximumFileBytes.highest });
+      const { bavail, bsize } = yield* Effect.promise(() => fs.statfs(libraryDirectory));
+      const size = Math.floor(bavail * bsize * 0.06);
+
+      const file = (index: number) => ({ path: `${index}.bin`, size, sha256: sha256("") });
+      const files = [file(0), ...Arr.makeBy(9, (index) => file(index + 1))] as const;
+
+      const replies = yield* Effect.forEach(
+        Arr.range(1, 4),
+        () =>
+          editor.client("StartLibrarySave", { ...newItem(report), files }).pipe(
+            Effect.catchTag("LibraryFull", Effect.succeed),
+            Effect.map(({ _tag }) => _tag),
+          ),
+        { concurrency: "unbounded" },
+      );
+
+      assert.deepEqual(replies.toSorted(), [
+        "LibraryFull",
+        "LibraryFull",
+        "LibraryFull",
+        "Uploading",
+      ]);
+    }),
+  ),
+);
+
+test(
   "simultaneous uploads of one undeclared file can't leave contents that don't match its checksum",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -276,7 +342,9 @@ test(
         total: 1,
       });
       assert.equal((yield* download(mine, "report.md", { headers })).status, 200);
-      assert.equal((yield* request(libraryPreviewAddress(mine.item, 1), { headers })).status, 200);
+      const preview = yield* request(libraryPreviewAddress(mine.item, 1), { headers });
+      assert.equal(preview.status, 200);
+      assert(preview.headers.get("cache-control")?.includes("no-cache"));
 
       const missing = randomUUID();
       const absent = yield* Effect.flip(client("LibraryItem", { item: missing }));
@@ -503,6 +571,37 @@ test(
 );
 
 test(
+  "a sweep that can't leave its note still erases, and the next one doesn't mistake it for a restore",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, save, start, put, libraryDirectory, libraryUpkeep } =
+        yield* librarySetup;
+
+      const erased = { item: (yield* save(report)).item, version: null };
+      const trashed = { item: (yield* save(report)).item, version: null };
+      const open = yield* start(editor.client, newItem(report));
+      yield* dashboard("TrashFromLibrary", trashed);
+      yield* dashboard("TrashFromLibrary", erased);
+      yield* dashboard("EraseFromLibrary", erased);
+      const trash = yield* dashboard("LibraryTrash", {});
+
+      const incoming = path.join(libraryDirectory, "incoming");
+      yield* Effect.promise(() => fs.chmod(incoming, 0o555));
+      assert.equal((yield* Effect.flip(libraryUpkeep.sweep))._tag, "LibraryUnavailable");
+      yield* Effect.promise(() => fs.chmod(incoming, 0o755));
+      yield* libraryUpkeep.sweep;
+
+      assert.deepEqual(
+        yield* Effect.promise(() => fs.readdir(path.join(libraryDirectory, "items"))),
+        [trashed.item],
+      );
+      assert.deepEqual(yield* dashboard("LibraryTrash", {}), trash);
+      assert.equal((yield* put(open.address, "report.md", report["report.md"]))._tag, "Saved");
+    }),
+  ),
+);
+
+test(
   "when the storage goes away, files are refused, nothing is written or erased, and lists still work",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -557,6 +656,43 @@ test(
 );
 
 test(
+  "starting again with empty storage lists every lost file and forgets unfinished saves",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, save, start, put, libraryDirectory, libraryUpkeep, sql } =
+        yield* librarySetup;
+
+      const lost = yield* save(report);
+      const unfinished = newItem({ "a.txt": "a", "b.txt": "b" });
+      yield* put((yield* start(editor.client, unfinished)).address, "a.txt", "a");
+      yield* libraryUpkeep.sweep;
+
+      yield* Effect.promise(() => fs.rm(libraryDirectory, { recursive: true }));
+      yield* Effect.promise(() => fs.mkdir(libraryDirectory));
+      const script = path.join(import.meta.dirname, "../../sql/empty-library.sql");
+      const lines = (yield* Effect.promise(() => fs.readFile(script, "utf8"))).trim().split("\n");
+      assert.deepEqual([lines.at(0), lines.at(-1)], ["begin;", "commit;"]);
+      yield* Effect.forEach(lines.slice(1, -1), (line) => sql.unsafe(line)).pipe(
+        sql.withTransaction,
+      );
+
+      const [missing] =
+        yield* sql`select count(*)::integer as files from library_files where missing`;
+
+      assert.deepEqual(missing, { files: 1 });
+
+      const upload = yield* start(editor.client, newItem(report));
+      yield* libraryUpkeep.sweep;
+      assert.equal((yield* put(upload.address, "report.md", report["report.md"]))._tag, "Saved");
+      assert.match(yield* dashboard("MissingLibraryFiles", {}), [
+        { item: lost.item, paths: ["report.md"] },
+      ]);
+      assert.match(yield* start(editor.client, unfinished), { waiting: ["a.txt", "b.txt"] });
+    }),
+  ),
+);
+
+test(
   "after an older database is restored, no newer file is erased and missing files are listed",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -583,7 +719,7 @@ test(
       yield* sql`update library_items set trashed_at=now()-interval '40 days' where id=${restored.item}`;
       yield* sql`insert into library_removals(folder,item_id)
         select folder,item_id from library_versions where item_id=${lost.item}`;
-      yield* sql`update library_storage set sweep=gen_random_uuid()`;
+      yield* sql`update library_storage set sweeps=sweeps-1`;
       yield* libraryUpkeep.sweep;
 
       const items = path.join(libraryDirectory, "items");

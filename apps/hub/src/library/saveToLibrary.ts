@@ -26,7 +26,7 @@ import { ProjectStore } from "../projects/projectStore.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { claimLibrary, requireLibrary } from "./installedLibrary.ts";
 import { libraryEditor, projectsReady, requireProject, transaction } from "./libraryAccess.ts";
-import { LibraryStorage } from "./libraryStorage.ts";
+import { LibraryStorage, type StorageSpace } from "./libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "./saveContents.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
@@ -67,6 +67,7 @@ const decodeSave = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       published: Schema.Boolean,
+      allowed: Schema.Boolean,
       expected: Schema.Int,
       latest: Schema.Int,
       waiting: Schema.Boolean,
@@ -208,14 +209,16 @@ const refuseUnsuitable = Effect.fnUntraced(function* (
   return undefined;
 });
 
-const requireSpace = Effect.fnUntraced(function* ({ files }: LibrarySave) {
+const requireSpace = Effect.fnUntraced(function* (
+  { files }: LibrarySave,
+  { free, total }: StorageSpace,
+) {
   const sql = yield* SqlClient.SqlClient;
-  const { space } = yield* LibraryStorage;
-  const { free, total } = yield* space;
+  yield* sql`select pg_advisory_xact_lock(hashtextextended('library space',0))`;
 
   const [reserved] = yield* sql`select coalesce(sum(f.size),0)::float8 as bytes
     from library_files f join library_versions v using(save_id)
-    where v.number is null and not f.received and v.expires_at>clock_timestamp()`.pipe(
+    where v.number is null and not f.received`.pipe(
     Effect.flatMap(
       Schema.decodeUnknownEffect(Schema.Tuple([Schema.Struct({ bytes: Schema.Finite })])),
     ),
@@ -254,13 +257,19 @@ export const startSave = Effect.fn("Library.startSave")(function* (input: Librar
   yield* refuseUnsuitable(caller, input);
   yield* projectsReady(project);
   yield* claimLibrary;
-  yield* requireSpace(input);
+  const space = yield* LibraryStorage.use((storage) => storage.space);
 
   return yield* transaction(
     Effect.gen(function* () {
       const latest = yield* resume;
 
-      return latest.progress ?? (yield* insertSave(latest.caller, input, request));
+      if (latest.progress) {
+        return latest.progress;
+      }
+
+      yield* requireSpace(input, space);
+
+      return yield* insertSave(latest.caller, input, request);
     }),
   );
 });
@@ -290,6 +299,9 @@ export const cancelSave = Effect.fn("Library.cancelSave")(function* ({
   }
 }, transaction);
 
+const stillAllowed = (sql: SqlClient.SqlClient) => sql`(v.saved_by is null or exists (
+  select 1 from project_grants g where g.owner=i.owner and g.id=v.saved_by and g.access='edit'))`;
+
 const openUpload = Effect.fnUntraced(function* (token: string, path: string) {
   const sql = yield* SqlClient.SqlClient;
   const { removing } = yield* ProjectStore;
@@ -298,8 +310,7 @@ const openUpload = Effect.fnUntraced(function* (token: string, path: string) {
       update library_versions v set expires_at=clock_timestamp()+${uploadsClose}::interval
       from library_items i
       where i.id=v.item_id and v.token_hash=${hashGrant(token)} and v.expires_at>clock_timestamp()
-        and (v.saved_by is null or exists (select 1 from project_grants g
-          where g.owner=i.owner and g.id=v.saved_by and g.access='edit'))
+        and ${stillAllowed(sql)}
       returning v.save_id,v.item_id,v.folder,i.owner,i.trashed_at is not null as trashed
     )
     select save_id as save,item_id as item,folder,owner,trashed,
@@ -323,14 +334,15 @@ const openUpload = Effect.fnUntraced(function* (token: string, path: string) {
 }, transaction);
 
 const agreeOnContents = Effect.fnUntraced(function* (
-  { save }: Upload,
+  { folder }: Upload,
   path: string,
   sha256: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [agreed] = yield* sql`update library_files set sha256=coalesce(sha256,${sha256})
-    where save_id=${save} and path=${path} returning sha256=${sha256} as same`;
+  const [agreed] = yield* sql`update library_files f set sha256=coalesce(sha256,${sha256})
+    from library_versions v where v.save_id=f.save_id and v.folder=${folder} and path=${path}
+    returning sha256=${sha256} as same`;
 
   if (!agreed) {
     return yield* new LibraryUploadClosed();
@@ -368,17 +380,24 @@ const finishFile = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const { save, item, folder } = upload;
   yield* sql`select 1 from library_items where id=${item} for update`;
-  yield* sql`update library_files set received=true,body=${body} where save_id=${save} and path=${path}`;
+  yield* sql`update library_files f set received=true,body=${body}
+    from library_versions v where v.save_id=f.save_id and v.folder=${folder} and path=${path}`;
 
   const [found] =
-    yield* sql`select v.number is not null as published,v.expected,v.kind,${latestVersion(sql)} as latest,
+    yield* sql`select v.number is not null as published,${stillAllowed(sql)} as allowed,v.expected,v.kind,${latestVersion(sql)} as latest,
       exists (select 1 from library_files f where f.save_id=v.save_id and not received) as waiting
     from library_versions v join library_items i on i.id=v.item_id
-    where v.save_id=${save}`.pipe(Effect.flatMap(decodeSave));
+    where v.folder=${folder}`.pipe(Effect.flatMap(decodeSave));
 
   if (!found) {
     yield* sql`insert into library_removals(folder,item_id) values (${folder},${item})
       on conflict do nothing`;
+
+    return Result.fail(new LibraryUploadClosed());
+  }
+
+  if (!found.published && !found.allowed) {
+    yield* deleteSave(save);
 
     return Result.fail(new LibraryUploadClosed());
   }

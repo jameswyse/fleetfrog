@@ -89,7 +89,7 @@ fi
 host install < "$work/owner"
 probe write < "$work/owner" > "$work/client"
 probe checkpoint < "$work/client" > "$work/project.sha256"
-probe library < "$work/client"
+probe library-save < "$work/client"
 identity > "$work/identity"
 gateway="$FLEETFROG_STATE/alchemy/state/FleetFrogProjects/v1/RunnerGatewayToken.json"
 mv "$gateway" "$work/gateway"
@@ -159,7 +159,7 @@ host upgrade
 [[ $(docker inspect "$(task_id Hub)" --format '{{.Config.Labels.drill}}') == upgrade ]]
 identity | cmp "$work/identity" -
 verify
-probe library < "$work/client"
+probe library-read < "$work/client"
 docker exec -i "$(task_id Hub)" tar -C /tmp -xf - < "$work/pairings"
 probe revoke < "$work/client" > "$work/purges"
 machines remove
@@ -173,10 +173,14 @@ mkdir -m 777 "$library"
 if host library "$library"; then fail "The Library moved before its files were copied."; fi
 docker run --rm --network none --user 1000:1000 --entrypoint cp \
   --mount type=volume,source=fleetfrog-library,target=/library,readonly --mount "type=bind,source=$library,target=/to" \
-  fleetfrog-hub:v1 -R /library/. /to
+  "$(cat "$FLEETFROG_STATE/image")" -R /library/. /to
+lost=$(find "$library/items" -type f)
+mv "$lost" "$work/lost-file"
+if host library "$library"; then fail "The Library moved without one of its files."; fi
+mv "$work/lost-file" "$lost"
 host library "$library"
 host start
-probe library < "$work/client"
+probe library-read < "$work/client"
 [[ $(docker service inspect "$(service_name Hub)" --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{.Source}} {{end}}') == *"$library "* ]]
 if host library empty; then fail "The Library changed while the hub was running."; fi
 host stop

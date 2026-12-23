@@ -37,17 +37,24 @@ move_library() {
     --mount "$from,readonly" --mount "type=bind,source=$folder,target=/to" "$(cat "$state/image")" -ec '
       check=$(mktemp /to/.fleetfrog-check.XXXXXX)
       rm "$check"
-      if [ -e /library/.fleetfrog-library ]; then cmp /library/.fleetfrog-library /to/.fleetfrog-library; fi
+      if [ -e /library/.fleetfrog-library ]; then
+        cmp /library/.fleetfrog-library /to/.fleetfrog-library
+        for copy in library to; do
+          (cd "/$copy" && find items -type f -printf "%s %p\n") > "/tmp/$copy"
+          LC_ALL=C sort -o "/tmp/$copy" "/tmp/$copy"
+        done
+        [ -z "$(LC_ALL=C comm -23 /tmp/library /tmp/to)" ]
+      fi
     ' >/dev/null 2>&1 ||
-    fail "User 1000 must be able to write to $folder, and it must hold a copy of the current Library, including its hidden files. Nothing was changed."
+    fail "User 1000 must be able to write to $folder, and it must hold a complete copy of the current Library, including its hidden files. Nothing was changed."
   printf '%s\n' "$folder" > "$state/library.tmp"
   mv "$state/library.tmp" "$state/library"
   echo "The Library will use $folder from the next start. The earlier files were left in place."
 }
 
 start_library_empty() {
-  hub_sql <<< 'UPDATE library_storage SET claimed = false' >/dev/null 2>&1 || fail "The Library was not changed."
-  echo "The next save will set up the Library's storage again. Earlier items keep their details without their files."
+  hub_sql < apps/hub/sql/empty-library.sql >/dev/null 2>&1 || fail "The Library was not changed."
+  echo "The next save will set up the Library's storage again. Earlier items keep their details without their files, and unfinished saves must start again."
 }
 
 lock_installation() {

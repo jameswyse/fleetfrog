@@ -42,7 +42,7 @@ const unwritable = Effect.mapError((error: FileCallError) =>
 export const folderStorage = Layer.effect(LibraryStorage)(
   Effect.gen(function* () {
     const { libraryDirectory } = yield* HubConfig;
-    const attempt = yield* boundedFileCalls;
+    const { attempt, finish } = yield* boundedFileCalls;
 
     const root = path.resolve(libraryDirectory);
     const incoming = path.join(root, "incoming");
@@ -63,7 +63,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
     const openFile = (name: string, flags: string) =>
       Effect.acquireRelease(
         attempt(() => fs.open(name, flags), { discard: (late) => late.close() }),
-        (handle) => attempt(() => handle.close()).pipe(Effect.ignore),
+        (handle) => finish(() => handle.close()),
       );
 
     const flush = (handle: fs.FileHandle) => attempt(() => handle.sync(), { patience: slowDisk });
