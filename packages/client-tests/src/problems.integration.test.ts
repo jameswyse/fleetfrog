@@ -71,6 +71,12 @@ test(
 
       yield* again();
       yield* dashboard("CloseProblem", { ...change(), problem: seed.recordId, as: "dismissed" });
+      const reworded = { title: "The seed script needs a database", workaround: "Start it first" };
+      const edit = { ...change(), problem: seed.recordId, ...reworded };
+      const refused = yield* call("report-problem", edit);
+      assert(refused.isError);
+      assert.contains(JSON.stringify(refused.content), "problem without title for a known one");
+      yield* dashboard("ReportProblem", edit);
       const known = { title: "The guide is out of date", workaround: "Run it twice", reports: 1 };
       assert.match((yield* located).structuredContent, {
         matches: [
@@ -79,8 +85,7 @@ test(
               { problemId: guide.recordId, ...known, status: "open" },
               {
                 problemId: seed.recordId,
-                title: "The seed script fails",
-                workaround: "Run it twice",
+                ...reworded,
                 reports: 2,
                 status: "dismissed",
               },

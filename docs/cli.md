@@ -84,7 +84,7 @@ fleetfrog-cli record --project-id "$project" --kind result \
   --library '{"item":"5f0c7a52-3c1e-4b8e-9d3a-6f2b1c4d8e90","version":7}'
 ```
 
-To replace a decision or result, pass its `recordId` from `locate` as `--replaces` on a new record of the same kind. The project page shows the five newest records in force. **Show earlier** reveals the rest, including replaced records. Deleting the replacement puts the previous surviving record back in force. Deleting the project removes its records.
+To replace a decision or result, pass its `recordId` from `locate` as `--replaces` on a new record of the same kind. The project page shows the five newest records in force, and **Show all** reveals the rest. A record that replaced others has a link to its earlier versions. Deleting the replacement puts the previous surviving record back in force. Deleting the project removes its records.
 
 FleetFrog looks for the complete `Recorded` reply in collected tool results, even inside wrapper output. A retry returns `Unchanged` and cannot establish a link. A fork can only claim records made after the hub first saw it. If the reply is missing, appears in two unrelated sessions or belongs to a session you can't read, you'll see `source: null`.
 
@@ -106,7 +106,7 @@ fleetfrog-cli report-problem --project-id "$project" \
 fleetfrog-cli problems --project-id "$project" --limit 3
 ```
 
-If you hit a known problem, add to it with its `problemId` instead of a title. Add `--workaround` only if yours is better, because it replaces the one shown.
+If you hit a known problem, add to it with its `problemId` instead of a title. Add `--workaround` only if yours is better, because it replaces the one shown. Only the owner can reword what goes wrong, in the dashboard.
 
 ```bash
 fleetfrog-cli report-problem --project-id "$project" --problem "$problem"

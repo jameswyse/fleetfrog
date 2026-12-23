@@ -274,3 +274,79 @@ test(
     }),
   ),
 );
+
+test(
+  "an edit from the owner changes what everyone reads without counting as a report, and only the owner can retitle",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, reader, project, owner, url, database } = yield* setup;
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const read = reader.client("ReadProblems", { projectId: project });
+      const { recordId: problem } = yield* editor.client("ReportProblem", newProblem(project));
+
+      const fix = () =>
+        editor.client("CloseProblem", {
+          projectId: project,
+          commandId: randomUUID(),
+          problem,
+          as: "fixed",
+        });
+
+      const { recordId: closing } = yield* fix();
+      const [before] = yield* read;
+      assert(before);
+
+      const wording = {
+        title: "The seed script fails without a database",
+        workaround: "Run the start script first.",
+      };
+
+      const edit = { ...again(project, problem), ...wording };
+      assert.equal((yield* Effect.flip(editor.client("ReportProblem", edit)))._tag, "Denied");
+      yield* dashboard("ReportProblem", edit);
+      assert.equal((yield* dashboard("ReportProblem", edit)).status, "Unchanged");
+      assert.deepEqual(yield* read, [{ ...before, ...wording }]);
+
+      yield* dashboard("DeleteRecord", { projectId: project, recordId: closing });
+      assert.match(yield* read, [{ ...wording, status: "open", cameBack: false, closing: null }]);
+      yield* fix();
+
+      const theirs = "Wait for the port to open.";
+      yield* editor.client("ReportProblem", { ...again(project, problem), workaround: theirs });
+      assert.match(yield* read, [
+        {
+          title: wording.title,
+          workaround: theirs,
+          reports: 2,
+          status: "open",
+          cameBack: true,
+          reportedBy: editor.id,
+        },
+      ]);
+
+      const own = yield* dashboard(
+        "ReportProblem",
+        newProblem(project, "The guide is out of date"),
+      );
+
+      assert.match(
+        (yield* read).find(({ problemId }) => problemId === own.recordId),
+        { reports: 1, reportedBy: null, status: "open" },
+      );
+
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      assert.deepEqual(
+        (yield* recordedEntries(sql, ["Projects"])).slice(-7).map(({ detail }) => detail?.change),
+        [
+          "ProblemReported",
+          "ProblemFixed",
+          "ProblemEdited",
+          "ProblemReopened",
+          "ProblemFixed",
+          "ProblemReported",
+          "ProblemReported",
+        ],
+      );
+    }),
+  ),
+);
