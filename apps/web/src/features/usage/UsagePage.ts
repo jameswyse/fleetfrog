@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -9,6 +9,7 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import {
@@ -64,6 +65,7 @@ const Message = UiSchema.TaggedEnum({
   Drilled: { by: UsageGrouping, id: GroupId },
   Sorted: { sort: UsageSort, ascending: Schema.Boolean },
   Received: { period: UsagePeriod },
+  Refined: {},
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
   ChoseColumns: { columns: Schema.Array(Schema.Literals(usageColumns)) },
   FinishedSave: { state: SaveState },
@@ -135,6 +137,7 @@ export const UsageView = Html.component({
     colored: Schema.NullOr(UsageGrouping),
     colors: Schema.Array(Schema.String),
     saved: SaveState,
+    refined: Schema.Boolean,
   }),
   message: Message,
   queries: {
@@ -165,7 +168,10 @@ export const UsageView = Html.component({
     colored: null,
     colors: [],
     saved: SaveState.Idle(),
+    refined: false,
   }),
+  onPropsChange: ({ route }, previous) =>
+    Equal.equals(route, previous.route) ? undefined : Message.Refined(),
   update: {
     ChoseRange: ($, { range }) =>
       $.run(
@@ -233,6 +239,7 @@ export const UsageView = Html.component({
           shownMeasure(period, $.props.route.search.measure),
         ),
       }),
+    Refined: ($) => $.evolve({ refined: true }),
     ToggledMenu: ($, { menu, open }) =>
       $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
     ChoseColumns: ($, { columns }) =>
@@ -244,7 +251,7 @@ export const UsageView = Html.component({
     FinishedSave: ($, { state }) => $.evolve({ saved: state }),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
-  view: (h, { menu, colored, colors: held, saved }) => {
+  view: (h, { menu, colored, colors: held, saved, refined }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
     const { projects, models, preferences } = h.queries;
@@ -264,7 +271,10 @@ export const UsageView = Html.component({
 
     const page = h.div.class("w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6").children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
-      LimitsStrip(h, { key: "limits", props: { owner: h.props.owner } }),
+      LimitsStrip(h, {
+        key: "limits",
+        props: { owner: h.props.owner, holdsPage: !refined && !AsyncResult.isFailure(usage) },
+      }),
       UsageToolbar(h, {
         range,
         days: chosenDays(route),
@@ -306,24 +316,21 @@ export const UsageView = Html.component({
       }),
     );
 
-    if (AsyncResult.isFailure(usage) && !usage.waiting) {
+    if (AsyncResult.isFailure(usage) && period === null) {
       return page.children(
-        h.div
-          .class("flex flex-col items-center gap-3 py-16 text-ink-muted")
-          .children(
-            h.p.attr("role", "alert").children("Unable to load usage."),
-            Button(h, { onPress: Message.Retried() }).children("Try again"),
-          ),
+        h.div.class("flex flex-col items-center gap-3 py-16 text-ink-muted").children(
+          h.p.attr("role", "alert").children("Unable to load usage."),
+          Button(h, {
+            disabled: usage.waiting,
+            focusableWhenDisabled: true,
+            onPress: Message.Retried(),
+          }).children("Try again"),
+        ),
       );
     }
 
     if (period === null || AsyncResult.isInitial(projects)) {
-      return page.children(
-        h.p
-          .attr("role", "status")
-          .class("py-16 text-center text-ink-muted")
-          .children("Loading usage…"),
-      );
+      return page.children(refined ? PanelLoading(h, "Loading usage…") : pageLoadingMark(h));
     }
 
     const replacing =

@@ -45,7 +45,7 @@ const archives: Fleet = {
 
 test("Archive distinguishes a missing snapshot from an empty list", () => {
   const archive = HtmlScene.start(ArchivePage, archiveProps);
-  assert(archive.query(Locator.text("Waiting for the hub…")));
+  assert(archive.query(Locator.attr("data-loading", "page")));
   archive.loaded("hub", live(fleet)).loaded("runs", noRuns);
   assert(archive.query(Locator.text("Nothing is archived")));
   assert.equal(

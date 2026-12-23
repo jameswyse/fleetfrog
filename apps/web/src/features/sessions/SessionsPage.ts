@@ -64,14 +64,6 @@ export const SessionsPage = Html.component({
 
       const failure = count === null ? failureOf(purges) : undefined;
 
-      const alert =
-        failure !== undefined &&
-        h.p
-          .key("failure")
-          .attr("role", "alert")
-          .class("px-4 pt-4 text-sm text-danger sm:px-8")
-          .children(describeFailure(failure, "load sessions"));
-
       const page = h.div.class("flex flex-1 flex-col");
 
       const heading = h.h1
@@ -79,13 +71,19 @@ export const SessionsPage = Html.component({
         .class("sr-only")
         .children("Sessions");
 
-      if (failure?._tag === "Denied") {
-        return page.children(alert, heading);
+      if (failure !== undefined) {
+        return page.children(
+          h.p
+            .key("failure")
+            .attr("role", "alert")
+            .class("px-4 pt-4 text-sm text-danger sm:px-8")
+            .children(describeFailure(failure, "load sessions")),
+          heading,
+        );
       }
 
       return route._tag === "Session"
         ? page.children(
-            alert,
             SessionReader(h, {
               key: route.params.session,
               props: {
@@ -97,7 +95,7 @@ export const SessionsPage = Html.component({
               },
             }),
           )
-        : page.children(alert, heading, h.children.overview());
+        : page.children(heading, h.children.overview());
     },
   })
   .pipe(Component.provide(Purges.layer));

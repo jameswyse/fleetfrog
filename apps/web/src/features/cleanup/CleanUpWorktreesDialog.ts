@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { folderName } from "#/ui/folderName.ts";
+import { LineLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -44,6 +45,13 @@ function reviewList(
     h.p(
       `Each worktree's folder is removed from ${machine}, and its branch moves to the Trash, where you can restore it until you empty it.`,
     ),
+    h.p
+      .attr("role", "status")
+      .class("sr-only")
+      .children(
+        checks.some(({ check }) => check._tag === "Checking") &&
+          h.span.class("appears-late").children("Checking worktrees…"),
+      ),
     h.ul.class("max-h-[50vh] space-y-3 overflow-y-auto overscroll-contain").children(
       checks.map(({ worktree, check }) =>
         h.li
@@ -61,10 +69,7 @@ function reviewList(
             h.p
               .class("text-xs text-ink-muted")
               .children(
-                check._tag === "Checking" &&
-                  h.span
-                    .class("inline-flex items-center gap-1.5")
-                    .children(Spinner(h), "Checking…"),
+                check._tag === "Checking" && LineLoading(h, "Checking…"),
                 check._tag === "Removable" && cleanUpLosses(check.inspection),
                 check._tag === "Kept" &&
                   h.span.class("text-changes").children("Kept. ", check.reason),

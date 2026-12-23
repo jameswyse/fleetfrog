@@ -232,7 +232,7 @@ const makeHub = Effect.gen(function* () {
   return {
     ...makeHubClient(client, yield* Effect.scope),
     fleet: SubscriptionRef.changes(state),
-    runs: SubscriptionRef.changes(runs),
+    runs: SubscriptionRef.changes(runs).pipe(Stream.dropWhile((snapshot) => snapshot === empty)),
   };
 });
 

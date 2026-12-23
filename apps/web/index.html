@@ -8,6 +8,17 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <title>FleetFrog</title>
     <script>
+      document.documentElement.toggleAttribute(
+        "data-opens-settings",
+        /^\/settings(\/|$)/.test(location.pathname),
+      );
+
+      addEventListener(
+        "click",
+        () => document.documentElement.removeAttribute("data-opens-settings"),
+        { capture: true, once: true },
+      );
+
       // Applies this browser's preferences before the first paint, so the page never flashes the
       // other colour scheme or personal details.
       try {
@@ -28,6 +39,7 @@
   </head>
   <body>
     <div id="root"></div>
+    <div class="page-loader" role="status"><p>Loading…</p></div>
     <script type="module" src="/src/effectMain.ts"></script>
   </body>
 </html>

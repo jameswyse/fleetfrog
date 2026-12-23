@@ -249,4 +249,8 @@ export const titles = {
   NotFound: "Page not found",
 } satisfies Record<AppRoute["_tag"], string>;
 
+export function besideSettingsMenu(route: AppRoute) {
+  return /^\/settings(\/|$)/u.test(AppRoute.printPath(route));
+}
+
 export const routing = { routes: AppRoute, restore: false } as const;

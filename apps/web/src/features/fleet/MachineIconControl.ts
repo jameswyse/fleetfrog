@@ -7,6 +7,7 @@ import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { resizeImage } from "#/ui/resizeImage.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -159,13 +160,12 @@ export const MachineIconControl = Html.component({
                 Closed: () => Message.ClosedPicker(),
               },
               fallback: ({ _tag }) =>
-                h.p
-                  .class("py-16 text-center text-ink-muted")
-                  .children(
-                    _tag === "Failure"
-                      ? "Unable to load the icons. Close this and try again."
-                      : "Loading icons…",
-                  ),
+                _tag === "Failure"
+                  ? h.p
+                      .attr("role", "alert")
+                      .class("py-16 text-center text-ink-muted")
+                      .children("Unable to load the icons. Close this and try again.")
+                  : PanelLoading(h, "Loading icons…", "py-16"),
             }),
           ],
         }),
