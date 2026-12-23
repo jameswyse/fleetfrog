@@ -47,7 +47,7 @@
             "@id": "https://fleetfrog.dev/#software",
             "name": "FleetFrog",
             "url": "https://fleetfrog.dev/",
-            "description": "A self-hosted dashboard for the computers you develop on and the coding agents you use there. An agent on each machine reports its Git repositories and its Codex, Claude Code and DeepSeek Harness sessions to a hub. The dashboard shows every repository against every machine, and brings sessions together by project, with an estimate of what they cost at API list prices.",
+            "description": "A self-hosted dashboard for the computers you develop on and the coding agents you use there. An agent on each machine reports its Git repositories and its Codex, Claude Code, DeepSeek Harness and Grok Build sessions to a hub. For Grok Build it reads sessions saved under ~/.cursor/projects, including sessions started through T3 Code, not standalone terminal sessions under ~/.grok/sessions. The dashboard shows every repository against every machine, and brings sessions together by project, with an estimate of what they cost at API list prices.",
             "applicationCategory": "DeveloperApplication",
             "operatingSystem": "Linux, macOS",
             "image": "https://fleetfrog.dev/og.png",
@@ -217,8 +217,10 @@
             Your agents’ work, in one place
           </h2>
           <p class="section-lead max-w-[40rem]">
-            FleetFrog collects your Codex, Claude Code and DeepSeek Harness sessions from every
-            machine. Change tools or computers, and the history stays.
+            FleetFrog brings together Codex, Claude Code, DeepSeek Harness and Grok Build sessions
+            from your machines. It collects Grok Build sessions saved in
+            <code>~/.cursor/projects</code>, including those started through T3 Code. It skips
+            terminal sessions in <code>~/.grok/sessions</code>.
           </p>
         </div>
         <div class="mt-16 grid gap-20 sm:mt-20 sm:gap-28">
@@ -251,11 +253,11 @@
             <div
               class="page-width grid gap-x-16 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:items-baseline"
             >
-              <h3 class="feature-title">Every session, searchable</h3>
+              <h3 class="feature-title">Search across sessions</h3>
               <p class="section-lead">
-                Search Codex, Claude Code and DeepSeek Harness sessions from all your machines, then
-                read the conversation with its tool calls. You can let your agents read them too,
-                through the command line or MCP.
+                Search Codex, Claude Code, DeepSeek Harness and Grok Build sessions from all your
+                machines, then read the conversation with its tool calls. You can let your agents
+                read them too, through the command line or MCP.
               </p>
             </div>
             <div class="mx-auto mt-6 max-w-[76rem] px-2 sm:px-4">

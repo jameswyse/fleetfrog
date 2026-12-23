@@ -81,19 +81,10 @@ fn read_deepseek() -> io::Result<Vec<Value>> {
 
 #[test]
 fn readers_record_the_events_the_hub_is_tested_with() {
-    let recorded = json!({
-        "codex": read_codex().unwrap(),
-        "deepseek": read_deepseek().unwrap(),
-        "claude-code": read_claude().unwrap(),
-    });
     let examples: Value = serde_json::from_str(EXAMPLES).unwrap();
-
-    assert_eq!(
-        recorded,
-        examples,
-        "{}",
-        serde_json::to_string_pretty(&recorded).unwrap()
-    );
+    assert_eq!(json!(read_codex().unwrap()), examples["codex"]);
+    assert_eq!(json!(read_deepseek().unwrap()), examples["deepseek"]);
+    assert_eq!(json!(read_claude().unwrap()), examples["claude-code"]);
 }
 
 #[test]

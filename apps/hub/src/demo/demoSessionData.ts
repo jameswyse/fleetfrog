@@ -7,6 +7,7 @@ import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { DemoMachineKey } from "./demoFleetData.ts";
 
 export const demoAgents = {
+  grok: { tool: "grok-build", model: "grok-4.7" },
   flash: { tool: "deepseek", model: fireworksFlash },
   opus: { tool: "claude-code", model: "claude-opus-5-6" },
   sonnet: { tool: "claude-code", model: "claude-sonnet-5-6" },
@@ -353,7 +354,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
   {
     repository: "design-system",
     machine: "macbook",
-    agent: "opus",
+    agent: "grok",
     hoursAgo: 20,
     minutes: 41,
     turns: [
