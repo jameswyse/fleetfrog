@@ -378,10 +378,12 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
       };
     });
 
-    yield* sql`insert into history_events ${sql.insert(rows)}
+    yield* sql`insert into history_events as e ${sql.insert(rows)}
       on conflict(owner,session,ordinal) do update
       set kind=excluded.kind,body=excluded.body,prompt=excluded.prompt,details=excluded.details,
-          record_receipts=excluded.record_receipts`;
+          record_receipts=excluded.record_receipts
+      where (e.kind,e.body,e.prompt,e.details,e.record_receipts) is distinct from
+        (excluded.kind,excluded.body,excluded.prompt,excluded.details,excluded.record_receipts)`;
   }
 
   if (Array.isArrayNonEmpty(parts)) {
