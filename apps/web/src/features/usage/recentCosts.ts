@@ -18,7 +18,7 @@ interface GroupCost {
 export interface RecentCosts {
   readonly groups: ReadonlyMap<string, GroupCost>;
   readonly busiestDay: number;
-  readonly unpriced: number;
+  readonly total: Amount;
   readonly uncounted: number;
 }
 
@@ -63,7 +63,7 @@ export function recentCosts(
   return {
     groups,
     busiestDay: Math.max(0, ...[...groups.values()].flatMap(({ days }) => days)),
-    unpriced: period.total.unpriced,
+    total: amountOf("cost", period.total),
     uncounted: period.uncounted,
   };
 }

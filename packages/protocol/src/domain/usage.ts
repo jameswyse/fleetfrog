@@ -5,7 +5,7 @@ import { Amount, Count } from "./count.ts";
 import { HistoryTool, ProjectId, SessionId, TokenCounts, Usage } from "./history.ts";
 import { MachineId } from "./machine.ts";
 
-export const UsageGrouping = Schema.Literals(["project", "machine", "model", "agent", "day"]);
+export const UsageGrouping = Schema.Literals(["agent", "model", "project", "machine", "day"]);
 export type UsageGrouping = typeof UsageGrouping.Type;
 
 export const UsageDay = CalendarDay.check(Schema.isPattern(/^2/u));

@@ -2,6 +2,7 @@ import { ArrowDown, ArrowUp } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
+import { AmountFigure } from "./AmountFigure.ts";
 import { seriesFill, seriesSwatch } from "./UsageChart.ts";
 import {
   amountText,
@@ -10,9 +11,11 @@ import {
   describeUnpriced,
   groupingLabels,
   groupName,
+  isMinimum,
   GroupPicture,
   measureLabels,
   money,
+  plusMeaning,
   shareText,
   shortMoney,
   wholeNumber,
@@ -28,7 +31,9 @@ import type { UsageNames } from "./usageLabels.ts";
 import type { UsagePeriod, UsageSort } from "./usageView.ts";
 
 const cell =
-  "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-8 ";
+  "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-4 xl:ps-8 ";
+
+const pinned = "max-lg:sticky max-lg:start-0 max-lg:z-1 ";
 
 function columnCell<M>(h: Html.H<M>, column: UsageColumn, row: UsageTotal) {
   const { [column]: amount } = row;
@@ -83,7 +88,8 @@ export function UsageTable<M>(
       })
       .class(
         visibility +
-          "px-1.5 py-1 text-end font-normal first:w-full first:ps-3 first:text-start last:pe-3 sm:px-3 sm:ps-8 sm:first:ps-4 sm:last:pe-4",
+          (column === "name" ? pinned + "max-lg:bg-surface " : "") +
+          "px-1.5 py-1 text-end font-normal first:w-full first:ps-3 first:text-start last:pe-3 sm:px-3 sm:ps-4 xl:ps-8 sm:first:ps-4 sm:last:pe-4",
       )
       .children(
         h.button
@@ -108,18 +114,18 @@ export function UsageTable<M>(
         .attr(
           "title",
           amount.unpriced > 0
-            ? `${amountText(column, amount, "whole")}. ${describeUnpriced(amount.unpriced)}`
-            : amountText(column, amount, "whole"),
+            ? `${amountText(column, amount)}. ${describeUnpriced(amount.unpriced)}`
+            : amountText(column, amount),
         )
-        .children(amountText(column, amount, "compact"));
+        .children(AmountFigure(h, { measure: column, amount }));
     });
 
   const rest = (row: UsageTotal) => [
-    ...columns.map((column) => columnCell(h, column, row)),
     h.td
       .key("sessions")
       .class(cell + "text-ink-muted")
       .children(wholeNumber.format(row.sessions)),
+    ...columns.map((column) => columnCell(h, column, row)),
   ];
 
   const ordered = sortGroups(groups, {
@@ -128,9 +134,11 @@ export function UsageTable<M>(
     name: (id) => (by === "day" ? groupKey(id) : groupName(by, id, names)),
   });
 
-  return h.div
+  const table = h.div
     .attrs({ tabindex: "0", role: "region", "aria-label": `Usage by ${label.toLowerCase()}` })
-    .class("overflow-x-auto rounded-xl border border-line bg-surface")
+    .class(
+      "overflow-x-auto max-sm:scroll-ps-48 sm:max-lg:scroll-ps-64 max-lg:scroll-pe-20 rounded-xl border border-line bg-surface",
+    )
     .children(
       h.table.class("w-full text-sm").children(
         h.thead(
@@ -142,15 +150,17 @@ export function UsageTable<M>(
             h.th
               .key("share")
               .attr("scope", "col")
-              .class("px-1.5 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-8")
+              .class(
+                "px-1.5 ps-3 text-end text-[0.8125rem] font-medium text-ink-muted sm:px-3 sm:ps-4 xl:ps-8",
+              )
               .children(
                 "Share",
                 h.span
                   .class("max-sm:sr-only")
                   .children(` of ${measureLabels[measure].toLowerCase()}`),
               ),
-            columns.map((column) => heading(column, columnLabels[column])),
             heading("sessions", "Sessions"),
+            columns.map((column) => heading(column, columnLabels[column])),
           ),
         ),
         h.tbody.children(
@@ -172,34 +182,37 @@ export function UsageTable<M>(
               h.th
                 .attr("scope", "row")
                 .class(
-                  "max-w-64 py-1.5 ps-3 pe-2 text-start font-semibold sm:max-w-none sm:ps-4 sm:pe-3",
+                  pinned +
+                    "max-w-64 max-lg:bg-surface max-lg:group-hover:bg-surface-raised py-1.5 ps-3 pe-2 text-start font-semibold sm:max-w-none sm:ps-4 sm:pe-3",
                 )
                 .children(
-                  h.span.class("flex min-h-8 min-w-22 items-center gap-2 sm:gap-3").children(
-                    by !== "day" &&
-                      h.span
-                        .attr("aria-hidden", "true")
-                        .class(
-                          "size-2.5 shrink-0 rounded-xs lg:hidden " +
-                            seriesSwatch(color < 0 ? null : color),
-                        ),
-                    h.span
-                      .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
-                      .children(GroupPicture(h, { by, id, names })),
-                    onDrill === null
-                      ? h.span.class("min-w-0 wrap-anywhere").children(name)
-                      : h.button
-                          .attrs({ type: "button", "aria-label": `Show only ${name}` })
+                  h.span
+                    .class("flex min-h-8 min-w-30 sm:min-w-36 items-center gap-2 sm:gap-3")
+                    .children(
+                      by !== "day" &&
+                        h.span
+                          .attr("aria-hidden", "true")
                           .class(
-                            "min-w-0 text-start wrap-anywhere group-hover:text-accent-text after:pointer-events-none after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
-                          )
-                          .children(name),
-                  ),
+                            "size-2.5 shrink-0 rounded-xs lg:hidden " +
+                              seriesSwatch(color < 0 ? null : color),
+                          ),
+                      h.span
+                        .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
+                        .children(GroupPicture(h, { by, id, names })),
+                      onDrill === null
+                        ? h.span.class("min-w-0 wrap-anywhere").children(name)
+                        : h.button
+                            .attrs({ type: "button", "aria-label": `Show only ${name}` })
+                            .class(
+                              "min-w-0 text-start wrap-anywhere group-hover:text-accent-text after:pointer-events-none after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
+                            )
+                            .children(name),
+                    ),
                 ),
               amounts(group, "font-semibold"),
               h.td
                 .key("share")
-                .class(cell + "text-ink-muted")
+                .class(cell + "ps-3 text-ink-muted")
                 .children(
                   h.span.class("flex items-center justify-end gap-3").children(
                     h.svg
@@ -218,18 +231,26 @@ export function UsageTable<M>(
           }),
         ),
         h.tfoot(
-          h.tr
-            .class("border-t border-line bg-surface-raised font-semibold")
-            .children(
-              h.th
-                .attr("scope", "row")
-                .class("py-2.5 ps-3 pe-2 text-start sm:ps-4 sm:pe-3")
-                .children("Total"),
-              amounts(total, ""),
-              h.td.key("share").class(cell),
-              rest(total),
-            ),
+          h.tr.class("border-t border-line bg-surface-raised font-semibold").children(
+            h.th
+              .attr("scope", "row")
+              .class(
+                pinned + "max-lg:bg-surface-raised py-2.5 ps-3 pe-2 text-start sm:ps-4 sm:pe-3",
+              )
+              .children("Total"),
+            amounts(total, ""),
+            h.td.key("share").class(cell),
+            rest(total),
+          ),
         ),
       ),
+    );
+
+  return h.div
+    .class("space-y-2")
+    .children(
+      table,
+      isMinimum(amountOf("cost", total)) &&
+        h.p.class("text-[0.8125rem] text-ink-muted").children(plusMeaning),
     );
 }
