@@ -10,7 +10,7 @@ import { setup, header } from "./testHistory.ts";
 const purgedSession = Effect.gen(function* () {
   const hub = yield* setup;
   const { owner, rpc, key } = hub;
-  const purge = { _tag: "Purge", session: key.session };
+  const purge = { _tag: "Purge", session: key.session, otherCopies: 0 };
   const count = { _tag: "PurgeCount" };
   const first = yield* rpc(owner, purge);
   assert.equal(first.outcome, "Success");
@@ -23,7 +23,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { owner, rpc, key } = yield* setup;
-      const purge = { _tag: "Purge", session: key.session };
+      const purge = { _tag: "Purge", session: key.session, otherCopies: 0 };
       const count = { _tag: "PurgeCount" };
       const before = yield* rpc(owner, count);
       assert.equal(before.outcome, "Success");

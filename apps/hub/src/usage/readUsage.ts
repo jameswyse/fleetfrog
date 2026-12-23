@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { UsageGroup, UsageReport } from "@fleetfrog/protocol/domain/usage";
 
+import { latestCopy } from "../history/copies/conversationCopies.ts";
 import { readableBy, visibleHistory, type HistoryReader } from "../history/visibleHistory.ts";
 import { pricedUsage } from "./pricedUsage.ts";
 import { bucketMillis } from "./usageCounter.ts";
@@ -59,7 +60,8 @@ const usageReport = Effect.fnUntraced(function* (
   const chosenModel =
     filters.model === undefined ? [] : [sql`u.model is not distinct from ${filters.model}::text`];
 
-  const rows = sql`select u.session,s.tool as agent,${groupings[by]} as id,
+  const rows = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
+      s.tool as agent,${groupings[by]} as id,
       to_char(date_trunc(${step},${local}),${format}) as bucket,
       u.input,u.cache_read,u.cache_write,u.output,u.reasoning,
       u.cost,u.saving,u.unpriced
@@ -92,7 +94,7 @@ const usageReport = Effect.fnUntraced(function* (
     totals as (
       select id,agent,
         case when grouping(id)=0 then 'group' when grouping(agent)=0 then 'agent' else 'total' end as level,
-        count(distinct session) as sessions,
+        count(distinct conversation) as sessions,
         coalesce(sum(input),0) as input,
         coalesce(sum(cache_read),0) as "cacheRead",
         coalesce(sum(cache_write),0) as "cacheWrite",
@@ -110,7 +112,8 @@ const usageReport = Effect.fnUntraced(function* (
       from rows group by session
     ), parents as (
       select s.session,p.session as parent
-      from retained_history_sessions s join retained_history_sessions p on p.session=s.parent
+      from retained_history_sessions s
+      join retained_history_sessions p on p.session=coalesce(s.parent,s.copy_of)
       where s.owner=${reader.owner} and ${readableBy(sql, reader, "p")}
     ), ancestors as (
       select session as spender,session from spent

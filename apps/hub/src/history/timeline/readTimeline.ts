@@ -5,6 +5,7 @@ import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { addTokens } from "../../usage/modelResponses.ts";
 import { sessionTotals } from "../../usage/sessionTotals.ts";
+import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { usageFormats } from "../usageFormats.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
@@ -103,7 +104,7 @@ export const readTimeline = Effect.fnUntraced(function* (
 ) {
   const { tool } = yield* openSession(reader, session);
   const { prompts, runs, totals } = yield* measurePrompts(reader, session);
-  const { tokens, cost, complete } = yield* sessionTotals(reader, session);
+  const { tokens, cost, complete } = yield* sessionTotals(reader, [session]);
 
   const throughApps = Map.groupBy(
     (yield* readStartedSessions(reader, session)).filter(({ kind }) => kind === "app"),
@@ -163,5 +164,6 @@ export const readTimeline = Effect.fnUntraced(function* (
     },
     prompts: page,
     after: from + limit < ordered.length ? (page.at(-1)?.ordinal ?? null) : null,
+    earlierCopies: yield* readEarlierCopies(reader, session),
   } satisfies SessionTimeline;
 });

@@ -34,7 +34,9 @@ export function TopSessions<M>(
         .class("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5")
         .children(
           h.h2.attr("id", "top-sessions").class("font-semibold").children(headings[measure]),
-          h.p.class("text-[0.8125rem] text-ink-muted").children("Each one includes its subagents."),
+          h.p
+            .class("text-[0.8125rem] text-ink-muted")
+            .children("Each one includes its subagents and earlier copies."),
         ),
       h.ol
         .class("divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface")

@@ -375,7 +375,10 @@ test(
       const [child] = yield* record([sentFrom("orchard", 10)]);
       const [grandchild] = yield* record([sentFrom("orchard", 12)]);
 
-      assert.equal((yield* rpc(owner, { _tag: "Purge", session: starter })).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session: starter, otherCopies: 0 })).outcome,
+        "Success",
+      );
 
       const { sessions } = yield* client("Sessions", { startedBy: null });
       assert.deepEqual(sessions.map(Struct.pick(["session", "startedBy"])), [

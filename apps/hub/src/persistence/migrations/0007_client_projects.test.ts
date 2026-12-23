@@ -69,7 +69,7 @@ test(
         (yield* Effect.flip(readSession({ owner, projects: [project] }, read)))._tag,
         "Denied",
       );
-      yield* purgeSession(owner, { session });
+      yield* purgeSession(owner, { session, otherCopies: 0 });
       const sql = yield* SqlClient.SqlClient;
       assert.deepEqual(
         yield* sql`select previous_projects from history_sessions where session=${session}`,

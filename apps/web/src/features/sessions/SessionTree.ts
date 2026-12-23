@@ -194,13 +194,13 @@ export function sessionBranch<M>(
   branch: Branch<M>,
 ): View.Content<M, OwnerClient> {
   const { owner, purges, filter, text, view, depth, date, opened, onToggle } = branch;
-  const { session, started } = item;
-  const listId = `started-${session}`;
+  const { conversation, started } = item;
+  const listId = `started-${conversation}`;
   const nests = started > 0 && !isSearchable(text);
-  const expanded = nests && opened.includes(session);
+  const expanded = nests && opened.includes(conversation);
 
   return h.li
-    .key(session)
+    .key(conversation)
     .class(depth === 0 ? "border-line not-first:border-t" : "")
     .children(
       h.div.class("relative").children(
@@ -213,7 +213,7 @@ export function sessionBranch<M>(
               "aria-controls": expanded ? listId : undefined,
               "aria-label": `${plural(started, "session")} started by ${sessionTitle(item)}`,
             })
-            .on("click", onToggle(session))
+            .on("click", onToggle(conversation))
             .class(
               "absolute inset-y-0 z-[1] flex w-11 items-center ps-4 text-ink-muted hover:text-ink focus-visible:-outline-offset-2 @min-[68rem]:w-13 @min-[68rem]:ps-6 " +
                 nestingAt(depth).toggle,
@@ -225,11 +225,11 @@ export function sessionBranch<M>(
       ),
       expanded &&
         StartedSessions(h, {
-          key: session,
+          key: conversation,
           props: {
             owner,
             purges,
-            session,
+            session: conversation,
             expected: started,
             filter,
             view,
