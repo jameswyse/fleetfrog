@@ -120,8 +120,9 @@ test("[deterministic] all dashboard sections load through their route", async ({
   for (const [route, heading] of [
     ["/activity", "History"],
     ["/activity/running", "Running"],
-    ["/cleanup", "Archive"],
-    ["/cleanup/trash", "Trash"],
+    ["/cleanup", "Trash"],
+    ["/trash", "Trash"],
+    ["/repos/archive", "Archive"],
     ["/settings", "Scanning"],
     ["/", "Fleet"],
     ["/repos", "Repos"],
@@ -145,7 +146,7 @@ test("[deterministic] leaving a page saves none of its data in browser history",
   const historyState = () => browser.evaluate<string>("() => JSON.stringify(history.state)");
   const pagesWithSavedData: string[] = [];
 
-  for (const route of ["/settings/cleanup", "/cleanup/archive", "/account"]) {
+  for (const route of ["/settings/cleanup", "/repos/archive", "/account"]) {
     await app.open(route);
     await expect(screen.getByText("Connected", { exact: true })).toBeVisible();
     const stateBeforeLeaving = await historyState();

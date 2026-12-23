@@ -64,7 +64,11 @@ const orNone = <Value extends string>(value: Schema.Codec<Value, string>) =>
     value,
   ]);
 
-const shownFile = { file: Schema.optionalKey(FilePath) };
+const shownItem = {
+  file: Schema.optionalKey(FilePath),
+  project: Schema.optionalKey(ProjectId),
+};
+
 const { item, version } = LibraryRead.Item.fields;
 
 const failure = Schema.optionalKey(Schema.String);
@@ -87,6 +91,7 @@ export const AppRoute = Route.union({
       tab: Schema.optionalKey(Schema.Literal("about")),
     },
   }),
+  Archive: Route.make("/repos/archive"),
   Projects: Route.make("/projects", {
     search: {
       group: Schema.optionalKey(ChosenGroup),
@@ -131,10 +136,13 @@ export const AppRoute = Route.union({
     },
   }),
   LibraryTrash: Route.make("/library/trash"),
-  LibraryItem: Route.make("/library/:item", { params: { item }, search: shownFile }),
+  LibraryItem: Route.make("/library/:item", {
+    params: { item },
+    search: shownItem,
+  }),
   LibraryVersion: Route.make("/library/:item/versions/:version", {
     params: { item, version: Schema.requiredKey(version) },
-    search: shownFile,
+    search: shownItem,
   }),
   Usage: Route.make("/usage", {
     search: {
@@ -154,9 +162,10 @@ export const AppRoute = Route.union({
   Account: Route.make("/account"),
   Activity: Route.make("/activity", { search: activity }),
   Running: Route.make("/activity/running", { search: activity }),
+  Trash: Route.make("/trash"),
   Cleanup: Route.make("/cleanup"),
-  Archive: Route.make("/cleanup/archive"),
-  Trash: Route.make("/cleanup/trash"),
+  CleanupArchive: Route.make("/cleanup/archive"),
+  CleanupTrash: Route.make("/cleanup/trash"),
   Settings: Route.make("/settings"),
   Scanning: Route.make("/settings/scanning"),
   SessionSettings: Route.make("/settings/sessions"),
@@ -188,6 +197,9 @@ export const AppRoute = Route.union({
 });
 export type AppRoute = typeof AppRoute.Type;
 
+export const libraryTrashId = "library";
+export const libraryTrashHref = `${AppRoute.Trash.href()}#${libraryTrashId}`;
+
 export const titles = {
   Home: "Home",
   Repositories: "Repos",
@@ -214,14 +226,16 @@ export const titles = {
   Sessions: "Sessions",
   Session: "Session",
   Library: "Library",
-  LibraryTrash: "Library trash",
+  LibraryTrash: "Trash",
   LibraryItem: "Library item",
   LibraryVersion: "Library item",
   Usage: "Usage",
   Projects: "Projects",
   Project: "Project",
   Settings: "Settings",
-  Cleanup: "Cleanup",
+  Cleanup: "Trash",
+  CleanupArchive: "Archive",
+  CleanupTrash: "Trash",
   NotFound: "Page not found",
 } satisfies Record<AppRoute["_tag"], string>;
 

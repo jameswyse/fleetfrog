@@ -206,7 +206,9 @@ function roleField<M>(h: Html.H<M>, role: Role, reason: string | null) {
     h.p
       .attr("id", "user-role-note")
       .class("text-sm text-ink-muted")
-      .children(reason ?? "Users can't use Cleanup, cleanup actions or Settings."),
+      .children(
+        reason ?? "Users can't use the repos trash, the archive, cleanup actions or Settings.",
+      ),
   );
 }
 

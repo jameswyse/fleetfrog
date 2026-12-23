@@ -110,6 +110,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 ## Library
 
+- **A storage limit for each person.** Every account can save to the Library, and only free disk space limits how much. Let an admin set how much each person can use.
 - **Download a version as one file.** Zip every file in a version, for someone who wants a gallery or a website without opening each file.
 
 ## Integrations

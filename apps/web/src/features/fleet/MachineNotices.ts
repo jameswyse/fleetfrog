@@ -78,7 +78,7 @@ export function MachineNotices<M>(
           TriangleAlert,
           "danger",
           `Disk is ${percent.format(disk)} full, with ${formatDiskSize(usage.disk.totalBytes - diskUsedBytes(usage.disk))} free.`,
-          forwardLink(h, AppRoute.Cleanup.href(), "Open Cleanup"),
+          forwardLink(h, AppRoute.Trash.href(), "Open Trash"),
         ),
       repositories.problems > 0 &&
         notice(

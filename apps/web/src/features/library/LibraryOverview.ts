@@ -4,7 +4,7 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { LibraryBig, Plus, Trash2 } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -382,7 +382,7 @@ export const LibraryOverview = Html.component({
             .class("text-center")
             .children(
               h.a
-                .attr("href", AppRoute.LibraryTrash.href())
+                .attr("href", libraryTrashHref)
                 .class(
                   "inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
                 )
@@ -395,7 +395,9 @@ export const LibraryOverview = Html.component({
               owner: h.props.owner,
               largest: status?.maximumFileBytes ?? null,
               project: chosenProject,
-              projects: [...places.projects].map(([id, { name }]) => ({ id, name })),
+              projects:
+                loadedValue(projects) &&
+                [...places.projects].map(([id, { name }]) => ({ id, name })),
             },
             onEmit: {
               Closed: () => Message.ClosedAdd(),

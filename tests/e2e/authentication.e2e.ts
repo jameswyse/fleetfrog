@@ -184,8 +184,13 @@ test("[deterministic] regular user can use repositories but cannot open administ
   await expect(
     screen
       .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("link", { name: "Cleanup", exact: true }),
+      .getByRole("link", { name: "Fleet", exact: true }),
   ).toHaveCount(0);
+  await screen.getByRole("button", { name: /^Account menu/ }).click();
+  await screen.getByRole("link", { name: "Trash", exact: true }).click();
+  await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
+  await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toHaveCount(0);
+  await app.open("/repos");
   await screen
     .getByRole("row", { name: /^dirty-project / })
     .getByRole("button", { name: /main/ })
@@ -208,7 +213,7 @@ test("[deterministic] regular user can use repositories but cannot open administ
   await settings.getByRole("link", { name: "Clients", exact: true }).click();
   await expect(screen.getByRole("button", { name: "Connect reader" })).toBeVisible();
 
-  for (const route of ["/settings/authentication/users", "/cleanup/trash"]) {
+  for (const route of ["/settings/authentication/users", "/repos/archive"]) {
     await app.open(route);
     await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
     expect(new URL(await browser.url()).pathname).toBe("/repos");
@@ -280,8 +285,11 @@ test("[deterministic] turning off password sign-in requires confirmation", async
   await dialog.getByRole("button", { name: "Turn off sign-in", exact: true }).click();
   await expect(screen.getByRole("button", { name: "Preferences", exact: true })).toBeVisible();
   await app.clearState();
-  await app.open("/cleanup/trash");
-  await expect(screen.getByRole("heading", { name: "Trash", exact: true })).toBeVisible();
+  await app.open("/repos");
+  await screen.getByRole("button", { name: "Preferences", exact: true }).click();
+  await screen.getByRole("link", { name: "Trash", exact: true }).click();
+  await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
+  await expect(screen.getByRole("heading", { name: "Library", exact: true })).toHaveCount(0);
 });
 
 test("[deterministic] OpenID Connect saves discovery settings and signs in through a local provider", async ({

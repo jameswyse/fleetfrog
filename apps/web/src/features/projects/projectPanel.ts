@@ -5,6 +5,7 @@ import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { groupIcon } from "../groups/groupIcon.ts";
+import { RecentItems } from "../library/RecentItems.ts";
 import { RecentSessions } from "../sessions/RecentSessions.ts";
 import { detailsPage } from "./detailsPage.ts";
 import { icon as glyph } from "./directoryIcons.ts";
@@ -137,18 +138,24 @@ export function projectPanel<UsageServices, EditorServices>(
             key: "records-" + project.projectId,
             props: { owner, projectId: project.projectId, machines: snapshot.machines },
           }),
-          h.div.class("space-y-6 peer-aria-busy/records:hidden").children(
-            RecentSessions(h, {
-              key: "sessions-" + project.projectId,
-              props: {
-                owner,
-                project: ProjectId.make(project.projectId),
-                machines: snapshot.machines,
-              },
-            }),
-            children.links,
-            children.usage,
-          ),
+          RecentItems(h, {
+            key: "items-" + project.projectId,
+            props: { owner, project: ProjectId.make(project.projectId) },
+          }),
+          h.div
+            .class("space-y-6 peer-aria-busy/items:hidden peer-aria-busy/records:hidden")
+            .children(
+              RecentSessions(h, {
+                key: "sessions-" + project.projectId,
+                props: {
+                  owner,
+                  project: ProjectId.make(project.projectId),
+                  machines: snapshot.machines,
+                },
+              }),
+              children.links,
+              children.usage,
+            ),
         ]
       : children.editor,
   );
