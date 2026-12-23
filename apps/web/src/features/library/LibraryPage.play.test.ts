@@ -298,9 +298,13 @@ test(
       const sources = root.all(Locator.tag("img")).map(({ attrs }) => attrs?.src);
       assert(sources.length > 0);
       assert(sources.every((source) => source === `/library-files/${itemId(1)}/2/charts/flow.png`));
-      const addresses = root.all(HtmlLocator.role("link")).map(({ attrs }) => attrs?.href);
-      assert(!addresses.some((href) => String(href).startsWith("javascript:")));
-      assert(!addresses.some((href) => String(href).endsWith("/rpc")));
+
+      const addresses = root
+        .all(HtmlLocator.role("link"))
+        .map(({ attrs }) => new URL(String(attrs?.href), "https://dashboard.example.test"));
+
+      assert(addresses.every(({ protocol }) => protocol === "https:"));
+      assert(!addresses.some(({ pathname }) => pathname.endsWith("/rpc")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
