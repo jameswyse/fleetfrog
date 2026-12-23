@@ -59,17 +59,23 @@ export const maxMessageSize = 128 * 1024 * 1024;
 
 const withoutCompiling = { jit: "off" };
 
-const createSchema = Effect.gen(function* () {
+const createSchemas = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql`select to_regnamespace('hub') is not null as created`;
 
-  if (found?.created) {
+  const missing = yield* sql`
+    select name from unnest(array['hub', 'runner']) as name
+    where has_schema_privilege(to_regnamespace(name), 'create') is not true
+  `;
+
+  if (missing.length === 0) {
     return;
   }
 
   yield* sql.withTransaction(
     sql`create extension if not exists pg_trgm with schema public`.pipe(
-      Effect.andThen(sql`create schema hub`),
+      Effect.andThen(
+        Effect.forEach(missing, ({ name }) => sql`create schema ${sql(String(name))}`),
+      ),
     ),
   );
 });
@@ -81,7 +87,11 @@ export const databaseLogin = Effect.gen(function* () {
   return { url, password: Option.getOrUndefined(password) };
 });
 
-const hubClient = Layer.effectDiscard(createSchema).pipe(
+const unusableDatabase = explain(
+  "The hub couldn't prepare its database. Check that the database in FLEETFROG_DATABASE_URL exists, and that the hub's user owns it and any schema named hub or runner in it.",
+);
+
+const hubClient = Layer.effectDiscard(createSchemas).pipe(
   Layer.provideMerge(
     Layer.unwrap(
       databaseLogin.pipe(
@@ -107,6 +117,8 @@ const hubClient = Layer.effectDiscard(createSchema).pipe(
     AuthorizationError: explain(
       "The hub's database user isn't allowed to create FleetFrog's tables. Make it the owner of the database.",
     ),
+    SqlSyntaxError: unusableDatabase,
+    UnknownError: unusableDatabase,
   }),
   Layer.effectContext,
 );

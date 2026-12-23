@@ -9,7 +9,6 @@ import { stackConstant } from "alchemy/Runtime/Bootstrap";
 import { type Namespace, ObjectHost } from "alchemy/Workers/ObjectHost";
 import { ConfigProvider, Effect, Layer, Option, Redacted } from "effect";
 import { ClusterWorkflowEngine, RunnerAddress, Sharding, SingleRunner } from "effect/cluster";
-import { SqlClient } from "effect/sql";
 
 import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 
@@ -88,19 +87,9 @@ const runEntity = ({ entity, instance, context, options }: HostedEntity) =>
     )
     .pipe(Layer.provide(Layer.succeedContext(context)));
 
-const createSchema = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const [found] = yield* sql`select to_regnamespace('runner') is not null as created`;
-
-  if (!found?.created) {
-    yield* sql`create schema runner`;
-  }
-});
-
 export const projectRunner = Layer.effectContext(
   Effect.gen(function* () {
     globalThis.__ALCHEMY_RUNTIME__ = true;
-    yield* createSchema;
 
     const login = yield* databaseLogin;
     const url = new URL(Redacted.value(login.url));
