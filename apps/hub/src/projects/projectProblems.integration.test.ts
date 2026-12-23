@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { common, header, line, setup } from "../history/testHistory.ts";
 
 const newProblem = (projectId: string, title = "The seed script needs a running database") => ({
@@ -79,10 +80,10 @@ test(
 );
 
 test(
-  "a repeat reopens a fixed problem but only counts towards a dismissed one, and undo restores it",
+  "a repeat reopens a fixed problem but only counts towards a dismissed one, undo restores it, and the audit log has each change",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { editor, project, owner, url } = yield* setup;
+      const { editor, project, owner, url, database } = yield* setup;
       const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
       const { recordId: problem } = yield* editor.client("ReportProblem", newProblem(project));
       const read = dashboard("ReadProblems", { projectId: project });
@@ -125,6 +126,26 @@ test(
 
       yield* dashboard("DeleteRecord", { projectId: project, recordId });
       assert.match(yield* read, [{ status: "open", cameBack: true, reports: 3, closing: null }]);
+
+      const deletion = { projectId: project, recordId: problem };
+      yield* dashboard("DeleteRecord", deletion);
+      yield* dashboard("DeleteRecord", deletion);
+
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      const entries = yield* recordedEntries(sql, ["Projects"]);
+      assert.deepEqual(
+        entries.slice(-7).map(({ detail, by }) => [detail?.change, by?.viaClient ?? false]),
+        [
+          ["ProblemReported", true],
+          ["ProblemFixed", true],
+          ["ProblemReported", true],
+          ["ProblemDismissed", false],
+          ["ProblemReported", true],
+          ["ProblemReopened", false],
+          ["ProblemDeleted", false],
+        ],
+      );
+      assert.notContains(JSON.stringify(entries), "seed script");
     }),
   ),
 );

@@ -1,4 +1,4 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -18,7 +18,7 @@ import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
 import { ProjectStore } from "./projectStore.ts";
-import { projectAccess, transaction, write } from "./recordAccess.ts";
+import { projectAccess, recordChange, transaction, write } from "./recordAccess.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -133,6 +133,10 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
     return yield* new Conflict();
   }
 
+  if (!existing) {
+    yield* recordChange(caller, projectId, "RecordAdded");
+  }
+
   return yield* Schema.decodeUnknownEffect(RecordReceipt)({
     projectId,
     commandId,
@@ -141,14 +145,38 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
   });
 }, write);
 
+const deletions = {
+  decision: "RecordDeleted",
+  result: "RecordDeleted",
+  problem: "ProblemDeleted",
+  fixed: "ProblemReopened",
+  dismissed: "ProblemReopened",
+} as const;
+
+const decodeStates = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      kind: Schema.Literals(Struct.keys(deletions)),
+      deleted: Schema.Boolean,
+      confirmed: Schema.Boolean,
+    }),
+  ),
+);
+
 export const manageRecord = Effect.fn("Records.manage")(function* (
   action: "confirm" | "delete",
   target: Target,
 ) {
-  const { owner } = yield* requireOwner;
+  const caller = yield* requireOwner;
+  const { owner } = caller;
   const { projectId, recordId } = target;
   yield* projectAccess(projectId, "write");
   const sql = yield* SqlClient.SqlClient;
+
+  const [before] =
+    yield* sql`select kind,title is null as deleted,confirmed_at is not null as confirmed
+    from project_records where owner=${owner} and project_id=${projectId} and record_id=${recordId}
+    for update`.pipe(Effect.flatMap(decodeStates));
 
   const [updated] = yield* sql`update project_records r set
     ${
@@ -168,6 +196,14 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
 
   if (!updated) {
     return yield* new Conflict();
+  }
+
+  if (before && !(action === "confirm" ? before.confirmed : before.deleted)) {
+    yield* recordChange(
+      caller,
+      projectId,
+      action === "confirm" ? "RecordConfirmed" : deletions[before.kind],
+    );
   }
 
   return target;

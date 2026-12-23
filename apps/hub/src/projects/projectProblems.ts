@@ -12,7 +12,7 @@ import {
 import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { ProjectStore } from "./projectStore.ts";
-import { projectAccess, transaction, write } from "./recordAccess.ts";
+import { projectAccess, recordChange, transaction, write } from "./recordAccess.ts";
 
 interface Scope {
   readonly owner: string;
@@ -77,6 +77,12 @@ interface Entry extends Omit<ProblemReport, "problem"> {
   readonly note?: string;
 }
 
+const changes = {
+  problem: "ProblemReported",
+  fixed: "ProblemFixed",
+  dismissed: "ProblemDismissed",
+} as const;
+
 const addEntry = Effect.fnUntraced(function* (entry: Entry) {
   const { projectId, commandId, kind } = entry;
   const { problem = null, title = null, workaround = null, cost = null, note = null } = entry;
@@ -117,6 +123,10 @@ const addEntry = Effect.fnUntraced(function* (entry: Entry) {
 
   if (!saved) {
     return yield* new Conflict();
+  }
+
+  if (!existing) {
+    yield* recordChange(caller, projectId, changes[kind]);
   }
 
   return yield* Schema.decodeUnknownEffect(RecordReceipt)({

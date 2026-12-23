@@ -1,14 +1,19 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import {
   CurrentCaller,
   Denied,
   ProjectsUnavailable,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { AuditLog, requesterOf } from "../activity/auditLog.ts";
+import { JsonColumn } from "../persistence/database.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "./projectStore.ts";
+
+import type { ProjectChange } from "@fleetfrog/protocol/domain/hubEvent";
 
 export const projectAccess = Effect.fnUntraced(function* (
   projectId: string,
@@ -46,6 +51,32 @@ export const projectAccess = Effect.fnUntraced(function* (
   }
 
   return caller;
+});
+
+const decodeNames = Schema.decodeUnknownEffect(
+  Schema.Tuple([
+    Schema.Struct({ saved: JsonColumn(Schema.Struct({ name: SavedProject.fields.name })) }),
+  ]),
+);
+
+export const recordChange = Effect.fnUntraced(function* (
+  caller: CurrentCaller["Service"],
+  projectId: string,
+  change: ProjectChange,
+) {
+  const { owner } = caller;
+  const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
+
+  const [{ saved }] = yield* sql`select saved from projects
+    where owner=${owner} and project_id=${projectId}`.pipe(Effect.flatMap(decodeNames));
+
+  yield* audit.recordForOwner({
+    owner,
+    by: requesterOf(caller),
+    event: { _tag: "ProjectChanged" },
+    detail: { name: saved.name, change },
+  });
 });
 
 export function transaction<A, E, R>(effect: Effect.Effect<A, E, R>) {

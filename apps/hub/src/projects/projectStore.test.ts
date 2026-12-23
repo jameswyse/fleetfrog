@@ -12,6 +12,7 @@ import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries, recordedEvents } from "../activity/testAuditLog.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { domainStore, ProjectStore } from "./projectStore.ts";
@@ -52,7 +53,7 @@ const database = Layer.effectDiscard(
 ).pipe(Layer.provideMerge(TestDatabase), Layer.merge(testHubConfig({ projects: "cluster" })));
 
 const model = Projects.layer(Handlers).pipe(Layer.provide(InMemory.InMemory));
-const live = domainStore.pipe(Layer.provide(model), Layer.provide(database));
+const live = domainStore.pipe(Layer.provide(model), Layer.provideMerge(database));
 
 test(
   "independent links survive simultaneous edits and a lost reply",
@@ -132,6 +133,16 @@ test(
       assert.equal(refused._tag, "RevisionConflict");
       const replay = yield* Effect.flip(store.execute(caller, { ...create, name: "Other" }));
       assert.equal(replay._tag, "CommandIdReused");
+      const sql = yield* SqlClient.SqlClient;
+      const changes = (yield* recordedEntries(sql)).map(({ detail }) => detail?.change ?? null);
+      assert.deepEqual(changes, [
+        null,
+        "RepositoryLinked",
+        "RepositoryLinked",
+        "RepositoryChanged",
+        "RepositoryChanged",
+        "RepositoryChanged",
+      ]);
     }).pipe(Effect.provide(live)),
   ),
 );
@@ -193,6 +204,11 @@ test(
       assert.deepEqual(yield* store.list(owner), []);
       const late = { ...backend, commandId: randomUUID(), linkId: randomUUID() };
       assert.equal((yield* Effect.flip(store.execute(caller, late)))._tag, "ProjectMissing");
+      assert.deepEqual(yield* recordedEvents(yield* SqlClient.SqlClient), [
+        "ProjectCreated",
+        "ProjectChanged",
+        "ProjectDeleted",
+      ]);
     }).pipe(Effect.provide(live)),
   ),
 );
@@ -230,6 +246,11 @@ test(
 
       assert.deepEqual(names, ["Orchard", "Garden"]);
       assert.match(yield* store.list(owner), [{ name: "Garden", revision: 2 }]);
+      yield* store.execute(caller, rename);
+      assert.deepEqual(yield* recordedEvents(yield* SqlClient.SqlClient), [
+        "ProjectCreated",
+        "ProjectRenamed",
+      ]);
     }).pipe(
       Effect.provide(
         domainStore.pipe(
@@ -252,7 +273,7 @@ test(
             };
           }),
           Layer.provide(model),
-          Layer.provide(database),
+          Layer.provideMerge(database),
         ),
       ),
     ),
@@ -282,6 +303,10 @@ test(
       assert.deepEqual(yield* Fiber.join(watching).pipe(Effect.timeout("4 seconds")), [1, 0]);
       assert.deepEqual(yield* store.list(owner), []);
       assert.equal((yield* store.execute(caller, remove)).status, "Saved");
+      assert.deepEqual(yield* recordedEvents(yield* SqlClient.SqlClient), [
+        "ProjectCreated",
+        "ProjectDeleted",
+      ]);
     }).pipe(
       Effect.provide(
         domainStore.pipe(
@@ -304,7 +329,7 @@ test(
             };
           }),
           Layer.provide(model),
-          Layer.provide(database),
+          Layer.provideMerge(database),
         ),
       ),
     ),
@@ -312,7 +337,7 @@ test(
 );
 
 test(
-  "a restarted hub recovers an admitted edit without another client request",
+  "a restarted hub recovers an admitted edit and still names the client that asked for it",
   liveEffect(() =>
     Effect.gen(function* () {
       const offline = domainStore.pipe(
@@ -322,7 +347,13 @@ test(
         })),
       );
 
-      const failure = yield* ProjectStore.use((store) => store.execute(caller, create)).pipe(
+      const sql = yield* SqlClient.SqlClient;
+      const id = randomUUID();
+      yield* sql`insert into project_grants(id,owner,token_hash,access,label)
+        values(${id},${owner},'hash','edit','Notebook')`;
+      const client = { ...caller, _tag: "Grant", id, access: "edit" } as const;
+
+      const failure = yield* ProjectStore.use((store) => store.execute(client, create)).pipe(
         Effect.provide(offline),
         Effect.flip,
       );
@@ -339,6 +370,13 @@ test(
       ).pipe(Effect.provide(domainStore));
 
       assert.match(recovered, [[{ name: "Orchard", revision: 1 }]]);
+      assert.deepEqual(yield* recordedEntries(sql), [
+        {
+          event: { _tag: "ProjectCreated" },
+          by: { userId: owner, name: "Test", viaClient: true },
+          detail: { name: "Orchard", viaClient: "Notebook" },
+        },
+      ]);
     }).pipe(Effect.provide(Layer.merge(model, database))),
   ),
 );
@@ -367,6 +405,10 @@ test(
 
       assert.equal(error._tag, "SqlError");
       assert.match(update, [[{ name: "Garden" }]]);
+      assert.deepEqual(yield* recordedEvents(yield* SqlClient.SqlClient), [
+        "ProjectCreated",
+        "ProjectRenamed",
+      ]);
     }).pipe(
       Effect.provide(
         domainStore.pipe(

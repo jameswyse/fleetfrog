@@ -2,6 +2,7 @@ import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { ActivityStore } from "../../activity/activityStore.ts";
@@ -33,7 +34,8 @@ test(
       const store = yield* ActivityStore;
 
       const page = yield* store.activity({
-        filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
+        reader: { userId: null, role: "admin" },
+        filter: everyActivity,
         limit: 2,
       });
 
