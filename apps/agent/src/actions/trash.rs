@@ -362,9 +362,10 @@ pub async fn restore_checkout(
     };
     let item = &trashed.item;
     let Some(worktrees) = &trashed.worktrees else {
-        return Ok(failed(
-            "Part of this checkout was already deleted, so it can't be restored. Delete the rest from the trash.",
-        ));
+        return Ok(failed(format!(
+            "FleetFrog already started deleting this checkout, so it can't be restored. Any files that are left are in {}. Delete it permanently to finish.",
+            store::item_directory(&trashed.root, id)
+        )));
     };
     let planned = match super::moves::plan_with_worktrees(
         &trashed.checkout,

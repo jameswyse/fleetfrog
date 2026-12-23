@@ -201,8 +201,9 @@ pub fn deletion_began(trash: &str, id: &str) -> bool {
     std::fs::symlink_metadata(item_deleting_path(trash, id)).is_ok()
 }
 
-/// Deletes the item's folder and everything in it. The record goes last, so an item that couldn't
-/// be deleted whole stays in the trash, where deleting it again finishes the work.
+/// Deletes the item's folder and everything in it. The checkout that marks the deletion as begun
+/// goes after its worktrees and the record goes last, so an item that couldn't be deleted whole
+/// stays in the trash, where deleting it again finishes the work.
 pub async fn remove_trash_item(trash: &str, id: &str) -> Result<(), String> {
     let failed = |error| format!("Couldn't remove it from the trash: Error: {error}");
     let directory = item_directory(trash, id);
@@ -212,7 +213,7 @@ pub async fn remove_trash_item(trash: &str, id: &str) -> Result<(), String> {
         std::fs::rename(item_checkout_path(trash, id), &deleting).map_err(failed)?;
     }
 
-    for path in [deleting, paths::join(&directory, "worktrees"), directory] {
+    for path in [paths::join(&directory, "worktrees"), deleting, directory] {
         remove_tree(path).await.map_err(failed)?;
     }
 

@@ -21,3 +21,22 @@ pub fn replace_private(path: &str, contents: &[u8]) -> std::io::Result<()> {
 
     replaced
 }
+
+#[cfg(test)]
+mod tests {
+    use super::replace_private;
+    use crate::test_support::Sandbox;
+
+    #[test]
+    fn replacing_a_file_never_changes_the_earlier_version() {
+        let home = Sandbox::new();
+        let (record, earlier) = (home.path("record"), home.path("earlier"));
+        std::fs::write(&record, "one").unwrap();
+        std::fs::hard_link(&record, &earlier).unwrap();
+
+        replace_private(&record, b"two").unwrap();
+
+        assert_eq!(std::fs::read_to_string(&record).unwrap(), "two");
+        assert_eq!(std::fs::read_to_string(&earlier).unwrap(), "one");
+    }
+}

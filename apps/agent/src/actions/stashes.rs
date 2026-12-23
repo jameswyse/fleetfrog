@@ -3,7 +3,7 @@
 use crate::git::CheckoutLocation;
 use crate::process::{GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{
-    ActionOutcome, ActionResult, Count, DROPPED_STASH_PREFIX, SkipReason, StashAtCommit,
+    ActionOutcome, ActionResult, Count, DROPPED_STASH_PREFIX, SkipReason, StashAtCommit, failed,
     parse_dropped_stash_ref, skipped, succeeded,
 };
 use crate::time::Utc;
@@ -50,28 +50,53 @@ pub async fn stash_tip(cwd: &str) -> Result<Option<String>, GitError> {
     Ok((!sha.is_empty()).then(|| sha.to_string()))
 }
 
-/// Adds where the changes went to a failure that came after an action had moved them, so they
-/// don't look lost.
-pub fn failed_after_saving(
-    error: GitError,
-    problem: &str,
-    stashed_files: u64,
-    discarded_files: u64,
-) -> GitError {
-    let place = if stashed_files > 0 {
-        "a new stash"
-    } else if discarded_files > 0 {
-        "the Trash"
-    } else {
-        return error;
+/// The newest stash and every dropped stash in the trash, with the commit each one is.
+async fn saved_changes(location: &CheckoutLocation) -> Result<Vec<String>, GitError> {
+    let refs = run_git(
+        &location.common_directory,
+        &[
+            "for-each-ref",
+            "--format=%(refname) %(objectname)",
+            "refs/stash",
+            DROPPED_STASH_PREFIX,
+        ],
+    )
+    .await?;
+
+    Ok(refs.lines().map(String::from).collect())
+}
+
+/// Runs an action that saves uncommitted changes before anything else. When it fails after that,
+/// the message also says where the changes went, so they don't look lost.
+pub async fn say_where_changes_went(
+    location: &CheckoutLocation,
+    action: impl Future<Output = Result<ActionOutcome, GitError>>,
+) -> Result<ActionOutcome, GitError> {
+    let before = saved_changes(location).await?;
+    let outcome = action.await;
+    let (Ok(ActionOutcome::Failed { message }) | Err(GitError::Failed(message))) = &outcome else {
+        return outcome;
+    };
+    let Ok(mut saved) = saved_changes(location).await else {
+        return outcome;
     };
 
-    match error {
-        GitError::Failed(message) => {
-            GitError::Failed(format!("{problem} Your changes are in {place}. {message}"))
-        }
-        GitError::Interrupted => GitError::Interrupted,
-    }
+    saved.retain(|change| !before.contains(change));
+
+    let place = if saved
+        .iter()
+        .any(|change| change.starts_with(DROPPED_STASH_PREFIX))
+    {
+        "the Trash"
+    } else if saved.is_empty() {
+        return outcome;
+    } else {
+        "a new stash"
+    };
+
+    Ok(failed(format!(
+        "Your changes are in {place}. What went wrong: {message}"
+    )))
 }
 
 pub async fn trash_new_stash(

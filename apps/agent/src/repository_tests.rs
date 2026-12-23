@@ -2234,51 +2234,84 @@ async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
     use crate::actions::trash;
     use crate::protocol::ActionOutcome;
     use std::os::unix::fs::PermissionsExt;
+
+    for stopped_in in ["main", "linked"] {
+        let home = Sandbox::new();
+        let (main, _) = worktree_pair(&home).await;
+        fs::create_dir(home.path(&format!("{stopped_in}/locked"))).unwrap();
+        fs::write(home.path(&format!("{stopped_in}/locked/file")), "kept").unwrap();
+        let context = context();
+        let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+            .await
+            .unwrap();
+        let trash = home.path("trash");
+        trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+            .await
+            .unwrap();
+        let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+        let folder = home.path(&format!("trash/{}", item.id));
+        let (locked, locked_after) = if stopped_in == "main" {
+            (
+                format!(
+                    "{}/locked",
+                    crate::store::item_checkout_path(&trash, &item.id)
+                ),
+                format!("{folder}/deleting/locked"),
+            )
+        } else {
+            let locked = format!("{}/locked", item.worktrees[0].trashed_path);
+            (locked.clone(), locked)
+        };
+        fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+
+        let stopped = trash::purge_checkout(&trash, &item.id, &context)
+            .await
+            .unwrap();
+        assert!(
+            matches!(stopped, ActionOutcome::Failed { .. }),
+            "{stopped:?}"
+        );
+        assert_eq!(
+            crate::store::list_trash(&trash).unwrap(),
+            std::slice::from_ref(&item)
+        );
+
+        let restored = trash::restore_checkout(&trash, &item.id, &context).await;
+        assert!(
+            matches!(&restored, Ok(ActionOutcome::Failed { message }) if message.contains(&folder)),
+            "{restored:?}"
+        );
+
+        fs::set_permissions(&locked_after, fs::Permissions::from_mode(0o700)).unwrap();
+        let purged = trash::purge_checkout(&trash, &item.id, &context).await;
+        assert!(
+            matches!(purged, Ok(ActionOutcome::Succeeded { .. })),
+            "{purged:?}"
+        );
+        assert!(crate::store::list_trash(&trash).unwrap().is_empty());
+    }
+}
+
+#[tokio::test]
+async fn reads_a_detached_commit_when_git_is_set_to_show_signatures() {
+    use std::os::unix::fs::PermissionsExt;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
-    fs::create_dir(home.path("main/locked")).unwrap();
-    fs::write(home.path("main/locked/file"), "kept").unwrap();
-    let context = context();
-    let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
-        .await
-        .unwrap();
-    let trash = home.path("trash");
-    trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
-        .await
-        .unwrap();
-    let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
-    let locked = format!(
-        "{}/locked",
-        crate::store::item_checkout_path(&trash, &item.id)
-    );
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+    let checker = home.path("checker");
+    fs::write(&checker, "#!/bin/sh\necho 'Good signature' >&2\n").unwrap();
+    fs::set_permissions(&checker, fs::Permissions::from_mode(0o700)).unwrap();
+    let signature =
+        "gpgsig -----BEGIN PGP SIGNATURE-----\n \n fixture\n -----END PGP SIGNATURE-----";
+    let commit = git(&main.path, &["cat-file", "commit", "HEAD"]).await;
+    let (header, message) = commit.split_once("\n\n").unwrap();
+    let signed = home.path("signed");
+    fs::write(&signed, format!("{header}\n{signature}\n\n{message}\n")).unwrap();
+    let sha = git(&main.path, &["hash-object", "-t", "commit", "-w", &signed]).await;
+    git(&main.path, &["switch", "--detach", &sha]).await;
+    git(&main.path, &["config", "gpg.program", &checker]).await;
+    git(&main.path, &["config", "log.showSignature", "true"]).await;
 
-    let stopped = trash::purge_checkout(&trash, &item.id, &context)
-        .await
-        .unwrap();
-    assert!(
-        matches!(stopped, ActionOutcome::Failed { .. }),
-        "{stopped:?}"
-    );
-    assert_eq!(
-        crate::store::list_trash(&trash).unwrap(),
-        std::slice::from_ref(&item)
-    );
+    let status = read_git_status(&main).await.unwrap();
 
-    let restored = trash::restore_checkout(&trash, &item.id, &context).await;
-    assert!(
-        matches!(&restored, Ok(ActionOutcome::Failed { message, .. }) if message.contains("already deleted")),
-        "{restored:?}"
-    );
-
-    let locked = home.path(&format!("trash/{}/deleting/locked", item.id));
-    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
-    let purged = trash::purge_checkout(&trash, &item.id, &context)
-        .await
-        .unwrap();
-    assert!(
-        matches!(purged, ActionOutcome::Succeeded { .. }),
-        "{purged:?}"
-    );
-    assert!(crate::store::list_trash(&trash).unwrap().is_empty());
+    assert_eq!(status.last_commit.unwrap().sha, sha);
 }

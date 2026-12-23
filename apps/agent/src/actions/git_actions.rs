@@ -14,7 +14,7 @@ use crate::time::{Utc, stash_date};
 use super::Context;
 use super::detached::keep_detached_commits;
 use super::stashes::{
-    check_stash_saves_every_edit, failed_after_saving, stash_including_untracked, stash_tip,
+    check_stash_saves_every_edit, say_where_changes_went, stash_including_untracked, stash_tip,
     trash_new_stash,
 };
 
@@ -255,69 +255,69 @@ pub async fn switch_branch(
     discard_changes: bool,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let status = git::read_git_status(location).await?;
+    say_where_changes_went(location, async {
+        let status = git::read_git_status(location).await?;
 
-    if let Some(reason) = switch_blocker(&status, branch) {
-        return Ok(skipped(reason));
-    }
-
-    if !(is_branch_name(&location.path, branch).await
-        && ref_commit(&location.path, &format!("refs/heads/{branch}"))
-            .await
-            .is_some())
-    {
-        return Ok(skipped(SkipReason::NoSuchBranch));
-    }
-
-    if branches_in_use(location).await?.contains(branch) {
-        return Ok(skipped(SkipReason::BranchInUse));
-    }
-
-    let changed_files = status.changed.total;
-    let (mut stashed_files, mut discarded_files) = (0, 0);
-
-    if changed_files > 0 {
-        if !stash_changes && !discard_changes {
-            return Ok(skipped(SkipReason::UncommittedChanges {
-                files: changed_files,
-            }));
+        if let Some(reason) = switch_blocker(&status, branch) {
+            return Ok(skipped(reason));
         }
 
-        // Untracked files stay, as they would for a switch without changes.
-        let verb = if discard_changes {
-            "Discarded"
-        } else {
-            "Stashed"
-        };
-        let message = format!(
-            "{verb} from FleetFrog before switching to {branch} on {}",
-            stash_date(Utc::now())
-        );
+        if !(is_branch_name(&location.path, branch).await
+            && ref_commit(&location.path, &format!("refs/heads/{branch}"))
+                .await
+                .is_some())
+        {
+            return Ok(skipped(SkipReason::NoSuchBranch));
+        }
 
-        check_stash_saves_every_edit(&location.path).await?;
+        if branches_in_use(location).await?.contains(branch) {
+            return Ok(skipped(SkipReason::BranchInUse));
+        }
 
-        let before = stash_tip(&location.path).await?;
+        let changed_files = status.changed.total;
+        let (mut stashed_files, mut discarded_files) = (0, 0);
 
-        run_git_action(
-            GitAction::new(
-                &location.path,
-                &["stash", "push", "--message", &message],
-                context.output,
-            ),
-            context.cancel,
-        )
-        .await?;
-
-        if discard_changes {
-            if trash_new_stash(&location.path, before.as_deref(), context).await? {
-                discarded_files = changed_files;
+        if changed_files > 0 {
+            if !stash_changes && !discard_changes {
+                return Ok(skipped(SkipReason::UncommittedChanges {
+                    files: changed_files,
+                }));
             }
-        } else if stash_tip(&location.path).await? != before {
-            stashed_files = changed_files;
-        }
-    }
 
-    let switched = async {
+            // Untracked files stay, as they would for a switch without changes.
+            let verb = if discard_changes {
+                "Discarded"
+            } else {
+                "Stashed"
+            };
+            let message = format!(
+                "{verb} from FleetFrog before switching to {branch} on {}",
+                stash_date(Utc::now())
+            );
+
+            check_stash_saves_every_edit(&location.path).await?;
+
+            let before = stash_tip(&location.path).await?;
+
+            run_git_action(
+                GitAction::new(
+                    &location.path,
+                    &["stash", "push", "--message", &message],
+                    context.output,
+                ),
+                context.cancel,
+            )
+            .await?;
+
+            if discard_changes {
+                if trash_new_stash(&location.path, before.as_deref(), context).await? {
+                    discarded_files = changed_files;
+                }
+            } else if stash_tip(&location.path).await? != before {
+                stashed_files = changed_files;
+            }
+        }
+
         let saved_commits = if status.head == Head::Detached {
             keep_detached_commits(&location.path, "HEAD", context).await?
         } else {
@@ -333,24 +333,15 @@ pub async fn switch_branch(
             context.cancel,
         )
         .await?;
-        Ok(saved_commits)
-    }
-    .await;
-    let saved_commits = switched.map_err(|error| {
-        failed_after_saving(
-            error,
-            "The branch didn't switch.",
+
+        Ok(succeeded(ActionResult::Switched {
+            branch: branch.to_string(),
             stashed_files,
             discarded_files,
-        )
-    })?;
-
-    Ok(succeeded(ActionResult::Switched {
-        branch: branch.to_string(),
-        stashed_files,
-        discarded_files,
-        saved_commits,
-    }))
+            saved_commits,
+        }))
+    })
+    .await
 }
 
 /// Stashes every change, untracked files included, so the working tree is clean and the changes
@@ -359,52 +350,58 @@ pub async fn stash_changes(
     location: &CheckoutLocation,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let status = git::read_git_status(location).await?;
+    say_where_changes_went(location, async {
+        let status = git::read_git_status(location).await?;
 
-    if let Some(reason) = stash_blocker(&status) {
-        return Ok(skipped(reason));
-    }
+        if let Some(reason) = stash_blocker(&status) {
+            return Ok(skipped(reason));
+        }
 
-    check_stash_saves_every_edit(&location.path).await?;
+        check_stash_saves_every_edit(&location.path).await?;
 
-    let message = format!("Stashed from FleetFrog on {}", stash_date(Utc::now()));
-    let before = stash_tip(&location.path).await?;
+        let message = format!("Stashed from FleetFrog on {}", stash_date(Utc::now()));
+        let before = stash_tip(&location.path).await?;
 
-    stash_including_untracked(&location.path, &message, context).await?;
+        stash_including_untracked(&location.path, &message, context).await?;
 
-    if stash_tip(&location.path).await? == before {
-        return Ok(failed(NOTHING_STASHED));
-    }
+        if stash_tip(&location.path).await? == before {
+            return Ok(failed(NOTHING_STASHED));
+        }
 
-    Ok(succeeded(ActionResult::Stashed {
-        files: status.changed.total + status.untracked.total,
-    }))
+        Ok(succeeded(ActionResult::Stashed {
+            files: status.changed.total + status.untracked.total,
+        }))
+    })
+    .await
 }
 
 pub async fn discard_changes(
     location: &CheckoutLocation,
     context: &Context<'_>,
 ) -> Result<ActionOutcome, GitError> {
-    let status = git::read_git_status(location).await?;
+    say_where_changes_went(location, async {
+        let status = git::read_git_status(location).await?;
 
-    if let Some(reason) = discard_blocker(&status) {
-        return Ok(skipped(reason));
-    }
+        if let Some(reason) = discard_blocker(&status) {
+            return Ok(skipped(reason));
+        }
 
-    check_stash_saves_every_edit(&location.path).await?;
+        check_stash_saves_every_edit(&location.path).await?;
 
-    let message = format!("Discarded from FleetFrog on {}", stash_date(Utc::now()));
-    let before = stash_tip(&location.path).await?;
+        let message = format!("Discarded from FleetFrog on {}", stash_date(Utc::now()));
+        let before = stash_tip(&location.path).await?;
 
-    stash_including_untracked(&location.path, &message, context).await?;
+        stash_including_untracked(&location.path, &message, context).await?;
 
-    if !trash_new_stash(&location.path, before.as_deref(), context).await? {
-        return Ok(failed(NOTHING_DISCARDED));
-    }
+        if !trash_new_stash(&location.path, before.as_deref(), context).await? {
+            return Ok(failed(NOTHING_DISCARDED));
+        }
 
-    Ok(succeeded(ActionResult::Discarded {
-        files: status.changed.total + status.untracked.total,
-    }))
+        Ok(succeeded(ActionResult::Discarded {
+            files: status.changed.total + status.untracked.total,
+        }))
+    })
+    .await
 }
 
 /// Why a clone destination was refused, for each way it can fail the path checks.

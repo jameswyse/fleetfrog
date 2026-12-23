@@ -13,8 +13,9 @@ use crate::output::{ActionOutput, redact_credentials};
 /// Settings every Git command runs with, so that reading a repository runs none of its hooks, its
 /// file system monitor or its signature checker. Actions add `core.askPass=` for the remotes they
 /// reach. The repository's own configuration can still name programs that Git runs: clean and process
-/// filters when it reads status, and `core.sshCommand` and credential helpers when it fetches. Git
-/// LFS and people's own sign-in need them, so a repository in a scanned folder is trusted.
+/// filters when it reads status, `core.sshCommand` and credential helpers when it fetches, and the
+/// signature checker when it pulls with `merge.verifySignatures`. Git LFS and people's own sign-in
+/// need them, so a repository in a scanned folder is trusted.
 const GIT_CONFIG_ARGS: [&str; 6] = [
     "-c",
     "core.fsmonitor=false",

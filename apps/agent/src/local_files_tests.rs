@@ -419,7 +419,7 @@ async fn a_switch_that_fails_says_where_the_changes_went() {
         let outcome = switch_branch(&main, "next", !discard, discard, &context()).await;
 
         assert!(
-            matches!(&outcome, Err(GitError::Failed(message)) if message.contains(place) && message.contains("untracked")),
+            matches!(&outcome, Ok(ActionOutcome::Failed { message }) if message.contains(place) && message.contains("untracked")),
             "{outcome:?}"
         );
     }
@@ -450,9 +450,50 @@ async fn a_worktree_that_cannot_be_removed_says_where_its_changes_went() {
     )
     .unwrap();
     assert!(
-        matches!(&outcome, Err(GitError::Failed(message)) if message.contains("a new stash") && message.contains("denied")),
+        matches!(&outcome, Ok(ActionOutcome::Failed { message }) if message.contains("a new stash") && message.contains("denied")),
         "{outcome:?}"
     );
+}
+
+#[tokio::test]
+async fn a_stash_that_fails_after_saving_says_where_the_changes_went() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    git(&main.path, &["branch", "next"]).await;
+    for checkout in ["main", "linked"] {
+        fs::create_dir(home.path(&format!("{checkout}/locked"))).unwrap();
+        commit_file(&home.path(checkout), "locked/file", "committed").await;
+        fs::write(home.path(&format!("{checkout}/locked/file")), "changed").unwrap();
+    }
+    let inspection = inspect(&main, &linked).await;
+    let lock = |mode| {
+        for checkout in ["main", "linked"] {
+            fs::set_permissions(
+                home.path(&format!("{checkout}/locked")),
+                fs::Permissions::from_mode(mode),
+            )
+            .unwrap();
+        }
+    };
+
+    lock(0o500);
+    let outcomes = [
+        switch_branch(&main, "next", true, false, &context()).await,
+        switch_branch(&main, "next", false, true, &context()).await,
+        stash_changes(&main, &context()).await,
+        discard_changes(&main, &context()).await,
+        remove(&home, &main, &linked, &inspection).await,
+    ];
+    lock(0o700);
+
+    for outcome in outcomes {
+        assert!(
+            matches!(&outcome, Ok(ActionOutcome::Failed { message }) if message.contains("a new stash") && message.contains("denied")),
+            "{outcome:?}"
+        );
+    }
 }
 
 #[tokio::test]
