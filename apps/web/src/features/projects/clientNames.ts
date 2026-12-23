@@ -13,6 +13,7 @@ export class ReadClients extends Query.Service<ReadClients>()("Projects/clients"
   success: Schema.Array(ClientGrant),
   error: ClientError,
   staleTime: "30 seconds",
+  refetchInterval: "30 seconds",
   idleTimeToLive: "30 seconds",
 }) {
   static readonly layer = this.toLayer(

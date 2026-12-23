@@ -65,10 +65,13 @@ test(
       yield* play.click(button("Delete record"));
       yield* TestHost.settle;
       const payload = { projectId, recordId };
-      assert.deepEqual(hub.requests.slice(1), [
-        { tag: "ConfirmRecord", payload },
-        { tag: "DeleteRecord", payload },
-      ]);
+      assert.deepEqual(
+        hub.requests.filter(({ tag }) => tag !== "ListGrants"),
+        [
+          { tag: "ConfirmRecord", payload },
+          { tag: "DeleteRecord", payload },
+        ],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

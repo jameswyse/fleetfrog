@@ -1,4 +1,5 @@
 import { Effect, Layer } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -168,26 +169,31 @@ test(
         "9f2e4d31-0b8b-4f55-8a43-6c1d7e9a2c22",
       ];
 
-      const { play } = yield* open(
+      const workshop: ClientGrant = {
+        id: named,
+        revision: 1,
+        label: "Workshop",
+        access: "edit",
+        projects: "all",
+        historyRead: false,
+        signedIn: null,
+      };
+
+      const { hub, play } = yield* open(
         [
           problem("The seed script fails", { reportedBy: named }),
           problem("The guide is out of date", { reportedBy: gone }),
         ],
-        [
-          {
-            id: named,
-            revision: 1,
-            label: "Workshop",
-            access: "edit",
-            projects: "all",
-            historyRead: false,
-            signedIn: null,
-          },
-        ],
+        [workshop],
       );
 
       assert.equal(play.root.all(rows).length, 2);
       yield* play.expect(list).toHaveText(/seed script.*Workshop.*guide.*Client 9f2e4d31/su);
+
+      hub.grants.splice(0, 1, { ...workshop, revision: 2, label: "Greenhouse" });
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(list).toHaveText(/seed script.*Greenhouse/su);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

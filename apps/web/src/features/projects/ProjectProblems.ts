@@ -202,7 +202,7 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
   return h.li
     .key(problemId)
     .class(
-      "grid items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)] sm:px-5 xl:grid-cols-[5rem_minmax(0,1fr)_17.5rem]",
+      "grid grid-cols-[minmax(0,1fr)] items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)] sm:px-5 min-[72rem]:grid-cols-[5rem_minmax(0,1fr)_17.5rem]",
     )
     .children(
       h.span
@@ -231,7 +231,9 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
             ),
         ),
       h.div
-        .class("flex min-h-9 items-center justify-end gap-2 sm:col-start-2 xl:col-start-3")
+        .class(
+          "flex min-h-9 items-center justify-end gap-2 max-sm:-me-2.5 max-sm:gap-1.5 sm:col-start-2 min-[72rem]:col-start-3",
+        )
         .children(
           problemActions(h, problem, state),
           h.button
