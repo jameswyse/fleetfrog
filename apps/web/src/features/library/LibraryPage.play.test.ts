@@ -69,14 +69,15 @@ const openPage = Effect.fnUntraced(function* (
   );
 
   const play = yield* HtmlPlay.make(Page, { route }).pipe(Effect.provide(context));
-  const { navigate } = yield* Router.Router.pipe(Effect.provide(context));
+  const router = yield* Router.Router.pipe(Effect.provide(context));
+  const visit = (href: string) => router.navigate(href).pipe(Effect.andThen(TestHost.settle));
+  const back = router.back.pipe(Effect.andThen(TestHost.settle));
 
-  const follow = (locator: Locator.Locator) =>
-    navigate(String(play.root.get(locator).attrs?.href)).pipe(Effect.andThen(TestHost.settle));
+  const follow = (locator: Locator.Locator) => visit(String(play.root.get(locator).attrs?.href));
 
   yield* TestHost.settle;
 
-  return { play, hub, preferences, follow, address: () => history.entries().at(-1) };
+  return { play, hub, preferences, follow, visit, back, address: () => history.entries().at(-1) };
 });
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
@@ -157,6 +158,24 @@ test(
       yield* play.expect(Locator.text("2 of 2")).toExist();
       yield* follow(link("Back to the Library"));
       assert.equal(address(), AppRoute.Library.href({ search: { projects: [project] } }));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "going back to an item opened from a project steps through that project again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+      const opened = AppRoute.LibraryItem({ params: { item: itemId(1) }, search: { project } });
+      const { play, visit, back } = yield* openPage(opened);
+
+      yield* visit(AppRoute.Library.href());
+      yield* play.type(searchBox, "lid");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* back;
+      assert(play.root.all(Locator.text("1 of 2")).length > 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

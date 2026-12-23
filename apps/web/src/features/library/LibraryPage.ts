@@ -20,19 +20,14 @@ export type LibraryPageRoute = typeof LibraryPageRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
   LeftOverview: { overview: LibraryRoute },
+  OpenedFromProject: { overview: LibraryRoute },
   Searched: { text: SearchText },
 });
 
-function listBehind(route: LibraryPageRoute) {
-  if (route._tag === "Library") {
-    return route;
-  }
-
+function projectList(route: LibraryPageRoute) {
   const project = route._tag === "LibraryItem" ? route.search.project : undefined;
 
-  return project === undefined
-    ? AppRoute.Library()
-    : AppRoute.Library({ search: { projects: [project] } });
+  return project === undefined ? undefined : AppRoute.Library({ search: { projects: [project] } });
 }
 
 export const LibraryPage = Html.component({
@@ -52,13 +47,24 @@ export const LibraryPage = Html.component({
     }),
   }),
 }).make({
-  init: ({ props: { route } }) => ({ overview: listBehind(route), text: noText }),
-  onPropsChange: ({ route }, previous) =>
-    route._tag !== "Library" && previous.route._tag === "Library"
+  init: ({ props: { route } }) => ({
+    overview: route._tag === "Library" ? route : (projectList(route) ?? AppRoute.Library()),
+    text: noText,
+  }),
+  onPropsChange: ({ route }, previous) => {
+    const overview = projectList(route);
+
+    if (overview !== undefined) {
+      return Message.OpenedFromProject({ overview });
+    }
+
+    return route._tag !== "Library" && previous.route._tag === "Library"
       ? Message.LeftOverview({ overview: previous.route })
-      : undefined,
+      : undefined;
+  },
   update: {
     LeftOverview: ($, { overview }) => $.evolve({ overview }),
+    OpenedFromProject: ($, { overview }) => $.evolve({ overview, text: noText }),
     Searched: ($, { text }) => $.evolve({ text }),
   },
   view: (h, { overview, text }) => {
