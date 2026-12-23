@@ -65,6 +65,10 @@ export const measurePrompts = Effect.fnUntraced(function* (
   const costs = yield* responseCosts([...counted], ({ run }) => position.get(run) ?? 0);
   const responsesOf = Map.groupBy(counted, ({ run }) => run);
 
+  const reportedDuring = new Set(
+    responses.flatMap(({ run, ordinal }) => (ordinal >= run.from ? [run] : [])),
+  );
+
   const totals = totalsWithSubagents(
     working,
     (run): PromptTotal => {
@@ -75,7 +79,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
         known: cost?.known ?? null,
         complete: isSettled(run) && cost?.complete !== false,
         tokens: (responsesOf.get(run) ?? []).reduce(addTokens, null),
-        reported: reported.has(run) || !workedItself(run),
+        reported: reportedDuring.has(run) || activity.get(run)?.worked !== true,
       };
     },
     (host, run) => ({

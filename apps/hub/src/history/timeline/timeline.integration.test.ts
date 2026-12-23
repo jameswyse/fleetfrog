@@ -1160,6 +1160,38 @@ test(
 );
 
 test(
+  "a subagent's copied reports don't cover its own unreported work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const spent = tokenMeter()("10:00:09", "first", 1000, 100);
+      const events = [ask("10:00:00", "Fix the pump"), say("10:00:08", "Looking."), spent];
+      const [parent] = yield* hub.record([{ at: time("10:00:00"), events }]);
+
+      const [helper] = yield* hub.record([
+        {
+          at: time("10:00:10"),
+          parent,
+          events: [
+            ...events.map((event) => ({ ...event, at: time("10:00:10") })),
+            { kind: "developer", at: time("10:00:10"), body: "You are a helper." },
+            say("10:00:20", "The seal leaks."),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const incomplete = { tokens: tokensOf(1000, 100), complete: false };
+      assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+        total: incomplete,
+        prompts: [{ ...incomplete, started: [{ session: helper, tokens: null, complete: false }] }],
+      });
+    }),
+  ),
+);
+
+test(
   "a timeline can rank by tokens or duration, with unknown figures last",
   liveEffect(() =>
     Effect.gen(function* () {
