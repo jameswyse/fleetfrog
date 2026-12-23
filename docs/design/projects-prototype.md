@@ -93,8 +93,8 @@ grant() {
 }
 issue() {
   local id="$(pnpm exec node -p 'crypto.randomUUID()')"
-  jq -nc --arg id "$id" --arg label "$1" --arg access "$2" \
-    '{_tag:"IssueGrant",id:$id,label:$label,access:$access,projects:"all"}' | grant
+  jq -nc --arg id "$id" --arg name "$1" --arg access "$2" \
+    '{_tag:"IssueGrant",id:$id,label:$name,access:$access,projects:"all"}' | grant
 }
 issue Reader read > "$trial/reader"
 issue Editor edit > "$trial/editor"

@@ -18,7 +18,7 @@ fleetfrog-cli read --project-id "$project" | jq '.links[] | .copies[] | {machine
 session_access() {
   echo '{"_tag":"ListGrants"}' | history_request |
     jq --arg id "$(jq -er .id "$trial/reader")" --argjson read "$1" '.[] | select(.id == $id) |
-      {_tag:"Update",id,revision,projects,label,historyRead:$read}' |
+      {_tag:"Update",id,revision,projects,label:.label,historyRead:$read}' |
     history_request
 }
 session_access true
