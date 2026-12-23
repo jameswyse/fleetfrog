@@ -6,6 +6,7 @@ import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 import { modelResponses } from "../../usage/modelResponses.ts";
 import { heldResponses } from "../../usage/usageCounter.ts";
 import { openSession } from "../openSession.ts";
+import { promptEvents } from "../usageFormats.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { eventTime } from "./eventTime.ts";
 import { placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
@@ -122,7 +123,7 @@ const readResponses = Effect.fnUntraced(function* (
     : sql``;
 
   const reports = yield* sql`select e.session,e.ordinal,e.details
-    from history_events e join history_sessions s using(owner,session)
+    from ${promptEvents(sql)}
     where e.owner=${owner} and e.session=any(${family.map(({ session }) => session)}::uuid[])
       and e.kind='usage' and e.ordinal<s.events ${needed}
     order by e.session,e.ordinal`.pipe(Effect.flatMap(decodeReports));
