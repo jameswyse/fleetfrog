@@ -33,6 +33,8 @@ struct SignIn {
 #[derive(Deserialize)]
 struct Account {
     email: Option<String>,
+    #[serde(rename = "subscriptionType")]
+    plan: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -106,6 +108,7 @@ fn read_reply(sign_in: Value, usage: Value) -> io::Result<Option<Reading>> {
             _ => Err(io::Error::other("Claude Code could not fetch its limits")),
         };
     };
+    let (email, plan) = account.map_or((None, None), |account| (account.email, account.plan));
     let windows: Vec<LimitWindow> = [(FIVE_HOURS, limits.five_hour), (WEEK, limits.seven_day)]
         .into_iter()
         .filter_map(|(minutes, found)| window(minutes, None, found?))
@@ -119,12 +122,11 @@ fn read_reply(sign_in: Value, usage: Value) -> io::Result<Option<Reading>> {
         .collect();
 
     Ok((!windows.is_empty()).then(|| Reading {
-        account: account_key(
-            stored_login_organization_uuid,
-            account.and_then(|account| account.email),
-        ),
-        plan: subscription_type,
+        account: account_key(stored_login_organization_uuid, email),
+        plan: plan.or(subscription_type),
         windows,
+        credits: None,
+        resets: Vec::new(),
     }))
 }
 
@@ -184,6 +186,28 @@ mod tests {
                 },
             ]
         );
+    }
+
+    #[test]
+    fn the_signed_in_account_names_the_plan_when_it_can() {
+        let plan = |account: Value| {
+            read_reply(
+                json!({"account": account}),
+                json!({
+                    "subscription_type": "max",
+                    "rate_limits": {"seven_day": {"utilization": 40}},
+                }),
+            )
+            .unwrap()
+            .unwrap()
+            .plan
+        };
+
+        assert_eq!(
+            plan(json!({"subscriptionType": "Claude Ultra"})).as_deref(),
+            Some("Claude Ultra")
+        );
+        assert_eq!(plan(json!({})).as_deref(), Some("max"));
     }
 
     #[test]

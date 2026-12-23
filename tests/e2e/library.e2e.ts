@@ -56,8 +56,8 @@ testOwner(
     await button(screen, "Delete item").click();
     await link(screen, "trash").click();
     await button(screen, "Restore Pump lid").click();
-    await expect(screen.getByText("The trash is empty")).toBeVisible();
-    await link(screen, "Back to the Library").click();
+    await expect(screen.getByText("Nothing from your Library is in the trash.")).toBeVisible();
+    await link(screen, "Library").click();
     await expect(screen.getByRole("link", { name: /^Pump lid/ })).toBeVisible();
   },
 );

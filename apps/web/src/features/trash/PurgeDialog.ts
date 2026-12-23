@@ -64,13 +64,13 @@ export const PurgeDialog = confirmation(
     const count = entries.length.toLocaleString("en");
 
     const message = more
-      ? `The oldest ${count} of ${total.toLocaleString("en")} items will be deleted permanently. Wait for the batch to finish and the list to update, then run Empty the trash again for the rest. `
+      ? `The oldest ${count} of ${total.toLocaleString("en")} items will be deleted permanently. Wait for the batch to finish and the list to update, then empty the repos trash again for the rest. `
       : only === null
         ? `${plural(entries.length, "item")} will be deleted permanently. `
         : `It will be deleted permanently from ${only.machine}. `;
 
     return {
-      title: only === null ? "Empty the trash?" : `Permanently delete ${only.name}?`,
+      title: only === null ? "Empty the repos trash?" : `Permanently delete ${only.name}?`,
       tone: "danger",
       body: [
         h.p.children(
@@ -85,7 +85,7 @@ export const PurgeDialog = confirmation(
         label: more
           ? `Delete ${count} items`
           : only === null
-            ? "Empty the trash"
+            ? "Empty the repos trash"
             : "Delete permanently",
         request: { _tag: "Targeted", runs },
       },

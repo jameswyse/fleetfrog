@@ -62,7 +62,7 @@ test("worktree changes default to stash and discarding requires a permitted choi
     .fail(StartBatch, new HubRequestFailed({ message: "Busy" }));
   assert(scene.query(Locator.text("Busy")));
   scene.click(discard);
-  assert(scene.query(Locator.text("Cleanup → Trash")));
+  assert(scene.query(Locator.text("Discarded changes go to the Trash")));
   const confirm = button("Discard changes and remove");
   scene.loaded("session", { _tag: "Loading" });
   assert.equal(scene.get(confirm).attrs?.disabled, "");

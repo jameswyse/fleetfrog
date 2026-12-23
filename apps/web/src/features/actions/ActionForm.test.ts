@@ -35,7 +35,7 @@ const discard = { ...target, checkout: checkoutWith(git), git };
 test("discard lists untracked files and offers recovery before confirmation", () => {
   const scene = HtmlScene.start(DiscardDialog, discard);
   assert(scene.query(Locator.text("notes (untracked)")));
-  assert(scene.query(Locator.text("Cleanup → Trash")));
+  assert(scene.query(Locator.text("Discarded changes go to the Trash")));
   assert.equal(scene.get(button("Cancel")).attrs?.autofocus, "");
   scene.click(button("Cancel")).emitted(ActionEvents.Closed());
 });

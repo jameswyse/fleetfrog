@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, Effect, Schema } from "effect";
+import { Clock, DateTime, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -274,7 +274,12 @@ test(
       assert.match(
         seen.toSorted((left, right) => right.homes.length - left.homes.length),
         [
-          { tool: "codex", plan: "pro", windows: [{ usedPercent: 11 }], homes: [{}, {}] },
+          {
+            tool: "codex",
+            plan: "ChatGPT Pro 200",
+            windows: [{ usedPercent: 11 }],
+            homes: [{}, {}],
+          },
           {
             windows: [{ usedPercent: 40 }],
             homes: [{ machine: first, home: "/pond/.codex-work" }],
@@ -295,6 +300,86 @@ test(
           sql`update machines set limits_json=regexp_replace(limits_json,'"readAt":"\\d{4}','"readAt":"2020')`,
       ).pipe(Effect.provide(database));
       assert.deepEqual(yield* limits(owner), []);
+    }),
+  ),
+);
+
+test(
+  "credits and resets reach the owner and their agents, and drop out as they expire",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, rpc, owner, reader } = yield* twoMachines;
+      const now = yield* DateTime.now;
+      const credits = { balance: 12.5, unlimited: false, paying: true };
+      const kept = { count: 1, name: "Full reset", expiresAt: DateTime.add(now, { days: 3 }) };
+      const lapsed = { ...kept, expiresAt: DateTime.subtract(now, { minutes: 1 }) };
+      const undetailed = { count: 2, name: null, expiresAt: null };
+
+      yield* at(-10);
+      yield* report(first, [
+        HomeLimits.cases.Read.make({
+          ...read("shared", 100),
+          credits,
+          resets: [lapsed, kept, undetailed],
+        }),
+      ]);
+      yield* report(first, [unchanged]);
+
+      const [account] = yield* rpc(owner, { _tag: "Limits" }).pipe(
+        Effect.flatMap(({ value }) => decodeLimits(value)),
+      );
+
+      assert.deepEqual(account?.credits, credits);
+      assert.deepEqual(account?.resets?.slice(-2), [kept, undetailed]);
+
+      const [plan] = yield* reader.client("PlanLimits", {});
+
+      assert.deepEqual(plan?.credits, credits);
+      assert.deepEqual(
+        plan?.resets?.map(({ count, name }) => ({ count, name })),
+        [
+          { count: 1, name: "Full reset" },
+          { count: 2, name: null },
+        ],
+      );
+    }),
+  ),
+);
+
+test(
+  "limits saved by an earlier version still read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, rpc, owner, reader, database } = yield* twoMachines;
+      const saved = DateTime.formatIso(yield* DateTime.now);
+
+      const earlier = JSON.stringify([
+        {
+          tool: "claude-code",
+          home: "/pond/.claude",
+          triedAt: saved,
+          failures: 0,
+          reading: {
+            account: "earlier",
+            plan: "max",
+            windows: [{ minutes: 10_080, name: null, usedPercent: 40, resetsAt: null }],
+            readAt: saved,
+          },
+        },
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update machines set limits_json=${earlier} where id=${first}`,
+      ).pipe(Effect.provide(database));
+
+      for (const limits of [
+        (yield* rpc(owner, { _tag: "Limits" })).value,
+        yield* reader.client("PlanLimits", {}),
+      ]) {
+        assert.match<unknown>(limits, [
+          { tool: "claude-code", plan: "Max", windows: [{ usedPercent: 40 }] },
+        ]);
+      }
     }),
   ),
 );

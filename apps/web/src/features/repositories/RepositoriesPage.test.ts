@@ -279,3 +279,51 @@ test("panel selection pushes a new target while tabs and working trees replace t
     scroll: false,
   });
 });
+
+test(
+  "Repos links to the archive for admins, and only while something is archived",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const withArchive = {
+        ...live,
+        snapshot: { ...live.snapshot, fleet: { ...fleet, archive: [repository] } },
+      };
+
+      const signedIn = (role: "admin" | "user") => ({
+        ...session,
+        _tag: "SignedIn" as const,
+        methods: { passwords: true, provider: null, tailscale: null },
+        user: { ...admin, role },
+      });
+
+      const { service } = yield* testLayoutDashboard(defaultRepositoryLayout);
+
+      for (const { hub, viewer, count } of [
+        { hub: withArchive, viewer: signedIn("admin"), count: 1 },
+        { hub: withArchive, viewer: signedIn("user"), count: 0 },
+        { hub: live, viewer: signedIn("admin"), count: 0 },
+      ]) {
+        const services = yield* Layer.build(
+          Layer.mergeAll(
+            Router.memory({ ...routing, url: "/" }),
+            CurrentSession.toLayer(() => Stream.make(viewer)),
+            LiveFleet.toLayer(() => Stream.make(hub)),
+            LiveRuns.toLayer(() => Stream.never),
+            Layer.mock(Hub, {}),
+            CurrentLayout.layer.pipe(
+              Layer.provideMerge(Layer.succeed(RepositoryLayoutService, service)),
+            ),
+          ).pipe(Layer.provideMerge(TestHost.layer())),
+        );
+
+        const play = yield* HtmlPlay.make(RepositoriesPage, {
+          route: AppRoute.Repositories({ search: {} }),
+        }).pipe(Effect.provide(services));
+
+        yield* play.expect(HtmlLocator.role("heading", { name: "Repos" })).toExist();
+        const links = play.root.all(HtmlLocator.role("link", { name: /Archived/ }));
+        assert.equal(links.length, count);
+      }
+    }),
+  ),
+);

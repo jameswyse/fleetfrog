@@ -28,7 +28,7 @@ test("switch defaults to stash and only sends discard after an explicit choice a
   const scene = HtmlScene.start(SwitchBranchDialog, props).loaded("session", session);
   assert(HtmlLocator.checked(scene.get(stash)));
   assert.equal(scene.get(button("Stash and switch")).attrs?.type, "button");
-  assert.equal(scene.query(Locator.text("Cleanup → Trash")), undefined);
+  assert.equal(scene.query(Locator.text("Discarded changes go to the Trash")), undefined);
 
   const request = {
     _tag: "Switch",
@@ -49,7 +49,7 @@ test("switch defaults to stash and only sends discard after an explicit choice a
   assert(scene.query(Locator.text("Try again")));
   scene.click(discard);
   assert.equal(scene.get(button("Discard and switch")).attrs?.type, "button");
-  assert(scene.query(Locator.text("Cleanup → Trash")));
+  assert(scene.query(Locator.text("Discarded changes go to the Trash")));
   const batchId = BatchId.make("aaaaaaaa-0000-4000-8000-000000000008");
   scene
     .click(button("Discard and switch"))
