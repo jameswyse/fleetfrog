@@ -45,6 +45,7 @@ struct Bucket {
     primary: Option<Window>,
     secondary: Option<Window>,
     credits: Option<Credits>,
+    spend_control_reached: Option<bool>,
 }
 
 #[derive(Clone, Deserialize)]
@@ -116,7 +117,7 @@ fn read_windows((id, bucket): (String, Bucket)) -> impl Iterator<Item = LimitWin
         })
 }
 
-fn read_credits(credits: Credits, included_usage_allowed: Option<bool>) -> Option<LimitCredits> {
+fn read_credits(credits: Credits, paying: bool) -> Option<LimitCredits> {
     let balance = credits
         .balance
         .and_then(|balance| balance.parse::<f64>().ok())
@@ -127,7 +128,7 @@ fn read_credits(credits: Credits, included_usage_allowed: Option<bool>) -> Optio
     spendable.then(|| LimitCredits {
         balance: balance.map(|left| left.max(0.0)),
         unlimited: credits.unlimited,
-        paying: included_usage_allowed == Some(false),
+        paying,
     })
 }
 
@@ -160,11 +161,13 @@ fn read_resets(resets: Resets) -> Vec<LimitReset> {
 fn read_reply(email: Option<String>, reply: Value) -> io::Result<Option<Reading>> {
     let limits: Limits = decode(reply)?;
     let plan = limits.rate_limits.plan_type.clone();
+    let paying = limits.ordinary_usage_allowed == Some(false)
+        && limits.rate_limits.spend_control_reached != Some(true);
     let credits = limits
         .rate_limits
         .credits
         .clone()
-        .and_then(|credits| read_credits(credits, limits.ordinary_usage_allowed));
+        .and_then(|credits| read_credits(credits, paying));
     let buckets = limits
         .rate_limits_by_limit_id
         .filter(|buckets| !buckets.is_empty())
@@ -320,6 +323,27 @@ mod tests {
         ] {
             assert_eq!(credits(Some(false), none), None);
         }
+    }
+
+    #[test]
+    fn credits_do_not_pay_past_a_spending_limit() {
+        let paying = |spend_control_reached: Option<bool>| {
+            read_with(json!({
+                "ordinaryUsageAllowed": false,
+                "rateLimits": {
+                    "primary": {"usedPercent": 100},
+                    "credits": {"hasCredits": true, "unlimited": false, "balance": "40"},
+                    "spendControlReached": spend_control_reached,
+                },
+            }))
+            .credits
+            .unwrap()
+            .paying
+        };
+
+        assert!(!paying(Some(true)));
+        assert!(paying(Some(false)));
+        assert!(paying(None));
     }
 
     #[test]
