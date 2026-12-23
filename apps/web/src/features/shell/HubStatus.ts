@@ -75,7 +75,7 @@ export const HubStatus = Html.component({
           "aria-describedby": details ? "hub-details" : undefined,
         })
         .class(
-          "peer rounded-md text-sm text-ink-muted max-lg:-mx-2 max-lg:-my-3 max-lg:px-2 max-lg:py-3",
+          "peer rounded-md text-sm text-ink-muted pointer-coarse:-mx-2 pointer-coarse:-my-3 pointer-coarse:px-2 pointer-coarse:py-3",
         )
         .children(
           h.span
