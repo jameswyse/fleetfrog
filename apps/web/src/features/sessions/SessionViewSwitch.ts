@@ -7,19 +7,25 @@ import type { Html } from "effect/ui/html";
 type SessionRoute = Extract<AppRoute, { _tag: "Session" }>;
 type SessionPlace = SessionRoute["search"];
 
-export function showsTimeline({ search }: SessionRoute) {
-  return search.view === "timeline";
+export function viewOf({ search }: SessionRoute) {
+  return search.view ?? "conversation";
 }
 
 function inConversation({ step, subagent, view: _, ...place }: SessionPlace): SessionPlace {
   return step === undefined || subagent !== undefined ? place : { at: ordinalOf(step) };
 }
 
-export function SessionViewSwitch<M>(h: Html.H<M>, route: SessionRoute) {
-  const { params, search } = route;
-  const timeline = showsTimeline(route);
+const whole = new Intl.NumberFormat();
 
-  const view = (label: string, current: boolean, place: SessionPlace) =>
+export function SessionViewSwitch<M>(
+  h: Html.H<M>,
+  route: SessionRoute,
+  { started }: { readonly started: number },
+) {
+  const { params, search } = route;
+  const shown = viewOf(route);
+
+  const view = (label: string, current: boolean, place: SessionPlace, count = 0) =>
     h.a
       .key(label)
       .attrs({
@@ -27,16 +33,26 @@ export function SessionViewSwitch<M>(h: Html.H<M>, route: SessionRoute) {
         "aria-current": current ? "page" : undefined,
       })
       .class(
-        "flex min-h-8 items-center rounded border border-transparent px-3 text-[0.8125rem] font-medium text-ink-muted hover:text-ink aria-[current=page]:border-line aria-[current=page]:bg-surface aria-[current=page]:text-ink aria-[current=page]:shadow-xs",
+        "flex min-h-8 items-center rounded border border-transparent px-2 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:text-ink aria-[current=page]:border-line aria-[current=page]:bg-surface aria-[current=page]:text-ink aria-[current=page]:shadow-xs sm:px-3",
       )
-      .children(label);
+      .children(
+        label,
+        count > 0 && [
+          " ",
+          h.span
+            .class("ms-1 font-normal text-ink-muted tabular-nums")
+            .children(whole.format(count)),
+        ],
+      );
 
   return h.nav
     .key("view")
     .attr("aria-label", "Session view")
-    .class("flex w-fit rounded-md bg-fill-hover p-0.5")
+    .class("flex w-fit flex-wrap rounded-md bg-fill-hover p-0.5")
     .children(
-      view("Conversation", !timeline, inConversation(search)),
-      view("Timeline", timeline, { ...search, view: "timeline" }),
+      view("Conversation", shown === "conversation", inConversation(search)),
+      view("Timeline", shown === "timeline", { ...search, view: "timeline" }),
+      (started > 0 || shown === "sessions") &&
+        view("Sessions", shown === "sessions", { ...search, view: "sessions" }, started),
     );
 }

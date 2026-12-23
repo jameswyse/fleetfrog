@@ -1,13 +1,13 @@
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
 
-interface Span {
+export interface Span {
   readonly start: number | null;
   readonly end: number | null;
 }
 
 export type SplitPart = "replies" | "subagents" | "tools" | "unrecorded";
 
-function covered(spans: ReadonlyArray<Span>) {
+export function covered(spans: ReadonlyArray<Span>) {
   const known = spans.flatMap(({ start, end }) =>
     start === null || end === null ? [] : [{ start, end }],
   );

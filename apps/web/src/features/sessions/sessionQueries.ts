@@ -17,6 +17,7 @@ import {
   SessionList,
   SessionMatches,
   SessionOutline,
+  StartedTotals,
   isLongEnoughToSearch,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
@@ -209,6 +210,22 @@ export class ReadPromptTotals extends Query.Service<ReadPromptTotals>()("Session
   );
 }
 
+export class ReadStartedTotals extends Query.Service<ReadStartedTotals>()(
+  "Sessions/startedTotals",
+  {
+    ...options,
+    args: session,
+    success: StartedTotals,
+    refetchInterval: "30 seconds",
+  },
+) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: id }) =>
+      read(owner, (client) => client("StartedTotals", { session: id })),
+    ),
+  );
+}
+
 export class ReadPromptSteps extends Query.Service<ReadPromptSteps>()("Sessions/promptSteps", {
   ...options,
   args: { ...session, at: ordinal },
@@ -273,6 +290,7 @@ export const invalidateConversation = Effect.suspend(() =>
     FindInSession.invalidate(),
     ReadPromptTotals.invalidate(),
     ReadPromptSteps.invalidate(),
+    ReadStartedTotals.invalidate(),
   ]),
 );
 

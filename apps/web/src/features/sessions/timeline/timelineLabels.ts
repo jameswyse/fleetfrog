@@ -74,7 +74,7 @@ export function describeStart({ start }: Pick<TimelineRow, "start">) {
   return start === null ? "Start time unknown" : `Starts ${formatShortDuration(start)} in`;
 }
 
-function briefCost(cost: ReplyStep["cost"]) {
+export function briefCost(cost: ReplyStep["cost"]) {
   if (cost === null) {
     return "Unknown";
   }

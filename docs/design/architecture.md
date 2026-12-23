@@ -124,6 +124,16 @@ A session's timeline shows one prompt at a time. `PromptTotals` gives how long e
 - A tool call counts as failed only when its output starts or ends with a non-zero exit code or a failure in the form the agent itself writes. A command that prints "error:" and exits with 0 hasn't failed.
 - An open timeline follows a running session through its `Outline`. `eventsWithSubagents` counts the events of the session and the subagents the reader can see, and `counted` says whether the hub has counted all of their usage. The timeline reads its prompts again when either changes, or when the cost does. The cost alone isn't enough, because one prompt without a price keeps the session's cost incomplete after the rest is counted.
 
+### Comparing the sessions a session started
+
+The Sessions view of a session's page has a row for each session it started directly, as a subagent or through an app. `StartedTotals` gives each one's title, agent, machine, start, last activity and cost, and how many sessions it started in turn. The browser puts them on a time scale.
+
+- A row's cost comes from the query behind the header of that session's own page, so the two match. It includes the session's own subagents. A subagent's cost is already in the header of the session that started it. The cost of a session that an app started isn't.
+- A row's time runs from its start to its last activity, so it includes any wait between its prompts.
+- A subagent can begin with a copy of its parent's conversation, and the copied events keep their original times. Its row starts at the last response it shares with its parent, because its own work follows that one.
+- Rows share a scale until none of them has run for five minutes, then a new group starts. A session can start others over several days, and one scale for all of them would leave most bars too short to see.
+- The session's own row uses the start and duration of its prompts from `PromptTotals`, so it shows when the session was working.
+
 ### Estimating cost
 
 Cost is an estimate of what the tokens would cost through each provider's API at its list prices, in US dollars. It isn't a charge, and it says nothing about what a subscription costs. The prices are in [`prices.ts`](../../apps/hub/src/usage/prices.ts), copied from the [Anthropic](https://platform.claude.com/docs/en/about-claude/pricing) and [OpenAI](https://developers.openai.com/api/docs/pricing) price lists. The hub applies them when it reads usage and saves no cost, so adding or correcting a price also changes past days. It keeps one price for each model, so after a provider changes a price, earlier days show the new one.
