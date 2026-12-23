@@ -19,6 +19,30 @@ import { AccountLimits, PlanLimits } from "../domain/limits.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
+import {
+  LibraryChecksumNeeded,
+  LibraryCounts,
+  LibraryEdit,
+  LibraryFileTooLarge,
+  LibraryFull,
+  LibraryItem,
+  LibraryItemMissing,
+  LibraryNeighbours,
+  LibraryOnlyVersion,
+  LibraryPage,
+  LibraryPreview,
+  LibraryPreviewRefused,
+  LibraryRead,
+  LibrarySave,
+  LibrarySaveProgress,
+  LibraryStatus,
+  LibraryTarget,
+  LibraryTrash,
+  LibraryUnavailable,
+  LibraryVersionMissing,
+  LibraryVersionOutOfDate,
+  MissingLibraryFiles,
+} from "../library/libraryItem.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
 import {
   ProjectRecord,
@@ -309,6 +333,62 @@ export const HistoryRpcs = RpcGroup.make(
   .annotateRpcs(RequestTrace, "history")
   .middleware(ClientAuthentication);
 
-export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs).annotateRpcs(Rpc.ParseOptions, {
-  onExcessProperty: "error",
-});
+const missing = Schema.Union([LibraryItemMissing, LibraryVersionMissing]);
+
+export const LibraryRpcs = RpcGroup.make(
+  Rpc.make("LibraryItems", {
+    payload: LibraryRead.Items,
+    success: LibraryPage,
+    error: SearchTimeout,
+  }),
+  Rpc.make("LibraryCounts", {
+    payload: LibraryRead.Counts,
+    success: LibraryCounts,
+    error: SearchTimeout,
+  }),
+  Rpc.make("LibraryItem", { payload: LibraryRead.Item, success: LibraryItem, error: missing }),
+  Rpc.make("LibraryNeighbours", {
+    payload: LibraryRead.Neighbours,
+    success: LibraryNeighbours,
+    error: Schema.Union([LibraryItemMissing, SearchTimeout]),
+  }),
+  Rpc.make("LibraryStatus", { payload: {}, success: LibraryStatus }),
+  Rpc.make("StartLibrarySave", {
+    payload: LibrarySave,
+    success: LibrarySaveProgress,
+    error: Schema.Union([
+      Conflict,
+      LibraryChecksumNeeded,
+      LibraryFileTooLarge,
+      LibraryFull,
+      LibraryItemMissing,
+      LibraryUnavailable,
+      LibraryVersionOutOfDate,
+      ProjectsUnavailable,
+    ]),
+  }),
+  Rpc.make("CancelLibrarySave", { payload: { save: LibrarySave.fields.save } }),
+  Rpc.make("EditLibraryItem", {
+    payload: LibraryEdit,
+    error: Schema.Union([LibraryItemMissing, ProjectsUnavailable]),
+  }),
+  Rpc.make("SaveLibraryPreview", {
+    payload: LibraryPreview,
+    error: Schema.Union([missing, LibraryPreviewRefused]),
+  }),
+  Rpc.make("LibraryTrash", { payload: {}, success: LibraryTrash }),
+  Rpc.make("TrashFromLibrary", {
+    payload: LibraryTarget,
+    error: Schema.Union([missing, LibraryOnlyVersion]),
+  }),
+  Rpc.make("RestoreToLibrary", { payload: LibraryTarget, error: missing }),
+  Rpc.make("EraseFromLibrary", { payload: LibraryTarget, error: missing }),
+  Rpc.make("MissingLibraryFiles", { payload: {}, success: MissingLibraryFiles }),
+).middleware(ClientAuthentication);
+
+export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs).annotateRpcs(
+  Rpc.ParseOptions,
+  {
+    onExcessProperty: "error",
+  },
+);

@@ -27,7 +27,7 @@ new_manager() {
   export FLEETFROG_STATE="$state/installation"
   mkdir "$state"
   id=$(docker run -d --rm --network none --privileged \
-    --mount "type=bind,src=$state,dst=/private" --entrypoint sh \
+    --mount "type=bind,src=$state,dst=/private" --mount "type=bind,src=$state,dst=$state" --entrypoint sh \
     docker:29-dind@sha256:2e5afaf0dca61bfd7da2939d4d446772b9fdcd2f9da0d18a4613d4a454dfb30c -ec '
       ip link add private0 type dummy
       ip addr add 192.0.2.7/24 dev private0

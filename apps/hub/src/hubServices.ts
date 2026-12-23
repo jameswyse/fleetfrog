@@ -18,6 +18,8 @@ import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
 import { SessionDescriber } from "./history/sessionDescriber.ts";
+import { folderStorage } from "./library/folderStorage.ts";
+import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
@@ -25,6 +27,7 @@ import { PairingOffers } from "./pairing/pairingOffers.ts";
 import { Database } from "./persistence/database.ts";
 import { configuredStore } from "./projects/projectStore.ts";
 import { CleanupStore } from "./settings/cleanupStore.ts";
+import { LibrarySettingsStore } from "./settings/librarySettingsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
 import { PreferencesStore } from "./settings/preferencesStore.ts";
 import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
@@ -39,6 +42,7 @@ const Stores = Layer.mergeAll(
   CleanupStore.layer,
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
+  LibrarySettingsStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -65,7 +69,10 @@ const Requests = Layer.mergeAll(
   InspectionRequests.layer,
 );
 
+const Library = LibraryUpkeep.layer.pipe(Layer.provideMerge(folderStorage));
+
 export const StoredServices = Requests.pipe(
+  Layer.provideMerge(Library),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
 );

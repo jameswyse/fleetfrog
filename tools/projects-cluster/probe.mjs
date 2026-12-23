@@ -240,6 +240,45 @@ if (phase === "owner") {
       [sessionText("retained")],
     );
     process.stdout.write(JSON.stringify({ ...client, cookie }));
+  } else if (phase === "library-save") {
+    const { cookie } = JSON.parse(input);
+
+    const { address } = await rpc(
+      "StartLibrarySave",
+      {
+        save: randomUUID(),
+        to: { _tag: "New", title: "Orchard map", project: null },
+        files: [{ path: "map.txt", size: email.length }],
+      },
+      { cookie },
+    );
+
+    const saved = await fetch(`http://127.0.0.1:7420${address}/map.txt`, {
+      method: "PUT",
+      body: email,
+    });
+
+    assert.equal(saved.status, 200, "The Library refused a file");
+  } else if (phase === "library-read") {
+    const { cookie } = JSON.parse(input);
+
+    const { items } = await rpc(
+      "LibraryItems",
+      { sort: { by: "saved", descending: true } },
+      { cookie },
+    );
+
+    assert.deepEqual(
+      items.map(({ title, version }) => ({ title, version })),
+      [{ title: "Orchard map", version: 1 }],
+    );
+
+    const file = await fetch(`http://127.0.0.1:7420/library-files/${items[0].item}/1/map.txt`, {
+      headers: { cookie },
+    });
+
+    assert.equal(file.status, 200, "The Library didn't serve a file");
+    assert.equal(await file.text(), email, "The Library lost a file");
   } else if (phase === "checkpoint") {
     const { cookie, command } = JSON.parse(input);
     process.stdout.write(digest(await readProject(cookie, command.projectId)));

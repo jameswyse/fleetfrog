@@ -39,6 +39,7 @@ import {
   User,
   UserId,
 } from "../domain/user.ts";
+import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
 import { Denied, ProjectsUnavailable } from "./clientRpcs.ts";
 
 export const Access = Context.Reference<Role>("fleetfrog/Access", { defaultValue: () => "admin" });
@@ -394,9 +395,15 @@ export const AuthenticationRpcs = RpcGroup.make(
   }),
 ).middleware(DashboardAuthentication);
 
+export const LibrarySettingsRpcs = RpcGroup.make(
+  Rpc.make("ReadLibraryUsage", { success: LibraryUsage }),
+  Rpc.make("SetLibrarySettings", { payload: { settings: LibrarySettings } }),
+).middleware(DashboardAuthentication);
+
 export class DashboardRpcs extends FleetRpcs.merge(
   ActivityRpcs,
   AccountRpcs,
   UserRpcs,
   AuthenticationRpcs,
+  LibrarySettingsRpcs,
 ) {}

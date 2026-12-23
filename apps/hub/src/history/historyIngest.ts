@@ -20,7 +20,7 @@ import { joinConversation } from "./conversationProject.ts";
 import { lockCollectionOwner } from "./lockCollectionOwner.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
-import { recordReceiptKeys } from "./recordSources.ts";
+import { receiptKeys } from "./receiptSources.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 
@@ -365,7 +365,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
         ordinal: row.events + index,
         kind: event.kind,
         body,
-        record_receipts: recordReceiptKeys(event),
+        record_receipts: receiptKeys(event),
         prompt: promptText(event) !== "",
         details: JSON.stringify(details),
       };
