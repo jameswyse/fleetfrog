@@ -85,9 +85,9 @@ static NAMED: LazyLock<Regex> = LazyLock::new(|| {
 static PASSWORD_FLAG: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&word_with_letter_and_digit_after(
         r#"(?:
-            docker[\ \t]+login[^\n\\|&;]{0,200}?[\ \t]-p[\ \t]+|
-            mysql[^\n\\|&;]{0,200}?[\ \t]["']?-p
-        )["']?"#,
+            docker[\ \t]+login(?:[^\n\\|&;]|\\+["']){0,200}?[\ \t]-p[\ \t]+|
+            mysql(?:[^\n\\|&;]|\\+["']){0,200}?[\ \t]\\*["']?-p
+        )(?:\\*["'])?"#,
     ))
     .unwrap()
 });
@@ -123,9 +123,9 @@ pub(super) fn clean(text: &str) -> String {
         &KNOWN_TOKEN,
         &QUOTED_PASSWORD,
         &UNQUOTED_PASSWORD,
+        &URL_PASSWORD,
         &NAMED,
         &PASSWORD_FLAG,
-        &URL_PASSWORD,
         &COOKIES,
     ] {
         cleaned = credential
@@ -384,6 +384,16 @@ mod tests {
             ("mysql -u robin -p", "hunter2", " orchard"),
             ("mysql -u robin '-p", "hunter2!", "'"),
             (
+                r#"{"cmd":"docker login -u \"robin\" -p \""#,
+                "hunter2",
+                r#"\" example.test"}"#,
+            ),
+            (
+                r#"{"cmd":"mysql -u \"robin\" -p"#,
+                "hunter2",
+                r#" orchard"}"#,
+            ),
+            (
                 "curl -H 'Cookie: theme=dark; session=",
                 "abc123; id=robin",
                 "' https://example.test",
@@ -401,6 +411,11 @@ mod tests {
             ),
             ("redis://:", "hunter2", "@localhost:6379/0"),
             ("cloning https://robin:", "orchard", "@example.test/api.git"),
+            (
+                "git clone https://x-access-token:",
+                "hunter2",
+                "@example.test/orchard/api.git",
+            ),
         ] {
             assert_eq!(
                 clean(&format!("{before}{credential}{after}")),
