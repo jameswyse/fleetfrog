@@ -8,7 +8,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { openSession } from "../../history/visibleHistory.ts";
+import { openSession } from "../../history/openSession.ts";
 import { sessionCost } from "../../usage/sessionCost.ts";
 import { UsageCounter } from "../../usage/usageCounter.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";

@@ -26,17 +26,15 @@ export function keepLoadedPages<
   A extends { readonly pages: ReadonlyArray<unknown>; readonly more: Query.More<E> },
   E extends Failable,
 >(result: AsyncResult.AsyncResult<A, E>, hasNext: (last: A["pages"][number]) => boolean) {
-  const kept = keepLoaded(result);
+  return AsyncResult.map(keepLoaded(result), (list) => {
+    const last = list.pages.at(-1);
 
-  return Option.isNone(outdatedSuccess(result))
-    ? kept
-    : AsyncResult.map(kept, (list) => {
-        const last = list.pages.at(-1);
+    if (last === undefined || hasNext(last) === (list.more._tag !== "End")) {
+      return list;
+    }
 
-        return list.more._tag === "End" && last !== undefined && hasNext(last)
-          ? { ...list, more: { _tag: "Available" as const } }
-          : list;
-      });
+    return { ...list, more: { _tag: hasNext(last) ? ("Available" as const) : ("End" as const) } };
+  });
 }
 
 export function isNextRefused({ more }: { readonly more: Query.More<Failable> }) {

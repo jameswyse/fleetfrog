@@ -1,4 +1,4 @@
-import { Cause, Context, Effect, Layer, Schedule, Schema, Semaphore } from "effect";
+import { Context, Effect, Layer, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
@@ -7,11 +7,8 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { lockHistory } from "../history/lockHistory.ts";
 import { readTime } from "../history/sessionSummary.ts";
 import { diagnostic } from "../hubTracing.ts";
-import {
-  isStorageError,
-  logStorageFailure,
-  type StorageError,
-} from "../persistence/storageFailure.ts";
+import { repeatInBackground } from "../persistence/repeatInBackground.ts";
+import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { isDatabaseUnavailable } from "../persistence/watchDatabase.ts";
 import { modelResponses, type ModelResponse } from "./modelResponses.ts";
 
@@ -225,18 +222,7 @@ export class UsageCounter extends Context.Service<
         Effect.withSpan("UsageCounter.countStale", diagnostic("history")),
       );
 
-      yield* countStale.pipe(
-        Effect.catch(logStorageFailure),
-        Effect.catchCauseIf(
-          (cause) =>
-            cause.reasons.every(
-              (reason) => Cause.isDieReason(reason) && isStorageError(reason.defect),
-            ),
-          () => Effect.logError("Usage counting failed during a database transaction."),
-        ),
-        Effect.repeat(Schedule.spaced("2 seconds")),
-        Effect.forkScoped,
-      );
+      yield* repeatInBackground(countStale, "Usage counting");
 
       return UsageCounter.of({ countStale });
     }),

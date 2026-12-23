@@ -10,7 +10,7 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { RecentSessions } from "./RecentSessions.ts";
-import { orchard, pumpSession, snapshot, testSessionHub } from "./testSessions.ts";
+import { orchard, pumpSession, snapshot, testSessionHub, valveSession } from "./testSessions.ts";
 
 const project = ProjectId.make(orchard);
 const props = { owner: "tester", project, machines: snapshot.machines };
@@ -33,6 +33,7 @@ test(
         [
           AppRoute.Sessions.href({ search: { projects: [project] } }),
           AppRoute.Session.href({ params: { session: pumpSession } }),
+          AppRoute.Session.href({ params: { session: valveSession } }),
         ],
       );
     }).pipe(Effect.provide(TestHost.layer())),
@@ -45,6 +46,7 @@ test(
     Effect.gen(function* () {
       const { layer, purge } = yield* testSessionHub;
       yield* purge(pumpSession);
+      yield* purge(valveSession);
 
       const play = yield* HtmlPlay.make(RecentSessions, props).pipe(
         Effect.provide(yield* Layer.build(layer)),
@@ -61,7 +63,7 @@ for (const { reason, change, message, kept } of [
     reason: "that fails",
     change: "interrupt",
     message: "Unable to load the latest sessions.",
-    kept: 1,
+    kept: 2,
   },
   {
     reason: "the hub refuses",

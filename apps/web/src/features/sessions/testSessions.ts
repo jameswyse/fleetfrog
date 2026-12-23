@@ -27,6 +27,8 @@ export const workshop = "f036d74d-9bad-4101-9980-137910dc4934";
 export const studio = "f5e72945-9dfe-4537-9617-cd0af1b41e7c";
 export const pumpSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a01");
 export const lidSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a02");
+export const valveSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a03");
+export const stockSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a04");
 
 const owner = UserId.make("0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c11");
 
@@ -40,7 +42,9 @@ export const snapshot = {
   repositories: [],
 };
 
-function listed(changes: Pick<ListedSession, "session" | "title" | "project">): ListedSession {
+function listed(
+  changes: Pick<ListedSession, "session" | "title" | "project"> & Partial<ListedSession>,
+): ListedSession {
   return {
     tool: "codex",
     machine: studio,
@@ -51,16 +55,47 @@ function listed(changes: Pick<ListedSession, "session" | "title" | "project">): 
     folder: "/srv/orchard",
     reply: null,
     subagent: null,
-    parent: null,
+    startedBy: null,
+    started: 0,
     prompts: 2,
     ...changes,
   };
 }
 
+const pumpTitle = "Which pump suits the orchard?";
+
 const sessions = [
-  listed({ session: pumpSession, title: "Which pump suits the orchard?", project: orchard }),
-  listed({ session: lidSession, title: "Print a lid", project: null }),
+  listed({ session: pumpSession, title: pumpTitle, project: orchard, started: 1 }),
+  listed({
+    session: lidSession,
+    title: "Print a lid",
+    project: null,
+    startedBy: { kind: "app", session: null, title: null },
+  }),
+  listed({
+    session: valveSession,
+    title: "Compare the valves",
+    project: orchard,
+    startedBy: { kind: "app", session: pumpSession, title: pumpTitle },
+    started: 1,
+  }),
+  listed({
+    session: stockSession,
+    title: "Check the stock",
+    project: orchard,
+    startedBy: { kind: "subagent", session: valveSession, title: "Compare the valves" },
+  }),
 ];
+
+const pageSize = 50;
+
+const lidHelper = (index: number) =>
+  listed({
+    session: SessionId.make(`a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c1${String(index).padStart(3, "0")}`),
+    title: `Lid helper ${index}`,
+    project: null,
+    startedBy: { kind: "app", session: lidSession, title: "Print a lid" },
+  });
 
 const said = (ordinal: number, kind: "user" | "assistant", text: string): ConversationEntry => ({
   ordinal,
@@ -110,7 +145,7 @@ function outline(session: ListedSession): SessionOutline {
         : []),
       { ordinal: 500, text: "Order the spare valves" },
     ],
-    subagents: [],
+    subagents: 0,
   };
 }
 
@@ -124,6 +159,7 @@ export const testSessionHub = Effect.gen(function* () {
   const interrupted = yield* Ref.make<(tag: string, payload: unknown) => boolean>(() => false);
   const older = yield* Ref.make(false);
   const added = yield* Ref.make(0);
+  const helpers = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const held = new Map<string, Deferred.Deferred<void>>();
@@ -164,9 +200,15 @@ export const testSessionHub = Effect.gen(function* () {
     return found ?? (yield* new Denied());
   });
 
-  const visible = Effect.map(Ref.get(purged), (gone) =>
-    sessions.filter(({ session }) => !gone.includes(session)),
-  );
+  const visible = Effect.gen(function* () {
+    const gone = yield* Ref.get(purged);
+    const count = yield* Ref.get(helpers);
+
+    return [
+      ...sessions.map((item) => (item.session === lidSession ? { ...item, started: count } : item)),
+      ...Array.from({ length: count }, (_, index) => lidHelper(index + 1)),
+    ].filter(({ session }) => !gone.includes(session));
+  });
 
   const allowed = Effect.gen(function* () {
     return (yield* Ref.get(signedOut)) ? yield* new Denied() : yield* visible;
@@ -234,22 +276,32 @@ export const testSessionHub = Effect.gen(function* () {
 
         return (yield* Ref.get(purged)).length;
       }),
-      Sessions: answer("Sessions", ({ text }) =>
-        Effect.zipWith(allowed, Ref.get(older), (items, more) => ({
-          sessions:
-            text === undefined
-              ? items
-              : items
-                  .filter(({ session }) => session === pumpSession)
-                  .map((item) => ({
-                    ...item,
-                    match: { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" },
-                  })),
-          before: more ? "older" : null,
-        })),
+      Sessions: answer("Sessions", ({ text, startedBy, before }) =>
+        Effect.zipWith(allowed, Ref.get(older), (items, more) => {
+          if (text !== undefined) {
+            const match = { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" };
+
+            return {
+              sessions: items
+                .filter(({ session }) => session === pumpSession || session === valveSession)
+                .map((item) => ({ ...item, match })),
+              before: null,
+            };
+          }
+
+          const beneath = items.filter((item) => (item.startedBy?.session ?? null) === startedBy);
+          const from = before === undefined ? 0 : pageSize;
+
+          return {
+            sessions: beneath.slice(from, from + pageSize),
+            before: more || beneath.length > from + pageSize ? `/${pumpSession}` : null,
+          };
+        }),
       ),
       RecentSessions: answer("RecentSessions", ({ project }) =>
-        Effect.map(allowed, (items) => items.filter((item) => item.project === project)),
+        Effect.map(allowed, (items) =>
+          items.filter((item) => item.project === project && item.startedBy?.kind !== "subagent"),
+        ),
       ),
       SessionCounts: answer("SessionCounts", () =>
         Effect.map(visible, (items) =>
@@ -338,8 +390,12 @@ export const testSessionHub = Effect.gen(function* () {
         (tag, payload) =>
           tag === "Conversation" && Predicate.isObject(payload) && payload.from === from,
       ),
-    recover: Ref.set(interrupted, () => false),
+    recover: Effect.andThen(
+      Ref.set(interrupted, () => false),
+      Ref.set(signedOut, false),
+    ),
     keepOlder: Ref.set(older, true),
+    addLidHelpers: (count: number) => Ref.set(helpers, count),
     addEvent: Ref.update(added, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(

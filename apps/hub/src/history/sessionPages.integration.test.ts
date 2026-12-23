@@ -76,10 +76,11 @@ const datedSessions = Effect.gen(function* () {
     const copies = Array.from({ length: count - 1 }, () => SessionId.make(randomUUID()));
     const sql = yield* SqlClient.SqlClient;
 
-    yield* sql`insert into history_sessions select copy.* from history_sessions s
-        cross join unnest(${copies}::uuid[]) as copied
-        cross join lateral jsonb_populate_record(s,jsonb_build_object('session',copied)) as copy
-        where s.session=${session}`;
+    yield* sql`insert into history_sessions
+          (owner,session,project,machine,repository,folder,events,target,started_at,active_at)
+        select owner,copied,project,machine,repository,folder,events,target,started_at,active_at
+        from history_sessions cross join unnest(${copies}::uuid[]) as copied
+        where session=${session}`;
     yield* sql`insert into history_events(owner,session,ordinal,kind,body,prompt,details)
         select owner,copied,ordinal,kind,body,prompt,details from history_events
         cross join unnest(${copies}::uuid[]) as copied where session=${session}`;

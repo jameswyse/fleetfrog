@@ -9,7 +9,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { sessionLibrary, workshop } from "./testSessions.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
-import type { SearchResults, SessionList } from "@fleetfrog/protocol/domain/history";
+import type { HistoryRead, SearchResults, SessionList } from "@fleetfrog/protocol/domain/history";
 
 const say = (body: string) => ({ kind: "assistant", body }) as const;
 
@@ -370,7 +370,7 @@ test(
 );
 
 test(
-  "leaving out subagents keeps those whose parent the reader cannot see",
+  "the top level leaves out sessions whose starter is listed, and the counts keep them",
   liveEffect(() =>
     Effect.gen(function* () {
       const { reader, record, project, otherProject, limitReader } = yield* sessionLibrary;
@@ -384,22 +384,20 @@ test(
 
       assert(child && orphan);
 
-      const read = (subagents?: boolean) => {
-        const filter = subagents === undefined ? {} : { subagents };
-
-        return Effect.all([client("Sessions", filter), client("SessionCounts", filter)]).pipe(
+      const read = (filter: Partial<HistoryRead["Sessions"]> = {}) =>
+        Effect.all([client("Sessions", filter), client("SessionCounts", {})]).pipe(
           Effect.map(([{ sessions }, counts]) => [
             sessions.map(({ session }) => session),
             counts?.reduce((total, row) => total + row.sessions, 0),
           ]),
         );
-      };
 
+      const topLevel = { startedBy: null };
       assert.deepEqual(yield* read(), [[orphan, child, parent], 3]);
-      assert.deepEqual(yield* read(true), [[orphan, child, parent], 3]);
-      assert.deepEqual(yield* read(false), [[orphan, parent], 2]);
+      assert.deepEqual(yield* read(topLevel), [[orphan, parent], 3]);
+      assert.deepEqual(yield* read({ ...topLevel, projects: [project] }), [[orphan, child], 3]);
       yield* limitReader([project]);
-      assert.deepEqual(yield* read(false), [[orphan, child], 2]);
+      assert.deepEqual(yield* read(topLevel), [[orphan, child], 2]);
     }),
   ),
 );
