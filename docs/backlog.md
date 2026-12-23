@@ -82,6 +82,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Emptying the trash automatically.** Purge trashed checkouts after a set time, such as 30 days.
 - **Trash on another disk.** The trash lives in the home directory, so moving a checkout on another disk to the trash fails. A trash folder on each disk would need its own records.
 - **Destinations below a linked folder.** When a repository folder is a symbolic link, the dashboard compares its configured path with the real path Git reports. The archive dialog shows a destination without the group folder, and the Archive page can show the wrong place to unarchive to. The agent moves the checkout to the right place and the result shows where. To preview it too, the agent would report each folder's real path.
+- **Trash items with no files left.** If the agent stops after deleting an item's last file but before its record, the item stays in the Trash and can't be deleted. Let the agent remove the record.
 
 ## Agent capabilities
 
@@ -101,6 +102,8 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Clones checked locally.** Discovery folders and clone URLs come from the hub, so a compromised hub could clone any HTTPS or SSH repository into any non-hidden folder. Writable folders and allowed hosts kept in the agent's local policy would close that.
 - **Turning on a saved provider as one operation.** The "Save and sign in with" button saves the OpenID Connect provider over the dashboard socket, then starts sign-in with `POST /auth/oidc/activate`. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
 - **Stricter tier defaults.** A newly paired machine allows every tier until its owner runs `fleetfrog deny`. Denying `cleanup` and `update` by default would make the hub ask before it can delete checkouts or replace the agent; existing machines keep their recorded policy.
+- **Addresses from a proxy.** The hub takes a visitor's address from `X-Forwarded-For`, whoever sends it, so someone who reaches port 7420 directly can avoid the limit on wrong passwords for each address. The limit for each email address still applies. Accept the header only from a proxy the owner has named.
+- **Pairing without an admin.** Only admins can pair a machine, and its sessions belong to the admin who created the code. Let people pair their own, so their sessions belong to them.
 
 ## Sessions
 
