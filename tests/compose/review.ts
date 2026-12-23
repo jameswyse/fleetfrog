@@ -14,21 +14,20 @@ export function reviewRestoredAccess(restored: Installation) {
       .toString()
       .trim();
 
-  function reconcile(machines: readonly string[], purges: readonly unknown[]) {
+  const deleted = { owner: query("select id from hub.users"), session: randomUUID() };
+
+  function reconcile(machines: readonly string[]) {
     const set = (name: string, value: unknown) =>
       `\\set ${name} ${Buffer.from(JSON.stringify(value)).toString("base64")}\n`;
 
-    query(set("machines_base64", machines) + set("purges_base64", purges) + script("reconcile"));
+    query(set("machines_base64", machines) + set("purges_base64", [deleted]) + script("reconcile"));
   }
 
   query(script("quarantine"));
   assert.equal(query("select count(*) from hub.dashboard_sessions"), "0", "A sign-in survived");
 
-  const machine = query("select id from hub.machines");
-  const deleted = { owner: query("select id from hub.users"), session: randomUUID() };
-
-  assert.throws(() => reconcile([randomUUID()], [deleted]), "An unknown machine was accepted");
-  reconcile([machine], [deleted]);
+  assert.throws(() => reconcile([randomUUID()]), "An unknown machine was accepted");
+  reconcile([query("select id from hub.machines")]);
   assert.equal(
     query("select session from hub.history_sessions where purged"),
     deleted.session,

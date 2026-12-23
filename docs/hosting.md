@@ -65,6 +65,7 @@ Another proxy needs to:
 
 - Keep the browser's `Host` header, including a port. Signing in fails with a 403 error otherwise.
 - Set `X-Forwarded-Proto` to `https`. Without it, browsers may send the sign-in cookie over plain HTTP, and MCP clients can't sign in.
+- Set `X-Forwarded-For` to the visitor's address. The hub pauses sign-in for an address after too many wrong passwords, so without it one person's mistakes stop everyone.
 - Forward WebSocket connections.
 - Send responses from `/client` straight on without buffering them, and let quiet connections stay open.
 - Accept large uploads to `/library-uploads` without buffering them. The limit is 2 GB unless you change it in **Settings › Library**.
@@ -137,13 +138,15 @@ Restore into a new installation. Put `compose.yaml` and `.env` in a new folder w
    docker compose run --rm -T --no-deps hub tar -C /data -x < fleetfrog-data.tar
    ```
 
-2. The backup also brings back passwords, people, clients, machines and sessions you've changed or removed since. If that matters, [remove them again](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions) now, while nobody can reach the hub.
+2. The backup also brings back clients, machines and sessions you've removed since. If there are any, [remove them again](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions) now, while nobody can reach the hub.
 
 3. Start the hub.
 
    ```sh
    docker compose up -d --wait
    ```
+
+   People you've removed since the backup can sign in again, and old passwords work. If there are any, publish the ports as `127.0.0.1:7420:7420` and `127.0.0.1:7421:7421` before you start the hub. Open the dashboard on that machine, remove the people and change the passwords under **Settings › Authentication › Users**. Then put the ports back and start it again.
 
 Paired machines reconnect on their own if the new installation has the original's address.
 

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { freePort } from "../../tools/e2e/environment.ts";
@@ -25,7 +25,6 @@ export function installation({
   readonly ports: Awaited<ReturnType<typeof unusedPorts>>;
   readonly databasePassword: string;
 }) {
-  mkdirSync(directory, { recursive: true });
   const override = path.join(directory, `${name}.yaml`);
 
   writeFileSync(
