@@ -65,7 +65,7 @@ export const MachineGroupField = Html.component({
       return Select(h, {
         className: "w-64 max-w-full",
         element: h.select
-          .attrs({ id, "aria-describedby": id + "-description" })
+          .attr("id", id)
           .value(current ?? "")
           .disabled(h.isRunning(SetMachineGroup))
           .on("change", ({ value }) =>

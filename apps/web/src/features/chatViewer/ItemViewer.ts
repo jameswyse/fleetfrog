@@ -11,6 +11,7 @@ import { ShownFiles, ShownItem } from "@fleetfrog/protocol/library/shownItem";
 
 import { kinds } from "../library/libraryTypes.ts";
 import { FileView } from "../library/preview/FileView.ts";
+import { tallestReading } from "../library/preview/measureHeight.ts";
 import { previewLoading, previewNotice } from "../library/preview/previewNotice.ts";
 import { previewAdvice } from "../library/preview/previewPlace.ts";
 import { ChatHost } from "./ChatHost.ts";
@@ -34,6 +35,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseFile: { path: Schema.String },
   Retried: {},
   ChangedScreen: { filled: Schema.Boolean },
+  Measured: { height: Schema.Finite },
 });
 type Message = typeof Message.Type;
 
@@ -85,6 +87,21 @@ export class FillScreen extends Command.Service<FillScreen>()("ChatViewer/fillSc
     ),
   );
 }
+
+export class SetHeight extends Command.Service<SetHeight>()("ChatViewer/setHeight", {
+  args: { height: Schema.Finite, several: Schema.Boolean },
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      ChatHost,
+      ({ setHeight, growTo }) =>
+        ({ height, several }) =>
+          several ? growTo(height) : setHeight(height),
+    ),
+  );
+}
+
+const barHeight = 44;
 
 const Props = Schema.Struct({
   item: ShownItem,
@@ -144,6 +161,13 @@ export const ItemViewer = Html.component({
         ? $.evolve({ state: State.Opening() }).run(openFiles($.props))
         : $.evolve({ reopened: false, state: State.Showing() }),
     ChangedScreen: ($, { filled }) => $.run(FillScreen.make({ filled })),
+    Measured: ($, { height }) =>
+      $.run(
+        SetHeight.make({
+          height: Math.min(tallestReading, barHeight + height),
+          several: ($.model.files?.files.length ?? 0) > 1,
+        }),
+      ),
   },
   view: (h, { files, path, state }) => {
     const { item, filled, canFill } = h.props;
@@ -259,6 +283,7 @@ export const ItemViewer = Html.component({
                 Pictured: () => undefined,
                 Failed: () => Message.FailedFile(),
                 Retried: () => undefined,
+                Measured: ({ height }) => Message.Measured({ height }),
               },
             }),
     );

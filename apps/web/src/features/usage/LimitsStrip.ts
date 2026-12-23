@@ -1,26 +1,32 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { RefreshCw } from "lucide";
 
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { AgentIcon } from "#/ui/AgentIcon.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
+import { Icon } from "#/ui/Icon.ts";
 import { Now } from "#/ui/RelativeTime.ts";
-import { creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
+import { AccountLimits, creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
 
 import { Gauge } from "../fleet/Gauge.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import {
   describeAvailableResets,
   describeBalance,
+  describeCheck,
   describeReset,
   describeSpending,
   describeWindow,
+  outcomeFor,
+  refreshOutcomes,
   tellApart,
 } from "./limitsView.ts";
-import { ReadLimits } from "./readLimits.ts";
+import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { agentName, groupName, wholeNumber } from "./usageLabels.ts";
 
 import type {
@@ -72,7 +78,7 @@ function CreditsFact<M>(h: Html.H<M>, credits: LimitCredits) {
     .class("min-w-0")
     .children(
       FactHeading(h, "Credits", describeBalance(credits)),
-      credits.paying && h.p.class("text-[0.8125rem]").children("Paying, included use ran out"),
+      credits.paying && h.p.class("text-[0.8125rem]").children("Plan limit reached, using credits"),
     );
 }
 
@@ -107,22 +113,63 @@ function ResetsFact<M>(h: Html.H<M>, resets: readonly LimitReset[], now: number)
   );
 }
 
+const Refresh = UiSchema.TaggedEnum({
+  Idle: {},
+  Running: { before: Schema.Array(AccountLimits) },
+  Finished: { outcomes: Schema.Array(AccountLimits) },
+  Failed: {},
+});
+
+const Message = UiSchema.TaggedEnum({
+  Refreshed: {},
+  Asked: { asked: Schema.Boolean },
+  Received: { limits: Schema.Array(AccountLimits) },
+  LostHub: {},
+});
+
 export const LimitsStrip = Html.component({
   name: "LimitsStrip",
   props: Schema.Struct({ owner: Schema.String }),
-  model: Schema.Null,
-  message: Schema.Never,
+  model: Schema.Struct({ refresh: Refresh }),
+  message: Message,
   queries: {
     fleet: fleetQuery,
     now: { query: Now, args: () => ({}) },
-    limits: { query: ReadLimits, args: ({ props: { owner } }) => ({ owner }) },
+    limits: {
+      query: ReadLimits,
+      args: ({ props: { owner } }) => ({ owner }),
+      onChange: (result) => {
+        if (AsyncResult.isSuccess(result)) {
+          return Message.Received({ limits: result.value });
+        }
+
+        return AsyncResult.isFailure(result) ? Message.LostHub() : undefined;
+      },
+    },
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
   },
 })
   .make({
-    init: () => null,
-    update: () => null,
-    view: (h) => {
+    init: () => ({ refresh: Refresh.Idle() }),
+    update: {
+      Refreshed: ($) =>
+        $.evolve({
+          refresh: Refresh.Running({ before: loadedValue($.queries.limits) ?? [] }),
+        }).run(Command.map(RefreshLimits.make({ owner: $.props.owner }), Message.Asked)),
+      Asked: ($, { asked }) => (asked ? $.model : $.evolve({ refresh: Refresh.Failed() })),
+      Received: ($, { limits }) => {
+        const { refresh } = $.model;
+
+        return refresh._tag === "Running" && !limits.some(({ check }) => check === "reading")
+          ? $.evolve({
+              refresh: Refresh.Finished({ outcomes: refreshOutcomes(refresh.before, limits) }),
+            })
+          : $.model;
+      },
+      LostHub: ($) =>
+        $.model.refresh._tag === "Running" ? $.evolve({ refresh: Refresh.Failed() }) : $.model,
+    },
+    view: (h, { refresh }) => {
       const { now, projects, fleet } = h.queries;
       const limits = loadedValue(h.queries.limits);
 
@@ -135,24 +182,81 @@ export const LimitsStrip = Html.component({
         fleet: currentFleet(fleet),
       };
 
+      const refreshing = refresh._tag === "Running";
+      const failed = refresh._tag === "Failed";
+
+      const placeOf = (account: AccountLimits, accounts: readonly AccountLimits[]) =>
+        tellApart(account, accounts, (id) => groupName("machine", id, names));
+
+      const describe = (
+        account: AccountLimits,
+        accounts: readonly AccountLimits[],
+        check = account.check,
+      ) => {
+        const place = placeOf(account, accounts);
+        const agent = agentName(account.tool);
+
+        return describeCheck(check, place === null ? agent : `${agent} on ${place}`);
+      };
+
+      const shownCheck = Refresh.match({
+        Idle: () => () => null,
+        Failed: () => () => null,
+        Running: () => (account: AccountLimits) => describe(account, limits),
+        Finished:
+          ({ outcomes }) =>
+          (account: AccountLimits) =>
+            describe(account, limits, outcomeFor(account, outcomes)),
+      })(refresh);
+
+      const announcement = Refresh.match({
+        Idle: () => null,
+        Failed: () => "Couldn’t refresh",
+        Running: () => "Checking plan limits.",
+        Finished: ({ outcomes }) =>
+          outcomes.flatMap((account) => describe(account, outcomes)?.full ?? []).join(" ") ||
+          "Plan limits are up to date.",
+      })(refresh);
+
       return h.section
-        .attr("aria-label", "Subscription limits")
+        .attr("aria-labelledby", "plan-limits")
         .class("rounded-xl border border-line bg-surface px-4 sm:px-5")
         .children(
+          h.div.class("flex items-center gap-2 border-b border-line py-1.5").children(
+            h.h2.attr("id", "plan-limits").class("shrink-0 font-semibold").children("Plan limits"),
+            h.p
+              .attr("role", "status")
+              .class(failed ? "ms-auto min-w-0 truncate text-[0.8125rem] text-danger" : "sr-only")
+              .children(announcement),
+            Button(h, {
+              tone: "quiet",
+              size: "compact",
+              className: `-me-2.5 shrink-0 ${failed ? "" : "ms-auto"}`,
+              disabled: refreshing,
+              focusableWhenDisabled: true,
+              onPress: Message.Refreshed(),
+            }).children(
+              h.span
+                .class("grid size-4 place-items-center")
+                .children(refreshing ? Spinner(h) : Icon(h, RefreshCw, "size-3.5")),
+              h.span.class("max-[24rem]:sr-only").children("Refresh"),
+            ),
+          ),
           h.ul.class("divide-y divide-line").children(
             limits.map((account) => {
               const { tool, plan, windows, readAt, homes, payAsYouGo } = account;
               const [{ machine, home }] = homes;
 
-              const place = tellApart(account, limits, (id) => groupName("machine", id, names));
+              const place = placeOf(account, limits);
 
               const details = [plan, place].filter((detail) => detail !== null);
+              const checked = shownCheck(account);
               const { credits, resets = [] } = creditsAndResetsAt(account, now.value);
 
               return h.li
                 .key(JSON.stringify([tool, machine, home]))
                 .class(
-                  "grid grid-cols-[minmax(0,1fr)_7rem] gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_7rem]",
+                  "grid grid-cols-[minmax(0,1fr)_8rem] gap-x-6 gap-y-2 py-2.5 lg:grid-cols-[12rem_minmax(0,1fr)_8rem]",
                 )
                 .children(
                   h.div
@@ -162,7 +266,7 @@ export const LimitsStrip = Html.component({
                       h.div
                         .class("min-w-0")
                         .children(
-                          h.h2.class("font-semibold").children(agentName(tool)),
+                          h.h3.class("font-semibold").children(agentName(tool)),
                           h.p
                             .class("text-[0.8125rem] wrap-anywhere text-ink-muted empty:hidden")
                             .children(details.join(" · ")),
@@ -170,11 +274,16 @@ export const LimitsStrip = Html.component({
                     ),
                   h.p
                     .class(
-                      "text-end text-[0.8125rem] leading-5 text-ink-muted tabular-nums lg:col-start-3 lg:row-start-1",
+                      "min-h-15 text-end text-[0.8125rem] leading-5 text-ink-muted tabular-nums lg:col-start-3 lg:row-start-1",
                     )
                     .children(
                       h.span.class("block").children("Checked "),
                       formatRelative(readAt, now.value),
+                      checked &&
+                        h.span
+                          .attr("title", checked.full)
+                          .class(`block ${refreshing ? "" : "font-medium text-ink"}`)
+                          .children(checked.short),
                     ),
                   h.ul
                     .class(

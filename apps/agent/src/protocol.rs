@@ -341,6 +341,7 @@ pub struct AgentCapabilities {
     pub policy_readable: bool,
     /// Whether the hub may send `Update`. Only release builds can replace themselves.
     pub updates_itself: bool,
+    pub refreshes_limits: bool,
 }
 
 // Checkouts.
@@ -869,6 +870,7 @@ impl Configuration {
 pub enum HubCommand {
     Configure(Configuration),
     Refresh {},
+    RefreshLimits {},
     RunAction {
         run_id: String,
         request: ActionRequest,

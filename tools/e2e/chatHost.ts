@@ -90,7 +90,7 @@ addEventListener("message", async ({ source, data }) => {
       frame.style.height = params.height + "px";
       break;
     case "ui/request-display-mode":
-      frame.style.height = params.mode === "fullscreen" ? "90vh" : "320px";
+      frame.style.height = params.mode === "fullscreen" ? "90vh" : "420px";
       answer({ mode: params.mode });
       break;
     case "ui/open-link":
@@ -151,7 +151,7 @@ export async function startChatHost({
 
   const document = `<!doctype html>
 <title>Chat</title>
-<iframe title="Library item" sandbox="allow-scripts allow-forms" style="width: 100%; height: 320px"></iframe>
+<iframe title="Library item" sandbox="allow-scripts allow-forms" style="width: 100%; height: 420px"></iframe>
 <iframe title="Another page" sandbox="allow-scripts" srcdoc="${otherFrame.replaceAll('"', "&quot;")}" style="height: 40px"></iframe>
 <output id="opened" aria-label="Opened link"></output>
 <output id="heard" aria-label="Messages"></output>

@@ -121,7 +121,7 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
               : "Name saved. Check the icon and group after signing in again.",
           ),
         denied &&
-          "You don't have access to these projects. Sign in again. If you lost a reply, check whether your change was saved before trying again.",
+          "You don't have access to these projects. Sign in again. If a change wasn't confirmed, check whether it was saved before trying again.",
         !denied &&
           snapshot === null &&
           (AsyncResult.isInitial(result)

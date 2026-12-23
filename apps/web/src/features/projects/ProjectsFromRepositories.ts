@@ -245,7 +245,7 @@ export const ProjectsFromRepositories = Html.component({
                 .attr("id", "repositories-help")
                 .class("mb-3")
                 .children(
-                  "Each repository you choose becomes a project, and the sessions counted beside it join it.",
+                  "Each selected repository becomes a separate project with the sessions shown.",
                 ),
               AsyncResult.isInitial(waiting)
                 ? h.p

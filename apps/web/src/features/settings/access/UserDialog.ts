@@ -141,7 +141,7 @@ function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
   }
 
   const invalid = Message.Failed({
-    message: "Check the details: a name is at most 80 characters, a password at most 256.",
+    message: "Use up to 80 characters for the name and 256 for the password.",
   });
 
   const raw = fields.password ?? "";
@@ -300,19 +300,14 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
     !setup && roleField(h, user?.role ?? "user", reason),
     action._tag === "Edit" &&
       reason === null &&
-      h.p
-        .class("text-sm text-ink-muted")
-        .children("Changing their role signs them out, so they sign in again with it."),
+      h.p.class("text-sm text-ink-muted").children("Changing their role signs them out."),
     action._tag === "Add" &&
       (action.passwordsOn
         ? secret(
             "Password",
             minimum + " Share it with them, and they can change it from their profile.",
           )
-        : secret(
-            "Password (optional)",
-            "Only needed for password sign-in. Leave it empty for someone who signs in through the provider.",
-          )),
+        : secret("Password (optional)", "Leave blank if they sign in through a provider.")),
     setup && secret("Password", minimum),
     setup &&
       TextField(h, {

@@ -176,7 +176,7 @@ export function UsageChart<M>(
         .children(
           h.div
             .attr("aria-hidden", "true")
-            .class("-my-2 flex min-w-8 flex-col justify-between text-end")
+            .class("-my-2 flex min-w-10 flex-col justify-between text-end")
             .children(
               [top, top / 2, 0].map((tick) =>
                 h.span.key(String(tick)).children(axisText(measure, tick)),

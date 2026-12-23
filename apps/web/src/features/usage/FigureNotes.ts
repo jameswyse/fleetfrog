@@ -3,33 +3,59 @@ import { Info, TriangleAlert } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 
-import { explainUnpriced } from "./usageLabels.ts";
+import {
+  countingText,
+  describeCoverage,
+  explainUnpriced,
+  refreshFailureText,
+} from "./usageLabels.ts";
+import { amountOf } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Amount } from "./usageView.ts";
+import type { UsagePeriod } from "./usageView.ts";
+
+function describeDoubt({
+  outdated,
+  incomplete,
+  unpriced,
+}: {
+  readonly outdated: boolean;
+  readonly incomplete: boolean;
+  readonly unpriced: boolean;
+}) {
+  if (outdated) {
+    return "Usage may be out of date";
+  }
+
+  if (incomplete) {
+    return "Usage may be incomplete";
+  }
+
+  return unpriced ? "Some tokens have no price" : null;
+}
 
 export function FigureNotes<M>(
   h: Html.H<M>,
   options: {
-    readonly cost: Amount;
-    readonly coverage: string | null;
-    readonly counting: string | null;
+    readonly period: UsagePeriod;
+    readonly outdated: boolean;
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => M;
   },
 ) {
-  const { cost, coverage, counting, open, onOpenChange } = options;
+  const { period, outdated, open, onOpenChange } = options;
+  const { total, uncounted, claudeUsageMayBeIncompleteBefore: before } = period;
+  const cost = amountOf("cost", total);
+  const coverage = before === null ? null : describeCoverage(before);
+  const counting = uncounted > 0 ? countingText(uncounted) : null;
   const incomplete = coverage !== null || counting !== null;
-  const doubtful = incomplete || cost.unpriced > 0;
 
-  const label = incomplete
-    ? "Usage may be incomplete"
-    : cost.unpriced > 0
-      ? "Some tokens have no price"
-      : "How cost is estimated";
+  const doubt = describeDoubt({ outdated, incomplete, unpriced: cost.unpriced > 0 });
+  const label = doubt ?? "How cost is estimated";
 
   const notes = [
+    outdated ? refreshFailureText : null,
     "Cost is in US dollars at API list prices.",
     cost.unpriced > 0 ? explainUnpriced(cost) : null,
     coverage,
@@ -46,7 +72,9 @@ export function FigureNotes<M>(
       triggerClass:
         "inline-flex min-h-8 items-center gap-1.5 rounded text-[0.8125rem] font-medium text-ink-muted hover:text-accent-text",
       trigger: [
-        Icon(h, doubtful ? TriangleAlert : Info, doubtful ? "size-3.75 text-changes" : "size-3.75"),
+        doubt === null
+          ? Icon(h, Info, "size-3.75")
+          : Icon(h, TriangleAlert, "size-3.75 text-changes"),
         label,
       ],
       content: [

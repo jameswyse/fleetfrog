@@ -322,7 +322,7 @@ export const RepositoryFolders = Html.component({
           paths.length === 0 &&
             h.li
               .class("px-3 py-2.5 text-sm text-ink-muted")
-              .children("No folders yet, so the agent finds no repositories."),
+              .children("Add a folder to scan for repositories."),
           paths.map((path, index) => row(h, model, h.props, path, index)),
         ),
         listEntry(h, {

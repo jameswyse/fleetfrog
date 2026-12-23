@@ -40,6 +40,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
 - **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
 
+## Settings
+
+- **Navigation on phones.** The full list of Settings pages pushes the selected form below the first screen. Collapse the list on phones and keep the current page name visible.
+
 ## Dashboard writes
 
 - **Patch the remaining settings.** Preferences, polling and cleanup settings send only what changed. OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two people edit the same record at once, the later save silently undoes the earlier one. Fleet, Projects, Sessions and Usage preferences are each saved as one view, so the same can happen to two changes inside one view.
@@ -120,6 +124,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Library
 
 - **A storage limit for each person.** Every account can save to the Library, and only free disk space limits how much. Let an admin set how much each person can use.
+- **Try again after half a load in Safari.** The page a chat keeps can load the viewer again, but Safari remembers a failed file that the viewer imports. If the connection drops partway through the first load, Try again does nothing until the conversation is opened again. Building the chat viewer separately from the dashboard, so its start-up code is one file, would fix it, including in chats that already exist.
 - **Download a version as one file.** Zip every file in a version, for someone who wants a gallery or a website without opening each file.
 
 ## Integrations
