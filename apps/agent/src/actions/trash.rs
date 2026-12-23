@@ -227,6 +227,9 @@ pub async fn delete_checkout(
     if !discard_unique_work && count > 0 {
         return Ok(skipped(SkipReason::HasWorktrees { count }));
     }
+    if git::read_linked_worktrees(&location.path, &location.common_directory).await? != worktrees {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
 
     for worktree in worktrees
         .iter()
