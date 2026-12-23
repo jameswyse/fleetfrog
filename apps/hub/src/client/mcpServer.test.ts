@@ -426,6 +426,8 @@ test(
         matches: [{ projectId: hidden, name: "Orchard" }],
       });
       assert.deepEqual(reply(yield* briefly("example.test/orchard")), { matches: [] });
+      const oneEvent = limited.call("history-session", { session: key.session, from: 1, limit: 1 });
+      yield* denied(oneEvent);
       yield* denied(limited.call("history-sessions", { text: "private blue" }));
       yield* denied(limited.call("read", { projectId: project }));
 
@@ -445,7 +447,7 @@ test(
       });
       yield* denied(limited.call("history-sessions", { project }));
       yield* denied(limited.call("history-session", { session: key.session }));
-      yield* denied(limited.call("history-session", { session: key.session, from: 1, limit: 1 }));
+      yield* denied(oneEvent);
 
       const reading = yield* connect(reader.env);
       const created = { projectId: randomUUID(), commandId: randomUUID(), name: "Extra" };
