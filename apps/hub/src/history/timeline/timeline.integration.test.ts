@@ -8,6 +8,8 @@ import { sessionLibrary } from "../testSessions.ts";
 
 import type { Schema } from "effect";
 
+import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
+
 const model = "gpt-6.2-sol";
 const time = (clock: string) => `2026-09-01T${clock}.000Z`;
 const ask = (at: string, body: string) => ({ kind: "user", at: time(at), body });
@@ -840,6 +842,229 @@ test(
       assert(everything?.cost && limited?.cost);
       assert.deepEqual([everything.started, limited.started], [1, 0]);
       assert.close(limited.cost.known, everything.cost.known / 2, 1e-9);
+    }),
+  ),
+);
+
+const threadCall = (at: string, thread: string) => [
+  {
+    ...call(at, "thread", ""),
+    name: "mcp__t3-code__orchestrator_capabilities",
+    body: "{}",
+  },
+  result(
+    at,
+    "thread",
+    JSON.stringify({ parentThreadId: thread, inheritedProviderInstanceId: "codex" }),
+  ),
+];
+
+const tokensOf = (input: number, output: number) => ({
+  input,
+  cacheRead: 0,
+  cacheWrite: 0,
+  output,
+  reasoning: 0,
+});
+
+test(
+  "a timeline ranks prompts by cost and lists what each one started without counting it twice",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { client } = hub.reader;
+      const spent = tokenMeter();
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            ask("10:01:00", "Fix the pump"),
+            ...threadCall("10:01:05", "orchard"),
+            spent("10:01:06", "first", 1000, 100),
+            ask("10:05:00", "And the valve"),
+            say("10:05:10", "Done."),
+            spent("10:05:10", "second", 3000, 300),
+            ask("10:09:00", "Thanks"),
+            say("10:09:10", "Any time."),
+            spent("10:09:10", "third", 20, 2),
+          ],
+        },
+      ]);
+
+      const helperSpent = tokenMeter();
+
+      const [helper] = yield* hub.record([
+        {
+          at: time("10:01:06"),
+          parent,
+          events: [
+            ask("10:01:06", "Check the seal"),
+            helperSpent("10:03:00", "helper-1", 9000, 900),
+            ask("10:05:03", "Check it again"),
+            helperSpent("10:06:00", "helper-2", 700, 70),
+          ],
+        },
+      ]);
+
+      yield* hub.record([
+        {
+          at: time("10:02:00"),
+          parent: helper,
+          events: [tokenMeter()("10:07:30", "nested", 500, 50)],
+        },
+      ]);
+
+      const [elsewhere] = yield* hub.record([
+        {
+          at: time("10:06:00"),
+          project: hub.otherProject,
+          events: [
+            ask(
+              "10:06:00",
+              '[T3 Code: the agent in T3 thread "orchard" sent this message, not the user.]\n\nDrain it',
+            ),
+            tokenMeter()("10:06:30", "app", 60_000, 6000),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const read = (input: Omit<HistoryRead["Timeline"], "session" | "order"> = {}) =>
+        client("Timeline", { session: parent, order: "cost", ...input });
+
+      const { total, prompts, after } = yield* read();
+      const [pump, valve, thanks] = prompts;
+      const { cost } = yield* client("Outline", { session: parent });
+
+      assert(pump && valve && thanks && cost);
+      assert.equal(after, null);
+      assert.deepEqual(total, {
+        prompts: 3,
+        tokens: tokensOf(14_220, 1422),
+        cost: cost.known,
+        complete: true,
+      });
+      assert.close(
+        prompts.reduce((sum, prompt) => sum + (prompt.cost ?? 0), 0),
+        cost.known,
+        1e-9,
+      );
+      assert.match(prompts, [
+        {
+          ordinal: 1,
+          startedAt: time("10:01:00"),
+          duration: 390_000,
+          tokens: tokensOf(10_500, 1050),
+          complete: true,
+          startedCount: 1,
+          started: [
+            {
+              session: helper,
+              kind: "subagent",
+              startedAt: time("10:01:06"),
+              tokens: tokensOf(9500, 950),
+            },
+          ],
+        },
+        {
+          ordinal: 5,
+          tokens: tokensOf(3700, 370),
+          startedCount: 2,
+          started: [
+            {
+              session: elsewhere,
+              kind: "app",
+              startedAt: time("10:06:00"),
+              tokens: tokensOf(60_000, 6000),
+            },
+            { session: helper, kind: "subagent", tokens: tokensOf(700, 70) },
+          ],
+        },
+        { ordinal: 8, tokens: tokensOf(20, 2), startedCount: 0, started: [] },
+      ]);
+
+      const first = yield* read({ limit: 2 });
+      assert.deepEqual([first.prompts, first.after], [[pump, valve], 5]);
+      assert.deepEqual(yield* read({ limit: 2, after: 5 }), {
+        total,
+        prompts: [thanks],
+        after: null,
+      });
+
+      const inTime = yield* client("Timeline", {
+        session: parent,
+        order: "time",
+        after: 1,
+        limit: 1,
+      });
+
+      assert.deepEqual([inTime.prompts, inTime.after], [[valve], 5]);
+
+      yield* hub.limitReader([hub.project]);
+      const limited = yield* read();
+      assert.match(limited.prompts[1], {
+        ordinal: 5,
+        startedCount: 1,
+        started: [{ session: helper }],
+      });
+      assert.equal(
+        (yield* Effect.flip(client("Timeline", { session: elsewhere, order: "cost" })))._tag,
+        "Denied",
+      );
+    }),
+  ),
+);
+
+test(
+  "a timeline names the costliest five sessions a prompt started, and counts them all",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [parent] = yield* hub.record([
+        { at: time("10:00:00"), events: [ask("10:00:00", "Check every pump")] },
+      ]);
+
+      const helpers = yield* hub.record(
+        Array.makeBy(7, (index) => ({
+          at: time("10:00:01"),
+          parent,
+          events: [tokenMeter()("10:00:05", `pump-${index}`, 100 * (index + 1), 10)],
+        })),
+      );
+
+      yield* hub.usageCounter.countStale;
+
+      const { prompts } = yield* hub.reader.client("Timeline", { session: parent, order: "cost" });
+
+      assert.equal(prompts[0]?.startedCount, 7);
+      assert.deepEqual(
+        prompts[0]?.started.map(({ session }) => session),
+        helpers.toReversed().slice(0, 5),
+      );
+    }),
+  ),
+);
+
+test(
+  "a Grok Build timeline has a total, and says each prompt's own figures are missing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [session] = yield* hub.record([
+        { tool: "grok-build", events: recorded["grok-build"].slice(1) },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const { total, prompts } = yield* hub.reader.client("Timeline", { session, order: "cost" });
+
+      assert.close(total.cost ?? 0, 0.00036, 1e-10);
+      assert(total.tokens);
+      assert.match(prompts, [{ tokens: null, cost: null, complete: false }]);
     }),
   ),
 );

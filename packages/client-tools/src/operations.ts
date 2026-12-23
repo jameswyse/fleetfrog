@@ -57,6 +57,9 @@ const sessionLink = (
   match?: { readonly ordinal: number; readonly offset: number },
 ) => `${origin}/sessions/${session}${match ? `?at=${match.ordinal}&offset=${match.offset}` : ""}`;
 
+const timelineLink = (origin: string, session: string, ordinal: number) =>
+  `${sessionLink(origin, session)}?view=timeline&at=${ordinal}`;
+
 export const operations = [
   operation(
     "list",
@@ -307,6 +310,28 @@ export const operations = [
           window: { ordinal: from, offset },
         }),
       }).pipe(requestResult),
+  ),
+  operation(
+    "history-timeline",
+    [],
+    "Find which prompts made a session slow or costly, without its text. Lists each prompt, costliest first, with its start, duration, tokens and estimated cost. Set order to sort by tokens, duration or time instead. Unknown figures come last. total covers the whole session. A prompt's figures include the subagents it started. Its duration includes waits for approval. started lists up to five of the sessions a prompt started, costliest first, and startedCount counts them all. A subagent's figures are already in the prompt's. A session of kind app, started through an app such as T3 Code, isn't in the prompt's figures or total. Pass a started session as session to see its own prompts. Costs are estimates in US dollars at API list prices, not charges. complete is false when some usage is missing or has no known price. Grok Build reports usage for the whole session only. link opens the prompt in the dashboard. To read a prompt, pass its ordinal as from to history-session. Returns up to 10 prompts unless you set limit, at most 50. Pass after with the same order for the next page.",
+    Schema.Struct({
+      ...HistoryRead.Timeline.fields,
+      order: Schema.optionalKey(HistoryRead.Timeline.fields.order),
+    }),
+    (client, input, origin) =>
+      client("Timeline", { order: "cost", limit: defaultLimit, ...input }).pipe(
+        requestResult,
+        Effect.map(({ total, prompts, after }) => ({
+          total,
+          prompts: prompts.map(({ duration, ...prompt }) => ({
+            ...prompt,
+            durationMs: duration,
+            link: timelineLink(origin, input.session, prompt.ordinal),
+          })),
+          after,
+        })),
+      ),
   ),
   operation(
     "history-usage",

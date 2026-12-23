@@ -1,0 +1,132 @@
+import { Effect } from "effect";
+
+import { totalTokens } from "@fleetfrog/protocol/domain/usage";
+
+import { sessionTotals } from "../../usage/sessionTotals.ts";
+import { eventTime, formatTime } from "./eventTime.ts";
+import { addTokens, measurePrompts, timeTaken } from "./measurePrompts.ts";
+import { readStartedSessions } from "./readStartedTotals.ts";
+import { addCosts } from "./runTotals.ts";
+
+import type { HistoryRead, SessionTimeline, TokenCounts } from "@fleetfrog/protocol/domain/history";
+
+import type { HistoryReader } from "../visibleHistory.ts";
+import type { Run } from "./placeRuns.ts";
+import type { PartialCost } from "./runTotals.ts";
+
+type Prompt = SessionTimeline["prompts"][number];
+type StartedSession = Prompt["started"][number];
+
+const promptsPerPage = 50;
+const startedPerPrompt = 5;
+
+interface Spent extends PartialCost {
+  readonly tokens: TokenCounts | null;
+}
+
+const nothingSpent: Spent = { known: null, complete: true, tokens: null };
+
+function addSpent(left: Spent, right: Spent): Spent {
+  return { ...addCosts([left, right]), tokens: addTokens(left.tokens, right.tokens) };
+}
+
+function describeSpent({ known, complete, tokens }: Spent) {
+  return { tokens, cost: known, complete };
+}
+
+function allTokens({ tokens }: Pick<Prompt, "tokens">) {
+  return tokens && totalTokens(tokens);
+}
+
+function mostFirst(left: number | null, right: number | null) {
+  return (right ?? -1) - (left ?? -1);
+}
+
+const amounts = {
+  cost: ({ cost }: Prompt) => cost,
+  tokens: allTokens,
+  duration: ({ duration }: Prompt) => duration,
+};
+
+function inOrder(prompts: readonly Prompt[], order: HistoryRead["Timeline"]["order"]) {
+  if (order === "time") {
+    return prompts;
+  }
+
+  const amount = amounts[order];
+
+  return prompts.toSorted((left, right) => mostFirst(amount(left), amount(right)));
+}
+
+function subagentsDuring(prompt: Run, totals: ReadonlyMap<Run, Spent>) {
+  const runs = [...totals].filter(([{ host }]) => host === prompt);
+
+  return [...Map.groupBy(runs, ([{ session }]) => session)].map(
+    ([session, spent]): StartedSession => ({
+      session,
+      kind: "subagent",
+      startedAt: formatTime(spent[0]?.[0].at ?? null),
+      ...describeSpent(spent.reduce((sum, [, total]) => addSpent(sum, total), nothingSpent)),
+    }),
+  );
+}
+
+function promptDuring(prompts: readonly Run[], time: number | null) {
+  return time === null
+    ? undefined
+    : (prompts.findLast(({ at }) => at !== null && at <= time) ?? prompts[0]);
+}
+
+export const readTimeline = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  { session, order, after, limit = promptsPerPage }: HistoryRead["Timeline"],
+) {
+  const { prompts, totals } = yield* measurePrompts(reader, session);
+  const { tokens, cost, complete } = yield* sessionTotals(reader, session);
+
+  const throughApps = Map.groupBy(
+    (yield* readStartedSessions(reader, session)).filter(({ kind }) => kind === "app"),
+    ({ startedAt }) => promptDuring(prompts, eventTime(startedAt)),
+  );
+
+  const measured = prompts.map((prompt): Prompt => {
+    const total = totals.get(prompt);
+
+    const started = [
+      ...subagentsDuring(prompt, totals),
+      ...(throughApps.get(prompt) ?? []).map(
+        ({ session: other, kind, startedAt, ...spent }): StartedSession => ({
+          session: other,
+          kind,
+          startedAt,
+          ...describeSpent(spent),
+        }),
+      ),
+    ];
+
+    return {
+      ordinal: prompt.from,
+      startedAt: formatTime(prompt.at),
+      duration: timeTaken(prompt.at, total?.end ?? null),
+      ...describeSpent(total ?? nothingSpent),
+      startedCount: started.length,
+      started: started
+        .toSorted(
+          (left, right) =>
+            mostFirst(left.cost, right.cost) || mostFirst(allTokens(left), allTokens(right)),
+        )
+        .slice(0, startedPerPrompt),
+    };
+  });
+
+  const ordered = inOrder(measured, order);
+  const previous = measured.findLast(({ ordinal }) => after !== undefined && ordinal <= after);
+  const from = previous === undefined ? 0 : ordered.indexOf(previous) + 1;
+  const page = ordered.slice(from, from + limit);
+
+  return {
+    total: { prompts: measured.length, tokens, cost: cost?.known ?? null, complete },
+    prompts: page,
+    after: from + limit < ordered.length ? (page.at(-1)?.ordinal ?? null) : null,
+  } satisfies SessionTimeline;
+});

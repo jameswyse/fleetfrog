@@ -139,6 +139,16 @@ fleetfrog-cli history-sessions --started-by "$session"
 
 Only the first page of `history-session` includes `usage` for the whole session. Leave out `--from` and `--offset` to get it. Add `input`, `cacheRead`, `cacheWrite` and `output` for the total. Input excludes cache reads and writes. Output includes reasoning. Use `history-usage` for totals across sessions so a response copied into a fork counts once.
 
+Find the prompts that made a session slow or costly:
+
+```sh
+fleetfrog-cli history-timeline --session "$session"
+```
+
+It lists the 10 costliest prompts, without their text. Set `--order` to `tokens`, `duration` or `time` to sort them another way, and `--limit` for up to 50. Pass the returned `after` value as `--after`, with the same order, for the next page. `durationMs` includes the time spent waiting for approval. Costs are estimates in US dollars at API list prices, and `complete` is false when some usage is missing or has no known price. Grok Build reports usage for a whole session only, so its prompts have no tokens or cost.
+
+A prompt's figures include the subagents it started. `started` lists its five costliest started sessions, and `startedCount` counts them all. A session with the kind `app` was started through an app such as T3 Code, and its usage isn't in the prompt's figures or the session's `total`. Pass a started session's ID as `--session` to see its own prompts. To read a prompt, pass its `ordinal` to `history-session` as `--from`.
+
 Run `fleetfrog-cli plan-limits` or use the `plan-limits` MCP tool to see the latest reading for each account from the past week. Filter with `--agent codex` or `--agent claude-code`. Check `ageSeconds` before relying on `usedPercent`. If the provider gives a reset time, `resetsAt` shows it in UTC. Account numbers distinguish accounts within one result and can change between calls.
 
 With an [editor grant](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), you can also run `fleetfrog-cli create --name Orchard`. Editors can change all projects. Run `fleetfrog-cli rename --help` for the flags to rename one.
