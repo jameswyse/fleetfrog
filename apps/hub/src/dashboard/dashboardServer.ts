@@ -3,7 +3,7 @@ import path from "node:path";
 
 import { NodeFileSystem } from "@effect/platform-node";
 import { ByteSize, Duration, Effect, FileSystem, Layer, Option } from "effect";
-import { HttpRouter, HttpServerRequest, HttpServerResponse, HttpStaticServer } from "effect/http";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { RpcSerialization, RpcServer } from "effect/rpc";
 
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -21,6 +21,7 @@ import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { MachineImageRoute } from "../machines/machineImageRoute.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
+import { dashboardFiles } from "./dashboardFiles.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
 
 const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
@@ -56,17 +57,6 @@ const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
     return protocol;
   }),
 );
-
-function dashboardFiles(root: string) {
-  return Layer.mergeAll(
-    HttpStaticServer.layer({ root, spa: true, cacheControl: "no-cache" }),
-    HttpStaticServer.layer({
-      root: path.join(root, "assets"),
-      prefix: "/assets",
-      cacheControl: "public, max-age=31536000, immutable",
-    }),
-  );
-}
 
 const maximumBodyBytes = ByteSize.kibibytes(64);
 const longestUpload = Duration.toMillis(Duration.days(1));

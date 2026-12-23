@@ -1,8 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { NodeHttpClient } from "@effect/platform-node";
 import { Effect, Logger, Schema } from "effect";
-import { McpClient, McpProtocol, type McpSchema } from "effect/ai";
+import { McpProtocol } from "effect/ai";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -12,6 +11,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { common, folder, header, line, setup } from "../history/testHistory.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
 import { installation } from "./testInstallation.ts";
+import { bearer, connect, reply } from "./testMcpClient.ts";
 
 const initialize = {
   jsonrpc: "2.0",
@@ -52,8 +52,6 @@ const send = Effect.fnUntraced(function* (
   };
 });
 
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
-
 const startSession = Effect.fnUntraced(function* (url: string, token: string) {
   const started = yield* send(url, bearer(token));
   assert.equal(started.status, 200);
@@ -63,39 +61,6 @@ const startSession = Effect.fnUntraced(function* (url: string, token: string) {
 
   return { ...bearer(token), "mcp-session-id": session, "mcp-protocol-version": "2025-11-25" };
 });
-
-const connect = Effect.fnUntraced(function* (
-  env: { readonly FLEETFROG_HUB_URL: string; readonly FLEETFROG_PROJECTS_TOKEN: string },
-  protocol: Parameters<typeof McpClient.http>[0]["protocol"] = McpProtocol.v2026_07_28,
-) {
-  const transport = yield* McpClient.http({
-    url: env.FLEETFROG_HUB_URL + mcpPath,
-    protocol,
-    headers: bearer(env.FLEETFROG_PROJECTS_TOKEN),
-  });
-
-  const client = yield* McpClient.make({ name: "test", version: "1" }).pipe(
-    Effect.provideService(McpClient.Transport, transport),
-  );
-
-  const tools = yield* client.listTools();
-
-  const call = (name: string, args: Schema.JsonObject = {}) => {
-    const tool = tools.find((item) => item.name === name);
-    assert(tool);
-
-    return client.callTool({ tool, arguments: args });
-  };
-
-  return { tools, call };
-}, Effect.provide(NodeHttpClient.layerFetch));
-
-const reply = (result: McpSchema.CallToolResult) => {
-  const [content] = result.content;
-  assert(content?.type === "text");
-
-  return Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(content.text);
-};
 
 const question = "Which lid passed the fit test?";
 const answer = "Use the private blue lid.";
