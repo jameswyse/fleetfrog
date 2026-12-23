@@ -1,5 +1,3 @@
-import { randomUUID } from "node:crypto";
-
 import { Effect, Option, PubSub, Schema, Stream } from "effect";
 import { HttpServerRequest } from "effect/http";
 
@@ -167,19 +165,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
         ),
       IssueGrant: (input) =>
         requireOwner.pipe(
-          Effect.flatMap((caller) =>
-            issueGrant(caller, {
-              id: randomUUID(),
-              label: null,
-              access: input.access,
-              projects: "all",
-            }),
-          ),
-          rpcStorage,
-        ),
-      IssueReader: (input) =>
-        requireOwner.pipe(
-          Effect.flatMap((caller) => issueGrant(caller, { ...input, access: "read" })),
+          Effect.flatMap((caller) => issueGrant(caller, { ...input, _tag: "IssueGrant" })),
           rpcStorage,
         ),
       Update: (input) =>

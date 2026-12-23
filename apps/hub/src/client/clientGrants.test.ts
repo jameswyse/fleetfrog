@@ -47,7 +47,15 @@ test(
       });
 
       yield* scan("personal");
-      const issue = { _tag: "IssueReader", id: randomUUID(), label: "Work", projects: [project] };
+
+      const issue = {
+        _tag: "IssueGrant",
+        id: randomUUID(),
+        label: "Work",
+        access: "read",
+        projects: [project],
+      };
+
       const result = yield* rpc(owner, issue);
       assert.equal(result.outcome, "Success");
       assert.equal(result.headers.get("cache-control"), "no-store");
@@ -173,9 +181,10 @@ test(
       yield* execute(editor.client, create);
 
       const issue = {
-        _tag: "IssueReader",
+        _tag: "IssueGrant",
         id: randomUUID(),
         label: "Gardener",
+        access: "read",
         projects: [projectId],
       };
 
@@ -190,13 +199,13 @@ test(
         { ...issue, projects: [projectId, projectId] },
         { ...issue, projects: [projectId.toUpperCase()] },
         { ...issue, label: "   " },
-        { ...issue, access: "edit" },
+        { ...issue, access: undefined },
         { ...issue, historyRead: true },
-        { _tag: "IssueGrant", access: "read", projects: [] },
       ]) {
         assert.equal((yield* send(invalid)).outcome, "Defect");
       }
 
+      assert.equal((yield* send({ ...issue, access: "edit" })).outcome, "InvalidSelection");
       assert.equal((yield* rpc(other, issue)).outcome, "Denied");
       assert.equal((yield* rpc(owner, issue, randomUUID())).outcome, "Denied");
 
@@ -235,7 +244,7 @@ test(
         {
           id: editor.id,
           access: "edit",
-          label: null,
+          label: "Test client",
           projects: "all",
           historyRead: false,
           revision: 1,
@@ -339,8 +348,9 @@ test(
       }
 
       const issue = {
-        _tag: "IssueReader",
+        _tag: "IssueGrant",
         id: randomUUID(),
+        access: "read",
         projects: [current, deleted],
         label: "Client",
       };
@@ -357,9 +367,10 @@ test(
       );
 
       const update = {
-        ...issue,
         _tag: "Update",
+        id: issue.id,
         label: "Renamed",
+        projects: issue.projects,
         revision: 1,
         historyRead: false,
       };

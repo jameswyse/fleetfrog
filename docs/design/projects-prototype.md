@@ -91,12 +91,17 @@ grant() {
     curl -fsS -b "$trial/cookies" -H 'Content-Type: application/x-ndjson' --data-binary @- "$FLEETFROG_HUB_URL/client" |
     jq -e 'if .exit._tag == "Success" then .exit.value else error(.exit.cause[0].error._tag // "RPC failed") end'
 }
-echo '{"_tag":"IssueGrant","access":"read"}' | grant > "$trial/reader"
-echo '{"_tag":"IssueGrant","access":"edit"}' | grant > "$trial/editor"
+issue() {
+  local id="$(pnpm exec node -p 'crypto.randomUUID()')"
+  jq -nc --arg id "$id" --arg label "$1" --arg access "$2" \
+    '{_tag:"IssueGrant",id:$id,label:$label,access:$access,projects:"all"}' | grant
+}
+issue Reader read > "$trial/reader"
+issue Editor edit > "$trial/editor"
 echo '{"_tag":"ListGrants"}' | grant
 ```
 
-The list returns each client's ID, name, revision, project selection and permissions. The dashboard shows clients created by these commands as **Unnamed client** until you name them. Match each ID against the grant file. Editors always cover all projects. To limit an editor, revoke it and create a token.
+The list returns each client's ID, name, revision, project selection and permissions. Editors always cover all projects. To limit an editor, revoke it and create a token.
 
 The hub issues each token once. Use the reader token to start a stdio server from your MCP client. Pass the hub URL and reader token through the environment.
 

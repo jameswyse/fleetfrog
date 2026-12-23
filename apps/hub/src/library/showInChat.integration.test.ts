@@ -109,12 +109,7 @@ test(
       const { grant, owner, project, save } = yield* librarySetup;
       const { item } = yield* save({ "report.md": "# Lids" });
 
-      const limited = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: crypto.randomUUID(),
-        label: "Selected",
-        projects: [project],
-      });
+      const limited = yield* grant(owner, "read", [project]);
 
       const { call } = yield* connect(limited.env);
 
@@ -177,12 +172,7 @@ test(
       const { item } = yield* save({ "report.md": "# Lids" }, { to });
 
       const show = Effect.fnUntraced(function* (projects: ProjectSelection) {
-        const { id, env } = yield* grant(owner, {
-          _tag: "IssueReader",
-          id: crypto.randomUUID(),
-          label: "Chat",
-          projects,
-        });
+        const { id, env } = yield* grant(owner, "read", projects);
 
         const { call } = yield* connect(env);
         const shown = yield* call("library-show", { item });

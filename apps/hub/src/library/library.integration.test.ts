@@ -393,12 +393,7 @@ test(
       const other = randomUUID();
       yield* create(other, editor.client, "remote:example.test/other");
 
-      const limited = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: randomUUID(),
-        label: "Selected",
-        projects: [project],
-      });
+      const limited = yield* grant(owner, "read", [project]);
 
       const saveTo = (to: string | null, title: string) =>
         save(report, { to: { _tag: "New", title, project: to } });
