@@ -10,6 +10,7 @@ import { AgentIcon } from "#/ui/AgentIcon.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoadingMark } from "#/ui/Loading.ts";
 import { Now } from "#/ui/RelativeTime.ts";
 import { AccountLimits, creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
 
@@ -129,7 +130,7 @@ const Message = UiSchema.TaggedEnum({
 
 export const LimitsStrip = Html.component({
   name: "LimitsStrip",
-  props: Schema.Struct({ owner: Schema.String }),
+  props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
   model: Schema.Struct({ refresh: Refresh }),
   message: Message,
   queries: {
@@ -172,6 +173,13 @@ export const LimitsStrip = Html.component({
     view: (h, { refresh }) => {
       const { now, projects, fleet } = h.queries;
       const limits = loadedValue(h.queries.limits);
+
+      if (
+        h.props.holdsPage &&
+        (AsyncResult.isInitial(h.queries.limits) || AsyncResult.isInitial(now))
+      ) {
+        return pageLoadingMark(h);
+      }
 
       if (!limits?.length || !AsyncResult.isSuccess(now)) {
         return h.text("");

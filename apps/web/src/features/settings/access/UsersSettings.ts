@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Ellipsis, KeyRound, Pencil, Plus, Trash2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { Avatar } from "#/ui/Avatar.ts";
 import { Button } from "#/ui/Button.ts";
@@ -14,6 +15,7 @@ import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { SettingsSection } from "../SettingsSection.ts";
@@ -36,6 +38,7 @@ export const UsersSettings = Html.component({
   model: Schema.Struct({ menu: Schema.NullOr(UserId), action: Schema.NullOr(UserAction) }),
   message: Message,
   queries: {
+    fleet: fleetQuery,
     session: { query: CurrentSession, args: () => ({}) },
     auth: { query: LiveAuth, args: () => ({}) },
     users: { query: LiveUsers, args: () => ({}) },
@@ -114,7 +117,7 @@ export const UsersSettings = Html.component({
             h.p
               .class("rounded-xl border border-line bg-surface px-5 py-4 text-sm text-ink-muted")
               .children("Turn on sign-in under Authentication to use these accounts."),
-          list === null && h.p.class(muted).children("Waiting for the hub…"),
+          list === null && waitingForHub(h, h.queries.fleet, "settings"),
           list?._tag === "Failed" &&
             h.p
               .attr("role", "alert")

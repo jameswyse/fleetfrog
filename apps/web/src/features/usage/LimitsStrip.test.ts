@@ -56,7 +56,7 @@ test(
         ),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
         Effect.provide(context),
       );
 
@@ -104,7 +104,7 @@ test(
         ]),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
         Effect.provide(context),
       );
 
@@ -138,7 +138,7 @@ test(
         ]),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
         Effect.provide(context),
       );
 
@@ -157,7 +157,7 @@ test(
     Effect.gen(function* () {
       const context = yield* showing(Effect.succeed([account]));
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
         Effect.provide(context),
       );
 
@@ -196,7 +196,7 @@ test(
         }),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
         Effect.provide(context),
       );
 
@@ -245,7 +245,7 @@ test(
     Effect.gen(function* () {
       const context = yield* showing(Effect.succeed([account]), Effect.succeed({ asked: false }));
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
         Effect.provide(context),
       );
 
@@ -263,7 +263,7 @@ test(
     Effect.gen(function* () {
       const context = yield* showing(Effect.succeed([account]));
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
         Effect.provide(context),
       );
 
@@ -294,7 +294,7 @@ test(
         }),
       );
 
-      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester", holdsPage: false }).pipe(
         Effect.provide(context),
       );
 

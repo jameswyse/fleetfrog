@@ -16,6 +16,7 @@ import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts"
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
 import { TrashPage } from "#/features/trash/TrashPage.ts";
+import { pageLoadingMark } from "#/ui/Loading.ts";
 
 import { AppRoute } from "./routes.ts";
 
@@ -37,6 +38,15 @@ const Usage = Component.lazy("Usage", () =>
   import("#/features/usage/UsagePage.ts").then((module) => module.UsagePage),
 );
 
+function opening<M>(h: Html.H<M>, name: string, { _tag }: Component.Lazy.Result) {
+  return _tag === "Failure"
+    ? h.p
+        .attr("role", "alert")
+        .class("flex-1 content-center p-4 text-center text-sm")
+        .children(`Couldn't load ${name}. Reload the page to try again.`)
+    : pageLoadingMark(h);
+}
+
 export function page<M>(
   h: Html.H<M>,
   current: AppRoute,
@@ -54,15 +64,7 @@ export function page<M>(
       ? null
       : h.div.class("flex flex-1 flex-col").children(
           Projects(h, {
-            fallback: (result) =>
-              h.p
-                .class("p-4")
-                .attr("role", "status")
-                .children(
-                  result._tag === "Failure"
-                    ? "Couldn't load Projects. Reload the page to try again."
-                    : "Loading Projects…",
-                ),
+            fallback: (result) => opening(h, "Projects", result),
             key: `${revision}:projects`,
             props: { owner, route },
           }),
@@ -79,15 +81,7 @@ export function page<M>(
       : Library(h, {
           key: `${revision}:library`,
           props: { owner, route },
-          fallback: (result) =>
-            h.p
-              .class("p-4")
-              .attr("role", "status")
-              .children(
-                result._tag === "Failure"
-                  ? "Couldn't load the Library. Reload the page to try again."
-                  : "Loading the Library…",
-              ),
+          fallback: (result) => opening(h, "the Library", result),
         });
 
   return AppRoute.match(current, {
@@ -127,15 +121,7 @@ export function page<M>(
         : Usage(h, {
             key: `${revision}:usage`,
             props: { owner, route },
-            fallback: (result) =>
-              h.p
-                .class("p-4")
-                .attr("role", "status")
-                .children(
-                  result._tag === "Failure"
-                    ? "Couldn't load Usage. Reload the page to try again."
-                    : "Loading usage…",
-                ),
+            fallback: (result) => opening(h, "Usage", result),
           }),
     Home: () => null,
     NotFound: () => h.h1("Page not found"),

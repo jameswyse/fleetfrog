@@ -202,7 +202,7 @@ test("[deterministic] a page left open through a hub update waits to be reloaded
     screen.getByText("FleetFrog was updated. Reload the page to keep using it."),
   ).toBeVisible();
   await expect(screen.getByText("Out of date")).toBeVisible();
-  await expect(screen.getByText("Reload the page to see your repositories.")).toBeVisible();
+  await expect(screen.getByText("Reload to open this page.")).toBeVisible();
 
   const attempts = await browser.evaluate<number>("() => attempts");
 

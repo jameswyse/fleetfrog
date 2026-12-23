@@ -28,16 +28,18 @@ export const TrashPage = Html.component({
       title: "Trash",
       content: [
         admin && connecting
-          ? waitingForHub(h)
-          : h.div
-              .class("mx-auto w-full max-w-4xl space-y-10")
-              .children(
-                admin &&
-                  (fleet === null
-                    ? waitingForHub(h)
-                    : RepositoryTrash(h, { key: "repositories", props: { fleet } })),
-                owner !== null && LibraryTrash(h, { key: "library", props: { owner } }),
-              ),
+          ? waitingForHub(h, h.queries.fleet, "page")
+          : h.div.class("mx-auto w-full max-w-4xl space-y-10").children(
+              admin &&
+                (fleet === null
+                  ? waitingForHub(h, h.queries.fleet, "page")
+                  : RepositoryTrash(h, { key: "repositories", props: { fleet } })),
+              owner !== null &&
+                LibraryTrash(h, {
+                  key: "library",
+                  props: { owner, holdsPage: !admin || fleet !== null },
+                }),
+            ),
       ],
     });
   },

@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { sessionFailure } from "#/features/account/signInFailures.ts";
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession, SessionService } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
 import { Session } from "@fleetfrog/protocol/dashboard/auth";
@@ -33,6 +33,7 @@ test("cancelling a method change clears the pending confirmation", () => {
   const s = Story.start(AuthenticationSettings, { route: AppRoute.Authentication() })
     .loaded("auth", { _tag: "Ready", value: settings })
     .loaded("session", { _tag: "Loading" })
+    .keepPending("fleet")
     .send({ _tag: "RequestedChange", method: "TurnOff" })
     .send({ _tag: "ClosedDialog" });
 
@@ -69,12 +70,11 @@ test(
       const page = yield* HtmlPlay.make(AuthenticationSettings, {
         route: AppRoute.Authentication(),
       }).pipe(
-        Effect.provide(
-          Layer.merge(
-            Layer.mock(Hub, hub),
-            CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
-          ),
-        ),
+        Effect.provide([
+          Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
+          CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
+        ]),
       );
 
       const auth = yield* Queue.take(requests);
@@ -127,6 +127,7 @@ test(
           TestHost.layer(),
           Layer.mock(SessionService, {}),
           Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
           CurrentSession.toLayer(() => Stream.make({ _tag: "Loading" })),
         ]),
       );

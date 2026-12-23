@@ -108,12 +108,12 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const waiting = HtmlScene.start(TrashPage, signInOff);
-      assert(waiting.query(Locator.text("Waiting for the hub…")));
+      assert(waiting.query(Locator.attr("data-loading", "page")));
 
       const { context } = yield* connectedFleet(fleet);
       const play = yield* openTrash(context);
       yield* play.expect(Locator.text("No deleted checkouts, branches or stashes.")).toHaveCount(1);
-      assert.equal(play.root.query(Locator.text("Waiting for the hub…")), undefined);
+      assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
       assert.equal(play.root.query(button("Empty the repos trash")), undefined);
     }),
   ),
@@ -487,7 +487,7 @@ test(
       );
 
       yield* TestHost.settle.pipe(Effect.provide(context));
-      yield* play.expect(Locator.text("Waiting for the hub…")).toHaveCount(1);
+      yield* play.expect(Locator.text("Can't reach the hub")).toHaveCount(1);
       yield* play.click(HtmlLocator.role("button", { name: /^Restore .+/ }));
       yield* TestHost.settle.pipe(Effect.provide(context));
       assert.deepEqual(yield* Ref.get(library.trashed), []);
