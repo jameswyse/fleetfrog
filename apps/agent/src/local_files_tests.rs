@@ -51,7 +51,7 @@ async fn remove(
     main: &CheckoutLocation,
     linked: &CheckoutLocation,
     inspection: &WorktreeInspection,
-) -> ActionOutcome {
+) -> Result<ActionOutcome, GitError> {
     worktree::remove_worktree(
         &Folders {
             roots: vec![home.path("")],
@@ -65,7 +65,6 @@ async fn remove(
         &context(),
     )
     .await
-    .unwrap()
 }
 
 #[tokio::test]
@@ -146,7 +145,7 @@ async fn removing_a_worktree_stashes_changes_and_deletes_the_listed_files() {
     fs::write(home.path("linked/service/.env"), "secret").unwrap();
 
     let inspection = inspect(&main, &linked).await;
-    let outcome = remove(&home, &main, &linked, &inspection).await;
+    let outcome = remove(&home, &main, &linked, &inspection).await.unwrap();
 
     assert!(
         matches!(
@@ -404,6 +403,59 @@ async fn switching_branches_keeps_changes_in_a_stash() {
 }
 
 #[tokio::test]
+async fn a_switch_that_fails_says_where_the_changes_went() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+
+    commit_file(&main.path, "tracked", "committed").await;
+    git(&main.path, &["switch", "-q", "-c", "next"]).await;
+    commit_file(&main.path, "added", "on next").await;
+    git(&main.path, &["switch", "-q", "main"]).await;
+    fs::write(home.path("main/added"), "in the way").unwrap();
+
+    for (discard, place) in [(false, "a new stash"), (true, "the Trash")] {
+        fs::write(home.path("main/tracked"), "changed").unwrap();
+
+        let outcome = switch_branch(&main, "next", !discard, discard, &context()).await;
+
+        assert!(
+            matches!(&outcome, Err(GitError::Failed(message)) if message.contains(place) && message.contains("untracked")),
+            "{outcome:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_worktree_that_cannot_be_removed_says_where_its_changes_went() {
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, ".gitignore", "locked/\n").await;
+    fs::write(home.path("linked/.gitignore"), "locked/\nmore\n").unwrap();
+    fs::create_dir(home.path("linked/locked")).unwrap();
+    fs::write(home.path("linked/locked/file"), "").unwrap();
+    fs::set_permissions(
+        home.path("linked/locked"),
+        fs::Permissions::from_mode(0o500),
+    )
+    .unwrap();
+
+    let inspection = inspect(&main, &linked).await;
+    let outcome = remove(&home, &main, &linked, &inspection).await;
+
+    fs::set_permissions(
+        home.path("linked/locked"),
+        fs::Permissions::from_mode(0o700),
+    )
+    .unwrap();
+    assert!(
+        matches!(&outcome, Err(GitError::Failed(message)) if message.contains("a new stash") && message.contains("denied")),
+        "{outcome:?}"
+    );
+}
+
+#[tokio::test]
 async fn a_change_git_cannot_stash_is_not_reported_as_stashed() {
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
@@ -463,7 +515,7 @@ async fn removing_a_worktree_needs_a_fresh_look_after_a_hidden_edit() {
     git(&linked.path, &["update-index", "--skip-worktree", "config"]).await;
     fs::write(home.path("linked/config"), "local value").unwrap();
 
-    let outcome = remove(&home, &main, &linked, &inspection).await;
+    let outcome = remove(&home, &main, &linked, &inspection).await.unwrap();
 
     assert!(matches!(
         outcome,
@@ -522,7 +574,7 @@ async fn remove_while_saving(home: &Sandbox, save: &str) -> ActionOutcome {
     )
     .await;
 
-    remove(home, &main, &linked, &inspection).await
+    remove(home, &main, &linked, &inspection).await.unwrap()
 }
 
 #[tokio::test]
@@ -561,7 +613,7 @@ async fn removing_a_worktree_runs_nothing_in_another_repository() {
     commit_file(&other.path, "tracked", "committed").await;
     run_on_read(&other.path, "tracked", "touch ../ran").await;
 
-    let outcome = remove(&home, &main, &other, &inspection).await;
+    let outcome = remove(&home, &main, &other, &inspection).await.unwrap();
 
     assert!(matches!(
         outcome,

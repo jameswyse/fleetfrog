@@ -12,7 +12,7 @@ use crate::time::{Utc, stash_date};
 
 use super::Context;
 use super::detached::keep_detached_commits;
-use super::stashes::{stash_including_untracked, stash_tip, trash_new_stash};
+use super::stashes::{failed_after_saving, stash_including_untracked, stash_tip, trash_new_stash};
 
 /// Git needs forcing twice to remove a locked worktree, and once to forget a missing one.
 fn force_flags(inspection: &WorktreeInspection) -> &'static [&'static str] {
@@ -140,11 +140,26 @@ pub async fn remove_worktree(
             return Ok(changed());
         }
     }
+    let (stashed_files, discarded_files) = match (discard_changes, discarded) {
+        (false, _) => (changed_files, 0),
+        (true, true) => (0, changed_files),
+        (true, false) => (0, 0),
+    };
+
     let mut args = vec!["worktree", "remove"];
 
     args.extend(force_flags(&inspection));
     args.push(worktree);
-    run_git_action(GitAction::new(path, &args, context.output), context.cancel).await?;
+    run_git_action(GitAction::new(path, &args, context.output), context.cancel)
+        .await
+        .map_err(|error| {
+            failed_after_saving(
+                error,
+                "The worktree wasn't removed.",
+                stashed_files,
+                discarded_files,
+            )
+        })?;
 
     let branch_deleted = if let Some(target) = delete_branch {
         match delete_branches(&survivor, std::slice::from_ref(target), context).await {
@@ -160,12 +175,6 @@ pub async fn remove_worktree(
         }
     } else {
         false
-    };
-
-    let (stashed_files, discarded_files) = match (discard_changes, discarded) {
-        (false, _) => (changed_files, 0),
-        (true, true) => (0, changed_files),
-        (true, false) => (0, 0),
     };
 
     Ok(succeeded(ActionResult::WorktreeRemoved {

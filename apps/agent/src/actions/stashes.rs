@@ -50,6 +50,30 @@ pub async fn stash_tip(cwd: &str) -> Result<Option<String>, GitError> {
     Ok((!sha.is_empty()).then(|| sha.to_string()))
 }
 
+/// Adds where the changes went to a failure that came after an action had moved them, so they
+/// don't look lost.
+pub fn failed_after_saving(
+    error: GitError,
+    problem: &str,
+    stashed_files: u64,
+    discarded_files: u64,
+) -> GitError {
+    let place = if stashed_files > 0 {
+        "a new stash"
+    } else if discarded_files > 0 {
+        "the Trash"
+    } else {
+        return error;
+    };
+
+    match error {
+        GitError::Failed(message) => {
+            GitError::Failed(format!("{problem} Your changes are in {place}. {message}"))
+        }
+        GitError::Interrupted => GitError::Interrupted,
+    }
+}
+
 pub async fn trash_new_stash(
     cwd: &str,
     before: Option<&str>,

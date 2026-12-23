@@ -14,7 +14,8 @@ use crate::time::{Utc, stash_date};
 use super::Context;
 use super::detached::keep_detached_commits;
 use super::stashes::{
-    check_stash_saves_every_edit, stash_including_untracked, stash_tip, trash_new_stash,
+    check_stash_saves_every_edit, failed_after_saving, stash_including_untracked, stash_tip,
+    trash_new_stash,
 };
 
 /// Why a pull would skip this checkout, or None when it can go ahead. A pull only fast-forwards,
@@ -316,21 +317,33 @@ pub async fn switch_branch(
         }
     }
 
-    let saved_commits = if status.head == Head::Detached {
-        keep_detached_commits(&location.path, "HEAD", context).await?
-    } else {
-        0
-    };
+    let switched = async {
+        let saved_commits = if status.head == Head::Detached {
+            keep_detached_commits(&location.path, "HEAD", context).await?
+        } else {
+            0
+        };
 
-    run_git_action(
-        GitAction::new(
-            &location.path,
-            &["switch", "--no-guess", "--no-overwrite-ignore", branch],
-            context.output,
-        ),
-        context.cancel,
-    )
-    .await?;
+        run_git_action(
+            GitAction::new(
+                &location.path,
+                &["switch", "--no-guess", "--no-overwrite-ignore", branch],
+                context.output,
+            ),
+            context.cancel,
+        )
+        .await?;
+        Ok(saved_commits)
+    }
+    .await;
+    let saved_commits = switched.map_err(|error| {
+        failed_after_saving(
+            error,
+            "The branch didn't switch.",
+            stashed_files,
+            discarded_files,
+        )
+    })?;
 
     Ok(succeeded(ActionResult::Switched {
         branch: branch.to_string(),
