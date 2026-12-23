@@ -18,7 +18,7 @@ fleetfrog-cli read --project-id "$project" | jq '.links[] | .copies[] | {machine
 session_access() {
   echo '{"_tag":"ListGrants"}' | history_request |
     jq --arg id "$(jq -er .id "$trial/reader")" --argjson read "$1" '.[] | select(.id == $id) |
-      {_tag:"Update",id,revision,projects,label:(.label // "Trial reader"),historyRead:$read}' |
+      {_tag:"Update",id,revision,projects,label:.label,historyRead:$read}' |
     history_request
 }
 session_access true
@@ -26,7 +26,7 @@ session_access true
 
 Set `folder` to the absolute checkout path from one copy.
 
-The reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), now named Trial reader, can read Codex, Claude Code, DeepSeek Harness and Grok Build history across all its projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. You can make the same change in the dashboard with [Edit](projects-prototype.md#limit-a-reader-to-orchard).
+The reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can read Codex, Claude Code, DeepSeek Harness and Grok Build history across all its projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. You can make the same change in the dashboard with [Edit](projects-prototype.md#limit-a-reader-to-orchard).
 
 ## Collect a Codex session
 

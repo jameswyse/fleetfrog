@@ -274,12 +274,7 @@ test(
       const other = randomUUID();
       yield* create(other, client, "remote:example.test/other");
 
-      const limited = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: randomUUID(),
-        label: "Selected",
-        projects: [project],
-      });
+      const limited = yield* grant(owner, "read", [project]);
 
       assert.deepEqual(yield* about(limited.client), [null, null]);
       yield* dashboard("EditLibraryItem", { item, project });
@@ -394,12 +389,7 @@ test(
       const elsewhere = randomUUID();
       yield* create(elsewhere, client, "remote:example.test/elsewhere");
 
-      const limited = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: randomUUID(),
-        label: "Selected",
-        projects: [project],
-      });
+      const limited = yield* grant(owner, "read", [project]);
 
       const hidden = yield* record("Hidden heron", 3, { projectId: elsewhere });
       yield* confirm(hidden.recordId, elsewhere);

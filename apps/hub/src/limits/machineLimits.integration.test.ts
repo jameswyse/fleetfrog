@@ -491,12 +491,7 @@ test(
 
       assert.equal((yield* Effect.flip(editor.client("PlanLimits", {})))._tag, "Denied");
 
-      const selected = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: randomUUID(),
-        label: "Selected",
-        projects: [project],
-      });
+      const selected = yield* grant(owner, "read", [project]);
 
       const update = {
         _tag: "Update",

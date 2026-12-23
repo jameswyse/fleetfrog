@@ -50,7 +50,7 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { ClientServer } from "./clientServer.ts";
 
-import type { GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ActivityFilter } from "@fleetfrog/protocol/domain/activity";
 import type { Role } from "@fleetfrog/protocol/domain/user";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
@@ -202,13 +202,17 @@ function* serveInstallation(
 
   const grant = Effect.fnUntraced(function* (
     cookie: string,
-    access: "read" | "edit" | Extract<GrantChange, { _tag: "IssueReader" }>,
+    access: ClientGrant["access"],
+    projects: ProjectSelection = "all",
   ) {
     const owner = yield* makeClient({ url, headers: { cookie } });
 
-    const { id, token } = yield* typeof access === "string"
-      ? owner("IssueGrant", { access })
-      : owner("IssueReader", { id: access.id, label: access.label, projects: access.projects });
+    const { id, token } = yield* owner("IssueGrant", {
+      id: randomUUID(),
+      label: "Test client",
+      access,
+      projects,
+    });
 
     return {
       id,

@@ -81,12 +81,7 @@ test(
       const other = yield* save(page);
       const first = { item, version: 1 };
 
-      const limited = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: crypto.randomUUID(),
-        label: "Selected",
-        projects: [project],
-      });
+      const limited = yield* grant(owner, "read", [project]);
 
       const { address, expiresAt } = yield* limited.client("DownloadFromLibrary", first);
       const get = (from: string) => request(`${from}/site/index.html`);

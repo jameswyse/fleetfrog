@@ -516,12 +516,7 @@ test(
       const hidden = randomUUID();
       yield* create(hidden, editor.client, "remote:example.test/hidden");
 
-      const selected = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: randomUUID(),
-        label: "Hidden only",
-        projects: [hidden],
-      });
+      const selected = yield* grant(owner, "read", [hidden]);
 
       const denied = Effect.fnUntraced(function* (
         request: ReturnType<Effect.Success<ReturnType<typeof connect>>["call"]>,
@@ -602,12 +597,7 @@ test(
     Effect.gen(function* () {
       const { owner, grant, project } = yield* setup;
 
-      const limited = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: randomUUID(),
-        label: "One project",
-        projects: [project],
-      });
+      const limited = yield* grant(owner, "read", [project]);
 
       const { call, tools } = yield* connect(limited.env);
       const { content, structuredContent } = yield* call("guide");
