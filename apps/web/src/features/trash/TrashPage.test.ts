@@ -112,7 +112,7 @@ test(
 
       const { context } = yield* connectedFleet(fleet);
       const play = yield* openTrash(context);
-      yield* play.expect(Locator.text("Nothing from your repos is in the trash.")).toHaveCount(1);
+      yield* play.expect(Locator.text("No deleted checkouts, branches or stashes.")).toHaveCount(1);
       assert.equal(play.root.query(Locator.text("Waiting for the hub…")), undefined);
       assert.equal(play.root.query(button("Empty the repos trash")), undefined);
     }),
@@ -458,7 +458,7 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: /^Restore .+/ }));
       yield* TestHost.settle.pipe(Effect.provide(context));
       assert.deepEqual(yield* Ref.get(library.trashed), []);
-      yield* play.expect(Locator.text("Nothing from your Library is in the trash.")).toHaveCount(1);
+      yield* play.expect(Locator.text("No deleted items or versions.")).toHaveCount(1);
       yield* play.expect(Locator.text(trashed.originalPath)).toHaveCount(1);
     }),
   ),

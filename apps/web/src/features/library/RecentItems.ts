@@ -127,7 +127,7 @@ export const RecentItems = Html.component({
             h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
               .children(
-                "No items yet. Items saved from this project’s sessions, or added to it, appear here.",
+                "No items yet. Save an item to this project from the Library or a project session.",
               ),
           h.p
             .attr("role", "status")

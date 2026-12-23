@@ -139,7 +139,7 @@ export const ArchiveDialog = Html.component({
           h.p
             .class("text-ink-muted")
             .children(
-              `It leaves the grid on the Repos page and joins the archive, which opens from the same page. You can move it back from there. Close it in any editor or terminal on ${name} first.`,
+              `Close this checkout in editors and terminals on ${name} first. You can move it back from Repos › Archived.`,
             ),
         ],
       });

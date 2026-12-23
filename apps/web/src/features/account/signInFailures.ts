@@ -17,7 +17,7 @@ const copy = {
   Incomplete:
     "The provider didn't finish signing you in. Try again. The hub's log has the details.",
   NoIdentity: "The provider didn't say who signed in. Check the provider's FleetFrog application.",
-  NoEmail: "The provider didn't share an email address. Allow FleetFrog the email scope.",
+  NoEmail: "The provider didn't share an email address. Grant FleetFrog the email scope.",
   NotInRequiredGroup: "Your provider account isn't in the group that can sign in to FleetFrog.",
   WrongAdminAccount:
     "Sign in with the provider account linked to your admin account, or use the same email address when linking it for the first time.",

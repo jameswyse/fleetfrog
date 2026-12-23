@@ -35,6 +35,11 @@ export const MachineProjects = Html.component({
     update: () => null,
     view: (h) => {
       const result = h.queries.projects;
+
+      if (AsyncResult.isInitial(result)) {
+        return h.div.attr("aria-busy", "true").class("peer/projects hidden");
+      }
+
       const snapshot = AsyncResult.isSuccess(result) ? result.value : null;
       const projects = snapshot?.projects.filter(usesMachine(h.props.machineId)) ?? [];
 

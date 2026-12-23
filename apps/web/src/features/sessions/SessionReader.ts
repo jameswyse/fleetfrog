@@ -824,7 +824,7 @@ export const SessionReader = Html.component({
           shown === "sessions" &&
             h.section
               .key("sessions")
-              .attr("aria-label", "Sessions this session started")
+              .attr("aria-label", "Sessions started here")
               .children(
                 StartedTimeline(h, {
                   key: id,

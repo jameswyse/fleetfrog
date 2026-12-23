@@ -214,7 +214,7 @@ test("[deterministic] empty trash confirms and purges multiple sandbox checkouts
   const dialog = screen.getByRole("dialog", { name: "Empty the repos trash?", exact: true });
   await expect(dialog).toContainText("2 items");
   await dialog.getByRole("button", { name: "Empty the repos trash", exact: true }).click();
-  await expect(screen.getByText("Nothing from your repos is in the trash.")).toBeVisible();
+  await expect(screen.getByText("No deleted checkouts, branches or stashes.")).toBeVisible();
 
   for (const payload of payloads) {
     await expect.poll(() => existsSync(payload)).toBe(false);

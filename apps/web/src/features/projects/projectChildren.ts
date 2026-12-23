@@ -1,7 +1,6 @@
 import { Component } from "effect/ui";
 
 import { AppRoute } from "#/app/routes.ts";
-import { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { UsageSummary } from "../usage/UsageSummary.ts";
 import { locked, Message, Page, type Model, type Snapshot } from "./directoryModel.ts";
@@ -60,14 +59,10 @@ export function projectChildren(
         onEmit: (event) => event,
       }),
     usage:
-      projectId !== null &&
+      route._tag === "Project" &&
       Component.child(UsageSummary, {
-        key: projectId,
-        props: {
-          owner,
-          of: { project: ProjectId.make(projectId) },
-          titleClass: "font-semibold",
-        },
+        key: route.params.projectId,
+        props: { owner, route, titleClass: "font-semibold" },
       }),
     details:
       (page._tag === "Create" || page._tag === "Details") &&

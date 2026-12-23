@@ -451,13 +451,16 @@ export const SessionOptions = Html.component({
             "danger",
             h.p.children(
               otherCopies === 0
-                ? "This permanently deletes the session, its subagents and their token counts from the hub, and stops them from being collected again."
-                : `This permanently deletes the session and its ${copies} from the hub, along with their subagents and token counts, and stops them from being collected again.`,
+                ? "The hub permanently deletes this session, its subagents and their token counts. It won't collect them again."
+                : `The hub permanently deletes this session and its ${copies}, with their subagents and token counts. It won't collect them again.`,
             ),
             h.p
               .class("text-ink-muted")
               .children(
-                "Its files on the machine stay, and older backups can still contain it. Afterwards, download the deletion receipts from the Sessions settings and keep them outside your backups, so a restored hub can apply the deletion.",
+                otherCopies === 0
+                  ? "The original stays on the machine. Backups may still contain it."
+                  : "The originals stay on the machine. Backups may still contain them.",
+                " After deletion, download receipts from Settings › Sessions and keep them outside your backups so the hub can reapply the deletion when you restore.",
               ),
           ),
       );

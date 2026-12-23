@@ -62,7 +62,7 @@ function destinations({ fleet, repository }: typeof Props.Type) {
         draft: draftFromSuggestion({ machine, suggestion, repositoryName: repository.name }),
         warning:
           suggestion !== null && rootMissing
-            ? `Its folder ${suggestion.root.path} doesn't exist. Choose another destination or fix the folder on the Machines page.`
+            ? `${suggestion.root.path} doesn't exist. Choose another destination or fix the folder in Fleet.`
             : null,
       };
     });
@@ -176,7 +176,7 @@ export const CloneDialog = Html.component({
             ? [h.p(`Every paired machine already has ${repository.label}.`)]
             : [
                 h.p(
-                  "Clones the default branch into a new folder. The folder must be inside one of the machine's repository folders.",
+                  "Clones the default branch into a new folder inside one of the machine's repository folders.",
                 ),
                 h.fieldset.class("min-w-0 space-y-3").children(
                   h.legend

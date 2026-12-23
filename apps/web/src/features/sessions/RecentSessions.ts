@@ -151,9 +151,7 @@ export const RecentSessions = Html.component({
           sessions?.length === 0 &&
             h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
-              .children(
-                "No sessions yet. Sessions run in a linked repository or folder appear here.",
-              ),
+              .children("No sessions yet. Start one in a linked repository or folder."),
           h.p.attr("role", "status").class("text-sm text-ink-muted empty:sr-only").children(status),
         );
     },

@@ -138,9 +138,6 @@ export const RunningPage = Html.component({
             .class("rounded-xl border border-dashed border-line px-5 py-12 text-center text-sm")
             .children(
               h.p.class("font-medium").children("Nothing is running"),
-              h.p
-                .class("mt-1 text-ink-muted")
-                .children("Fetches, pulls and clones appear here until they finish."),
               h.a
                 .attr("href", AppRoute.AuditLog.href({ search: filters }))
                 .class("mt-4 inline-block text-accent-text hover:underline")

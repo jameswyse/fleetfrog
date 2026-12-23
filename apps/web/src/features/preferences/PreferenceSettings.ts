@@ -58,8 +58,7 @@ export const PreferenceSettings = Html.component({
           }),
           SettingsRow(h, {
             title: "Blur emails and usernames",
-            description:
-              "For sharing your screen. Email addresses, and usernames from services such as GitHub, stay blurred until you point at them.",
+            description: "Point at an email address or username to reveal it.",
             htmlFor: "blur",
             control: Switch(h, {
               id: "blur",
