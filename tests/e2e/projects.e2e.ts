@@ -1,5 +1,6 @@
 import { expect } from "e2e";
 
+import { openPage } from "./testFleet.ts";
 import {
   button,
   createProject,
@@ -79,7 +80,7 @@ testOwner(
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
-    await link(screen, "All projects").click();
+    await openPage(screen, "Projects");
     await createProject(screen, "Garden");
     await browser.back();
     await expect(screen.getByRole("link", { name: /^Orchard/ })).toBeVisible();
