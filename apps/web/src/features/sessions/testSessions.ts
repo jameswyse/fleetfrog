@@ -448,9 +448,38 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       PromptTotals: answer("PromptTotals", ({ session }) =>
         Effect.as(open(session), [
-          { ordinal: 0, duration: 42_000, cost: { known: 0.5, complete: true } },
-          { ordinal: 500, duration: 100_000, cost: { known: 1.5, complete: true } },
+          {
+            ordinal: 0,
+            startedAt: "2026-09-01T02:00:00.000Z",
+            duration: 42_000,
+            cost: { known: 0.5, complete: true },
+          },
+          {
+            ordinal: 500,
+            startedAt: orderedValves.startedAt,
+            duration: 100_000,
+            cost: { known: 1.5, complete: true },
+          },
         ]),
+      ),
+      StartedTotals: answer("StartedTotals", ({ session }) =>
+        Effect.zipWith(open(session), visible, (_session, items) =>
+          items
+            .filter(({ startedBy }) => startedBy?.session === session)
+            .map(
+              ({ session: id, startedBy, title, tool, machine, startedAt, activeAt, started }) => ({
+                session: id,
+                kind: startedBy?.kind ?? "app",
+                title,
+                tool,
+                machine,
+                startedAt,
+                activeAt,
+                started,
+                cost: null,
+              }),
+            ),
+        ),
       ),
       PromptSteps: answer("PromptSteps", ({ session }) =>
         Effect.andThen(open(session), Ref.get(steps)),

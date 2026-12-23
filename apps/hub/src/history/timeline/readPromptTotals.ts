@@ -2,7 +2,7 @@ import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { responseCosts } from "../../usage/responseCosts.ts";
-import { eventTime, offsetFrom } from "./eventTime.ts";
+import { eventTime, formatTime, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { runsWithWork } from "./placeRuns.ts";
 import { costOf, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
@@ -72,6 +72,7 @@ export const readPromptTotals = Effect.fnUntraced(function* (
 
     return {
       ordinal: prompt.from,
+      startedAt: formatTime(prompt.at),
       duration: offsetFrom(prompt.at, total?.end ?? null),
       cost: costOf(total),
     };

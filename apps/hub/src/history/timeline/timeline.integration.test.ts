@@ -475,12 +475,12 @@ test(
 
       assert(cost);
       assert.deepEqual(
-        totals.map(({ ordinal, duration }) => [ordinal, duration]),
+        totals.map(({ ordinal, startedAt, duration }) => [ordinal, startedAt, duration]),
         [
-          [0, 2000],
-          [3, 390_000],
-          [7, 60_000],
-          [10, null],
+          [0, time("10:00:00"), 2000],
+          [3, time("10:01:00"), 390_000],
+          [7, time("10:05:00"), 60_000],
+          [10, time("10:09:00"), null],
         ],
       );
       assert(totals.every(({ cost: part }) => part?.complete !== false));
@@ -615,6 +615,15 @@ test(
           [fork, 4, 10_000, 40_000],
         ],
       );
+
+      assert.match(yield* hub.reader.client("StartedTotals", { session: parent }), [
+        {
+          session: fork,
+          kind: "subagent",
+          startedAt: time("10:00:09"),
+          activeAt: time("10:00:40"),
+        },
+      ]);
     }),
   ),
 );
@@ -726,9 +735,13 @@ test(
         Effect.map(({ runs }) => Array.map(runs, (run) => run.session)),
       );
 
-      assert.deepEqual(yield* sessions, [parent, hidden]);
+      const started = client("StartedTotals", { session: parent }).pipe(
+        Effect.map((totals) => totals.map(({ session }) => session)),
+      );
+
+      assert.deepEqual([yield* sessions, yield* started], [[parent, hidden], [hidden]]);
       yield* hub.limitReader([hub.project]);
-      assert.deepEqual(yield* sessions, [parent]);
+      assert.deepEqual([yield* sessions, yield* started], [[parent], []]);
       assert.equal(
         (yield* Effect.flip(client("PromptTotals", { session: hidden })))._tag,
         "Denied",

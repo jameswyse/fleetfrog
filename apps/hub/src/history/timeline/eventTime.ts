@@ -1,9 +1,15 @@
+import { DateTime } from "effect";
+
 import { readTime } from "../sessionSummary.ts";
 
 export function eventTime(recorded: string | null) {
   const time = readTime(recorded);
 
   return time === null ? null : Date.parse(time);
+}
+
+export function formatTime(at: number | null) {
+  return at === null ? null : DateTime.formatIso(DateTime.makeUnsafe(at));
 }
 
 export function later(left: number | null, right: number | null) {

@@ -14,6 +14,7 @@ import {
   SessionMatches,
   SessionOutline,
   SessionPage,
+  StartedTotals,
 } from "../domain/history.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -286,6 +287,10 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("PromptTotals", {
     payload: HistoryRead.PromptTotals,
     success: PromptTotals,
+  }),
+  Rpc.make("StartedTotals", {
+    payload: HistoryRead.StartedTotals,
+    success: StartedTotals,
   }),
   Rpc.make("PromptSteps", {
     payload: HistoryRead.PromptSteps,
