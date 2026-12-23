@@ -66,7 +66,7 @@ function callsOf({ name, input, result }: RecordedCall, offered: (typeof offered
   return calls.map(({ index, 0: call, 1: argument = "" }) => {
     const end = index + call.length;
 
-    return { tool, input: input.slice(end - argument.length, end) || null, result: answer };
+    return { tool, input: input.slice(end - argument.length, end), result: answer };
   });
 }
 

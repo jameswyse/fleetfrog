@@ -390,7 +390,10 @@ export const testSessionHub = Effect.gen(function* () {
         (tag, payload) =>
           tag === "Conversation" && Predicate.isObject(payload) && payload.from === from,
       ),
-    recover: Ref.set(interrupted, () => false),
+    recover: Effect.andThen(
+      Ref.set(interrupted, () => false),
+      Ref.set(signedOut, false),
+    ),
     keepOlder: Ref.set(older, true),
     addLidHelpers: (count: number) => Ref.set(helpers, count),
     addEvent: Ref.update(added, (count) => count + 1),

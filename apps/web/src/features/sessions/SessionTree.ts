@@ -4,7 +4,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ChevronRight } from "lucide";
 
-import { keepLoadedPages } from "#/rpc/keepLoaded.ts";
+import { isNextRefused, keepLoadedPages } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -38,6 +38,7 @@ const Events = UiSchema.TaggedEnum({ Toggled });
 const Message = UiSchema.TaggedEnum({
   Toggled,
   RequestedMore: {},
+  Loaded: { refused: Schema.Boolean },
   Retried: {},
 });
 
@@ -60,7 +61,7 @@ export const StartedSessions = Html.component({
     date: Schema.NullOr(Schema.String),
     opened: OpenedSessions,
   }),
-  model: Schema.Null,
+  model: Schema.Struct({ refused: Schema.Boolean }),
   message: Message,
   events: Events,
   queries: {
@@ -74,23 +75,28 @@ export const StartedSessions = Html.component({
         session,
         filter,
       }),
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && !result.waiting
+          ? Message.Loaded({ refused: isNextRefused(result.value) })
+          : undefined,
     },
   },
 })
   .make({
-    init: () => null,
+    init: () => ({ refused: false }),
     update: {
       Toggled: ($, { session }) => $.emit(Events.Toggled({ session })),
       RequestedMore: ($) => $.loadMore("started"),
+      Loaded: ($, { refused }) => $.evolve({ refused }),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
-    view: (h) => {
+    view: (h, { refused }) => {
       const { session, expected, depth } = h.props;
       const started = keepLoadedPages(h.queries.started, ({ before }) => before !== null);
       const places = loadedPlaces(h.queries.projects);
       const day = AsyncResult.isSuccess(h.queries.day) ? h.queries.day.value : null;
-      const failure = failureOf(started);
-      const list = AsyncResult.isSuccess(started) ? started.value : null;
+      const failed = refused || failureOf(started) !== undefined;
+      const list = AsyncResult.isSuccess(started) && !refused ? started.value : null;
       const loaded = list !== null && places !== null && day !== null;
       const more = list?.more ?? { _tag: "End" as const };
       const indent = "ps-4 @min-[68rem]:ps-6 ";
@@ -116,14 +122,14 @@ export const StartedSessions = Html.component({
                   h.div
                     .class(row + nestingAt(depth).row)
                     .children(
-                      failure === undefined
-                        ? [Spinner(h), "Loading sessions…"]
-                        : [
+                      failed
+                        ? [
                             h.p.attr("role", "alert").children("Couldn’t load sessions."),
                             Button(h, { size: "compact", onPress: Message.Retried() }).children(
                               "Try again",
                             ),
-                          ],
+                          ]
+                        : [Spinner(h), "Loading sessions…"],
                     ),
               ),
           );

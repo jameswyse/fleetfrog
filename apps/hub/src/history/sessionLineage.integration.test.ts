@@ -433,7 +433,11 @@ test(
 
       const scripts = [
         ["listed", `text(await ${list})`, listed("listed")],
-        ["nested", update('{ title: "Plan {A}" }'), JSON.stringify({ text: updated("nested") })],
+        [
+          "nested",
+          update('{ action: "rename", title: "Plan {A}" }'),
+          JSON.stringify({ text: updated("nested") }),
+        ],
         ["named", update('{ threadId: "named", title: "Plan" }'), updated("named")],
         [
           "several",
@@ -445,6 +449,12 @@ test(
           update('{ title: "Plan" }') + update('{ threadId: "hidden", title: "Else" }'),
           updated("hidden"),
         ],
+        [
+          "spread",
+          `const target = { threadId: "spread" };${update('{ ...target, title: "Else" }')}`,
+          updated("spread"),
+        ],
+        ["computed", update('{ ["threadId"]: "computed", title: "Else" }'), updated("computed")],
         ["searched", "rg t3_thread_update src", updated("searched")],
         [
           "quoted",
@@ -470,7 +480,7 @@ test(
 
       assert.deepEqual(
         placed.map((starter) => starter?.session),
-        [starters[0], starters[1], null, null, null, null, null, null],
+        [starters[0], starters[1], ...Array.makeBy(scripts.length - 2, () => null)],
       );
     }),
   ),

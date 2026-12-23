@@ -22,7 +22,9 @@ const threadIn = new Map([
   ["t3_thread_update", /"threadId":\s*"([^"\\]{1,200})",\s*"action"/g],
 ]);
 
-const namesThread = /\bthreadId\b["']?\s*[:,}]/;
+const ownThreadArguments =
+  /^\s*\{\s*(?:(["']?)(?!threadId\b)\w+\1\s*:\s*(?:"(?:[^"\\\n]|\\.)*"|'[^'\\\n]*'|`[^`\\$]*`|[\w.]+)\s*(?:,\s*|(?=\})))*\}\s*$/;
+
 const givenTitle = /\btitle["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'([^'\\\n]*)'|`([^`\\$]*)`)/;
 
 const decodeQuoted = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
@@ -67,8 +69,8 @@ export const t3Code: SessionApp = {
       return { thread: onlyThread(tool, result), title: null };
     }
 
-    return input === null || namesThread.test(input)
-      ? { thread: null, title: null }
-      : { thread: onlyThread(tool, result), title: readTitle(input) };
+    return ownThreadArguments.test(input)
+      ? { thread: onlyThread(tool, result), title: readTitle(input) }
+      : { thread: null, title: null };
   },
 };

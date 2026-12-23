@@ -656,6 +656,29 @@ test(
 );
 
 test(
+  "a refused next page hides the sessions already shown beneath another until they load again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* hub.addLidHelpers(60);
+      yield* pass("30 seconds");
+      yield* play.click(button("60 sessions started by Print a lid"));
+      yield* play.expect(link(/Lid helper 50$/)).toExist();
+
+      yield* hub.refuse;
+      yield* play.click(button("Show more sessions"));
+      assert(play.root.query(Locator.text("Couldn’t load sessions.")));
+      assert.equal(play.root.query(link(/Lid helper 50$/)), undefined);
+
+      yield* hub.recover;
+      yield* play.click(button("Try again"));
+      yield* TestHost.settle;
+      assert(play.root.query(link(/Lid helper 50$/)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "every session loaded beneath another is still there after reading one of them for a while",
   testEffect(() =>
     Effect.gen(function* () {

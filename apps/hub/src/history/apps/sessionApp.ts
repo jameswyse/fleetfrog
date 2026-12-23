@@ -6,7 +6,7 @@ export interface AppPrompt {
 
 export interface AppCall {
   readonly tool: string;
-  readonly input: string | null;
+  readonly input: string;
   readonly result: string;
 }
 
