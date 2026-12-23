@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Mount, UiSchema } from "effect/ui";
+import { Component, Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { CloudOff, FileX, Maximize, Minimize } from "lucide";
 
@@ -12,10 +12,18 @@ import { kinds } from "../libraryTypes.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { MediaPreview } from "./MediaPreview.ts";
 import { previewKind } from "./previewKind.ts";
-import { previewNotice } from "./previewNotice.ts";
+import { previewLoading, previewNotice } from "./previewNotice.ts";
 import { TextPreview } from "./TextPreview.ts";
 
 import type { ItemFile } from "./fileBeside.ts";
+
+const LazyPdfPreview = Component.lazy("PdfPreview", () =>
+  import("./pdf/PdfPreview.ts").then((module) => module.PdfPreview),
+);
+
+const LazyModelPreview = Component.lazy("ModelPreview", () =>
+  import("./model/ModelPreview.ts").then((module) => module.ModelPreview),
+);
 
 const Message = UiSchema.TaggedEnum({
   ChoseFile: { path: Schema.String },
@@ -143,6 +151,25 @@ export const FilePreview = Html.component({
               fileName: fileName(file.path),
               kind,
             },
+          });
+        case "pdf":
+          return LazyPdfPreview(h, {
+            key: source,
+            props: { address: source, fileName: fileName(file.path), kind },
+            fallback: () => previewLoading(h),
+          });
+        case "model":
+          return LazyModelPreview(h, {
+            key: source,
+            props: {
+              address: source,
+              format: file.mediaType === "model/3mf" ? "3mf" : "stl",
+              title,
+              fileName: fileName(file.path),
+              kind,
+              size: file.size,
+            },
+            fallback: () => previewLoading(h),
           });
         case "markdown":
         case "text":
