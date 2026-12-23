@@ -275,11 +275,6 @@ fn restart(executable: &Path) -> ExitCode {
 }
 
 fn status() -> ExitCode {
-    let service = if runtime().block_on(service::is_running()) {
-        "running"
-    } else {
-        "not running. Start it with `fleetfrog service install`."
-    };
     let (config, policy) = match (config::load_agent_config(), config::load_policy()) {
         (Err(error), _) | (_, Err(error)) => {
             return report_failure(&format!("Could not read {}: {}", error.path, error.message));
@@ -293,6 +288,11 @@ fn status() -> ExitCode {
             machine::AGENT_VERSION
         ),
         Some(config) => {
+            let service = if runtime().block_on(service::is_running()) {
+                "running"
+            } else {
+                "not running. Start it with `fleetfrog service install`."
+            };
             let tiers: Vec<&str> = policy
                 .allowed_tiers
                 .iter()
@@ -302,7 +302,7 @@ fn status() -> ExitCode {
             println!(
                 "FleetFrog agent {} (Rust)\nService: {service}\nService log: {}\nHub: {}\nMachine: {}\nHub certificate: {}\nCredentials: {}\nAllowed actions: {} ({})\nAudit log: {}",
                 machine::AGENT_VERSION,
-                service::log(),
+                service::log_location(),
                 config.agent_url,
                 config.machine_id,
                 if config.certificate_pem.is_none() {

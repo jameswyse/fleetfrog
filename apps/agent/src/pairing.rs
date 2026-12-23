@@ -98,7 +98,7 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
         return Err(match failure {
             Some(PairingFailure::InvalidPairingCode) => PairError::InvalidPairingCode,
             Some(PairingFailure::StorageUnavailable) => PairError::StorageUnavailable,
-            None => PairError::HubUnreachable("The hub couldn't pair this machine.".into()),
+            None => PairError::Refused("The hub couldn't pair this machine.".into()),
         });
     }
 
@@ -108,8 +108,8 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
             .map(String::from)
     };
     let (Some(machine_id), Some(token)) = (text("machineId"), text("token")) else {
-        return Err(PairError::HubUnreachable(
-            "The hub's answer has no credentials".into(),
+        return Err(PairError::Refused(
+            "The hub's answer has no credentials.".into(),
         ));
     };
 

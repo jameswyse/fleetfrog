@@ -267,8 +267,7 @@ pub async fn is_running() -> bool {
         .is_ok()
 }
 
-/// Where to read what the service's agent has logged.
-pub fn log() -> String {
+pub fn log_location() -> String {
     if cfg!(target_os = "macos") {
         launchd_log_path()
     } else {
