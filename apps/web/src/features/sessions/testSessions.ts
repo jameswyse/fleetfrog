@@ -106,7 +106,7 @@ function outline(session: ListedSession): SessionOutline {
       nativeSession: NativeSessionId.make("0b1d5f0e-4f5c-4f0e-9a56-3f3b7c1d2e01"),
     },
     tokens: { known: 1200, complete: true },
-    cost: { known: 13.74, complete: true },
+    cost: null,
     prompts: [
       ...(session.session === pumpSession
         ? [{ ordinal: 0, text: "Which pump suits the orchard?" }]
@@ -190,6 +190,7 @@ export const testSessionHub = Effect.gen(function* () {
   const addedBySubagent = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
   const steps = yield* Ref.make(orderedValves);
+  const costSettled = yield* Ref.make(true);
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -335,6 +336,7 @@ export const testSessionHub = Effect.gen(function* () {
 
           return {
             ...outline({ ...found, events }),
+            cost: { known: 13.74, complete: yield* Ref.get(costSettled) },
             eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
           };
         }),
@@ -409,6 +411,7 @@ export const testSessionHub = Effect.gen(function* () {
     usage,
     matches,
     steps,
+    costSettled,
     hold,
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, () => true),

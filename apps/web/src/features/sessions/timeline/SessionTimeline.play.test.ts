@@ -208,3 +208,25 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a running session's cost stops being an estimate once the rest of it is counted at the same amount",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(timelineOf(500));
+      const [prompt, ...subagents] = orderedValves.runs;
+      const uncounted = { ...prompt, cost: { known: 1.5, complete: false } };
+      const partial = Locator.text("At least $1.50 with subagents");
+      yield* Ref.set(hub.steps, { ...orderedValves, runs: [uncounted, ...subagents] });
+      yield* Ref.set(hub.costSettled, false);
+      yield* hub.addSubagentEvent;
+      yield* pass("30 seconds");
+      yield* play.expect(partial).toExist();
+      yield* Ref.set(hub.steps, orderedValves);
+      yield* Ref.set(hub.costSettled, true);
+      yield* pass("30 seconds");
+      assert.equal(play.root.query(partial), undefined);
+      assert(play.root.query(Locator.text("About $1.50 with subagents")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

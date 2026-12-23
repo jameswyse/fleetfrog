@@ -1,4 +1,4 @@
-import { DateTime, Effect, Redacted, Schema } from "effect";
+import { DateTime, Effect, Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -16,6 +16,7 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { SessionCost } from "@fleetfrog/protocol/domain/history";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -53,7 +54,7 @@ export type SessionRoute = typeof SessionRoute.Type;
 const KnownOutline = Schema.Struct({
   events: Count,
   eventsWithSubagents: Count,
-  cost: Schema.NullOr(Schema.Finite),
+  cost: Schema.NullOr(SessionCost),
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -175,7 +176,7 @@ export const SessionReader = Html.component({
           ? Message.Outlined({
               events: result.value.session.events,
               eventsWithSubagents: result.value.eventsWithSubagents,
-              cost: result.value.cost?.known ?? null,
+              cost: result.value.cost,
             })
           : undefined,
     },
@@ -245,7 +246,7 @@ export const SessionReader = Html.component({
         const failed = missedPage || failureOf(conversation, found, totals) !== undefined;
 
         const changed = showsTimeline($.props.route)
-          ? known.eventsWithSubagents !== eventsWithSubagents || known.cost !== cost
+          ? known.eventsWithSubagents !== eventsWithSubagents || !Equal.equals(known.cost, cost)
           : known.events !== events;
 
         return !changed && !failed
