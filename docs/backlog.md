@@ -73,6 +73,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Expiring access for signed-in clients.** A signed-in client holds one access token that lasts until someone revokes it. Short-lived tokens with a refresh token would limit how long a stolen one works.
 - **Clients that return to a custom link.** Some desktop clients finish signing in at an address such as `example-app://callback`. The hub accepts only HTTPS addresses and apps on the same device.
 - **When a client was last used.** Settings › Clients shows when a client signed in, not when it last connected.
+- **Shorter answers about a project's copies.** `read` lists every copy of a project's repositories, including each worktree. A project with dozens of worktrees, as coding agents make, gets a long answer that fills an agent's context. Give the main copies and a count of the worktrees, and list them on request.
 
 ## Archive and trash
 

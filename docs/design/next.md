@@ -77,16 +77,16 @@ Decided on 23/12/2026.
 
 ## 6. Before 1.0
 
-Agreed on 23/12/2026. Each has its own pull requests.
+Agreed on 23/12/2026.
 
-- **A project page with tabs.** The page had become a long stack of sections. Each section gets its own tab, and the first tab is an overview: the project's links, where it stands, its problems, its repositories by machine and its latest sessions. The Repositories tab does what Repos does for the project's own repositories.
-- **Copies of one conversation.** T3 Code continues a long Claude conversation in a new session and keeps the old one. The session list shows them as one row.
-- **Short, safe upgrades.** The hub is offline for minutes during an upgrade. Shorten that, make an interrupted upgrade safe to run again, and document how to move an installation to another host and address with its data.
-- **A simpler installation.** v1 needs a machine with its own Docker Swarm, where 0.x was one container. Find out whether ordinary Docker Compose can run it.
-- **Speed and resource use.** Measure the agent's processor, memory, disk and network use on real machines, then the slowest pages, and fix the largest costs.
-- **Phones and Safari.** Check every page at phone size and in WebKit.
-- **A review of the whole codebase.** Architecture, Effect, tests and the Rust agent.
-- **An installation by a stranger.** A person or agent with only the published guide installs the hub, pairs a machine, connects an agent and creates a project on a clean machine.
+1. **A project page with tabs.** Done in [#230](https://github.com/jameswyse/fleetfrog/pull/230) and [#240](https://github.com/jameswyse/fleetfrog/pull/240). The page had become a long stack of sections. Each now has its own tab, and the first is an overview: the project's links, where it stands, its problems, its repositories by machine and its latest sessions. The Repositories tab does what Repos does for the project's own repositories, and opens each copy inside the project.
+2. **Copies of one conversation.** Done in [#222](https://github.com/jameswyse/fleetfrog/pull/222). T3 Code continues a long Claude conversation in a new session and keeps the old one. The session list shows them as one row.
+3. **A simpler installation.** Done in [#223](https://github.com/jameswyse/fleetfrog/pull/223), [#229](https://github.com/jameswyse/fleetfrog/pull/229) and [#235](https://github.com/jameswyse/fleetfrog/pull/235). v1 needed a machine with its own Docker Swarm. It now runs from one Compose file as two containers, the hub and PostgreSQL, and the first account needs a one-time code from the hub's log.
+4. **Short, safe upgrades.** [#226](https://github.com/jameswyse/fleetfrog/pull/226), [#228](https://github.com/jameswyse/fleetfrog/pull/228), [#233](https://github.com/jameswyse/fleetfrog/pull/233), [#234](https://github.com/jameswyse/fleetfrog/pull/234) and [#237](https://github.com/jameswyse/fleetfrog/pull/237) shorten the time the hub is away, refuse a database that skipped a migration, let a machine pair again and test every pull request as an upgrade. Backup, restore and moving to another host as single commands are still to come, and so is PostgreSQL 18, which builds the search index faster.
+5. **Speed and resource use.** Done in [#227](https://github.com/jameswyse/fleetfrog/pull/227) and [#232](https://github.com/jameswyse/fleetfrog/pull/232). The agent uses about half the processor time when idle and reads almost nothing from disk. Searches for common words and long sessions open faster. See [how to measure it](../performance.md).
+6. **Phones and Safari.** Every page was checked at phone size and in WebKit. The fixes are in [#243](https://github.com/jameswyse/fleetfrog/pull/243), [#244](https://github.com/jameswyse/fleetfrog/pull/244) and [#245](https://github.com/jameswyse/fleetfrog/pull/245).
+7. **A review of the whole codebase.** Architecture, Effect, tests and the Rust agent. The fixes so far are in [#231](https://github.com/jameswyse/fleetfrog/pull/231), [#236](https://github.com/jameswyse/fleetfrog/pull/236), [#239](https://github.com/jameswyse/fleetfrog/pull/239), [#242](https://github.com/jameswyse/fleetfrog/pull/242) and [#248](https://github.com/jameswyse/fleetfrog/pull/248), and the credential filter is next.
+8. **An installation by a stranger.** A person or agent with only the published guide installs the hub, pairs a machine, connects an agent and creates a project on a clean machine. This comes last.
 
 ## Decisions to make first
 
