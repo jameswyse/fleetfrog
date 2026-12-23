@@ -77,7 +77,7 @@ A title is the opening of the first request, after removing the text an app or t
 
 A session can start another in two ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
 
-A prompt can name any thread, so the hub treats the name as a claim to check. It saves the claimed thread as the session's `sender`. A session proves which thread it ran in when the result of an app's own tool names exactly one thread as the caller's. Codex can call tools from a script, and its result holds everything the script printed. The hub therefore ignores a tool named in a string or comment, and a script that calls the same tool twice proves nothing. The hub links the two only when all of these hold:
+A prompt can name any thread, so the hub treats the name as a claim to check. It saves the claimed thread as the session's `sender`. A session proves which thread it ran in when the result of an app's own tool names exactly one thread as the caller's. Codex can call tools from a script, and its result holds everything the script printed. The hub therefore reads a tool from a script only when the script names it once, outside strings, templates and comments. The hub links the two only when all of these hold:
 
 - Both sessions belong to the same owner.
 - Exactly one of the thread's sessions had already responded before the new session started, and was still active then. Copies of a conversation can share a thread, so more than one can qualify.
