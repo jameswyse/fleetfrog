@@ -426,6 +426,8 @@ function recordOutcome(reply: HistoryReply | HistoryPositions) {
     : Effect.annotateCurrentSpan("fleetfrog.outcome", reply._tag);
 }
 
+const reusePlans = SqlClient.SqlClient.use((sql) => sql`set local plan_cache_mode to auto`);
+
 export class HistoryIngest extends Context.Service<
   HistoryIngest,
   {
@@ -443,7 +445,8 @@ export class HistoryIngest extends Context.Service<
       const transact = <A, E>(
         change: Effect.Effect<A, E, SqlClient.SqlClient | AuthSettingsStore>,
       ) =>
-        change.pipe(
+        reusePlans.pipe(
+          Effect.andThen(change),
           sql.withTransaction,
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(AuthSettingsStore, auth),
