@@ -12,11 +12,12 @@ import {
 
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
+import { openSession } from "./openSession.ts";
 import { containsText, matchedText, runSearch } from "./searchText.ts";
-import { isoTime } from "./sessionHeader.ts";
+import { isoTime, startedBy } from "./sessionHeader.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
-import { openSession, visibleHistory } from "./visibleHistory.ts";
+import { visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -57,13 +58,13 @@ export const searchHistory = Effect.fnUntraced(function* (
     sql`with page as (
       select * from (
         select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.title,s.events,s.target,
-          m.ordinal
+          s.parent,s.sender,s.starter,m.ordinal
         from retained_history_sessions s join ${matches} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
       ) s order by ${newestFirst(sql)},s.ordinal limit ${limit + 1}
     )
     select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,${offset} as "offset",
-      ${snippet} as snippet,s.events<s.target as incomplete,
+      ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
       ${isoTime(sql, sql`s.started_at`)} as "startedAt"
     from page s join history_events e using(owner,session,ordinal)
     order by ${newestFirst(sql)},s.ordinal`.pipe(Effect.flatMap(decodeHits));

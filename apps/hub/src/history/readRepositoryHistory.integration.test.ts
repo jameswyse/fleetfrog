@@ -64,6 +64,9 @@ test(
       yield* sql`update history_sessions set parent=${randomUUID()} where session=${child}`;
       assert.match((yield* activity.pipe(read)).cells[0], { session: child });
 
+      yield* sql`update history_sessions set parent=null,started_by=${latest} where session=${child}`;
+      assert.match((yield* activity.pipe(read)).cells[0], { session: child });
+
       const usage = readRepositoryHistory({
         owner,
         view: {
