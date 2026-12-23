@@ -88,7 +88,7 @@ test(
         ui: { csp: { resourceDomains: [url], connectDomains: [url] }, prefersBorder: true },
       });
       const [, policy] = /Content-Security-Policy"\s+content="([^"]+)"/u.exec(page.text) ?? [];
-      const scripts = [...page.text.matchAll(/<script[^>]*>([^]*?)<\/script>/gu)];
+      const scripts = [...page.text.matchAll(/<script\b[^>]*>([^]*?)<\/script\b[^>]*>/giu)];
       assert.equal(scripts.length, 1);
 
       const hash = createHash("sha256")
