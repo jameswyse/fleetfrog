@@ -375,7 +375,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
             },
           });
         }),
-      signal,
+      { signal },
     );
     await withDashboard(
       url,
@@ -395,7 +395,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
           Stream.take(1),
           Stream.runDrain,
         ),
-      signal,
+      { signal },
     );
 
     if (access === "owner") {

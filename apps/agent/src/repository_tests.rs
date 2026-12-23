@@ -1,7 +1,9 @@
 use std::fs;
 use std::process::Command;
 
-use crate::git::{CheckoutLocation, read_git_status};
+use tokio::sync::OnceCell;
+
+use crate::git::{CheckoutLocation, read_git_status, read_worktree_status};
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::process::{Cancel, GitError};
 use crate::protocol::{Head, Operation, Placement, Upstream, Worktree, WorktreeState};
@@ -97,9 +99,23 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     );
     let linked = read_git_status(feature).await.unwrap();
     assert!(linked.worktrees.is_empty());
+    check_shared_refs(&[shop, feature, at("projects/shop-detached")]).await;
     assert_eq!(linked.deleted_branches.total, 2);
     check_diverged_branch(shop).await;
     check_inspections(shop, &home).await;
+}
+
+async fn check_shared_refs(worktrees: &[&CheckoutLocation]) {
+    let repository = OnceCell::new();
+
+    for location in worktrees {
+        assert_eq!(
+            read_worktree_status(location, &repository).await.unwrap(),
+            read_git_status(location).await.unwrap(),
+            "{}",
+            location.path
+        );
+    }
 }
 
 async fn check_diverged_branch(shop: &CheckoutLocation) {
@@ -116,6 +132,7 @@ async fn check_diverged_branch(shop: &CheckoutLocation) {
             })
         }
     );
+    assert_eq!(status.last_commit.as_ref().unwrap().subject, "Local only");
     assert_eq!(status.default_branch.as_deref(), Some("main"));
     assert!(status.last_fetched_at.is_some());
     let branch = |name| {
