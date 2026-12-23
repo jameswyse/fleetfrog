@@ -14,7 +14,8 @@ import { ProjectId, SessionList, type ListedSession } from "@fleetfrog/protocol/
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { instant, machineName, sessionTitle } from "./sessionsView.ts";
+import { startedCount } from "./sessionRow.ts";
+import { instant, machineName, sessionTitle, starterText } from "./sessionsView.ts";
 
 class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/recent", {
   args: { owner: Schema.String, project: ProjectId },
@@ -34,7 +35,7 @@ class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Sessions/r
 }
 
 function recentRow(h: Html.H<never>, item: ListedSession, machines: ReadonlyMap<string, string>) {
-  const { session, tool, machine, reply } = item;
+  const { session, tool, machine, reply, started, startedBy } = item;
   const active = instant(item.activeAt);
 
   return h.li.key(session).children(
@@ -46,13 +47,27 @@ function recentRow(h: Html.H<never>, item: ListedSession, machines: ReadonlyMap<
       .children(
         h.span.class("grid min-w-0 gap-y-0.5").children(
           h.span
-            .attr("dir", "auto")
-            .class("truncate font-semibold group-hover:text-accent-text")
-            .children(sessionTitle(item)),
-          h.span
-            .attr("dir", "auto")
-            .class("truncate text-[13px] text-ink-muted")
-            .children(reply?.trim() || "No reply yet"),
+            .class("flex min-w-0 items-baseline gap-x-2")
+            .children(
+              h.span
+                .attr("dir", "auto")
+                .class("truncate font-semibold group-hover:text-accent-text")
+                .children(sessionTitle(item)),
+              started > 0 &&
+                h.span
+                  .class("shrink-0 text-[13px] text-ink-muted tabular-nums")
+                  .children(startedCount(started)),
+            ),
+          h.span.class("truncate text-[13px] text-ink-muted").children(
+            startedBy !== null && [
+              h.span.key("starter").attr("dir", "auto").children(starterText(startedBy)),
+              " · ",
+            ],
+            h.span
+              .key("reply")
+              .attr("dir", "auto")
+              .children(reply?.trim() || "No reply yet"),
+          ),
         ),
         h.span
           .class(

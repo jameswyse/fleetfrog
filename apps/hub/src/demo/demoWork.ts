@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 
+import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { seedRecords } from "./demoRecords.ts";
@@ -16,6 +17,7 @@ export const DemoWork = Layer.effectDiscard(
     yield* seedRecords;
     yield* Effect.all([seedLibrary, seedSessions({ world, machineIds })], { concurrency: 2 });
     yield* UsageCounter.use(({ countStale }) => countStale);
+    yield* SessionDescriber.use(({ describeUnread }) => describeUnread);
 
     yield* Effect.logInfo(
       "Demo mode: the dashboard shows simulated machines, and nothing is saved when the hub stops",

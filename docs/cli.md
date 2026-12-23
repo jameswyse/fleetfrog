@@ -86,11 +86,17 @@ Narrow `history-sessions` by machine, agent, day or text to find an earlier sess
 fleetfrog-cli history-sessions --agent claude-code --from 2026-12-01 --to 2026-12-07 --text 'connector clearance'
 ```
 
-Each session shows its project, machine, folder, first prompt and when it was last active. `link` opens it in the dashboard. When you search for text, `match` names the first event that contains it, and `link` opens the session there. Pass the match's `ordinal` to `history-session` as `--from` to read from it in the terminal. To find every match in that session, search inside it.
+Each session has a `title` that says what it was asked to do, with its project, machine, folder and when it was last active. `link` opens it in the dashboard. When you search for text, `match` names the first event that contains it, and `link` opens the session there. Pass the match's `ordinal` to `history-session` as `--from` to read from it in the terminal. To find every match in that session, search inside it.
 
 ```bash
 read -r -p 'Session ID: ' session
 fleetfrog-cli history-search --session "$session" --text 'connector clearance'
+```
+
+`startedBy` names the session that started it, either as its subagent or through an app such as T3 Code. A `startedBy` with a null `session` means FleetFrog doesn't know which one it was, or your token can't read it. `started` counts the sessions it started that fit the project, machine, agent and day filters. Searching for text doesn't change that count. To list them, pass its ID.
+
+```bash
+fleetfrog-cli history-sessions --started-by "$session"
 ```
 
 Only the first page of `history-session` includes `usage` for the whole session. Leave out `--from` and `--offset` to get it. Add `input`, `cacheRead`, `cacheWrite` and `output` for the total. Input excludes cache reads and writes. Output includes reasoning. Use `history-usage` for totals across sessions so a response copied into a fork counts once.

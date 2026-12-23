@@ -34,7 +34,7 @@ test(
   "an upgrade marks stored titles and replies that were cut short",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { sessions } = yield* readSessions({ owner, projects: "all" }, { subagents: false });
+      const { sessions } = yield* readSessions({ owner, projects: "all" }, { startedBy: null });
 
       assert.deepEqual(
         new Map(sessions.map(({ session, title, reply }) => [session, { title, reply }])),

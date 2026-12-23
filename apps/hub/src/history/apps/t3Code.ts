@@ -1,0 +1,76 @@
+import { Option, Schema } from "effect";
+
+import type { SessionApp } from "./sessionApp.ts";
+
+const agentNote =
+  /^\[T3 Code: (?:the agent in T3 thread "([^"\s]{1,200})"(?: on linked environment "[^"\n]*")? sent this message, not the user\.|this message came through T3 Code's tools, not from the user typing in this chat\.)\]\s*/;
+
+const scheduleNote =
+  /^\[T3 Code: scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat\.\]\s*/;
+
+const delegatedRole = /^Act as the [a-z_-]{1,40} sub-agent for this task\.\n\n\s*/;
+
+const currentThread = /"currentThreadId":\s*"([^"\\]{1,200})"/g;
+
+const threadIn = new Map([
+  [
+    "orchestrator_capabilities",
+    /"parentThreadId":\s*"([^"\\]{1,200})",\s*"inheritedProviderInstanceId"/g,
+  ],
+  ["t3_thread_list", currentThread],
+  ["t3_thread_search", currentThread],
+  ["t3_thread_update", /"threadId":\s*"([^"\\]{1,200})",\s*"action"/g],
+]);
+
+const ownThreadArguments =
+  /^\s*\{\s*(?:(["']?)(?!threadId\b)\w+\1\s*:\s*(?:"(?:[^"\\\n]|\\.)*"|'[^'\\\n]*'|`[^`\\$]*`|[\w.]+)\s*(?:,\s*|(?=\})))*\}\s*$/;
+
+const givenTitle = /\btitle["']?\s*:\s*(?:"((?:[^"\\\n]|\\.)*)"|'([^'\\\n]*)'|`([^`\\$]*)`)/;
+
+const decodeQuoted = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
+
+function readTitle(input: string) {
+  const found = givenTitle.exec(input);
+  const quoted = found?.[1];
+
+  return quoted === undefined
+    ? (found?.[2] ?? found?.[3] ?? null)
+    : Option.getOrNull(decodeQuoted(`"${quoted}"`));
+}
+
+function onlyThread(tool: string, result: string) {
+  const naming = threadIn.get(tool);
+
+  const [thread = null, ...others] = new Set(
+    naming && Array.from(result.matchAll(naming), ([, named]) => named),
+  );
+
+  return others.length === 0 ? thread : null;
+}
+
+export const t3Code: SessionApp = {
+  server: "t3-code",
+  tools: [...threadIn.keys()],
+  unwrap: (prompt) => {
+    const [note = "", thread = null] = agentNote.exec(prompt) ?? [];
+    const message = prompt.slice(note.length);
+    const text = message.replace(delegatedRole, "");
+
+    if (text !== prompt) {
+      return { text, sentBy: "agent", thread };
+    }
+
+    const scheduled = prompt.replace(scheduleNote, "");
+
+    return scheduled === prompt ? null : { text: scheduled, sentBy: "person", thread: null };
+  },
+  readCall: ({ tool, input, result }) => {
+    if (tool !== "t3_thread_update") {
+      return { thread: onlyThread(tool, result), title: null };
+    }
+
+    return ownThreadArguments.test(input)
+      ? { thread: onlyThread(tool, result), title: readTitle(input) }
+      : { thread: null, title: null };
+  },
+};

@@ -53,6 +53,16 @@ export function dayName(date: string, today: string) {
   return (date.slice(0, 4) === today.slice(0, 4) ? sameYear : otherYear).format(Date.parse(date));
 }
 
+const short = new Intl.DateTimeFormat(undefined, {
+  timeZone: "UTC",
+  day: "numeric",
+  month: "short",
+});
+
+export function shortDate(date: string) {
+  return short.format(Date.parse(date));
+}
+
 export function formatDate(date: string) {
   return chosen.format(Date.parse(date));
 }
