@@ -2,6 +2,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use crate::files::replace_private;
 use crate::git::CheckoutLocation;
 use crate::paths;
 use crate::protocol::{Placement, TrashedCheckout, Worktree};
@@ -32,8 +33,11 @@ fn record_path(common_directory: &str) -> String {
 pub fn write_archive_record(common_directory: &str, record: &ArchiveRecord) -> Result<(), String> {
     let json = serde_json::to_string(record).expect("archive records encode as JSON");
 
-    std::fs::write(record_path(common_directory), format!("{json}\n"))
-        .map_err(|error| format!("Couldn't record where the checkout came from: Error: {error}"))
+    replace_private(
+        &record_path(common_directory),
+        format!("{json}\n").as_bytes(),
+    )
+    .map_err(|error| format!("Couldn't record where the checkout came from: Error: {error}"))
 }
 
 /// Removes the record if there is one. A checkout without one is simply not archived.
@@ -170,7 +174,12 @@ pub fn write_trash_item(trash: &str, item: &TrashedCheckout) -> Result<(), Strin
         .recursive(true)
         .mode(0o700)
         .create(item_directory(trash, &item.id))
-        .and_then(|()| std::fs::write(item_record_path(trash, &item.id), format!("{json}\n")))
+        .and_then(|()| {
+            replace_private(
+                &item_record_path(trash, &item.id),
+                format!("{json}\n").as_bytes(),
+            )
+        })
         .map_err(|error| format!("Couldn't prepare the trash: Error: {error}"))
 }
 
@@ -182,11 +191,32 @@ pub fn read_trash_item(trash: &str, id: &str) -> Result<Option<TrashedCheckout>,
     Ok(read_record(path))
 }
 
-/// Removes the item's folder and everything in it.
+/// Where an item's checkout moves when its deletion begins.
+fn item_deleting_path(trash: &str, id: &str) -> String {
+    paths::join(&item_directory(trash, id), "deleting")
+}
+
+/// Whether deleting the item for good began and stopped partway.
+pub fn deletion_began(trash: &str, id: &str) -> bool {
+    std::fs::symlink_metadata(item_deleting_path(trash, id)).is_ok()
+}
+
+/// Deletes the item's folder and everything in it. The record goes last, so an item that couldn't
+/// be deleted whole stays in the trash, where deleting it again finishes the work.
 pub async fn remove_trash_item(trash: &str, id: &str) -> Result<(), String> {
-    remove_tree(item_directory(trash, id))
-        .await
-        .map_err(|error| format!("Couldn't remove it from the trash: Error: {error}"))
+    let failed = |error| format!("Couldn't remove it from the trash: Error: {error}");
+    let directory = item_directory(trash, id);
+    let deleting = item_deleting_path(trash, id);
+
+    if !deletion_began(trash, id) {
+        std::fs::rename(item_checkout_path(trash, id), &deleting).map_err(failed)?;
+    }
+
+    for path in [deleting, paths::join(&directory, "worktrees"), directory] {
+        remove_tree(path).await.map_err(failed)?;
+    }
+
+    Ok(())
 }
 
 /// Removes the item's record and whatever folders are left empty after a restore. Anything still

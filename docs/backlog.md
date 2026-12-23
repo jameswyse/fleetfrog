@@ -74,7 +74,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Preserving on GitHub.** Push every branch of a checkout whose remote is gone to a new private repository, so it can be cloned again.
 - **Emptying the trash automatically.** Purge trashed checkouts after a set time, such as 30 days.
 - **Trash on another disk.** The trash lives in the home directory, so moving a checkout on another disk to the trash fails. A trash folder on each disk would need its own records.
-- Destinations below a linked folder. When a repository folder is a symbolic link, the dashboard compares its configured path with the real path Git reports, so the archive dialog shows a destination without the group folder. The agent moves the checkout to the right place and the result shows where. To preview it too, the agent would report each folder's real path.
+- **Destinations below a linked folder.** When a repository folder is a symbolic link, the dashboard compares its configured path with the real path Git reports, so the archive dialog shows a destination without the group folder. The agent moves the checkout to the right place and the result shows where. To preview it too, the agent would report each folder's real path.
 
 ## Agent capabilities
 

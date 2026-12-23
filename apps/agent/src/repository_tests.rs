@@ -2167,3 +2167,118 @@ async fn moving_a_checkout_preserves_the_portability_of_relative_worktree_links(
             .any(|tree| tree.path == path && !tree.prunable)
     );
 }
+
+#[tokio::test]
+async fn a_checkout_below_a_linked_projects_folder_archives_and_comes_back() {
+    use crate::actions::archive::{Folders, archive_checkout, unarchive_checkout};
+    use crate::protocol::{ActionOutcome, ActionResult};
+    let home = Sandbox::new();
+    let (origin, _) = worktree_pair(&home).await;
+    fs::create_dir_all(home.path("disk/Projects/group")).unwrap();
+    std::os::unix::fs::symlink("disk/Projects", home.path("Projects")).unwrap();
+    let app = home.path("disk/Projects/group/app");
+    let tree = home.path("disk/Projects/group/tree");
+    git(&home.path(""), &["clone", "-q", &origin.path, &app]).await;
+    git(&app, &["worktree", "add", "-b", "tree", &tree]).await;
+    let folders = Folders {
+        roots: vec![home.path("Projects")],
+        archive_folder: Some(home.path("Projects/Archive")),
+    };
+    let discover = async || {
+        let found =
+            crate::discovery::discover_checkouts(&folders.roots, folders.archive_folder.as_deref())
+                .await
+                .locations;
+        let at = |path: &str| found.iter().find(|location| location.path == path).cloned();
+        (at(&app), at(&tree), found.clone())
+    };
+    let context = context();
+
+    let (main, _, _) = discover().await;
+    let archived = archive_checkout(&main.unwrap(), &folders, &context)
+        .await
+        .unwrap();
+    let kept = home.path("disk/Projects/Archive/group/app");
+    assert!(
+        matches!(&archived, ActionOutcome::Succeeded { result: ActionResult::Archived { path, .. } } if *path == kept),
+        "{archived:?}"
+    );
+
+    let (_, _, found) = discover().await;
+    let original = |location: &CheckoutLocation| match &location.placement {
+        Placement::Archive { original_path, .. } => original_path.clone(),
+        Placement::Repositories => None,
+    };
+    assert_eq!(found.len(), 2);
+    assert!(
+        found
+            .iter()
+            .any(|location| original(location) == Some(app.clone()))
+    );
+    assert!(
+        found
+            .iter()
+            .any(|location| original(location) == Some(tree.clone()))
+    );
+
+    let main = found.iter().find(|location| location.path == kept).unwrap();
+    unarchive_checkout(main, &folders, &context).await.unwrap();
+
+    let (main, linked, _) = discover().await;
+    assert_eq!(main.unwrap().placement, Placement::Repositories);
+    assert_eq!(linked.unwrap().placement, Placement::Repositories);
+}
+
+#[tokio::test]
+async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
+    use crate::actions::trash;
+    use crate::protocol::ActionOutcome;
+    use std::os::unix::fs::PermissionsExt;
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    fs::create_dir(home.path("main/locked")).unwrap();
+    fs::write(home.path("main/locked/file"), "kept").unwrap();
+    let context = context();
+    let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+        .await
+        .unwrap();
+    let trash = home.path("trash");
+    trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+        .await
+        .unwrap();
+    let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+    let locked = format!(
+        "{}/locked",
+        crate::store::item_checkout_path(&trash, &item.id)
+    );
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o500)).unwrap();
+
+    let stopped = trash::purge_checkout(&trash, &item.id, &context)
+        .await
+        .unwrap();
+    assert!(
+        matches!(stopped, ActionOutcome::Failed { .. }),
+        "{stopped:?}"
+    );
+    assert_eq!(
+        crate::store::list_trash(&trash).unwrap(),
+        std::slice::from_ref(&item)
+    );
+
+    let restored = trash::restore_checkout(&trash, &item.id, &context).await;
+    assert!(
+        matches!(&restored, Ok(ActionOutcome::Failed { message, .. }) if message.contains("already deleted")),
+        "{restored:?}"
+    );
+
+    let locked = home.path(&format!("trash/{}/deleting/locked", item.id));
+    fs::set_permissions(&locked, fs::Permissions::from_mode(0o700)).unwrap();
+    let purged = trash::purge_checkout(&trash, &item.id, &context)
+        .await
+        .unwrap();
+    assert!(
+        matches!(purged, ActionOutcome::Succeeded { .. }),
+        "{purged:?}"
+    );
+    assert!(crate::store::list_trash(&trash).unwrap().is_empty());
+}
