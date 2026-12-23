@@ -160,7 +160,7 @@ export const typedOperation = <const Name extends string, A, Answered>(
   newIds: ReadonlyArray<keyof A & NewId>,
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
-  output: Schema.Codec<unknown, Answered>,
+  output: Schema.Codec<unknown, Answered> & { readonly fields: Schema.Struct.Fields },
   handle: (
     client: Client,
     input: A,
