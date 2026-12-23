@@ -156,7 +156,9 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
     shown || selection !== null || !saved
       ? h.div
           .key("groups")
-          .class("relative min-w-27 flex-1 max-md:group-has-[[type=search]:focus]/toolbar:hidden")
+          .class(
+            "relative min-w-27 flex-1 max-[24rem]:basis-full max-md:min-[24rem]:group-has-[[type=search]:focus]/toolbar:hidden",
+          )
           .onMount(watchOverflow().pipe(Mount.map(onFold)))
           .children(
             groupPicker(h, {
