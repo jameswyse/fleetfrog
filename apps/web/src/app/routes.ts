@@ -106,7 +106,7 @@ export const AppRoute = Route.union({
   }),
   Project: Route.make("/projects/:projectId", {
     params: { projectId: ProjectId },
-    search: retiredHistory,
+    search: { ...retiredHistory, measure: Schema.optionalKey(UsageMeasure) },
   }),
   History: Route.make("/history", { search: retiredHistory }),
   Sessions: Route.make("/sessions", {
@@ -198,6 +198,7 @@ export const AppRoute = Route.union({
       tab: Schema.optionalKey(MachineTab),
       metric: Schema.optionalKey(ReadingMetric),
       range: Schema.optionalKey(ReadingRange),
+      measure: Schema.optionalKey(UsageMeasure),
     },
   }),
   NotFound: Route.make("/*"),
