@@ -33,3 +33,7 @@ export function clientFailure(error: ClientError): typeof ClientFailure.Type {
     }
   }
 }
+
+const final: ReadonlyArray<string> = ["Denied", "LibraryItemMissing", "LibraryVersionMissing"];
+
+export const isFinal = ({ _tag }: { readonly _tag: string }) => final.includes(_tag);

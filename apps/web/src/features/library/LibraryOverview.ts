@@ -103,8 +103,7 @@ export const LibraryOverview = Html.component({
     typed: { query: TypedText, debounce: "250 millis", args: ({ props }) => typedArgs(props) },
     counts: {
       query: CountItems,
-      args: ({ props, queries }) =>
-        props.shown ? countArgs(settled(props, queries.typed), queries) : undefined,
+      args: ({ props, queries }) => countArgs(settled(props, queries.typed), queries),
     },
     items: {
       query: ListItems,

@@ -211,7 +211,9 @@ export const LibraryItemPage = Html.component({
                       forward: false,
                     }),
                     h.span
-                      .class("min-w-20 text-center text-[0.8125rem] text-ink-muted tabular-nums")
+                      .class(
+                        "w-28 text-center text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
+                      )
                       .children(position),
                     step(h, { label: "Next item", item: around?.next ?? null, forward: true }),
                   ),
@@ -322,7 +324,7 @@ export const LibraryItemPage = Html.component({
                       .children("This item is in the trash."),
                 ),
             FilePreview(h, {
-              key: `${item.item}-${item.shown.version}-${available}`,
+              key: `${item.item}-${item.shown.version}`,
               props: {
                 item: item.item,
                 title: item.title,

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { CloudOff, FileX, Maximize, Minimize, type IconNode } from "lucide";
+import { CloudOff, FileX, Maximize, Minimize } from "lucide";
 
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -10,14 +10,15 @@ import { libraryFileAddress, LibraryItem } from "@fleetfrog/protocol/library/lib
 
 import { kinds } from "../libraryTypes.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
+import { MediaPreview } from "./MediaPreview.ts";
 import { previewKind } from "./previewKind.ts";
+import { previewNotice } from "./previewNotice.ts";
 import { TextPreview } from "./TextPreview.ts";
 
 import type { ItemFile } from "./fileBeside.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChoseFile: { path: Schema.String },
-  Failed: { address: Schema.String },
   ChangedScreen: { supported: Schema.Boolean, filled: Schema.Boolean },
 });
 type Message = typeof Message.Type;
@@ -28,20 +29,6 @@ export const frameSize =
   "rounded-xl border h-[60dvh] min-h-80 lg:h-[calc(100dvh-var(--app-header-height)-8.75rem)]";
 
 export const frameClass = "flex min-w-0 flex-col overflow-hidden border-line bg-surface ";
-
-const centred =
-  "grid size-full place-content-center grid-cols-[minmax(0,max-content)] justify-items-center gap-3 p-6 text-center";
-
-function notice(h: Html.H<Message>, icon: IconNode, heading: string, text: string) {
-  return h.div
-    .key("notice")
-    .class(centred)
-    .children(
-      Icon(h, icon, "size-10 text-ink-muted"),
-      h.p.attr("dir", "auto").class("text-base font-semibold wrap-anywhere").children(heading),
-      h.p.class("max-w-sm text-ink-muted").children(text),
-    );
-}
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
 
@@ -95,20 +82,18 @@ export const FilePreview = Html.component({
     available: Schema.Boolean,
   }),
   model: Schema.Struct({
-    failed: Schema.NullOr(Schema.String),
     supported: Schema.Boolean,
     filled: Schema.Boolean,
   }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ failed: null, supported: false, filled: false }),
+  init: () => ({ supported: false, filled: false }),
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
-    Failed: ($, { address }) => $.evolve({ failed: address }),
     ChangedScreen: ($, { supported, filled }) => $.evolve({ supported, filled }),
   },
-  view: (h, { failed, supported, filled }) => {
+  view: (h, { supported, filled }) => {
     const { item, title, kind, version, path, files, available } = h.props;
     const address = (name: string) => libraryFileAddress(item, version, name);
     const file = files.find((other) => other.path === path) ?? files[0];
@@ -118,7 +103,7 @@ export const FilePreview = Html.component({
 
     const shown = () => {
       if (!available) {
-        return notice(
+        return previewNotice(
           h,
           CloudOff,
           "Preview unavailable",
@@ -127,7 +112,7 @@ export const FilePreview = Html.component({
       }
 
       if (file.missing) {
-        return notice(
+        return previewNotice(
           h,
           FileX,
           "This file is missing",
@@ -137,44 +122,28 @@ export const FilePreview = Html.component({
 
       const type = previewKind(file);
 
-      if (type === "none" || failed === source) {
-        return notice(
+      if (type === "none") {
+        return previewNotice(
           h,
           kinds[kind].icon,
           fileName(file.path),
-          failed === source
-            ? "This file couldn’t be shown. Download it to open it."
-            : `${formatBytes(file.size)}. There’s no preview for this kind of file. Download it to open it.`,
+          `${formatBytes(file.size)}. There’s no preview for this kind of file. Download it to open it.`,
         );
       }
 
       switch (type) {
         case "image":
-          return h.div
-            .key(source)
-            .class("grid size-full place-items-center p-3")
-            .children(
-              h.img
-                .attrs({
-                  src: source,
-                  alt: images.length > 1 ? `${title}: ${file.path}` : title,
-                  decoding: "async",
-                })
-                .on("error", Message.Failed({ address: source }))
-                .class("size-full object-contain"),
-            );
         case "video":
-          return h.video
-            .key(source)
-            .attrs({
-              src: source,
-              controls: "",
-              playsinline: "",
-              preload: "metadata",
-              "aria-label": title,
-            })
-            .on("error", Message.Failed({ address: source }))
-            .class("size-full bg-canvas object-contain");
+          return MediaPreview(h, {
+            key: source,
+            props: {
+              source,
+              format: type,
+              label: images.length > 1 ? `${title}: ${file.path}` : title,
+              fileName: fileName(file.path),
+              kind,
+            },
+          });
         case "markdown":
         case "text":
           return TextPreview(h, {

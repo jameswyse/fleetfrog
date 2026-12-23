@@ -170,12 +170,18 @@ test(
 );
 
 test(
-  "an item deleted while it's open says so and can't be downloaded",
+  "an item deleted while it's open stays gone when the next check fails",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(latest(2));
       yield* play.expect(link("Download")).toExist();
       yield* Ref.set(hub.items, orchardItems.slice(2));
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      assert.equal(play.root.all(link("Download")).length, 0);
+
+      yield* Ref.set(hub.interrupted, true);
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
       yield* play.expect(Locator.text("This item no longer exists")).toExist();
@@ -221,6 +227,30 @@ test(
       yield* TestClock.adjust("90 seconds");
       yield* TestHost.settle;
       assert.equal(searches(), 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the count matches the list when you return to a search",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow } = yield* openPage(AppRoute.Library());
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* follow(link("Pump report"));
+
+      yield* Ref.set(hub.items, [
+        ...orchardItems,
+        savedItem(5, { title: "Pump photo", kind: "image", files: [savedFile("pump.png")] }),
+      ]);
+
+      yield* TestClock.adjust("60 seconds");
+      yield* follow(link("Back to the Library"));
+      const listed = play.root.all(link(/^Pump/)).length;
+      const announced = play.root.all(HtmlLocator.role("status")).map(Locator.textOf);
+      assert(announced.includes(`Found ${listed} item${listed === 1 ? "" : "s"}`));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -332,6 +362,25 @@ test(
         play.root.get(Locator.tag("img")).attrs?.src,
         `/library-files/${itemId(1)}/1/shed.jpg`,
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "choosing a gallery image again retries one that failed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(latest(4));
+      const shown = HtmlLocator.role("img", { name: /^Site photos/ });
+      yield* play.fire(shown, "error");
+      assert.equal(play.root.all(shown).length, 0);
+
+      for (const path of ["south.jpg", "north.jpg"]) {
+        yield* play.click(button(`Show ${path}`));
+        yield* TestHost.settle;
+        const source = play.root.get(shown).attrs?.src;
+        assert.equal(source, `/library-files/${itemId(4)}/1/${path}`);
+      }
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

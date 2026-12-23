@@ -1,6 +1,7 @@
 import { Effect, Latch, Ref } from "effect";
 
 import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { leadOf, mediaTypeOf, type LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   LibraryItemMissing,
@@ -150,6 +151,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const requests: Array<LibraryRead["Items"]> = [];
   const items = yield* Ref.make(saved);
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
+  const interrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
 
   const matching = (
@@ -218,6 +220,11 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       ),
     LibraryItem: Effect.fnUntraced(function* ({ item, version }) {
       yield* answering.await;
+
+      if (yield* Ref.get(interrupted)) {
+        return yield* new StorageUnavailable();
+      }
+
       const found = (yield* Ref.get(items)).find((other) => other.item === item);
 
       if (found === undefined) {
@@ -270,5 +277,5 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
   const hub = yield* makeTestHub(handlers);
 
-  return { ...hub, listed: requests, items, unavailable, answering };
+  return { ...hub, listed: requests, items, unavailable, interrupted, answering };
 });

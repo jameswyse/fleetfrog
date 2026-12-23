@@ -1,6 +1,6 @@
-import { Effect, MutableHashSet } from "effect";
+import { Effect, MutableHashMap, Option } from "effect";
 
-import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { isFinal } from "./clientFailure.ts";
 
 import type { ClientError } from "./OwnerClient.ts";
 
@@ -8,12 +8,16 @@ export const stayRefused = <Args, Rest extends ReadonlyArray<unknown>, A, R>(
   read: (args: Args, ...rest: Rest) => Effect.Effect<A, ClientError, R>,
 ) =>
   Effect.sync(() => {
-    const refused = MutableHashSet.empty<Args>();
+    const refusals = MutableHashMap.empty<Args, ClientError>();
 
     return (args: Args, ...rest: Rest) =>
       read(args, ...rest).pipe(
-        Effect.tap(() => Effect.sync(() => MutableHashSet.remove(refused, args))),
-        Effect.tapErrorTag("Denied", () => Effect.sync(() => MutableHashSet.add(refused, args))),
-        Effect.mapError((error) => (MutableHashSet.has(refused, args) ? new Denied() : error)),
+        Effect.tap(() => Effect.sync(() => MutableHashMap.remove(refusals, args))),
+        Effect.tapError((error) =>
+          Effect.sync(() => isFinal(error) && MutableHashMap.set(refusals, args, error)),
+        ),
+        Effect.mapError((error) =>
+          Option.getOrElse(MutableHashMap.get(refusals, args), () => error),
+        ),
       );
   });
