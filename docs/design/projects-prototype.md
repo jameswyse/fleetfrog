@@ -96,7 +96,7 @@ echo '{"_tag":"IssueGrant","access":"edit"}' | grant > "$trial/editor"
 echo '{"_tag":"ListGrants"}' | grant
 ```
 
-The list returns each client's ID, name, revision, project selection and permissions. The dashboard shows clients created by these commands as **Unnamed client** until you name them. Match each ID against the grant file. Editors always cover all projects. To limit an editor, revoke it and connect a reader.
+The list returns each client's ID, name, revision, project selection and permissions. The dashboard shows clients created by these commands as **Unnamed client** until you name them. Match each ID against the grant file. Editors always cover all projects. To limit an editor, revoke it and create a token.
 
 The hub issues each token once. Use the reader token to start a stdio server from your MCP client. Pass the hub URL and reader token through the environment.
 

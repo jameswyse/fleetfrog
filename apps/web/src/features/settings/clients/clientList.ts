@@ -34,10 +34,12 @@ export function clientList<M>(
   {
     grants,
     data,
+    notice,
     onOpen,
   }: {
     readonly grants: ReadonlyArray<ClientGrant>;
     readonly data: ProjectSnapshot | null;
+    readonly notice: string;
     readonly onOpen: (task: Redacted.Redacted<ClientTask>) => M;
   },
 ) {
@@ -49,6 +51,7 @@ export function clientList<M>(
           const { id, access, projects, historyRead, signedIn } = grant;
           const label = grant.label ?? "Unnamed client";
           const sharesName = grants.some((other) => other.id !== id && other.label === grant.label);
+          const showsId = sharesName || notice.includes(id);
           const actionFor = h.span.class("sr-only").children(` access for ${label} · ${id}`);
 
           return h.li
@@ -71,7 +74,7 @@ export function clientList<M>(
                         ? `Signed in through ${signedIn.through} on ${signedInOn.format(new Date(signedIn.at))}`
                         : "Uses a token",
                     ),
-                  sharesName &&
+                  showsId &&
                     h.code.attr("dir", "ltr").class("block text-xs text-ink-muted").children(id),
                 ),
               h.div.class("flex shrink-0 gap-2").children(

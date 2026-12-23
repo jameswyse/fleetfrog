@@ -152,6 +152,7 @@ export const ClientSettings = Html.component({
             clientList(h, {
               grants: clients,
               data,
+              notice,
               onOpen: (task) => Message.OpenedClient({ task }),
             }),
           connectClient(h, {

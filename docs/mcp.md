@@ -62,6 +62,8 @@ The instructions tell the agent to call `guide`, which explains how to pick up a
 
 Use a token for a client that can't sign in, or to limit a client to selected projects. Follow [Create a token](cli.md#create-a-token), and use a separate token for each client. To let the agent search earlier work, choose **Edit** and select **Allow reading sessions**.
 
+To use a token with `fleetfrog-cli`, follow [Run a command](cli.md#run-a-command).
+
 Any client works if it can send this header with each request:
 
 ```text

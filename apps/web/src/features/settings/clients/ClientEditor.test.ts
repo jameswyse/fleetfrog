@@ -199,6 +199,7 @@ test("a second click while creating cannot issue another token and a lost reply 
     .submit(HtmlLocator.role("form"));
 
   assert(scene.query(Locator.text("Saving access")));
+  assert(scene.query(nameField.pipe(Locator.inside(Locator.attr("disabled")))));
   scene
     .expectExact(
       SaveAccess.make({
@@ -214,7 +215,7 @@ test("a second click while creating cannot issue another token and a lost reply 
     .resolve(SaveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
     .emitted(
       ClientEvents.Closed({
-        notice: `The hub didn’t confirm whether it created this token. If Office is in the list, choose Revoke and check for client ID ${grant.id}. Revoke that client before trying again.`,
+        notice: `The hub didn’t confirm whether it created this token. If client ID ${grant.id} is in the list, revoke it before trying again.`,
       }),
     );
 });

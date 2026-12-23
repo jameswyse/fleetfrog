@@ -25,15 +25,18 @@ export type ClientTask = typeof ClientTask.Type;
 
 const Scope = Schema.Literals(["all", "selected"]);
 
+const Stage = Schema.TaggedUnion({
+  Editing: { validate: Schema.Boolean },
+  Saving: {},
+  Issued: { token: Schema.Redacted(Schema.String), visible: Schema.Boolean },
+});
+
 const Model = Schema.Struct({
   label: Schema.String,
   scope: Scope,
   selected: Schema.Array(Schema.String),
   historyRead: Schema.Boolean,
-  validate: Schema.Boolean,
-  saving: Schema.Boolean,
-  token: Schema.NullOr(Schema.Redacted(Schema.String)),
-  visible: Schema.Boolean,
+  stage: Stage,
 });
 type Model = typeof Model.Type;
 const validName = Schema.is(Schema.toType(ClientLabel));
@@ -111,10 +114,7 @@ function start(task: ClientTask): Model {
     scope: projects === "all" ? "all" : "selected",
     selected: projects === "all" ? [] : projects,
     historyRead: client?.historyRead ?? false,
-    validate: false,
-    saving: false,
-    token: null,
-    visible: false,
+    stage: { _tag: "Editing", validate: false },
   };
 }
 
@@ -124,9 +124,11 @@ const field =
 const cancelled = ClientMessage.Closed();
 
 const fleetDetails =
-  "active repositories’ names and remotes, and every machine’s name, hardware and status";
+  "linked folders, active repositories’ names and remotes, and every machine’s name, hardware and status";
 
 type H = Html.H<typeof ClientMessage.Type>;
+
+const showsErrors = ({ stage }: Model) => stage._tag === "Editing" && stage.validate;
 
 function scopeChoice(
   h: H,
@@ -174,7 +176,7 @@ function projectChoices(
     client,
   }: { model: Model; data: ProjectSnapshot | null; client: ClientGrant | null },
 ) {
-  const missing = model.validate && model.scope === "selected" && !model.selected.length;
+  const missing = showsErrors(model) && model.scope === "selected" && !model.selected.length;
   const chosen = model.scope;
 
   const ids = new Set([
@@ -251,7 +253,9 @@ function sessionChoice(h: H, { historyRead, scope }: Model) {
   );
 }
 
-function saveButtons(h: H, { saving }: Model, label: string, tone: "primary" | "danger") {
+function saveButtons(h: H, { stage }: Model, label: string, tone: "primary" | "danger") {
+  const saving = stage._tag === "Saving";
+
   return h.div.class("flex flex-wrap items-center gap-2").children(
     Button(h, { tone, type: "submit", disabled: saving, focusableWhenDisabled: true }).children(
       label,
@@ -270,49 +274,56 @@ function saveButtons(h: H, { saving }: Model, label: string, tone: "primary" | "
 }
 
 function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGrant | null) {
-  const labelError = model.validate && !validName(model.label.trim());
+  const labelError = showsErrors(model) && !validName(model.label.trim());
 
   return h.form
     .attr("novalidate", "")
     .class("space-y-5")
     .on("submit", ClientMessage.Submitted())
     .children(
-      h.div.children(
-        h.label.class("font-medium").children(
-          "Client name",
-          h.input
-            .ref(nameField)
-            .class(field)
-            .attrs({
-              type: "text",
-              name: "client-name",
-              autocomplete: "off",
-              required: "",
-              placeholder: "Work laptop",
-              "aria-invalid": labelError ? "true" : undefined,
-              "aria-describedby": labelError ? "client-name-error" : undefined,
-            })
-            .value(model.label)
-            .on("input", ({ value }) => ClientMessage.Named({ label: value })),
+      h.fieldset
+        .class("min-w-0 space-y-5")
+        .disabled(model.stage._tag === "Saving")
+        .children(
+          h.div.children(
+            h.label.class("font-medium").children(
+              "Client name",
+              h.input
+                .ref(nameField)
+                .class(field)
+                .attrs({
+                  type: "text",
+                  name: "client-name",
+                  autocomplete: "off",
+                  required: "",
+                  placeholder: "Work laptop",
+                  "aria-invalid": labelError ? "true" : undefined,
+                  "aria-describedby": labelError ? "client-name-error" : undefined,
+                })
+                .value(model.label)
+                .on("input", ({ value }) => ClientMessage.Named({ label: value })),
+            ),
+            labelError &&
+              h.p
+                .attr("id", "client-name-error")
+                .class("mt-1 text-danger")
+                .children("Enter a name of 1 to 100 characters without control characters."),
+          ),
+          client?.access === "edit"
+            ? h.p
+                .class("text-ink-muted")
+                .children(
+                  `Can edit all projects, including new ones, and read and save to the whole Library. Can also read ${fleetDetails}. To limit it, revoke it, then connect it again or create a token.`,
+                )
+            : projectChoices(h, { model, data, client }),
+          client
+            ? sessionChoice(h, model)
+            : h.p
+                .class("text-ink-muted")
+                .children(
+                  "It can’t read sessions. To allow that, edit it after you create the token.",
+                ),
         ),
-        labelError &&
-          h.p
-            .attr("id", "client-name-error")
-            .class("mt-1 text-danger")
-            .children("Enter a name of 1 to 100 characters without control characters."),
-      ),
-      client?.access === "edit"
-        ? h.p
-            .class("text-ink-muted")
-            .children(
-              `Can edit all projects, including new ones, and save to the Library. Can also read ${fleetDetails}. To limit it, revoke it and connect it again.`,
-            )
-        : projectChoices(h, { model, data, client }),
-      client
-        ? sessionChoice(h, model)
-        : h.p
-            .class("text-ink-muted")
-            .children("It can’t read sessions. To allow that, edit it after you create the token."),
       saveButtons(h, model, client ? "Save access" : "Create token", "primary"),
     );
 }
@@ -343,16 +354,16 @@ export const ClientEditor = Html.component({
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       Submitted: ($) => {
         const { task, owner } = $.props;
-        const { scope, selected, historyRead, saving } = $.model;
+        const { scope, selected, historyRead, stage } = $.model;
 
-        if (saving) {
+        if (stage._tag !== "Editing") {
           return $.model;
         }
 
         if (task._tag === "Revoke") {
           const { id, revision } = task.grant;
 
-          return $.evolve({ saving: true }).run(
+          return $.evolve({ stage: { _tag: "Saving" } }).run(
             SaveAccess.make({ owner, change: Redacted.make({ _tag: "Revoke", id, revision }) }),
           );
         }
@@ -360,13 +371,13 @@ export const ClientEditor = Html.component({
         const label = $.model.label.trim();
 
         if (!validName(label)) {
-          return $.evolve({ validate: true }).run(focusClientName);
+          return $.evolve({ stage: { _tag: "Editing", validate: true } }).run(focusClientName);
         }
 
         const projects = scope === "all" ? "all" : selected;
 
         if (projects !== "all" && !Arr.isReadonlyArrayNonEmpty(projects)) {
-          return $.evolve({ validate: true }).run(focusSelection);
+          return $.evolve({ stage: { _tag: "Editing", validate: true } }).run(focusSelection);
         }
 
         const change: GrantChange =
@@ -381,14 +392,21 @@ export const ClientEditor = Html.component({
                 revision: task.grant.revision,
               };
 
-        return $.evolve({ saving: true }).run(
+        return $.evolve({ stage: { _tag: "Saving" } }).run(
           SaveAccess.make({ owner, change: Redacted.make(change) }),
         );
       },
-      Issued: ($, { token }) => $.evolve({ token, saving: false }).run(focusEditor),
+      Issued: ($, { token }) =>
+        $.evolve({ stage: { _tag: "Issued", token, visible: false } }).run(focusEditor),
       ToggledToken: ($) => {
-        const visible = !$.model.visible;
-        const updated = $.evolve({ visible });
+        const { stage } = $.model;
+
+        if (stage._tag !== "Issued") {
+          return $.model;
+        }
+
+        const visible = !stage.visible;
+        const updated = $.evolve({ stage: { ...stage, visible } });
 
         return visible ? updated.run(selectToken) : updated;
       },
@@ -426,17 +444,19 @@ export const ClientEditor = Html.component({
 
         const notice =
           task._tag === "Connect"
-            ? `The hub didn’t confirm whether it created this token. If ${$.model.label.trim()} is in the list, choose Revoke and check for client ID ${task.id}. Revoke that client before trying again.`
+            ? `The hub didn’t confirm whether it created this token. If client ID ${task.id} is in the list, revoke it before trying again.`
             : "The hub didn’t confirm the change. Check the client’s access before trying again.";
 
         return $.emit(ClientEvents.Closed({ notice }));
       },
       Closed: ($) =>
-        $.emit(ClientEvents.Closed({ notice: $.model.token === null ? "" : "Token created." })),
+        $.emit(
+          ClientEvents.Closed({ notice: $.model.stage._tag === "Issued" ? "Token created." : "" }),
+        ),
     },
     view: (h, model) => {
       const { task, data, origin } = h.props;
-      const { token, visible } = model;
+      const { stage } = model;
 
       const title = h.h2
         .ref(heading)
@@ -455,7 +475,9 @@ export const ClientEditor = Html.component({
         translate: "no",
       });
 
-      if (token !== null) {
+      if (stage._tag === "Issued") {
+        const { token, visible } = stage;
+
         return box.children(
           title.children("Save your token"),
           h.p.children(

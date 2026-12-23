@@ -1,7 +1,9 @@
 import { Redacted } from "effect";
 
+import { canCopy } from "#/ui/copyText.ts";
+
 import { SettingsRow } from "../SettingsSection.ts";
-import { canCopy, CopyButton } from "./CopyButton.ts";
+import { CopyButton } from "./CopyButton.ts";
 
 import type { Html } from "effect/ui/html";
 

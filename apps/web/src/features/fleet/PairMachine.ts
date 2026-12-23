@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
-import { copyText } from "#/ui/copyText.ts";
+import { canCopy, copyText } from "#/ui/copyText.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -121,7 +121,7 @@ function instructions(
   model: typeof Model.Type,
   install: string | null,
 ) {
-  const clipboard = globalThis.isSecureContext && "clipboard" in navigator;
+  const clipboard = canCopy();
   const { pairing, copy } = model;
   const offer = pairing._tag === "Active" ? pairing.offer : null;
   const expired = pairing._tag === "Expired";

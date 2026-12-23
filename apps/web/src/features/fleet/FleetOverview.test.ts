@@ -360,6 +360,28 @@ test(
 );
 
 test(
+  "costs that couldn't be refreshed keep their figures and say they may be out of date",
+  testEffect(() =>
+    withFleet(
+      ({ play, sessions }) =>
+        Effect.gen(function* () {
+          const outOfDate = Locator.text("This may be out of date.");
+
+          yield* play.expect(Locator.text("$20.00", { exact: true })).toExist();
+          assert.equal(play.root.query(outOfDate), undefined);
+
+          yield* sessions.interruptOnly("Usage");
+          yield* TestClock.adjust("1 minute");
+          yield* TestHost.settle;
+          assert.equal(play.root.all(outOfDate).length, 2);
+          yield* play.expect(Locator.text("$20.00", { exact: true })).toExist();
+        }),
+      { costs },
+    ),
+  ),
+);
+
+test(
   "hiding Cost stops reading usage",
   testEffect(() =>
     withFleet(({ play, sessions: { requests } }) =>

@@ -391,7 +391,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ReviewSignIn: unexpected,
       ApproveSignIn: unexpected,
       IssueGrant: unexpected,
-      IssueReader: unexpected,
+      IssueReader: answer("IssueReader", unexpected),
       Update: unexpected,
       Revoke: unexpected,
       Usage: answer("Usage", () =>

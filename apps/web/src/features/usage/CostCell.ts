@@ -1,3 +1,7 @@
+import { TriangleAlert } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { AmountFigure } from "./AmountFigure.ts";
 import { seriesFill } from "./UsageChart.ts";
@@ -69,27 +73,39 @@ export function CostCell<M>(
       );
   }
 
-  const cost = costs?.groups.get(id);
-
-  if (costs === null || cost === undefined) {
-    return h.span
-      .key("cost")
-      .class(overviewCell + "text-ink-muted @max-machines:sr-only")
-      .children(
-        costs !== null && [
-          h.span.attr("aria-hidden", "true").children("–"),
-          h.span.class("sr-only").children("No usage counted in the last 30 days"),
-        ],
-      );
+  if (costs === null) {
+    return h.span.key("cost").class(overviewCell + "@max-machines:sr-only");
   }
 
-  const { unpriced } = cost.amount;
+  const cost = costs.groups.get(id);
+  const unpriced = cost?.amount.unpriced ?? 0;
 
   const doubts = [
     unpriced > 0 && describeUnpriced(unpriced),
     costs.uncounted > 0 && countingText(costs.uncounted),
     costs.outdated && "Couldn’t refresh costs. This may be out of date.",
-  ].filter((doubt) => doubt !== false);
+  ]
+    .filter((doubt) => doubt !== false)
+    .join(" ");
+
+  const title = doubts === "" ? undefined : doubts;
+
+  const warning = [
+    costs.outdated && Icon(h, TriangleAlert, "ms-1.5 inline size-3.5 text-changes"),
+    title && h.span.class("sr-only").children(` ${doubts}`),
+  ];
+
+  if (cost === undefined) {
+    return h.span
+      .key("cost")
+      .attr("title", title)
+      .class(overviewCell + "text-ink-muted @max-machines:sr-only")
+      .children(
+        h.span.attr("aria-hidden", "true").children("–"),
+        h.span.class("sr-only").children("No usage counted in the last 30 days."),
+        warning,
+      );
+  }
 
   return h.span
     .key("cost")
@@ -102,13 +118,14 @@ export function CostCell<M>(
     )
     .children(
       h.span
+        .attr("title", title)
         .class("min-w-28 shrink-0 whitespace-nowrap @machines:min-w-20 @machines:leading-tight")
         .children(
           label,
           h.span
-            .attr("title", doubts.length > 0 ? doubts.join(" ") : undefined)
             .class("font-semibold tabular-nums @machines:text-[0.9375rem] @machines:leading-tight")
             .children(AmountFigure(h, { measure: "cost", amount: cost.amount })),
+          warning,
         ),
       dailyBars(h, {
         days: cost.days,

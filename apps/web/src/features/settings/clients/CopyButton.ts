@@ -3,7 +3,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Button } from "#/ui/Button.ts";
-import { copyText } from "#/ui/copyText.ts";
+import { canCopy, copyText } from "#/ui/copyText.ts";
 
 const Message = UiSchema.TaggedEnum({
   RequestedCopy: {},
@@ -15,10 +15,6 @@ const Text = Schema.Redacted(Schema.String);
 const copy = Command.make("Clients/copy", { args: { text: Text } }, ({ text }) =>
   Effect.map(copyText(Redacted.value(text)), (success) => Message.FinishedCopy({ success })),
 );
-
-export function canCopy() {
-  return globalThis.isSecureContext && "clipboard" in navigator;
-}
 
 export const CopyButton = Html.component({
   name: "CopyButton",
