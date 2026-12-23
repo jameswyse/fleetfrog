@@ -48,7 +48,7 @@ export function MachineNotices<M>(
           icon,
           { danger: "text-danger", changes: "text-changes", quiet: "text-ink-muted" }[tone],
         ),
-        h.span.class("min-w-0 flex-1").children(text),
+        h.span.class("min-w-0 flex-1 basis-32").children(text),
         link,
       );
 

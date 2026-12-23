@@ -141,28 +141,33 @@ export const UsersSettings = Html.component({
                           .children(
                             Avatar(h, { key: user.id, props: { ...user, size: 36 } }),
                             h.div
-                              .class("min-w-0 flex-1")
+                              .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-4")
                               .children(
-                                h.p
-                                  .class("flex items-center gap-2 text-sm font-medium")
+                                h.div
+                                  .class("min-w-0 flex-1 basis-56")
                                   .children(
-                                    h.span.class("truncate").children(user.displayName),
-                                    isMe && Chip(h, "neutral").children("You"),
-                                    user.role === "admin" && Chip(h, "neutral").children("Admin"),
+                                    h.p
+                                      .class("flex items-center gap-2 text-sm font-medium")
+                                      .children(
+                                        h.span.class("truncate").children(user.displayName),
+                                        isMe && Chip(h, "neutral").children("You"),
+                                        user.role === "admin" &&
+                                          Chip(h, "neutral").children("Admin"),
+                                      ),
+                                    h.p
+                                      .attr("data-personal", "")
+                                      .class("truncate text-sm text-ink-muted")
+                                      .children(user.email),
                                   ),
-                                h.p
-                                  .attr("data-personal", "")
-                                  .class("truncate text-sm text-ink-muted")
-                                  .children(user.email),
+                                h.p.class("text-sm text-ink-muted").children(
+                                  user.lastSignedInAt === null ? "Never signed in" : "Signed in ",
+                                  user.lastSignedInAt !== null &&
+                                    RelativeTime(h, {
+                                      key: user.id,
+                                      props: { at: user.lastSignedInAt },
+                                    }),
+                                ),
                               ),
-                            h.p.class("hidden shrink-0 text-sm text-ink-muted sm:block").children(
-                              user.lastSignedInAt === null ? "Never signed in" : "Signed in ",
-                              user.lastSignedInAt !== null &&
-                                RelativeTime(h, {
-                                  key: user.id,
-                                  props: { at: user.lastSignedInAt },
-                                }),
-                            ),
                             Menu(h, {
                               key: user.id,
                               label: "Actions for " + user.displayName,

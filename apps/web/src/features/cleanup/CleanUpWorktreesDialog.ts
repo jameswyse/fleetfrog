@@ -59,12 +59,14 @@ function reviewList(
           .class("space-y-0.5")
           .children(
             h.p
-              .class("flex items-baseline gap-2")
+              .class("flex flex-wrap items-baseline gap-x-2")
               .children(
                 h.span
-                  .class("min-w-0 truncate font-mono text-[13px] font-medium")
+                  .class("min-w-0 wrap-anywhere font-mono text-[13px] font-medium")
                   .children(worktree.branch),
-                h.span.class("shrink-0 text-xs text-ink-muted").children(folderName(worktree.path)),
+                h.span
+                  .class("min-w-0 wrap-anywhere text-xs text-ink-muted")
+                  .children(folderName(worktree.path)),
               ),
             h.p
               .class("text-xs text-ink-muted")

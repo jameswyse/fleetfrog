@@ -74,10 +74,12 @@ function StatusChips<M>(h: Html.H<M>, { tree }: { readonly tree: WorkingTree }) 
 
 function TreeLabel<M>(h: Html.H<M>, { tree }: { readonly tree: WorkingTree }) {
   if (tree.entry?.checkout.status._tag === "Failed") {
-    return h.span.class("truncate").children(folderName(tree.path));
+    return h.span.class("min-w-0 wrap-anywhere").children(folderName(tree.path));
   }
 
-  return h.span.class("truncate font-mono text-[13px]").children(tree.branch ?? "Detached HEAD");
+  return h.span
+    .class("min-w-0 wrap-anywhere font-mono text-[13px]")
+    .children(tree.branch ?? "Detached HEAD");
 }
 
 function TreeRow<M>(
@@ -119,7 +121,7 @@ function TreeRow<M>(
           .children(TreeLabel(h, { tree })),
         h.span
           .class("mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-ink-muted")
-          .children(h.span.class("truncate").children(folderName(tree.path))),
+          .children(h.span.class("min-w-0 wrap-anywhere").children(folderName(tree.path))),
       ),
     StatusChips(h, { tree }),
   ];
@@ -286,7 +288,7 @@ export function WorkingTreeOutline<M>(
                     .attr("type", "button")
                     .on("click", onCleanUp)
                     .class(
-                      "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-accent-text hover:bg-fill",
+                      "shrink-0 rounded px-1.5 py-0.5 text-xs font-medium text-accent-text pointer-coarse:min-h-9 hover:bg-fill",
                     )
                     .children("Clean up…"),
               ),

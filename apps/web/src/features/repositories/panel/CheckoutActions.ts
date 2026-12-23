@@ -254,39 +254,41 @@ export const CheckoutActions = Html.component({
         .class("flex flex-col gap-2")
         .children(
           h.h3.attr("id", "checkout-actions").class("sr-only").children("Actions"),
-          h.div.class("flex flex-wrap items-center gap-1.5").children(
-            Button(h, {
-              size: "compact",
-              disabled: busy || fetchBlocked !== null,
-              onPress: CheckoutMessage.RequestedAction({ action: "Fetch" }),
-            }).children("Fetch"),
-            Button(h, {
-              size: "compact",
-              disabled: busy || pullBlocked !== null,
-              onPress: CheckoutMessage.RequestedAction({ action: "Pull" }),
-            }).children("Pull"),
-            hasChanges &&
+          h.div.class("flex items-start gap-1.5").children(
+            h.div.class("flex min-w-0 flex-1 flex-wrap items-center gap-1.5").children(
               Button(h, {
                 size: "compact",
-                disabled: busy || stashBlocked !== null,
-                onPress: open("stash"),
-              }).children("Stash"),
-            git !== null &&
-              SwitchBranchMenu(h, {
-                key: JSON.stringify([machine.id, checkout.path]),
-                props: { repository, machine, checkout, git },
-                onEmit: {
-                  SelectedWorktree: ({ path }) => CheckoutMessage.ChosePath({ path }),
-                  Started: () => undefined,
-                },
-              }),
-            active !== undefined &&
+                disabled: busy || fetchBlocked !== null,
+                onPress: CheckoutMessage.RequestedAction({ action: "Fetch" }),
+              }).children("Fetch"),
               Button(h, {
-                tone: "quiet",
                 size: "compact",
-                disabled: cancelling,
-                onPress: CheckoutMessage.RequestedCancel({ runId: active.id }),
-              }).children(cancelling ? "Cancelling…" : "Cancel"),
+                disabled: busy || pullBlocked !== null,
+                onPress: CheckoutMessage.RequestedAction({ action: "Pull" }),
+              }).children("Pull"),
+              hasChanges &&
+                Button(h, {
+                  size: "compact",
+                  disabled: busy || stashBlocked !== null,
+                  onPress: open("stash"),
+                }).children("Stash"),
+              git !== null &&
+                SwitchBranchMenu(h, {
+                  key: JSON.stringify([machine.id, checkout.path]),
+                  props: { repository, machine, checkout, git },
+                  onEmit: {
+                    SelectedWorktree: ({ path }) => CheckoutMessage.ChosePath({ path }),
+                    Started: () => undefined,
+                  },
+                }),
+              active !== undefined &&
+                Button(h, {
+                  tone: "quiet",
+                  size: "compact",
+                  disabled: cancelling,
+                  onPress: CheckoutMessage.RequestedCancel({ runId: active.id }),
+                }).children(cancelling ? "Cancelling…" : "Cancel"),
+            ),
             canRun(h.queries.session, "Trash") &&
               Menu(h, {
                 key: "more",
@@ -296,7 +298,7 @@ export const CheckoutActions = Html.component({
                 onOpenChange: (value) => CheckoutMessage.ChangedMenu({ open: value }),
                 trigger: [Icon(h, Ellipsis, "size-4")],
                 triggerClass:
-                  "ms-auto grid size-8 place-items-center rounded-md text-ink-muted hover:bg-surface hover:text-ink",
+                  "grid size-8 place-items-center rounded-md text-ink-muted hover:bg-surface hover:text-ink",
                 content: [
                   hasChanges &&
                     MenuItem(h, Undo2, "Discard changes…", open("discard"), {

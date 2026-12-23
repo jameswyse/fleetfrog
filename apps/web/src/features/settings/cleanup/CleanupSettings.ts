@@ -156,7 +156,7 @@ export const IgnoredBranches = Html.component({
                               .disabled(saving)
                               .on("click", BranchMessage.RemovedBranch({ branch }))
                               .class(
-                                "grid size-7 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-danger",
+                                "grid size-7 place-items-center rounded-md text-ink-muted pointer-coarse:size-9 hover:bg-surface-raised hover:text-danger",
                               )
                               .children(Icon(h, X, "size-3.5")),
                           ),

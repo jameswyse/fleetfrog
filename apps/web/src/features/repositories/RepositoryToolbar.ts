@@ -138,9 +138,7 @@ export const RepositoryToolbar = Html.component({
     ];
 
     return h.div
-      .class(
-        "@container flex max-w-repositories flex-wrap items-center gap-2 max-sm:gap-1 max-sm:-mx-2",
-      )
+      .class("@container flex max-w-repositories flex-wrap items-center gap-2 max-sm:gap-1")
       .children(
         compact
           ? Menu(h, {
