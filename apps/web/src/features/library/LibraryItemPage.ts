@@ -4,7 +4,7 @@ import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -145,7 +145,7 @@ function trashNotice(h: Html.H<Message>, target: LibraryTarget, problem: string 
               ? "This item is in the "
               : `Version ${target.version} is in the `,
             h.a
-              .attr("href", AppRoute.LibraryTrash.href())
+              .attr("href", libraryTrashHref)
               .class("font-medium underline underline-offset-2")
               .children("trash"),
             ", where it stays for 30 days.",

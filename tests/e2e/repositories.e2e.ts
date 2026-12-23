@@ -81,7 +81,7 @@ test("[deterministic] switching can discard the changes into the trash instead",
   const dialog = screen.getByRole("dialog", { name: "Switch to feature/e2e?" });
 
   await dialog.getByRole("radio", { name: /Discard them/ }).check();
-  await expect(dialog).toContainText("Cleanup → Trash");
+  await expect(dialog).toContainText("go to the Trash");
   await dialog.getByRole("button", { name: "Discard and switch" }).click();
   await expect(dialog).toBeHidden();
   await expect
@@ -132,7 +132,8 @@ test("[deterministic] archive and unarchive preserve files and repair linked wor
 
   await expect(dialog).toContainText("1 linked worktree");
   await dialog.getByRole("button", { name: "Archive", exact: true }).click();
-  await app.open("/cleanup/archive");
+  await app.open("/repos");
+  await screen.getByRole("link", { name: /^Archived/ }).click();
   const entry = cleanupEntry(screen, "archive-project");
 
   await expect(entry).toBeVisible();

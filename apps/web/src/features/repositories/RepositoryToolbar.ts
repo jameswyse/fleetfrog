@@ -1,8 +1,9 @@
 import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { Search } from "lucide";
+import { Archive, Search } from "lucide";
 
+import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
@@ -44,7 +45,7 @@ const Message = UiSchema.TaggedEnum({
 
 export const RepositoryToolbar = Html.component({
   name: "RepositoryToolbar",
-  props: Schema.Struct({ ...GridOptions.fields, covered: Schema.Boolean }),
+  props: Schema.Struct({ ...GridOptions.fields, archived: Schema.Int, covered: Schema.Boolean }),
   model: Schema.Struct({ compact: Schema.Boolean, open: Schema.Boolean }),
   message: Message,
   events: Events,
@@ -71,7 +72,7 @@ export const RepositoryToolbar = Html.component({
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
   ],
   view: (h, { compact, open }) => {
-    const { fleet, filter, query, layout, live, history } = h.props;
+    const { fleet, filter, query, layout, live, history, archived } = h.props;
     const { repositories } = fleet;
 
     const filtered = query !== "" || filter !== "all";
@@ -124,6 +125,18 @@ export const RepositoryToolbar = Html.component({
               ),
           ),
         ),
+      archived > 0 &&
+        h.a
+          .key("archive")
+          .attrs({ href: AppRoute.Archive.href(), title: "Archived" })
+          .class(
+            "inline-flex min-h-9 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink",
+          )
+          .children(
+            Icon(h, Archive, "size-4"),
+            h.span.class(compact ? "" : "sr-only").children("Archived"),
+            h.span.class("tabular-nums").children(String(archived)),
+          ),
     ];
 
     return h.div

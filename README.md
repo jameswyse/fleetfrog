@@ -68,7 +68,7 @@ To use an OpenID Connect provider such as Authentik, create a confidential clien
 
 The sign-in button shows the icon from the provider's website, such as your Authentik branding, or one you upload. People who sign in through the provider get an account on their first sign-in, or take over the account with their email. While the provider is on, their name and picture come from it. An admin group, if you set one, makes its members admins and everyone else users at each sign-in, and a required group lets only its members sign in. Both read the `groups` claim.
 
-Admins can use everything. Users can see everything and fetch, pull, clone, switch and stash, but can't use Cleanup, cleanup actions or Settings. Activity shows who started each action and made each change.
+Admins can use everything. Users can see everything and fetch, pull, clone, switch and stash, but can't use the repos trash, the archive, cleanup actions or Settings. Activity shows who started each action and made each change.
 
 A session lasts 30 days from the last visit.
 

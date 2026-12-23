@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut } from "lucide";
+import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut, Trash2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
@@ -150,6 +150,11 @@ export const UserMenu = Html.component({
                 Icon(h, user ? UserRound : Settings2, "text-ink-muted"),
                 user ? "Profile & Settings" : "Appearance",
               ),
+            h.a
+              .attr("href", AppRoute.Trash.href())
+              .on("click", close)
+              .class(menuItemClass)
+              .children(Icon(h, Trash2, "text-ink-muted"), "Trash"),
             user &&
               h.button
                 .attrs({

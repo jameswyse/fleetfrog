@@ -313,6 +313,24 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             };
       }),
     CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
+    LibraryTrash: () =>
+      Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) =>
+        targets.flatMap(({ item, version }) =>
+          all
+            .filter((other) => other.item === item)
+            .map(({ title, kind, project, versions }) => ({
+              item,
+              version,
+              title,
+              kind,
+              project,
+              size: 1_000,
+              versions: versions.length,
+              trashedAt: "2026-09-01T07:00:00.000Z",
+              erasedAfter: "2026-10-01T07:00:00.000Z",
+            })),
+        ),
+      ),
     TrashFromLibrary: (target) => Ref.update(trashed, (targets) => [...targets, target]),
     RestoreToLibrary: ({ item, version }) =>
       Ref.update(trashed, (targets) =>

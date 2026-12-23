@@ -8,7 +8,7 @@ import { expandHome, isWithin } from "@fleetfrog/protocol/domain/cloneDestinatio
 import { machineBlocker } from "../actions/actionAvailability.ts";
 
 import type { Checkout, LinkedWorktree } from "@fleetfrog/protocol/domain/checkout";
-import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 export interface FolderMove {
   readonly from: string;
@@ -149,4 +149,18 @@ export function planUnarchive(options: {
           "The machine has no repository folders to move it back into. Add one in the machine's settings",
       }
     : { _tag: "Ready", destination };
+}
+
+export function archivedCheckouts(fleet: Fleet) {
+  const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
+
+  return fleet.archive.flatMap((repository) =>
+    repository.checkouts.flatMap(({ machineId, checkout }) => {
+      const machine = machines.get(machineId);
+
+      return machine === undefined || checkout.worktree._tag === "Linked"
+        ? []
+        : [{ repository, machine, checkout }];
+    }),
+  );
 }

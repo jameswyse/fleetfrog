@@ -1,10 +1,9 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Head, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ArrowLeft } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, libraryTrashId } from "#/app/routes.ts";
 import { keepLoaded } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
@@ -12,17 +11,21 @@ import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { LibraryTarget, type LibraryTrash } from "@fleetfrog/protocol/library/libraryItem";
+import {
+  LibraryTarget,
+  type LibraryTrash as TrashedItems,
+} from "@fleetfrog/protocol/library/libraryItem";
 
-import { emptyPanel } from "../../overview/overviewFeedback.ts";
-import { failureOf } from "../../sessions/sessionFailure.ts";
-import { instant } from "../../sessions/sessionsView.ts";
-import { describeFailure } from "../libraryFailure.ts";
-import { ReadTrash, refreshTrash } from "../libraryQueries.ts";
-import { kinds } from "../libraryTypes.ts";
-import { ChangeItem, ChangeOutcome, ItemChange } from "./ChangeItem.ts";
+import { describeFailure } from "../library/libraryFailure.ts";
+import { ReadTrash, refreshTrash } from "../library/libraryQueries.ts";
+import { kinds } from "../library/libraryTypes.ts";
+import { ChangeItem, ChangeOutcome, ItemChange } from "../library/trash/ChangeItem.ts";
+import { emptyPanel } from "../overview/overviewFeedback.ts";
+import { failureOf } from "../sessions/sessionFailure.ts";
+import { instant } from "../sessions/sessionsView.ts";
+import { emptyTrash, trashList, trashSection } from "./trashSection.ts";
 
-type Trashed = (typeof LibraryTrash.Type)[number];
+type Trashed = (typeof TrashedItems.Type)[number];
 
 const Erasure = Schema.Struct({ target: LibraryTarget, name: Schema.String });
 
@@ -35,7 +38,7 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-const heading = Html.ref("Library trash", "h1");
+const heading = Html.ref("Library trash", "h2");
 const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 const nameOf = ({ title, version }: Trashed) =>
@@ -92,9 +95,9 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
     );
 }
 
-export const LibraryTrashPage = Html.component({
-  name: "LibraryTrashPage",
-  props: Schema.Struct({ owner: Schema.String, overview: AppRoute.subset(["Library"]) }),
+export const LibraryTrash = Html.component({
+  name: "LibraryTrash",
+  props: Schema.Struct({ owner: Schema.String }),
   model: Schema.Struct({
     erasing: Schema.NullOr(Erasure),
     done: Schema.NullOr(Schema.String),
@@ -128,39 +131,19 @@ export const LibraryTrashPage = Html.component({
         }),
       Retried: ($) => $.run(refreshTrash.make({})),
     },
-    head: () => [Head.title("Library trash · FleetFrog")],
     view: (h, { erasing, done, problem }) => {
       const trash = keepLoaded(h.queries.trash);
       const entries = AsyncResult.isSuccess(trash) ? trash.value : null;
       const failure = failureOf(trash);
       const busy = h.isRunning(ChangeItem);
 
-      return h.div
-        .class("mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8")
-        .children(
-          h.div.class("flex items-center gap-2").children(
-            h.a
-              .attrs({
-                href: AppRoute.print(h.props.overview),
-                "aria-label": "Back to the Library",
-                title: "Back to the Library",
-              })
-              .class(
-                "-ms-2 grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
-              )
-              .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
-            h.div.children(
-              h.h1
-                .ref(heading)
-                .attrs({ tabindex: "-1", autofocus: "" })
-                .class("text-lg leading-snug font-semibold")
-                .children("Trash"),
-              h.p
-                .attr("role", "status")
-                .class("text-[0.8125rem] text-ink-muted")
-                .children(done ?? "Deleted items and versions stay here for 30 days."),
-            ),
-          ),
+      return trashSection(h, {
+        id: libraryTrashId,
+        title: "Library",
+        heading,
+        note: "Deleted items and versions stay here for 30 days, then they are erased.",
+        outcome: done,
+        content: [
           problem !== null &&
             h.p.key("problem").attr("role", "alert").class("text-sm text-danger").children(problem),
           RefreshNotice(h, {
@@ -180,21 +163,15 @@ export const LibraryTrashPage = Html.component({
             entries === null &&
             h.p
               .key("loading")
-              .class("py-16 text-center text-sm text-ink-muted")
+              .class("py-8 text-center text-sm text-ink-muted")
               .children("Loading the trash…"),
           entries !== null &&
             (entries.length === 0
-              ? h.div
-                  .key("empty")
-                  .class(emptyPanel)
-                  .children(
-                    h.p.class("font-semibold text-ink").children("The trash is empty"),
-                    h.p.children("Items and versions you delete from the Library appear here."),
-                  )
+              ? emptyTrash(h, "Nothing from your Library is in the trash.")
               : h.ul
                   .key("entries")
                   .attr("aria-label", "Deleted items and versions")
-                  .class("divide-y divide-line rounded-xl border border-line bg-surface text-sm")
+                  .class(trashList)
                   .children(entries.map((entry) => trashedRow(h, entry, busy)))),
           erasing !== null &&
             Dialog(h, {
@@ -225,7 +202,8 @@ export const LibraryTrashPage = Html.component({
                 ),
               ],
             }),
-        );
+        ],
+      });
     },
   })
   .pipe(Component.provide([ReadTrash.layer, ChangeItem.layer]));

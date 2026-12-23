@@ -8,14 +8,8 @@ import { noText } from "../sessions/sessionList.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
 import { LibraryItemPage } from "./LibraryItemPage.ts";
 import { LibraryOverview, LibraryRoute } from "./LibraryOverview.ts";
-import { LibraryTrashPage } from "./trash/LibraryTrashPage.ts";
 
-export const LibraryPageRoute = AppRoute.subset([
-  "Library",
-  "LibraryTrash",
-  "LibraryItem",
-  "LibraryVersion",
-]);
+export const LibraryPageRoute = AppRoute.subset(["Library", "LibraryItem", "LibraryVersion"]);
 export type LibraryPageRoute = typeof LibraryPageRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
@@ -62,10 +56,6 @@ export const LibraryPage = Html.component({
           h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Library"),
           h.children.overview(),
         )
-      : page.children(
-          route._tag === "LibraryTrash"
-            ? LibraryTrashPage(h, { key: "trash", props: { owner, overview } })
-            : LibraryItemPage(h, { key: "item", props: { owner, route, overview, text } }),
-        );
+      : page.children(LibraryItemPage(h, { key: "item", props: { owner, route, overview, text } }));
   },
 });

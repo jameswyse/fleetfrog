@@ -1,5 +1,4 @@
 import {
-  Archive,
   BrushCleaning,
   CirclePlay,
   History,
@@ -9,7 +8,6 @@ import {
   Plug,
   RefreshCw,
   ShieldCheck,
-  Trash2,
   Users,
 } from "lucide";
 
@@ -23,7 +21,6 @@ import {
 } from "#/ui/SidebarLayout.ts";
 
 import { HistoryFilters } from "../activity/HistoryFilters.ts";
-import { trashEntries } from "../cleanup/trashEntries.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -62,15 +59,6 @@ export function sidebar<M>(
       .class("px-3 py-4")
       .children(h.ul.class("space-y-0.5").children(links));
 
-  const count = (n: number, text: string) =>
-    n > 0
-      ? [
-          h.span
-            .class("text-xs text-ink-muted tabular-nums")
-            .children(String(n), h.span.class("sr-only").children(text)),
-        ]
-      : [];
-
   if (route._tag === "Activity" || route._tag === "Running") {
     const { batch: _, ...search } = route.search;
 
@@ -97,26 +85,6 @@ export function sidebar<M>(
         link("top", AppRoute.Activity.href({ search }), "History", Icon(h, History)),
       ),
       route._tag === "Activity" && HistoryFilters(h, { props: { route, fleet } }),
-    );
-  }
-
-  if (route._tag === "Archive" || route._tag === "Trash") {
-    return nav(
-      "Cleanup",
-      link(
-        "top",
-        AppRoute.Archive.href(),
-        "Archive",
-        Icon(h, Archive),
-        count(fleet?.archive.reduce((n, r) => n + r.checkouts.length, 0) ?? 0, " archived"),
-      ),
-      link(
-        "top",
-        AppRoute.Trash.href(),
-        "Trash",
-        Icon(h, Trash2),
-        count(fleet ? trashEntries(fleet).length : 0, " in the trash"),
-      ),
     );
   }
 

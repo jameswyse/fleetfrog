@@ -34,7 +34,7 @@ export function DiscardWarning<M>(h: Html.H<M>) {
     .children(
       Icon(h, TriangleAlert, "mt-0.5 text-danger"),
       h.span(
-        "Discarded changes go to Cleanup → Trash. Until the Trash is emptied, you can restore them from there as a stash and bring it back with ",
+        "Discarded changes go to the Trash. Until it's emptied, you can restore them from there as a stash and bring it back with ",
         h.code.class("font-mono").children("git stash pop --index 'stash@{n}'"),
         ", using its number in ",
         h.code.class("font-mono").children("git stash list"),

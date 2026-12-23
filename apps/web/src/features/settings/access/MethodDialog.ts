@@ -75,7 +75,7 @@ function confirmation(method: Method, settings: AuthSettingsView, pending: boole
     return {
       title: "Turn off sign-in?",
       label: pending ? "Turning off…" : "Turn off sign-in",
-      body: "Anyone who can reach the dashboard will be able to use all of it, including Cleanup and Settings. Do this only on a private network, or behind a proxy that signs people in.",
+      body: "Anyone who can reach the dashboard will be able to use all of it, including the repos trash and Settings. Do this only on a private network, or behind a proxy that signs people in.",
     };
   }
 

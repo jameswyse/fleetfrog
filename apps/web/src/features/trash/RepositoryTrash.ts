@@ -4,18 +4,16 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Archive, FolderGit2, GitBranch } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
-import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
+import { LiveRuns } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { TrashTarget } from "@fleetfrog/protocol/domain/action";
 import { ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
-import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
@@ -24,6 +22,7 @@ import { ready, submission } from "../actions/ActionForm.ts";
 import { StartBatch, batchResults, startBatch } from "../actions/StartBatch.ts";
 import { PurgeDialog, PurgeSelection, purgeSelection } from "./PurgeDialog.ts";
 import { sameTarget, trashEntries, type TrashEntry } from "./trashEntries.ts";
+import { emptyTrash, trashList, trashSection } from "./trashSection.ts";
 
 function activeRunOn(active: ReadonlyArray<ActionRun>, entry: TrashEntry) {
   return active.find(
@@ -173,15 +172,12 @@ const TrashRow = Html.component({
   })
   .pipe(Component.provide(StartBatch.layer));
 
-export const TrashPage = Html.component({
-  name: "TrashPage",
-  props: Schema.Struct({ route: AppRoute.subset(["Trash"]) }),
+export const RepositoryTrash = Html.component({
+  name: "RepositoryTrash",
+  props: Schema.Struct({ fleet: Fleet }),
   model: Schema.NullOr(PurgeSelection),
   message: Message,
-  queries: {
-    hub: { query: LiveFleet, args: () => ({}) },
-    runs: { query: LiveRuns, args: () => ({}) },
-  },
+  queries: { runs: { query: LiveRuns, args: () => ({}) } },
 }).make({
   init: () => null,
   update: {
@@ -189,59 +185,46 @@ export const TrashPage = Html.component({
     ClosedPurge: () => null,
   },
   view: (h, purging) => {
-    const { hub, runs } = h.queries;
-    const fleet = AsyncResult.isSuccess(hub) ? hub.value.snapshot?.fleet : null;
+    const { runs } = h.queries;
     const active = AsyncResult.isSuccess(runs) ? runs.value.active : [];
 
-    const rows = fleet
-      ? trashEntries(fleet).map((entry) => ({ entry, run: activeRunOn(active, entry) }))
-      : [];
+    const rows = trashEntries(h.props.fleet).map((entry) => ({
+      entry,
+      run: activeRunOn(active, entry),
+    }));
 
     const purgeable = rows.flatMap(({ entry, run }) =>
       run === undefined && machineBlocker(entry.machine, "Purge") === null ? [entry] : [],
     );
 
-    return SidebarPage(h, {
-      title: "Trash",
-      action: h.div.class("contents").children(
+    return trashSection(h, {
+      id: "repos",
+      title: "Repos",
+      note: "Deleted checkouts, branches and stashes stay here until you delete them permanently. Restoring one puts it back where it was.",
+      action:
         Array.isArrayNonEmpty(purgeable) &&
-          Button(h, {
-            tone: "danger",
-            onPress: Message.RequestedPurge({ selection: purgeSelection(purgeable) }),
-          }).children("Empty the trash"),
-      ),
+        Button(h, {
+          tone: "danger",
+          onPress: Message.RequestedPurge({ selection: purgeSelection(purgeable) }),
+        }).children("Empty the repos trash"),
       content: [
-        h.p
-          .class("max-w-prose text-sm text-ink-muted")
-          .children(
-            "Checkouts, branches and stashes FleetFrog deleted stay here until you empty the trash. Restoring one puts it back where it was.",
-          ),
-        !fleet &&
-          h.p.class("py-16 text-center text-sm text-ink-muted").children("Waiting for the hub…"),
-        fleet &&
-          rows.length === 0 &&
-          h.div
-            .class("rounded-xl border border-dashed border-line px-6 py-10 text-center text-sm")
-            .children(
-              h.p.class("font-medium").children("The trash is empty"),
-              h.p
-                .class("mt-1 text-ink-muted")
-                .children(
-                  "Checkouts you move to the trash, and branches and stashes you delete, appear here.",
+        rows.length === 0
+          ? emptyTrash(h, "Nothing from your repos is in the trash.")
+          : h.ul
+              .key("entries")
+              .attr("aria-label", "Deleted checkouts, branches and stashes")
+              .class(trashList)
+              .children(
+                rows.map((row) =>
+                  TrashRow(h, {
+                    key: row.entry.key,
+                    props: row,
+                    onEmit: {
+                      RequestedPurge: ({ selection }) => Message.RequestedPurge({ selection }),
+                    },
+                  }),
                 ),
-            ),
-        rows.length > 0 &&
-          h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
-            rows.map((row) =>
-              TrashRow(h, {
-                key: row.entry.key,
-                props: row,
-                onEmit: {
-                  RequestedPurge: ({ selection }) => Message.RequestedPurge({ selection }),
-                },
-              }),
-            ),
-          ),
+              ),
         purging !== null &&
           PurgeDialog(h, {
             key: "purge",

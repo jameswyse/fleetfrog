@@ -61,7 +61,7 @@ test("a signed-in owner can open projects, sessions and usage without administra
     "/fleet",
     "/fleet/pair",
     "/fleet/f5e72945-9dfe-4537-9617-cd0af1b41e7c",
-    "/cleanup/trash",
+    "/repos/archive",
   ]) {
     assert.equal(redirectFor(parse(path), "user"), "/repos");
     assert.equal(redirectFor(parse(path), "admin"), null);
@@ -128,6 +128,29 @@ test("links to the old history pages open the same session, project or settings"
 
   assert.equal(redirectFor(parse(`/projects/${project}`), "user"), null);
   assert.equal(redirectFor(parse("/history"), "Open"), "/fleet");
+});
+
+test("links to the old Cleanup and Library trash pages open the page that replaced them", () => {
+  for (const [old, next] of [
+    ["/cleanup", "/trash"],
+    ["/cleanup/trash", "/trash"],
+    ["/cleanup/archive", "/repos/archive"],
+    ["/library/trash", "/trash#library"],
+  ] as const) {
+    for (const access of ["admin", "user", "Open"] as const) {
+      assert.equal(redirectFor(parse(old), access), next);
+    }
+
+    const login = redirectFor(parse(old), "SignedOut");
+    assert(login !== null);
+    assert.equal(redirectFor(parse(login), "user"), old);
+  }
+});
+
+test("Trash opens for everyone, with or without sign-in", () => {
+  for (const access of ["admin", "user", "Open"] as const) {
+    assert.equal(redirectFor(parse("/trash"), access), null);
+  }
 });
 
 test("a usage link can ask for work without a project or a known model, and drops filters it can't read", () => {
