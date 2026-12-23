@@ -1,11 +1,11 @@
-import { Array as Arr, DateTime } from "effect";
+import { DateTime } from "effect";
 
 import { demoAgents } from "./demoSessionData.ts";
 import { digest } from "./demoWorld.ts";
 
 import type { Event, HistoryTool, Usage } from "@fleetfrog/protocol/domain/history";
 
-import type { DemoTurn } from "./demoSessionData.ts";
+import type { DemoStep, DemoTurn } from "./demoSessionData.ts";
 
 interface Recording {
   readonly id: string;
@@ -26,6 +26,7 @@ interface Response {
 }
 
 const openingContext = 18_000;
+const shareWorked = 0.75;
 
 function between(low: number, high: number, ...seed: ReadonlyArray<string>) {
   const share = Number.parseInt(digest(...seed).slice(0, 8), 16) / 0xff_ff_ff_ff;
@@ -33,8 +34,9 @@ function between(low: number, high: number, ...seed: ReadonlyArray<string>) {
   return Math.round(low + share * (high - low));
 }
 
-function modelResponses({ id, minutes, turns }: Recording) {
-  const count = Math.max(turns.length * 2, Math.round(minutes * 0.7));
+function modelResponses({ id, minutes, turns }: Pick<Recording, "id" | "minutes" | "turns">) {
+  const needed = turns.reduce((sum, { steps = [] }) => sum + steps.length + 1, 0);
+  const count = Math.max(needed, Math.round(minutes * 0.7));
   let context = openingContext;
 
   return Array.from({ length: count }, (_, index): Response => {
@@ -90,74 +92,138 @@ function codexUsage(responses: ReadonlyArray<Response>) {
   });
 }
 
-function toolCall(tool: HistoryTool, command: string) {
+function toolCall(tool: HistoryTool, step: DemoStep) {
+  if ("name" in step) {
+    return { name: step.name, body: JSON.stringify(step.input) };
+  }
+
   return tool === "codex"
-    ? { name: "exec_command", body: JSON.stringify({ cmd: command }) }
-    : { name: "Bash", body: JSON.stringify({ command }) };
+    ? { name: "exec_command", body: JSON.stringify({ cmd: step.command }) }
+    : { name: "Bash", body: JSON.stringify({ command: step.command }) };
 }
 
-function threadLookup(thread: string) {
-  const call = `call_${digest(thread).slice(0, 20)}`;
+function shareOut<Item>(items: ReadonlyArray<Item>, weights: ReadonlyArray<number>) {
+  const total = weights.reduce((sum, weight) => sum + weight, 0);
+  const spare = items.length - total;
+  let taken = 0;
+  let passed = 0;
 
-  return [
-    { kind: "call", call, name: "mcp__t3-code__orchestrator_capabilities", body: "{}" },
-    {
-      kind: "result",
-      call,
-      body: JSON.stringify({ parentThreadId: thread, inheritedProviderInstanceId: "claudeAgent" }),
-    },
-  ] as const;
+  return weights.map((weight) => {
+    passed += weight;
+    const end = passed + Math.floor((spare * passed) / total);
+    const share = items.slice(taken, end);
+    taken = end;
+
+    return share;
+  });
+}
+
+interface Moment {
+  readonly event: Event;
+  readonly after: number;
+}
+
+function threadLookup(thread: string): DemoStep {
+  return {
+    name: "mcp__t3-code__orchestrator_capabilities",
+    input: {},
+    output: JSON.stringify({ parentThreadId: thread, inheritedProviderInstanceId: "claudeAgent" }),
+    weight: 0.1,
+  };
 }
 
 export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
-  const { id, agent, folder, startedAt, minutes, turns, thread = null } = recording;
+  const { id, agent, folder, startedAt, minutes, thread = null } = recording;
   const { tool, model } = demoAgents[agent];
-  const responses = modelResponses(recording);
 
-  const usages = { codex: codexUsage, "claude-code": claudeUsage, deepseek: deepseekUsage }[tool](
-    responses,
+  const turns = recording.turns.map((turn, index) =>
+    index === 0 && thread !== null
+      ? { ...turn, steps: [threadLookup(thread), ...(turn.steps ?? [])] }
+      : turn,
   );
 
-  const perTurn = Math.ceil(usages.length / turns.length);
+  const responses = modelResponses({ id, minutes, turns });
 
-  const events: Event[] = [{ kind: "session", at: null, model: null, turn: null, body: folder }];
+  const report = { codex: codexUsage, "claude-code": claudeUsage, deepseek: deepseekUsage }[tool];
 
-  for (const [index, { prompt, steps = [], reply }] of turns.entries()) {
-    const about = { at: null, model, turn: `turn-${index + 1}` };
+  const usages = shareOut<Pick<Usage, "request" | "claude" | "response" | "last" | "total">>(
+    report(responses),
+    turns.map(({ steps = [] }) => steps.length + 1),
+  );
 
-    const reported = usages
-      .slice(index * perTurn, (index + 1) * perTurn)
-      .map((usage) => ({ ...about, kind: "usage", ...usage }) satisfies Usage);
+  const at = DateTime.formatIso(startedAt);
 
-    const worked = steps.flatMap(({ command, output }, step) => {
-      const call = `call_${digest(id, String(index), String(step)).slice(0, 20)}`;
+  const worked = turns.map(({ prompt, steps = [], reply }, index): ReadonlyArray<Moment> => {
+    const about = { at, model, turn: `turn-${index + 1}` };
+
+    const reports = shareOut(
+      usages[index] ?? [],
+      [...steps, reply].map(() => 1),
+    );
+
+    const respond = (
+      step: number,
+      said: ReadonlyArray<Event>,
+      asked: ReadonlyArray<Event>,
+    ): ReadonlyArray<Moment> => {
+      const reported = (reports[step] ?? []).map(
+        (usage) => ({ ...about, kind: "usage", ...usage }) satisfies Usage,
+      );
+
+      const writing = (part: number) =>
+        between(20, 60, id, String(index), String(step), String(part), "writing") / 10;
+
+      const earlier = reported.slice(0, -1);
+      const last = reported.slice(-1);
+
+      const written =
+        tool === "deepseek" ? [...said, ...last, ...asked] : [...said, ...asked, ...last];
 
       return [
-        { ...about, kind: "call", call, ...toolCall(tool, command) } as const,
-        { ...about, model: null, kind: "result", call, body: output } as const,
+        ...earlier.map((event, part) => ({ event, after: writing(part + 1) })),
+        ...written.map((event, part) => ({ event, after: part === 0 ? writing(0) : 0 })),
       ];
-    });
+    };
 
-    const lookup = index === 0 && thread !== null ? threadLookup(thread) : [];
-    const looked = lookup.map((event) => ({ ...about, ...event }));
+    return [
+      { event: { ...about, model: null, kind: "user", body: prompt }, after: 0 },
+      ...steps.flatMap((step, position) => {
+        const call = `call_${digest(id, String(index), String(position)).slice(0, 20)}`;
 
-    events.push(
-      { ...about, model: null, kind: "user", body: prompt },
-      ...looked,
-      ...worked,
-      ...reported,
-      {
-        ...about,
-        kind: "assistant",
-        body: reply,
-      },
-    );
+        return [
+          ...respond(
+            position,
+            step.note === undefined ? [] : [{ ...about, kind: "assistant", body: step.note }],
+            [{ ...about, kind: "call", call, ...toolCall(tool, step) }],
+          ),
+          {
+            event: { ...about, model: null, kind: "result", call, body: step.output } as const,
+            after: step.weight ?? between(5, 80, call, "running") / 10,
+          },
+        ];
+      }),
+      ...respond(steps.length, [{ ...about, kind: "assistant", body: reply }], []),
+    ];
+  });
+
+  const length = minutes * 60_000;
+  const work = worked.flat().reduce((sum, { after }) => sum + after, 0);
+  const wait = (length * (1 - shareWorked)) / turns.length;
+  const events: Event[] = [{ kind: "session", at, model: null, turn: null, body: folder }];
+  let passed = 0;
+
+  for (const moments of worked) {
+    for (const { event, after } of moments) {
+      passed += (after * length * shareWorked) / work;
+
+      events.push({
+        ...event,
+        at: DateTime.formatIso(DateTime.add(startedAt, { milliseconds: Math.round(passed) })),
+      });
+    }
+
+    passed += wait;
   }
 
-  const step = (minutes * 60_000) / events.length;
-
-  return Arr.map(events, (event, index) => ({
-    ...event,
-    at: DateTime.formatIso(DateTime.add(startedAt, { milliseconds: Math.round(index * step) })),
-  }));
+  return events;
 }

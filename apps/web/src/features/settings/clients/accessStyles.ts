@@ -7,3 +7,7 @@ export const primary =
 export const panel = "rounded-xl border border-line bg-surface p-4 sm:p-5";
 
 export const row = "flex flex-wrap items-center justify-between gap-2";
+
+export const choice = "flex min-h-11 cursor-pointer items-center gap-3 py-2";
+
+export const control = "size-5 shrink-0 accent-accent";

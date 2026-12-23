@@ -1,0 +1,133 @@
+import { createHash, randomBytes, randomUUID } from "node:crypto";
+
+import { Effect, Option, Redacted, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
+import { ClientGrant, ClientLabel } from "@fleetfrog/protocol/dashboard/clientGrants";
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { UserId } from "@fleetfrog/protocol/domain/user";
+
+import { checkHistoryAccess } from "../../history/manageHistory.ts";
+import { hashGrant } from "../clientGrants.ts";
+import { answer, checkSignIn } from "./reviewSignIn.ts";
+
+import type { ClientSignInApproval } from "@fleetfrog/protocol/dashboard/clientSignIn";
+
+import type { Owner } from "../clientAuthenticationLive.ts";
+
+const newSecret = () => randomBytes(32).toString("base64url");
+
+export const approveSignIn = Effect.fnUntraced(function* (
+  { owner, write }: Owner,
+  { request, access, historyRead }: ClientSignInApproval,
+  origin: string,
+) {
+  const checked = Option.getOrNull(checkSignIn(request));
+
+  if (checked === null || checked.resource !== origin + mcpPath) {
+    return yield* new Denied();
+  }
+
+  const sql = yield* SqlClient.SqlClient;
+  const code = newSecret();
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      yield* write;
+
+      if (historyRead) {
+        yield* checkHistoryAccess();
+      }
+
+      yield* sql`delete from client_sign_ins where expires_at <= now()`;
+      yield* sql`insert into client_sign_ins (code_hash,owner,grant_id,client_id,redirect_uri,resource,
+          code_challenge,label,access,history_read,expires_at)
+        values (${hashGrant(code)},${owner},${randomUUID()},${checked.client_id},${checked.redirect_uri},
+          ${checked.resource},${checked.code_challenge},${checked.name},${access},${historyRead},
+          now() + interval '5 minutes')`;
+    }),
+  );
+
+  return { redirect: Redacted.make(answer(checked, origin, { code })) };
+});
+
+const decodeSignIns = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      owner: UserId,
+      grant_id: ClientGrant.fields.id,
+      client_id: Schema.String,
+      redirect_uri: Schema.String,
+      resource: Schema.String,
+      code_challenge: Schema.String,
+      label: ClientLabel,
+      access: ClientGrant.fields.access,
+      history_read: Schema.Boolean,
+      redeemed: Schema.Boolean,
+    }),
+  ),
+);
+
+export const CodeExchange = Schema.Struct({
+  code: Schema.String,
+  client_id: Schema.String,
+  code_verifier: Schema.String.check(Schema.isPattern(/^[\w.~-]{43,128}$/)),
+  redirect_uri: Schema.optionalKey(Schema.String),
+  resource: Schema.optionalKey(Schema.String),
+});
+
+export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExchange.Type) {
+  const sql = yield* SqlClient.SqlClient;
+  const codeHash = hashGrant(exchange.code);
+  const challenge = createHash("sha256").update(exchange.code_verifier).digest("base64url");
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const [signIn] = yield* sql`select owner,grant_id,client_id,redirect_uri,resource,
+          code_challenge,label,access,history_read,redeemed
+        from client_sign_ins where code_hash=${codeHash} and expires_at > now() for update`.pipe(
+        Effect.flatMap(decodeSignIns),
+      );
+
+      if (
+        !signIn ||
+        signIn.client_id !== exchange.client_id ||
+        signIn.code_challenge !== challenge ||
+        signIn.redirect_uri !== (exchange.redirect_uri ?? signIn.redirect_uri)
+      ) {
+        return { error: "invalid_grant" } as const;
+      }
+
+      const { owner, grant_id: id, resource } = signIn;
+
+      if (signIn.redeemed) {
+        yield* sql`delete from project_grants where owner=${owner} and id=${id}`;
+
+        return { error: "invalid_grant" } as const;
+      }
+
+      if (exchange.resource !== undefined && exchange.resource !== resource) {
+        return { error: "invalid_target" } as const;
+      }
+
+      if (signIn.history_read) {
+        yield* checkHistoryAccess();
+      }
+
+      const token = newSecret();
+      yield* sql`update client_sign_ins set redeemed=true where code_hash=${codeHash}`;
+      yield* sql`insert into project_grants (id,owner,token_hash,access,label,history_read,
+          resource,signed_in_through,signed_in_at)
+        values (${id},${owner},${hashGrant(token)},${signIn.access},${signIn.label},
+          ${signIn.history_read},${resource},${new URL(signIn.redirect_uri).host},now())`;
+
+      return { token };
+    }),
+  );
+});
+
+export const endSignIn = Effect.fnUntraced(function* (token: string) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* sql`delete from project_grants where token_hash=${hashGrant(token)} and resource is not null`;
+});

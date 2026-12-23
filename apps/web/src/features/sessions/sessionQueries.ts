@@ -10,6 +10,8 @@ import {
   ConversationPage,
   EventBody,
   HistoryRead,
+  PromptSteps,
+  PromptTotals,
   SessionCounts,
   SessionId,
   SessionList,
@@ -195,6 +197,30 @@ export class ReadConversation extends Query.InfiniteService<ReadConversation>()(
   );
 }
 
+export class ReadPromptTotals extends Query.Service<ReadPromptTotals>()("Sessions/promptTotals", {
+  ...options,
+  args: session,
+  success: PromptTotals,
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: id }) =>
+      read(owner, (client) => client("PromptTotals", { session: id })),
+    ),
+  );
+}
+
+export class ReadPromptSteps extends Query.Service<ReadPromptSteps>()("Sessions/promptSteps", {
+  ...options,
+  args: { ...session, at: ordinal },
+  success: PromptSteps,
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: id, at }) =>
+      read(owner, (client) => client("PromptSteps", { session: id, at })),
+    ),
+  );
+}
+
 export class FindInSession extends Query.Service<FindInSession>()("Sessions/find", {
   ...options,
   args: { ...session, text: SearchText },
@@ -242,7 +268,12 @@ export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
 );
 
 export const invalidateConversation = Effect.suspend(() =>
-  Effect.all([ReadConversation.invalidate(), FindInSession.invalidate()]),
+  Effect.all([
+    ReadConversation.invalidate(),
+    FindInSession.invalidate(),
+    ReadPromptTotals.invalidate(),
+    ReadPromptSteps.invalidate(),
+  ]),
 );
 
 export const refreshReader = Command.make("Sessions/refreshReader", {}, () =>

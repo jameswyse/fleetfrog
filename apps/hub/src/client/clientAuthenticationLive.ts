@@ -17,6 +17,7 @@ import { HubConfig } from "../hubConfig.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { hashGrant } from "./clientGrants.ts";
+import { mcpResource } from "./mcpResource.ts";
 
 import type { Headers } from "effect/http";
 
@@ -114,7 +115,7 @@ const bearerCredentials = /^Bearer +(\S+)$/i;
 export const authenticateClient = Effect.fn(
   "Projects.authorize",
   diagnostic("step"),
-)(function* (authorization: string) {
+)(function* (authorization: string, resource: string | null) {
   const token = bearerCredentials.exec(authorization)?.[1];
 
   if (token === undefined) {
@@ -129,7 +130,7 @@ export const authenticateClient = Effect.fn(
 
     const [grant] = yield* sql`select project_grants.id,owner,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
-       where token_hash=${digest} ${permission} for share of project_grants`.pipe(
+       where token_hash=${digest} and (resource is null or resource=${resource}) ${permission} for share of project_grants`.pipe(
       Effect.flatMap(decodeGrant),
     );
 
@@ -166,51 +167,57 @@ export const authenticateClient = Effect.fn(
   });
 });
 
-export const authenticate = (headers: Headers.Headers) =>
+export const authenticate = (headers: Headers.Headers, signedInResource: string | null = null) =>
   headers.authorization === undefined
     ? authenticateBrowser(headers)
-    : authenticateClient(headers.authorization);
+    : authenticateClient(headers.authorization, signedInResource);
 
-export const ClientAuthenticationLive = Layer.effect(ClientAuthentication)(
-  Effect.gen(function* () {
-    const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+const clientAuthentication = (
+  signedInResource: (request: HttpServerRequest.HttpServerRequest) => string | null,
+) =>
+  Layer.effect(ClientAuthentication)(
+    Effect.gen(function* () {
+      const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
 
-    return (effect, { rpc, remoteParentSpan }) => {
-      const history = Context.get(rpc.annotations, RequestTrace) === "history";
+      return (effect, { rpc, remoteParentSpan }) => {
+        const history = Context.get(rpc.annotations, RequestTrace) === "history";
 
-      return Effect.gen(function* () {
-        if (history) {
-          yield* Effect.annotateCurrentSpan("history.read", rpc._tag);
-        }
+        return Effect.gen(function* () {
+          if (history) {
+            yield* Effect.annotateCurrentSpan("history.read", rpc._tag);
+          }
 
-        const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
+          const request = yield* Effect.serviceOption(HttpServerRequest.HttpServerRequest);
 
-        if (Option.isNone(request)) {
-          return yield* denied;
-        }
+          if (Option.isNone(request)) {
+            return yield* denied;
+          }
 
-        const { headers } = request.value;
+          const { headers } = request.value;
 
-        const caller = yield* authenticate(headers).pipe(
-          Effect.provideContext(context),
-          rpcStorage,
-        );
+          const caller = yield* authenticate(headers, signedInResource(request.value)).pipe(
+            Effect.provideContext(context),
+            rpcStorage,
+          );
 
-        return yield* Effect.provideService(effect, CurrentCaller, caller);
-      }).pipe(
-        Effect.tapError((error) =>
-          Effect.annotateCurrentSpan(
-            "fleetfrog.outcome",
-            error instanceof Denied || error instanceof Conflict ? error._tag : "Unavailable",
+          return yield* Effect.provideService(effect, CurrentCaller, caller);
+        }).pipe(
+          Effect.tapError((error) =>
+            Effect.annotateCurrentSpan(
+              "fleetfrog.outcome",
+              error instanceof Denied || error instanceof Conflict ? error._tag : "Unavailable",
+            ),
           ),
-        ),
-        Effect.withSpan(history ? "History.request" : "Projects.operation", {
-          ...diagnostic(history ? "historyRequest" : "step"),
-          parent: remoteParentSpan,
-          kind: "server",
-        }),
-        Effect.annotateLogs({ rpc: rpc._tag }),
-      );
-    };
-  }),
-);
+          Effect.withSpan(history ? "History.request" : "Projects.operation", {
+            ...diagnostic(history ? "historyRequest" : "step"),
+            parent: remoteParentSpan,
+            kind: "server",
+          }),
+          Effect.annotateLogs({ rpc: rpc._tag }),
+        );
+      };
+    }),
+  );
+
+export const ClientAuthenticationLive = clientAuthentication(() => null);
+export const McpAuthenticationLive = clientAuthentication(mcpResource);

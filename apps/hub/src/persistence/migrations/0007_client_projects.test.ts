@@ -45,6 +45,7 @@ test(
           label: null,
           access: "read",
           historyRead: true,
+          signedIn: null,
           revision: 1,
           projects: "all",
         },

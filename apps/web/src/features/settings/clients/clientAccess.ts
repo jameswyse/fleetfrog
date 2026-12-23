@@ -13,6 +13,8 @@ import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import type { ClientTask } from "./ClientEditor.ts";
 
+const signedInOn = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+
 export function accessSummary(
   grant: Pick<ClientGrant, "projects" | "access" | "historyRead">,
   data: ProjectSnapshot | null,
@@ -49,19 +51,19 @@ export function clientAccess<M>(
         .on("click", () => open({ _tag: "Connect", id: SecureRandom.uuidV4Unsafe() }))
         .children("Connect reader"),
     ),
-    h.p
-      .class("mt-1 max-w-prose text-ink-muted")
-      .children(
-        "Use a separate token for each CLI or MCP client. Every agent using that token shares the same access, even after you sign out or change your password.",
-      ),
-    h.p.class("mt-2 max-w-prose text-ink-muted").children(
-      "MCP clients connect to ",
+    h.p.class("mt-1 max-w-prose text-ink-muted").children(
+      "To connect an MCP client, add ",
       h.code
         .attrs({ dir: "ltr", translate: "no" })
         .class("font-mono text-xs text-ink select-all")
         .children(origin + mcpPath),
-      " with a bearer token.",
+      " to it, then sign in to FleetFrog when it asks.",
     ),
+    h.p
+      .class("mt-2 max-w-prose text-ink-muted")
+      .children(
+        "For fleetfrog-cli, or a client that can’t sign in, choose Connect reader to create a token. Every agent using a client shares its access, even after you sign out or change your password.",
+      ),
     grants.length === 0
       ? h.p
           .class("mt-4")
@@ -84,6 +86,12 @@ export function clientAccess<M>(
                     h.h3.class("font-semibold").children(label),
                     h.p.children(summary.role, " · ", summary.history),
                     h.p.class("text-ink-muted").children(summary.projects),
+                    grant.signedIn &&
+                      h.p
+                        .class("text-ink-muted")
+                        .children(
+                          `Signed in through ${grant.signedIn.through} on ${signedInOn.format(new Date(grant.signedIn.at))}`,
+                        ),
                     h.code
                       .attr("dir", "ltr")
                       .class("block text-xs text-ink-muted")

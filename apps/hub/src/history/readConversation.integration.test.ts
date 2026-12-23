@@ -2,7 +2,7 @@ import { Array, Effect, Struct } from "effect";
 import { assert, test } from "ubqtest";
 
 import { ExecutorCallId } from "@fleetfrog/protocol/domain/history";
-import { liveEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { counts } from "./testHistory.ts";
 import { helper, sessionLibrary } from "./testSessions.ts";
@@ -75,16 +75,18 @@ test(
 
 test(
   "an outline says when some token usage couldn't be counted",
-  liveEffect(() =>
+  testEffect(() =>
     Effect.gen(function* () {
       const priced = { ...usage, model: "gpt-6.2-sol", at: "2026-09-01T00:01:00Z" };
       const unknown = { ...priced, request: null, total: null };
       const { client, session, usageCounter } = yield* openRecording([priced, unknown]);
 
+      assert.match(yield* client("Outline", { session }), { counted: false });
       yield* usageCounter.countStale;
 
       assert.match(yield* client("Outline", { session }), {
         tokens: { known: 60, complete: false },
+        counted: true,
         cost: { complete: false },
       });
     }),
@@ -131,15 +133,20 @@ test(
       const { client, parent, late, early, hidden, limitReader, project } = yield* family;
 
       const outline = client("Outline", { session: parent });
+      const { session: excluded } = yield* client("Outline", { session: hidden });
 
       const ids = client("Sessions", { startedBy: parent }).pipe(
         Effect.map(({ sessions }) => sessions.map(({ session }) => session)),
       );
 
-      assert.match(yield* outline, { session: { started: 3 }, subagents: 3 });
+      const all = yield* outline;
+      assert.match(all, { session: { started: 3 }, subagents: 3 });
       assert.deepEqual(yield* ids, [late, early, hidden]);
       yield* limitReader([project]);
-      assert.match(yield* outline, { session: { started: 2 }, subagents: 2 });
+      const limited = yield* outline;
+      assert.match(limited, { session: { started: 2 }, subagents: 2 });
+      assert.greaterThan(excluded.events, 0);
+      assert.equal(limited.eventsWithSubagents, all.eventsWithSubagents - excluded.events);
       assert.deepEqual(yield* ids, [late, early]);
     }),
   ),
