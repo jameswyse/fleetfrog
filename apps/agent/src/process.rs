@@ -10,13 +10,18 @@ use tokio::sync::watch;
 
 use crate::output::{ActionOutput, redact_credentials};
 
-/// Settings every Git command runs with, so a repository's own configuration can't run programs:
-/// no file system monitor and no hooks. Actions add `core.askPass=` for the remotes they reach.
-const GIT_CONFIG_ARGS: [&str; 4] = [
+/// Settings every Git command runs with, so that reading a repository runs none of its hooks, its
+/// file system monitor or its signature checker. Actions add `core.askPass=` for the remotes they
+/// reach. The repository's own configuration can still name programs that Git runs: clean and process
+/// filters when it reads status, and `core.sshCommand` and credential helpers when it fetches. Git
+/// LFS and people's own sign-in need them, so a repository in a scanned folder is trusted.
+const GIT_CONFIG_ARGS: [&str; 6] = [
     "-c",
     "core.fsmonitor=false",
     "-c",
     "core.hooksPath=/dev/null",
+    "-c",
+    "log.showSignature=false",
 ];
 
 /// The transports Git may use, so a remote helper such as `ext::` never runs. Clones allow fewer.
