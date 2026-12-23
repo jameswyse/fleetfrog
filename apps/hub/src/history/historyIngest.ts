@@ -218,7 +218,7 @@ const restart = Effect.fnUntraced(function* (
     assigned_project: null,
     previous_projects: [],
     ...source,
-    forked_from: copiedFrom,
+    unplaced_fork_of: copiedFrom,
     claude_collector: tool === "claude-code" ? machine : null,
     fork_seen_at: forkedFrom ? "now" : null,
     source_tool: sourceTool,

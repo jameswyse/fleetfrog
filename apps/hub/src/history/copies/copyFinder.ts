@@ -56,6 +56,16 @@ const startedTogether = (sql: SqlClient.SqlClient) =>
     and o.source_tool is not distinct from h.source_tool and o.machine=h.machine
     and ${isSettled(sql, "o")}`;
 
+const settleForks = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update history_sessions h set unplaced_fork_of=null
+    where h.owner=${owner} and h.unplaced_fork_of is not null and h.compared_events=h.events
+      and exists(select 1 from history_sessions source
+        where source.owner=h.owner and source.session=h.unplaced_fork_of
+          and source.compared_events=source.events and source.events=source.target)`;
+});
+
 const skipUnique = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
   yield* lockHistory(owner);
@@ -67,6 +77,7 @@ const skipUnique = Effect.fnUntraced(function* (owner: UserId) {
         and not exists(select 1 from history_sessions o where ${startedTogether(sql)})
         and not exists(select 1 from history_sessions c where c.owner=h.owner and c.copy_of=h.session)
     )`;
+  yield* settleForks(owner);
 });
 
 const readWaiting = Effect.fnUntraced(function* (owner: UserId) {
@@ -277,6 +288,7 @@ const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Reco
     }
 
     yield* joinCopies(owner, front ?? recording, joining);
+    yield* settleForks(owner);
   }).pipe(sql.withTransaction);
 });
 

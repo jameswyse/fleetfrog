@@ -726,6 +726,38 @@ test(
 );
 
 test(
+  "a session that is still uploading takes in the whole conversation its copy belongs to",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(2).slice(0, 4), { target: 20 });
+      const second = yield* record(turns(2), { from: first });
+      yield* record(turns(3), { from: second });
+
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 2 });
+    }),
+  ),
+);
+
+test(
+  "a fork with replies of its own doesn't count as a copy when it uploads again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record([...turns(1), reply(10, "Plant reeds")]);
+      const own = [...turns(1), reply(11, "Drain the pond")];
+      const fork = yield* record(own, { from: first });
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 0 });
+
+      yield* upload([...own, reply(12, "Fill it again")], { native: fork.native, from: first });
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 0 });
+    }),
+  ),
+);
+
+test(
   "a session with the same ID in another account doesn't count as a copy",
   liveEffect(() =>
     Effect.gen(function* () {

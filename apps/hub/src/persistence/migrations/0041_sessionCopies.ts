@@ -8,11 +8,11 @@ export const sessionCopies = Effect.gen(function* () {
     add column copy_of uuid,
     add column unshared integer[] not null default '{}',
     add column compared_events integer not null default 0,
-    add column forked_from uuid`;
+    add column unplaced_fork_of uuid`;
   yield* sql`create index history_sessions_by_copy
     on history_sessions(owner,copy_of) where copy_of is not null`;
-  yield* sql`create index history_sessions_by_fork
-    on history_sessions(owner,forked_from) where forked_from is not null`;
+  yield* sql`create index history_sessions_by_unplaced_fork
+    on history_sessions(owner,unplaced_fork_of) where unplaced_fork_of is not null`;
   yield* sql`create index uncompared_sessions
     on history_sessions(owner,session) where compared_events<events`;
 
@@ -30,7 +30,7 @@ export const sessionCopies = Effect.gen(function* () {
     new.copy_of := null;
     new.unshared := '{}';
     new.compared_events := 0;
-    new.forked_from := null;
+    new.unplaced_fork_of := null;
     new.sender := null;
     new.started_by := null;
     new.responded_at := null;
@@ -76,6 +76,6 @@ export const sessionCopies = Effect.gen(function* () {
       case when coalesce(assigned_project,project) is not null
         then array_remove(array[project,assigned_project] || previous_projects,null) end as required_projects,
       subagent,parent,folder,repository,started_at,active_at,prompts,title,reply,claude_collector,
-      usage_unresolved,sender,starter,copy_of,unshared,compared_events,forked_from,fork_seen_at
+      usage_unresolved,sender,starter,copy_of,unshared,unplaced_fork_of,fork_seen_at
     from history_sessions where not purged`;
 });
