@@ -23,10 +23,10 @@ import { describeActor, describeEvent, eventMachine } from "./eventCopy.ts";
 import { LiveActivity } from "./liveActivity.ts";
 import { RunCountChips } from "./RunCountChips.ts";
 
-const cellClass = "px-4 py-3 align-top max-md:px-3";
+const cellClass = "px-4 py-3 align-top @max-4xl:px-3";
 const actionClass = `${cellClass} text-start wrap-anywhere`;
-const hiddenOnPhone = "max-md:hidden";
-const timeClass = `${cellClass} text-ink-muted md:whitespace-nowrap`;
+const hiddenWhenNarrow = "@max-4xl:hidden";
+const timeClass = `${cellClass} text-ink-muted @4xl:whitespace-nowrap`;
 
 function batchRow<M>(
   h: Html.H<M>,
@@ -54,15 +54,15 @@ function batchRow<M>(
             h.span
               .class("block text-sm font-normal text-ink-muted")
               .children(`by ${batch.requestedBy.name}`),
-          h.div.class("mt-1.5 font-normal md:hidden").children(RunCountChips(h, batch.counts)),
+          h.div.class("mt-1.5 font-normal @4xl:hidden").children(RunCountChips(h, batch.counts)),
         ),
       h.td
-        .class(`${cellClass} text-ink-muted ${hiddenOnPhone}`)
+        .class(`${cellClass} text-ink-muted ${hiddenWhenNarrow}`)
         .children(batch.machineNames.join(", ")),
-      h.td.class(`${cellClass} ${hiddenOnPhone}`).children(RunCountChips(h, batch.counts)),
+      h.td.class(`${cellClass} ${hiddenWhenNarrow}`).children(RunCountChips(h, batch.counts)),
       h.td
         .class(
-          `${cellClass} text-end whitespace-nowrap text-ink-muted tabular-nums ${hiddenOnPhone}`,
+          `${cellClass} text-end whitespace-nowrap text-ink-muted tabular-nums ${hiddenWhenNarrow}`,
         )
         .children(
           batch.finishedAt === null
@@ -94,9 +94,11 @@ function eventRow<M>(
         describeEvent(entry),
         actor !== null && h.span.class("block text-sm text-ink-muted").children(`by ${actor}`),
       ),
-    h.td.class(`${cellClass} text-ink-muted ${hiddenOnPhone}`).children(eventMachine(entry.event)),
-    h.td.class(`${cellClass} ${hiddenOnPhone}`),
-    h.td.class(`${cellClass} ${hiddenOnPhone}`),
+    h.td
+      .class(`${cellClass} text-ink-muted ${hiddenWhenNarrow}`)
+      .children(eventMachine(entry.event)),
+    h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
+    h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
   );
 }
 
@@ -168,7 +170,7 @@ export const AuditLogPage = Html.component({
       const heading = (text: string, className = "text-start") =>
         h.th
           .attr("scope", "col")
-          .class(`px-4 py-2.5 font-medium max-md:px-3 ${className}`)
+          .class(`px-4 py-2.5 font-medium @max-4xl:px-3 ${className}`)
           .children(text);
 
       return SidebarPage(h, {
@@ -221,52 +223,54 @@ export const AuditLogPage = Html.component({
               ),
           state?._tag === "Ready" &&
             state.value.entries.length > 0 &&
-            h.div.children(
-              h.div
-                .class("relative overflow-x-auto rounded-xl border border-line bg-surface")
-                .children(
-                  h.table
-                    .class("w-full text-sm md:min-w-3xl md:table-fixed")
-                    .children(
-                      h.caption
-                        .class("sr-only")
-                        .children(
-                          "Audit log, newest first. Open a Git action to see each of its runs.",
-                        ),
-                      h.thead
-                        .class("border-b border-line text-xs text-ink-muted")
-                        .children(
-                          h.tr.children(
-                            heading("When", "text-start md:w-40"),
-                            heading("Action"),
-                            heading("Machines", `w-1/4 text-start ${hiddenOnPhone}`),
-                            heading("Result", `w-36 text-start ${hiddenOnPhone}`),
-                            heading("Duration", `w-28 text-end ${hiddenOnPhone}`),
-                          ),
-                        ),
-                      h.tbody
-                        .class("divide-y divide-line")
-                        .children(
-                          state.value.entries.map((entry, index) =>
-                            entry._tag === "Batch"
-                              ? batchRow(h, entry.batch, route)
-                              : eventRow(h, entry, index),
-                          ),
-                        ),
-                    ),
-                ),
-              state.value.hasMore &&
+            h.div
+              .class("@container")
+              .children(
                 h.div
-                  .class("mt-4 flex justify-center")
+                  .class("relative overflow-x-auto rounded-xl border border-line bg-surface")
                   .children(
-                    limit < activityLimit
-                      ? Button(h, { onPress: Message.RequestedOlder() }).children("Show older")
-                      : h.a
-                          .attr("href", olderHref(route, state.value.entries))
-                          .class(linkClass)
-                          .children("Show older entries"),
+                    h.table
+                      .class("w-full text-sm @4xl:table-fixed")
+                      .children(
+                        h.caption
+                          .class("sr-only")
+                          .children(
+                            "Audit log, newest first. Open a Git action to see each of its runs.",
+                          ),
+                        h.thead
+                          .class("border-b border-line text-xs text-ink-muted")
+                          .children(
+                            h.tr.children(
+                              heading("When", "text-start @4xl:w-40"),
+                              heading("Action"),
+                              heading("Machines", `w-1/4 text-start ${hiddenWhenNarrow}`),
+                              heading("Result", `w-36 text-start ${hiddenWhenNarrow}`),
+                              heading("Duration", `w-28 text-end ${hiddenWhenNarrow}`),
+                            ),
+                          ),
+                        h.tbody
+                          .class("divide-y divide-line")
+                          .children(
+                            state.value.entries.map((entry, index) =>
+                              entry._tag === "Batch"
+                                ? batchRow(h, entry.batch, route)
+                                : eventRow(h, entry, index),
+                            ),
+                          ),
+                      ),
                   ),
-            ),
+                state.value.hasMore &&
+                  h.div
+                    .class("mt-4 flex justify-center")
+                    .children(
+                      limit < activityLimit
+                        ? Button(h, { onPress: Message.RequestedOlder() }).children("Show older")
+                        : h.a
+                            .attr("href", olderHref(route, state.value.entries))
+                            .class(linkClass)
+                            .children("Show older entries"),
+                    ),
+              ),
           BatchDetailPanel(h, route),
         ],
       });
