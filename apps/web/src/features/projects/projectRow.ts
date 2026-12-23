@@ -67,7 +67,14 @@ function identity<M>(h: Html.H<M>, item: OverviewProject, compact: boolean) {
             (compact ? "" : "size-9 rounded-lg bg-fill"),
         )
         .onMount(sharedElement({ name: "project-icon-" + projectId }))
-        .children(PickedIcon(h, { icon: item.icon, fallback: "project", className: "size-5" })),
+        .children(
+          PickedIcon(h, {
+            key: projectId,
+            icon: item.icon,
+            fallback: "project",
+            className: "size-5",
+          }),
+        ),
       h.span.class("min-w-0").children(
         h.span
           .onMount(sharedElement({ name: "project-name-" + projectId }))
@@ -105,7 +112,7 @@ function repositoriesCell<M>(
     : RepositoryTallies(h, repositories, className);
 }
 
-function machinesCell<M>(h: Html.H<M>, { machines }: OverviewProject) {
+function machinesCell<M>(h: Html.H<M>, { project, machines }: OverviewProject) {
   if (machines.length === 0) {
     return emptyCell(h, { column: "machines", label: "No machines" });
   }
@@ -123,7 +130,7 @@ function machinesCell<M>(h: Html.H<M>, { machines }: OverviewProject) {
           .children(
             machine === null
               ? icon(h, "machine")
-              : MachineArt(h, { key: "art", machine, className: "w-6" }),
+              : MachineArt(h, { key: `${project.projectId}-${id}`, machine, className: "w-6" }),
             h.span.class("sr-only").children(`On ${label} `),
           ),
       ),
@@ -163,7 +170,7 @@ function servicesCell<M>(h: Html.H<M>, { services }: OverviewProject) {
 
 function activityCell<M>(
   h: Html.H<M>,
-  { lastCommit, repositories }: OverviewProject,
+  { project, lastCommit, repositories }: OverviewProject,
   compact: boolean,
 ) {
   if (lastCommit === null) {
@@ -184,10 +191,12 @@ function activityCell<M>(
         .children(
           h.span
             .class("@max-machines:hidden")
-            .children(RelativeTime(h, { key: "phrase", props: { at } })),
+            .children(RelativeTime(h, { key: project.projectId, props: { at } })),
           h.span
             .class("@machines:hidden")
-            .children(RelativeTime(h, { key: "age", props: { at, format: "age" } })),
+            .children(
+              RelativeTime(h, { key: `${project.projectId}-age`, props: { at, format: "age" } }),
+            ),
         ),
       h.span.class(detailNote(compact)).children(subject),
     );

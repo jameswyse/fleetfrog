@@ -171,7 +171,12 @@ export const ProjectEditor = Html.component({
               h.span
                 .class("grid size-9 place-items-center rounded-lg bg-accent-soft text-accent-text")
                 .children(
-                  PickedIcon(h, { icon: model.icon, fallback: "project", className: "size-5" }),
+                  PickedIcon(h, {
+                    key: "icon",
+                    icon: model.icon,
+                    fallback: "project",
+                    className: "size-5",
+                  }),
                 ),
               "Project icon",
               h.span

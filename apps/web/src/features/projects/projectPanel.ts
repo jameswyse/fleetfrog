@@ -92,6 +92,7 @@ export function projectPanel<UsageServices, EditorServices>(
             .on("click", Message.Opened({ page: detailsPage(snapshot, project) }))
             .children(
               PickedIcon(h, {
+                key: project.projectId,
                 icon: appearance?.icon ?? null,
                 fallback: "project",
                 className: "size-7",

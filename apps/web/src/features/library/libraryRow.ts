@@ -124,7 +124,8 @@ export function libraryRow<M>(
     h.span.key(column).class("min-w-0 truncate " + columnWidths[column] + className);
 
   const cells = {
-    project: () => cell("project", "").children(projectLabel(h, projectOf(places, item.project))),
+    project: () =>
+      cell("project", "").children(projectLabel(h, item.item, projectOf(places, item.project))),
     version: () =>
       cell("version", "tabular-nums").children(
         versionLabel(item.version),

@@ -55,7 +55,7 @@ export function TopSessions<M>(
                   h.span
                     .attr("aria-hidden", "true")
                     .class("grid w-7 place-items-center text-ink-muted max-sm:hidden")
-                    .children(GroupPicture(h, { by: "project", id: project, names })),
+                    .children(GroupPicture(h, { key: session, by: "project", id: project, names })),
                   h.span
                     .class("grid min-w-0 gap-y-0.5")
                     .children(

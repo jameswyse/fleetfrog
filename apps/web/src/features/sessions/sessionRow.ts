@@ -59,14 +59,14 @@ export const sessionColumnWidths = {
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
-export function projectLabel<M>(h: Html.H<M>, { name, icon, group }: SessionProject) {
+export function projectLabel<M>(h: Html.H<M>, key: string, { name, icon, group }: SessionProject) {
   return h.span
     .attr("data-color", group?.color ?? "none")
     .class("flex min-w-0 items-center gap-2")
     .children(
       h.span
         .class("group-mark")
-        .children(PickedIcon(h, { icon, fallback: "project", className: "size-4" })),
+        .children(PickedIcon(h, { key, icon, fallback: "project", className: "size-4" })),
       h.span.class("truncate").children(name),
     );
 }
@@ -226,7 +226,7 @@ export function sessionLink<M>(
       h.span
         .key("project")
         .class(cellClass + wideOnly + sessionColumnWidths.project)
-        .children(projectLabel(h, projectOf(places, item.project))),
+        .children(projectLabel(h, item.session, projectOf(places, item.project))),
     machine: () =>
       h.span
         .key("machine")
@@ -254,7 +254,7 @@ export function sessionLink<M>(
             ? h.span.class("sr-only").children("Last activity unknown")
             : [
                 h.span.class("@machines:sr-only").children("Active "),
-                RelativeTime(h, { key: "active", props: { at: active } }),
+                RelativeTime(h, { key: item.session, props: { at: active } }),
               ],
         ),
     started: () =>
