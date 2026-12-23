@@ -10,6 +10,7 @@
     "./dashboard/*": "./src/dashboard/*.ts",
     "./domain/*": "./src/domain/*.ts",
     "./domain/history.recorded.json": "./src/domain/history.recorded.json",
+    "./library/*": "./src/library/*.ts",
     "./pairing/*": "./src/pairing/*.ts"
   },
   "scripts": {

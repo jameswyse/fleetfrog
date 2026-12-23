@@ -1,0 +1,57 @@
+import { Effect, SubscriptionRef } from "effect";
+
+import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
+
+import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { rpcStorage } from "../persistence/storageFailure.ts";
+import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
+import { whyUnavailable } from "./installedLibrary.ts";
+import { findMissingFiles, LibraryUpkeep } from "./libraryUpkeep.ts";
+import {
+  editItem,
+  erase,
+  readMissingFiles,
+  readTrash,
+  restore,
+  savePreview,
+  trash,
+} from "./manageLibrary.ts";
+import { readCounts, readItem, readItems, readNeighbours } from "./readLibrary.ts";
+import { cancelSave, startSave } from "./saveToLibrary.ts";
+
+export const readStatus = Effect.gen(function* () {
+  const { settings } = yield* LibrarySettingsStore;
+
+  return {
+    unavailable: yield* whyUnavailable,
+    ...(yield* SubscriptionRef.get(settings)),
+  };
+});
+
+const sweepSoon = LibraryUpkeep.use((upkeep) => upkeep.sweepSoon);
+
+export const LibraryHandlers = LibraryRpcs.toLayer({
+  LibraryItems: readItems,
+  LibraryCounts: readCounts,
+  LibraryItem: readItem,
+  LibraryNeighbours: readNeighbours,
+  LibraryStatus: () => readStatus.pipe(rpcStorage),
+  StartLibrarySave: (input) => startSave(input).pipe(rpcStorage),
+  CancelLibrarySave: (input) => cancelSave(input).pipe(Effect.andThen(sweepSoon)),
+  EditLibraryItem: editItem,
+  SaveLibraryPreview: savePreview,
+  LibraryTrash: readTrash,
+  TrashFromLibrary: trash,
+  RestoreToLibrary: restore,
+  EraseFromLibrary: (input) => erase(input).pipe(Effect.andThen(sweepSoon)),
+  MissingLibraryFiles: () =>
+    Effect.gen(function* () {
+      const { owner } = yield* requireOwner;
+      yield* findMissingFiles(owner).pipe(
+        Effect.catchTag("LibraryUnavailable", () => Effect.void),
+        rpcStorage,
+      );
+
+      return yield* readMissingFiles();
+    }),
+});

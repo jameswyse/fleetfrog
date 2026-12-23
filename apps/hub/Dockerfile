@@ -27,8 +27,8 @@ RUN apt-get update \
 # Match the uid and gid of the official Node.js image's user, which owns existing data volumes.
 RUN groupadd --gid 1000 node \
     && useradd --uid 1000 --gid node --create-home --shell /usr/sbin/nologin node \
-    && mkdir /data \
-    && chown node:node /data
+    && mkdir /data /library \
+    && chown node:node /data /library
 # The runtime stage needs Node.js but not pnpm, so it takes the binary pnpm installed.
 COPY --from=build /repo/node_modules/.bin/node /usr/local/bin/node
 COPY --from=build /deploy/node_modules ./node_modules
@@ -36,7 +36,8 @@ COPY --from=build /repo/apps/hub/dist ./dist
 COPY --from=build /repo/apps/web/dist ./web
 ENV NODE_ENV=production \
     FLEETFROG_DATA_DIR=/data \
-    FLEETFROG_WEB_ROOT=/app/web
+    FLEETFROG_WEB_ROOT=/app/web \
+    UV_THREADPOOL_SIZE=16
 USER node
 VOLUME /data
 EXPOSE 7420 7421

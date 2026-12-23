@@ -1,0 +1,756 @@
+import { randomUUID } from "node:crypto";
+import * as fs from "node:fs/promises";
+import path from "node:path";
+
+import { Array as Arr, Effect } from "effect";
+import { assert, test } from "ubqtest";
+
+import {
+  libraryPreviewAddress,
+  maximumFileBytes,
+  type FilesUnavailable,
+  type LibrarySave,
+} from "@fleetfrog/protocol/library/libraryItem";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { describe, librarySetup, newest, sha256, type Contents } from "./testLibrary.ts";
+
+const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
+const report = { "report.md": "# Lid report\n\nThe orchard lid fits.\n" };
+const list = { sort: newest };
+
+const filesIn = (folder: string) =>
+  Effect.promise(async () => {
+    const entries = await fs.readdir(folder, { recursive: true, withFileTypes: true });
+
+    return entries
+      .filter((entry) => entry.isFile())
+      .map((entry) => path.relative(folder, path.join(entry.parentPath, entry.name)))
+      .filter((name) => !name.startsWith("."));
+  });
+
+const newItem = (contents: Contents, project: string | null = null): LibrarySave => ({
+  save: randomUUID(),
+  to: { _tag: "New", title: "Lid drawing", project },
+  files: describe(contents),
+});
+
+test(
+  "a version appears only once every file has arrived, with its original contents and names",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, start, put, download, libraryDirectory, project } =
+        yield* librarySetup;
+
+      const photo = new Uint8Array(700_000).fill(7);
+      const contents = { "notes/size report.md": report["report.md"], "photo 100%.png": photo };
+      const input = newItem(contents, project);
+      const { address, item, waiting } = yield* start(editor.client, input);
+      assert.deepEqual(waiting, Object.keys(contents));
+      assert.match(yield* put(address, "photo 100%.png", photo), {
+        _tag: "Uploading",
+        address,
+        waiting: ["notes/size report.md"],
+      });
+      assert.deepEqual((yield* dashboard("LibraryItems", list)).items, []);
+      assert.equal(
+        (yield* Effect.flip(dashboard("LibraryItem", { item })))._tag,
+        "LibraryItemMissing",
+      );
+      const saved = yield* put(address, "notes/size report.md", report["report.md"]);
+      assert.deepEqual(saved, { _tag: "Saved", save: input.save, item, version: 1 });
+
+      assert.match(yield* dashboard("LibraryItems", list), {
+        items: [
+          {
+            item,
+            title: "Lid drawing",
+            project,
+            version: 1,
+            kind: "document",
+            files: 2,
+            size: 700_000 + report["report.md"].length,
+            savedBy: editor.id,
+            source: null,
+            filesMissing: false,
+            lead: { path: "notes/size report.md", mediaType: "text/markdown" },
+            excerpt: report["report.md"],
+          },
+        ],
+        next: null,
+      });
+
+      const response = yield* download({ item, version: 1 }, "photo 100%.png");
+      assert.equal(response.status, 200);
+      assert.equal(
+        sha256(new Uint8Array(yield* Effect.promise(() => response.arrayBuffer()))),
+        sha256(photo),
+      );
+
+      const stored = yield* filesIn(path.join(libraryDirectory, "items", item));
+      assert.deepEqual(stored.map((name) => name.split("/").slice(1).join("/")).toSorted(), [
+        "notes/size report.md",
+        "photo 100%.png",
+      ]);
+      assert.deepEqual(yield* filesIn(path.join(libraryDirectory, "incoming")), []);
+    }),
+  ),
+);
+
+test(
+  "saves made from an out-of-date version are refused, even when both were started in time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, save, start, put, libraryDirectory, libraryUpkeep } =
+        yield* librarySetup;
+
+      const { item } = yield* save(report);
+
+      const next = (text: string) => ({
+        save: randomUUID(),
+        to: { _tag: "Version", item, expectedVersion: 1, title: `Lid ${text}` } as const,
+        files: describe({ "report.md": text }),
+      });
+
+      const [first, second] = [next("first"), next("second")];
+      const firstUpload = yield* start(editor.client, first);
+      const secondUpload = yield* start(editor.client, second);
+      assert.match(yield* put(firstUpload.address, "report.md", "first"), {
+        _tag: "Saved",
+        version: 2,
+      });
+      assert.match(yield* put(secondUpload.address, "report.md", "second"), {
+        _tag: "LibraryVersionOutOfDate",
+        latest: 2,
+      });
+      assert.match(yield* Effect.flip(editor.client("StartLibrarySave", next("third"))), {
+        _tag: "LibraryVersionOutOfDate",
+        latest: 2,
+      });
+      const { title, versions } = yield* dashboard("LibraryItem", { item });
+      assert.equal(title, "Lid first");
+      assert.deepEqual(
+        versions.map(({ version }) => version),
+        [2, 1],
+      );
+      yield* libraryUpkeep.sweep;
+      assert.equal((yield* filesIn(path.join(libraryDirectory, "items", item))).length, 2);
+    }),
+  ),
+);
+
+test(
+  "an interrupted save can be retried, and a damaged or undeclared file is refused",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, start, put, project } = yield* librarySetup;
+      const contents = { "a.txt": "first file", "b.txt": "second file" };
+      const input = newItem(contents);
+      const { address, item } = yield* start(editor.client, input);
+      assert.equal((yield* put(address, "a.txt", "fIrst file"))._tag, "LibraryUploadDamaged");
+      assert.equal((yield* put(address, "a.txt", "first"))._tag, "LibraryUploadDamaged");
+      assert.equal(
+        (yield* put(address, "a.txt", "first file and more"))._tag,
+        "LibraryUploadDamaged",
+      );
+      assert.equal((yield* put(address, "../a.txt", "first file"))._tag, "LibraryFileUnexpected");
+      assert.equal((yield* put(address, "c.txt", "first file"))._tag, "LibraryFileUnexpected");
+      yield* put(address, "a.txt", contents["a.txt"]);
+
+      const retried = yield* start(editor.client, input);
+      assert.match(retried, { item, waiting: ["b.txt"] });
+      assert.equal((yield* put(address, "b.txt", contents["b.txt"]))._tag, "LibraryUploadClosed");
+      assert.match(yield* put(retried.address, "a.txt", contents["a.txt"]), { waiting: ["b.txt"] });
+      yield* put(retried.address, "b.txt", contents["b.txt"]);
+      const saved = { _tag: "Saved", save: input.save, item, version: 1 } as const;
+      assert.deepEqual(yield* editor.client("StartLibrarySave", input), saved);
+
+      for (const [client, changed] of [
+        [editor.client, { ...input, to: { ...input.to, title: "Another title" } }],
+        [dashboard, input],
+      ] as const) {
+        assert.equal((yield* Effect.flip(client("StartLibrarySave", changed)))._tag, "Conflict");
+      }
+
+      const unchecked = {
+        ...newItem(contents, project),
+        files: [{ path: "a.txt", size: 10 }] as const,
+      };
+
+      assert.match(yield* Effect.flip(editor.client("StartLibrarySave", unchecked)), {
+        _tag: "LibraryChecksumNeeded",
+        path: "a.txt",
+      });
+      const byHand = yield* start(dashboard, unchecked);
+      assert.equal((yield* put(byHand.address, "a.txt", "first file"))._tag, "Saved");
+
+      const cancelled = yield* start(editor.client, newItem(contents));
+      yield* editor.client("CancelLibrarySave", { save: cancelled.save });
+      assert.equal(
+        (yield* put(cancelled.address, "a.txt", contents["a.txt"]))._tag,
+        "LibraryUploadClosed",
+      );
+    }),
+  ),
+);
+
+test(
+  "a file still arriving when its save is cancelled, its item deleted or its client revoked is never published",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, start, put, beginPut, download, dashboard, libraryUpkeep, sql } =
+        yield* librarySetup;
+
+      const contents = { "a.txt": "first file", "b.txt": "second file" };
+      const input = newItem(contents);
+      const cancelled = yield* start(editor.client, input);
+      const arriving = yield* beginPut(cancelled.address, "a.txt", contents["a.txt"]);
+      yield* editor.client("CancelLibrarySave", input);
+      const again = yield* start(editor.client, input);
+      assert.equal((yield* arriving.finish)._tag, "LibraryUploadClosed");
+      assert.match(yield* put(again.address, "b.txt", contents["b.txt"]), { waiting: ["a.txt"] });
+      yield* put(again.address, "a.txt", contents["a.txt"]);
+      yield* libraryUpkeep.sweep;
+      const response = yield* download({ item: again.item, version: 1 }, "a.txt");
+      assert.equal(yield* Effect.promise(() => response.text()), contents["a.txt"]);
+
+      const late = yield* start(editor.client, {
+        ...newItem(report),
+        to: {
+          _tag: "Version",
+          item: again.item,
+          expectedVersion: 1,
+          title: "Renamed too late",
+        },
+      });
+
+      const arrivingLate = yield* beginPut(late.address, "report.md", report["report.md"]);
+      const deleted = { item: again.item, version: null };
+      yield* dashboard("TrashFromLibrary", deleted);
+      assert.equal((yield* arrivingLate.finish)._tag, "LibraryUploadClosed");
+      yield* dashboard("RestoreToLibrary", deleted);
+      assert.match(yield* dashboard("LibraryItem", { item: again.item }), {
+        title: "Lid drawing",
+        shown: { version: 1 },
+      });
+
+      const revoked = yield* start(editor.client, newItem(report));
+      const arrivingLater = yield* beginPut(revoked.address, "report.md", report["report.md"]);
+      yield* sql`delete from project_grants where id=${editor.id}`;
+      assert.equal((yield* arrivingLater.finish)._tag, "LibraryUploadClosed");
+      assert.deepEqual(
+        (yield* dashboard("LibraryItems", list)).items.map(({ item }) => item),
+        [again.item],
+      );
+    }),
+  ),
+);
+
+test(
+  "saves started together can't promise more space than the storage can spare",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, save, libraryDirectory, librarySettings } = yield* librarySetup;
+      yield* save(report);
+      yield* librarySettings.update({ maximumFileBytes: maximumFileBytes.highest });
+      const { bavail, bsize } = yield* Effect.promise(() => fs.statfs(libraryDirectory));
+      const size = Math.floor(bavail * bsize * 0.06);
+
+      const file = (index: number) => ({ path: `${index}.bin`, size, sha256: sha256("") });
+      const files = [file(0), ...Arr.makeBy(9, (index) => file(index + 1))] as const;
+
+      const replies = yield* Effect.forEach(
+        Arr.range(1, 4),
+        () =>
+          editor.client("StartLibrarySave", { ...newItem(report), files }).pipe(
+            Effect.catchTag("LibraryFull", Effect.succeed),
+            Effect.map(({ _tag }) => _tag),
+          ),
+        { concurrency: "unbounded" },
+      );
+
+      assert.deepEqual(replies.toSorted(), [
+        "LibraryFull",
+        "LibraryFull",
+        "LibraryFull",
+        "Uploading",
+      ]);
+    }),
+  ),
+);
+
+test(
+  "simultaneous uploads of one undeclared file can't leave contents that don't match its checksum",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, start, put, download } = yield* librarySetup;
+      const input = { ...newItem(report), files: [{ path: "a.txt", size: 8 }] as const };
+      const { address, item } = yield* start(dashboard, input);
+
+      const contents = ["contentA", "contentB", "contentC", "contentD"];
+      const checksums = new Map(contents.map((content) => [`"${sha256(content)}"`, content]));
+
+      const replies = yield* Effect.forEach(contents, (content) => put(address, "a.txt", content), {
+        concurrency: "unbounded",
+      });
+
+      assert(replies.some(({ _tag }) => _tag === "Saved"));
+      const response = yield* download({ item, version: 1 }, "a.txt");
+      const served = yield* Effect.promise(() => response.text());
+      assert.equal(checksums.get(response.headers.get("etag") ?? ""), served);
+    }),
+  ),
+);
+
+test(
+  "a client limited to one project can't learn that other items exist",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        editor,
+        reader,
+        dashboard,
+        grant,
+        owner,
+        signIn,
+        create,
+        project,
+        save,
+        put,
+        start,
+        download,
+        request,
+        sql,
+      } = yield* librarySetup;
+
+      const other = randomUUID();
+      yield* create(other, editor.client, "remote:example.test/other");
+
+      const limited = yield* grant(owner, {
+        _tag: "IssueReader",
+        id: randomUUID(),
+        label: "Selected",
+        projects: [project],
+      });
+
+      const saveTo = (to: string | null, title: string) =>
+        save(report, { to: { _tag: "New", title, project: to } });
+
+      const mine = yield* saveTo(project, "Mine");
+      const hidden = [yield* saveTo(other, "Other"), yield* saveTo(null, "No project")];
+      const image = { mediaType: "image/png", data: png } as const;
+
+      for (const { item, version } of [mine, ...hidden]) {
+        yield* dashboard("SaveLibraryPreview", { item, version, image });
+      }
+
+      const { client, env } = limited;
+      const headers = { authorization: `Bearer ${env.FLEETFROG_PROJECTS_TOKEN}` };
+      const seen = yield* client("LibraryItems", { ...list, text: "orchard lid" });
+      assert.deepEqual(
+        seen.items.map(({ item }) => item),
+        [mine.item],
+      );
+      assert.equal((yield* reader.client("LibraryItems", list)).items.length, 3);
+      assert.deepEqual(yield* client("LibraryCounts", {}), [
+        { kind: "document", project, machine: null, items: 1 },
+      ]);
+      assert.deepEqual(yield* client("LibraryNeighbours", { ...list, item: mine.item }), {
+        previous: null,
+        next: null,
+        position: 1,
+        total: 1,
+      });
+      assert.equal((yield* download(mine, "report.md", { headers })).status, 200);
+      const preview = yield* request(libraryPreviewAddress(mine.item, 1), { headers });
+      assert.equal(preview.status, 200);
+      assert(preview.headers.get("cache-control")?.includes("no-cache"));
+
+      const missing = randomUUID();
+      const absent = yield* Effect.flip(client("LibraryItem", { item: missing }));
+
+      for (const { item } of hidden) {
+        assert.deepEqual(yield* Effect.flip(client("LibraryItem", { item })), absent);
+        assert.deepEqual(yield* Effect.flip(client("LibraryItem", { item, version: 9 })), absent);
+        assert.equal(
+          (yield* Effect.flip(client("LibraryNeighbours", { ...list, item })))._tag,
+          "LibraryItemMissing",
+        );
+
+        const refused = yield* download({ item, version: 1 }, "report.md", { headers });
+        const nothing = yield* download({ item: missing, version: 1 }, "report.md", { headers });
+        assert.equal(refused.status, 404);
+        assert.deepEqual(
+          [...refused.headers].filter(([name]) => name !== "date"),
+          [...nothing.headers].filter(([name]) => name !== "date"),
+        );
+        assert.equal((yield* request(libraryPreviewAddress(item, 1), { headers })).status, 404);
+      }
+
+      const stranger = yield* signIn("stranger");
+      assert.equal(
+        (yield* download(mine, "report.md", { headers: { cookie: stranger } })).status,
+        404,
+      );
+      assert.equal((yield* download(mine, "report.md", { headers: {} })).status, 401);
+
+      for (const refused of [client, reader.client]) {
+        assert.equal(
+          (yield* Effect.flip(refused("StartLibrarySave", newItem(report))))._tag,
+          "Denied",
+        );
+        assert.equal((yield* Effect.flip(refused("LibraryTrash", {})))._tag, "Denied");
+      }
+
+      const target = { item: mine.item, version: null };
+
+      for (const change of ["TrashFromLibrary", "RestoreToLibrary", "EraseFromLibrary"] as const) {
+        assert.equal((yield* Effect.flip(editor.client(change, target)))._tag, "Denied");
+      }
+
+      const upload = yield* start(editor.client, newItem(report));
+      yield* sql`delete from project_grants where id=${editor.id}`;
+      assert.equal(
+        (yield* put(upload.address, "report.md", report["report.md"]))._tag,
+        "LibraryUploadClosed",
+      );
+    }),
+  ),
+);
+
+test(
+  "saved files are served so that none of them can run as the dashboard",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { save, download, request, owner } = yield* librarySetup;
+      const script = "<script>fetch('/client')</script>";
+
+      const saved = yield* save({
+        "index.html": script,
+        "drawing.svg": `<svg xmlns="http://www.w3.org/2000/svg">${script}</svg>`,
+        "notes.md": script,
+        "manual.pdf": "%PDF-1.7",
+        "tool.js": "alert(1)",
+        "unknown.xhtml": script,
+        'quote".bin': "bytes",
+      });
+
+      const expected = {
+        "index.html": ["text/plain; charset=utf-8", "inline"],
+        "drawing.svg": ["image/svg+xml", "inline"],
+        "notes.md": ["text/plain; charset=utf-8", "inline"],
+        "manual.pdf": ["application/pdf", "inline"],
+        "tool.js": ["text/plain; charset=utf-8", "inline"],
+        "unknown.xhtml": ["application/octet-stream", "attachment"],
+        'quote".bin': ["application/octet-stream", "attachment"],
+      } as const;
+
+      for (const [name, [type, shown]] of Object.entries(expected)) {
+        const { headers, status } = yield* download(saved, name);
+        assert.equal(status, 200);
+        assert.equal(headers.get("content-type"), type);
+        assert.equal(headers.get("content-disposition")?.split(";")[0], shown);
+        const attached = yield* download(saved, name, {}, "?download");
+        assert.equal(attached.headers.get("content-disposition")?.split(";")[0], "attachment");
+      }
+
+      const responses = [
+        yield* download(saved, "drawing.svg"),
+        yield* download(saved, "missing.svg"),
+        yield* download(saved, "drawing.svg", { headers: {} }),
+        yield* download(saved, "drawing.svg", { headers: { cookie: owner, range: "bytes=999-" } }),
+        yield* request(`/library-files/not-an-item/1/drawing.svg`, { headers: { cookie: owner } }),
+        yield* request(libraryPreviewAddress(saved.item, 1), { headers: { cookie: owner } }),
+      ];
+
+      assert.deepEqual(
+        responses.map(({ status }) => status),
+        [200, 404, 401, 416, 404, 404],
+      );
+
+      for (const { headers } of responses) {
+        const policy = headers.get("content-security-policy") ?? "";
+        assert(policy.split("; ").includes("sandbox"));
+        assert(policy.split("; ").includes("default-src 'none'"));
+        assert.equal(headers.get("x-content-type-options"), "nosniff");
+        assert.equal(headers.get("cross-origin-resource-policy"), "same-origin");
+      }
+    }),
+  ),
+);
+
+test(
+  "part of a file can be requested, and an unchanged file isn't sent again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { save, download, owner, libraryDirectory } = yield* librarySetup;
+      const saved = yield* save({ "clip.mp4": "0123456789" });
+
+      const get = Effect.fnUntraced(function* (
+        headers: Record<string, string>,
+        init: RequestInit = {},
+      ) {
+        const response = yield* download(saved, "clip.mp4", {
+          ...init,
+          headers: { cookie: owner, ...headers },
+        });
+
+        return [
+          response.status,
+          response.headers.get("content-range"),
+          yield* Effect.promise(() => response.text()),
+        ];
+      });
+
+      const etag = `"${sha256("0123456789")}"`;
+      assert.deepEqual(yield* get({ range: "bytes=2-5" }), [206, "bytes 2-5/10", "2345"]);
+      assert.deepEqual(yield* get({ range: "bytes=7-" }), [206, "bytes 7-9/10", "789"]);
+      assert.deepEqual(yield* get({ range: "bytes=-3" }), [206, "bytes 7-9/10", "789"]);
+      assert.deepEqual(yield* get({ range: "bytes=8-99" }), [206, "bytes 8-9/10", "89"]);
+      assert.deepEqual(yield* get({ range: "bytes=10-" }), [416, "bytes */10", ""]);
+      assert.deepEqual(yield* get({ range: "bytes=0-1,4-5" }), [200, null, "0123456789"]);
+      assert.deepEqual(yield* get({ range: "bytes=2-5", "if-range": '"old"' }), [
+        200,
+        null,
+        "0123456789",
+      ]);
+      assert.deepEqual(yield* get({ range: "bytes=2-5", "if-range": etag }), [
+        206,
+        "bytes 2-5/10",
+        "2345",
+      ]);
+      assert.deepEqual(yield* get({ "if-none-match": etag }), [304, null, ""]);
+      assert.deepEqual(yield* get({}, { method: "HEAD" }), [200, null, ""]);
+
+      const [clip] = yield* filesIn(libraryDirectory);
+      assert(clip);
+      yield* Effect.promise(() => fs.truncate(path.join(libraryDirectory, clip), 5));
+      assert.equal((yield* get({}, { method: "HEAD" }))[0], 404);
+    }),
+  ),
+);
+
+test(
+  "deleted items wait in the trash, and erasing them removes their files and nothing a link points to",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, reader, dashboard, save, download, libraryDirectory, libraryUpkeep, sql } =
+        yield* librarySetup;
+
+      const saved = yield* save(report);
+      const { item } = saved;
+      const only = { item, version: 1 };
+      assert.equal(
+        (yield* Effect.flip(dashboard("TrashFromLibrary", only)))._tag,
+        "LibraryOnlyVersion",
+      );
+      yield* save({ "report.md": "Second" }, { to: { _tag: "Version", item, expectedVersion: 1 } });
+      assert.equal(
+        (yield* Effect.flip(dashboard("EraseFromLibrary", only)))._tag,
+        "LibraryVersionMissing",
+      );
+      yield* dashboard("TrashFromLibrary", only);
+      assert.equal(
+        (yield* Effect.flip(reader.client("LibraryItem", only)))._tag,
+        "LibraryVersionMissing",
+      );
+      assert.match(yield* dashboard("LibraryTrash", {}), [{ item, version: 1, versions: 1 }]);
+      yield* dashboard("RestoreToLibrary", only);
+      assert.equal((yield* dashboard("LibraryItem", { item })).versions.length, 2);
+
+      const whole = { item, version: null };
+      const headers = { authorization: `Bearer ${reader.env.FLEETFROG_PROJECTS_TOKEN}` };
+      yield* dashboard("TrashFromLibrary", whole);
+      assert.deepEqual((yield* reader.client("LibraryItems", list)).items, []);
+      assert.equal(
+        (yield* Effect.flip(reader.client("LibraryItem", { item })))._tag,
+        "LibraryItemMissing",
+      );
+      assert.equal((yield* download(saved, "report.md", { headers })).status, 404);
+      assert.equal((yield* download(saved, "report.md")).status, 200);
+      assert((yield* dashboard("LibraryItem", { item })).trashedAt);
+      assert.match(
+        yield* Effect.flip(
+          editor.client("StartLibrarySave", {
+            ...newItem(report),
+            to: { _tag: "Version", item, expectedVersion: 2 },
+          }),
+        ),
+        { _tag: "LibraryItemMissing" },
+      );
+
+      const kept = yield* save({ ...report, "photos/lid/top.txt": "The top" });
+      yield* dashboard("TrashFromLibrary", { item: kept.item, version: null });
+      yield* sql`update library_items set trashed_at=now()-interval '29 days' where id=${kept.item}`;
+      yield* sql`update library_items set trashed_at=now()-interval '31 days' where id=${item}`;
+      yield* libraryUpkeep.sweep;
+      assert.match(yield* dashboard("LibraryTrash", {}), [{ item: kept.item }]);
+      const items = path.join(libraryDirectory, "items");
+      assert.deepEqual(yield* Effect.promise(() => fs.readdir(items)), [kept.item]);
+
+      const elsewhere = path.join(libraryDirectory, "elsewhere");
+      const folder = path.join(items, kept.item);
+      const [version] = yield* Effect.promise(() => fs.readdir(folder));
+      assert(version);
+      yield* Effect.promise(() => fs.rename(path.join(folder, version), elsewhere));
+      yield* Effect.promise(() => fs.symlink(elsewhere, path.join(folder, version)));
+      const linked = yield* filesIn(elsewhere);
+
+      yield* dashboard("EraseFromLibrary", { item: kept.item, version: null });
+      yield* libraryUpkeep.sweep;
+      assert.deepEqual(yield* Effect.promise(() => fs.readdir(items)), []);
+      assert.deepEqual(yield* filesIn(elsewhere), linked);
+    }),
+  ),
+);
+
+test(
+  "when the storage goes away, files are refused, nothing is written or erased, and lists still work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, dashboard, save, start, put, download, libraryDirectory, libraryUpkeep } =
+        yield* librarySetup;
+
+      assert.match(yield* dashboard("LibraryStatus", {}), { unavailable: null });
+      const saved = yield* save(report);
+      const erased = yield* save(report);
+      const upload = yield* start(editor.client, newItem(report));
+      const target = { item: erased.item, version: null };
+      const away = `${libraryDirectory}-away`;
+      yield* Effect.promise(() => fs.rename(libraryDirectory, away));
+
+      const refuse = Effect.fnUntraced(function* (reason: FilesUnavailable) {
+        const unavailable = { _tag: "LibraryUnavailable", reason } as const;
+        assert.match(yield* dashboard("LibraryStatus", {}), { unavailable: reason });
+        assert.match(
+          yield* Effect.flip(editor.client("StartLibrarySave", newItem(report))),
+          unavailable,
+        );
+        assert.match(yield* put(upload.address, "report.md", report["report.md"]), unavailable);
+        assert.match(yield* Effect.flip(libraryUpkeep.sweep), unavailable);
+      });
+
+      yield* refuse("NotFound");
+      assert.equal((yield* download(saved, "report.md")).status, 503);
+      yield* Effect.promise(() => fs.mkdir(libraryDirectory));
+      yield* refuse("NotFound");
+      assert.deepEqual(yield* Effect.promise(() => fs.readdir(libraryDirectory)), []);
+      yield* Effect.promise(() =>
+        fs.writeFile(path.join(libraryDirectory, ".fleetfrog-library"), randomUUID()),
+      );
+      yield* refuse("AnotherLibrary");
+      assert.equal((yield* dashboard("LibraryItems", list)).items.length, 2);
+      assert.deepEqual(yield* dashboard("MissingLibraryFiles", {}), []);
+      yield* dashboard("TrashFromLibrary", target);
+      yield* dashboard("EraseFromLibrary", target);
+
+      yield* Effect.promise(() => fs.rm(libraryDirectory, { recursive: true }));
+      yield* Effect.promise(() => fs.rename(away, libraryDirectory));
+      assert.equal((yield* download(saved, "report.md")).status, 200);
+      assert.equal((yield* put(upload.address, "report.md", report["report.md"]))._tag, "Saved");
+      yield* libraryUpkeep.sweep;
+      const items = path.join(libraryDirectory, "items");
+      assert.deepEqual(
+        (yield* Effect.promise(() => fs.readdir(items))).toSorted(),
+        [saved.item, upload.item].toSorted(),
+      );
+    }),
+  ),
+);
+
+test(
+  "starting again with empty storage lists every lost file and forgets unfinished saves",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        editor,
+        dashboard,
+        save,
+        start,
+        put,
+        libraryDirectory,
+        libraryUpkeep,
+        runScript,
+        sql,
+      } = yield* librarySetup;
+
+      const lost = yield* save(report);
+      const unfinished = newItem({ "a.txt": "a", "b.txt": "b" });
+      yield* put((yield* start(editor.client, unfinished)).address, "a.txt", "a");
+      yield* libraryUpkeep.sweep;
+
+      yield* Effect.promise(() => fs.rm(libraryDirectory, { recursive: true }));
+      yield* Effect.promise(() => fs.mkdir(libraryDirectory));
+      yield* runScript("empty-library.sql");
+
+      const [missing] =
+        yield* sql`select count(*)::integer as files from library_files where missing`;
+
+      assert.deepEqual(missing, { files: 1 });
+
+      const upload = yield* start(editor.client, newItem(report));
+      yield* libraryUpkeep.sweep;
+      assert.equal((yield* put(upload.address, "report.md", report["report.md"]))._tag, "Saved");
+      assert.match(yield* dashboard("MissingLibraryFiles", {}), [
+        { item: lost.item, paths: ["report.md"] },
+      ]);
+      assert.match(yield* start(editor.client, unfinished), { waiting: ["a.txt", "b.txt"] });
+    }),
+  ),
+);
+
+test(
+  "after an older database is restored, only files it had already erased go and missing files are listed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const {
+        editor,
+        dashboard,
+        save,
+        start,
+        put,
+        download,
+        libraryDirectory,
+        libraryUpkeep,
+        runScript,
+        sql,
+      } = yield* librarySetup;
+
+      const restored = yield* save(report);
+      const lost = yield* save({ "a.txt": "a", "b.txt": "b" });
+      const erased = yield* save(report);
+      yield* sql`delete from library_items where id=${erased.item}`;
+
+      const finishedLater = yield* start(editor.client, newItem(report));
+      yield* put(finishedLater.address, "report.md", report["report.md"]);
+      yield* sql`update library_versions set number=null,saved_at=null,token_hash='x',expires_at=now()-interval '2 days' where item_id=${finishedLater.item}`;
+      yield* sql`update library_items set last_version=0 where id=${finishedLater.item}`;
+      yield* sql`update library_items set trashed_at=now()-interval '40 days' where id=${restored.item}`;
+      yield* runScript("restored-library.sql");
+      yield* libraryUpkeep.sweep;
+
+      const items = path.join(libraryDirectory, "items");
+      assert.deepEqual(
+        (yield* Effect.promise(() => fs.readdir(items))).toSorted(),
+        [restored.item, lost.item, finishedLater.item].toSorted(),
+      );
+      assert.match(yield* dashboard("LibraryTrash", {}), [{ item: restored.item }]);
+
+      const [folder] = yield* Effect.promise(() => fs.readdir(path.join(items, lost.item)));
+      assert(folder);
+      const file = path.join(items, lost.item, folder, "b.txt");
+      yield* Effect.promise(() => fs.rm(file));
+      yield* libraryUpkeep.checkFiles;
+      assert.match(yield* dashboard("MissingLibraryFiles", {}), [
+        { item: lost.item, version: 1, paths: ["b.txt"] },
+      ]);
+      assert.match(yield* dashboard("LibraryItem", { item: lost.item }), {
+        versions: [{ filesMissing: true }],
+        shown: { files: [{ missing: false }, { missing: true }] },
+      });
+      assert.equal((yield* download(lost, "b.txt")).status, 404);
+      yield* Effect.promise(() => fs.writeFile(file, "b"));
+      assert.deepEqual(yield* dashboard("MissingLibraryFiles", {}), []);
+    }),
+  ),
+);

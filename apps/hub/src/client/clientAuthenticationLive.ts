@@ -166,6 +166,11 @@ export const authenticateClient = Effect.fn(
   });
 });
 
+export const authenticate = (headers: Headers.Headers) =>
+  headers.authorization === undefined
+    ? authenticateBrowser(headers)
+    : authenticateClient(headers.authorization);
+
 export const ClientAuthenticationLive = Layer.effect(ClientAuthentication)(
   Effect.gen(function* () {
     const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
@@ -186,11 +191,10 @@ export const ClientAuthenticationLive = Layer.effect(ClientAuthentication)(
 
         const { headers } = request.value;
 
-        const caller = yield* (
-          headers.authorization === undefined
-            ? authenticateBrowser(headers)
-            : authenticateClient(headers.authorization)
-        ).pipe(Effect.provideContext(context), rpcStorage);
+        const caller = yield* authenticate(headers).pipe(
+          Effect.provideContext(context),
+          rpcStorage,
+        );
 
         return yield* Effect.provideService(effect, CurrentCaller, caller);
       }).pipe(

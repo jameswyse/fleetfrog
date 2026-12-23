@@ -14,12 +14,14 @@ export default Alchemy.Stack(
     const mode = yield* Config.Literals(["bootstrap", "private", "publish"], "FLEETFROG_MODE");
 
     const image = yield* Config.NonEmptyString("FLEETFROG_IMAGE");
+    const library = yield* Config.NonEmptyString("FLEETFROG_LIBRARY");
     const stack = yield* Alchemy.Stack;
     const access = yield* Docker.Network("HubAccess", { driver: "overlay" });
 
     const environment = {
       FLEETFROG_HOST: "0.0.0.0",
       FLEETFROG_AGENT_PORT: "17421",
+      FLEETFROG_LIBRARY_DIR: "/library",
       FLEETFROG_DATABASE_URL: yield* Config.Redacted("FLEETFROG_DATABASE_URL"),
       ALCHEMY_DIR: "/tmp/.alchemy",
       ALCHEMY_PHASE: "runtime",
@@ -34,7 +36,10 @@ export default Alchemy.Stack(
         labels: { "fleetfrog.deployment": randomUUID() },
         replicas: 1,
         networks: mode === "publish" ? [network, { name: access.name }] : [network],
-        volumes: [{ hostPath: "fleetfrog-hub", containerPath: "/data" }],
+        volumes: [
+          { hostPath: "fleetfrog-hub", containerPath: "/data" },
+          { hostPath: library, containerPath: "/library" },
+        ],
         ports:
           mode === "publish"
             ? [

@@ -16,6 +16,43 @@ storage() {
   bash tools/hosting/storage.sh "$@"
 }
 
+library_source() {
+  if [[ -s $state/library ]]; then cat "$state/library"; else echo fleetfrog-library; fi
+}
+
+move_library() {
+  local folder=$1 installation
+  [[ $folder = /* && $folder != *[,:]* && -d $folder && $(realpath "$folder")/ != "$PWD/"* && $(realpath "$folder")/ != "$(realpath "$state")/"* ]] ||
+    fail "Choose an existing absolute folder outside the checkout and installation directory, with no comma or colon in its path."
+  folder=$(realpath "$folder")
+  installation=$(admin -Atc 'SELECT installation FROM hub.library_storage WHERE claimed') ||
+    fail "The Library's records couldn't be read. Nothing was changed."
+  docker run --rm --network none --user 1000:1000 --entrypoint sh \
+    --volume "$(library_source):/library:ro" --mount "type=bind,source=$folder,target=/to" "$(cat "$state/image")" -ec '
+      installation=$1
+      check=$(mktemp /to/.fleetfrog-check.XXXXXX)
+      rm "$check"
+      [ -z "$installation" ] || [ "$(cat /to/.fleetfrog-library)" = "$installation" ]
+      if [ -n "$installation" ] && [ -e /library/.fleetfrog-library ]; then
+        for copy in library to; do
+          (cd "/$copy" && find items -type f -printf "%s %p\n") > "/tmp/$copy"
+          LC_ALL=C sort -o "/tmp/$copy" "/tmp/$copy"
+        done
+        [ -z "$(LC_ALL=C comm -23 /tmp/library /tmp/to)" ]
+      fi
+      [ -z "$installation" ] || mkdir -p /to/incoming
+    ' sh "$installation" >/dev/null 2>&1 ||
+    fail "User 1000 must be able to write to $folder, and it must hold a complete copy of the current Library, including its hidden files. Nothing was changed."
+  printf '%s\n' "$folder" > "$state/library.tmp"
+  mv "$state/library.tmp" "$state/library"
+  echo "The Library will use $folder from the next start. The earlier files were left in place."
+}
+
+start_library_empty() {
+  hub_sql < apps/hub/sql/empty-library.sql >/dev/null 2>&1 || fail "The Library was not changed."
+  echo "The next save will set up the Library's storage again. Earlier items keep their details without their files, and unfinished saves must start again."
+}
+
 lock_installation() {
   exec 9< "$state"
   flock -n 9 || fail "Another operation is in progress."
@@ -51,9 +88,12 @@ deploy() (
   local password
   export FLEETFROG_MODE="$1"
   shift
-  export FLEETFROG_IMAGE
+  export FLEETFROG_IMAGE FLEETFROG_LIBRARY
   FLEETFROG_IMAGE=$(cat "$state/image")
+  FLEETFROG_LIBRARY=$(library_source)
   docker image inspect "$FLEETFROG_IMAGE" >/dev/null
+  docker run --rm --network none --entrypoint true --volume "$FLEETFROG_LIBRARY:/library" "$FLEETFROG_IMAGE" ||
+    fail "Docker can't open the Library's storage at $FLEETFROG_LIBRARY."
   : > "$state/backup"
   password=$(cat "$state/hub")
   export FLEETFROG_DATABASE_URL="postgresql://fleetfrog_hub:$password@postgres:5432/fleetfrog"
@@ -183,6 +223,8 @@ restore_apps() {
   docker image load -i "$backup/runner.tar" >/dev/null
   hub_sql < apps/hub/sql/quarantine.sql > "$state/access.tmp" 2>/dev/null ||
     fail "Quarantine failed. Keep this manager offline and retry on a fresh one."
+  hub_sql < apps/hub/sql/restored-library.sql >/dev/null 2>&1 ||
+    fail "The Library couldn't be prepared. Keep this manager offline and retry on a fresh one."
   mv "$state/access.tmp" "$state/access"
   echo "Review the private access report and newer removal records. The applications are offline."
 }
@@ -234,12 +276,20 @@ case ${1:-} in
         backup_apps
         ;;
       upgrade) upgrade ;;
+      library)
+        [[ -z $(task_id Hub) && -z $(task_id RunnerPool) ]] || fail "Stop the hub and runner before changing the Library's storage."
+        if [[ ${2:-} == empty ]]; then
+          start_library_empty
+        else
+          move_library "${2:?Choose a folder for the Library, or empty}"
+        fi
+        ;;
       start) deploy private --force ;;
       publish)
         [[ -n $(task_id Hub) && -n $(task_id RunnerPool) ]] || fail "Start privately before publishing."
         deploy publish
         ;;
-      *) fail "Choose install, check, backup, restore, approve, stop, start, upgrade or publish." ;;
+      *) fail "Choose install, check, backup, restore, approve, stop, start, upgrade, library or publish." ;;
     esac
     ;;
 esac
