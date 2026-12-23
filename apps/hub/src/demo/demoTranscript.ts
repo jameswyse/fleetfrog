@@ -63,6 +63,15 @@ function claudeUsage(responses: ReadonlyArray<Response>) {
   }));
 }
 
+function deepseekUsage(responses: ReadonlyArray<Response>) {
+  return responses.map(({ id, cached, added, output }) => ({
+    request: null,
+    response: { message: id, uncached: added, cached, cacheWrite: null, output, reasoning: null },
+    last: null,
+    total: null,
+  }));
+}
+
 function codexUsage(responses: ReadonlyArray<Response>) {
   let total = { input: 0, cached: 0, output: 0, reasoning: 0 };
 
@@ -90,7 +99,11 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
   const { id, agent, folder, startedAt, minutes, turns } = recording;
   const { tool, model } = demoAgents[agent];
   const responses = modelResponses(recording);
-  const usages = tool === "codex" ? codexUsage(responses) : claudeUsage(responses);
+
+  const usages = { codex: codexUsage, "claude-code": claudeUsage, deepseek: deepseekUsage }[tool](
+    responses,
+  );
+
   const perTurn = Math.ceil(usages.length / turns.length);
 
   const events: Event[] = [{ kind: "session", at: null, model: null, turn: null, body: folder }];

@@ -5,14 +5,13 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { describeWindow, tellApart } from "./limitsView.ts";
 
-import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
 
 const pond = MachineId.make("00000000-0000-4000-8000-000000000001");
 const kiln = MachineId.make("00000000-0000-4000-8000-000000000002");
 const names = (machine: MachineId) => (machine === pond ? "Pond" : "Kiln");
 
-function account(tool: HistoryTool, ...homes: AccountLimits["homes"]): AccountLimits {
+function account(tool: AccountLimits["tool"], ...homes: AccountLimits["homes"]): AccountLimits {
   return { tool, plan: null, windows: [], readAt: DateTime.makeUnsafe(0), homes };
 }
 

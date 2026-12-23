@@ -130,9 +130,10 @@ test(
       yield* SqlClient.SqlClient.use((sql) =>
         Effect.gen(function* () {
           yield* sql`select purge_codex_session(owner,session) from history_sessions where purged`;
-          assert.deepEqual(yield* sql`select claude_session from history_sessions where purged`, [
-            { claude_session: null },
-          ]);
+          assert.deepEqual(
+            yield* sql`select source_tool,source_session from history_sessions where purged`,
+            [{ source_tool: null, source_session: null }],
+          );
         }),
       ).pipe(Effect.provide(database));
     }),

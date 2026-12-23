@@ -242,6 +242,7 @@ describe("DemoFleet", () => {
         const { sessions } = yield* visitor("Sessions", { subagents: true });
 
         assert(sessions.some(({ parent }) => parent !== null));
+        assert(sessions.some(({ tool }) => tool === "deepseek"));
 
         const now = yield* DateTime.now;
 

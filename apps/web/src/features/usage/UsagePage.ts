@@ -382,7 +382,7 @@ export const UsageView = Html.component({
                   .children(
                     filtering
                       ? `Nothing was recorded for ${describeDays(period)}.`
-                      : "Tokens from your Claude Code and Codex sessions appear here once FleetFrog collects them.",
+                      : "Tokens appear here once FleetFrog collects a session that reports usage.",
                   ),
               filtering &&
                 Button(h, { onPress: Message.ClearedFilters() }).children("Clear filters"),

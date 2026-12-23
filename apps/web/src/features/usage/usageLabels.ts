@@ -231,6 +231,10 @@ export function GroupPicture<M>(
     }
 
     case "model":
+      if (id?.split("/").at(-1)?.startsWith("deepseek-")) {
+        return AgentIcon(h, "deepseek", "size-5");
+      }
+
       return id?.startsWith("claude")
         ? AgentIcon(h, "claude-code", "size-5")
         : id?.startsWith("gpt")
