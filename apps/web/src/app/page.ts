@@ -1,8 +1,8 @@
-import { Component } from "effect/ui";
-
 import { AccountPage } from "#/features/account/AccountPage.ts";
 import { ArchivePage } from "#/features/archive/ArchivePage.ts";
 import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
+import { LibraryPage, type LibraryPageRoute } from "#/features/library/LibraryPage.ts";
+import { Projects } from "#/features/projects/Projects.ts";
 import { RepositoriesPage } from "#/features/repositories/RepositoriesPage.ts";
 import { SessionsPage, type SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
 import { AuthenticationSettings } from "#/features/settings/access/AuthenticationSettings.ts";
@@ -16,36 +16,14 @@ import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts"
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
 import { TrashPage } from "#/features/trash/TrashPage.ts";
-import { pageLoadingMark } from "#/ui/Loading.ts";
+import { UsagePage } from "#/features/usage/UsagePage.ts";
 
 import { AppRoute } from "./routes.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { LibraryPageRoute } from "#/features/library/LibraryPage.ts";
 import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
 import type { User } from "@fleetfrog/protocol/domain/user";
-
-const Projects = Component.lazy("Projects", () =>
-  import("#/features/projects/Projects.ts").then((module) => module.Projects),
-);
-
-const Library = Component.lazy("Library", () =>
-  import("#/features/library/LibraryPage.ts").then((module) => module.LibraryPage),
-);
-
-const Usage = Component.lazy("Usage", () =>
-  import("#/features/usage/UsagePage.ts").then((module) => module.UsagePage),
-);
-
-function opening<M>(h: Html.H<M>, name: string, { _tag }: Component.Lazy.Result) {
-  return _tag === "Failure"
-    ? h.p
-        .attr("role", "alert")
-        .class("flex-1 content-center p-4 text-center text-sm")
-        .children(`Couldn't load ${name}. Reload the page to try again.`)
-    : pageLoadingMark(h);
-}
 
 export function page<M>(
   h: Html.H<M>,
@@ -62,13 +40,9 @@ export function page<M>(
   const projects = (route: ProjectsRoute) =>
     owner === null
       ? null
-      : h.div.class("flex flex-1 flex-col").children(
-          Projects(h, {
-            fallback: (result) => opening(h, "Projects", result),
-            key: `${revision}:projects`,
-            props: { owner, route },
-          }),
-        );
+      : h.div
+          .class("flex flex-1 flex-col")
+          .children(Projects(h, { key: `${revision}:projects`, props: { owner, route } }));
 
   const sessions = (route: typeof SessionsPageRoute.Type) =>
     owner === null
@@ -76,13 +50,7 @@ export function page<M>(
       : SessionsPage(h, { key: `${revision}:sessions`, props: { owner, route } });
 
   const library = (route: LibraryPageRoute) =>
-    owner === null
-      ? null
-      : Library(h, {
-          key: `${revision}:library`,
-          props: { owner, route },
-          fallback: (result) => opening(h, "the Library", result),
-        });
+    owner === null ? null : LibraryPage(h, { key: `${revision}:library`, props: { owner, route } });
 
   return AppRoute.match(current, {
     Repositories: (route) => RepositoriesPage(h, { key, props: { route } }),
@@ -116,13 +84,7 @@ export function page<M>(
     RetiredActivity: () => null,
     RetiredRunning: () => null,
     Usage: (route) =>
-      owner === null
-        ? null
-        : Usage(h, {
-            key: `${revision}:usage`,
-            props: { owner, route },
-            fallback: (result) => opening(h, "Usage", result),
-          }),
+      owner === null ? null : UsagePage(h, { key: `${revision}:usage`, props: { owner, route } }),
     Home: () => null,
     NotFound: () => h.h1("Page not found"),
     Login: () => null,
