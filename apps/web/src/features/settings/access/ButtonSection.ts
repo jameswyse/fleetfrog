@@ -93,8 +93,8 @@ export const ButtonSection = Html.component({
                 .class("text-sm text-ink-muted")
                 .children(
                   uploaded
-                    ? "Showing the icon you uploaded."
-                    : "Showing the icon from your provider's website, fetched when you save.",
+                    ? "Uploaded icon"
+                    : "FleetFrog fetches your provider's icon when you save.",
                 ),
               h.div.class("flex flex-wrap gap-3").children(
                 h.input

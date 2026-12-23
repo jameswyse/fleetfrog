@@ -133,14 +133,11 @@ export const IgnoredBranches = Html.component({
         children: [
           SettingsRow(h, {
             title: "Ignored branches",
-            description:
-              "Tidy branches never lists these, so they can't be deleted by mistake. Names must match exactly.",
+            description: "Tidy branches skips exact matches.",
             children: [
               h.div.class("rounded-lg border border-line").children(
                 branches.length === 0
-                  ? h.p
-                      .class("px-3 py-2.5 text-sm text-ink-muted")
-                      .children("No ignored branches, so Tidy branches lists every branch.")
+                  ? h.p.class("px-3 py-2.5 text-sm text-ink-muted").children("No branches ignored.")
                   : h.ul.class("flex flex-wrap gap-1.5 px-3 py-2.5").children(
                       branches.map((branch) =>
                         h.li

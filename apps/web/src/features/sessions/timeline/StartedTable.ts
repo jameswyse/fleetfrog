@@ -218,9 +218,7 @@ export function startedTable<M>(
     .attr("role", "table")
     .class("block overflow-hidden rounded-lg border border-line bg-surface text-[0.8125rem]")
     .children(
-      h.caption
-        .class("sr-only")
-        .children("Sessions this session started, in the order they started"),
+      h.caption.class("sr-only").children("Sessions started here, earliest first"),
       h.thead
         .attr("role", "rowgroup")
         .class("block")

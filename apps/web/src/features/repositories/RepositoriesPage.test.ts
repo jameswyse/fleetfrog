@@ -158,7 +158,7 @@ test("empty states distinguish connection loss, an updated hub, missing machines
     user: { ...admin, role: "user" },
   });
   assert.equal(scene.query(pair), undefined);
-  assert(scene.query(Locator.text("Once an admin")));
+  assert(scene.query(Locator.text("Ask an admin to add a machine to Fleet.")));
   scene.loaded("hub", {
     ...live,
     snapshot: { ...live.snapshot, fleet: { ...fleet, repositories: [] } },

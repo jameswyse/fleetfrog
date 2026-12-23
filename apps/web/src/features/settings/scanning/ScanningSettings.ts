@@ -16,33 +16,28 @@ import { Name, CurrentPolling, IntervalsState, SavePolling } from "./Polling.ts"
 type Field = {
   readonly name: keyof PollingSettings;
   readonly label: string;
-  readonly hint: string;
   readonly unit: "seconds" | "minutes";
 };
 
 const fields: ReadonlyArray<Field> = [
   {
     name: "idleStatusSeconds",
-    label: "Status checks",
-    hint: "How often agents reread each checkout while nobody has the dashboard open.",
+    label: "Git status when no dashboard is open",
     unit: "minutes",
   },
   {
     name: "watchingStatusSeconds",
-    label: "Status checks while watching",
-    hint: "The faster rate used while any dashboard is open.",
+    label: "Git status when a dashboard is open",
     unit: "seconds",
   },
   {
     name: "discoverySeconds",
-    label: "New repositories",
-    hint: "How often agents search their repository folders for repositories.",
+    label: "Search for new repositories",
     unit: "minutes",
   },
   {
     name: "githubSeconds",
-    label: "GitHub",
-    hint: "How often agents ask GitHub for default branches and pull requests.",
+    label: "GitHub default branches and pull requests",
     unit: "minutes",
   },
 ];
@@ -104,13 +99,12 @@ export const Intervals = Html.component({
     return SettingsSection(h, {
       title: "Intervals for every machine",
       status: SaveStatus(h, h.props),
-      children: fields.map(({ name, label, hint, unit }) => {
+      children: fields.map(({ name, label, unit }) => {
         const invalid = model.invalid.includes(name);
         const scale = secondsPerUnit(name);
 
         return SettingsRow(h, {
           title: label,
-          description: hint,
           htmlFor: name,
           control: h.span.class("flex items-center gap-2 text-sm").children(
             h.span.class("text-ink-muted").children("Every"),
@@ -123,7 +117,7 @@ export const Intervals = Html.component({
                 min: String(minimumSeconds / scale),
                 step: "any",
                 required: "",
-                "aria-describedby": name + "-description" + (invalid ? " " + name + "-error" : ""),
+                "aria-describedby": name + "-unit" + (invalid ? " " + name + "-error" : ""),
                 "aria-invalid": invalid ? "true" : undefined,
               })
               .value(model.drafts[name] ?? String(polling[name] / scale))
@@ -135,7 +129,10 @@ export const Intervals = Html.component({
               .class(
                 "min-h-9 w-20 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger",
               ),
-            h.span.class("w-14 text-ink-muted").children(unit),
+            h.span
+              .attr("id", name + "-unit")
+              .class("w-14 text-ink-muted")
+              .children(unit),
           ),
           ...(invalid && {
             children: [

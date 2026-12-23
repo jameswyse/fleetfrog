@@ -176,7 +176,7 @@ export const AddItem = Html.component({
 
       const list = h.ul
         .key("files")
-        .attr("aria-label", "Files to add")
+        .attr("aria-label", "Selected files")
         .class("max-h-52 divide-y divide-line overflow-y-auto rounded-lg border border-line")
         .children(
           files.map((file, position) => {
@@ -281,7 +281,7 @@ export const AddItem = Html.component({
 
       return Dialog(h, {
         key: "add-item",
-        title: "Add item",
+        title: "Save item",
         open: true,
         onClose: Message.Closed(),
         dismissible: !uploading,
@@ -304,7 +304,7 @@ export const AddItem = Html.component({
                   type: "submit",
                   disabled: uploading,
                   focusableWhenDisabled: true,
-                }).children("Add item"),
+                }).children("Save item"),
               ),
             ),
         ],

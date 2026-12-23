@@ -101,7 +101,7 @@ export const App = Html.component({
             .class("text-lg font-semibold")
             .children(h.span.attr("role", "alert").children("Your session changed")),
           h.p(
-            "Reload to use the current account. If you lost a reply, check whether your change was saved in the original account.",
+            "Reload to use the current account. If a change wasn't confirmed, check the original account before trying again.",
           ),
           Button(h, { tone: "primary", onPress: Message.RequestedReload() }).children(
             "Reload dashboard",

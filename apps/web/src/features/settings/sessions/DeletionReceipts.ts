@@ -68,7 +68,7 @@ export const DeletionReceipts = Html.component({
         $.set({ notice: "", failure: "" }).run(ReadReceipts.make({ owner: $.props.owner })),
       ReceivedReceipts: ($, { receipts }) =>
         Redacted.value(receipts).length === 0
-          ? $.evolve({ notice: "There are no deletion receipts to download." })
+          ? $.evolve({ notice: "No deletion receipts yet." })
           : $.run(downloadReceipts.make({ receipts })),
       DownloadFailed: ($, { message }) => $.evolve({ failure: message }),
     },
@@ -85,7 +85,7 @@ export const DeletionReceipts = Html.component({
           SettingsRow(h, {
             title: "Deletion receipts",
             description:
-              "A backup can still hold a session you deleted. Keep these receipts outside your backups and merge them into purges.json before you restore one, so the hub deletes those sessions again.",
+              "Backups can contain deleted sessions. Keep these receipts separately and merge them into purges.json before restoring a backup so the hub deletes those sessions again.",
             control: Button(h, {
               disabled: downloading,
               focusableWhenDisabled: true,

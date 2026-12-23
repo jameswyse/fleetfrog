@@ -142,7 +142,7 @@ export const LibraryTrash = Html.component({
         id: libraryTrashId,
         title: "Library",
         heading,
-        note: "Deleted items and versions stay here for 30 days, then they are erased.",
+        note: "Items and versions are permanently deleted after 30 days.",
         outcome: done,
         content: [
           problem !== null &&
@@ -165,7 +165,7 @@ export const LibraryTrash = Html.component({
             (h.props.holdsPage ? pageLoadingMark(h) : PanelLoading(h, "Loading the trash…")),
           entries !== null &&
             (entries.length === 0
-              ? emptyTrash(h, "Nothing from your Library is in the trash.")
+              ? emptyTrash(h, "No deleted items or versions.")
               : h.ul
                   .key("entries")
                   .attr("aria-label", "Deleted items and versions")

@@ -37,7 +37,7 @@ export function MachineRepositories<M>(
           .children(
             machine.lastDiscoveryAt === null
               ? "This machine hasn't been searched for repositories yet."
-              : "No repositories in this machine's repository folders.",
+              : "No repositories found in the configured folders.",
           ),
         h.a
           .attr(

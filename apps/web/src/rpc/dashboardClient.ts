@@ -57,7 +57,7 @@ export function describeCause(cause: Cause.Cause<DashboardError>): string {
   const error = Cause.findError(cause);
 
   if (Result.isFailure(error)) {
-    return "Something went wrong talking to the hub. Try again.";
+    return "The hub request failed. Try again.";
   }
 
   return error.success._tag === "ProviderRejected" ||

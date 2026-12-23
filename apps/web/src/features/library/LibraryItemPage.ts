@@ -74,11 +74,11 @@ const body =
 
 function describeMissing(error: ClientError | null) {
   if (error?._tag === "LibraryItemMissing") {
-    return "This item no longer exists. It may have been deleted, or it belongs to another account.";
+    return "This item may have been deleted or saved under another account.";
   }
 
   return error?._tag === "LibraryVersionMissing"
-    ? "This version no longer exists. It may have been deleted."
+    ? "This version is no longer available."
     : describeFailure(error, "load this item");
 }
 

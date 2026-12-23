@@ -116,9 +116,7 @@ export const UsersSettings = Html.component({
           current?._tag === "Open" &&
             h.p
               .class("rounded-xl border border-line bg-surface px-5 py-4 text-sm text-ink-muted")
-              .children(
-                "Sign-in is off, so nobody uses these accounts until you turn it on under Authentication.",
-              ),
+              .children("Turn on sign-in under Authentication to use these accounts."),
           list === null && waitingForHub(h, h.queries.fleet, "settings"),
           list?._tag === "Failed" &&
             h.p

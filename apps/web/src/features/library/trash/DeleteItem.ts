@@ -110,7 +110,7 @@ export const DeleteItem = Html.component({
                     ),
                   ),
                 h.p.children(
-                  "You can restore it from the trash for 30 days. After that, what the result points to is gone.",
+                  "Restore it from Trash within 30 days. After that, the linked files are permanently deleted.",
                 ),
                 h.div.class("flex flex-wrap justify-end gap-2").children(
                   Button(h, { tone: "quiet", onPress: Message.Cancelled() }).children("Cancel"),
