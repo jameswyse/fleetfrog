@@ -182,6 +182,23 @@ const readCopiedParts = Effect.fnUntraced(function* (
   );
 });
 
+function runHolding(runs: readonly Run[], ordinal: number) {
+  let first = 0;
+  let last = runs.length - 1;
+
+  while (first < last) {
+    const middle = Math.ceil((first + last) / 2);
+
+    if ((runs[middle]?.from ?? Infinity) <= ordinal) {
+      first = middle;
+    } else {
+      last = middle - 1;
+    }
+  }
+
+  return runs[first];
+}
+
 export const placeFamily = Effect.fnUntraced(function* (
   reader: HistoryReader,
   session: typeof SessionId.Type,
@@ -206,8 +223,7 @@ export const placeFamily = Effect.fnUntraced(function* (
   const runsOf = Map.groupBy(runs, (run) => run.session);
 
   const placed = <Recorded extends RecordedAt>(recorded: Recorded) => {
-    const own = runsOf.get(recorded.session);
-    const run = own?.findLast(({ from }) => from <= recorded.ordinal) ?? own?.[0];
+    const run = runHolding(runsOf.get(recorded.session) ?? [], recorded.ordinal);
 
     return run ? [{ ...recorded, run }] : [];
   };
