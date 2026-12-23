@@ -3,6 +3,7 @@ import path from "node:path";
 
 import { expect } from "e2e";
 
+import { findSessions } from "../../tools/e2e/mcpClient.ts";
 import { fixturePaths } from "../../tools/e2e/repositories.ts";
 import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
 
@@ -12,21 +13,32 @@ function recordCodexSession(directory: string) {
   const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
   writeFileSync(
     path.join(folder, "rollout-0f8fad5b-d9cb-469f-a165-70867728950e.jsonl"),
-    log.replaceAll("/orchard/api", fixturePaths(directory).clean),
+    log
+      .replaceAll("/orchard/api", fixturePaths(directory).clean)
+      .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%"),
   );
 }
 
 testOwner(
-  "[deterministic] a new reader can't read sessions until someone allows it",
+  "[deterministic] an agent connected from Settings finds a session once someone allows it, and its link opens the match",
   async ({ fleet, browser, screen }) => {
+    recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/history?view=sources`);
     await expect(screen.getByRole("table", { name: /Session collection/ })).toBeVisible();
+    await link(screen, "Sessions").first().click();
+    await expect(screen.getByRole("link", { name: /Find the failing revision/ })).toBeVisible({
+      timeout: 60_000,
+    });
+    await link(screen, "Settings").click();
     await link(screen, "Clients").click();
     await button(screen, "Connect reader").click();
     await screen.getByRole("textbox", { name: "Client name" }).fill("Orchard reader");
     await screen.getByRole("radio", { name: "All current and future projects" }).check();
     await button(screen, "Review access").click();
     await button(screen, "Create token").click();
+    const address = await screen.getByRole("textbox", { name: "MCP address" }).inputValue();
+    await button(screen, "Show token").click();
+    const token = await screen.getByRole("textbox", { name: "Reader token" }).inputValue();
     await button(screen, "Done").click();
 
     const reader = screen
@@ -34,6 +46,8 @@ testOwner(
       .filter({ has: screen.getByRole("heading", { name: "Orchard reader" }) });
 
     await expect(reader).toContainText("Can’t read sessions");
+    const search = () => findSessions({ address, token, text: "result_50%/end.ts" });
+    expect(await search()).toEqual({ refused: "Denied" });
     await reader.getByRole("button", { name: /Edit access/ }).click();
     await screen.getByRole("checkbox", { name: "Allow reading sessions" }).check();
     await button(screen, "Review access").click();
@@ -41,6 +55,14 @@ testOwner(
     await expect(reader).toContainText("Can read sessions");
     await browser.reload();
     await expect(reader).toContainText("Can read sessions");
+
+    const found = await search();
+    expect(found.links).toHaveLength(1);
+    await browser.goto(String(found.links?.[0]));
+    await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
+    const output = screen.getByRole("region", { name: "Output" });
+    const match = output.getByText("Result_50%/end.ts", { exact: true });
+    await expect(match).toBeInViewport();
   },
 );
 

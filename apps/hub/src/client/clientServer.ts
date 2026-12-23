@@ -9,9 +9,10 @@ import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
+import { HubMcpServer } from "./mcpServer.ts";
 import { ProjectHandlers } from "./projectHandlers.ts";
 
-export const ClientServer = Layer.effectDiscard(
+const ClientApi = Layer.effectDiscard(
   Effect.gen(function* () {
     const router = yield* HttpRouter.HttpRouter;
 
@@ -52,3 +53,5 @@ export const ClientServer = Layer.effectDiscard(
     RpcSerialization.layerNdjson,
   ]),
 );
+
+export const ClientServer = Layer.merge(ClientApi, HubMcpServer);

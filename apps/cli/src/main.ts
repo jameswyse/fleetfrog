@@ -3,12 +3,13 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, Record, Schema, SchemaAST, String } from "effect";
 import { CliError, Command, Flag } from "effect/cli";
 
+import { clientFailure, internalError, Invalid } from "@fleetfrog/client-tools/clientFailure";
+import { operations } from "@fleetfrog/client-tools/operations";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import packageJson from "../package.json" with { type: "json" };
-import { clientFailure, Invalid } from "./clientFailure.ts";
+import { hubConnection } from "./hubConnection.ts";
 import { mcp } from "./mcp.ts";
-import { operations } from "./operations.ts";
 
 const commands = operations.map(({ name, newIds, description, schema, run }) => {
   const flags = Record.map(schema.fields, (field, key) => {
@@ -56,7 +57,11 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
         yield* Console.error(JSON.stringify({ projectId, commandId, linkId }));
       }
 
-      const result = yield* run(Record.filter(args, (value) => value !== undefined));
+      const result = yield* run(
+        Record.filter(args, (value) => value !== undefined),
+        hubConnection,
+      );
+
       yield* Console.log(JSON.stringify(result, null, 2));
     }),
   ).pipe(Command.withDescription(description + help));
@@ -78,15 +83,7 @@ Command.make("fleetfrog-cli").pipe(
       JSON.stringify(clientFailure(CliError.isCliError(error) ? new Invalid() : error)),
     ),
   ),
-  Effect.tapDefect(() =>
-    Console.error(
-      JSON.stringify({
-        reason: "InternalError",
-        message:
-          "An internal error stopped the command. Check the hub and confirm any edit before retrying with the same IDs.",
-      }),
-    ),
-  ),
+  Effect.tapDefect(() => Console.error(JSON.stringify(internalError))),
   Effect.provide(NodeServices.layer),
   NodeRuntime.runMain({ disableErrorReporting: true }),
 );

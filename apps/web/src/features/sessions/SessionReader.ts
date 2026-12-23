@@ -272,7 +272,12 @@ export const SessionReader = Html.component({
 
         if (route.search.at !== at) {
           return next.run(
-            Router.patchSearch(AppRoute, route, { at }, { history: "push" }).pipe(Command.asNoop),
+            Router.patchSearch(
+              AppRoute,
+              route,
+              { at, offset: undefined },
+              { history: "push" },
+            ).pipe(Command.asNoop),
           );
         }
 
@@ -407,7 +412,11 @@ export const SessionReader = Html.component({
       const target =
         at === undefined
           ? null
-          : { ordinal: at, offset: hits?.find(({ ordinal }) => ordinal === at)?.offset ?? 0 };
+          : {
+              ordinal: at,
+              offset:
+                hits?.find(({ ordinal }) => ordinal === at)?.offset ?? route.search.offset ?? 0,
+            };
 
       const event = { owner, purges, session: id, text, target };
       const loaded = AsyncResult.isSuccess(conversation) ? conversation.value : null;

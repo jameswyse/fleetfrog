@@ -416,7 +416,10 @@ test(
         Schema.Array(Schema.fromJsonString(Schema.JsonObject)),
       )(output.trim().split("\n"));
 
-      assert.match(replies, [{ id: 1 }, { id: 2, error: { code: -32603 } }]);
+      assert.match(replies, [
+        { id: 1 },
+        { id: 2, result: { isError: true, content: [{ text: /InternalError/ }] } },
+      ]);
 
       const cli = yield* spawner.string(
         ChildProcess.make(process.execPath, [cliPath, "list"], { env }),

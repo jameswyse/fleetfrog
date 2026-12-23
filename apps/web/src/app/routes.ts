@@ -101,7 +101,10 @@ export const AppRoute = Route.union({
   }),
   Session: Route.make("/sessions/:session", {
     params: { session: SessionId },
-    search: { at: Schema.optionalKey(BodyWindow.fields.ordinal) },
+    search: {
+      at: Schema.optionalKey(BodyWindow.fields.ordinal),
+      offset: Schema.optionalKey(BodyWindow.fields.offset),
+    },
   }),
   Usage: Route.make("/usage", {
     search: {
