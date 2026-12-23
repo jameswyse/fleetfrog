@@ -9,7 +9,7 @@ import { SearchBox } from "#/ui/SearchBox.ts";
 
 import { repositoryMatches } from "./checkoutSummary.ts";
 import { FleetActions } from "./FleetActions.ts";
-import { Filter, GridMode, GridOptions } from "./gridLayout.ts";
+import { Filter, GridOptions } from "./gridLayout.ts";
 import { ViewControls } from "./ViewControls.ts";
 
 import type { RepositoryFilter } from "./checkoutSummary.ts";
@@ -27,7 +27,6 @@ const filters: ReadonlyArray<{
 const search = Html.ref("Repository search", "input");
 
 export const ToolbarEvents = {
-  ChoseMode: { mode: GridMode },
   Searched: { query: Schema.String },
   Filtered: { filter: Filter },
 };
@@ -53,7 +52,6 @@ export const RepositoryToolbar = Html.component({
   update: {
     ChangedWidth: ($, { compact }) => $.evolve({ compact, open: false }),
     ChangedSearchMenu: ($, { open }) => $.evolve({ open }),
-    ChoseMode: ($, { mode }) => $.emit(Events.ChoseMode({ mode })),
     Searched: ($, { query }) => $.emit(Events.Searched({ query })),
     Filtered: ($, { filter }) => $.emit(Events.Filtered({ filter })),
     Cleared: ($) =>
@@ -71,7 +69,7 @@ export const RepositoryToolbar = Html.component({
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
   ],
   view: (h, { compact, open }) => {
-    const { fleet, filter, query, layout, live, history } = h.props;
+    const { fleet, filter, query, layout, live } = h.props;
     const { repositories } = fleet;
 
     const filtered = query !== "" || filter !== "all";
@@ -145,32 +143,12 @@ export const RepositoryToolbar = Html.component({
               content: [h.div.class("grid gap-2 p-1").children(controls)],
             })
           : controls,
-        history &&
-          h.fieldset.class("flex rounded-md border border-line bg-surface p-0.5").children(
-            h.legend.class("sr-only").children("Repository cells"),
-            GridMode.literals.map((mode) =>
-              h.label
-                .key(mode)
-                .class(
-                  "cursor-pointer rounded px-2.5 @max-[26rem]:px-1 @max-[21rem]:text-xs py-1.5 text-sm font-medium text-ink-muted hover:text-ink has-checked:bg-accent has-checked:text-accent-ink has-focus-visible:outline-2 has-focus-visible:outline-offset-2 has-focus-visible:outline-accent",
-                )
-                .children(
-                  h.input
-                    .attrs({ type: "radio", name: "mode", value: mode })
-                    .checked(history.mode === mode)
-                    .on("change", Message.ChoseMode({ mode }))
-                    .class("sr-only"),
-                  { git: "Git", activity: "Activity", usage: "Usage" }[mode],
-                ),
-            ),
+        h.div
+          .class("ms-auto flex flex-wrap items-center gap-2 @max-[26rem]:gap-1")
+          .children(
+            ViewControls(h, { key: "views", props: { repositories, layout } }),
+            FleetActions(h, { key: "fleet", props: { fleet, machine: null, live } }),
           ),
-        h.div.class("ms-auto flex flex-wrap items-center gap-2 @max-[26rem]:gap-1").children(
-          ViewControls(h, {
-            key: "views",
-            props: { repositories, layout, ...(history && { mode: history.mode }) },
-          }),
-          FleetActions(h, { key: "fleet", props: { fleet, machine: null, live } }),
-        ),
       );
   },
 });

@@ -46,7 +46,7 @@ test("each filter counts what choosing it would show alongside the other filters
   assert.deepEqual(counts(described.agents), {
     "Claude Code": 2,
     Codex: 4,
-    "DeepSeek Harness": 0,
+    DeepSeek: 0,
     "Grok Build": 0,
   });
 });
