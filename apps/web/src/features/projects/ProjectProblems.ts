@@ -58,7 +58,7 @@ const Message = UiSchema.TaggedEnum({
   Cancelled: {},
   Submitted: change,
   Finished: { announcement: Schema.String, error: Schema.NullOr(Schema.String) },
-  Deleted: {},
+  Deleted: { error: Schema.NullOr(Schema.String) },
 });
 type Message = typeof Message.Type;
 
@@ -67,6 +67,11 @@ const announcement = Change.match({
   Reopen: () => "Problem reopened.",
   Delete: () => "Problem deleted.",
 });
+
+const outcome = (next: Change, error: string | null) =>
+  next._tag === "Delete"
+    ? Message.Deleted({ error })
+    : Message.Finished({ announcement: error === null ? announcement(next) : "", error });
 
 const changed = (problem: ProjectProblem, next: Change): ProjectProblem =>
   next._tag === "Delete"
@@ -103,20 +108,16 @@ class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changePro
         )
         .pipe(
           Effect.match({
-            onSuccess: () =>
-              next._tag === "Delete"
-                ? Message.Deleted()
-                : Message.Finished({ announcement: announcement(next), error: null }),
+            onSuccess: () => outcome(next, null),
             onFailure: (error) =>
-              Message.Finished({
-                announcement: "",
-                error:
-                  error._tag === "Denied"
-                    ? refused
-                    : error._tag === "Conflict"
-                      ? "This problem changed. Review the latest list and try again."
-                      : "Could not save the change. Check your connection and try again.",
-              }),
+              outcome(
+                next,
+                error._tag === "Denied"
+                  ? refused
+                  : error._tag === "Conflict"
+                    ? "This problem changed. Review the latest list and try again."
+                    : "Could not save the change. Check your connection and try again.",
+              ),
           }),
         );
     }),
@@ -128,13 +129,13 @@ const closedAs = { fixed: "Fixed", dismissed: "Not worth fixing" } as const;
 interface RowState {
   readonly machines: ReadonlyMap<string, string>;
   readonly saving: boolean;
-  readonly keptInPlace: boolean;
+  readonly amongClosed: boolean;
 }
 
 function problemActions(
   h: Html.H<Message>,
   { problemId, title, status, closing }: ProjectProblem,
-  { saving, keptInPlace }: RowState,
+  { saving, amongClosed }: RowState,
 ) {
   const changeButton = (label: string, next: Change | null) =>
     Button(h, {
@@ -156,7 +157,7 @@ function problemActions(
   }
 
   return [
-    keptInPlace &&
+    !amongClosed &&
       h.span
         .key("status")
         .class(
@@ -165,7 +166,7 @@ function problemActions(
         )
         .children(status === "fixed" && icon(h, "done"), closedAs[status]),
     changeButton(
-      keptInPlace ? "Undo" : "Reopen",
+      amongClosed ? "Reopen" : "Undo",
       closing && Change.Reopen({ closing: closing.recordId }),
     )
       .key("first")
@@ -173,27 +174,26 @@ function problemActions(
   ];
 }
 
-function closingLine(h: Html.H<Message>, { problemId, closing }: ProjectProblem) {
-  if (closing === null) {
-    return null;
+function closingLine(h: Html.H<Message>, { problemId, status, closing }: ProjectProblem) {
+  const line = h.p.attr("dir", "auto").class("mt-0.5 max-w-[70ch] text-ink-muted");
+
+  if (status === "open" || closing === null) {
+    return line.children(status === "open" ? "Reopened" : closedAs[status]);
   }
 
-  const { as, closedAt, closedBy, note } = closing;
+  const { closedAt, closedBy, note } = closing;
   const at = instant(closedAt);
 
-  return h.p
-    .attr("dir", "auto")
-    .class("mt-0.5 max-w-[70ch] text-ink-muted")
-    .children(
-      `${closedAs[as]}, marked by ${closedBy === null ? "you" : recorderName(closedBy)} `,
-      at && RelativeTime(h, { key: `closed-${problemId}`, props: { at } }),
-      note !== null && `: ${note}`,
-    );
+  return line.children(
+    `${closedAs[status]}, marked by ${closedBy === null ? "you" : recorderName(closedBy)} `,
+    at && RelativeTime(h, { key: `closed-${problemId}`, props: { at } }),
+    note !== null && `: ${note}`,
+  );
 }
 
 function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState) {
-  const { problemId, title, workaround, cost, status, reports, source, closing } = problem;
-  const { machines, saving, keptInPlace } = state;
+  const { problemId, title, workaround, cost, cameBack, reports, source } = problem;
+  const { machines, saving, amongClosed } = state;
   const lastSeen = instant(problem.reportedAt);
 
   return h.li
@@ -209,7 +209,7 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
           .attr("dir", "auto")
           .class("mt-0.5 max-w-[70ch] whitespace-pre-line text-ink-muted")
           .children(workaround),
-        status !== "open" && !keptInPlace && closingLine(h, problem),
+        amongClosed && closingLine(h, problem),
         h.div.class("mt-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1").children(
           h.div
             .class(
@@ -223,9 +223,7 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
                   reports > 1 && "Last seen ",
                   RelativeTime(h, { key: problemId, props: { at: lastSeen } }),
                 ),
-              status === "open" &&
-                closing &&
-                h.span.class("text-changes").children("Came back after a fix"),
+              cameBack && h.span.class("text-changes").children("Came back after a fix"),
             ),
           h.div.class("flex min-h-9 min-w-60 items-center justify-end gap-2").children(
             problemActions(h, problem, state),
@@ -248,7 +246,9 @@ export const ProjectProblems = Html.component({
   model: Schema.Struct({
     announcement: Schema.String,
     closed: Schema.Boolean,
-    keptInPlace: Schema.Array(ProjectProblem.fields.problemId),
+    placed: Schema.Array(
+      Schema.Struct({ problemId: ProjectProblem.fields.problemId, amongClosed: Schema.Boolean }),
+    ),
     deleting: Schema.NullOr(ProjectProblem.fields.problemId),
     error: Schema.NullOr(Schema.String),
   }),
@@ -264,32 +264,40 @@ export const ProjectProblems = Html.component({
     init: () => ({
       announcement: "",
       closed: false,
-      keptInPlace: [],
+      placed: [],
       deleting: null,
       error: null,
     }),
     update: {
-      ToggledClosed: ($) => $.evolve({ closed: !$.model.closed, keptInPlace: [] }),
+      ToggledClosed: ($) => $.evolve({ closed: !$.model.closed, placed: [] }),
       RequestedDeletion: ($, { problemId }) => $.evolve({ deleting: problemId, error: null }),
       Cancelled: ($) => $.evolve({ deleting: null, error: null }),
       Submitted: ($, { problemId, change: next }) => {
         const { owner, projectId } = $.props;
+        const { placed } = $.model;
+        const command = ChangeProblem.make({ owner, projectId, problemId, change: next });
 
-        const submitted = $.evolve({
+        if (next._tag === "Delete") {
+          return $.evolve({ announcement: "", error: null }).run(command);
+        }
+
+        return $.evolve({
           announcement: "",
           error: null,
-          keptInPlace: [...$.model.keptInPlace, problemId],
-        }).run(ChangeProblem.make({ owner, projectId, problemId, change: next }));
-
-        return next._tag === "Delete"
-          ? submitted
-          : submitted.run(HtmlCommand.focus(firstAction.at(problemId), () => Component.noop));
+          placed: placed.some((row) => row.problemId === problemId)
+            ? placed
+            : [...placed, { problemId, amongClosed: next._tag === "Reopen" }],
+        })
+          .run(command)
+          .run(HtmlCommand.focus(firstAction.at(problemId), () => Component.noop));
       },
-      Finished: ($, outcome) => $.evolve({ ...outcome, deleting: null }),
-      Deleted: ($) =>
-        $.evolve({ announcement: announcement(Change.Delete()), deleting: null }).run(
-          HtmlCommand.focus(heading, () => Component.noop),
-        ),
+      Finished: ($, finished) => $.evolve(finished),
+      Deleted: ($, { error }) =>
+        $.evolve({
+          announcement: error === null ? announcement(Change.Delete()) : "",
+          error,
+          deleting: null,
+        }).run(HtmlCommand.focus(heading, () => Component.noop)),
     },
     view: (h, model) => {
       const query = h.queries.problems;
@@ -306,17 +314,18 @@ export const ProjectProblems = Html.component({
 
       const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
 
-      const isListed = ({ problemId, status }: ProjectProblem) =>
-        status === "open" || model.keptInPlace.includes(problemId);
+      const isAmongClosed = ({ problemId, status }: ProjectProblem) =>
+        model.placed.find((row) => row.problemId === problemId)?.amongClosed ?? status !== "open";
 
-      const listed = problems.filter(isListed);
-      const closed = problems.filter((problem) => !isListed(problem));
+      const listed = problems.filter((problem) => !isAmongClosed(problem));
+      const closed = problems.filter(isAmongClosed);
       const selected = problems.find(({ problemId }) => problemId === model.deleting);
 
       const deleting =
         selected !== undefined && h.isRunning(ChangeProblem, { problemId: selected.problemId });
 
-      const present = problems.length > 0 || failed !== null;
+      const justChanged = model.announcement !== "";
+      const present = problems.length > 0 || failed !== null || justChanged;
       const shown = model.closed ? [...listed, ...closed] : listed.slice(0, previewSize);
 
       return h.section
@@ -333,7 +342,9 @@ export const ProjectProblems = Html.component({
                 .attr("tabindex", "-1")
                 .class("scroll-mt-48 font-semibold lg:scroll-mt-20")
                 .children("Problems"),
-              (listed.length > previewSize || problems.some(({ status }) => status !== "open")) &&
+              (listed.length > previewSize ||
+                closed.length > 0 ||
+                listed.some(({ status }) => status !== "open")) &&
                 h.button
                   .class(action)
                   .attr("aria-expanded", model.closed ? "true" : "false")
@@ -354,11 +365,11 @@ export const ProjectProblems = Html.component({
                   problemRow(h, problem, {
                     machines,
                     saving: h.isRunning(ChangeProblem, { problemId: problem.problemId }),
-                    keptInPlace: model.keptInPlace.includes(problem.problemId),
+                    amongClosed: isAmongClosed(problem),
                   }),
                 ),
               )
-            : problems.length > 0 &&
+            : (problems.length > 0 || justChanged) &&
                 h.p
                   .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
                   .children("No open problems."),

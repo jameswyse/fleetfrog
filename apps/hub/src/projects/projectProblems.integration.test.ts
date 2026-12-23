@@ -56,6 +56,7 @@ test(
           workaround: latest.workaround,
           cost: first.cost,
           status: "open",
+          cameBack: false,
           reports: 7,
           reportedBy: editor.id,
           closing: null,
@@ -95,24 +96,27 @@ test(
 
       const fix = { ...close("fixed"), note: "The script starts the database itself." };
       const fixed = yield* editor.client("CloseProblem", fix);
-      const closing = { recordId: fixed.recordId, as: "fixed", note: fix.note } as const;
-      assert.match(yield* read, [
-        { status: "fixed", closing: { ...closing, closedBy: editor.id } },
-      ]);
+      const closing = { recordId: fixed.recordId, note: fix.note, closedBy: editor.id };
+      assert.match(yield* read, [{ status: "fixed", cameBack: false, closing }]);
       assert.equal(
         (yield* Effect.flip(dashboard("CloseProblem", close("dismissed"))))._tag,
         "Conflict",
       );
 
       yield* editor.client("ReportProblem", again(project, problem));
-      assert.match(yield* read, [{ status: "open", reports: 2, closing }]);
+      assert.match(yield* read, [{ status: "open", cameBack: true, reports: 2, closing: null }]);
       assert.equal((yield* editor.client("CloseProblem", fix)).status, "Unchanged");
       assert.match(yield* read, [{ status: "open" }]);
 
       const { recordId } = yield* dashboard("CloseProblem", close("dismissed"));
       yield* editor.client("ReportProblem", again(project, problem));
       assert.match(yield* read, [
-        { status: "dismissed", reports: 3, closing: { recordId, note: null, closedBy: null } },
+        {
+          status: "dismissed",
+          cameBack: true,
+          reports: 3,
+          closing: { recordId, note: null, closedBy: null },
+        },
       ]);
       assert.equal(
         (yield* Effect.flip(editor.client("CloseProblem", close("fixed"))))._tag,
@@ -120,7 +124,7 @@ test(
       );
 
       yield* dashboard("DeleteRecord", { projectId: project, recordId });
-      assert.match(yield* read, [{ status: "open", reports: 3, closing }]);
+      assert.match(yield* read, [{ status: "open", cameBack: true, reports: 3, closing: null }]);
     }),
   ),
 );

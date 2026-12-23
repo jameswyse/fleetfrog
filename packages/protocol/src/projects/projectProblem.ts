@@ -45,6 +45,7 @@ export const ProjectProblem = Schema.Struct({
   workaround,
   cost: Schema.NullOr(cost),
   status: Schema.Literals(["open", ...ClosedAs.literals]),
+  cameBack: Schema.Boolean,
   reports: Count,
   reportedAt: Schema.String,
   reportedBy: Schema.NullOr(Id),
@@ -52,7 +53,6 @@ export const ProjectProblem = Schema.Struct({
   closing: Schema.NullOr(
     Schema.Struct({
       recordId: Id,
-      as: ClosedAs,
       note: Schema.NullOr(note),
       closedAt: Schema.String,
       closedBy: Schema.NullOr(Id),

@@ -16,6 +16,7 @@ const problem = (title: string, changes: Partial<ProjectProblem> = {}): ProjectP
   workaround: "Run it twice",
   cost: null,
   status: "open",
+  cameBack: false,
   reports: 1,
   reportedAt: "2026-09-01T00:00:00.000Z",
   reportedBy: null,
@@ -41,18 +42,21 @@ const open = Effect.fnUntraced(function* (problems: ReadonlyArray<ProjectProblem
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const rows = HtmlLocator.role("listitem");
+const list = HtmlLocator.role("list");
+const heading = HtmlLocator.role("heading", { name: "Problems" });
 
 test(
   "a problem marked as fixed keeps its place and offers undo, and moves to the closed ones later",
   testEffect(() =>
     Effect.gen(function* () {
-      const seed = problem("The seed script fails", { reports: 3 });
+      const seed = problem("The seed script fails", { reports: 3, cameBack: true });
       const guide = problem("The guide is out of date");
       const { hub, play } = yield* open([seed, guide]);
 
       yield* play.click(button("Fixed: The seed script fails"));
       yield* TestHost.settle;
       assert.equal(play.root.all(rows).length, 2);
+      yield* play.expect(list).toHaveText(/Came back after a fix/u);
       yield* play.click(button("Undo: The seed script fails"));
       yield* TestHost.settle;
       yield* play.click(button("Not worth fixing: The seed script fails"));
@@ -68,6 +72,65 @@ test(
       assert(play.root.query(button("Reopen: The seed script fails")));
       yield* play.click(button("Hide closed"));
       assert.equal(play.root.all(rows).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a problem reopened from the closed ones keeps its place until they're hidden",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const closing = {
+        recordId: crypto.randomUUID(),
+        note: null,
+        closedAt: "2026-09-02T00:00:00.000Z",
+        closedBy: null,
+      };
+
+      const { play } = yield* open([
+        problem("The seed script fails", { status: "fixed", reports: 3, closing }),
+        problem("The guide is out of date"),
+      ]);
+
+      yield* play.click(button("Show closed"));
+      yield* play.expect(list).toHaveText(/guide.*seed script/su);
+      yield* play.click(button("Reopen: The seed script fails"));
+      yield* TestHost.settle;
+      assert(play.root.query(button("Fixed: The seed script fails")));
+      yield* play.expect(list).toHaveText(/guide.*seed script/su);
+      yield* play.click(button("Hide closed"));
+      yield* play.expect(list).toHaveText(/seed script.*guide/su);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "deleting the only problem says so and leaves focus on the heading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* open([problem("The seed script fails")]);
+      yield* play.click(button("Delete The seed script fails"));
+      yield* play.click(button("Delete problem"));
+      yield* TestHost.settle;
+      assert.equal(play.root.all(rows).length, 0);
+      yield* play.expect(heading).toBeFocused();
+      yield* play.expect(HtmlLocator.role("status")).toHaveText("Problem deleted.");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a deletion that fails keeps the problem, says why and leaves focus on the heading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, play } = yield* open([problem("The seed script fails")]);
+      yield* hub.interruptOnly("DeleteRecord");
+      yield* play.click(button("Delete The seed script fails"));
+      yield* play.click(button("Delete problem"));
+      yield* TestHost.settle;
+      assert.equal(play.root.all(rows).length, 1);
+      yield* play.expect(heading).toBeFocused();
+      yield* play.expect(HtmlLocator.role("status")).toHaveText(/Could not save/u);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -91,7 +154,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* open([]);
-      assert(!play.root.query(HtmlLocator.role("heading", { name: "Problems" })));
+      assert(!play.root.query(heading));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

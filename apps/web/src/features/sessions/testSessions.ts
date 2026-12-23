@@ -339,7 +339,6 @@ export const makeTestHub = Effect.fnUntraced(function* (
             status: as,
             closing: {
               recordId,
-              as,
               note: null,
               closedAt: "2026-09-02T00:00:00.000Z",
               closedBy: null,
@@ -357,6 +356,12 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
           if (found !== undefined) {
             problems[index] = { ...found, status: "open", closing: null };
+          }
+
+          const deleted = problems.findIndex(({ problemId }) => problemId === target.recordId);
+
+          if (deleted !== -1) {
+            problems.splice(deleted, 1);
           }
 
           return target;

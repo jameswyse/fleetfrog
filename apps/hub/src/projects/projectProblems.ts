@@ -26,16 +26,18 @@ const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope) => sq
   ),
   problems as (
     select p.series,p.problem,p.reports,p.reported,p.workaround,p.cost,closing.record_id as closing,
-      case when closing.kind='dismissed' or closing.sequence>p.reported then closing.kind else 'open' end as status
+      coalesce(p.fixed<p.reported,false) as came_back,coalesce(closing.kind,'open') as status
     from (
       select series,(array_agg(record_id order by sequence))[1] as problem,
         count(*) filter(where kind='problem')::integer as reports,
         max(sequence) filter(where kind='problem') as reported,
         max(sequence) filter(where kind<>'problem') as closed,
+        min(sequence) filter(where kind='fixed') as fixed,
         (array_agg(workaround order by sequence desc) filter(where workaround is not null))[1] as workaround,
         (array_agg(cost order by sequence desc) filter(where cost is not null))[1] as cost
       from entries group by series
     ) p left join entries closing on closing.sequence=p.closed
+      and (closing.kind='dismissed' or closing.sequence>p.reported)
   )`;
 
 export const readProblems = Effect.fn("Problems.read")(function* ({
@@ -55,12 +57,12 @@ export const readProblems = Effect.fn("Problems.read")(function* ({
   });
 
   return yield* sql`with ${problemsIn(sql, { owner, projectId })}
-    select p.problem as "problemId",latest.title,p.workaround,p.cost,p.status,p.reports,
+    select p.problem as "problemId",latest.title,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.reports,
       ${isoTime(sql, sql`latest.recorded_at`)} as "reportedAt",latest.recorded_by as "reportedBy",
       (select source from (
         select ${source} as source,r.sequence from entries r where r.series=p.series and r.kind='problem'
       ) linked where source is not null order by sequence desc limit 1) as source,
-      (select json_build_object('recordId',c.record_id,'as',c.kind,'note',c.explanation,
+      (select json_build_object('recordId',c.record_id,'note',c.explanation,
         'closedAt',${isoTime(sql, sql`c.recorded_at`)},'closedBy',c.recorded_by)
         from entries c where c.record_id=p.closing) as closing
     from problems p join entries latest on latest.sequence=p.reported
