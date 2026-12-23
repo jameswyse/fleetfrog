@@ -28,6 +28,12 @@ test("setup text around a prompt doesn't become the title or count as a prompt",
   assert.equal(summarise(empty, messages).prompts, 2);
 });
 
+test("a long run of spaces after an instructions heading doesn't stall the summary", () => {
+  const spaced = user(`# AGENTS.md instructions${" ".repeat(100_000)}for the orchard`);
+
+  assert.equal(summarise(empty, [spaced]).prompts, 1);
+});
+
 test("a later batch keeps the first start and takes the latest reply", () => {
   const first = summarise(empty, [
     user("Water the pears", "2026-01-02T10:00:00.000Z"),

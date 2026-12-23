@@ -37,7 +37,7 @@ const setupTags = [
   "bash-stderr",
 ];
 
-const instructionFile = /^# AGENTS\.md instructions[^\n]*\s+<INSTRUCTIONS>/;
+const instructionFile = /^# AGENTS\.md instructions[^\n]*\n\s*<INSTRUCTIONS>/;
 
 function setupEnd(text: string) {
   if (instructionFile.test(text)) {

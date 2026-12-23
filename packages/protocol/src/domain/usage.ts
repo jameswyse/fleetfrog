@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { DateTime, Option, Schema } from "effect";
 
 import { CalendarDay } from "./calendarDay.ts";
 import { Amount, Count } from "./count.ts";
@@ -16,13 +16,7 @@ const expectedTimeZone = { expected: "a time zone name such as Australia/Brisban
 
 export const TimeZoneName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+/-]*$/, expectedTimeZone),
-  Schema.makeFilter((name) => {
-    try {
-      return Boolean(new Intl.DateTimeFormat("en", { timeZone: name }));
-    } catch {
-      return false;
-    }
-  }, expectedTimeZone),
+  Schema.makeFilter((name) => Option.isSome(DateTime.zoneMakeNamed(name)), expectedTimeZone),
 );
 
 export const UsageFilters = Schema.Struct({

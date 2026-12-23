@@ -34,7 +34,7 @@ const alsoFields = new Set(
   "address code data details input label link object output source summary time title".split(" "),
 );
 
-const componentName = /^(?:[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*|[A-Z])(?:\.[A-Za-z0-9]+)*$/;
+const componentName = /^(?:[A-Z](?=[A-Za-z0-9]*[a-z])[A-Za-z0-9]*|[A-Z])(?:\.[A-Za-z0-9]+)*$/;
 
 const tagOrInlineCode =
   /(?<!`)(`+)(?!`).*?[^`]\1(?!`)|<(\/?)([A-Za-z][\w:.-]*)((?:\s(?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*)?\/?)>/g;
