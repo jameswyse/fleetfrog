@@ -237,7 +237,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
         .attr("id", "delete-warning")
         .class("text-sm")
         .children(
-          "This permanently deletes their projects and imported history from the hub and signs them out. The audit log keeps their name, Git actions and changes to accounts and shared settings for up to a year. Older backups keep their records. New backups can include project data until erasure finishes. To exclude it, have the user delete each project and confirm erasure before you delete the account. Machines they paired stay in Fleet but stop collecting sessions until you remove them and pair them again.",
+          "This permanently deletes their projects and imported history from the hub and signs them out. Machines they paired stay in Fleet but stop collecting sessions until you remove them and pair them again. The audit log keeps their name, Git actions and changes to accounts and shared settings for up to a year. Older backups keep their records. New backups can include project data until erasure finishes. To exclude it, have the user delete each project and confirm erasure before you delete the account.",
           action.user.linkedToProvider &&
             " If they can still sign in through the provider, that creates a new account for them.",
           action.user.linkedToTailscale &&

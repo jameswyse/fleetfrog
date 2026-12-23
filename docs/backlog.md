@@ -44,6 +44,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 - **Navigation on phones.** The full list of Settings pages pushes the selected form below the first screen. Collapse the list on phones and keep the current page name visible.
 
+## Shared dashboard parts
+
+- **One searchable checklist.** `GroupEditor`, the repository `GroupDialog`, `RepositoryPicker` and `ProjectsFromRepositories` each have their own search box, Enter handling, scrolling list and "nothing matches" text. Move them to one view in `ui/`. Keep the two group editors' saves apart, because repository groups merge into a layout with a revision.
+
 ## Dashboard writes
 
 - **Patch the remaining settings.** Preferences, polling and cleanup settings send only what changed. OpenID Connect settings (`SetOidcSettings`) and a machine's discovery roots (`SetDiscoveryRoots`) still send the whole record, so when two people edit the same record at once, the later save silently undoes the earlier one. Fleet, Projects, Sessions and Usage preferences are each saved as one view, so the same can happen to two changes inside one view.

@@ -79,6 +79,9 @@ test("a clone form follows the machine's only repository folder when it changes"
 
   scene.type(name, "copy").props(cloneInto("/projects")).click(submit);
   scene.resolve(HtmlCommand.Focus, { found: true });
+  scene.props(cloneInto("/code"));
+  assert.equal(scene.get(name).attrs?.["aria-invalid"], undefined);
+  scene.props(cloneInto("/projects"));
   scene.click(HtmlLocator.role("button", { name: "Use /projects" }));
   scene.resolve(HtmlCommand.Focus, { found: true });
   scene.click(submit).expectExact(

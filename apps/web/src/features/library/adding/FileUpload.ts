@@ -14,7 +14,7 @@ export class FileUnreadable extends Schema.TaggedError<
 
 const whyFailed = (file: File) =>
   Effect.tryPromise({
-    try: () => file.slice(0, 1).arrayBuffer(),
+    try: () => file.stream().getReader().read(),
     catch: () => new FileUnreadable({ path: file.name }),
   }).pipe(
     Effect.andThen(Effect.fail(new UploadInterrupted({ cause: "The connection was lost." }))),

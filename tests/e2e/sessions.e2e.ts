@@ -233,6 +233,7 @@ testOwner(
 
     const clipboard = () => browser.evaluate<string>("navigator.clipboard.readText()");
     const codeColours = /\/codeTokens-[^/]*\.js$/;
+    const blocked = browser.waitForRequest(codeColours);
     await browser.route(codeColours, (route) => route.abort());
 
     await browser.goto(`${fleet.url}/sessions`);
@@ -260,6 +261,7 @@ testOwner(
     await session.click();
     await expect(rule).toBeInViewport();
 
+    await blocked;
     await browser.unroute(codeColours);
     await browser.reload();
     await expect

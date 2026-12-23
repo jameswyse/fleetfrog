@@ -17,7 +17,6 @@ import {
   draftFromSuggestion,
   draftPath,
   draftProblem,
-  staleRootProblem,
 } from "../../actions/cloneDestinationDraft.ts";
 import { CloneDestinationField, destinationRef } from "../../actions/CloneDestinationField.ts";
 import { RunActivity } from "../../actions/RunActivity.ts";
@@ -115,38 +114,37 @@ function suggestedDraft({ fleet, machine, repository }: typeof CloneFormProps.Ty
   return draftFromSuggestion({ machine, suggestion, repositoryName: repository.name });
 }
 
+const problemWith = ({ fleet, machine }: typeof CloneFormProps.Type, draft: DestinationDraft) =>
+  draftProblem({ draft, machine, repositories: fleet.repositories });
+
 export const CloneForm = Html.component({
   name: "CloneForm",
   props: CloneFormProps,
   model: Schema.Struct({
     ...submission,
     draft: Schema.NullOr(DestinationDraft),
-    problem: Schema.NullOr(Schema.String),
+    refused: Schema.Boolean,
   }),
   message: Message,
 })
   .make({
-    init: () => ({ ...ready, problem: null, draft: null }),
+    init: () => ({ ...ready, refused: false, draft: null }),
     update: {
       ChangedDestination: ($, { draft }) => $.evolve({ draft }),
-      AcceptedFolder: ($, { draft }) => $.evolve({ draft, problem: null }).run(focusDestination),
+      AcceptedFolder: ($, { draft }) => $.evolve({ draft }).run(focusDestination),
       Submitted: ($) => {
         if ($.model.pending) {
           return $.model;
         }
 
-        const { machine, fleet, repository } = $.props;
+        const { machine, repository } = $.props;
         const draft = $.model.draft ?? suggestedDraft($.props);
 
-        const problem =
-          draftProblem({ draft, machine, repositories: fleet.repositories }) ??
-          staleRootProblem(machine, draft);
-
-        if (problem !== null) {
-          return $.evolve({ problem }).run(focusDestination);
+        if (problemWith($.props, draft) !== null) {
+          return $.evolve({ refused: true }).run(focusDestination);
         }
 
-        return $.evolve({ pending: true, error: null, problem: null }).run(
+        return $.evolve({ pending: true, error: null, refused: false }).run(
           startBatch({
             _tag: "Clone",
             repositoryKey: repository.key,
@@ -157,11 +155,11 @@ export const CloneForm = Html.component({
       Started: ($) => $.evolve(ready),
       FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
     },
-    view: (h, { draft: edited, problem, pending, error }) => {
+    view: (h, { draft: edited, refused, pending, error }) => {
       const { machine, source, lastFailure } = h.props;
       const suggested = suggestedDraft(h.props);
       const draft = edited ?? suggested;
-      const replaced = machine.discoveryRoots.length === 1 && draft.root !== suggested.root;
+      const problem = refused ? problemWith(h.props, draft) : null;
       const label = machineLabel(machine);
       const root = machine.discoveryRoots.find(({ path }) => path === draft.root);
       const rootMissing = root?.status === "Missing" || root?.status === "NotFolder";
@@ -195,15 +193,11 @@ export const CloneForm = Html.component({
               label: "Into",
               machine,
               value: draft,
+              suggestedRoot: suggested.root,
               errorId: problem === null ? undefined : `${inputId}-help`,
               onChange: (next) => Message.ChangedDestination({ draft: next }),
+              onAcceptFolder: (next) => Message.AcceptedFolder({ draft: next }),
             }),
-            replaced &&
-              Button(h, {
-                size: "compact",
-                className: "mt-2 max-w-full",
-                onPress: Message.AcceptedFolder({ draft: { ...draft, root: suggested.root } }),
-              }).children(h.span.class("truncate").children(`Use ${suggested.root}`)),
             h.p
               .attr("id", `${inputId}-help`)
               .class(`mt-1 ${problem === null ? "text-ink-muted" : "text-danger"}`)
