@@ -36,6 +36,7 @@ export type OidcStart = { readonly redirect: string } & (
 );
 
 type Pending = OidcStart & {
+  readonly origin: string;
   readonly settings: OidcSettings;
   readonly verifier: string;
   readonly nonce: string;
@@ -54,10 +55,6 @@ const Claims = Schema.Struct({
 
 const decodeClaims = Schema.decodeUnknownOption(Claims);
 const decodeEmail = Schema.decodeUnknownOption(Email);
-
-export function callbackUrl(settings: OidcSettings): URL {
-  return new URL("/auth/oidc/callback", settings.dashboardUrl);
-}
 
 function describe(cause: unknown) {
   if (!(cause instanceof Error)) {
@@ -93,6 +90,7 @@ export class OidcSignIn extends Context.Service<
     readonly check: (settings: OidcSettings) => Effect.Effect<void, OidcFailure>;
     readonly start: (
       request: OidcStart,
+      origin: string,
     ) => Effect.Effect<{ readonly url: URL; readonly state: string }, OidcFailure | StorageError>;
     readonly finish: (callback: {
       readonly url: string;
@@ -159,7 +157,7 @@ export class OidcSignIn extends Context.Service<
       return {
         check: Effect.fn("OidcSignIn.check")((settings) => discover(settings), Effect.asVoid),
         start: Effect.fn("OidcSignIn.start")(
-          function* (request) {
+          function* (request, origin) {
             const settings = yield* configured;
             const config = yield* discover(settings);
             const now = yield* Clock.currentTimeMillis;
@@ -177,7 +175,7 @@ export class OidcSignIn extends Context.Service<
               }
             }
 
-            pending.set(state, { ...request, settings, verifier, nonce, startedAt: now });
+            pending.set(state, { ...request, origin, settings, verifier, nonce, startedAt: now });
 
             while (pending.size > maximumPending) {
               pending.delete(pending.keys().next().value ?? state);
@@ -185,7 +183,7 @@ export class OidcSignIn extends Context.Service<
 
             return {
               url: oidc.buildAuthorizationUrl(config, {
-                redirect_uri: callbackUrl(settings).href,
+                redirect_uri: new URL("/auth/oidc/callback", origin).href,
                 scope: "openid email profile",
                 code_challenge: challenge,
                 code_challenge_method: "S256",
@@ -221,7 +219,7 @@ export class OidcSignIn extends Context.Service<
             }
 
             const config = yield* discover(settings);
-            const current = new URL(url, settings.dashboardUrl);
+            const current = new URL(url, started.origin);
             const providerError = current.searchParams.get("error_description");
 
             if (providerError !== null) {

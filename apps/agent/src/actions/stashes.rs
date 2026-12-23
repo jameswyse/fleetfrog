@@ -30,6 +30,19 @@ pub async fn stash_including_untracked(
     .await
 }
 
+pub async fn check_stash_saves_every_edit(path: &str) -> Result<(), GitError> {
+    let lost = crate::inspect::tracked_files_a_stash_loses(path).await?;
+
+    if lost.is_empty() {
+        return Ok(());
+    }
+
+    Err(GitError::Failed(format!(
+        "Git is set to ignore changes to these files, so stashing or discarding now would lose them for good: {}. Run git update-index --no-assume-unchanged on them, then try again.",
+        lost.join(", ")
+    )))
+}
+
 pub async fn stash_tip(cwd: &str) -> Result<Option<String>, GitError> {
     let sha = run_git(cwd, &["stash", "list", "-1", "--format=%H"]).await?;
     let sha = sha.trim();

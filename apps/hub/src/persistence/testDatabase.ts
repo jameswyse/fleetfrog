@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { PgClient } from "@effect/sql-pg";
-import { Config, Deferred, Effect, Fiber, Layer } from "effect";
+import { Config, Deferred, Effect, Fiber, Layer, References } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { maxMessageSize, Migrations } from "./database.ts";
@@ -12,6 +12,7 @@ export const migrateTemplate = Migrations.pipe(
   Layer.provide(PgClient.layerConfig({ url, database: Config.succeed("fleetfrog_template") })),
   Layer.build,
   Effect.scoped,
+  Effect.provideService(References.MinimumLogLevel, "Warn"),
 );
 
 export const TestDatabase = Layer.unwrap(

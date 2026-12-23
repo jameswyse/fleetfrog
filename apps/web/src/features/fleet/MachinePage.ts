@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Command, Component, Head, Router, UiSchema } from "effect/ui";
+import { Command, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -9,6 +9,7 @@ import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { SettingsRow, SettingsSection } from "../settings/SettingsSection.ts";
+import { UsageSummary } from "../usage/UsageSummary.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
 import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
@@ -17,17 +18,11 @@ import { MachineFacts, sectionTitle } from "./MachineFacts.ts";
 import { MachineHeader } from "./MachineHeader.ts";
 import { MachineNotices } from "./MachineNotices.ts";
 import { MachinePerformance } from "./MachinePerformance.ts";
+import { MachineProjects } from "./MachineProjects.ts";
 import { MachineRepositories } from "./MachineRepositories.ts";
 import { ActionsText } from "./MachineStatus.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
-
-const LazyMachineProjects = Component.lazy("MachineProjects", () =>
-  import("./MachineProjects.ts").then((module) => module.MachineProjects),
-);
-
-const LazyUsageSummary = Component.lazy("UsageSummary", () =>
-  import("../usage/UsageSummary.ts").then((module) => module.UsageSummary),
-);
+import { unpairedMachine } from "./unpairedMachine.ts";
 
 const tabs = [
   { tab: undefined, label: "Overview" },
@@ -82,15 +77,7 @@ export const MachinePage = Html.component({
       (removing?.id === machineId ? removing : null);
 
     if (machine === null) {
-      return h.div
-        .class("py-16 text-center")
-        .children(
-          h.h2
-            .attrs({ tabindex: "-1", autofocus: "" })
-            .class("text-xl font-semibold tracking-tight")
-            .children("This machine isn't paired"),
-          h.p.class("mt-1 text-ink-muted").children("It may have been removed."),
-        );
+      return unpairedMachine(h);
     }
 
     const { tab, ...charted } = route.search;
@@ -101,27 +88,14 @@ export const MachinePage = Html.component({
       overview: () => [
         MachineNotices(h, { described, hubVersion: fleet.hubVersion }),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
-        owner !== null &&
-          LazyMachineProjects(h, {
-            key: "projects",
-            props: { owner, machineId },
-            fallback: ({ _tag }) =>
-              _tag === "Initial"
-                ? h.div.attr("aria-busy", "true").class("peer/projects hidden")
-                : h.text(""),
-          }),
-        h.div.class("space-y-6 peer-aria-busy/projects:invisible").children(
-          owner !== null &&
-            LazyUsageSummary(h, {
-              key: "usage",
-              props: { owner, route, titleClass: sectionTitle },
-              fallback: ({ _tag }) =>
-                _tag === "Initial"
-                  ? h.div.attr("aria-busy", "true").class("peer/usage hidden")
-                  : h.text(""),
-            }),
-          h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { machine })),
-        ),
+        owner !== null && MachineProjects(h, { key: "projects", props: { owner, machineId } }),
+        h.div
+          .class("space-y-6 peer-aria-busy/projects:invisible")
+          .children(
+            owner !== null &&
+              UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
+            h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { machine })),
+          ),
       ],
       repos: () => [MachineRepositories(h, { fleet, machine })],
       settings: () => [
@@ -136,6 +110,17 @@ export const MachinePage = Html.component({
             SettingsRow(h, {
               title: "What the hub can do",
               description: ActionsText(h, { machine }),
+            }),
+            SettingsRow(h, {
+              title: "Pair again",
+              description:
+                "Reconnect this machine when the hub has a new address, or after you reinstall its system. It keeps its name, settings and history.",
+              control: h.a
+                .attr("href", AppRoute.Pair.href({ search: { machine: machineId } }))
+                .class(
+                  "inline-flex min-h-9 items-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised",
+                )
+                .children("Pair again"),
             }),
             SettingsRow(h, {
               title: "Remove machine",

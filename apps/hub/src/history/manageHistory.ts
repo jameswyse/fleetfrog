@@ -8,6 +8,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { AuditLog, nameOf } from "../activity/auditLog.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
+import { recordingsOfConversation } from "./copies/conversationCopies.ts";
 import { lockHistory } from "./lockHistory.ts";
 
 import type { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
@@ -69,19 +70,24 @@ export const moveSession = Effect.fnUntraced(function* (
   const { session, from, project } = input;
   const main = yield* findMainSession(owner, session);
 
-  const [moved] = yield* sql`update history_sessions set
-          assigned_project=case when coalesce(assigned_project,project)=${project}
-            then assigned_project else nullif(${project},project) end,
-        previous_projects=array_remove(array_remove(array_append(previous_projects,assigned_project),null),${project})
-        where owner=${owner} and session=${main} and not purged
-        and (coalesce(assigned_project,project) is not distinct from ${from}
-          or coalesce(assigned_project,project)=${project}) returning session`;
+  const [current] = yield* sql`select 1 from history_sessions
+    where owner=${owner} and session=${main} and not purged
+      and (coalesce(assigned_project,project) is not distinct from ${from}
+        or coalesce(assigned_project,project)=${project}) for update`;
 
-  if (!moved) {
+  if (!current) {
     return yield* new Conflict();
   }
 
-  yield* shareProjectWithSubagents(owner, [main]);
+  const recordings = yield* recordingsOfConversation({ owner, projects: "all" }, main);
+
+  yield* sql`update history_sessions set
+          assigned_project=case when coalesce(assigned_project,project)=${project}
+            then assigned_project else nullif(${project},project) end,
+        previous_projects=array_remove(array_remove(array_append(previous_projects,assigned_project),null),${project})
+        where owner=${owner} and session=any(${recordings}::uuid[]) and not purged`;
+
+  yield* shareProjectWithSubagents(owner, recordings);
 
   return { session, project };
 });
@@ -97,7 +103,16 @@ export const purgeSession = Effect.fnUntraced(function* (
   const collected = yield* sql`select 1 from history_sessions
     where owner=${owner} and session=${input.session} and not purged`;
 
-  yield* sql`select purge_codex_session(${owner},${input.session})`;
+  const recordings = yield* recordingsOfConversation({ owner, projects: "all" }, input.session);
+
+  if (collected.length > 0 && recordings.length - 1 !== input.otherCopies) {
+    return yield* new Conflict();
+  }
+
+  const doomed = collected.length > 0 ? recordings : [input.session];
+
+  yield* sql`select purge_codex_session(${owner},session)
+    from unnest(${doomed}::uuid[]) as doomed(session)`;
 
   if (collected.length > 0) {
     yield* audit.recordForOwner({

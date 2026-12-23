@@ -38,6 +38,8 @@ import { auditLog } from "./0037_auditLog.ts";
 import { unchosenUsageColumns } from "./0038_unchosenUsageColumns.ts";
 import { projectProblems } from "./0039_projectProblems.ts";
 import { taggedTitles } from "./0040_taggedTitles.ts";
+import { sessionCopies } from "./0041_sessionCopies.ts";
+import { providerAddress } from "./0042_providerAddress.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -80,4 +82,6 @@ export const migrations = {
   "0038_unchosenUsageColumns": unchosenUsageColumns,
   "0039_projectProblems": projectProblems,
   "0040_taggedTitles": taggedTitles,
+  "0041_sessionCopies": sessionCopies,
+  "0042_providerAddress": providerAddress,
 };

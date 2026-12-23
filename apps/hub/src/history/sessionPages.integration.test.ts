@@ -112,7 +112,7 @@ test(
       const boundary = first.sessions.at(-1);
       assert(boundary);
       assert.equal(
-        (yield* rpc(owner, { _tag: "Purge", session: boundary.session })).outcome,
+        (yield* rpc(owner, { _tag: "Purge", session: boundary.session, otherCopies: 0 })).outcome,
         "Success",
       );
 
@@ -143,7 +143,7 @@ test(
 
       for (const item of third.sessions) {
         assert.equal(
-          (yield* rpc(owner, { _tag: "Purge", session: item.session })).outcome,
+          (yield* rpc(owner, { _tag: "Purge", session: item.session, otherCopies: 0 })).outcome,
           "Success",
         );
       }

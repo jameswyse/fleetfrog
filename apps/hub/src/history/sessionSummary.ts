@@ -1,4 +1,4 @@
-import { Array, DateTime, Option, String } from "effect";
+import { Array, Option, String } from "effect";
 
 import { personWords } from "@fleetfrog/protocol/transcript/personWords";
 
@@ -37,7 +37,7 @@ const setupTags = [
   "bash-stderr",
 ];
 
-const instructionFile = /^# AGENTS\.md instructions[^\n]*\s+<INSTRUCTIONS>/;
+const instructionFile = /^# AGENTS\.md instructions[^\n]*\n\s*<INSTRUCTIONS>/;
 
 function setupEnd(text: string) {
   if (instructionFile.test(text)) {
@@ -130,15 +130,10 @@ export function readTime(at: string | null) {
     return null;
   }
 
-  return DateTime.make(at).pipe(
-    Option.filter((time) => {
-      const year = DateTime.getPartUtc(time, "year");
+  const time = new Date(at);
+  const year = time.getUTCFullYear();
 
-      return year >= 1 && year <= 9999;
-    }),
-    Option.map(DateTime.formatIso),
-    Option.getOrNull,
-  );
+  return year >= 1 && year <= 9999 ? time.toISOString() : null;
 }
 
 export function summarise(before: SessionSummary, events: readonly Event[]): SessionSummary {

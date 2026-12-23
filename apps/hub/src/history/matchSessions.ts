@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { RepositorySessions } from "@fleetfrog/protocol/dashboard/history";
 import { isWithin } from "@fleetfrog/protocol/domain/cloneDestination";
-import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { SessionId, type ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import { listProjects } from "../projects/projectAccess.ts";
 import { shareProjectWithSubagents } from "./conversationProject.ts";
@@ -117,6 +117,17 @@ export const matchSession = Effect.fn("History.matchSession")(function* (
   yield* match(owner, session);
 });
 
+export const undoMovesInto = Effect.fn("History.undoMovesInto")(function* (
+  owner: UserId,
+  project: typeof ProjectId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update history_sessions
+    set assigned_project=null,previous_projects=array_append(previous_projects,assigned_project)
+    where owner=${owner} and assigned_project=${project}`;
+});
+
 export const matchSessions = Effect.fn("History.matchSessions")(function* (owner: UserId) {
   const matched = yield* match(owner);
 
@@ -135,7 +146,8 @@ export const repositoriesWithoutProject = Effect.fn("History.repositoriesWithout
     return yield* sql`select repository,count(*)::integer as sessions,
         ${isoTime(sql, sql`max(active_at)`)} as "activeAt"
       from retained_history_sessions h
-      where owner=${owner} and project is null and repository is not null and not ${hasParent(sql)}
+      where owner=${owner} and project is null and repository is not null and copy_of is null
+        and not ${hasParent(sql)}
       group by repository order by max(active_at) desc nulls last,repository`.pipe(
       Effect.flatMap(decodeRepositories),
     );

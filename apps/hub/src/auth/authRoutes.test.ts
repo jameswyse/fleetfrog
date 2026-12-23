@@ -1,6 +1,9 @@
 import { randomUUID } from "node:crypto";
+import { createServer, request } from "node:http";
+import path from "node:path";
 
-import { DateTime, Deferred, Duration, Effect, Fiber, Layer, Option } from "effect";
+import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
+import { DateTime, Deferred, Duration, Effect, Fiber, FileSystem, Layer, Option } from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
@@ -10,6 +13,8 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { startIdentityProvider } from "../../../../tools/e2e/oidc.ts";
+import { installation } from "../client/testInstallation.ts";
+import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { PreferencesStore } from "../settings/preferencesStore.ts";
@@ -38,18 +43,47 @@ const services = Layer.mergeAll(
   Layer.provideMerge(Layer.merge(TestDatabase, testHubConfig())),
 );
 
-function post(path: string, body: unknown, cookie = "") {
+function post(route: string, body: unknown, cookie = "") {
   return Effect.provideService(
     HttpServerRequest.HttpServerRequest,
     HttpServerRequest.fromWeb(
-      new Request("http://hub/auth/" + path, {
+      new Request("http://hub/auth/" + route, {
         method: "POST",
-        headers: { cookie, "content-type": "application/json" },
+        headers: {
+          cookie,
+          "content-type": "application/json",
+          host: "127.0.0.1:7420",
+          "x-forwarded-proto": "https",
+        },
         body: JSON.stringify(body),
       }),
     ),
   );
 }
+
+const returnFromProvider = Effect.fnUntraced(function* (
+  redirect: HttpServerResponse.HttpServerResponse,
+) {
+  const { headers } = HttpServerResponse.toWeb(redirect);
+  const url = headers.get("location");
+  const state = headers.get("set-cookie")?.split(";")[0];
+  assert(url && state);
+
+  const callback = yield* Effect.promise(async () =>
+    (await fetch(url, { redirect: "manual" })).headers.get("location"),
+  );
+
+  assert(callback);
+  assert(callback.startsWith("https://127.0.0.1:7420/auth/oidc/callback?"));
+
+  return (cookie?: string) =>
+    Effect.provideService(
+      HttpServerRequest.HttpServerRequest,
+      HttpServerRequest.fromWeb(
+        new Request(callback, { headers: { cookie: cookie ? `${cookie}; ${state}` : state } }),
+      ),
+    );
+});
 
 test(
   "rolls back the admin account if enabling password sign-in fails",
@@ -183,7 +217,6 @@ test(
           issuerUrl: "https://issuer.example.test",
           clientId: "dashboard",
           clientSecret: "secret",
-          dashboardUrl: "https://dashboard.example.test",
           adminGroup: "operators",
           requiredGroup: null,
         },
@@ -422,7 +455,6 @@ test(
           issuerUrl: provider.issuer,
           clientId: "fleetfrog-e2e",
           clientSecret: provider.clientSecret,
-          dashboardUrl: "http://127.0.0.1",
           adminGroup: "fleetfrog-users",
           requiredGroup: null,
         },
@@ -432,32 +464,18 @@ test(
 
       const secondSession = "fleetfrog_session=" + (yield* sessions.start(account.id));
 
-      const begin = Effect.fnUntraced(function* (start: string) {
-        const response = HttpServerResponse.toWeb(
-          yield* handler.pipe(post("oidc/activate", {}, start)),
-        );
-
-        const url = response.headers.get("location");
-        const state = response.headers.get("set-cookie")?.split(";")[0];
-        assert(url && state);
-
-        const callback = yield* Effect.promise(async () =>
-          (await fetch(url, { redirect: "manual" })).headers.get("location"),
-        );
-
-        assert(callback);
-
-        return (finish: string) =>
-          handler.pipe(
-            Effect.provideService(
-              HttpServerRequest.HttpServerRequest,
-              HttpServerRequest.fromWeb(
-                new Request(callback, { headers: { cookie: finish + "; " + state } }),
+      const begin = (start: string) =>
+        handler.pipe(
+          post("oidc/activate", {}, start),
+          Effect.flatMap(returnFromProvider),
+          Effect.map(
+            (returnAs) => (finish: string) =>
+              handler.pipe(
+                returnAs(finish),
+                Effect.map((result) => result.headers.location),
               ),
-            ),
-            Effect.map((result) => result.headers.location),
-          );
-      });
+          ),
+        );
 
       const activate = (start: string, finish: string) =>
         begin(start).pipe(Effect.flatMap((complete) => complete(finish)));
@@ -481,5 +499,142 @@ test(
       assert.equal((yield* auth.methods).provider, true);
       assert.equal((yield* users.find(account.id)).oidc?.issuer, provider.issuer);
     }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "only members of the required group can sign in through the provider",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const email = Email.make("member@e2e.example.test");
+
+      const provider = yield* Effect.acquireRelease(
+        Effect.promise(() => startIdentityProvider(email)),
+        (site) => Effect.promise(site.close),
+      );
+
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+
+      const signIn = Effect.fnUntraced(function* (requiredGroup: string) {
+        yield* auth.update((current) => ({
+          ...current,
+          provider: true,
+          oidc: {
+            providerName: "SSO",
+            issuerUrl: provider.issuer,
+            clientId: "fleetfrog-e2e",
+            clientSecret: provider.clientSecret,
+            adminGroup: null,
+            requiredGroup,
+          },
+        }));
+
+        const returned = yield* handler.pipe(
+          Effect.provideService(
+            HttpServerRequest.HttpServerRequest,
+            HttpServerRequest.fromWeb(
+              new Request("http://hub/auth/oidc/start", {
+                headers: { host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
+              }),
+            ),
+          ),
+          Effect.flatMap(returnFromProvider),
+        );
+
+        return HttpServerResponse.toWeb(yield* handler.pipe(returned()));
+      });
+
+      const refused = yield* signIn("operators");
+      assert.match(refused.headers.get("location"), /failure=NotInRequiredGroup/);
+      assert(!refused.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
+      assert(Option.isNone(yield* users.findByEmail(email)));
+
+      const accepted = yield* signIn("fleetfrog-users");
+      assert(accepted.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
+      assert(Option.isSome(yield* users.findByEmail(email)));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "a Tailscale identity signs in only while Tailscale sign-in is on",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const folder = yield* FileSystem.FileSystem.use((fs) => fs.makeTempDirectoryScoped());
+      const socketPath = path.join(folder, "dashboard.sock");
+      const server = createServer();
+      const auth = yield* AuthSettingsStore;
+
+      yield* Layer.build(
+        Layer.effectDiscard(listenOnServeSocket(server, socketPath)).pipe(
+          Layer.provideMerge(HttpRouter.serve(AuthRoutes, { disableLogger: true })),
+          Layer.provideMerge(NodeHttpServer.layer(() => server, { port: 0, host: "127.0.0.1" })),
+        ),
+      );
+
+      const signIn = Effect.callback<{ status: number | undefined; signedIn: boolean }>(
+        (resume) => {
+          request(
+            {
+              socketPath,
+              path: "/auth/tailscale",
+              method: "POST",
+              headers: { "tailscale-user-login": "ada@example.com", "tailscale-user-name": "Ada" },
+            },
+            (response) => {
+              response.resume();
+              resume(
+                Effect.succeed({
+                  status: response.statusCode,
+                  signedIn: response.headers["set-cookie"] !== undefined,
+                }),
+              );
+            },
+          ).end();
+        },
+      );
+
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      assert.deepEqual(yield* signIn, { status: 409, signedIn: false });
+
+      yield* auth.update((current) => ({ ...current, tailscale: true }));
+      assert.deepEqual(yield* signIn, { status: 200, signedIn: true });
+    }).pipe(Effect.scoped, Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
+  ),
+);
+
+test(
+  "a new password ends the account's other sessions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, sessions, signIn, users } = yield* installation;
+      const admin = yield* signIn("admin");
+      const member = yield* signIn("member", "user");
+
+      const isSignedIn = (cookie: string) =>
+        sessions.optionalViewer(Headers.fromInput({ cookie })).pipe(Effect.map(Option.isSome));
+
+      const { id: userId } = Option.getOrThrow(
+        yield* users.findByEmail(Email.make("member@example.test")),
+      );
+
+      const [reset, chosen] = [randomUUID(), randomUUID()];
+
+      yield* dashboard.SetUserPassword({ userId, password: reset }, { headers: { cookie: admin } });
+      assert.equal(yield* isSignedIn(member), false);
+      assert.equal(yield* isSignedIn(admin), true);
+
+      const kept = `${sessions.cookie}=${yield* sessions.start(userId)}`;
+      const other = `${sessions.cookie}=${yield* sessions.start(userId)}`;
+
+      yield* dashboard.ChangePassword(
+        { currentPassword: reset, newPassword: chosen },
+        { headers: { cookie: kept } },
+      );
+      assert.equal(yield* isSignedIn(other), false);
+      assert.equal(yield* isSignedIn(kept), true);
+    }).pipe(Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 })),
   ),
 );

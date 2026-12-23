@@ -39,7 +39,7 @@ function recentRow(h: Html.H<never>, item: ListedSession, machines: ReadonlyMap<
   const { session, tool, machine, reply, started, startedBy } = item;
   const active = instant(item.activeAt);
 
-  return h.li.key(session).children(
+  return h.li.key(item.conversation).children(
     h.a
       .attr("href", AppRoute.Session.href({ params: { session } }))
       .class(

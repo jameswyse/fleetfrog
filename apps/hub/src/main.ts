@@ -1,5 +1,5 @@
 import { NodeRuntime } from "@effect/platform-node";
-import { Layer } from "effect";
+import { Effect, Layer } from "effect";
 
 import { AgentServer } from "./agents/agentServer.ts";
 import { DashboardServer } from "./dashboard/dashboardServer.ts";
@@ -38,4 +38,9 @@ const Hub = Source.pipe(
   Layer.provide(HubConfig.layer),
 );
 
-NodeRuntime.runMain(Layer.launch(Hub).pipe(rpcStorage));
+NodeRuntime.runMain(
+  Layer.launch(Hub).pipe(
+    rpcStorage,
+    Effect.tapErrorTag("InvalidHubSetup", ({ message }) => Effect.logError(message)),
+  ),
+);

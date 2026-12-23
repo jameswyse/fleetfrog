@@ -82,6 +82,7 @@ const openOptions = Effect.fnUntraced(function* ({
   const propsWith = (workshopChanges: Partial<Project>, current: string | null = null) => ({
     owner: "tester",
     id: lidSession,
+    otherCopies: 0,
     session: { ...session, repository: pump.key, project: current, startedBy },
     snapshot: {
       ...snapshot,

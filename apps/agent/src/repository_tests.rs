@@ -1,11 +1,13 @@
 use std::fs;
 use std::process::Command;
 
-use crate::git::{CheckoutLocation, read_git_status};
+use tokio::sync::OnceCell;
+
+use crate::git::{CheckoutLocation, read_git_status, read_worktree_status};
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
-use crate::process::Cancel;
+use crate::process::{Cancel, GitError};
 use crate::protocol::{Head, Operation, Placement, Upstream, Worktree, WorktreeState};
-use crate::test_support::Sandbox;
+use crate::test_support::{Sandbox, context, git, worktree_pair};
 
 #[tokio::test]
 async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
@@ -97,9 +99,23 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     );
     let linked = read_git_status(feature).await.unwrap();
     assert!(linked.worktrees.is_empty());
+    check_shared_refs(&[shop, feature, at("projects/shop-detached")]).await;
     assert_eq!(linked.deleted_branches.total, 2);
     check_diverged_branch(shop).await;
     check_inspections(shop, &home).await;
+}
+
+async fn check_shared_refs(worktrees: &[&CheckoutLocation]) {
+    let repository = OnceCell::new();
+
+    for location in worktrees {
+        assert_eq!(
+            read_worktree_status(location, &repository).await.unwrap(),
+            read_git_status(location).await.unwrap(),
+            "{}",
+            location.path
+        );
+    }
 }
 
 async fn check_diverged_branch(shop: &CheckoutLocation) {
@@ -116,6 +132,7 @@ async fn check_diverged_branch(shop: &CheckoutLocation) {
             })
         }
     );
+    assert_eq!(status.last_commit.as_ref().unwrap().subject, "Local only");
     assert_eq!(status.default_branch.as_deref(), Some("main"));
     assert!(status.last_fetched_at.is_some());
     let branch = |name| {
@@ -222,38 +239,13 @@ async fn check_inspections(shop: &CheckoutLocation, home: &Sandbox) {
     assert_ne!(with_new_cache.fingerprint, with_new_file.fingerprint);
 }
 
-async fn git(cwd: &str, args: &[&str]) -> String {
-    crate::process::run_git(cwd, args)
-        .await
-        .unwrap()
-        .trim()
-        .to_string()
-}
-
-async fn worktree_pair(home: &Sandbox) -> (CheckoutLocation, CheckoutLocation) {
-    let main = home.path("main");
-    let linked = home.path("linked");
-    git(&home.path(""), &["init", "-q", "-b", "main", &main]).await;
-    git(&main, &["config", "user.name", "Fixture"]).await;
-    git(&main, &["config", "user.email", "fixture@example.com"]).await;
-    git(&main, &["commit", "--allow-empty", "-m", "initial"]).await;
-    git(&main, &["worktree", "add", "-b", "topic", &linked]).await;
-    (
-        crate::git::locate_checkout(&main).await.unwrap(),
-        crate::git::locate_checkout(&linked).await.unwrap(),
-    )
-}
-
 #[tokio::test]
 async fn linked_checkout_reports_recoverable_branches_and_stashes_without_the_main_checkout() {
-    use crate::actions::{Context, git_actions, stashes};
+    use crate::actions::{git_actions, stashes};
     use crate::protocol::{BranchAtCommit, StashAtCommit};
     let home = Sandbox::new();
     let (_, linked) = worktree_pair(&home).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     git(&linked.path, &["branch", "other"]).await;
     let sha = git(&linked.path, &["rev-parse", "other"]).await;
     fs::write(home.path("linked/work"), "untracked").unwrap();
@@ -299,14 +291,11 @@ async fn linked_checkout_reports_recoverable_branches_and_stashes_without_the_ma
 
 #[tokio::test]
 async fn branches_with_similar_names_keep_their_own_settings_through_the_trash() {
-    use crate::actions::{Context, git_actions};
+    use crate::actions::git_actions;
     use crate::protocol::BranchAtCommit;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let names = ["fix/lid", "fix/lid.v2", "fix/lid]v2"];
     for name in names {
         git(&main.path, &["branch", "--track", name, "main"]).await;
@@ -366,14 +355,11 @@ async fn branches_with_similar_names_keep_their_own_settings_through_the_trash()
 
 #[tokio::test]
 async fn a_branch_keeps_settings_that_are_too_long_to_copy() {
-    use crate::actions::{Context, git_actions};
+    use crate::actions::git_actions;
     use crate::protocol::BranchAtCommit;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     git(&main.path, &["branch", "--track", "fix/lid", "main"]).await;
     let config = home.path("main/.git/config");
     let longer_than_an_argument = "x".repeat(2 * 1024 * 1024);
@@ -413,14 +399,11 @@ async fn deleted_ref(location: &CheckoutLocation, name: &str) -> String {
 
 #[tokio::test]
 async fn cleanup_requires_the_reviewed_branch_and_commit_and_keeps_its_work_recoverable() {
-    use crate::actions::{Context, git_actions, worktree};
+    use crate::actions::{git_actions, worktree};
     use crate::protocol::{ActionOutcome, ActionResult, BranchAtCommit, SkipReason, skipped};
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspect = || {
         inspect_worktree(
             &main.path,
@@ -571,7 +554,7 @@ async fn discarding_files_during_removal_keeps_detached_commits_as_a_branch() {
 }
 
 async fn remove_detached_worktree(missing: bool) {
-    use crate::actions::{Context, archive::Folders, git_actions, worktree};
+    use crate::actions::{archive::Folders, git_actions, worktree};
     use crate::protocol::{ActionOutcome, ActionResult};
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
@@ -602,10 +585,7 @@ async fn remove_detached_worktree(missing: bool) {
         .await;
         fs::write(home.path("linked/change"), "dirty").unwrap();
     }
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_worktree(
         &main.path,
         &main.common_directory,
@@ -658,7 +638,7 @@ async fn remove_detached_worktree(missing: bool) {
 
 #[tokio::test]
 async fn stash_accepts_a_relative_link_to_an_external_git_directory() {
-    use crate::actions::{Context, git_actions};
+    use crate::actions::git_actions;
     for prefix in ["..", "./.."] {
         let home = Sandbox::new();
         let (main, linked) = worktree_pair(&home).await;
@@ -668,10 +648,7 @@ async fn stash_accepts_a_relative_link_to_an_external_git_directory() {
         )
         .unwrap();
         fs::write(home.path("linked/change"), "dirty").unwrap();
-        let context = Context {
-            cancel: &Cancel::new(),
-            output: &crate::output::ActionOutput::new(),
-        };
+        let context = context();
         let trees = crate::git::read_linked_worktrees(&main.path, &main.common_directory)
             .await
             .unwrap();
@@ -684,7 +661,7 @@ async fn stash_accepts_a_relative_link_to_an_external_git_directory() {
 
 #[tokio::test]
 async fn stash_keeps_the_files_git_follows_to_find_its_directories() {
-    use crate::actions::{Context, git_actions};
+    use crate::actions::git_actions;
     for pointer in [".git", "../main/.git/worktrees/linked/commondir"] {
         let home = Sandbox::new();
         let (_, linked) = worktree_pair(&home).await;
@@ -693,10 +670,7 @@ async fn stash_keeps_the_files_git_follows_to_find_its_directories() {
         fs::rename(&link, &backing).unwrap();
         std::os::unix::fs::symlink(&backing, &link).unwrap();
         let before = git(&linked.path, &["rev-parse", "HEAD"]).await;
-        let context = Context {
-            cancel: &Cancel::new(),
-            output: &crate::output::ActionOutput::new(),
-        };
+        let context = context();
         let result = git_actions::stash_changes(&linked, &context).await;
         assert_eq!(git(&linked.path, &["rev-parse", "HEAD"]).await, before);
         assert!(result.is_err());
@@ -705,7 +679,7 @@ async fn stash_keeps_the_files_git_follows_to_find_its_directories() {
 
 #[tokio::test]
 async fn removal_keeps_a_worktree_that_advances_while_stashing() {
-    use crate::actions::{Context, archive::Folders, worktree};
+    use crate::actions::{archive::Folders, worktree};
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     git(&linked.path, &["switch", "--detach"]).await;
@@ -731,10 +705,7 @@ async fn removal_keeps_a_worktree_that_advances_while_stashing() {
     )
     .await;
     fs::write(home.path("linked/change"), "dirty").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_worktree(
         &main.path,
         &main.common_directory,
@@ -809,7 +780,7 @@ async fn cleanup_cannot_unlink_the_survivors_git_directory() {
 
 #[tokio::test]
 async fn stash_must_keep_git_links_and_worktree_metadata() {
-    use crate::actions::{Context, git_actions};
+    use crate::actions::git_actions;
     for symlink in [true, false] {
         let home = Sandbox::new();
         let (main, linked) = worktree_pair(&home).await;
@@ -822,10 +793,7 @@ async fn stash_must_keep_git_links_and_worktree_metadata() {
         }
         fs::write(home.path("linked/.git"), "gitdir: admin\n").unwrap();
         let before = git(&linked.path, &["rev-parse", "HEAD"]).await;
-        let context = Context {
-            cancel: &Cancel::new(),
-            output: &crate::output::ActionOutput::new(),
-        };
+        let context = context();
         let result = git_actions::stash_changes(&linked, &context).await;
         assert_eq!(git(&linked.path, &["rev-parse", "HEAD"]).await, before);
         assert!(
@@ -858,7 +826,7 @@ async fn a_missing_worktree_with_unreadable_head_cannot_be_removed() {
 
 #[tokio::test]
 async fn stash_and_discard_cannot_clean_away_a_separate_git_directory() {
-    use crate::actions::{Context, git_actions};
+    use crate::actions::git_actions;
     for discard in [false, true] {
         let home = Sandbox::new();
         let (main, _) = worktree_pair(&home).await;
@@ -868,10 +836,7 @@ async fn stash_and_discard_cannot_clean_away_a_separate_git_directory() {
             &["init", "--separate-git-dir", &home.path("main/gitdata")],
         )
         .await;
-        let context = Context {
-            cancel: &Cancel::new(),
-            output: &crate::output::ActionOutput::new(),
-        };
+        let context = context();
         let result = if discard {
             git_actions::discard_changes(&main, &context).await
         } else {
@@ -901,7 +866,7 @@ async fn recovery_requires_the_shared_git_directory_to_survive() {
 
 #[tokio::test]
 async fn pull_checks_the_live_repository_before_fetching() {
-    use crate::actions::{Context, git_actions::pull_checkout};
+    use crate::actions::git_actions::pull_checkout;
     use crate::protocol::{ActionOutcome, ActionResult};
     let home = Sandbox::new();
     let (source, _) = worktree_pair(&home).await;
@@ -938,10 +903,7 @@ async fn pull_checks_the_live_repository_before_fetching() {
         .set_modified(std::time::UNIX_EPOCH)
         .unwrap();
     git(&source.path, &["commit", "--allow-empty", "-m", "next"]).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     for identity in [&scanned.identity, &source.identity] {
         let checkout = crate::git::locate_checkout(&path).await.unwrap();
         assert_eq!(&checkout.identity, identity);
@@ -1141,13 +1103,10 @@ async fn reused_worktree(home: &Sandbox) -> CheckoutLocation {
 
 #[tokio::test]
 async fn deleting_a_checkout_preserves_a_reused_worktree() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let main = reused_worktree(&home).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1177,17 +1136,14 @@ async fn deleting_a_checkout_preserves_a_reused_worktree() {
 
 #[tokio::test]
 async fn trashing_a_checkout_skips_a_reused_worktree() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let main = reused_worktree(&home).await;
     let own = home.path("own");
     git(&main.path, &["worktree", "add", "-b", "mine", &own]).await;
     let pointer = home.path("linked/.git");
     let before = fs::read_to_string(&pointer).unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1240,7 +1196,7 @@ async fn inspecting_a_reused_path_with_a_broken_owner_preserves_its_link() {
 
 #[tokio::test]
 async fn removing_a_worktree_preserves_an_ignored_nested_worktree() {
-    use crate::actions::{Context, archive::Folders, worktree};
+    use crate::actions::{archive::Folders, worktree};
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     fs::write(home.path("main/.git/info/exclude"), "vendor/\n").unwrap();
@@ -1248,10 +1204,7 @@ async fn removing_a_worktree_preserves_an_ignored_nested_worktree() {
     git(&main.path, &["worktree", "add", "-b", "inner", &inner]).await;
     let file = home.path("linked/vendor/inner/precious");
     fs::write(&file, "uncommitted").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_worktree(
         &main.path,
         &main.common_directory,
@@ -1286,7 +1239,7 @@ async fn removing_a_worktree_preserves_an_ignored_nested_worktree() {
 
 #[tokio::test]
 async fn deleting_a_checkout_preserves_an_ignored_clone() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     fs::write(home.path("main/.git/info/exclude"), "vendor/\n").unwrap();
@@ -1294,10 +1247,7 @@ async fn deleting_a_checkout_preserves_an_ignored_clone() {
     git(&main.path, &["clone", "--local", &main.path, &inner]).await;
     let file = home.path("main/vendor/inner/precious");
     fs::write(&file, "uncommitted").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1332,7 +1282,7 @@ async fn checkout_inspection_counts_only_worktrees_that_move() {
 
 #[tokio::test]
 async fn trash_keeps_a_clone_in_a_cache_even_when_emptying_the_trash() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
     fs::write(home.path("main/.git/info/exclude"), "node_modules/\n").unwrap();
@@ -1347,10 +1297,7 @@ async fn trash_keeps_a_clone_in_a_cache_even_when_emptying_the_trash() {
     )
     .await;
     fs::write(home.path("main/node_modules/inner/precious"), "uncommitted").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1374,13 +1321,10 @@ async fn trash_keeps_a_clone_in_a_cache_even_when_emptying_the_trash() {
 
 #[tokio::test]
 async fn deletion_requires_the_reviewed_worktree_list() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1413,7 +1357,7 @@ async fn deletion_requires_the_reviewed_worktree_list() {
 
 #[tokio::test]
 async fn a_broken_worktree_inside_a_linked_folder_blocks_checkout_cleanup() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
     git(
@@ -1423,10 +1367,7 @@ async fn a_broken_worktree_inside_a_linked_folder_blocks_checkout_cleanup() {
     .await;
     fs::rename(home.path("linked/inner/.git"), home.path("pointer")).unwrap();
     fs::write(home.path("linked/inner/notes"), "unsaved").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel).await;
     if let Ok(inspection) = &inspection {
         trash::delete_checkout(
@@ -1443,12 +1384,15 @@ async fn a_broken_worktree_inside_a_linked_folder_blocks_checkout_cleanup() {
         fs::read_to_string(home.path("linked/inner/notes")).unwrap(),
         "unsaved"
     );
-    assert!(inspection.unwrap_err().message.contains("linked/inner"));
+    let Err(GitError::Failed(message)) = inspection else {
+        panic!("the inspection should fail");
+    };
+    assert!(message.contains("linked/inner"));
 }
 
 #[tokio::test]
 async fn removal_keeps_a_repository_created_during_the_stash() {
-    use crate::actions::{Context, archive::Folders, worktree};
+    use crate::actions::{archive::Folders, worktree};
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     fs::write(
@@ -1467,10 +1411,7 @@ async fn removal_keeps_a_repository_created_during_the_stash() {
     )
     .await;
     fs::write(home.path("linked/change"), "dirty").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_worktree(
         &main.path,
         &main.common_directory,
@@ -1505,7 +1446,7 @@ async fn removal_keeps_a_repository_created_during_the_stash() {
 
 #[tokio::test]
 async fn a_changed_worktree_link_stops_a_planned_move() {
-    use crate::actions::{Context, moves};
+    use crate::actions::moves;
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     let planned = moves::plan_checkout_move(
@@ -1520,10 +1461,7 @@ async fn a_changed_worktree_link_stops_a_planned_move() {
     .unwrap();
     fs::rename(&linked.path, home.path("original")).unwrap();
     git(&main.path, &["clone", "--local", &main.path, &linked.path]).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     assert!(
         moves::perform_checkout_move(&planned, &context)
             .await
@@ -1535,13 +1473,10 @@ async fn a_changed_worktree_link_stops_a_planned_move() {
 
 #[tokio::test]
 async fn purge_and_restore_refuse_a_replacement_in_a_trashed_worktree_folder() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1577,7 +1512,7 @@ async fn purge_and_restore_refuse_a_replacement_in_a_trashed_worktree_folder() {
 #[cfg(target_os = "linux")]
 #[tokio::test]
 async fn permanent_deletion_protects_a_bare_clone_under_a_non_utf8_path() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     use std::os::unix::ffi::OsStrExt;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
@@ -1589,10 +1524,7 @@ async fn permanent_deletion_protects_a_bare_clone_under_a_non_utf8_path() {
     .await;
     let folder = std::path::Path::new(&main.path).join(std::ffi::OsStr::from_bytes(b"vendor-\xff"));
     fs::rename(home.path("main/vendor"), &folder).unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1615,7 +1547,7 @@ async fn permanent_deletion_protects_a_bare_clone_under_a_non_utf8_path() {
 
 #[tokio::test]
 async fn a_nested_bare_clone_does_not_prevent_removing_an_unrelated_cache() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
     fs::write(
@@ -1631,10 +1563,7 @@ async fn a_nested_bare_clone_does_not_prevent_removing_an_unrelated_cache() {
         &["clone", "--bare", "--local", &main.path, &bare],
     )
     .await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1699,10 +1628,7 @@ async fn a_nested_linked_worktree_travels_with_its_parent() {
     .unwrap();
     assert_eq!(plan.separate.len(), 1);
     assert_eq!(plan.separate[0].from, linked.path);
-    let context = crate::actions::Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     moves::perform_checkout_move(&plan, &context).await.unwrap();
     assert_eq!(
         git(
@@ -1739,10 +1665,7 @@ async fn an_incomplete_walk_still_allows_a_reversible_trash_move() {
         assert!(inspection.caches.is_empty());
     }
     let trash = home.path("trash");
-    let context = crate::actions::Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let outcome = crate::actions::trash::trash_checkout(
         &main,
         &inspection.fingerprint,
@@ -1772,7 +1695,7 @@ async fn an_incomplete_walk_still_allows_a_reversible_trash_move() {
 
 #[tokio::test]
 async fn trash_does_not_delete_a_cache_excluded_from_the_confirmation() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
     fs::write(home.path("main/.git/info/exclude"), "build/\ntarget/\n").unwrap();
@@ -1781,10 +1704,7 @@ async fn trash_does_not_delete_a_cache_excluded_from_the_confirmation() {
     let nested = home.path("main/target/clone");
     git(&main.path, &["clone", "--local", &main.path, &nested]).await;
     fs::write(home.path("main/target/notes"), "unique").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1817,7 +1737,7 @@ async fn trash_does_not_delete_a_cache_excluded_from_the_confirmation() {
 
 #[tokio::test]
 async fn a_worktree_left_outside_trash_keeps_its_commits() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     use std::os::unix::fs::PermissionsExt;
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
@@ -1825,10 +1745,7 @@ async fn a_worktree_left_outside_trash_keeps_its_commits() {
     fs::create_dir(&parent).unwrap();
     let outside = home.path("external/topic");
     git(&main.path, &["worktree", "move", &linked.path, &outside]).await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1880,7 +1797,7 @@ async fn a_worktree_left_outside_trash_keeps_its_commits() {
 
 #[tokio::test]
 async fn a_partial_restore_reports_the_remaining_path_and_retires_the_trash_entry() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     fs::create_dir(home.path("external")).unwrap();
@@ -1894,10 +1811,7 @@ async fn a_partial_restore_reports_the_remaining_path_and_retires_the_trash_entr
         ],
     )
     .await;
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1921,15 +1835,12 @@ async fn a_partial_restore_reports_the_remaining_path_and_retires_the_trash_entr
 
 #[tokio::test]
 async fn a_failed_link_update_keeps_the_trashed_checkout_and_its_record() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
     fs::write(home.path("main/.git/worktrees/linked/gitdir.lock"), "busy").unwrap();
     fs::write(home.path("main/notes"), "unique").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -1951,7 +1862,7 @@ async fn a_failed_link_update_keeps_the_trashed_checkout_and_its_record() {
 
 #[tokio::test]
 async fn checkout_deletion_checks_for_repositories_after_git_status() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     git(&main.path, &["worktree", "remove", &linked.path]).await;
@@ -1969,10 +1880,7 @@ async fn checkout_deletion_checks_for_repositories_after_git_status() {
     )
     .await;
     fs::write(home.path("clone/notes"), "uncommitted").unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -2016,7 +1924,7 @@ async fn checkout_deletion_checks_for_repositories_after_git_status() {
 
 #[tokio::test]
 async fn offline_worktrees_keep_their_git_data_on_permanent_deletion_and_purge() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     use crate::protocol::ActionOutcome;
 
     for purge in [true, false] {
@@ -2031,10 +1939,7 @@ async fn offline_worktrees_keep_their_git_data_on_permanent_deletion_and_purge()
         git(&main.path, &["worktree", "lock", &linked.path]).await;
         fs::rename(&linked.path, home.path("offline")).unwrap();
 
-        let context = Context {
-            cancel: &Cancel::new(),
-            output: &crate::output::ActionOutput::new(),
-        };
+        let context = context();
         let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
             .await
             .unwrap();
@@ -2081,15 +1986,12 @@ async fn offline_worktrees_keep_their_git_data_on_permanent_deletion_and_purge()
 
 #[tokio::test]
 async fn a_numbered_restore_reports_a_worktree_that_still_points_to_the_original_path() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     git(&main.path, &["worktree", "lock", &linked.path]).await;
     fs::rename(&linked.path, home.path("offline")).unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
         .await
         .unwrap();
@@ -2117,14 +2019,11 @@ async fn a_numbered_restore_reports_a_worktree_that_still_points_to_the_original
 
 #[tokio::test]
 async fn trash_distinguishes_a_disconnected_worktree_from_one_removed_by_git() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     for restore in [true, false] {
         let home = Sandbox::new();
         let (main, _) = worktree_pair(&home).await;
-        let context = Context {
-            cancel: &Cancel::new(),
-            output: &crate::output::ActionOutput::new(),
-        };
+        let context = context();
         let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
             .await
             .unwrap();
@@ -2162,7 +2061,7 @@ async fn trash_distinguishes_a_disconnected_worktree_from_one_removed_by_git() {
 
 #[tokio::test]
 async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
-    use crate::actions::{Context, trash};
+    use crate::actions::trash;
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;
     let nested = home.path("main/nested");
@@ -2170,10 +2069,7 @@ async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
     let trash = home.path("trash");
     fs::create_dir_all(home.path("volume/data")).unwrap();
     std::os::unix::fs::symlink("volume/data", &trash).unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     for restore in [true, false] {
         let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
             .await
@@ -2219,7 +2115,7 @@ async fn a_symlinked_trash_folder_can_restore_and_purge_linked_worktrees() {
 
 #[tokio::test]
 async fn moving_a_checkout_preserves_the_portability_of_relative_worktree_links() {
-    use crate::actions::{Context, moves};
+    use crate::actions::moves;
     let home = Sandbox::new();
     let (main, _) = worktree_pair(&home).await;
     let topic = home.path("relative");
@@ -2251,10 +2147,7 @@ async fn moving_a_checkout_preserves_the_portability_of_relative_worktree_links(
     .await
     .unwrap()
     .unwrap();
-    let context = Context {
-        cancel: &Cancel::new(),
-        output: &crate::output::ActionOutput::new(),
-    };
+    let context = context();
     let moved = moves::perform_checkout_move(&plan, &context).await.unwrap();
     assert!(moved.problem.is_none());
     let root = if relative {
