@@ -20,6 +20,13 @@ export interface DemoTurn {
   readonly reply: string;
 }
 
+interface DemoHandover {
+  readonly agent: keyof typeof demoAgents;
+  readonly after: number;
+  readonly minutes: number;
+  readonly turn: DemoTurn;
+}
+
 export interface DemoSession {
   readonly repository: string;
   readonly machine: DemoMachineKey;
@@ -28,6 +35,7 @@ export interface DemoSession {
   readonly minutes: number;
   readonly turns: ReadonlyArray<DemoTurn>;
   readonly helper?: DemoTurn;
+  readonly handovers?: ReadonlyArray<DemoHandover>;
 }
 
 const day = 24;
@@ -101,6 +109,47 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
       reply:
         "Three places read it. `resend.ts` accepts `failed` already. `DeliveryRow.tsx` shows a grey label for anything it doesn't know, so it needs a **Failed** label.",
     },
+    handovers: [
+      {
+        agent: "sol",
+        after: 14,
+        minutes: 9,
+        turn: {
+          prompt:
+            "You are the reviewer for the webhook retry limit. Check what happens to deliveries that are already older than a day when this ships.",
+          steps: [
+            {
+              command: "rg -n 'createdAt' src/webhooks",
+              output: "src/webhooks/deliver.ts:48\nsrc/webhooks/queue.ts:19",
+            },
+          ],
+          reply:
+            "One finding. Deliveries older than a day fail on their next attempt, so customers with a long outage get a burst of **Failed** emails. Send one summary per endpoint instead.",
+        },
+      },
+      {
+        agent: "haiku",
+        after: 22,
+        minutes: 4,
+        turn: {
+          prompt:
+            "Add a **Failed** label to the delivery row in the web app, with a Resend button.",
+          reply:
+            "The row shows a red **Failed** label and keeps **Resend** beside it. The other labels haven't changed.",
+        },
+      },
+      {
+        agent: "sonnet",
+        after: 31,
+        minutes: 7,
+        turn: {
+          prompt:
+            "Update the webhook guide to say that retries stop after 24 hours and how to resend a failed delivery.",
+          reply:
+            "The guide has a new **When we stop retrying** section, and the table of delivery states includes `failed`.",
+        },
+      },
+    ],
   },
   {
     repository: "lilypad-web",
@@ -358,7 +407,8 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     minutes: 22,
     turns: [
       {
-        prompt: "Focus jumps to the top of the page when the invite dialog closes.",
+        prompt:
+          "Act as the implementation sub-agent for this task.\n\nFocus jumps to the top of the page when the invite dialog closes.",
         reply:
           "Closing the dialog now returns focus to the button that opened it. If that button is gone, focus goes to the list's heading.",
       },

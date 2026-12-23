@@ -39,9 +39,6 @@ export const settled = (
   typed: AsyncResult.AsyncResult<typeof SearchText.Type, unknown>,
 ): SessionListing => ({ ...listing, text: AsyncResult.isSuccess(typed) ? typed.value : noText });
 
-const wholeSessions = (text: typeof SearchText.Type) =>
-  isSearchable(text) ? {} : { subagents: false };
-
 export function countArgs(
   { owner, route, shown, text, purges }: SessionListing,
   day: AsyncResult.AsyncResult<Day, unknown>,
@@ -52,7 +49,6 @@ export function countArgs(
         owner,
         purges,
         text,
-        ...wholeSessions(text),
         ...startedBetween(route.search, day.value),
       };
 }
@@ -74,5 +70,5 @@ export function listArgs(
 
   return filter === null
     ? undefined
-    : { owner, purges, text, filter: { ...filter, ...wholeSessions(text) } };
+    : { owner, purges, text, filter: isSearchable(text) ? filter : { ...filter, startedBy: null } };
 }

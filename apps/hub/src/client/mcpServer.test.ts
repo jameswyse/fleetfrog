@@ -116,6 +116,7 @@ const recorded = Effect.gen(function* () {
   });
 
   assert.equal(saved._tag, "Position");
+  yield* hub.describer.describeUnread;
 
   return hub;
 });
@@ -260,7 +261,9 @@ for (const protocol of [
               activeAt: "2026-06-03T09:05:00.000Z",
               folder,
               events: 3,
-              preview: question,
+              title: question,
+              startedBy: null,
+              started: 0,
               match,
               link: `${link}?at=2&offset=8`,
             },
@@ -269,7 +272,15 @@ for (const protocol of [
         });
 
         assert.deepEqual(reply(yield* call("history-search", { text: "private blue" })), {
-          hits: [{ ...source, ...match, title: question, link: `${link}?at=2&offset=8` }],
+          hits: [
+            {
+              ...source,
+              ...match,
+              title: question,
+              startedBy: null,
+              link: `${link}?at=2&offset=8`,
+            },
+          ],
           before: null,
         });
 

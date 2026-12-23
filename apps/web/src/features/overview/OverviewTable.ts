@@ -38,25 +38,32 @@ export function detailNote(compact: boolean) {
   );
 }
 
-export function OverviewRow<M>(
+const densities = {
+  regular: "gap-y-3 py-3 @machines:min-h-17 @machines:py-2",
+  compact: "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1",
+  nested: "h-(--nested-row) content-center",
+} as const;
+
+interface OverviewLinkOptions<M> {
+  readonly id: string;
+  readonly href: string;
+  readonly label: string;
+  readonly describedBy?: string;
+  readonly grid?: keyof typeof overviewGrids;
+  readonly identity: View.Content<M>;
+  readonly cells: ReadonlyArray<View.Content<M>>;
+}
+
+export function OverviewLink<M>(
   h: Html.H<M>,
-  options: {
-    readonly id: string;
-    readonly href: string;
-    readonly label: string;
-    readonly describedBy?: string;
-    readonly compact: boolean;
-    readonly grid?: keyof typeof overviewGrids;
-    readonly identity: View.Content<M>;
-    readonly cells: ReadonlyArray<View.Content<M>>;
-  },
+  options: OverviewLinkOptions<M> & { readonly density: keyof typeof densities },
 ) {
   const {
     id,
     href,
     label,
     describedBy,
-    compact,
+    density,
     grid: columns = "even",
     identity,
     cells,
@@ -64,33 +71,36 @@ export function OverviewRow<M>(
 
   const cellsId = "row-" + id;
 
-  return h.li
-    .key(id)
-    .class("border-line not-first:border-t")
+  return h.a
+    .attrs({
+      href,
+      "aria-label": label,
+      "aria-describedby": describedBy === undefined ? cellsId : `${describedBy} ${cellsId}`,
+    })
+    .class(
+      overviewGrids[columns] +
+        " group relative items-center text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 " +
+        densities[density],
+    )
     .children(
-      h.a
-        .attrs({
-          href,
-          "aria-label": label,
-          "aria-describedby": describedBy === undefined ? cellsId : `${describedBy} ${cellsId}`,
-        })
-        .class(
-          overviewGrids[columns] +
-            " group relative items-center text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 " +
-            (compact
-              ? "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1"
-              : "gap-y-3 py-3 @machines:min-h-17 @machines:py-2"),
-        )
-        .children(
-          identity,
-          h.span.attr("id", cellsId).class("contents").children(cells),
-          Icon(
-            h,
-            ChevronRight,
-            "absolute end-2.5 top-1/2 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[68rem]:end-5 rtl:-scale-x-100",
-          ),
-        ),
+      identity,
+      h.span.attr("id", cellsId).class("contents").children(cells),
+      Icon(
+        h,
+        ChevronRight,
+        "absolute end-2.5 top-1/2 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[68rem]:end-5 rtl:-scale-x-100",
+      ),
     );
+}
+
+export function OverviewRow<M>(
+  h: Html.H<M>,
+  { compact, ...options }: OverviewLinkOptions<M> & { readonly compact: boolean },
+) {
+  return h.li
+    .key(options.id)
+    .class("border-line not-first:border-t")
+    .children(OverviewLink(h, { ...options, density: compact ? "compact" : "regular" }));
 }
 
 function sortButton<M, Column extends string>(
