@@ -1,23 +1,25 @@
 import { Effect } from "effect";
 
+import { historyPageSize } from "@fleetfrog/protocol/domain/history";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
+import { addTokens } from "../../usage/modelResponses.ts";
 import { sessionTotals } from "../../usage/sessionTotals.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
-import { addTokens, measurePrompts, timeTaken } from "./measurePrompts.ts";
+import { measurePrompts, timeTaken } from "./measurePrompts.ts";
 import { readStartedSessions } from "./readStartedTotals.ts";
 import { addCosts } from "./runTotals.ts";
 
 import type { HistoryRead, SessionTimeline, TokenCounts } from "@fleetfrog/protocol/domain/history";
 
 import type { HistoryReader } from "../visibleHistory.ts";
+import type { PromptTotal } from "./measurePrompts.ts";
 import type { Run } from "./placeRuns.ts";
 import type { PartialCost } from "./runTotals.ts";
 
 type Prompt = SessionTimeline["prompts"][number];
 type StartedSession = Prompt["started"][number];
 
-const promptsPerPage = 50;
 const startedPerPrompt = 5;
 
 interface Spent extends PartialCost {
@@ -31,7 +33,13 @@ function addSpent(left: Spent, right: Spent): Spent {
 }
 
 function describeSpent({ known, complete, tokens }: Spent) {
-  return { tokens, cost: known, complete };
+  return { tokens, cost: known, complete: complete && tokens !== null };
+}
+
+function spentDuring(total: PromptTotal | undefined): Spent {
+  return total === undefined
+    ? nothingSpent
+    : { ...total, complete: total.complete && total.reported };
 }
 
 function allTokens({ tokens }: Pick<Prompt, "tokens">) {
@@ -58,7 +66,7 @@ function inOrder(prompts: readonly Prompt[], order: HistoryRead["Timeline"]["ord
   return prompts.toSorted((left, right) => mostFirst(amount(left), amount(right)));
 }
 
-function subagentsDuring(prompt: Run, totals: ReadonlyMap<Run, Spent>) {
+function subagentsDuring(prompt: Run, totals: ReadonlyMap<Run, PromptTotal>) {
   const runs = [...totals].filter(([{ host }]) => host === prompt);
 
   return [...Map.groupBy(runs, ([{ session }]) => session)].map(
@@ -66,7 +74,9 @@ function subagentsDuring(prompt: Run, totals: ReadonlyMap<Run, Spent>) {
       session,
       kind: "subagent",
       startedAt: formatTime(spent[0]?.[0].at ?? null),
-      ...describeSpent(spent.reduce((sum, [, total]) => addSpent(sum, total), nothingSpent)),
+      ...describeSpent(
+        spent.reduce((sum, [, total]) => addSpent(sum, spentDuring(total)), nothingSpent),
+      ),
     }),
   );
 }
@@ -79,7 +89,7 @@ function promptDuring(prompts: readonly Run[], time: number | null) {
 
 export const readTimeline = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { session, order, after, limit = promptsPerPage }: HistoryRead["Timeline"],
+  { session, order, after, limit = historyPageSize }: HistoryRead["Timeline"],
 ) {
   const { prompts, totals } = yield* measurePrompts(reader, session);
   const { tokens, cost, complete } = yield* sessionTotals(reader, session);
@@ -108,7 +118,7 @@ export const readTimeline = Effect.fnUntraced(function* (
       ordinal: prompt.from,
       startedAt: formatTime(prompt.at),
       duration: timeTaken(prompt.at, total?.end ?? null),
-      ...describeSpent(total ?? nothingSpent),
+      ...describeSpent(spentDuring(total)),
       startedCount: started.length,
       started: started
         .toSorted(
@@ -120,12 +130,14 @@ export const readTimeline = Effect.fnUntraced(function* (
   });
 
   const ordered = inOrder(measured, order);
-  const previous = measured.findLast(({ ordinal }) => after !== undefined && ordinal <= after);
-  const from = previous === undefined ? 0 : ordered.indexOf(previous) + 1;
+  const from = ordered.findIndex(({ ordinal }) => ordinal === after) + 1;
   const page = ordered.slice(from, from + limit);
 
   return {
-    total: { prompts: measured.length, tokens, cost: cost?.known ?? null, complete },
+    total: {
+      prompts: measured.length,
+      ...describeSpent({ known: cost?.known ?? null, tokens, complete }),
+    },
     prompts: page,
     after: from + limit < ordered.length ? (page.at(-1)?.ordinal ?? null) : null,
   } satisfies SessionTimeline;

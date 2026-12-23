@@ -1,6 +1,6 @@
 import { promptStep } from "./prices.ts";
 
-import type { Counts, Speed, Usage } from "@fleetfrog/protocol/domain/history";
+import type { Counts, Speed, TokenCounts, Usage } from "@fleetfrog/protocol/domain/history";
 
 export interface ModelResponse {
   readonly key: string | null;
@@ -184,37 +184,28 @@ export function modelResponses(reports: readonly Usage[]) {
     : codexResponses(reports);
 }
 
+type Tokens = Omit<TokenCounts, "cacheRead"> & { readonly cacheRead: number | null };
+
+export function addTokens(total: TokenCounts | null, more: Tokens | null): TokenCounts | null {
+  return more === null
+    ? total
+    : {
+        input: more.input + (total?.input ?? 0),
+        cacheRead: (more.cacheRead ?? 0) + (total?.cacheRead ?? 0),
+        cacheWrite: more.cacheWrite + (total?.cacheWrite ?? 0),
+        output: more.output + (total?.output ?? 0),
+        reasoning:
+          more.reasoning === null
+            ? (total?.reasoning ?? null)
+            : more.reasoning + (total?.reasoning ?? 0),
+      };
+}
+
 export function sessionTokens(reports: readonly Usage[]) {
   const { responses, unusable } = modelResponses(reports);
+  const tokens = responses.reduce(addTokens, null);
 
-  if (responses.length === 0) {
-    return { reported: false, unresolved: unusable.length } as const;
-  }
-
-  let input = 0;
-  let cacheRead = 0;
-  let cacheWrite = 0;
-  let output = 0;
-  let reasoning: number | null = null;
-
-  for (const response of responses) {
-    input += response.input;
-    cacheRead += response.cacheRead ?? 0;
-    cacheWrite += response.cacheWrite;
-    output += response.output;
-
-    if (response.reasoning !== null) {
-      reasoning = (reasoning ?? 0) + response.reasoning;
-    }
-  }
-
-  return {
-    input,
-    cacheRead,
-    cacheWrite,
-    output,
-    reasoning,
-    reported: true,
-    unresolved: unusable.length,
-  } as const;
+  return tokens === null
+    ? ({ reported: false, unresolved: unusable.length } as const)
+    : ({ ...tokens, reported: true, unresolved: unusable.length } as const);
 }

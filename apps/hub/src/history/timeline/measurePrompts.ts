@@ -1,6 +1,7 @@
 import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { addTokens } from "../../usage/modelResponses.ts";
 import { responseCosts } from "../../usage/responseCosts.ts";
 import { promptEvents } from "../usageFormats.ts";
 import { eventTime, offsetFrom } from "./eventTime.ts";
@@ -39,25 +40,9 @@ const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly 
   );
 });
 
-interface PromptTotal extends RunTotal {
+export interface PromptTotal extends RunTotal {
   readonly tokens: TokenCounts | null;
-}
-
-type Tokens = Omit<TokenCounts, "cacheRead"> & { readonly cacheRead: number | null };
-
-export function addTokens(total: TokenCounts | null, more: Tokens | null): TokenCounts | null {
-  return more === null
-    ? total
-    : {
-        input: more.input + (total?.input ?? 0),
-        cacheRead: (more.cacheRead ?? 0) + (total?.cacheRead ?? 0),
-        cacheWrite: more.cacheWrite + (total?.cacheWrite ?? 0),
-        output: more.output + (total?.output ?? 0),
-        reasoning:
-          more.reasoning === null
-            ? (total?.reasoning ?? null)
-            : more.reasoning + (total?.reasoning ?? 0),
-      };
+  readonly reported: boolean;
 }
 
 export function timeTaken(from: number | null, until: number | null) {
@@ -84,15 +69,21 @@ export const measurePrompts = Effect.fnUntraced(function* (
     working,
     (run): PromptTotal => {
       const cost = costs.get(position.get(run) ?? 0);
+      const own = responsesOf.get(run);
 
       return {
         end: activity.get(run)?.at ?? null,
         known: cost?.known ?? null,
         complete: isSettled(run) && cost?.complete !== false,
-        tokens: (responsesOf.get(run) ?? []).reduce<TokenCounts | null>(addTokens, null),
+        tokens: own?.reduce(addTokens, null) ?? null,
+        reported: own !== undefined || !workedItself(run),
       };
     },
-    (host, run) => ({ ...addRuns(host, run), tokens: addTokens(host.tokens, run.tokens) }),
+    (host, run) => ({
+      ...addRuns(host, run),
+      tokens: addTokens(host.tokens, run.tokens),
+      reported: host.reported && run.reported,
+    }),
   );
 
   const [opening, ...asked] = prompts;

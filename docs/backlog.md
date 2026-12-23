@@ -92,7 +92,6 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Sessions
 
 - **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
-- **The timeline for clients.** Let the CLI and MCP tools read a prompt's steps with their times and costs, so an agent can find what was slow or expensive in a session.
 - **Long waits in a timeline.** A prompt with an hour-long command, or a subagent that outlives it, leaves every other bar too thin to compare. Shorten long stretches where only one step runs, or let someone zoom in on part of the prompt.
 - **Nesting in the Sessions view.** The view lists the sessions a session started directly, and a count links to the ones each of those started. Open them in place instead, on the same time scale, so someone can see a whole family at once.
 - **Waits inside a started session.** In the Sessions view, a started session's bar runs from its start to its last activity, so one that was continued the next day looks busy all night. Show when each one was working, as the session's own row does.

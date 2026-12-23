@@ -1068,3 +1068,75 @@ test(
     }),
   ),
 );
+
+test(
+  "a timeline can rank by tokens or duration, with unknown figures last",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const spent = tokenMeter();
+
+      const { client, session } = yield* openRecording([
+        ask("10:00:00", "Unanswered"),
+        ask("10:01:00", "Quick, with a long answer"),
+        spent("10:01:05", "first", 1000, 1000),
+        ask("10:02:00", "Slow and small"),
+        spent("10:04:00", "second", 100, 10),
+        ask("10:05:00", "Reads a lot"),
+        spent("10:05:30", "third", 5000, 10),
+      ]);
+
+      const ranked = (order: HistoryRead["Timeline"]["order"]) =>
+        client("Timeline", { session, order }).pipe(
+          Effect.map(({ prompts }) => prompts.map(({ ordinal }) => ordinal)),
+        );
+
+      assert.deepEqual(yield* ranked("time"), [1, 2, 4, 6]);
+      assert.deepEqual(yield* ranked("cost"), [2, 6, 4, 1]);
+      assert.deepEqual(yield* ranked("tokens"), [6, 2, 4, 1]);
+      assert.deepEqual(yield* ranked("duration"), [4, 6, 2, 1]);
+    }),
+  ),
+);
+
+test(
+  "a timeline says a prompt is incomplete when it or a subagent worked without reporting usage",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [parent] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [
+            ask("10:00:00", "Check the pump"),
+            tokenMeter()("10:00:10", "first", 1000, 100),
+            ask("10:01:00", "And the seal"),
+            say("10:01:10", "It leaks."),
+          ],
+        },
+      ]);
+
+      const read = hub.reader.client("Timeline", { session: parent, order: "time" });
+
+      yield* hub.usageCounter.countStale;
+      assert.match((yield* read).prompts, [
+        { tokens: tokensOf(1000, 100), complete: true },
+        { tokens: null, cost: null, complete: false },
+      ]);
+
+      const [helper] = yield* hub.record([
+        { at: time("10:00:05"), parent, events: [say("10:00:08", "The valve is fine.")] },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+      assert.match((yield* read).prompts[0], {
+        tokens: tokensOf(1000, 100),
+        complete: false,
+        started: [{ session: helper, tokens: null, complete: false }],
+      });
+      assert.match(yield* hub.reader.client("Timeline", { session: helper, order: "time" }), {
+        total: { tokens: null, complete: false },
+      });
+    }),
+  ),
+);

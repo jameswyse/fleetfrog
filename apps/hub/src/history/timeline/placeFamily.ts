@@ -1,12 +1,12 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { HistoryTool, SessionId, Usage } from "@fleetfrog/protocol/domain/history";
+import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 
 import { modelResponses } from "../../usage/modelResponses.ts";
 import { heldResponses } from "../../usage/usageCounter.ts";
 import { openSession } from "../openSession.ts";
-import { promptEvents, usageFormats } from "../usageFormats.ts";
+import { promptEvents } from "../usageFormats.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { eventTime } from "./eventTime.ts";
 import { placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
@@ -23,7 +23,6 @@ const decodeFamily = Schema.decodeUnknownEffect(
       session: SessionId,
       parent: Schema.NullOr(SessionId),
       title: Schema.NullOr(Schema.String),
-      tool: HistoryTool,
       events: Schema.Int,
       counted: Schema.Boolean,
       startedAt: Schema.NullOr(Schema.Finite),
@@ -82,7 +81,7 @@ const readFamily = Effect.fnUntraced(function* (
       select s.session from retained_history_sessions s join family f on s.parent=f.session
       where ${readableBy(sql, reader, "s")}
     )
-    select s.session,s.parent,s.title,s.tool,s.events,s.counted,
+    select s.session,s.parent,s.title,s.events,s.counted,
       ${milliseconds("started_at")} as "startedAt",${milliseconds("active_at")} as "activeAt"
     from family f join retained_history_sessions s on s.owner=${reader.owner} and s.session=f.session
     order by s.session<>${session},s.started_at nulls last,s.session`.pipe(
@@ -214,13 +213,7 @@ export const placeFamily = Effect.fnUntraced(function* (
   };
 
   const placedResponses = responses.flatMap(placed);
-
-  const unsettled = new Set(
-    family.flatMap(({ session: member, counted, tool }) =>
-      counted && usageFormats[tool].scope === "prompt" ? [] : [member],
-    ),
-  );
-
+  const uncounted = new Set(family.flatMap((member) => (member.counted ? [] : [member.session])));
   const unreadable = new Set(unusable.flatMap(placed).map(({ run }) => run));
 
   return {
@@ -229,6 +222,6 @@ export const placeFamily = Effect.fnUntraced(function* (
     responses: placedResponses,
     reported: new Set([...placedResponses.map(({ run }) => run), ...unreadable]),
     titles: new Map(family.map((member) => [member.session, member.title])),
-    isSettled: (run: Run) => !unsettled.has(run.session) && !unreadable.has(run),
+    isSettled: (run: Run) => !uncounted.has(run.session) && !unreadable.has(run),
   };
 });
