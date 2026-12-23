@@ -105,15 +105,23 @@ export const MachinePage = Html.component({
           LazyMachineProjects(h, {
             key: "projects",
             props: { owner, machineId },
-            fallback: () => h.text(""),
+            fallback: ({ _tag }) =>
+              _tag === "Initial"
+                ? h.div.attr("aria-busy", "true").class("peer/projects hidden")
+                : h.text(""),
           }),
-        owner !== null &&
-          LazyUsageSummary(h, {
-            key: "usage",
-            props: { owner, of: { machine: machineId }, titleClass: sectionTitle },
-            fallback: () => h.text(""),
-          }),
-        MachineFacts(h, { machine }),
+        h.div.class("space-y-6 peer-aria-busy/projects:invisible").children(
+          owner !== null &&
+            LazyUsageSummary(h, {
+              key: "usage",
+              props: { owner, route, titleClass: sectionTitle },
+              fallback: ({ _tag }) =>
+                _tag === "Initial"
+                  ? h.div.attr("aria-busy", "true").class("peer/usage hidden")
+                  : h.text(""),
+            }),
+          h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { machine })),
+        ),
       ],
       repos: () => [MachineRepositories(h, { fleet, machine })],
       settings: () => [

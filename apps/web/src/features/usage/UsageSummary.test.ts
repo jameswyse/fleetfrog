@@ -1,10 +1,12 @@
 import { Effect, Layer, Ref, Schema } from "effect";
 import { TestClock } from "effect/testing";
+import { Router, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, routing } from "#/app/routes.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -14,7 +16,36 @@ import { usageCosting } from "./testUsage.ts";
 import { UsageSummary } from "./UsageSummary.ts";
 
 const project = ProjectId.make(orchard);
-const props = { owner: "tester", of: { project }, titleClass: "" };
+const summarised = AppRoute.subset(["Project"]);
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: summarised } });
+
+const RoutedSummary = Html.component({
+  name: "RoutedSummary",
+  props: Schema.Struct({ route: summarised }),
+  model: summarised,
+  message: Message,
+}).make({
+  init: ($) => $.props.route,
+  update: { ChangedRoute: ($, { route }) => $.set(route) },
+  subscriptions: ({ model }) => [
+    Router.subscription(summarised, model, (route) => Message.ChangedRoute({ route })),
+  ],
+  view: (h, route) => UsageSummary(h, { props: { owner: "tester", route, titleClass: "" } }),
+});
+
+const openSummary = Effect.fnUntraced(function* (
+  hub: Effect.Success<typeof testSessionHub>["layer"],
+) {
+  const route = AppRoute.Project({ params: { projectId: project } });
+  const history = Router.memoryHistory(AppRoute.print(route));
+  const layer = Layer.merge(hub, Router.memory({ ...routing, history }));
+
+  const play = yield* HtmlPlay.make(RoutedSummary, { route }).pipe(
+    Effect.provide(yield* Layer.build(layer)),
+  );
+
+  return { play, history };
+});
 
 test(
   "a project's summary reads only that project, and opens Usage on its models",
@@ -24,9 +55,7 @@ test(
       const { layer, requests, usage } = yield* testSessionHub;
       yield* Ref.set(usage, usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }));
 
-      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
-        Effect.provide(yield* Layer.build(layer)),
-      );
+      const { play } = yield* openSummary(layer);
 
       yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
       assert(play.root.all(Locator.text("$12.50", { exact: true })).length > 0);
@@ -43,15 +72,37 @@ test(
 );
 
 test(
+  "choosing Tokens charts them, replaces the address and carries over to Usage",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const { layer, usage } = yield* testSessionHub;
+      yield* Ref.set(usage, usageCosting({ "claude-opus-5-6": { "2026-09-01": 12.5 } }));
+
+      const { play, history } = yield* openSummary(layer);
+      const tokensChart = HtmlLocator.role("figure", { name: "Daily tokens" });
+
+      yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
+      yield* play.click(HtmlLocator.role("button", { name: /^Tokens/ }));
+      yield* play.expect(tokensChart).toExist();
+      assert.deepEqual(history.entries(), [`/projects/${project}?measure=tokens`]);
+
+      assert.equal(
+        play.root.get(HtmlLocator.role("link", { name: "Open Usage" })).attrs?.href,
+        AppRoute.Usage.href({ search: { project, by: "model", measure: "tokens" } }),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a project without usage shows no summary",
   testEffect(() =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
       const { layer, requests } = yield* testSessionHub;
 
-      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
-        Effect.provide(yield* Layer.build(layer)),
-      );
+      const { play } = yield* openSummary(layer);
 
       yield* TestHost.settle;
 
@@ -69,9 +120,7 @@ test(
       const { layer, usage } = yield* testSessionHub;
       yield* Ref.set(usage, { ...usageCosting({}), uncounted: 1 });
 
-      const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
-        Effect.provide(yield* Layer.build(layer)),
-      );
+      const { play } = yield* openSummary(layer);
 
       yield* play.expect(HtmlLocator.role("link", { name: "Open Usage" })).toExist();
       assert(play.root.query(Locator.text("Usage for 1 session may be incomplete.")));
@@ -94,9 +143,7 @@ for (const [state, report, kept] of [
         const { layer, usage, interrupt } = yield* testSessionHub;
         yield* Ref.set(usage, report);
 
-        const play = yield* HtmlPlay.make(UsageSummary, props).pipe(
-          Effect.provide(yield* Layer.build(layer)),
-        );
+        const { play } = yield* openSummary(layer);
 
         yield* TestHost.settle;
         assert.equal(play.root.query(Locator.text(unavailable)), undefined);

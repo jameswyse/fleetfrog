@@ -1,143 +1,135 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { isOutdated, loadedValue } from "#/rpc/keepLoaded.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
-import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { plural } from "#/ui/plural.ts";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
-import { AmountFigure } from "./AmountFigure.ts";
 import { ReadUsage } from "./readUsage.ts";
 import { recentUsage } from "./recentCosts.ts";
-import { UsageChart } from "./UsageChart.ts";
-import { countingText, explainUnpriced, wholeNumber } from "./usageLabels.ts";
-import { amountOf, assignColors, UsagePeriod } from "./usageView.ts";
+import { countingText, refreshFailureText } from "./usageLabels.ts";
+import { UsagePanel } from "./UsagePanel.ts";
+import {
+  assignColors,
+  defaultMeasure,
+  shownMeasure,
+  UsageMeasure,
+  UsagePeriod,
+} from "./usageView.ts";
+
+const SummarisedRoute = AppRoute.subset(["Project", "Machine"]);
+type SummarisedRoute = typeof SummarisedRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
-  Pointed: { position: Schema.NullOr(Schema.Finite) },
+  Measured: { measure: UsageMeasure },
   Received: { period: UsagePeriod },
 });
 
-function chartedMeasure({ total }: UsagePeriod) {
-  return total.cost === null ? "tokens" : "cost";
+function subjectOf(route: SummarisedRoute) {
+  return route._tag === "Project"
+    ? { project: route.params.projectId }
+    : { machine: route.params.machineId };
 }
 
 export const UsageSummary = Html.component({
   name: "UsageSummary",
   props: Schema.Struct({
     owner: Schema.String,
-    of: Schema.Union([
-      Schema.Struct({ project: ProjectId }),
-      Schema.Struct({ machine: MachineId }),
-    ]),
+    route: SummarisedRoute,
     titleClass: Schema.String,
   }),
-  model: Schema.Struct({
-    cursor: Schema.NullOr(Schema.Finite),
-    colors: Schema.Array(Schema.String),
-  }),
+  model: Schema.Struct({ colors: Schema.Array(Schema.String) }),
   message: Message,
   queries: {
     usage: {
       query: ReadUsage,
-      args: ({ props: { owner, of } }) => recentUsage(owner, "model", of),
+      args: ({ props: { owner, route } }) => recentUsage(owner, "model", subjectOf(route)),
       onChange: (result) =>
         AsyncResult.isSuccess(result) ? Message.Received({ period: result.value }) : undefined,
     },
   },
 })
   .make({
-    init: () => ({ cursor: null, colors: [] }),
+    init: () => ({ colors: [] }),
     update: {
-      Pointed: ($, { position }) => $.evolve({ cursor: position }),
+      Measured: ($, { measure }) =>
+        $.run(
+          Router.patchSearch(AppRoute, $.props.route, {
+            measure: measure === defaultMeasure ? undefined : measure,
+          }).pipe(Command.asNoop),
+        ),
       Received: ($, { period }) =>
-        $.evolve({ colors: assignColors($.model.colors, period, chartedMeasure(period)) }),
+        $.evolve({
+          colors: assignColors(
+            $.model.colors,
+            period,
+            shownMeasure(period, $.props.route.search.measure),
+          ),
+        }),
     },
-    view: (h, { cursor, colors }) => {
-      const { of, titleClass } = h.props;
+    view: (h, { colors }) => {
+      const { route, titleClass } = h.props;
+      const { measure: chosen } = route.search;
       const { usage } = h.queries;
-      const period = loadedValue(usage);
 
-      const status = AsyncResult.isFailure(usage)
-        ? "Unable to load the latest usage. FleetFrog will try again within a minute."
-        : period !== null && period.uncounted > 0
-          ? countingText(period.uncounted)
-          : null;
-
-      const heading = h.div
-        .class("flex min-h-9 items-center text-sm")
-        .children(
-          h.h3.class(titleClass).children("Usage"),
-          forwardLink(h, AppRoute.Usage.href({ search: { ...of, by: "model" } }), "Open Usage"),
-        );
-
-      if (period === null || totalTokens(period.total) === 0) {
-        return status === null
-          ? h.text("")
-          : h.section
-              .class("space-y-2")
-              .children(
-                heading,
-                h.p.attr("role", "status").class("text-sm text-ink-muted").children(status),
-              );
+      if (AsyncResult.isInitial(usage)) {
+        return h.div.attr("aria-busy", "true").class("peer/usage hidden");
       }
 
-      const { total } = period;
-      const measure = chartedMeasure(period);
+      const loaded = loadedValue(usage);
+      const period = loaded !== null && totalTokens(loaded.total) > 0 ? loaded : null;
 
-      const figures = [
-        ["Estimated cost", AmountFigure(h, { measure: "cost", amount: amountOf("cost", total) })],
-        ["Tokens", AmountFigure(h, { measure: "tokens", amount: amountOf("tokens", total) })],
-        ["Sessions", wholeNumber.format(total.sessions)],
-      ] as const;
+      const status = AsyncResult.isFailure(usage)
+        ? refreshFailureText
+        : period === null && loaded !== null && loaded.uncounted > 0
+          ? countingText(loaded.uncounted)
+          : null;
 
-      return h.section.class("space-y-2").children(
-        heading,
-        h.div
-          .class("@container rounded-xl border border-line bg-surface p-4 text-sm sm:p-5")
-          .children(
-            h.div
-              .class("grid gap-x-7 gap-y-5 @min-[44rem]:grid-cols-[14rem_minmax(0,1fr)]")
-              .children(
-                h.div
-                  .class("flex flex-col justify-center gap-3")
-                  .children(
-                    h.dl
-                      .class("space-y-1.5")
-                      .children(
-                        figures.map(([term, value]) =>
-                          h.div
-                            .key(term)
-                            .class("flex items-baseline justify-between gap-3")
-                            .children(
-                              h.dt.class("text-ink-muted").children(term),
-                              h.dd.class("text-lg font-semibold tabular-nums").children(value),
-                            ),
-                        ),
-                      ),
-                    h.p
-                      .class("text-[0.8125rem] text-ink-muted")
-                      .children(
-                        "Cost is in US dollars at API list prices.",
-                        total.unpriced > 0 && ` ${explainUnpriced(amountOf("cost", total))}`,
-                        " ",
-                        h.span.attr("role", "status").children(status ?? ""),
-                      ),
-                  ),
-                UsageChart(h, {
-                  period,
-                  measure,
-                  names: { snapshot: null, fleet: null },
-                  colors: assignColors(colors, period, measure),
-                  cursor,
-                  onPoint: (position) => Message.Pointed({ position }),
-                }),
-              ),
+      if (period === null && status === null) {
+        return h.text("");
+      }
+
+      const measure = period && shownMeasure(period, chosen);
+
+      return h.section.class("space-y-2 text-sm").children(
+        h.div.class("flex min-h-9 items-center gap-x-2.5").children(
+          h.h3.class(titleClass).children("Usage"),
+          period &&
+            h.span
+              .class("text-[0.8125rem] text-ink-muted tabular-nums")
+              .children(plural(period.total.sessions, "session")),
+          forwardLink(
+            h,
+            AppRoute.Usage.href({
+              search: {
+                ...subjectOf(route),
+                by: "model",
+                ...(chosen !== undefined && { measure: chosen }),
+              },
+            }),
+            "Open Usage",
           ),
+        ),
+        period &&
+          measure &&
+          UsagePanel(h, {
+            props: {
+              period,
+              measure,
+              names: { snapshot: null, fleet: null },
+              colors: assignColors(colors, period, measure),
+              outdated: isOutdated([usage]),
+            },
+            onEmit: (event) => event,
+          }),
+        h.p
+          .attr("role", "status")
+          .class(period === null ? "text-ink-muted" : "sr-only")
+          .children(status),
       );
     },
   })
