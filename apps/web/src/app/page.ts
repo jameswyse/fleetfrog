@@ -20,11 +20,16 @@ import { AppRoute } from "./routes.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { LibraryPageRoute } from "#/features/library/LibraryPage.ts";
 import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
 const Projects = Component.lazy("Projects", () =>
   import("#/features/projects/Projects.ts").then((module) => module.Projects),
+);
+
+const Library = Component.lazy("Library", () =>
+  import("#/features/library/LibraryPage.ts").then((module) => module.LibraryPage),
 );
 
 const Usage = Component.lazy("Usage", () =>
@@ -67,6 +72,23 @@ export function page<M>(
       ? null
       : SessionsPage(h, { key: `${revision}:sessions`, props: { owner, route } });
 
+  const library = (route: LibraryPageRoute) =>
+    owner === null
+      ? null
+      : Library(h, {
+          key: `${revision}:library`,
+          props: { owner, route },
+          fallback: (result) =>
+            h.p
+              .class("p-4")
+              .attr("role", "status")
+              .children(
+                result._tag === "Failure"
+                  ? "Couldn't load the Library. Reload the page to try again."
+                  : "Loading the Library…",
+              ),
+        });
+
   return AppRoute.match(current, {
     Repositories: (route) => RepositoriesPage(h, { key, props: { route } }),
     Account: (route) => AccountPage(h, { key, props: { route } }),
@@ -91,6 +113,9 @@ export function page<M>(
     Project: projects,
     Sessions: sessions,
     Session: sessions,
+    Library: library,
+    LibraryItem: library,
+    LibraryVersion: library,
     History: () => null,
     Usage: (route) =>
       owner === null

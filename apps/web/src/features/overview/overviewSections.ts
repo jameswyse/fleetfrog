@@ -8,11 +8,13 @@ export const ungrouped = "ungrouped";
 export const ChosenGroup = Schema.Union([Schema.Literal(ungrouped), Group.fields.id]);
 export type GroupSelection = typeof ChosenGroup.Type | null;
 
-export interface GroupChoice {
-  readonly selection: GroupSelection;
+export interface OverviewChoice<Selection extends string> {
+  readonly selection: Selection | null;
   readonly label: string;
   readonly count: number | null;
 }
+
+export type GroupChoice = OverviewChoice<NonNullable<GroupSelection>>;
 
 interface Grouped {
   readonly name: string;

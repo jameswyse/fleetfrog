@@ -29,6 +29,7 @@ const services = Layer.merge(PreferencesService.layer, RepositoryLayoutService.l
 );
 
 const dashboard = Layer.mergeAll(
+  FetchHttpClient.layer,
   OwnerClient.layer,
   pollingLayer,
   CurrentSession.layer,
