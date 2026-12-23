@@ -1,14 +1,25 @@
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { ShownFiles, shownFilesKey, ShownItem } from "@fleetfrog/protocol/library/shownItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { connect, reply } from "../client/testMcpClient.ts";
+import { openDownload } from "./libraryDownloads.ts";
 import { librarySetup } from "./testLibrary.ts";
+
+import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 
 const decodeItem = Schema.decodeUnknownSync(ShownItem);
 const decodeFiles = Schema.decodeUnknownSync(ShownFiles);
+
+const decodeRead = Schema.decodeUnknownSync(Schema.Struct({ address: Schema.String }));
+
+const decodeDownloads = Schema.decodeUnknownSync(
+  Schema.Struct({ files: Schema.NonEmptyArray(Schema.Struct({ address: Schema.String })) }),
+);
 
 test(
   "showing an item gives the page an address for its files and the agent only its details",
@@ -103,6 +114,89 @@ test(
         assert.equal(refused._meta?.[shownFilesKey], undefined);
         assert.match(reply(refused), { reason: "LibraryItemMissing" });
       }
+    }),
+  ),
+);
+
+test(
+  "a shown item's files stay open for a day, and other addresses for an hour",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, save, sql } = yield* librarySetup;
+      const { item } = yield* save({ "manual.pdf": "%PDF-1.7" });
+      const { call } = yield* connect(reader.env);
+      const asked = yield* DateTime.now;
+
+      const shown = yield* call("library-show", { item });
+      const reopened = yield* call("library-show-files", { item });
+      const read = yield* call("library-read", { item });
+      const downloads = decodeDownloads(reply(yield* call("library-download", { item })));
+
+      const isOpenAfter = (address: string, minutes: number) => {
+        const [version, grant, expires, signature] = new URL(address).pathname.split("/").slice(3);
+
+        return Effect.gen(function* () {
+          yield* TestClock.setTime(DateTime.toEpochMillis(asked) + minutes * 60_000);
+          const opened = yield* openDownload({ item, version, grant, expires, signature });
+
+          return opened !== null;
+        }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(SqlClient.SqlClient, sql));
+      };
+
+      const day = 24 * 60;
+
+      for (const [address, minutes] of [
+        [decodeFiles(shown._meta?.[shownFilesKey]).address, day],
+        [decodeFiles(reopened.structuredContent).address, day],
+        [decodeRead(reply(read)).address, 60],
+        [downloads.files[0].address, 60],
+      ] as const) {
+        assert.equal(yield* isOpenAfter(address, minutes - 1), true);
+        assert.equal(yield* isOpenAfter(address, minutes + 1), false);
+      }
+    }),
+  ),
+);
+
+test(
+  "a shown item's files close as soon as the client or the item is taken away",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, owner, project, dashboard, save } = yield* librarySetup;
+      const to = { _tag: "New", title: "Lid drawing", project } as const;
+      const { item } = yield* save({ "report.md": "# Lids" }, { to });
+
+      const show = Effect.fnUntraced(function* (projects: ProjectSelection) {
+        const { id, env } = yield* grant(owner, {
+          _tag: "IssueReader",
+          id: crypto.randomUUID(),
+          label: "Chat",
+          projects,
+        });
+
+        const { call } = yield* connect(env);
+        const shown = yield* call("library-show", { item });
+        const { address, lead } = decodeFiles(shown._meta?.[shownFilesKey]);
+
+        const status = Effect.promise(async () => (await fetch(`${address}/${lead.path}`)).status);
+        assert.equal(yield* status, 200);
+
+        return { id, status };
+      });
+
+      const revoked = yield* show("all");
+      const limited = yield* show([project]);
+      const kept = yield* show("all");
+
+      yield* dashboard("Revoke", { id: revoked.id, revision: 1 });
+      assert.equal(yield* revoked.status, 404);
+
+      yield* dashboard("EditLibraryItem", { item, project: null });
+      assert.equal(yield* limited.status, 404);
+
+      assert.equal(yield* kept.status, 200);
+      yield* dashboard("TrashFromLibrary", { item, version: null });
+      assert.equal(yield* kept.status, 404);
     }),
   ),
 );
