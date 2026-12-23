@@ -101,25 +101,22 @@ const unusableDatabase = explain(
   "The hub couldn't prepare its database. Check that the database in FLEETFROG_DATABASE_URL exists, and that the hub's user owns it and any schema named hub or runner in it.",
 );
 
-const hubClient = Layer.effectDiscard(createSchemas).pipe(
-  Layer.provideMerge(
-    Layer.unwrap(
-      databaseLogin.pipe(
-        Effect.map((login) =>
-          PgClient.layer({
-            ...login,
-            maxMessageSize,
-            startupParameters: {
-              ...withoutCompiling,
-              ...stoppingWithTheHub,
-              search_path: "hub, public",
-            },
-            acquireTimeout: "5 seconds",
-          }),
-        ),
-      ),
+export const HubConnection = Layer.unwrap(
+  databaseLogin.pipe(
+    Effect.map((login) =>
+      PgClient.layer({
+        ...login,
+        maxMessageSize,
+        startupParameters: {
+          ...withoutCompiling,
+          ...stoppingWithTheHub,
+          search_path: "hub, public",
+        },
+        acquireTimeout: "5 seconds",
+      }),
     ),
   ),
+).pipe(
   Layer.build,
   Effect.catchReasons("SqlError", {
     ConnectionError: explain(
@@ -128,14 +125,23 @@ const hubClient = Layer.effectDiscard(createSchemas).pipe(
     AuthenticationError: explain(
       "PostgreSQL refused the hub's user name or password. PostgreSQL keeps the password it was first started with, so changing it in a Compose file later doesn't change the database. Use the original password.",
     ),
-    AuthorizationError: explain(
-      "The hub's database user isn't allowed to create FleetFrog's tables. Make it the owner of the database.",
-    ),
     SqlSyntaxError: unusableDatabase,
     UnknownError: unusableDatabase,
   }),
   Layer.effectContext,
 );
+
+const hubClient = Layer.effectDiscard(
+  createSchemas.pipe(
+    Effect.catchReasons("SqlError", {
+      AuthorizationError: explain(
+        "The hub's database user isn't allowed to create FleetFrog's tables. Make it the owner of the database.",
+      ),
+      SqlSyntaxError: unusableDatabase,
+      UnknownError: unusableDatabase,
+    }),
+  ),
+).pipe(Layer.provideMerge(HubConnection));
 
 export const DisposableClient = Layer.unwrap(
   Effect.gen(function* () {
