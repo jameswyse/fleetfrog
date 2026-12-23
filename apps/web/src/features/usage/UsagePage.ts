@@ -6,7 +6,7 @@ import { ChartNoAxesColumn } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
-import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
+import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoading } from "#/ui/Loading.ts";
@@ -23,28 +23,15 @@ import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { SaveState } from "../settings/SaveState.ts";
-import { AmountFigure } from "./AmountFigure.ts";
-import { FigureNotes } from "./FigureNotes.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
-import { UsageChart } from "./UsageChart.ts";
-import {
-  agentName,
-  UsageAgentIcon,
-  amountText,
-  countingText,
-  describeCoverage,
-  describeDays,
-  shortMoney,
-  percent,
-  shareText,
-} from "./usageLabels.ts";
+import { countingText, describeCoverage, describeDays } from "./usageLabels.ts";
+import { UsagePanel } from "./UsagePanel.ts";
 import { UsageTable } from "./UsageTable.ts";
 import { UsageToolbar } from "./UsageToolbar.ts";
 import {
-  amountOf,
   assignColors,
   defaultGrouping,
   defaultMeasure,
@@ -52,6 +39,7 @@ import {
   filterNames,
   groupingAfter,
   isSameScope,
+  shownMeasure,
   UsageMeasure,
   UsagePeriod,
   UsageRange,
@@ -64,7 +52,7 @@ import type { UsageScope } from "./usageView.ts";
 
 const UsageRoute = AppRoute.subset(["Usage"]);
 type UsageRoute = typeof UsageRoute.Type;
-const OpenMenu = Schema.Literals(["filter", "view", "figures"]);
+const OpenMenu = Schema.Literals(["filter", "view"]);
 const FilterName = Schema.Literals(filterNames);
 const GroupId = Schema.NullOr(Schema.String);
 
@@ -76,7 +64,6 @@ const Message = UiSchema.TaggedEnum({
   ClearedFilters: {},
   Drilled: { by: UsageGrouping, id: GroupId },
   Sorted: { sort: UsageSort, ascending: Schema.Boolean },
-  Pointed: { position: Schema.NullOr(Schema.Finite) },
   Received: { period: UsagePeriod },
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
   ChoseColumns: { columns: Schema.Array(Schema.Literals(usageColumns)) },
@@ -146,7 +133,6 @@ export const UsageView = Html.component({
   props: Schema.Struct({ route: UsageRoute, owner: Schema.String }),
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
-    cursor: Schema.NullOr(Schema.Finite),
     colored: Schema.NullOr(UsageGrouping),
     colors: Schema.Array(Schema.String),
     saved: SaveState,
@@ -177,14 +163,13 @@ export const UsageView = Html.component({
 }).make({
   init: () => ({
     menu: null,
-    cursor: null,
     colored: null,
     colors: [],
     saved: SaveState.Idle(),
   }),
   update: {
     ChoseRange: ($, { range }) =>
-      $.evolve({ cursor: null }).run(
+      $.run(
         patch($.props.route, {
           range: range === defaultRange ? undefined : range,
           from: undefined,
@@ -222,7 +207,7 @@ export const UsageView = Html.component({
       const { route } = $.props;
       const next = groupingAfter(by, filtersOf(route));
 
-      return $.evolve({ cursor: null }).run(
+      return $.run(
         patch(
           route,
           {
@@ -240,14 +225,13 @@ export const UsageView = Html.component({
     },
     Sorted: ($, { sort, ascending }) =>
       $.run(patch($.props.route, { sort, order: ascending ? "ascending" : undefined })),
-    Pointed: ($, { position }) => $.evolve({ cursor: position }),
     Received: ($, { period }) =>
       $.evolve({
         colored: period.by,
         colors: assignColors(
           period.by === $.model.colored ? $.model.colors : [],
           period,
-          $.props.route.search.measure ?? defaultMeasure,
+          shownMeasure(period, $.props.route.search.measure),
         ),
       }),
     ToggledMenu: ($, { menu, open }) =>
@@ -261,7 +245,7 @@ export const UsageView = Html.component({
     FinishedSave: ($, { state }) => $.evolve({ saved: state }),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
-  view: (h, { menu, cursor, colored, colors: held, saved }) => {
+  view: (h, { menu, colored, colors: held, saved }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
     const { projects, models, preferences } = h.queries;
@@ -346,11 +330,9 @@ export const UsageView = Html.component({
     const replacing =
       usage.waiting && (period.by !== by || !isSameScope(period.scope, scopeOf(route)));
 
-    const { total, agents, uncounted, claudeUsageMayBeIncompleteBefore } = period;
-    const tokens = totalTokens(total);
-    const measure = total.cost === null ? "tokens" : (route.search.measure ?? defaultMeasure);
+    const { total, uncounted, claudeUsageMayBeIncompleteBefore } = period;
+    const measure = shownMeasure(period, route.search.measure);
     const colors = assignColors(period.by === colored ? held : [], period, measure);
-    const all = amountOf(measure, total).value;
     const sorting = sortOf(route, measure);
 
     const drillable =
@@ -365,7 +347,7 @@ export const UsageView = Html.component({
       .attr("aria-busy", replacing ? "true" : undefined)
       .class("space-y-4 transition-opacity aria-busy:opacity-50");
 
-    if (tokens === 0) {
+    if (totalTokens(total) === 0) {
       return page.children(
         report.children(
           h.div
@@ -396,106 +378,10 @@ export const UsageView = Html.component({
 
     return page.children(
       report.children(
-        h.section
-          .attr("aria-label", "Overview")
-          .class(
-            "grid gap-x-7 gap-y-5 rounded-xl border border-line bg-surface p-4 sm:p-5 lg:grid-cols-[18rem_minmax(0,1fr)]",
-          )
-          .children(
-            h.div
-              .class("flex flex-col justify-center gap-4 lg:border-e lg:border-line lg:pe-7")
-              .children(
-                h.div.class("space-y-2").children(
-                  h.div
-                    .attrs({ role: "group", "aria-label": "Show in chart" })
-                    .class("-mx-3 grid gap-1")
-                    .children(
-                      UsageMeasure.literals.map((option) =>
-                        h.button
-                          .key(option)
-                          .attrs({
-                            type: "button",
-                            "aria-pressed": option === measure ? "true" : "false",
-                            title: amountText(option, amountOf(option, total)),
-                          })
-                          .disabled(option === "cost" && total.cost === null)
-                          .on("click", Message.Measured({ measure: option }))
-                          .class(
-                            "flex items-baseline justify-between gap-2 rounded-lg px-3 py-1.5 text-start enabled:hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
-                          )
-                          .children(
-                            h.span
-                              .class("text-[0.9375rem] font-semibold")
-                              .children(option === "cost" ? "Estimated cost" : "Tokens"),
-                            h.span
-                              .class("text-2xl font-semibold tracking-tight tabular-nums")
-                              .children(
-                                AmountFigure(h, {
-                                  measure: option,
-                                  amount: amountOf(option, total),
-                                }),
-                              ),
-                          ),
-                      ),
-                    ),
-                  FigureNotes(h, {
-                    cost: amountOf("cost", total),
-                    coverage,
-                    counting,
-                    open: menu === "figures",
-                    onOpenChange: toggle("figures"),
-                  }),
-                ),
-                h.ul.class("grid gap-1").children(
-                  agents.map((agent) =>
-                    h.li
-                      .key(agent.id ?? "")
-                      .class(
-                        "grid min-h-7 grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-2",
-                      )
-                      .children(
-                        h.span
-                          .class("flex items-center gap-2 font-medium")
-                          .children(
-                            UsageAgentIcon(h, agent.id, "size-4 shrink-0"),
-                            h.span
-                              .attr("title", agentName(agent.id))
-                              .class("min-w-0 truncate")
-                              .children(agentName(agent.id)),
-                          ),
-                        h.span
-                          .class("font-semibold tabular-nums")
-                          .children(AmountFigure(h, { measure, amount: amountOf(measure, agent) })),
-                        h.span
-                          .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
-                          .children(shareText(amountOf(measure, agent), all)),
-                      ),
-                  ),
-                ),
-                h.p
-                  .class(
-                    "flex justify-between gap-2 border-t border-line pt-3 text-[0.8125rem] text-ink-muted",
-                  )
-                  .children(
-                    measure === "cost" ? "Saved by caching" : "Read from cache",
-                    h.span
-                      .class("font-semibold text-ink tabular-nums")
-                      .children(
-                        measure === "cost"
-                          ? shortMoney(total.cacheSaving ?? 0)
-                          : percent.format(total.cacheRead / tokens),
-                      ),
-                  ),
-              ),
-            UsageChart(h, {
-              period,
-              measure,
-              names,
-              colors,
-              cursor,
-              onPoint: (position) => Message.Pointed({ position }),
-            }),
-          ),
+        UsagePanel(h, {
+          props: { period, measure, names, colors, outdated: isOutdated([h.queries.usage]) },
+          onEmit: (event) => event,
+        }),
         UsageTable(h, {
           period,
           measure,
