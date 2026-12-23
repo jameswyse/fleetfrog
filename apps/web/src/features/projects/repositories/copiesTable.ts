@@ -74,8 +74,11 @@ function copyCell<M>(
     )
     .children(
       h.span
-        .class("sr-only @max-machines:hidden")
-        .children(`${title} on ${machineLabel(machine)}: `),
+        .class("sr-only")
+        .children(
+          `${title} on `,
+          h.span.class("@max-machines:hidden").children(`${machineLabel(machine)}: `),
+        ),
       h.span
         .class("w-34 shrink-0 text-ink-muted @machines:hidden")
         .children(machineName(h, { key: `${key}-${machine.id}`, machine, className: "truncate" })),
