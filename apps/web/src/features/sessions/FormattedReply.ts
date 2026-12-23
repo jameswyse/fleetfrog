@@ -21,6 +21,6 @@ export const FormattedReply = Html.component({
     return Markdown.view(h, document, { views: markdownViews(phrase) })
       .onMount(revealMatch({ wanted }))
       .attr("dir", "auto")
-      .class("space-y-3 wrap-break-word");
+      .class("space-y-3 wrap-break-word [&>:is(p,ul,ol,h4,h5,h6,blockquote)]:max-w-prose");
   },
 });

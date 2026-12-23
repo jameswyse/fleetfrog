@@ -58,6 +58,20 @@ function stepName(step: Step) {
   }
 }
 
+function toolNames(steps: ReadonlyArray<Step>) {
+  const uses = new Map<string, number>();
+
+  for (const step of steps) {
+    if (step.kind === "call") {
+      uses.set(step.name, (uses.get(step.name) ?? 0) + 1);
+    }
+  }
+
+  return Array.from(uses, ([name, count]) => (count === 1 ? name : `${name} × ${count}`)).join(
+    ", ",
+  );
+}
+
 export const SessionSteps = Html.component({
   name: "SessionSteps",
   props: Schema.Struct({
@@ -99,13 +113,13 @@ export const SessionSteps = Html.component({
     const { steps: _, ...event } = h.props;
     const steps = h.props.steps.filter(isStep);
 
-    const body = (ordinal: number, label: string) =>
+    const body = (ordinal: number, label: string, kind: "input" | "output" | "setup") =>
       h.div
         .key(label)
         .class("space-y-1")
         .children(
           h.p.class("text-xs font-medium text-ink-muted").children(label),
-          EventText(h, { ...event, ordinal, label, kind: "tool" }),
+          EventText(h, { ...event, ordinal, label, kind }),
         );
 
     return h.div.children(
@@ -115,7 +129,14 @@ export const SessionSteps = Html.component({
         .class("-ms-2 text-ink-muted " + row)
         .children(
           chevron(h, open),
-          steps[0]?.kind === "setup" ? "Setup" : plural(steps.length, "tool call"),
+          h.span
+            .class("shrink-0")
+            .children(steps[0]?.kind === "setup" ? "Setup" : plural(steps.length, "tool call")),
+          !open &&
+            h.span
+              .attr("dir", "ltr")
+              .class("min-w-0 truncate text-[0.8125rem]")
+              .children(toolNames(steps)),
         ),
       open &&
         h.ol.class("mt-1 divide-y divide-line rounded-lg border border-line bg-surface").children(
@@ -146,15 +167,19 @@ export const SessionSteps = Html.component({
                     .children(
                       ...(step.kind === "call"
                         ? [
-                            body(ordinal, "Input"),
+                            body(ordinal, "Input", "input"),
                             step.result === null
                               ? h.p
                                   .key("missing")
                                   .class("text-sm text-ink-muted")
                                   .children("No output recorded for this call.")
-                              : body(step.result, "Output"),
+                              : body(step.result, "Output", "output"),
                           ]
-                        : [body(ordinal, step.kind === "setup" ? "Setup text" : "Output")]),
+                        : [
+                            step.kind === "setup"
+                              ? body(ordinal, "Setup text", "setup")
+                              : body(ordinal, "Output", "output"),
+                          ]),
                     ),
               );
           }),

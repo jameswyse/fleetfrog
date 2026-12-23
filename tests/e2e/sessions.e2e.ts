@@ -8,7 +8,12 @@ import { findSessions } from "../../tools/e2e/mcpClient.ts";
 import { fixturePaths } from "../../tools/e2e/repositories.ts";
 import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
 
-function recordCodexSession(directory: string) {
+const recorded = {
+  prompt: "Find the failing revision.",
+  reply: "Fixed by switching to revision two.",
+};
+
+function recordCodexSession(directory: string, { prompt, reply } = recorded) {
   const folder = path.join(directory, ".codex/sessions");
   mkdirSync(folder, { recursive: true });
   const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
@@ -16,7 +21,9 @@ function recordCodexSession(directory: string) {
     path.join(folder, "rollout-0f8fad5b-d9cb-469f-a165-70867728950e.jsonl"),
     log
       .replaceAll("/orchard/api", fixturePaths(directory).clean)
-      .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%"),
+      .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%")
+      .replace(JSON.stringify(recorded.prompt), () => JSON.stringify(prompt))
+      .replace(JSON.stringify(recorded.reply), () => JSON.stringify(reply)),
   );
 }
 
@@ -198,6 +205,46 @@ testOwner(
     await button(screen, "Delete session…").click();
     await button(screen, "Delete session").click();
     await expect(screen.getByRole("heading", { name: "No sessions yet" })).toBeVisible();
+  },
+);
+
+testOwner(
+  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written",
+  async ({ fleet, browser, screen }) => {
+    const rules = Array.from({ length: 40 }, (_, index) => `Rule ${index + 1}: tend the orchard.`);
+    const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
+    const reply = `Fixed 🐸\n\n${"- Switched to **revision** two.\n".repeat(700)}The end.`;
+
+    recordCodexSession(fleet.directory, {
+      prompt: `<system-reminder>\n${rules.join("\n")}\n</system-reminder>\n\n${request}`,
+      reply,
+    });
+
+    const clipboard = () => browser.evaluate<string>("navigator.clipboard.readText()");
+
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Find the failing `revision`/ });
+    await session.click({ timeout: 60_000 });
+    const rule = screen.getByText("Rule 33", { exact: true });
+    await expect(screen.getByText("const revision = 2;")).toBeVisible();
+    await expect(rule).toBeHidden();
+
+    await browser.evaluate(`(() => {
+      const leaves = [...document.querySelectorAll("section [data-from]:not(details *)")];
+      const last = leaves.at(-1);
+      getSelection().setBaseAndExtent(leaves[0], 0, last, last.childNodes.length);
+    })()`);
+    await browser.keyboard.press("ControlOrMeta+c");
+    expect(await clipboard()).toBe(request);
+
+    await button(screen, "Copy reply").click();
+    await expect.poll(clipboard).toBe(reply);
+
+    await link(screen, "All sessions").click();
+    await screen.getByRole("searchbox", { name: "Search messages and tools" }).fill("rule 33");
+    await expect(session).toContainText("Rule 33");
+    await session.click();
+    await expect(rule).toBeInViewport();
   },
 );
 
