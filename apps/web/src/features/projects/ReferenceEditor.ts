@@ -239,7 +239,7 @@ export const ReferenceEditor = Html.component({
             .class("text-xs leading-relaxed text-ink-muted")
             .children(
               kind === "Folder"
-                ? "Files stay on the machine. Sessions started in this folder on that machine belong to this project."
+                ? "Files stay on the machine. Sessions started here join this project."
                 : "This link doesn’t grant access. Leave out credentials.",
             ),
         ),

@@ -210,7 +210,7 @@ export const RepositoriesPage = Html.component({
           "No machines yet",
           isAdmin(session)
             ? [
-                "Pair a development machine and its repositories will appear here.",
+                "Add a machine to see its repositories.",
                 h.div
                   .class("mt-5")
                   .children(
@@ -222,7 +222,7 @@ export const RepositoriesPage = Html.component({
                       .children("Add machine"),
                   ),
               ]
-            : ["Once an admin pairs a development machine, its repositories will appear here."],
+            : ["Ask an admin to add a machine to Fleet."],
         );
       }
 

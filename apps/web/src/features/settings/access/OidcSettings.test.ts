@@ -155,7 +155,7 @@ test("a saved provider draft no longer masks another administrator's changes", (
     requiredGroup: "new-group",
   };
 
-  const group = HtmlLocator.role("textbox", { name: "Required group (optional)" });
+  const group = HtmlLocator.role("textbox", { name: "Sign-in group (optional)" });
   const name = HtmlLocator.role("textbox", { name: "Name" });
 
   for (const result of [

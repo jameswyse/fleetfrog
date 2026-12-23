@@ -296,7 +296,7 @@ export const GroupDialog = Html.component({
                 h.p
                   .class("text-ink-muted")
                   .children(
-                    "A repository belongs to one group, so choosing one from another group moves it here.",
+                    "Selecting a repository moves it out of its current group.",
                     pinnedMembers > 0 &&
                       ` ${plural(pinnedMembers, "pinned repository", "pinned repositories")} will stay in Pinned until you unpin ${pinnedMembers === 1 ? "it" : "them"}.`,
                   ),

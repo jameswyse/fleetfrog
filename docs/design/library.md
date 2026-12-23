@@ -14,7 +14,7 @@ A saved thing is an **item**. It has a title, one or more files, numbered versio
 
 ## Browsing the Library
 
-The Library page works like Repos, Projects and Sessions: one row with the type filters, search, Filter, View and Add item, then a full-width list. Each row has a small preview, the title, type, project, version, machine, number of files and when it was saved. View offers the same choices as the other pages, including compact rows, and a grid with large previews. It opens as a list the first time and remembers what you pick.
+The Library page works like Repos, Projects and Sessions: one row with the type filters, search, Filter, View and Save item, then a full-width list. Each row has a small preview, the title, type, project, version, machine, number of files and when it was saved. View offers the same choices as the other pages, including compact rows, and a grid with large previews. It opens as a list the first time and remembers what you pick.
 
 An item opens on its own page. The preview gets most of the width, with the project, session, files, results and versions beside it. There is no sidebar of other items, because a library can hold thousands and a list that long doesn't help you find one. Previous and Next step through the list you came from, in its order and with its filters. A preview can also fill the screen.
 

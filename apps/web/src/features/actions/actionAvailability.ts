@@ -72,7 +72,7 @@ export function cloneDestinationProblem(options: {
   const root = machine.discoveryRoots.find(({ path }) => path === check.root);
 
   if (root?.status === "Missing" || root?.status === "NotFolder") {
-    return `${check.root} doesn't exist on ${machineLabel(machine)}. Fix it on the Machines page.`;
+    return `${check.root} doesn't exist on ${machineLabel(machine)}. Check the repository folders in Fleet.`;
   }
 
   return checkoutPaths(options.repositories, machine.id).has(check.path)

@@ -142,10 +142,7 @@ export const MachineConfiguration = Html.component({
         children: [
           SettingsRow(h, {
             title: "Display name",
-            description:
-              "Shown instead of the computer's own name, " +
-              computerName +
-              ". Leave it empty to use that.",
+            description: `Leave blank to use ${computerName}.`,
             htmlFor: nameId,
             control: h.input
               .ref(input)
@@ -168,7 +165,6 @@ export const MachineConfiguration = Html.component({
           }),
           SettingsRow(h, {
             title: "Icon",
-            description: "Matched to the hardware unless you choose another.",
             control: MachineIconControl(h, {
               key: "icon",
               props: { machine, trigger: "button" },
@@ -178,7 +174,6 @@ export const MachineConfiguration = Html.component({
           fleet.groups.length > 0 &&
             SettingsRow(h, {
               title: "Group",
-              description: "Groups arrange your machines on the Fleet page.",
               htmlFor: groupId,
               control: MachineGroupField(h, {
                 key: "group",
@@ -188,8 +183,7 @@ export const MachineConfiguration = Html.component({
             }),
           SettingsRow(h, {
             title: "Repository folders",
-            description:
-              "Where the agent looks for repositories. It searches each folder up to 5 levels deep.",
+            description: "The agent searches up to 5 levels deep.",
             children: [
               RepositoryFolders(h, {
                 key: "roots",
@@ -200,7 +194,7 @@ export const MachineConfiguration = Html.component({
           }),
           SettingsRow(h, {
             title: "Archive folder",
-            description: "Where archived checkouts go. Leave it empty to turn archiving off.",
+            description: "Leave blank to turn off archiving.",
             htmlFor: id,
             children: [
               ArchiveFolderField(h, {

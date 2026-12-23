@@ -87,7 +87,7 @@ export const GroupCloneDialog = Html.component({
             : [
                 h.div.class("space-y-4 text-sm").children(
                   h.p(
-                    "Clones each repository the machine doesn't have yet into its repository folders, using the same folder as on your other machines where it can.",
+                    "Only missing repositories are cloned. FleetFrog reuses the folder layout from other machines when possible.",
                   ),
                   h.fieldset.class("min-w-0 space-y-1.5").children(
                     h.legend.class("mb-2 font-medium").children("Machine"),
