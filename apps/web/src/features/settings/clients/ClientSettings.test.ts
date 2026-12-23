@@ -82,6 +82,31 @@ test(
 );
 
 test(
+  "a client's projects are counted when their names can't load",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, interruptOnly, layer } = yield* testSessionHub;
+      yield* interruptOnly("ReadProjects");
+      const [first, second] = snapshot.projects;
+      assert(first && second);
+      grants.push({
+        ...grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"),
+        projects: [first.projectId, second.projectId],
+      });
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("Couldn’t load project names.")));
+      assert(play.root.query(Locator.text("Can read 2 projects")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a token whose creation wasn't confirmed can be found by the ID in the notice",
   testEffect(() =>
     Effect.gen(function* () {

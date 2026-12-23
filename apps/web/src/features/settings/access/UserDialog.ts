@@ -202,7 +202,7 @@ function roleField<M>(h: Html.H<M>, role: Role, reason: string | null) {
       .class("text-sm text-ink-muted")
       .children(
         reason ??
-          "Only admins can manage machines, users and hub settings, use the archive or repos trash, and run actions that discard or delete work.",
+          "Only admins can open Fleet, manage users and hub settings, see every audit log entry, use the archive or repos trash, and discard or delete work in repos.",
       ),
   );
 }

@@ -57,8 +57,8 @@ import type {
   StartedBy,
 } from "@fleetfrog/protocol/domain/history";
 
-export const SessionRoute = AppRoute.subset(["Session"]);
-export type SessionRoute = typeof SessionRoute.Type;
+const SessionRoute = AppRoute.subset(["Session"]);
+type SessionRoute = typeof SessionRoute.Type;
 
 const KnownOutline = Schema.Struct({
   events: Count,

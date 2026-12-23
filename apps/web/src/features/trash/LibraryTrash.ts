@@ -6,6 +6,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { AppRoute, libraryTrashId } from "#/app/routes.ts";
 import { keepLoaded } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { dateOnly } from "#/ui/dateFormats.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -40,7 +41,6 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type;
 
 const heading = Html.ref("Library trash", "h2");
-const day = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
 
 const nameOf = ({ title, version }: Trashed) =>
   version === null ? title : `version ${version} of ${title}`;
@@ -73,7 +73,7 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
               : kinds[kind].name,
             ` · ${formatBytes(size)}`,
             deleted !== null && [" · deleted ", RelativeTime(h, { key, props: { at: deleted } })],
-            ` · kept until ${day.format(new Date(erasedAfter))}`,
+            ` · kept until ${dateOnly.format(new Date(erasedAfter))}`,
           ),
       ),
       h.div.class("flex flex-wrap gap-2").children(

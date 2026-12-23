@@ -152,7 +152,6 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 
 ## Networking and platforms
 
-- **Many dashboard tabs in Safari.** Each tab holds one WebSocket to the hub. While testing phone pages over plain HTTP, new tabs stopped loading in Safari once about seven were open. Fourteen tabs work in WebKit and Chromium on a Mac, so a browser's limit of six connections to one address may not be the cause. Reproduce it in Safari over HTTP, then through an HTTPS proxy, before choosing a fix.
 - **Windows**, maybe.
 - **Agents after logout on macOS.** launchd agents stop when the user logs out.
 

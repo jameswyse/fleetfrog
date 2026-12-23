@@ -8,7 +8,6 @@ import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { afterReport, latest } from "../settings/submittedValues.ts";
 import {
   canCreate,
   saveFolder,
@@ -17,6 +16,7 @@ import {
   FolderCreation,
   Creation,
 } from "./CreateFolder.ts";
+import { afterReport, latest } from "./submittedValues.ts";
 
 function folderProblem(folder: string, machine: Machine) {
   const check = checkArchiveFolder({
