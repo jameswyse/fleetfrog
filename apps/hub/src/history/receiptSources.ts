@@ -4,7 +4,6 @@ import { SqlClient } from "effect/sql";
 import { LibrarySaveReceipt } from "@fleetfrog/protocol/library/libraryItem";
 import { RecordReceipt } from "@fleetfrog/protocol/projects";
 
-import { checkHistoryAccess } from "./manageHistory.ts";
 import { readableBy } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -55,7 +54,6 @@ export const receiptSource = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const projects = yield* caller.history.pipe(
-    Effect.tap(() => checkHistoryAccess()),
     Effect.catchTag("Denied", () => Effect.succeed(null)),
   );
 

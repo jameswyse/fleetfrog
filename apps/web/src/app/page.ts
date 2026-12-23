@@ -62,9 +62,7 @@ export function page<M>(
     Trash: () => TrashPage(h, { key, props: { owner, admin: user?.role !== "user" } }),
     Scanning: (route) => ScanningSettings(h, { key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { key, props: { route } }),
-    SessionSettings: () =>
-      user &&
-      h.div.key(key).children(SessionSettings(h, { owner: user.id, admin: user.role === "admin" })),
+    SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
     LibrarySettings: () => owner && LibrarySettings(h, { key, props: { owner } }),
     ClientSettings: () => owner && h.div(ClientSettings(h, { key, props: { owner } })),
     Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
