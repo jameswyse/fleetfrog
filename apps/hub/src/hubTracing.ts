@@ -3,6 +3,7 @@ import { Config, ConfigProvider, Context, Effect, Layer, Option, Schema, Tracer 
 import { HttpClient } from "effect/http";
 import { OtlpExporter, OtlpSerialization, OtlpTracer } from "effect/observability";
 
+import { HistoryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { RequestTrace } from "@fleetfrog/protocol/domain/requestTrace";
 
 import type { Rpc } from "effect/rpc";
@@ -78,23 +79,6 @@ function traceHub(otlp: Tracer.Tracer) {
   });
 }
 
-const reads = new Set([
-  "Sessions",
-  "SessionCounts",
-  "RecentSessions",
-  "Outline",
-  "Conversation",
-  "Event",
-  "PromptTotals",
-  "StartedTotals",
-  "PromptSteps",
-  "Timeline",
-  "Search",
-  "SessionMatches",
-  "Usage",
-  "Session",
-]);
-
 const outcomes = new Set(["Denied", "Held", "Invalid", "Conflict", "Unavailable"]);
 
 function optedIn(span: OtlpTracer.ScopeSpan["spans"][number]) {
@@ -119,7 +103,7 @@ function diagnosticFields({
 
   const read = attributes.find(({ key }) => key === "history.read")?.value.stringValue;
 
-  const operation = read && reads.has(read) ? `History.${read}` : name;
+  const operation = read && HistoryRpcs.requests.has(read) ? `History.${read}` : name;
 
   if (attributes.some(({ key, value }) => key === "effect.fiber.interrupted" && value.boolValue)) {
     return { name: `${operation}.Interrupted`, parentSpanId };

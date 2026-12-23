@@ -899,7 +899,7 @@ test(
         start,
         signIn,
         grant,
-        rpc,
+        setSessionAccess,
         reader,
         users,
         sessions,
@@ -917,7 +917,7 @@ test(
 
       const other = yield* signIn("other");
       const otherGrant = yield* grant(other, "read");
-      yield* rpc(other, { _tag: "Permit", grant: otherGrant.id, read: true });
+      yield* setSessionAccess(other, otherGrant.id, true);
       yield* sql`update machines set owner=(select id from users where email='other@example.test')`;
       const copy = { ...start, pieces: [header, correction] };
       assert.equal((yield* history.append(machineId, copy))._tag, "Position");

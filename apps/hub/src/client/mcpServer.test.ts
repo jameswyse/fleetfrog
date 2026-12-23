@@ -514,7 +514,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* recorded;
-      const { owner, reader, editor, grant, rpc, create, permit, project, key } = hub;
+      const { owner, reader, editor, grant, create, setSessionAccess, project, key } = hub;
       const hidden = randomUUID();
       yield* create(hidden, editor.client, "remote:example.test/hidden");
 
@@ -557,16 +557,7 @@ test(
       yield* denied(limited.call("read", { projectId: project }));
       yield* denied(limited.call("problems", { projectId: project }));
 
-      const allowed = {
-        _tag: "Update",
-        id: selected.id,
-        revision: 1,
-        label: "Hidden only",
-        projects: [hidden],
-        historyRead: true,
-      };
-
-      assert.equal((yield* rpc(owner, allowed)).outcome, "Success");
+      yield* setSessionAccess(owner, selected.id, true);
       assert.deepEqual(reply(yield* limited.call("history-sessions", { text: "private blue" })), {
         sessions: [],
         before: null,
@@ -601,7 +592,7 @@ test(
 
       const open = reading.call("history-session", { session: key.session });
       assert(!(yield* open).isError);
-      assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
+      yield* setSessionAccess(owner, reader.id, false);
       yield* denied(open);
     }),
   ),

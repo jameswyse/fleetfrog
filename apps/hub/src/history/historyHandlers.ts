@@ -17,7 +17,6 @@ import {
   checkHistoryAccess,
   listReceipts,
   moveSession,
-  permitHistory,
   purgeCount,
   purgeSession,
   collectionCounts,
@@ -112,7 +111,6 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
           );
         }),
       Purge: (input) => manage((owner) => purgeSession(owner, input)),
-      Permit: (input) => manage((owner) => permitHistory(owner, input)),
       Move: (input) =>
         Effect.gen(function* () {
           yield* requireOwner;

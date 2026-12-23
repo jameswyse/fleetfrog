@@ -212,11 +212,26 @@ function* serveInstallation(store: typeof configuredStore) {
     };
   });
 
+  const setSessionAccess = Effect.fnUntraced(function* (
+    cookie: string,
+    id: string,
+    historyRead: boolean,
+  ) {
+    const owner = yield* makeClient({ url, headers: { cookie } });
+    const grants = yield* owner("ListGrants", {});
+    const current = grants.find((candidate) => candidate.id === id);
+    assert(current);
+    const { revision, projects, label } = current;
+
+    yield* owner("Update", { id, revision, projects, historyRead, label: label ?? "Test client" });
+  });
+
   return {
     url,
     database,
     sql: Context.get(context, SqlClient.SqlClient),
     grant,
+    setSessionAccess,
     rpc,
     post,
     dashboard,

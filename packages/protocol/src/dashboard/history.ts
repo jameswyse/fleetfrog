@@ -10,7 +10,6 @@ const id = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 export const HistoryChange = {
   Move: Schema.Struct({ session: SessionId, from: Schema.NullOr(id), project: id }),
   Purge: Schema.Struct({ session: SessionId, otherCopies: Count }),
-  Permit: Schema.Struct({ grant: id, read: Schema.Boolean }),
 };
 export type HistoryChange = {
   [Name in keyof typeof HistoryChange]: (typeof HistoryChange)[Name]["Type"];
@@ -18,7 +17,6 @@ export type HistoryChange = {
 
 export const MoveReceipt = Schema.Struct({ session: SessionId, project: id });
 export const PurgeReceipt = Schema.Struct({ owner: UserId, session: SessionId });
-export const PermitReceipt = Schema.Struct({ grant: id, read: Schema.Boolean });
 
 export const MachineCollection = Schema.Struct({
   machine: MachineId,
