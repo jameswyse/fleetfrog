@@ -61,6 +61,7 @@ const Message = UiSchema.TaggedEnum({
   Outlined: { events: Count },
   ReadOn: {},
   Loaded: { refused: Schema.Boolean },
+  Refused: {},
   Opened: { at: Count, keepFocus: Schema.Boolean },
   ChangedPlace: {},
   RequestedMore: {},
@@ -262,6 +263,7 @@ export const SessionReader = Html.component({
           : next.run(refreshConversation.make({ readOn: missedPage || atEnd }));
       },
       ReadOn: ($) => $.loadMore("conversation"),
+      Refused: ($) => $.evolve({ refused: true }),
       Loaded: ($, { refused }) => {
         const { at } = $.props.route.search;
         const { conversation } = $.queries;
@@ -700,6 +702,7 @@ export const SessionReader = Html.component({
                     onEmit: {
                       Toggled: ({ session: toggled }) =>
                         Message.ToggledSession({ session: toggled }),
+                      Refused: () => Message.Refused(),
                     },
                   }),
               ),

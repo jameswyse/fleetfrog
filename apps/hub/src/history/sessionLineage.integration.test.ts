@@ -455,6 +455,7 @@ test(
           updated("spread"),
         ],
         ["computed", update('{ ["threadId"]: "computed", title: "Else" }'), updated("computed")],
+        ["expression", update('{ title: "Else" } && target'), updated("expression")],
         ["searched", "rg t3_thread_update src", updated("searched")],
         [
           "quoted",

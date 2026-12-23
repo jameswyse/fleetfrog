@@ -410,6 +410,7 @@ export const SessionsOverview = Html.component({
                     view,
                     opened,
                     onToggle: (session) => Message.ToggledSession({ session }),
+                    onRefused: Message.Read({ refused: true }),
                   },
                 }),
               ),

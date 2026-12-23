@@ -30,7 +30,10 @@ const offeredTools = apps.flatMap((app) =>
       tool,
       name: `mcp__${app.server}__${tool}`,
       scriptedName,
-      scripted: new RegExp(`${RegExp.escape(scriptedName)}\\s*\\((?:\\s*(\\{[^{}]*\\}))?`, "g"),
+      scripted: new RegExp(
+        `${RegExp.escape(scriptedName)}\\s*\\((?:\\s*(\\{[^{}]*\\})\\s*(?:,\\s*)?\\))?`,
+        "g",
+      ),
     };
   }),
 );
@@ -64,9 +67,9 @@ function callsOf({ name, input, result }: RecordedCall, offered: (typeof offered
   const answer = calls.length === 1 ? result.replaceAll('\\"', '"') : "";
 
   return calls.map(({ index, 0: call, 1: argument = "" }) => {
-    const end = index + call.length;
+    const start = index + call.indexOf("{");
 
-    return { tool, input: input.slice(end - argument.length, end), result: answer };
+    return { tool, input: input.slice(start, start + argument.length), result: answer };
   });
 }
 

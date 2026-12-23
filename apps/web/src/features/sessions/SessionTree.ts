@@ -33,12 +33,12 @@ import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 const mostPerPage = 50;
 
 const Toggled = { session: SessionId };
-const Events = UiSchema.TaggedEnum({ Toggled });
+const Events = UiSchema.TaggedEnum({ Toggled, Refused: {} });
 
 const Message = UiSchema.TaggedEnum({
   Toggled,
   RequestedMore: {},
-  Loaded: { refused: Schema.Boolean },
+  Refused: {},
   Retried: {},
 });
 
@@ -61,7 +61,7 @@ export const StartedSessions = Html.component({
     date: Schema.NullOr(Schema.String),
     opened: OpenedSessions,
   }),
-  model: Schema.Struct({ refused: Schema.Boolean }),
+  model: Schema.Null,
   message: Message,
   events: Events,
   queries: {
@@ -76,27 +76,27 @@ export const StartedSessions = Html.component({
         filter,
       }),
       onChange: (result) =>
-        AsyncResult.isSuccess(result) && !result.waiting
-          ? Message.Loaded({ refused: isNextRefused(result.value) })
+        AsyncResult.isSuccess(result) && isNextRefused(result.value)
+          ? Message.Refused()
           : undefined,
     },
   },
 })
   .make({
-    init: () => ({ refused: false }),
+    init: () => null,
     update: {
       Toggled: ($, { session }) => $.emit(Events.Toggled({ session })),
       RequestedMore: ($) => $.loadMore("started"),
-      Loaded: ($, { refused }) => $.evolve({ refused }),
+      Refused: ($) => $.emit(Events.Refused()),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
-    view: (h, { refused }) => {
+    view: (h) => {
       const { session, expected, depth } = h.props;
       const started = keepLoadedPages(h.queries.started, ({ before }) => before !== null);
       const places = loadedPlaces(h.queries.projects);
       const day = AsyncResult.isSuccess(h.queries.day) ? h.queries.day.value : null;
-      const failed = refused || failureOf(started) !== undefined;
-      const list = AsyncResult.isSuccess(started) && !refused ? started.value : null;
+      const failure = failureOf(started);
+      const list = AsyncResult.isSuccess(started) ? started.value : null;
       const loaded = list !== null && places !== null && day !== null;
       const more = list?.more ?? { _tag: "End" as const };
       const indent = "ps-4 @min-[68rem]:ps-6 ";
@@ -111,6 +111,7 @@ export const StartedSessions = Html.component({
               zone: day.zone,
               text: noText,
               onToggle: (id) => Message.Toggled({ session: id }),
+              onRefused: Message.Refused(),
             }),
           )
         : Array.from({ length: Math.min(expected, mostPerPage + 1) }, (_, index) =>
@@ -122,14 +123,14 @@ export const StartedSessions = Html.component({
                   h.div
                     .class(row + nestingAt(depth).row)
                     .children(
-                      failed
-                        ? [
+                      failure === undefined
+                        ? [Spinner(h), "Loading sessions…"]
+                        : [
                             h.p.attr("role", "alert").children("Couldn’t load sessions."),
                             Button(h, { size: "compact", onPress: Message.Retried() }).children(
                               "Try again",
                             ),
-                          ]
-                        : [Spinner(h), "Loading sessions…"],
+                          ],
                     ),
               ),
           );
@@ -185,6 +186,7 @@ interface Branch<M> extends Omit<Parameters<typeof sessionLink<M>>[2], "depth"> 
   readonly depth: number;
   readonly opened: typeof OpenedSessions.Type;
   readonly onToggle: (session: typeof SessionId.Type) => M;
+  readonly onRefused: M;
 }
 
 export function sessionBranch<M>(
@@ -192,7 +194,7 @@ export function sessionBranch<M>(
   item: ListedSession,
   branch: Branch<M>,
 ): View.Content<M, OwnerClient> {
-  const { owner, purges, filter, text, view, depth, date, opened, onToggle } = branch;
+  const { owner, purges, filter, text, view, depth, date, opened, onToggle, onRefused } = branch;
   const { session, started } = item;
   const listId = `started-${session}`;
   const nests = started > 0 && !isSearchable(text);
@@ -236,7 +238,7 @@ export function sessionBranch<M>(
             date,
             opened,
           },
-          onEmit: { Toggled: (event) => onToggle(event.session) },
+          onEmit: { Toggled: (event) => onToggle(event.session), Refused: () => onRefused },
         }),
     );
 }
