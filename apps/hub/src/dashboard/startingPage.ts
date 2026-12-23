@@ -45,7 +45,7 @@ const page = `<!doctype html>
     <script>
       setInterval(async () => {
         try {
-          const { status } = await fetch(location.href, { cache: "no-store" });
+          const { status } = await fetch("/", { cache: "no-store" });
 
           if (status < 500) {
             location.reload();
