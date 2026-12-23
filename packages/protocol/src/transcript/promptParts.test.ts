@@ -29,6 +29,12 @@ function outline(source: string, cut = false) {
 }
 
 describe("tagged blocks", () => {
+  test("a very long tag name doesn't stall the reader", () => {
+    const name = `P${"e".repeat(100_000)}-`;
+
+    assert.deepEqual(outline(`<${name}/>`), [[name, "", []]]);
+  });
+
   test("a block a program added is told apart from the words around it", () => {
     assert.deepEqual(
       outline("<system-reminder>\nUse pnpm.\n</system-reminder>\n\nFix the import."),

@@ -28,15 +28,25 @@ const loader = Migrator.fromRecord(
   ),
 );
 
-const refuseNewerDatabase = Effect.gen(function* () {
+const refuseMismatchedDatabase = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
-  const known = Math.max(...(yield* loader).map(([id]) => id));
-  const [newest] = yield* sql`select max(migration_id) as id from effect_sql_migrations`;
+  const known = yield* loader;
+  const newestKnown = Math.max(...known.map(([id]) => id));
+  const recorded = yield* sql`select migration_id as id, name from effect_sql_migrations`;
 
-  if (Number(newest?.id) > known) {
+  if (recorded.some(({ id }) => Number(id) > newestKnown)) {
     return yield* new InvalidHubSetup({
       message:
         "A newer version of FleetFrog has used this database, and this version can't read it. Start the hub image you used before or a newer one. To return to this version, restore a backup made before the upgrade.",
+    });
+  }
+
+  const ran = new Set(recorded.map(({ id, name }) => [id, name].join("_")));
+  const skipped = known.map(([id, name]) => [id, name].join("_")).filter((name) => !ran.has(name));
+
+  if (skipped.length > 0) {
+    return yield* new InvalidHubSetup({
+      message: `This database skipped ${skipped.join(", ")}, because another migration with the same or a higher number had already run. Renumber what it skipped to come after the newest migration, then start the hub again.`,
     });
   }
 
@@ -44,7 +54,7 @@ const refuseNewerDatabase = Effect.gen(function* () {
 });
 
 export const Migrations = Layer.effectDiscard(
-  migrate({ loader }).pipe(Effect.andThen(refuseNewerDatabase)),
+  migrate({ loader }).pipe(Effect.andThen(refuseMismatchedDatabase)),
 );
 
 const MigrationsBehindStartingPage = Layer.effectDiscard(

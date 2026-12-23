@@ -288,6 +288,29 @@ test(
 );
 
 test(
+  "deleting the project an owner moved a session into returns it to its repository's project",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, key, position, rpc, owner, project, create, reader } = hub;
+      const chosen = randomUUID();
+      yield* history.append(machineId, { ...key, position, target: 1, pieces: [header] });
+      yield* create(chosen, hub.editor.client, "remote:example.test/chosen");
+
+      const move = { _tag: "Move", session: key.session, from: project, project: chosen };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+
+      const deletion = { _tag: "Delete", projectId: chosen, revision: 2, commandId: randomUUID() };
+      assert.equal((yield* rpc(owner, deletion)).outcome, "Success");
+
+      assert.match(yield* reader.client("Session", { session: key.session }), {
+        session: { project, matchedProject: project, requiredProjects: [project, chosen] },
+      });
+    }),
+  ),
+);
+
+test(
   "a project edit waits for a write that changes the sessions it moves",
   liveEffect(() =>
     Effect.gen(function* () {

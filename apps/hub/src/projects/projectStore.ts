@@ -46,7 +46,7 @@ import { ProjectCommand, type ProjectReceipt } from "@fleetfrog/protocol/project
 
 import { AuditLog, Requester, requesterOf } from "../activity/auditLog.ts";
 import { lockHistory } from "../history/lockHistory.ts";
-import { matchSessions } from "../history/matchSessions.ts";
+import { matchSessions, undoMovesInto } from "../history/matchSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
@@ -395,6 +395,7 @@ export const domainStore = Layer.effect(ProjectStore)(
         where owner=${owner} and project_id=${projectId} and attempt=${attempt} returning 1`.pipe(
         Effect.flatMap(recordFinished),
       );
+      yield* undoMovesInto(owner, projectId).pipe(Effect.provideService(SqlClient.SqlClient, sql));
 
       return yield* matchOwnerSessions(owner);
     });

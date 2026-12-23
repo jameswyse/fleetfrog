@@ -8,6 +8,7 @@ use std::sync::{LazyLock, Mutex};
 
 use futures_util::StreamExt;
 use futures_util::stream;
+use tokio::sync::OnceCell;
 
 use crate::paths;
 use crate::process::{CommandFailed, run_git};
@@ -412,7 +413,15 @@ fn capped<T>(mut items: Vec<T>) -> Capped<T> {
     Capped { items, total }
 }
 
-pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, CommandFailed> {
+pub struct RepositoryRefs {
+    tips: Vec<Commit>,
+    branches: Vec<LocalBranch>,
+    refs: ParsedRefs,
+}
+
+async fn read_repository_refs(
+    location: &CheckoutLocation,
+) -> Result<RepositoryRefs, CommandFailed> {
     let branch_format = format!("--format={BRANCH_FORMAT}");
     let ref_format = format!("--format={REF_FORMAT}");
     let mut ref_args = vec!["for-each-ref", ref_format.as_str()];
@@ -420,7 +429,32 @@ pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, C
     ref_args.extend(REF_PATTERNS);
 
     let branch_args = ["for-each-ref", "refs/heads", branch_format.as_str()];
-    let (status_output, branch_output, ref_output) = tokio::try_join!(
+    let (branch_output, ref_output) = tokio::try_join!(
+        run_git(&location.path, &branch_args),
+        run_git(&location.path, &ref_args),
+    )?;
+    let mut branches = parse::parse_branches(&branch_output);
+    let refs = parse::parse_refs(&ref_output);
+    let tips = branches.iter().map(|branch| branch.tip.clone()).collect();
+
+    branches.truncate(LIST_LIMIT);
+
+    Ok(RepositoryRefs {
+        tips,
+        branches: read_branch_tips(location, branches, &refs).await?,
+        refs,
+    })
+}
+
+pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, CommandFailed> {
+    read_worktree_status(location, &OnceCell::new()).await
+}
+
+pub async fn read_worktree_status(
+    location: &CheckoutLocation,
+    repository: &OnceCell<RepositoryRefs>,
+) -> Result<GitStatus, CommandFailed> {
+    let (status_output, shared) = tokio::try_join!(
         run_git(
             &location.path,
             &[
@@ -432,15 +466,11 @@ pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, C
                 "-z"
             ]
         ),
-        run_git(&location.path, &branch_args),
-        run_git(&location.path, &ref_args),
+        repository.get_or_try_init(|| read_repository_refs(location)),
     )?;
     let last_fetched_at = read_last_fetch(&location.common_directory);
     let operation = read_operation(&location.git_directory);
     let status = parse::parse_status(&status_output);
-    let branches = parse::parse_branches(&branch_output);
-    let refs = parse::parse_refs(&ref_output);
-    let branch_items = read_branch_tips(location, branches.items, &refs).await?;
     let worktrees = if location.worktree == Worktree::Main {
         read_linked_worktrees(&location.path, &location.common_directory).await?
     } else {
@@ -451,17 +481,18 @@ pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, C
     } else {
         Vec::new()
     };
-    let last_commit = if status.head == Head::Detached && status.commit.is_some() {
-        Some(read_commit(&location.path).await?)
-    } else {
-        branches.current_commit
+    let last_commit = match &status.commit {
+        None => None,
+        Some(sha) => match shared.tips.iter().find(|tip| tip.sha == *sha) {
+            Some(tip) if status.head != Head::Detached => Some(tip.clone()),
+            _ => Some(read_commit(&location.path).await?),
+        },
     };
-    let ParsedRefs {
-        default_ref,
-        deleted,
-        dropped_stashes,
-        ..
-    } = refs;
+    let RepositoryRefs {
+        tips,
+        branches,
+        refs,
+    } = shared;
 
     Ok(GitStatus {
         head: status.head,
@@ -474,17 +505,17 @@ pub async fn read_git_status(location: &CheckoutLocation) -> Result<GitStatus, C
             total: status.stash_count,
         },
         branches: Capped {
-            items: branch_items,
-            total: branches.total,
+            items: branches.clone(),
+            total: tips.len() as Count,
         },
-        default_branch: default_ref.map(|default_ref| {
+        default_branch: refs.default_ref.as_ref().map(|default_ref| {
             default_ref
                 .strip_prefix("refs/remotes/origin/")
-                .map(String::from)
                 .unwrap_or(default_ref)
+                .to_string()
         }),
-        deleted_branches: capped(deleted),
-        dropped_stashes: capped(dropped_stashes),
+        deleted_branches: capped(refs.deleted.clone()),
+        dropped_stashes: capped(refs.dropped_stashes.clone()),
         worktrees,
         last_fetched_at,
     })

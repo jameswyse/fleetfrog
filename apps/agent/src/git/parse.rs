@@ -147,20 +147,13 @@ pub fn parse_status(output: &str) -> ParsedStatus {
     }
 }
 
-pub const BRANCH_FORMAT: &str = "%(HEAD)%00%(refname:lstrip=2)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(objectname)%00%(committerdate:iso-strict)%00%(contents:subject)";
+pub const BRANCH_FORMAT: &str = "%(refname:lstrip=2)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(objectname)%00%(committerdate:iso-strict)%00%(contents:subject)";
 
 /// A local branch with its newest commit, before its reachability from remotes is known.
 pub struct ParsedBranch {
     pub name: String,
     pub upstream: Option<Upstream>,
     pub tip: Commit,
-}
-
-pub struct ParsedBranches {
-    pub items: Vec<ParsedBranch>,
-    pub total: Count,
-    /// The tip of the checked-out branch, absent when HEAD is detached or unborn.
-    pub current_commit: Option<Commit>,
 }
 
 fn upstream_from(name: &str, track: &str) -> Option<Upstream> {
@@ -198,42 +191,27 @@ pub fn commit_time(text: &str) -> Utc {
 }
 
 /// Parses `git for-each-ref refs/heads --format=<BRANCH_FORMAT>`.
-pub fn parse_branches(output: &str) -> ParsedBranches {
-    let mut items = Vec::new();
-    let mut total = 0;
-    let mut current_commit = None;
+pub fn parse_branches(output: &str) -> Vec<ParsedBranch> {
+    output
+        .split('\n')
+        .filter(|line| !line.is_empty())
+        .map(|line| {
+            let mut fields = line.split('\0');
+            let mut next = || fields.next().unwrap_or("");
+            let (name, upstream, track, sha, committed_at, subject) =
+                (next(), next(), next(), next(), next(), next());
 
-    for line in output.split('\n').filter(|line| !line.is_empty()) {
-        let mut fields = line.split('\0');
-        let mut next = || fields.next().unwrap_or("");
-        let (marker, name, upstream, track, sha, committed_at, subject) =
-            (next(), next(), next(), next(), next(), next(), next());
-        let tip = Commit {
-            sha: sha.to_string(),
-            subject: subject.to_string(),
-            committed_at: commit_time(committed_at),
-        };
-
-        total += 1;
-
-        if marker == "*" {
-            current_commit = Some(tip.clone());
-        }
-
-        if items.len() < LIST_LIMIT {
-            items.push(ParsedBranch {
+            ParsedBranch {
                 name: name.to_string(),
                 upstream: upstream_from(upstream, track),
-                tip,
-            });
-        }
-    }
-
-    ParsedBranches {
-        items,
-        total,
-        current_commit,
-    }
+                tip: Commit {
+                    sha: sha.to_string(),
+                    subject: subject.to_string(),
+                    committed_at: commit_time(committed_at),
+                },
+            }
+        })
+        .collect()
 }
 
 /// Reads remote-tracking branches, deleted branches and dropped stashes in one pass.
@@ -424,19 +402,13 @@ mod tests {
     #[test]
     fn parses_branches_and_refs() {
         let branches = parse_branches(
-            "*\0main\0origin/main\0ahead 1, behind 2\0abc\x002026-09-27T14:05:00+10:00\0Subject\n \0old\0\0\0def\x002026-09-26T00:00:00Z\0Old\n",
+            "main\0origin/main\0ahead 1, behind 2\0abc\x002026-09-27T14:05:00+10:00\0Subject\nold\0\0\0def\x002026-09-26T00:00:00Z\0Old\n",
         );
 
-        assert_eq!(branches.total, 2);
+        assert_eq!(branches.len(), 2);
+        assert_eq!(branches[0].tip.sha, "abc");
         assert_eq!(
-            branches
-                .current_commit
-                .as_ref()
-                .map(|commit| commit.sha.as_str()),
-            Some("abc")
-        );
-        assert_eq!(
-            branches.items[0].upstream,
+            branches[0].upstream,
             Some(Upstream {
                 name: "origin/main".into(),
                 ahead: 1,
@@ -444,7 +416,7 @@ mod tests {
                 gone: false
             })
         );
-        assert_eq!(branches.items[1].upstream, None);
+        assert_eq!(branches[1].upstream, None);
 
         let refs = parse_refs(
             "refs/remotes/origin/HEAD\0\0refs/remotes/origin/main\0\0\nrefs/remotes/origin/main\0abc\0\0\0\nrefs/fleetfrog/deleted/1/a\0s1\0\0\0A\nrefs/fleetfrog/deleted/2/b\0s2\0\0\0B\nrefs/fleetfrog/stashes/3/0\0s3\0\0\0On main: x\n",
