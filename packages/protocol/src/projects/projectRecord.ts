@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 
 import { HistoryTool, SessionId } from "../domain/history.ts";
+import { LibraryVersion } from "../library/libraryItem.ts";
 import { Id } from "./projectFields.ts";
 
 const text = (limit: number) =>
@@ -21,6 +22,7 @@ export const RecordInput = Schema.Struct({
   commandId: Id,
   explanation: Schema.optionalKey(text(2000)),
   replaces: Schema.optionalKey(Id),
+  library: Schema.optionalKey(LibraryVersion),
 });
 export type RecordInput = typeof RecordInput.Type;
 
@@ -42,6 +44,7 @@ export const ProjectRecord = Schema.Struct({
   recordedBy: Schema.NullOr(Id),
   confirmedAt: Schema.NullOr(Schema.String),
   replacedBy: Schema.NullOr(Id),
+  library: Schema.NullOr(Schema.Struct({ ...LibraryVersion.fields, title: Schema.String })),
   source: Schema.NullOr(
     Schema.Struct({
       session: SessionId,

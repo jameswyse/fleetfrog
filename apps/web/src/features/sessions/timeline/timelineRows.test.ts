@@ -2,7 +2,7 @@ import { assert, describe, test } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { axisTicks } from "./axisTicks.ts";
+import { clockTicks, elapsedTicks } from "./axisTicks.ts";
 import { openedRows, rowKey, type RowPlace } from "./timelineRows.ts";
 import { splitTime } from "./timeSplit.ts";
 
@@ -113,6 +113,30 @@ describe("timeline rows", () => {
   });
 });
 
+describe("a subagent whose events all carry one time", () => {
+  test("starts at that time and ends at an unknown one, as its steps do", () => {
+    const instant: PromptSteps = {
+      startedAt: "2026-09-01T03:00:00.000Z",
+      runs: [
+        run(lead, null, [0, 100], [tool(1, 0, 100)]),
+        run(surveyor, 0, [40, 40], [reply(1, 40, 40), tool(2, 40, 40)]),
+      ],
+    };
+
+    const { rows } = openedRows(instant, [rowKey(place(surveyor, "subagent-0"))], null);
+
+    assert.deepEqual(
+      rows.map(({ start, end }) => [start, end]),
+      [
+        [0, 100],
+        [40, null],
+        [40, null],
+        [40, null],
+      ],
+    );
+  });
+});
+
 describe("where a prompt's time went", () => {
   test("time counts once: replies, then subagents, then tools", () => {
     assert.deepEqual(splitTime(steps, 100), {
@@ -138,9 +162,22 @@ describe("the time axis", () => {
   const minute = 60_000;
   const day = 1440 * minute;
 
+  const times = (length: number) => elapsedTicks(length).map(({ at }) => at);
+
   test("marks round times, however long the prompt took", () => {
-    assert.deepEqual(axisTicks(372_000), [0, 2 * minute, 4 * minute, 6 * minute]);
-    assert.deepEqual(axisTicks(900), [0]);
-    assert.deepEqual(axisTicks(30 * day), [0, 8 * day, 16 * day, 24 * day]);
+    assert.deepEqual(times(372_000), [0, 2 * minute, 4 * minute, 6 * minute]);
+    assert.deepEqual(times(900), [0]);
+    assert.deepEqual(times(30 * day), [0, 8 * day, 16 * day, 24 * day]);
+  });
+
+  test("marks round times on the reader's clock when the axis starts between them", () => {
+    const at = (hour: number, of: number) => new Date(2026, 8, 1, hour, of).getTime();
+    const hour = new Intl.DateTimeFormat(undefined, { hour: "numeric" });
+
+    assert.deepEqual(clockTicks(at(9, 7), 170 * minute), [
+      { at: 53 * minute, label: hour.format(at(10, 0)) },
+      { at: 113 * minute, label: hour.format(at(11, 0)) },
+    ]);
+    assert.deepEqual(clockTicks(at(9, 0), 0.5 * minute)[0]?.at, 0);
   });
 });

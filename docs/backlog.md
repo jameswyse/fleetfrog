@@ -94,6 +94,8 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
 - **The timeline for clients.** Let the CLI and MCP tools read a prompt's steps with their times and costs, so an agent can find what was slow or expensive in a session.
 - **Long waits in a timeline.** A prompt with an hour-long command, or a subagent that outlives it, leaves every other bar too thin to compare. Shorten long stretches where only one step runs, or let someone zoom in on part of the prompt.
+- **Nesting in the Sessions view.** The view lists the sessions a session started directly, and a count links to the ones each of those started. Open them in place instead, on the same time scale, so someone can see a whole family at once.
+- **Waits inside a started session.** In the Sessions view, a started session's bar runs from its start to its last activity, so one that was continued the next day looks busy all night. Show when each one was working, as the session's own row does.
 - **OpenTelemetry.** Claude Code and Codex can export retries, approval waits and time to first response, but only after a settings change on each machine. Rely on the files agents already write, and accept telemetry only from people who already run it.
 - **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
@@ -106,6 +108,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Claude's limit resets.** Usage shows the limit resets available on a Codex account, but not those on a Claude account. Claude Code 2.1.356 leaves them out of its `get_usage` reply and of `/usage`, and Agent SDK 0.3.356 has no type for them. Add them once either reports how many are available and when each expires. FleetFrog shouldn't ask Anthropic's servers itself, because the agent never uses a program's sign-in.
 - **Claude's usage credits.** Claude accounts can pay for extra use with money, up to a monthly cap, and `get_usage` reports the spend. Show it beside the limits, as Codex credits are, for accounts that turned it on.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
+- **Cost by repository in Usage.** Usage breaks cost down by project, model, agent, machine and day. Add repositories, so someone can see what each one cost, including work outside a project.
 
 ## Library
 

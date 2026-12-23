@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "./openSessionsPage.ts";
-import { lidSession, orchard, pumpSession, stockSession, valveSession } from "./testSessions.ts";
+import { lidSession, orchard, pumpSession, valveSession } from "./testSessions.ts";
 
 const link = (name: RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -697,7 +697,7 @@ test(
 );
 
 test(
-  "a session's page links to the session that started it and lists what it started",
+  "a session's page links to the session that started it",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, go } = yield* openPage(
@@ -708,10 +708,6 @@ test(
         play.root.get(link(/^Started by Which pump suits the orchard\?$/)).attrs?.href,
         `/sessions/${pumpSession}`,
       );
-
-      yield* play.click(button("Started 1 session"));
-
-      assert.equal(play.root.get(link(/Check the stock/)).attrs?.href, `/sessions/${stockSession}`);
 
       yield* go(`/sessions/${lidSession}`);
 

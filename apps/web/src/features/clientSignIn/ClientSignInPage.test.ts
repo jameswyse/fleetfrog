@@ -29,7 +29,10 @@ const route = AppRoute.ClientSignIn({ search });
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const history = HtmlLocator.role("checkbox", { name: "Allow reading sessions" });
-const editing = HtmlLocator.role("checkbox", { name: "Allow editing projects" });
+
+const editing = HtmlLocator.role("checkbox", {
+  name: "Allow editing projects and saving to the Library",
+});
 
 const review = (destination: { _tag: "Site" | "ThisDevice"; host: string }) =>
   HtmlScene.start(ClientSignInPage, { route, user: admin })

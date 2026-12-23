@@ -25,7 +25,8 @@ export function makerName(
 
 export function resultNote<M>(
   h: Html.H<M>,
-  { title, confirmed }: NonNullable<LibraryListing["result"]>,
+  { title, confirmed, version }: NonNullable<LibraryListing["result"]>,
+  latest: number,
 ) {
   return h.span
     .class(
@@ -38,6 +39,7 @@ export function resultNote<M>(
         .class("sr-only")
         .children(confirmed ? "Confirmed result: " : "Result, not confirmed: "),
       h.span.attr("dir", "auto").class("truncate").children(title),
+      version !== latest && h.span.class("shrink-0").children(`for ${versionLabel(version)}`),
     );
 }
 

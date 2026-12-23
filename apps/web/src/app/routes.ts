@@ -36,6 +36,8 @@ const retiredHistory = {
   event: Schema.optionalKey(BodyWindow.fields.ordinal),
 };
 
+const retired = Schema.optionalKey(Schema.Never);
+
 const parseJson = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.Unknown));
 
 const searchText = Schema.String.pipe(
@@ -76,7 +78,7 @@ export const AppRoute = Route.union({
   Home: Route.make("/"),
   Repositories: Route.make("/repos", {
     search: {
-      mode: Schema.optionalKey(Schema.Literals(["activity", "usage"])),
+      mode: retired,
       filter: Schema.optionalKey(Schema.Literals(["changes", "out-of-sync"])),
       q: Schema.optionalKey(searchText),
       repo: Schema.optionalKey(RepositoryKey),
@@ -113,7 +115,7 @@ export const AppRoute = Route.union({
     search: {
       at: Schema.optionalKey(BodyWindow.fields.ordinal),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
-      view: Schema.optionalKey(Schema.Literal("timeline")),
+      view: Schema.optionalKey(Schema.Literals(["timeline", "sessions"])),
       step: Schema.optionalKey(StepName),
       subagent: Schema.optionalKey(SessionId),
     },
