@@ -643,12 +643,7 @@ test(
       const orchard = yield* create("Orchard");
       const privateId = yield* create("Personal");
 
-      const { id, env } = yield* grant(owner, {
-        _tag: "IssueReader",
-        id: crypto.randomUUID(),
-        label: "Editor assistant",
-        projects: [orchard],
-      });
+      const { id, env } = yield* grant(owner, "read", [orchard]);
 
       const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 

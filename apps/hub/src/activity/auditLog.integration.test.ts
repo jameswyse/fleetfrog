@@ -111,8 +111,12 @@ test(
           detail: { name: "Secret garden", previousName: "Secret orchard", viaClient },
         },
         { event: "ProjectCreated", by: "ada", detail: { name: "Secret orchard", viaClient } },
-        { event: "ClientChanged", by: "ada", detail: { name: "Executor", sessionAccess: true } },
-        { event: "ClientConnected", by: "ada", detail: {} },
+        {
+          event: "ClientChanged",
+          by: "ada",
+          detail: { name: "Executor", previousName: "Test client", sessionAccess: true },
+        },
+        { event: "ClientConnected", by: "ada", detail: { name: "Test client" } },
       ] as const;
 
       const shared = { event: "PollingChanged", by: "grace", detail: null } as const;
@@ -371,7 +375,14 @@ test(
       yield* sql`create trigger refuse_entry before insert on hub_events
         for each row execute function refuse_entry()`;
 
-      const refused = yield* hub.rpc(owner, { _tag: "IssueGrant", access: "read" });
+      const refused = yield* hub.rpc(owner, {
+        _tag: "IssueGrant",
+        id: randomUUID(),
+        label: "Laptop",
+        access: "read",
+        projects: "all",
+      });
+
       assert.equal(refused.outcome, "StorageUnavailable");
       assert.equal((yield* sql`select 1 from project_grants`).length, 1);
 
