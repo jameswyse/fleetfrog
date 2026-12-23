@@ -12,7 +12,7 @@ This document records the findings, the decisions made the same day, the convent
 4. "Project" means only a project an owner creates. The fleet inventory's unit is a repository, with no project concept of its own. The repository grid stays.
 5. FleetFrog has no T3 Code integration. A repository no longer links to a T3 project, and discovery, thread indicators, busy-checkout warnings, the version reading and updates all go. The rule was that a feature must work through an interface T3 Code supports or be removed, and none of them could. T3 Code now updates itself, so FleetFrog doesn't manage its updates either.
 6. Remove React. The whole dashboard is Effect UI.
-7. Projects is always on. `FLEETFROG_PROJECTS` only selects the store: `cluster` by default, or `memory` for tests, development and the demo. Projects still need a signed-in owner.
+7. Projects is always on, and still needs a signed-in owner. Only the demo, most hub unit tests and the CLI and MCP tests keep projects in memory.
 8. Deleting a project erases its names, folder paths and account IDs from the Domain log.
 9. Fleet becomes a top-level section with a layout like Projects, after the foundation work. Until then the fleet pages stay under Settings.
 10. V1 keeps no compatibility with version 0. It doesn't support SQLite, older agents, older clients or 0.x data. The hub, agent and dashboard ship and update together.

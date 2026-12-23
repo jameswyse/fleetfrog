@@ -202,9 +202,6 @@ export const MachineClones = Html.component({
 
                   const { draft, suggested } = row;
 
-                  const replaced =
-                    machine.discoveryRoots.length === 1 && draft.root !== suggested.root;
-
                   return h.li
                     .key(key)
                     .class("border-b border-line px-3 py-2 last:border-b-0")
@@ -247,18 +244,11 @@ export const MachineClones = Html.component({
                             label: "Destination",
                             machine,
                             value: draft,
+                            suggestedRoot: suggested.root,
                             errorId: problem === undefined ? undefined : `${inputId}-error`,
                             onChange: (next) => Message.ChangedDestination({ key, draft: next }),
+                            onAcceptFolder: (next) => Message.AcceptedFolder({ key, draft: next }),
                           }),
-                          replaced &&
-                            Button(h, {
-                              size: "compact",
-                              className: "mt-2 max-w-full",
-                              onPress: Message.AcceptedFolder({
-                                key,
-                                draft: { ...draft, root: suggested.root },
-                              }),
-                            }).children(h.span.class("truncate").children(`Use ${suggested.root}`)),
                           problem !== undefined &&
                             h.p
                               .attr("id", `${inputId}-error`)

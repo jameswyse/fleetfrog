@@ -5,20 +5,26 @@ import { owner, startEnvironment } from "../../tools/e2e/environment.ts";
 
 import type { Screen } from "e2e";
 
-export const testOwner = test.extend<{
-  fleet: { url: string; directory: string };
-}>({
+type OwnerFleet = Omit<Awaited<ReturnType<typeof startEnvironment>>, "close">;
+
+export async function setUpOwner({ fleet, screen }: { fleet: OwnerFleet; screen: Screen }) {
+  await expect(screen.getByRole("heading", { name: "Set up your account" })).toBeVisible();
+  await screen.getByRole("textbox", { name: "Set-up code" }).fill(await fleet.createSetUpCode());
+  await screen.getByRole("textbox", { name: "Your name" }).fill(owner.displayName);
+  await screen.getByRole("textbox", { name: "Your email" }).fill(owner.email);
+  await screen.getByLabel("Password", { exact: true }).fill(owner.password);
+  await screen.getByLabel("Confirm password", { exact: true }).fill(owner.password);
+  await screen.getByRole("button", { name: "Set up account", exact: true }).click();
+  await expect(screen.getByRole("button", { name: "Account menu for E2E owner" })).toBeVisible();
+}
+
+export const testOwner = test.extend<{ fleet: OwnerFleet }>({
   fleet: async ({ browser, screen }, use) => {
     const fleet = await startEnvironment(AbortSignal.timeout(90_000), "owner");
 
     try {
-      await browser.goto(`${fleet.url}/login`);
-      await screen.getByRole("textbox", { name: "Email", exact: true }).fill(owner.email);
-      await screen.getByLabel("Password", { exact: true }).fill(owner.password);
-      await screen.getByRole("button", { name: "Sign in", exact: true }).click();
-      await expect(
-        screen.getByRole("button", { name: "Account menu for E2E owner" }),
-      ).toBeVisible();
+      await browser.goto(fleet.url);
+      await setUpOwner({ fleet, screen });
       await use(fleet);
     } finally {
       await fleet.close();

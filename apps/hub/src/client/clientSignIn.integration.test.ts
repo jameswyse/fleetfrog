@@ -12,7 +12,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
-import { installation } from "./testInstallation.ts";
+import { installation, openInstallation } from "./testInstallation.ts";
 
 const callback = "https://client.example.test/callback";
 const loopback = "http://127.0.0.1/callback";
@@ -45,8 +45,7 @@ interface Choices {
   readonly historyRead?: boolean;
 }
 
-const setup = Effect.gen(function* () {
-  const hub = yield* installation;
+const setupWith = Effect.fnUntraced(function* (hub: Effect.Success<typeof installation>) {
   const { url, rpc } = hub;
   const cookie = yield* hub.signIn("owner");
 
@@ -163,6 +162,8 @@ const setup = Effect.gen(function* () {
     grants,
   };
 });
+
+const setup = installation.pipe(Effect.flatMap(setupWith));
 
 test(
   "a refused MCP request leads a client to sign-in at the address it used",
@@ -489,12 +490,11 @@ test(
 );
 
 test(
-  "nobody can approve a client while dashboard sign-in is off",
+  "nobody can approve a client on an open hub",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { authorization, cookie, approve, post } = yield* setup;
+      const { authorization, approve } = yield* openInstallation.pipe(Effect.flatMap(setupWith));
       const input = yield* authorization();
-      assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 200);
       assert.equal((yield* approve(input)).outcome, "Denied");
       assert.equal((yield* approve(input, {}, "")).outcome, "Denied");
     }),
@@ -526,7 +526,7 @@ test(
   "each way a client's sign-in starts and ends is recorded once, without its code or token",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { connected, redeem, form, rpc, grants, cookie, sql } = yield* setup;
+      const { connected, redeem, form, setSessionAccess, grants, cookie, sql } = yield* setup;
       const reused = yield* connected();
       yield* redeem(reused.exchange);
       yield* redeem(reused.exchange);
@@ -538,9 +538,8 @@ test(
       const kept = yield* connected({ access: "read", historyRead: true });
       const [grant] = yield* grants;
       assert(grant);
-      const permit = { _tag: "Permit", grant: grant.id, read: false };
-      yield* rpc(cookie, permit);
-      yield* rpc(cookie, permit);
+      yield* setSessionAccess(cookie, grant.id, false);
+      yield* setSessionAccess(cookie, grant.id, false);
 
       const entries = yield* recordedEntries(sql);
       assert.deepEqual(

@@ -621,7 +621,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* setup;
-      const { history, machineId, key, position, reader, editor, owner, rpc, signIn, permit } = hub;
+      const { history, machineId, key, position, reader, editor, owner, rpc, signIn } = hub;
       const session = SessionId.make(randomUUID());
       yield* history.append(machineId, {
         ...key,
@@ -636,7 +636,7 @@ test(
       const other = yield* rpc(yield* signIn("other"), { _tag: "Usage", ...usageRead });
       assert.match(other.value, { groups: [], total: { sessions: 0, output: 0 }, uncounted: 0 });
 
-      yield* rpc(owner, { ...permit, read: false });
+      yield* hub.setSessionAccess(owner, reader.id, false);
       assert.equal((yield* Effect.flip(reader.client("Usage", usageRead)))._tag, "Denied");
     }),
   ),

@@ -98,6 +98,7 @@ export function page<M>(
             .children(user?.role === "user" ? "Go to Repos" : "Go to Fleet"),
         ),
     Login: () => null,
+    SetUp: () => null,
     ClientSignIn: () => null,
     Settings: () => null,
     Cleanup: () => null,

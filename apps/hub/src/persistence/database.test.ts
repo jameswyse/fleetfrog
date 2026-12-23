@@ -1,10 +1,10 @@
-import { Effect, Layer } from "effect";
+import { Config, ConfigProvider, Effect, Layer, Redacted } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { Migrations } from "./database.ts";
+import { HubConnection, Migrations } from "./database.ts";
 import { TestDatabase } from "./testDatabase.ts";
 
 test(
@@ -35,5 +35,27 @@ test(
       const refusal = yield* Effect.scoped(Layer.build(Migrations)).pipe(Effect.flip);
       assert(String(refusal).includes("40_taggedTitles, 41_sessionCopies"));
     }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "a hub with the wrong database password says which password PostgreSQL expects",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const url = yield* Config.Redacted("FLEETFROG_TEST_DATABASE_URL");
+
+      const refusal = yield* Effect.scoped(Layer.build(HubConnection)).pipe(
+        Effect.provideService(
+          ConfigProvider.ConfigProvider,
+          ConfigProvider.fromUnknown({
+            FLEETFROG_DATABASE_URL: Redacted.value(url),
+            FLEETFROG_DATABASE_PASSWORD: "wrong",
+          }),
+        ),
+        Effect.flip,
+      );
+
+      assert.equal(refusal._tag, "InvalidHubSetup");
+    }),
   ),
 );

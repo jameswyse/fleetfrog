@@ -25,6 +25,11 @@ export function reviewRestoredAccess(restored: Installation) {
 
   query(script("quarantine"));
   assert.equal(query("select count(*) from hub.dashboard_sessions"), "0", "A sign-in survived");
+  assert.equal(
+    query("select auth_json::jsonb ? 'setUpCode' from hub.settings"),
+    "f",
+    "A set-up code survived",
+  );
 
   assert.throws(() => reconcile([randomUUID()]), "An unknown machine was accepted");
   reconcile([query("select id from hub.machines")]);
