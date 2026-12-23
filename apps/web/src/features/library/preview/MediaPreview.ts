@@ -2,10 +2,11 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { kinds } from "../libraryTypes.ts";
-import { previewLoading, previewNotice } from "./previewNotice.ts";
+import { previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 
 const Message = UiSchema.TaggedEnum({ Loaded: {}, Failed: {} });
@@ -44,8 +45,7 @@ export const MediaPreview = Html.component({
 
     return format === "image"
       ? h.div.class("relative size-full p-3").children(
-          state === "Loading" &&
-            h.div.key("opening").class("absolute inset-0").children(previewLoading(h)),
+          state === "Loading" && paneLoadingMark(h, "absolute inset-0"),
           h.img
             .attrs({ src: source, alt: label, decoding: "async" })
             .on("load", Message.Loaded())
