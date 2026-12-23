@@ -492,7 +492,6 @@ test("copying a second path clears the previous confirmation while it is pending
   const links = Story.start(ProjectLinks, {
     snapshot,
     projectId: other,
-    managing: false,
     blocked: false,
   }).send({ _tag: "RequestedCopy", path: "/work/tools" });
 

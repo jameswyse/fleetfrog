@@ -19,12 +19,12 @@ import {
 } from "./directoryModel.ts";
 import { projectDeletion } from "./projectDeletion.ts";
 import { missingProject, projectPanel } from "./projectPanel.ts";
+import { namedProject, type ProjectsRoute } from "./projectSelection.ts";
 
-interface Children<OverviewServices, SidebarServices, UsageServices, EditorServices> {
+interface Children<OverviewServices, SidebarServices, EditorServices> {
   readonly overview: View.Content<Message, OverviewServices> | null;
   readonly sidebar: View.Content<Message, SidebarServices> | null;
   readonly links: View.Content<Message> | null;
-  readonly usage: View.Content<Message, UsageServices> | null;
   readonly editor: View.Content<Message, EditorServices> | null;
 }
 
@@ -45,21 +45,22 @@ function dialogTitle(page: Page) {
   return page._tag === "Create" && !page.created ? "Create project" : "Edit project";
 }
 
-export function projectView<OverviewServices, SidebarServices, UsageServices, EditorServices>(
+export function projectView<OverviewServices, SidebarServices, EditorServices>(
   h: Html.H<Message>,
   model: Model,
   {
     owner,
-    projectId,
+    route,
     result,
   }: {
     owner: string;
-    projectId: string | null;
+    route: ProjectsRoute;
     result: AsyncResult.AsyncResult<Snapshot | null, unknown>;
   },
-  children: Children<OverviewServices, SidebarServices, UsageServices, EditorServices>,
+  children: Children<OverviewServices, SidebarServices, EditorServices>,
 ) {
   const { edit, page } = model;
+  const projectId = namedProject(route);
   const denied = edit._tag === "Denied" || AsyncResult.isFailure(result);
   const snapshot = !denied && AsyncResult.isSuccess(result) ? result.value : null;
   const loading = !denied && AsyncResult.isInitial(result);
@@ -178,7 +179,7 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
       ],
     });
 
-  if (projectId === null) {
+  if (route._tag === "Projects") {
     return h.div
       .class("flex flex-1 flex-col text-sm")
       .children(
@@ -192,16 +193,25 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
   return ListPanelLayout(h, {
     heading: title,
     list: children.sidebar,
-    layout: project && (page._tag === "Browse" || dialog) ? "flush" : "padded",
+    layout: project ? "flush" : "padded",
     panel: [
       h.div
-        .key(projectId)
+        .key(route.params.projectId)
         .class("details-page")
         .children(
-          !dialog && feedback,
+          project === undefined && !dialog && feedback,
           project === undefined
             ? !locked(model) && missingProject(h)
-            : projectPanel(h, owner, model, project, snapshot, children),
+            : projectPanel(h, {
+                owner,
+                route,
+                model,
+                project,
+                snapshot,
+                feedback: dialog ? null : feedback,
+                links: children.links,
+                editor: children.editor,
+              }),
         ),
       editor,
     ],

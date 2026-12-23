@@ -203,17 +203,20 @@ test(
 );
 
 test(
-  "a paired machine is recorded under the person who created its pairing code",
+  "pairing a machine is recorded under the person who created the code, the first time and again",
   liveEffect(() =>
     Effect.gen(function* () {
       const { admin, as, dashboard, pairing, readActivity } = yield* setup;
       const [machine] = demoMachines;
       assert(machine);
-      const { code } = yield* dashboard.CreatePairingOffer(undefined, as(admin));
       const info = machineInfo(machine, yield* DateTime.now, "1.0.0");
-      yield* pairing.Pair({ code, info, suggestedRoots: [] });
+      const first = yield* dashboard.CreatePairingOffer(undefined, as(admin));
+      const { machineId } = yield* pairing.Pair({ code: first.code, info, suggestedRoots: [] });
+      const again = yield* dashboard.CreatePairingOfferFor({ machineId }, as(admin));
+      yield* pairing.Pair({ code: again.code, info, suggestedRoots: [] });
 
       assert.match(events(yield* readActivity(admin, { filter: { kinds: ["Machines"] } })), [
+        { event: "MachinePaired", by: "grace" },
         { event: "MachinePaired", by: "grace" },
       ]);
     }),

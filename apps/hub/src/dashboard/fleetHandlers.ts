@@ -46,6 +46,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
 
+    const viewerId = CurrentViewer.useSync((viewer) =>
+      viewer._tag === "Anyone" ? null : viewer.userId,
+    );
+
     const recordChange = (event: SharedEvent) =>
       dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by)));
 
@@ -223,9 +227,19 @@ export const FleetHandlers = FleetRpcs.toLayer(
           });
         }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
       CreatePairingOffer: () =>
-        CurrentViewer.use((viewer) =>
-          offers.create(viewer._tag === "Anyone" ? null : viewer.userId),
-        ),
+        Effect.gen(function* () {
+          return yield* offers.create({ kind: "NewMachine", createdBy: yield* viewerId });
+        }),
+      CreatePairingOfferFor: ({ machineId }) =>
+        Effect.gen(function* () {
+          yield* machines.find(machineId);
+
+          return yield* offers.create({
+            kind: "KnownMachine",
+            machineId,
+            createdBy: yield* viewerId,
+          });
+        }).pipe(rpcStorage),
     };
   }),
 );

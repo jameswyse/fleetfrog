@@ -21,10 +21,12 @@ export function TopSessions<M>(
     readonly period: UsagePeriod;
     readonly measure: UsageMeasure;
     readonly names: UsageNames;
+    readonly place: "Project" | "Usage";
   },
 ) {
-  const { period, measure, names } = options;
+  const { period, measure, names, place } = options;
   const all = amountOf(measure, period.total).value;
+  const heading = place === "Usage" ? h.h2 : h.h3;
 
   return h.section
     .attr("aria-labelledby", "top-sessions")
@@ -33,7 +35,7 @@ export function TopSessions<M>(
       h.div
         .class("flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5")
         .children(
-          h.h2.attr("id", "top-sessions").class("font-semibold").children(headings[measure]),
+          heading.attr("id", "top-sessions").class("font-semibold").children(headings[measure]),
           h.p
             .class("text-[0.8125rem] text-ink-muted")
             .children("Each one includes its subagents and earlier copies."),
@@ -49,13 +51,17 @@ export function TopSessions<M>(
               h.a
                 .attr("href", AppRoute.Session.href({ params: { session } }))
                 .class(
-                  "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:grid-cols-[auto_minmax(0,1fr)_auto] sm:gap-x-3 sm:px-4",
+                  "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 " +
+                    (place === "Usage" ? "sm:grid-cols-[auto_minmax(0,1fr)_auto]" : ""),
                 )
                 .children(
-                  h.span
-                    .attr("aria-hidden", "true")
-                    .class("grid w-7 place-items-center text-ink-muted max-sm:hidden")
-                    .children(GroupPicture(h, { by: "project", id: project, names })),
+                  place === "Usage" &&
+                    h.span
+                      .attr("aria-hidden", "true")
+                      .class("grid w-7 place-items-center text-ink-muted max-sm:hidden")
+                      .children(
+                        GroupPicture(h, { key: session, by: "project", id: project, names }),
+                      ),
                   h.span
                     .class("grid min-w-0 gap-y-0.5")
                     .children(
@@ -68,7 +74,8 @@ export function TopSessions<M>(
                       h.span
                         .class("truncate text-[0.8125rem] text-ink-muted")
                         .children(
-                          `${groupName("project", project, names)} · ${agentName(agent)} on ${groupName("machine", machine, names)}`,
+                          (place === "Usage" ? `${groupName("project", project, names)} · ` : "") +
+                            `${agentName(agent)} on ${groupName("machine", machine, names)}`,
                         ),
                     ),
                   h.span

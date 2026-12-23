@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Cache, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
@@ -10,6 +10,7 @@ import { askForLimits, readLimits, readPlanLimits } from "../limits/machineLimit
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
+import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
@@ -42,6 +43,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const store = yield* ProjectStore;
     const sql = yield* SqlClient.SqlClient;
     const agents = yield* AgentSessions;
+    const timeZones = yield* databaseTimeZones;
 
     const read = <A, E>(run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>) =>
       sql
@@ -87,7 +89,11 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       StartedTotals: (input) => read((reader) => readStartedTotals(reader, input)),
       PromptSteps: (input) => read((reader) => readPromptSteps(reader, input)),
       Timeline: (input) => read((reader) => readTimeline(reader, input)),
-      Usage: (input) => read((reader) => readUsage(reader, input)),
+      Usage: (input) =>
+        Cache.get(timeZones, input.timeZone).pipe(
+          rpcStorage,
+          Effect.flatMap((timeZone) => read((reader) => readUsage(reader, { ...input, timeZone }))),
+        ),
       Search: (input) => read((reader) => searchHistory(reader, input)),
       SessionMatches: (input) => read((reader) => findMatches(reader, input)),
       Session: (input) => read((reader) => readSession(reader, input)),

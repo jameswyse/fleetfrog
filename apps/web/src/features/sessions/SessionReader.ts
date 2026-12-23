@@ -605,7 +605,7 @@ export const SessionReader = Html.component({
       const more = loaded?.more ?? { _tag: "End" as const };
       const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));
 
-      const project = projectLabel(h, projectOf(places, session.project));
+      const project = projectLabel(h, "project", projectOf(places, session.project));
 
       const facts = [
         `${agent} on ${machineName(places, session.machine)}`,
