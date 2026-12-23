@@ -1,0 +1,91 @@
+import { Redacted } from "effect";
+
+import { Button } from "#/ui/Button.ts";
+import { plural } from "#/ui/plural.ts";
+
+import { projectTitleById } from "../../projects/projectLabels.ts";
+import { SettingsSection } from "../SettingsSection.ts";
+
+import type { Html } from "effect/ui/html";
+
+import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { ProjectSnapshot } from "@fleetfrog/protocol/projects";
+
+import type { ClientTask } from "./ClientEditor.ts";
+
+const signedInOn = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" });
+const listFormat = new Intl.ListFormat();
+const mostNamed = 3;
+
+function describeProjects(projects: ClientGrant["projects"], data: ProjectSnapshot | null) {
+  if (projects === "all") {
+    return "all projects";
+  }
+
+  if (projects.length > mostNamed) {
+    return plural(projects.length, "project");
+  }
+
+  return listFormat.format(projects.map((id) => projectTitleById(data, id)));
+}
+
+export function clientList<M>(
+  h: Html.H<M>,
+  {
+    grants,
+    data,
+    onOpen,
+  }: {
+    readonly grants: ReadonlyArray<ClientGrant>;
+    readonly data: ProjectSnapshot | null;
+    readonly onOpen: (task: Redacted.Redacted<ClientTask>) => M;
+  },
+) {
+  return SettingsSection(h, {
+    title: plural(grants.length, "client"),
+    children: [
+      h.ul.class("divide-y divide-line").children(
+        grants.map((grant) => {
+          const { id, access, projects, historyRead, signedIn } = grant;
+          const label = grant.label ?? "Unnamed client";
+          const sharesName = grants.some((other) => other.id !== id && other.label === grant.label);
+          const actionFor = h.span.class("sr-only").children(` access for ${label} · ${id}`);
+
+          return h.li
+            .key(id)
+            .class("flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4")
+            .children(
+              h.div
+                .class("min-w-0 flex-1 basis-64")
+                .children(
+                  h.h3.class("text-sm font-medium").children(label),
+                  h.p
+                    .class("mt-0.5 text-sm text-ink-muted")
+                    .children(
+                      `${access === "edit" ? "Can edit" : "Can read"} ${describeProjects(projects, data)} · ${historyRead ? "Can read sessions" : "Can’t read sessions"}`,
+                    ),
+                  h.p
+                    .class("mt-0.5 text-sm text-ink-muted")
+                    .children(
+                      signedIn
+                        ? `Signed in through ${signedIn.through} on ${signedInOn.format(new Date(signedIn.at))}`
+                        : "Uses a token",
+                    ),
+                  sharesName &&
+                    h.code.attr("dir", "ltr").class("block text-xs text-ink-muted").children(id),
+                ),
+              h.div.class("flex shrink-0 gap-2").children(
+                Button(h, {
+                  onPress: onOpen(Redacted.make({ _tag: "Edit", grant })),
+                }).children("Edit", actionFor),
+                Button(h, {
+                  tone: "quiet",
+                  onPress: onOpen(Redacted.make({ _tag: "Revoke", grant })),
+                }).children("Revoke", actionFor),
+              ),
+            );
+        }),
+      ),
+    ],
+  });
+}

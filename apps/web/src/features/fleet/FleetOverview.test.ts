@@ -79,11 +79,13 @@ const withFleet = <A, E, R>(
     owner = "tester",
     hiddenColumns = [],
     costs = {},
+    costsFail = false,
   }: {
     readonly route?: typeof FleetRoute.Type;
     readonly owner?: string | null;
     readonly hiddenColumns?: FleetView["hiddenColumns"];
     readonly costs?: Parameters<typeof usageCosting>[0];
+    readonly costsFail?: boolean;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -96,6 +98,11 @@ const withFleet = <A, E, R>(
     }));
     const sessions = yield* testSessionHub;
     yield* Ref.set(sessions.usage, usageCosting(costs));
+
+    if (costsFail) {
+      yield* sessions.interruptOnly("Usage");
+    }
+
     yield* SubscriptionRef.set(dashboard.state, live(grouped));
 
     const history = Router.memoryHistory(AppRoute.print(route));
@@ -339,20 +346,29 @@ test(
 );
 
 test(
-  "hiding Cost removes its note and stops reading usage",
+  "costs that can't be read say so, and don't look like machines that cost nothing",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.sync(() => {
+          assert.equal(play.root.all(Locator.text("Cost Unavailable", { exact: true })).length, 2);
+          assert.equal(play.root.query(Locator.text("No usage counted")), undefined);
+        }),
+      { costs, costsFail: true },
+    ),
+  ),
+);
+
+test(
+  "hiding Cost stops reading usage",
   testEffect(() =>
     withFleet(({ play, sessions: { requests } }) =>
       Effect.gen(function* () {
-        const note = Locator.text(
-          "Cost is for the last 30 days, in US dollars at API list prices.",
-        );
-
-        yield* play.expect(note).toExist();
         const reads = requests.length;
 
         yield* play.click(button("View options"));
         yield* play.click(HtmlLocator.role("checkbox", { name: "Cost" }));
-        yield* play.expect(note).toBeAbsent();
+        yield* play.expect(button("Sort by Cost")).toBeAbsent();
         yield* TestClock.adjust("5 minutes");
         assert.equal(requests.length, reads);
       }),
@@ -383,7 +399,6 @@ test(
         Effect.gen(function* () {
           yield* play.expect(button("Sort by Disk")).toExist();
           yield* play.expect(button("Sort by Cost")).toBeAbsent();
-          yield* play.expect(link("Open Usage")).toBeAbsent();
 
           yield* play.click(button("View options"));
           yield* play.expect(HtmlLocator.role("checkbox", { name: "Disk" })).toExist();

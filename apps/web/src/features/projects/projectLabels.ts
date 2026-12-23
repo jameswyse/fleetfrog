@@ -37,6 +37,12 @@ export function projectTitle(snapshot: ProjectSnapshot, { projectId, name }: Pro
     : name;
 }
 
+export function projectTitleById(snapshot: ProjectSnapshot | null, id: string) {
+  const project = snapshot?.projects.find(({ projectId }) => projectId === id);
+
+  return snapshot && project ? projectTitle(snapshot, project) : id;
+}
+
 export function repositoryTitle({ title, key, copies }: ProjectLink) {
   return (
     title ||

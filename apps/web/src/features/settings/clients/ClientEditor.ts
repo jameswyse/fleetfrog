@@ -4,13 +4,15 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { Button } from "#/ui/Button.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
-import { projectName } from "../../projects/projectLabels.ts";
-import { action, choice, control, panel, primary } from "./accessStyles.ts";
-import { accessSummary } from "./clientAccess.ts";
+import { projectTitleById } from "../../projects/projectLabels.ts";
+import { choice, control } from "./accessStyles.ts";
+import { CopyButton } from "./CopyButton.ts";
+import { guideLink } from "./guideLink.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
@@ -21,25 +23,20 @@ export const ClientTask = Schema.TaggedUnion({
 });
 export type ClientTask = typeof ClientTask.Type;
 
-const Token = Schema.Redacted(Schema.String);
 const Scope = Schema.Literals(["all", "selected"]);
-
-const Stage = Schema.TaggedUnion({
-  Editing: { validate: Schema.Boolean },
-  Review: { change: Schema.Redacted(GrantChange), saving: Schema.Boolean },
-  Issued: { id: Schema.String, token: Token, visible: Schema.Boolean },
-});
 
 const Model = Schema.Struct({
   label: Schema.String,
   scope: Scope,
   selected: Schema.Array(Schema.String),
   historyRead: Schema.Boolean,
-  stage: Stage,
+  validate: Schema.Boolean,
+  saving: Schema.Boolean,
+  token: Schema.NullOr(Schema.Redacted(Schema.String)),
+  visible: Schema.Boolean,
 });
 type Model = typeof Model.Type;
 const validName = Schema.is(Schema.toType(ClientLabel));
-const editing = Stage.cases.Editing.make({ validate: false });
 
 export const ClientMessage = UiSchema.TaggedEnum({
   Named: { label: Schema.String },
@@ -47,9 +44,7 @@ export const ClientMessage = UiSchema.TaggedEnum({
   CheckedProject: { id: Schema.String, checked: Schema.Boolean },
   CheckedHistory: { checked: Schema.Boolean },
   Submitted: {},
-  Back: {},
-  Confirmed: {},
-  Issued: { id: Schema.String, token: Token },
+  Issued: { token: Schema.Redacted(Schema.String) },
   ToggledToken: {},
   Saved: {},
   Failed: { reason: ClientFailure },
@@ -81,7 +76,7 @@ export class SaveAccess extends Command.Service<SaveAccess>()("ClientEditor/save
                 const { _tag, ...payload } = input;
 
                 return request((client) => client(_tag, payload)).pipe(
-                  Effect.map(({ id, token }) => ClientMessage.Issued({ id, token })),
+                  Effect.map(({ token }) => ClientMessage.Issued({ token })),
                 );
               }
 
@@ -100,7 +95,7 @@ export class SaveAccess extends Command.Service<SaveAccess>()("ClientEditor/save
 const heading = Html.ref("Client access heading", "h2");
 const nameField = Html.ref("Client name", "input");
 const scopeField = Html.ref("Selected projects", "input");
-const tokenField = Html.ref("Reader token", "input");
+const tokenField = Html.ref("Token", "input");
 
 export const focusEditor = HtmlCommand.focus(heading, () => Component.noop);
 export const focusClientName = HtmlCommand.focus(nameField, () => Component.noop);
@@ -116,18 +111,10 @@ function start(task: ClientTask): Model {
     scope: projects === "all" ? "all" : "selected",
     selected: projects === "all" ? [] : projects,
     historyRead: client?.historyRead ?? false,
-    stage:
-      task._tag === "Revoke"
-        ? {
-            _tag: "Review",
-            change: Redacted.make({
-              _tag: "Revoke",
-              id: task.grant.id,
-              revision: task.grant.revision,
-            }),
-            saving: false,
-          }
-        : editing,
+    validate: false,
+    saving: false,
+    token: null,
+    visible: false,
   };
 }
 
@@ -136,18 +123,154 @@ const field =
 
 const cancelled = ClientMessage.Closed();
 
+const fleetDetails =
+  "active repositories’ names and remotes, and every machine’s name, hardware and status";
+
 type H = Html.H<typeof ClientMessage.Type>;
 
-function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGrant | null) {
-  const validate = model.stage._tag === "Editing" && model.stage.validate;
-  const labelError = validate && !validName(model.label.trim());
-  const missing = validate && model.scope === "selected" && !model.selected.length;
+function scopeChoice(
+  h: H,
+  {
+    scope,
+    chosen,
+    label,
+    shares,
+    error,
+  }: {
+    readonly scope: typeof Scope.Type;
+    readonly chosen: typeof Scope.Type;
+    readonly label: string;
+    readonly shares: string;
+    readonly error?: string | false;
+  },
+) {
+  const input = scope === "selected" ? h.input.ref(scopeField) : h.input;
+  const help = `${scope}-projects-help`;
+
+  return h.div.children(
+    h.label.class(choice).children(
+      input
+        .class(control)
+        .attrs({
+          type: "radio",
+          name: "project-scope",
+          value: scope,
+          "aria-invalid": error ? "true" : undefined,
+          "aria-describedby": error ? `${error} ${help}` : help,
+        })
+        .checked(scope === chosen)
+        .on("change", ClientMessage.ChoseScope({ scope })),
+      label,
+    ),
+    h.p.attr("id", help).class("-mt-1.5 ps-8 text-ink-muted").children(shares),
+  );
+}
+
+function projectChoices(
+  h: H,
+  {
+    model,
+    data,
+    client,
+  }: { model: Model; data: ProjectSnapshot | null; client: ClientGrant | null },
+) {
+  const missing = model.validate && model.scope === "selected" && !model.selected.length;
+  const chosen = model.scope;
 
   const ids = new Set([
     ...(data?.projects.map((p) => p.projectId) ?? []),
     ...model.selected,
     ...(client && client.projects !== "all" ? client.projects : []),
   ]);
+
+  return h.fieldset.class("min-w-0").children(
+    h.legend.class("font-medium").children("What it can read"),
+    scopeChoice(h, {
+      scope: "all",
+      chosen,
+      label: "All projects",
+      shares: `Includes new projects, the whole Library, ${fleetDetails}.`,
+    }),
+    scopeChoice(h, {
+      scope: "selected",
+      chosen,
+      label: "Selected projects",
+      shares:
+        "Includes their Library items, linked folders and repositories, and the name, hardware and status of each machine they’re on.",
+      error: missing && "project-selection-error",
+    }),
+    missing &&
+      h.p
+        .attr("id", "project-selection-error")
+        .class("mt-1 ps-8 text-danger")
+        .children("Select at least one project."),
+    model.scope === "selected" &&
+      h.div.class("ms-2 mt-2 border-s border-line ps-6").children(
+        !data &&
+          h.p
+            .class("text-ink-muted")
+            .children("Project names are unavailable. Cancel and reload the page to see them."),
+        data &&
+          !ids.size &&
+          h.p.class("text-ink-muted").children("Create a project first to limit access to it."),
+        Array.from(ids, (id) =>
+          h.label
+            .key(id)
+            .class(choice)
+            .children(
+              h.input
+                .class(control)
+                .attrs({ type: "checkbox", name: "project", value: id })
+                .checked(model.selected.includes(id))
+                .on("change", ({ checked }) => ClientMessage.CheckedProject({ id, checked })),
+              h.span.children(projectTitleById(data, id)),
+            ),
+        ),
+      ),
+  );
+}
+
+function sessionChoice(h: H, { historyRead, scope }: Model) {
+  return h.div.children(
+    h.label.class(choice + " font-medium").children(
+      h.input
+        .class(control)
+        .attrs({ type: "checkbox", name: "history", "aria-describedby": "history-help" })
+        .checked(historyRead)
+        .on("change", ({ checked }) => ClientMessage.CheckedHistory({ checked })),
+      "Allow reading sessions",
+    ),
+    h.p
+      .attr("id", "history-help")
+      .class("-mt-1.5 ps-8 text-ink-muted")
+      .children(
+        scope === "all"
+          ? "Includes prompts, tool results, usage, and your plan limits, credits and spending."
+          : "Includes prompts, tool results and usage.",
+      ),
+  );
+}
+
+function saveButtons(h: H, { saving }: Model, label: string, tone: "primary" | "danger") {
+  return h.div.class("flex flex-wrap items-center gap-2").children(
+    Button(h, { tone, type: "submit", disabled: saving, focusableWhenDisabled: true }).children(
+      label,
+    ),
+    Button(h, {
+      tone: "quiet",
+      disabled: saving,
+      focusableWhenDisabled: true,
+      onPress: cancelled,
+    }).children("Cancel"),
+    h.p
+      .attr("role", "status")
+      .class("empty:sr-only")
+      .children(saving ? "Saving access…" : ""),
+  );
+}
+
+function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGrant | null) {
+  const labelError = model.validate && !validName(model.label.trim());
 
   return h.form
     .attr("novalidate", "")
@@ -167,15 +290,11 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
               required: "",
               placeholder: "Work laptop",
               "aria-invalid": labelError ? "true" : undefined,
-              "aria-describedby": labelError ? "client-name-error" : "client-name-help",
+              "aria-describedby": labelError ? "client-name-error" : undefined,
             })
             .value(model.label)
             .on("input", ({ value }) => ClientMessage.Named({ label: value })),
         ),
-        h.p
-          .class("mt-1 text-ink-muted")
-          .attr("id", "client-name-help")
-          .children("Required. Use up to 100 characters. Leave secrets out."),
         labelError &&
           h.p
             .attr("id", "client-name-error")
@@ -183,103 +302,18 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
             .children("Enter a name of 1 to 100 characters without control characters."),
       ),
       client?.access === "edit"
-        ? h.p.children(
-            client.signedIn
-              ? "This client can edit all current and future projects and save to the Library. To limit it, revoke its access and connect it again."
-              : "This client can edit all current and future projects and save to the Library. To limit it, revoke its access and connect a reader.",
-          )
-        : h.fieldset.class("min-w-0").children(
-            h.legend.class("font-semibold").children("Projects this reader can see"),
-            h.label.class(choice).children(
-              h.input
-                .class(control)
-                .attrs({ type: "radio", name: "project-scope", value: "all" })
-                .checked(model.scope === "all")
-                .on("change", ClientMessage.ChoseScope({ scope: "all" })),
-              "All current and future projects",
-            ),
-            h.label.class(choice).children(
-              h.input
-                .ref(scopeField)
-                .class(control)
-                .attrs({
-                  type: "radio",
-                  name: "project-scope",
-                  value: "selected",
-                  "aria-invalid": missing ? "true" : undefined,
-                  "aria-describedby": missing ? "project-selection-error" : undefined,
-                })
-                .checked(model.scope === "selected")
-                .on("change", ClientMessage.ChoseScope({ scope: "selected" })),
-              "Selected projects only",
-            ),
-            missing &&
-              h.p
-                .attr("id", "project-selection-error")
-                .class("text-danger")
-                .children("Select at least one project."),
-            model.scope === "selected" &&
-              h.div.class("ml-2 border-l border-line pl-4").children(
-                !data &&
-                  h.p
-                    .class("text-ink-muted")
-                    .children(
-                      "Project names are unavailable. You can remove existing projects or cancel and refresh to try again.",
-                    ),
-                data &&
-                  !ids.size &&
-                  h.p
-                    .class("text-ink-muted")
-                    .children("Create a project first to limit access to it."),
-                Array.from(ids, (id) =>
-                  h.label
-                    .key(id)
-                    .class(choice)
-                    .children(
-                      h.input
-                        .class(control)
-                        .attrs({ type: "checkbox", name: "project", value: id })
-                        .checked(model.selected.includes(id))
-                        .on("change", ({ checked }) =>
-                          ClientMessage.CheckedProject({ id, checked }),
-                        ),
-                      h.span.children(projectName(data, id)),
-                    ),
-                ),
-              ),
-            h.p
-              .class("mt-2 text-ink-muted")
-              .children(
-                model.scope === "all"
-                  ? "Readers see project references, linked folders and every reported copy of a linked repository. They also see the hostname, operating system, hardware, online status and latest reading of every machine."
-                  : "Readers see project references, linked folders and every reported copy of a linked repository. They also see the hostname, operating system, hardware, online status and latest reading of each machine that has one of these.",
-              ),
-          ),
+        ? h.p
+            .class("text-ink-muted")
+            .children(
+              `Can edit all projects, including new ones, and save to the Library. Can also read ${fleetDetails}. To limit it, revoke it and connect it again.`,
+            )
+        : projectChoices(h, { model, data, client }),
       client
-        ? h.div.class("border-t border-line pt-3").children(
-            h.label.class(choice + " font-medium").children(
-              h.input
-                .class(control)
-                .attrs({ type: "checkbox", name: "history" })
-                .checked(model.historyRead)
-                .on("change", ({ checked }) => ClientMessage.CheckedHistory({ checked })),
-              "Allow reading sessions",
-            ),
-            h.p
-              .class("text-ink-muted")
-              .children(
-                "Includes prompts, tool results and usage. Access to sessions in all projects also shares your Claude Code, Codex and Grok Build plan limits, credits and spending. Readers need access to every project the hub recorded for a session. Older hubs kept only the original and current projects.",
-              ),
-          )
+        ? sessionChoice(h, model)
         : h.p
             .class("text-ink-muted")
-            .children("Session access is off by default. You can allow it later in Edit access."),
-      h.div
-        .class("flex flex-wrap gap-2")
-        .children(
-          h.button.class(primary).attr("type", "submit").children("Review access"),
-          h.button.class(action).attr("type", "button").on("click", cancelled).children("Cancel"),
-        ),
+            .children("It can’t read sessions. To allow that, edit it after you create the token."),
+      saveButtons(h, model, client ? "Save access" : "Create token", "primary"),
     );
 }
 
@@ -308,23 +342,31 @@ export const ClientEditor = Html.component({
         }),
       CheckedHistory: ($, { checked }) => $.evolve({ historyRead: checked }),
       Submitted: ($) => {
-        const { task } = $.props;
-        const { scope, selected, historyRead, stage } = $.model;
+        const { task, owner } = $.props;
+        const { scope, selected, historyRead, saving } = $.model;
 
-        if (stage._tag !== "Editing" || task._tag === "Revoke") {
+        if (saving) {
           return $.model;
+        }
+
+        if (task._tag === "Revoke") {
+          const { id, revision } = task.grant;
+
+          return $.evolve({ saving: true }).run(
+            SaveAccess.make({ owner, change: Redacted.make({ _tag: "Revoke", id, revision }) }),
+          );
         }
 
         const label = $.model.label.trim();
 
         if (!validName(label)) {
-          return $.evolve({ stage: { _tag: "Editing", validate: true } }).run(focusClientName);
+          return $.evolve({ validate: true }).run(focusClientName);
         }
 
         const projects = scope === "all" ? "all" : selected;
 
         if (projects !== "all" && !Arr.isReadonlyArrayNonEmpty(projects)) {
-          return $.evolve({ stage: { _tag: "Editing", validate: true } }).run(focusSelection);
+          return $.evolve({ validate: true }).run(focusSelection);
         }
 
         const change: GrantChange =
@@ -339,42 +381,26 @@ export const ClientEditor = Html.component({
                 revision: task.grant.revision,
               };
 
-        return $.evolve({
-          label,
-          stage: { _tag: "Review", saving: false, change: Redacted.make(change) },
-        }).run(focusEditor);
+        return $.evolve({ saving: true }).run(
+          SaveAccess.make({ owner, change: Redacted.make(change) }),
+        );
       },
-      Back: ($) => $.evolve({ stage: editing }).run(focusEditor),
-      Confirmed: ($) => {
-        const { stage } = $.model;
-
-        return stage._tag !== "Review" || stage.saving
-          ? $.model
-          : $.evolve({ stage: { ...stage, saving: true } }).run(
-              SaveAccess.make({ owner: $.props.owner, change: stage.change }),
-            );
-      },
-      Issued: ($, { id, token }) =>
-        $.evolve({ stage: { _tag: "Issued", id, token, visible: false } }).run(focusEditor),
+      Issued: ($, { token }) => $.evolve({ token, saving: false }).run(focusEditor),
       ToggledToken: ($) => {
-        const { stage } = $.model;
+        const visible = !$.model.visible;
+        const updated = $.evolve({ visible });
 
-        if (stage._tag !== "Issued") {
-          return $.model;
-        }
-
-        const updated = $.evolve({ stage: { ...stage, visible: !stage.visible } });
-
-        return stage.visible ? updated : updated.run(selectToken);
+        return visible ? updated.run(selectToken) : updated;
       },
       Saved: ($) =>
         $.emit(
           ClientEvents.Closed({
-            notice:
-              $.props.task._tag === "Revoke" ? "Client access revoked." : "Client access updated.",
+            notice: $.props.task._tag === "Revoke" ? "Access revoked." : "Access saved.",
           }),
         ),
       Failed: ($, { reason }) => {
+        const { task } = $.props;
+
         if (reason === "Denied") {
           return $.emit(ClientEvents.Denied());
         }
@@ -383,9 +409,9 @@ export const ClientEditor = Html.component({
           return $.emit(
             ClientEvents.Closed({
               notice:
-                $.props.task._tag === "Connect"
-                  ? `Client ID ${$.props.task.id} is already in use. Check the client list before connecting another reader.`
-                  : "This client changed elsewhere. Check its current access before editing again.",
+                task._tag === "Connect"
+                  ? `Client ID ${task.id} is already in use. Check the list before creating another token.`
+                  : "This client changed elsewhere. Check its access, then try again.",
             }),
           );
         }
@@ -399,158 +425,96 @@ export const ClientEditor = Html.component({
         }
 
         const notice =
-          $.props.task._tag === "Connect"
-            ? `The hub didn't confirm whether it connected this reader. If you see client ID ${$.props.task.id} in the list, revoke it before trying again.`
-            : "The hub didn't confirm the change. Check the current client access before trying again.";
+          task._tag === "Connect"
+            ? `The hub didn’t confirm whether it created this token. If ${$.model.label.trim()} is in the list, choose Revoke and check for client ID ${task.id}. Revoke that client before trying again.`
+            : "The hub didn’t confirm the change. Check the client’s access before trying again.";
 
         return $.emit(ClientEvents.Closed({ notice }));
       },
       Closed: ($) =>
-        $.emit(
-          ClientEvents.Closed({
-            notice: $.model.stage._tag === "Issued" ? "Reader connected." : "",
-          }),
-        ),
+        $.emit(ClientEvents.Closed({ notice: $.model.token === null ? "" : "Token created." })),
     },
     view: (h, model) => {
       const { task, data, origin } = h.props;
-      const { stage } = model;
-      const client = task._tag === "Connect" ? null : task.grant;
+      const { token, visible } = model;
 
       const title = h.h2
         .ref(heading)
         .attr("tabindex", "-1")
         .class("scroll-mt-56 text-lg font-semibold lg:scroll-mt-20");
 
-      const box = h.section.class(panel + " mx-auto max-w-xl space-y-4");
-
-      if (stage._tag === "Issued") {
-        return box.children(
-          title.children("Save your reader token"),
-          h.p.children(
-            `Use this token for ${model.label}. You won't be able to see it again after you leave this page. Keep it out of prompts and source files.`,
-          ),
-          h.div.children(
-            h.label.class("font-medium").children(
-              "MCP address",
-              h.input
-                .class(field + " font-mono")
-                .attrs({
-                  type: "text",
-                  autocomplete: "off",
-                  readonly: "",
-                  spellcheck: "false",
-                  translate: "no",
-                  "aria-describedby": "mcp-address-help",
-                })
-                .value(origin + mcpPath),
-            ),
-            h.p
-              .attr("id", "mcp-address-help")
-              .class("mt-1 text-ink-muted")
-              .children(
-                "Add this address to an MCP client as a remote HTTP server, with the token as its bearer token.",
-              ),
-          ),
-          h.p.children(
-            "To use fleetfrog-cli instead, set ",
-            h.code.attr("translate", "no").children("FLEETFROG_PROJECTS_TOKEN"),
-            " in its private environment.",
-          ),
-          h.p.children(
-            "This client can't read sessions yet. To let it search earlier work, choose Done, then Edit access, and select Allow reading sessions.",
-          ),
-          h.code.class("block text-xs text-ink-muted").children("Client ID ", stage.id),
-          stage.visible &&
-            h.label.class("block font-medium").children(
-              "Reader token",
-              h.input
-                .ref(tokenField)
-                .class(field + " font-mono")
-                .attrs({
-                  type: "text",
-                  autocomplete: "off",
-                  readonly: "",
-                  spellcheck: "false",
-                  translate: "no",
-                })
-                .value(Redacted.value(stage.token)),
-            ),
-          h.div.class("flex flex-wrap gap-2").children(
-            h.button
-              .class(action)
-              .on("click", ClientMessage.ToggledToken())
-              .children(stage.visible ? "Hide token" : "Show token"),
-            h.button.class(primary).on("click", cancelled).children("Done"),
-          ),
-        );
-      }
-
-      if (stage._tag === "Editing") {
-        return box.children(
-          title.children(client ? "Edit access" : "Connect a reader"),
-          client && h.code.class("block text-xs text-ink-muted").children(client.id),
-          form(h, model, data, client),
-        );
-      }
-
-      const change = Redacted.value(stage.change);
-      const revoke = change._tag === "Revoke";
-
-      const summary = accessSummary(
-        {
-          projects: revoke ? (client?.projects ?? "all") : change.projects,
-          access: client?.access ?? "read",
-          historyRead: model.historyRead,
-        },
-        data,
+      const box = h.section.class(
+        "mx-auto max-w-xl space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5",
       );
 
-      const name = model.label || "Unnamed client";
-      const verb = revoke ? "Revoke access" : client ? "Save access" : "Create token";
+      const readOnly = h.input.class(field + " font-mono").attrs({
+        type: "text",
+        autocomplete: "off",
+        readonly: "",
+        spellcheck: "false",
+        translate: "no",
+      });
+
+      if (token !== null) {
+        return box.children(
+          title.children("Save your token"),
+          h.p.children(
+            "You won’t see it again. Keep it private, because anyone who has it gets this access until you revoke it.",
+          ),
+          h.div.class("flex flex-wrap items-center gap-2").children(
+            CopyButton(h, {
+              key: "copy-token",
+              props: {
+                text: token,
+                label: "Copy token",
+                tone: "primary",
+                whenRefused: "Couldn’t copy. Show the token and copy it yourself.",
+              },
+            }),
+            Button(h, { onPress: ClientMessage.ToggledToken() }).children(
+              visible ? "Hide token" : "Show token",
+            ),
+          ),
+          visible &&
+            h.label
+              .class("block font-medium")
+              .children("Token", readOnly.ref(tokenField).value(Redacted.value(token))),
+          h.label
+            .class("block font-medium")
+            .children("MCP address", readOnly.value(origin + mcpPath)),
+          h.div
+            .class("flex flex-wrap items-center justify-between gap-2")
+            .children(
+              Button(h, { onPress: cancelled }).children("Done"),
+              guideLink(h, "Token setup on GitHub", "#use-a-token-instead"),
+            ),
+        );
+      }
+
+      if (task._tag === "Revoke") {
+        const { id, label, signedIn } = task.grant;
+
+        return box.children(
+          title.children(`Revoke access for ${label ?? "Unnamed client"}?`),
+          h.p.children(
+            signedIn
+              ? "Every agent using this client loses access at once. To use it again, sign in from it again. Nothing on the hub is deleted."
+              : "Every agent using this token loses access at once, and the token can’t be restored. Nothing on the hub is deleted.",
+          ),
+          h.p
+            .class("text-xs text-ink-muted")
+            .children("Client ID ", h.code.attr("dir", "ltr").children(id)),
+          h.form
+            .on("submit", ClientMessage.Submitted())
+            .children(saveButtons(h, model, "Revoke access", "danger")),
+        );
+      }
+
+      const client = task._tag === "Edit" ? task.grant : null;
 
       return box.children(
-        title.children(revoke ? `Revoke access for ${name}?` : `Review access for ${name}`),
-        h.code.class("block text-xs text-ink-muted").children(change.id),
-        h.div
-          .class("space-y-1")
-          .children(
-            h.p.class("font-medium").children(summary.role, " · ", summary.history),
-            h.p.children(summary.projects),
-          ),
-        h.p
-          .class("text-ink-muted")
-          .children(
-            revoke
-              ? client?.signedIn
-                ? "Every agent using this client will lose access. To use it again, you'll need to connect it again. Projects, Library items and collected sessions will stay on the hub."
-                : "Every agent using this token will lose access. You can't restore the token. Projects, Library items and collected sessions will stay on the hub."
-              : model.historyRead
-                ? "Every agent using this client can search and read conversations, tool results and usage in these projects."
-                : "No sessions or token counts will be shared.",
-          ),
-        h.div.class("flex flex-wrap items-center gap-2").children(
-          !revoke &&
-            h.button
-              .class(action)
-              .disabled(stage.saving)
-              .on("click", ClientMessage.Back())
-              .children("Back"),
-          h.button.class(action).disabled(stage.saving).on("click", cancelled).children("Cancel"),
-          h.button
-            .class(
-              revoke
-                ? "min-h-10 rounded-md bg-danger-soft px-4 font-semibold text-danger"
-                : primary,
-            )
-            .attr("aria-disabled", stage.saving ? "true" : "false")
-            .on("click", ClientMessage.Confirmed())
-            .children(verb),
-        ),
-        h.p
-          .attr("role", "status")
-          .class("empty:sr-only")
-          .children(stage.saving ? "Saving access…" : ""),
+        title.children(client ? "Edit access" : "Create a token"),
+        form(h, model, data, client),
       );
     },
   })

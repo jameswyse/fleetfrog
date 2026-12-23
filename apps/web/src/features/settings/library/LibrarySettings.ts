@@ -90,7 +90,7 @@ const Message = UiSchema.TaggedEnum({
   Finished: { state: SaveState },
 });
 
-const limitInput = Html.ref("Largest Library file", "input");
+const limitInput = Html.ref("Maximum upload size", "input");
 
 const parseLimit = (typed: string) =>
   typed.trim() === ""
@@ -171,27 +171,24 @@ export const LibrarySettings = Html.component({
             : [
                 usage.unavailable !== null && unavailableNotice(h, usage.unavailable),
                 SettingsSection(h, {
-                  title: "Files for every account",
+                  title: "Storage",
                   status: SaveStatus(h, { state: saving ? SaveState.Saving() : state }),
                   children: [
                     SettingsRow(h, {
-                      title: "Largest file",
-                      description:
-                        "The Library refuses a bigger file. Files already saved aren’t affected.",
-                      htmlFor: "largest-file",
+                      title: "Maximum upload size",
+                      htmlFor: "maximum-upload-size",
                       control: h.span.class("flex items-center gap-2 text-sm").children(
                         h.input
                           .ref(limitInput)
                           .attrs({
-                            id: "largest-file",
+                            id: "maximum-upload-size",
                             type: "number",
                             inputmode: "decimal",
                             min: String(lowest / gigabyte),
                             max: String(highest / gigabyte),
                             step: "any",
                             required: "",
-                            "aria-describedby":
-                              "largest-file-description" + (invalid ? " largest-file-error" : ""),
+                            "aria-describedby": invalid ? "maximum-upload-size-error" : undefined,
                             "aria-invalid": invalid ? "true" : undefined,
                           })
                           .disabled(saving)
@@ -209,7 +206,7 @@ export const LibrarySettings = Html.component({
                       ...(invalid && {
                         children: [
                           h.p
-                            .attrs({ id: "largest-file-error", role: "alert" })
+                            .attrs({ id: "maximum-upload-size-error", role: "alert" })
                             .class("text-sm text-danger")
                             .children(
                               `Enter a size from ${lowest / gigabyte} to ${(highest / gigabyte).toLocaleString()} GB.`,
@@ -219,7 +216,6 @@ export const LibrarySettings = Html.component({
                     }),
                     SettingsRow(h, {
                       title: "Storage used",
-                      description: "Every version, including anything in the trash.",
                       control: h.p
                         .class("text-end text-sm tabular-nums")
                         .children(
@@ -243,13 +239,11 @@ export const LibrarySettings = Html.component({
                 without.length > 0 &&
                   h.div.key("missing").children(
                     SettingsSection(h, {
-                      title: "Files missing from your items",
+                      title: "Missing files",
                       children: [
                         h.p
                           .class("px-5 py-4 text-sm text-ink-muted")
-                          .children(
-                            "FleetFrog knows about these files but can’t find them in the Library’s folder. Copy them back from a backup and they show again.",
-                          ),
+                          .children("Copy these back into the Library’s folder from a backup."),
                         h.ul.class("divide-y divide-line text-sm").children(
                           without.map(({ item, title, version, paths }) =>
                             h.li

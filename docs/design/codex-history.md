@@ -20,7 +20,7 @@ jq '{_tag:"Permit",grant:.id,read:true}' "$trial/reader" | history_request
 
 Set `folder` to the absolute checkout path from one copy.
 
-The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can now read Codex, Claude Code, DeepSeek Harness and Grok Build history across all your projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. For a named client, use [Edit access](projects-prototype.md#limit-a-reader-to-orchard) to enable history. The earlier `Permit` command can still disable history for any client.
+The unnamed reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) can now read Codex, Claude Code, DeepSeek Harness and Grok Build history across all your projects, including sessions collected later. Check `projects` and `historyRead` in the grant list. For a named client, use [Edit](projects-prototype.md#limit-a-reader-to-orchard) to enable history. The earlier `Permit` command can still disable history for any client.
 
 ## Collect a Codex session
 

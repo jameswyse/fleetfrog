@@ -27,7 +27,7 @@ export function describeProblems(files: readonly File[], largest: number | null)
     }
 
     if (largest !== null && file.size > largest) {
-      return `Too large. The limit is ${formatBytes(largest)}.`;
+      return `Too large. The maximum upload size is ${formatBytes(largest)}.`;
     }
 
     return isUsableName(file.name) ? null : "Rename this file, then choose it again.";

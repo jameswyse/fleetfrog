@@ -1,6 +1,7 @@
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { AmountFigure } from "./AmountFigure.ts";
 import { seriesFill } from "./UsageChart.ts";
+import { describeUnpriced } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -54,6 +55,15 @@ export function CostCell<M>(
     compact,
   }: { readonly costs: RecentCosts | null; readonly id: string; readonly compact: boolean },
 ) {
+  const label = h.span.class("text-ink-muted @machines:sr-only").children("Cost ");
+
+  if (costs?._tag === "Unavailable") {
+    return h.span
+      .key("cost")
+      .class(overviewCell + "col-span-6 text-ink-muted")
+      .children(label, "Unavailable");
+  }
+
   const cost = costs?.groups.get(id);
 
   if (costs === null || cost === undefined) {
@@ -63,10 +73,13 @@ export function CostCell<M>(
       .children(
         costs !== null && [
           h.span.attr("aria-hidden", "true").children("–"),
-          h.span.class("sr-only").children("No usage in the last 30 days"),
+          h.span.class("sr-only").children("No usage counted in the last 30 days"),
         ],
       );
   }
+
+  const { unpriced } = cost.amount;
+  const doubts = [...(unpriced > 0 ? [describeUnpriced(unpriced)] : []), ...costs.doubts];
 
   return h.span
     .key("cost")
@@ -81,8 +94,9 @@ export function CostCell<M>(
       h.span
         .class("min-w-28 shrink-0 whitespace-nowrap @machines:min-w-20 @machines:leading-tight")
         .children(
-          h.span.class("text-ink-muted @machines:sr-only").children("Cost "),
+          label,
           h.span
+            .attr("title", doubts.length > 0 ? doubts.join(" ") : undefined)
             .class("font-semibold tabular-nums @machines:text-[0.9375rem] @machines:leading-tight")
             .children(AmountFigure(h, { measure: "cost", amount: cost.amount })),
         ),

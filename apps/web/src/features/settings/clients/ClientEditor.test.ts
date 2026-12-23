@@ -41,12 +41,14 @@ const data = {
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const nameField = HtmlLocator.role("textbox", { name: "Client name" });
-const selected = HtmlLocator.role("radio", { name: "Selected projects only" });
+const all = HtmlLocator.role("radio", { name: "All projects" });
+const selected = HtmlLocator.role("radio", { name: "Selected projects" });
 const orchard = HtmlLocator.role("checkbox", { name: /Orchard/ });
 const history = HtmlLocator.role("checkbox", { name: "Allow reading sessions" });
-const tokenField = HtmlLocator.role("textbox", { name: "Reader token" });
+const tokenField = HtmlLocator.role("textbox", { name: "Token" });
+const planLimits = Locator.text("your plan limits, credits and spending");
 
-test("a new connection needs a name and an explicit selection, and only reveals its token on request", () => {
+test("a new token needs a name and an explicit selection, and only shows on request", () => {
   const scene = HtmlScene.start(ClientEditor, {
     owner,
     origin,
@@ -55,75 +57,66 @@ test("a new connection needs a name and an explicit selection, and only reveals 
   }).resolve(focusEditor, { found: true });
 
   const nameError = Locator.text("Enter a name");
-  const all = HtmlLocator.role("radio", { name: "All current and future projects" });
+  const selectionError = Locator.text("Select at least one project.");
   assert.equal(scene.query(nameError), undefined);
   assert.equal(HtmlLocator.checked(scene.get(all)), true);
-  assert(scene.query(Locator.text("latest reading of every machine")));
-  scene.click(button("Review access")).resolve(focusClientName, { found: true });
+  scene.click(button("Create token")).resolve(focusClientName, { found: true });
   assert(scene.query(nameError));
-  assert.equal(scene.query(Locator.text("Select at least one project.")), undefined);
+  assert.equal(scene.query(selectionError), undefined);
   scene
     .type(nameField, "  Workshop  ")
     .change(selected, { checked: true })
-    .click(button("Review access"))
+    .click(button("Create token"))
     .resolve(focusSelection, { found: true });
 
   assert.equal(scene.query(nameError), undefined);
   assert.equal(HtmlLocator.checked(scene.get(selected)), true);
   assert.equal(HtmlLocator.checked(scene.get(all)), false);
-  assert(scene.query(Locator.text("latest reading of each machine that has one of these")));
   assert.equal(scene.query(history), undefined);
-  assert(scene.query(Locator.text("Select at least one project.")));
+  assert(scene.query(Locator.text("It can’t read sessions")));
+  assert(scene.query(selectionError));
   scene
     .change(orchard, { checked: true })
-    .click(button("Review access"))
-    .resolve(focusEditor, { found: true });
-  assert(scene.query(Locator.text("Read only · Can’t read sessions")));
-  assert(scene.query(Locator.text("Orchard")));
-  assert(scene.query(Locator.text("latest reading of each machine they’re on")));
-  scene.click(button("Create token")).expectExact(
-    SaveAccess.make({
-      owner,
-      change: Redacted.make({
-        _tag: "IssueReader",
-        id: grant.id,
-        label: "Workshop",
-        projects: [project],
+    .click(button("Create token"))
+    .expectExact(
+      SaveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "IssueReader",
+          id: grant.id,
+          label: "Workshop",
+          projects: [project],
+        }),
       }),
-    }),
-  );
+    );
   const value = crypto.randomUUID();
   scene
-    .resolve(SaveAccess, ClientMessage.Issued({ id: grant.id, token: Redacted.make(value) }))
+    .resolve(SaveAccess, ClientMessage.Issued({ token: Redacted.make(value) }))
     .resolve(focusEditor, { found: true });
   assert.equal(scene.query(tokenField), undefined);
+  assert(scene.query(Locator.text("You won’t see it again")));
   const address = scene.get(HtmlLocator.role("textbox", { name: "MCP address" }));
   assert.equal(HtmlLocator.value(address), "https://hub.example.test/mcp");
   scene.click(button("Show token")).resolve(selectToken, { found: true });
   assert.equal(HtmlLocator.value(scene.get(tokenField)), value);
   scene.click(button("Hide token"));
   assert.equal(scene.query(tokenField), undefined);
-  scene.click(button("Done")).emitted(ClientEvents.Closed({ notice: "Reader connected." }));
+  scene.click(button("Done")).emitted(ClientEvents.Closed({ notice: "Token created." }));
 });
 
 test("missing projects stay selected until removed and enabling history uses the displayed revision", () => {
   const task = { _tag: "Edit", grant } as const;
 
-  const scene = HtmlScene.start(ClientEditor, { owner, origin, task, data })
-    .resolve(focusEditor, { found: true })
-    .change(history, { checked: true })
-    .click(button("Review access"))
-    .resolve(focusEditor, { found: true });
+  const unavailable = HtmlLocator.role("checkbox", { name: missing });
 
-  assert(scene.query(Locator.text(missing)));
+  const scene = HtmlScene.start(ClientEditor, { owner, origin, task, data }).resolve(focusEditor, {
+    found: true,
+  });
+
+  assert.equal(HtmlLocator.checked(scene.get(unavailable)), true);
   scene
-    .click(button("Back"))
-    .resolve(focusEditor, { found: true })
-    .change(HtmlLocator.role("checkbox", { name: missing }), { checked: false })
-    .click(button("Review access"))
-    .resolve(focusEditor, { found: true });
-  assert.equal(scene.query(Locator.text(missing)), undefined);
-  scene
+    .change(history, { checked: true })
+    .change(unavailable, { checked: false })
     .click(button("Save access"))
     .expectExact(
       SaveAccess.make({
@@ -141,10 +134,22 @@ test("missing projects stay selected until removed and enabling history uses the
     .resolve(SaveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
     .emitted(
       ClientEvents.Closed({
-        notice:
-          "The hub didn't confirm the change. Check the current client access before trying again.",
+        notice: "The hub didn’t confirm the change. Check the client’s access before trying again.",
       }),
     );
+});
+
+test("allowing sessions mentions plan limits only when the client can read all projects", () => {
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    origin,
+    task: { _tag: "Edit", grant },
+    data,
+  }).resolve(focusEditor, { found: true });
+
+  assert.equal(scene.query(planLimits), undefined);
+  scene.change(all, { checked: true });
+  assert(scene.query(planLimits));
 });
 
 test("the owner can undo a removal and narrow a reader while project names are unavailable", () => {
@@ -156,24 +161,31 @@ test("the owner can undo a removal and narrow a reader while project names are u
   }).resolve(focusEditor, { found: true });
 
   const retained = HtmlLocator.role("checkbox", { name: project });
-  const removed = HtmlLocator.role("checkbox", { name: missing });
   assert(scene.query(Locator.text("Project names are unavailable")));
   scene.change(retained, { checked: false });
   assert.equal(HtmlLocator.checked(scene.get(retained)), false);
   scene
     .change(retained, { checked: true })
-    .change(removed, { checked: false })
-    .click(button("Review access"))
-    .resolve(focusEditor, { found: true });
-  assert(scene.query(Locator.text(project)));
-  assert.equal(scene.query(Locator.text(missing)), undefined);
-  scene
+    .change(HtmlLocator.role("checkbox", { name: missing }), { checked: false })
     .click(button("Save access"))
+    .expectExact(
+      SaveAccess.make({
+        owner,
+        change: Redacted.make({
+          _tag: "Update",
+          label: grant.label,
+          id: grant.id,
+          revision: 7,
+          projects: [project],
+          historyRead: false,
+        }),
+      }),
+    )
     .resolve(SaveAccess, ClientMessage.Saved())
-    .emitted(ClientEvents.Closed({ notice: "Client access updated." }));
+    .emitted(ClientEvents.Closed({ notice: "Access saved." }));
 });
 
-test("a second click while connecting cannot issue another token and a lost reply sends the owner back to check", () => {
+test("a second click while creating cannot issue another token and a lost reply sends the owner back to check", () => {
   const scene = HtmlScene.start(ClientEditor, {
     owner,
     origin,
@@ -182,11 +194,10 @@ test("a second click while connecting cannot issue another token and a lost repl
   })
     .resolve(focusEditor, { found: true })
     .type(nameField, "Office")
-    .click(button("Review access"))
-    .resolve(focusEditor, { found: true });
+    .click(button("Create token"))
+    .keepPending(SaveAccess)
+    .submit(HtmlLocator.role("form"));
 
-  assert(scene.query(Locator.text("every machine’s hostname")));
-  scene.click(button("Create token")).keepPending(SaveAccess).click(button("Create token"));
   assert(scene.query(Locator.text("Saving access")));
   scene
     .expectExact(
@@ -203,7 +214,7 @@ test("a second click while connecting cannot issue another token and a lost repl
     .resolve(SaveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
     .emitted(
       ClientEvents.Closed({
-        notice: `The hub didn't confirm whether it connected this reader. If you see client ID ${grant.id} in the list, revoke it before trying again.`,
+        notice: `The hub didn’t confirm whether it created this token. If Office is in the list, choose Revoke and check for client ID ${grant.id}. Revoke that client before trying again.`,
       }),
     );
 });
@@ -219,10 +230,9 @@ test("an editor can change history but cannot appear limited to a selection", ()
   }).resolve(focusEditor, { found: true });
 
   assert.equal(scene.query(selected), undefined);
+  assert(scene.query(Locator.text("Can edit all projects, including new ones")));
   scene
     .change(history, { checked: false })
-    .click(button("Review access"))
-    .resolve(focusEditor, { found: true })
     .click(button("Save access"))
     .expectExact(
       SaveAccess.make({
@@ -261,7 +271,7 @@ test("revocation confirms the specific client and reloads after a conflict", () 
     .resolve(SaveAccess, ClientMessage.Failed({ reason: "Conflict" }))
     .emitted(
       ClientEvents.Closed({
-        notice: "This client changed elsewhere. Check its current access before editing again.",
+        notice: "This client changed elsewhere. Check its access, then try again.",
       }),
     );
 });
@@ -300,7 +310,6 @@ test(
         });
 
         yield* play.type(nameField, "Workshop");
-        yield* play.click(button("Review access"));
         yield* play.click(button("Create token"));
         assert(yield* Deferred.isDone(started));
       }).pipe(Effect.scoped, Effect.provide(context));

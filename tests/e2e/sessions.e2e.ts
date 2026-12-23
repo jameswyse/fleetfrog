@@ -32,14 +32,13 @@ testOwner(
     });
     await link(screen, "Settings").click();
     await link(screen, "Clients").click();
-    await button(screen, "Connect reader").click();
+    await button(screen, "Create token").click();
     await screen.getByRole("textbox", { name: "Client name" }).fill("Orchard reader");
-    await screen.getByRole("radio", { name: "All current and future projects" }).check();
-    await button(screen, "Review access").click();
+    await screen.getByRole("radio", { name: "All projects" }).check();
     await button(screen, "Create token").click();
     const address = await screen.getByRole("textbox", { name: "MCP address" }).inputValue();
     await button(screen, "Show token").click();
-    const token = await screen.getByRole("textbox", { name: "Reader token" }).inputValue();
+    const token = await screen.getByRole("textbox", { name: "Token" }).inputValue();
     await button(screen, "Done").click();
 
     const reader = screen
@@ -51,7 +50,6 @@ testOwner(
     expect(await search()).toEqual({ refused: "Denied" });
     await reader.getByRole("button", { name: /Edit access/ }).click();
     await screen.getByRole("checkbox", { name: "Allow reading sessions" }).check();
-    await button(screen, "Review access").click();
     await button(screen, "Save access").click();
     await expect(reader).toContainText("Can read sessions");
     await browser.reload();

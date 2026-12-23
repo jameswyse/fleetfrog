@@ -24,7 +24,6 @@ import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/Ov
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { SaveState } from "../settings/SaveState.ts";
-import { CostNote } from "../usage/CostNote.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
@@ -299,8 +298,6 @@ export const FleetOverview = Html.component({
                 Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
               ),
         ),
-        columns.some(({ column }) => column === "cost") &&
-          CostNote(h, { costs, failed: AsyncResult.isFailure(h.queries.usage), by: "machine" }),
         h.div
           .class("flex flex-wrap justify-end gap-2 empty:hidden")
           .children(UpdateAllAgents(h, { key: "updates", props: { fleet } })),

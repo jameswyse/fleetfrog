@@ -586,7 +586,9 @@ test(
         files: [chosenFile("survey.mov", 2_000_000_001), chosenFile("notes.md", 2_000_000_000)],
       });
 
-      yield* play.expect(Locator.text("Too large. The limit is 2 GB.").pipe(adding)).toHaveCount(1);
+      yield* play
+        .expect(Locator.text("Too large. The maximum upload size is 2 GB.").pipe(adding))
+        .toHaveCount(1);
       yield* play.submit(addForm);
       yield* TestHost.settle;
       assert.deepEqual(hub.saves, []);
