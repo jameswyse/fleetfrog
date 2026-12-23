@@ -21,3 +21,18 @@ test(
     }).pipe(Effect.provide(TestDatabase)),
   ),
 );
+
+test(
+  "a hub refuses a database that skipped a migration",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+
+      yield* Effect.scoped(Layer.build(Migrations));
+      yield* sql`delete from effect_sql_migrations where name='taggedTitles'`;
+
+      const refusal = yield* Effect.scoped(Layer.build(Migrations)).pipe(Effect.flip);
+      assert(String(refusal).includes("0040_taggedTitles"));
+    }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
