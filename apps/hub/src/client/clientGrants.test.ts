@@ -327,6 +327,41 @@ test(
 );
 
 test(
+  "a client an earlier version stored without a name can be named or revoked",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant, rpc, sql } = yield* installation;
+      const owner = yield* signIn("owner");
+      const named = yield* grant(owner, "edit");
+      const revoked = yield* grant(owner, "read");
+      yield* sql`update project_grants set label=null`;
+
+      const update = {
+        _tag: "Update",
+        id: named.id,
+        revision: 1,
+        label: "Laptop",
+        projects: "all",
+        historyRead: false,
+      };
+
+      assert.equal((yield* rpc(owner, update)).outcome, "Success");
+      const revoke = { _tag: "Revoke", id: revoked.id, revision: 1 };
+      assert.equal((yield* rpc(owner, revoke)).outcome, "Success");
+
+      const entries = yield* recordedEntries(sql, ["Clients"]);
+      assert.deepEqual(
+        entries.slice(-2).map(({ event, detail }) => [event._tag, detail]),
+        [
+          ["ClientChanged", { name: "Laptop" }],
+          ["ClientRevoked", {}],
+        ],
+      );
+    }),
+  ),
+);
+
+test(
   "a reader can retain a deleted project's history but cannot add it back",
   liveEffect(() =>
     Effect.gen(function* () {
