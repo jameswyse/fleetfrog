@@ -167,6 +167,11 @@ export const authenticateClient = Effect.fn(
   });
 });
 
+export const authenticate = (headers: Headers.Headers, signedInResource: string | null = null) =>
+  headers.authorization === undefined
+    ? authenticateBrowser(headers)
+    : authenticateClient(headers.authorization, signedInResource);
+
 const clientAuthentication = (
   signedInResource: (request: HttpServerRequest.HttpServerRequest) => string | null,
 ) =>
@@ -190,11 +195,10 @@ const clientAuthentication = (
 
           const { headers } = request.value;
 
-          const caller = yield* (
-            headers.authorization === undefined
-              ? authenticateBrowser(headers)
-              : authenticateClient(headers.authorization, signedInResource(request.value))
-          ).pipe(Effect.provideContext(context), rpcStorage);
+          const caller = yield* authenticate(headers, signedInResource(request.value)).pipe(
+            Effect.provideContext(context),
+            rpcStorage,
+          );
 
           return yield* Effect.provideService(effect, CurrentCaller, caller);
         }).pipe(

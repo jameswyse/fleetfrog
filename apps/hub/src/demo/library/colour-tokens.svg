@@ -1,0 +1,31 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 600" font-family="system-ui, sans-serif">
+  <title>Lilypad colour tokens by role</title>
+  <rect width="960" height="600" fill="#f4f1e8" />
+  <g fill="#17352b">
+    <text x="56" y="76" font-size="30" font-weight="650">Colour by role</text>
+    <text x="56" y="106" font-size="16" fill="#5b6f66">Each name says where a colour goes, not how dark it is.</text>
+  </g>
+  <g font-size="16" font-weight="600">
+    <rect x="56" y="144" width="412" height="188" rx="14" fill="#17352b" />
+    <text x="80" y="284" fill="#f4f1e8">ink</text>
+    <text x="80" y="308" fill="#b9cbc2" font-weight="400" font-size="14">#17352b · headings and body text</text>
+    <rect x="492" y="144" width="194" height="188" rx="14" fill="#5b6f66" />
+    <text x="516" y="284" fill="#ffffff">ink-muted</text>
+    <text x="516" y="308" fill="#e3eae6" font-weight="400" font-size="14">#5b6f66</text>
+    <rect x="710" y="144" width="194" height="188" rx="14" fill="#c23f6d" />
+    <text x="734" y="284" fill="#ffffff">action</text>
+    <text x="734" y="308" fill="#fbe3eb" font-weight="400" font-size="14">#c23f6d</text>
+    <rect x="56" y="356" width="194" height="188" rx="14" fill="#ffffff" stroke="#d9d4c5" />
+    <text x="80" y="496" fill="#17352b">surface-raised</text>
+    <text x="80" y="520" fill="#5b6f66" font-weight="400" font-size="14">#ffffff</text>
+    <rect x="274" y="356" width="194" height="188" rx="14" fill="#e6e1d2" />
+    <text x="298" y="496" fill="#17352b">surface-sunken</text>
+    <text x="298" y="520" fill="#5b6f66" font-weight="400" font-size="14">#e6e1d2</text>
+    <rect x="492" y="356" width="194" height="188" rx="14" fill="#cfe3d6" />
+    <text x="516" y="496" fill="#17352b">success</text>
+    <text x="516" y="520" fill="#47665a" font-weight="400" font-size="14">#cfe3d6</text>
+    <rect x="710" y="356" width="194" height="188" rx="14" fill="#f3d9a4" />
+    <text x="734" y="496" fill="#17352b">warning</text>
+    <text x="734" y="520" fill="#6b5a2e" font-weight="400" font-size="14">#f3d9a4</text>
+  </g>
+</svg>

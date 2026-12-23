@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 
 import { Effect, Logger, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
@@ -435,7 +435,7 @@ test(
   "a signed-in client's token works only on MCP at the address that issued it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { connected, useMcp, rpc, grant, cookie } = yield* setup;
+      const { connected, useMcp, rpc, grant, cookie, url } = yield* setup;
       const { token } = yield* connected({ access: "edit", historyRead: true });
       const { env } = yield* grant(cookie, "edit");
       const copied = env.FLEETFROG_PROJECTS_TOKEN;
@@ -449,6 +449,14 @@ test(
       const read = { _tag: "ReadProjects" };
       assert.equal((yield* rpc("", read, undefined, `Bearer ${token}`)).outcome, "Denied");
       assert.equal((yield* rpc("", read, undefined, `Bearer ${copied}`)).outcome, "Success");
+
+      const openFile = (bearer: string) =>
+        request(`${url}/library-files/${randomUUID()}/1/report.md`, {
+          headers: { authorization: `Bearer ${bearer}` },
+        });
+
+      assert.equal((yield* openFile(token)).status, 401);
+      assert.equal((yield* openFile(copied)).status, 404);
     }),
   ),
 );

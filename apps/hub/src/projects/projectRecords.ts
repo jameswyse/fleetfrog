@@ -15,7 +15,7 @@ import {
 } from "@fleetfrog/protocol/projects";
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
-import { recordSource } from "../history/recordSources.ts";
+import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "./projectStore.ts";
@@ -78,7 +78,12 @@ export const readRecords = Effect.fn("Records.read")(function* ({
   yield* ProjectStore.use((store) => store.requireReady);
   const caller = yield* projectAccess(projectId, "read");
   const sql = yield* SqlClient.SqlClient;
-  const source = yield* recordSource(caller);
+
+  const source = yield* receiptSource(caller, {
+    owner: sql`r.owner`,
+    key: sql`r.project_id||':'||r.command_id||':'||r.record_id`,
+    at: sql`r.recorded_at`,
+  });
 
   return yield* sql`with records as (
     select *,lag(record_id) over(partition by series order by sequence desc) as successor

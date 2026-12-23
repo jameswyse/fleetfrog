@@ -89,6 +89,7 @@ fi
 host install < "$work/owner"
 probe write < "$work/owner" > "$work/client"
 probe checkpoint < "$work/client" > "$work/project.sha256"
+probe library-save < "$work/client"
 identity > "$work/identity"
 gateway="$FLEETFROG_STATE/alchemy/state/FleetFrogProjects/v1/RunnerGatewayToken.json"
 mv "$gateway" "$work/gateway"
@@ -158,6 +159,7 @@ host upgrade
 [[ $(docker inspect "$(task_id Hub)" --format '{{.Config.Labels.drill}}') == upgrade ]]
 identity | cmp "$work/identity" -
 verify
+probe library-read < "$work/client"
 docker exec -i "$(task_id Hub)" tar -C /tmp -xf - < "$work/pairings"
 probe revoke < "$work/client" > "$work/purges"
 machines remove
@@ -166,6 +168,24 @@ mv "$FLEETFROG_STATE/runner" "$work/missing-runner"
 host stop
 mv "$work/missing-runner" "$FLEETFROG_STATE/runner"
 [[ $(docker service ls --format '{{.Name}} {{.Replicas}}' | grep -v ' 0/0$') == 'postgres 1/1' ]]
+library="$work/source/library"
+mkdir -m 777 "$library"
+if host library "$library"; then fail "The Library moved before its files were copied."; fi
+docker run --rm --network none --user 1000:1000 --entrypoint cp \
+  --mount type=volume,source=fleetfrog-library,target=/library,readonly --mount "type=bind,source=$library,target=/to" \
+  "$(cat "$FLEETFROG_STATE/image")" -R /library/. /to
+mv "$library/items" "$library/copied"
+mkdir -m 755 "$library/items"
+if host library "$library"; then fail "The Library moved without its files."; fi
+rmdir "$library/items"
+mv "$library/copied" "$library/items"
+host library "$library"
+host start
+probe library-read < "$work/client"
+[[ $(docker service inspect "$(service_name Hub)" --format '{{range .Spec.TaskTemplate.ContainerSpec.Mounts}}{{.Source}} {{end}}') == *"$library "* ]]
+if host library empty; then fail "The Library changed while the hub was running."; fi
+host stop
+echo "The Library kept its files through an upgrade and a move to a folder."
 
 new_manager restored true
 host restore "$work/backup"
@@ -194,6 +214,10 @@ host approve "$work/retained" "$work/purges"
 [[ $(admin -Atc 'SELECT count(*) FROM hub.history_sessions WHERE purged') == 2 ]]
 echo "Recovery applied both purges, including the session missing from the backup."
 if host publish; then fail "Publication bypassed private startup."; fi
+mkdir -m 777 "$work/restored/library"
+if host library "$work/restored/library"; then fail "The Library moved to an empty folder while its files were away."; fi
+host library empty
+[[ $(admin -Atc 'SELECT claimed FROM hub.library_storage') == f ]]
 host start
 docker exec -i "$(task_id Hub)" tar -C /tmp -xf - < "$work/pairings"
 probe recover < "$work/client" > "$work/recovered"

@@ -5,6 +5,7 @@ const nodeModules = ["node:*", "node:*/**", "@effect/platform-node", "@effect/pl
 
 export default createLintConfig({
   root: import.meta.dirname,
+  ignorePatterns: ["apps/hub/src/demo/library/**"],
   react: ["apps/site/src/**/*.ts"],
   node: ["apps/hub/**/*.ts", "packages/**/*.ts"],
   tests: ["**/*.e2e.ts"],

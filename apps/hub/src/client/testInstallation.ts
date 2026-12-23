@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import path from "node:path";
 
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import { Context, DateTime, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
@@ -20,9 +21,11 @@ import { machineInfo } from "../demo/demoWorld.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { StoredServices } from "../hubServices.ts";
+import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
+import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { ClientServer } from "./clientServer.ts";
@@ -53,6 +56,7 @@ const reply = Schema.fromJsonString(
 function* serveInstallation(store: typeof configuredStore) {
   const fs = yield* FileSystem.FileSystem;
   const dataDirectory = yield* fs.makeTempDirectoryScoped();
+  const libraryDirectory = path.join(dataDirectory, "library");
   const database = Layer.succeedContext(yield* Layer.build(TestDatabase));
 
   yield* AuthSettingsStore.use((auth) =>
@@ -68,7 +72,7 @@ function* serveInstallation(store: typeof configuredStore) {
       Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provideMerge(StoredServices.pipe(Layer.provideMerge(store))),
       Layer.provide(database),
-      Layer.provide(testHubConfig({ dataDirectory, projects: "memory" })),
+      Layer.provide(testHubConfig({ dataDirectory, libraryDirectory, projects: "memory" })),
     ),
   );
 
@@ -87,9 +91,9 @@ function* serveInstallation(store: typeof configuredStore) {
     return `${sessions.cookie}=${yield* sessions.start(user.id)}`;
   });
 
-  const post = (path: string, cookie: string, body: unknown, owner?: string) =>
+  const post = (route: string, cookie: string, body: unknown, owner?: string) =>
     Effect.promise((signal) =>
-      fetch(url + path, {
+      fetch(url + route, {
         method: "POST",
         headers: {
           cookie,
@@ -175,6 +179,9 @@ function* serveInstallation(store: typeof configuredStore) {
     signIn,
     users,
     sessions,
+    libraryDirectory,
+    librarySettings: Context.get(context, LibrarySettingsStore),
+    libraryUpkeep: Context.get(context, LibraryUpkeep),
     history: Context.get(context, HistoryIngest),
     describer: Context.get(context, SessionDescriber),
     usageCounter: Context.get(context, UsageCounter),
@@ -206,13 +213,13 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
     discoveryRoots: [],
   });
 
-  const scan = (path: string, placement: "Repositories" | "Archive" = "Repositories") =>
+  const scan = (repository: string, placement: "Repositories" | "Archive" = "Repositories") =>
     checkouts
       .replace({
         machineId,
         checkouts: [
           {
-            identity: { _tag: "Remote", host: "example.test", path },
+            identity: { _tag: "Remote", host: "example.test", path: repository },
             directoryName: "backend",
             path: "/private-path/backend",
             originUrl: null,
