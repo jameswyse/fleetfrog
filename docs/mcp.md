@@ -10,7 +10,7 @@ The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent
 
 Every client you allow can read all your current and future projects, everything in the Library, the details of every machine, and active repository keys and labels across the fleet. Two choices are off until you select them:
 
-- **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code and Codex plan limits.
+- **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code and Codex plan limits, credit balance and available limit resets.
 - **Allow editing projects and saving to the Library** lets the client create and change projects, and save new items and versions to the Library.
 
 Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, close the page, because allowing it would give them access.
