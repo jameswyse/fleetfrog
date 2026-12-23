@@ -36,7 +36,6 @@ const MachineModel = Schema.Struct({
   name: ReportedText,
   detail: Schema.NullOr(ReportedText),
 });
-type MachineModel = typeof MachineModel.Type;
 
 export const SystemInfo = Schema.Struct({
   os: ReportedText,

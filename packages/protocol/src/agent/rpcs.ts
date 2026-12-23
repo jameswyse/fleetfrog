@@ -35,7 +35,6 @@ const AgentSchedule = Schema.Struct({
   discoverySeconds: Schema.Int,
   githubSeconds: Schema.Int,
 });
-type AgentSchedule = typeof AgentSchedule.Type;
 
 export const HubCommand = Schema.TaggedUnion({
   Configure: {

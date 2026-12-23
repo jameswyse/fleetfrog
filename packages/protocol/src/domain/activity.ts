@@ -41,11 +41,10 @@ export const ActionScope = Schema.TaggedUnion({
 });
 export type ActionScope = typeof ActionScope.Type;
 
-export const CloneTarget = Schema.Struct({
+const CloneTarget = Schema.Struct({
   machineId: MachineId,
   destination: Schema.NonEmptyString,
 });
-export type CloneTarget = typeof CloneTarget.Type;
 
 export const TargetedRun = Schema.Struct({ machineId: MachineId, request: TargetedRequest });
 export type TargetedRun = typeof TargetedRun.Type;

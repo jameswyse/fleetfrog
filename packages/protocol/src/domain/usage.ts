@@ -69,7 +69,6 @@ const SessionUsage = Schema.Struct({
   cost: Schema.NullOr(Amount),
   unpriced: Amount,
 });
-type SessionUsage = typeof SessionUsage.Type;
 
 export const UsageReport = Schema.Struct({
   total: UsageTotal,

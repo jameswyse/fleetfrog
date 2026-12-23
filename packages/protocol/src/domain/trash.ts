@@ -22,7 +22,6 @@ export const TrashedCheckout = Schema.Struct({
 export type TrashedCheckout = typeof TrashedCheckout.Type;
 
 const SizedPath = Schema.Struct({ path: ReportedText, sizeBytes: Count });
-type SizedPath = typeof SizedPath.Type;
 
 export const RemoteCheck = Schema.TaggedUnion({
   Fetched: {},

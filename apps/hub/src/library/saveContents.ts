@@ -10,7 +10,7 @@ import {
   type LibraryKind,
 } from "@fleetfrog/protocol/library/libraryFiles";
 
-export const maximumBodyBytes = 1024 * 1024;
+const maximumBodyBytes = 1024 * 1024;
 
 export const keepsBody = ({ path, size }: { readonly path: string; readonly size: number }) =>
   size <= maximumBodyBytes && isText(mediaTypeOf(path));
