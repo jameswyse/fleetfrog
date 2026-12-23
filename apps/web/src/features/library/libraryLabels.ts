@@ -43,6 +43,6 @@ export function resultNote<M>(
 
 export function missingNote<M>(h: Html.H<M>) {
   return h.span
-    .class("inline-flex items-center gap-1 text-changes")
-    .children(Icon(h, TriangleAlert, "size-3.5"), "Files missing");
+    .class("text-changes")
+    .children(Icon(h, TriangleAlert, "me-1 inline size-3.5 align-[-0.125em]"), "Files missing");
 }

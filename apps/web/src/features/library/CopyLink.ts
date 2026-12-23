@@ -35,7 +35,7 @@ const copyAddress = Command.make(
 
 export const CopyLink = Html.component({
   name: "CopyLink",
-  props: Schema.Struct({ item: Schema.String, version: Schema.Int }),
+  props: Schema.Struct({ item: Schema.String, version: Schema.NullOr(Schema.Int) }),
   model: Schema.Struct({ open: Schema.Boolean, outcome: Outcome }),
   message: Message,
 }).make({
@@ -47,7 +47,6 @@ export const CopyLink = Html.component({
   },
   view: (h, { open, outcome }) => {
     const { item, version } = h.props;
-    const exact = `Link to version ${version}`;
 
     const choice = (name: string, href: string) =>
       MenuItem(
@@ -68,7 +67,11 @@ export const CopyLink = Html.component({
         trigger: [Icon(h, Link), h.span.class("max-sm:sr-only").children("Copy link")],
         content: [
           choice("Link to the latest version", AppRoute.LibraryItem.href({ params: { item } })),
-          choice(exact, AppRoute.LibraryVersion.href({ params: { item, version } })),
+          version !== null &&
+            choice(
+              `Link to version ${version}`,
+              AppRoute.LibraryVersion.href({ params: { item, version } }),
+            ),
           h.p
             .key("copied")
             .attr("role", "status")

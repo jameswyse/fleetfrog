@@ -5,9 +5,11 @@ import type { Query } from "effect/ui";
 
 type Failable = { readonly _tag: string };
 
+const final: ReadonlyArray<string> = ["Denied", "LibraryItemMissing", "LibraryVersionMissing"];
+
 function outdatedSuccess<A, E extends Failable>(result: AsyncResult.AsyncResult<A, E>) {
   return AsyncResult.isFailure(result) &&
-    !Option.exists(AsyncResult.error(result), ({ _tag }) => _tag === "Denied")
+    !Option.exists(AsyncResult.error(result), ({ _tag }) => final.includes(_tag))
     ? result.previousSuccess
     : Option.none();
 }

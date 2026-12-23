@@ -29,7 +29,8 @@ export const frameSize =
 
 export const frameClass = "flex min-w-0 flex-col overflow-hidden border-line bg-surface ";
 
-const centred = "grid size-full place-content-center justify-items-center gap-3 p-6 text-center";
+const centred =
+  "grid size-full place-content-center grid-cols-[minmax(0,max-content)] justify-items-center gap-3 p-6 text-center";
 
 function notice(h: Html.H<Message>, icon: IconNode, heading: string, text: string) {
   return h.div
@@ -37,7 +38,7 @@ function notice(h: Html.H<Message>, icon: IconNode, heading: string, text: strin
     .class(centred)
     .children(
       Icon(h, icon, "size-10 text-ink-muted"),
-      h.p.class("text-base font-semibold").children(heading),
+      h.p.attr("dir", "auto").class("text-base font-semibold wrap-anywhere").children(heading),
       h.p.class("max-w-sm text-ink-muted").children(text),
     );
 }
@@ -142,7 +143,7 @@ export const FilePreview = Html.component({
           kinds[kind].icon,
           fileName(file.path),
           failed === source
-            ? "Your browser can’t show this file. Download it to open it."
+            ? "This file couldn’t be shown. Download it to open it."
             : `${formatBytes(file.size)}. There’s no preview for this kind of file. Download it to open it.`,
         );
       }

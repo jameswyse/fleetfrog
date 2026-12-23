@@ -118,10 +118,12 @@ export const LibraryItemPage = Html.component({
     status: { query: ReadStatus, args: ({ props }) => ({ owner: props.owner }) },
     item: {
       query: ReadItem,
+      dropPrevious: true,
       args: ({ props: { owner, route } }) => ({ owner, ...route.params }),
     },
     neighbours: {
       query: ReadNeighbours,
+      dropPrevious: true,
       args: ({ props, queries }) => {
         const listing = listArgs(props, queries);
 
@@ -156,6 +158,11 @@ export const LibraryItemPage = Html.component({
       const path = file?.path ?? item?.shown.lead.path ?? "";
       const missing = item?.shown.files.find((other) => other.path === path)?.missing ?? false;
 
+      const download =
+        item !== null && available && !missing
+          ? downloadAddress(item.item, item.shown.version, path)
+          : undefined;
+
       const position =
         around === null || around.position === null
           ? null
@@ -183,7 +190,9 @@ export const LibraryItemPage = Html.component({
                   h.h1
                     .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
                     .class("truncate text-lg leading-snug font-semibold")
-                    .children(item?.title ?? "Library item"),
+                    .children(
+                      item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
+                    ),
                   h.p
                     .class("truncate text-[0.8125rem] text-ink-muted tabular-nums")
                     .children(
@@ -206,23 +215,20 @@ export const LibraryItemPage = Html.component({
                       .children(position),
                     step(h, { label: "Next item", item: around?.next ?? null, forward: true }),
                   ),
-                item !== null && [
+                failure === undefined && [
                   CopyLink(h, {
-                    key: `copy-${item.item}-${item.shown.version}`,
-                    props: { item: item.item, version: item.shown.version },
+                    key: AppRoute.printPath(route),
+                    props: { item: route.params.item, version: item?.shown.version ?? null },
                   }),
                   h.a
                     .key("download")
                     .attrs({
-                      href:
-                        available && !missing
-                          ? downloadAddress(item.item, item.shown.version, path)
-                          : undefined,
+                      href: download,
                       rel: "external",
                       download: "",
                       role: "link",
-                      "aria-disabled": available && !missing ? undefined : "true",
-                      title: path,
+                      "aria-disabled": download === undefined ? "true" : undefined,
+                      title: path || undefined,
                     })
                     .class(
                       "inline-flex min-h-9 items-center gap-2 rounded-md bg-accent px-3 font-medium whitespace-nowrap text-accent-ink hover:bg-accent-hover aria-disabled:pointer-events-none aria-disabled:opacity-60",
@@ -316,7 +322,7 @@ export const LibraryItemPage = Html.component({
                       .children("This item is in the trash."),
                 ),
             FilePreview(h, {
-              key: `${item.item}-${item.shown.version}`,
+              key: `${item.item}-${item.shown.version}-${available}`,
               props: {
                 item: item.item,
                 title: item.title,

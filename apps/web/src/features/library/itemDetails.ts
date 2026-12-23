@@ -9,7 +9,8 @@ import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
-import { makerName, versionLabel } from "./libraryLabels.ts";
+import { makerName, missingNote, versionLabel } from "./libraryLabels.ts";
+import { addedByHand } from "./libraryView.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -46,7 +47,14 @@ function madeIn<M>(h: Html.H<M>, places: SessionPlaces, shown: ItemVersion) {
   const { source } = shown;
 
   return source === null
-    ? [makerName(places, shown)]
+    ? shown.savedBy === null
+      ? [addedByHand]
+      : [
+          "An agent",
+          h.p
+            .class("text-[0.8125rem] text-ink-muted")
+            .children("Its session isn’t in FleetFrog, so there’s nothing to link to."),
+        ]
     : [
         h.a
           .attrs({
@@ -212,7 +220,7 @@ export function itemVersions<M>(h: Html.H<M>, item: LibraryItem) {
           h.span.class(headingCount).children(versions.length.toLocaleString()),
         ),
       h.ol.class(listScroller).children(
-        versions.map(({ version, savedAt, size, results }, index) => {
+        versions.map(({ version, savedAt, size, filesMissing, results }, index) => {
           const saved = instant(savedAt);
           const params = { item: item.item, version };
 
@@ -252,7 +260,7 @@ export function itemVersions<M>(h: Html.H<M>, item: LibraryItem) {
                   ],
                   h.span
                     .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
-                    .children(formatBytes(size)),
+                    .children(filesMissing ? missingNote(h) : formatBytes(size)),
                 ),
             );
         }),

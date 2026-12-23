@@ -34,16 +34,20 @@ const openPage = Effect.fnUntraced(function* (
   route: LibraryPageRoute,
   options: {
     readonly items?: Parameters<typeof testLibraryHub>[0];
+    readonly pageSize?: number;
     readonly text?: string;
   } = {},
 ) {
   const history = Router.memoryHistory(AppRoute.print(route));
-  const hub = yield* testLibraryHub(options.items);
+  const hub = yield* testLibraryHub(options.items, options.pageSize);
   const preferences = yield* testPreferences;
 
-  const files = HttpClient.make((request) =>
-    Effect.succeed(HttpClientResponse.fromWeb(request, new Response(options.text ?? ""))),
-  ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+  const files = HttpClient.make((request, url) => {
+    const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
+    const text = lead && options.text !== undefined ? options.text : `Saved at ${url.pathname}`;
+
+    return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(text)));
+  }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
 
   const context = yield* Layer.build(
     Layer.mergeAll(
@@ -145,6 +149,83 @@ test(
 );
 
 test(
+  "nothing from the last item can be opened or downloaded while the next one loads",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow } = yield* openPage(latest(2));
+      const target = (name: string) => play.root.get(link(name)).attrs?.href;
+      assert.equal(target("Download"), `/library-files/${itemId(2)}/2/report.md?download`);
+      yield* hub.answering.close;
+      yield* follow(link("Next item"));
+
+      const addresses = ["Download", "Previous item", "Next item"].map(target);
+      assert.deepEqual(addresses, [undefined, undefined, undefined]);
+
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      assert.equal(target("Download"), `/library-files/${itemId(3)}/1/planting.md?download`);
+      assert.equal(target("Next item"), `/library/${itemId(4)}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item deleted while it's open says so and can't be downloaded",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(2));
+      yield* play.expect(link("Download")).toExist();
+      yield* Ref.set(hub.items, orchardItems.slice(2));
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      assert.equal(play.root.all(link("Download")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a new item appears in a list you have opened further",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        items: orchardItems.slice(1),
+        pageSize: 2,
+      });
+
+      yield* play.click(button("Show more items"));
+      yield* TestHost.settle;
+      yield* play.expect(link("Site photos")).toExist();
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+
+      yield* Ref.set(hub.items, orchardItems);
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(link("Connector lid")).toExist();
+      assert.equal(play.root.all(link("Site photos")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a finished search isn't repeated on a timer",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library());
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      const searches = () => hub.listed.filter(({ text }) => text === "pump").length;
+      assert.equal(searches(), 1);
+      yield* TestClock.adjust("90 seconds");
+      yield* TestHost.settle;
+      assert.equal(searches(), 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a deleted version offers the latest, and a deleted item offers the Library",
   testEffect(() =>
     Effect.gen(function* () {
@@ -202,7 +283,9 @@ test(
       yield* play.click(button("the order"));
       yield* TestHost.settle;
       assert.equal(address(), `/library/${itemId(1)}?file=order.txt`);
-      yield* play.expect(HtmlLocator.role("region", { name: "order.txt" })).toExist();
+      yield* play
+        .expect(Locator.text(`Saved at /library-files/${itemId(1)}/2/order.txt`))
+        .toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -223,6 +306,31 @@ test(
       assert.equal(
         play.root.get(link("Download")).attrs?.href,
         `/library-files/${itemId(1)}/1/index.html?download`,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an image that failed while the files were unavailable comes back with them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(1), {
+        items: [savedItem(1, { title: "Shed", kind: "image", files: [savedFile("shed.jpg")] })],
+      });
+
+      yield* play.fire(Locator.tag("img"), "error");
+      assert.equal(play.root.all(Locator.tag("img")).length, 0);
+
+      for (const unavailable of ["NotResponding", null] as const) {
+        yield* Ref.set(hub.unavailable, unavailable);
+        yield* TestClock.adjust("30 seconds");
+        yield* TestHost.settle;
+      }
+
+      assert.equal(
+        play.root.get(Locator.tag("img")).attrs?.src,
+        `/library-files/${itemId(1)}/1/shed.jpg`,
       );
     }).pipe(Effect.provide(TestHost.layer())),
   ),

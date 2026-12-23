@@ -162,23 +162,28 @@ export function libraryRow<M>(
           .children(
             libraryPicture(h, item, { available, iconClass: compact ? "size-4" : "size-5" }),
           ),
-        h.span.class("min-w-0").children(
-          h.span
-            .attr("dir", "auto")
-            .class(
-              "leading-snug font-semibold text-ink group-hover:text-accent-text " +
-                (compact
-                  ? "line-clamp-1 text-[0.9375rem]"
-                  : "line-clamp-2 text-base @machines:line-clamp-1"),
-            )
-            .children(item.title),
-          h.span
-            .class(
-              "block truncate text-[0.8125rem] leading-snug text-ink-muted " +
-                (compact ? "@machines:hidden" : ""),
-            )
-            .children(kinds[item.kind].name, item.filesMissing && [" · ", missingNote(h)]),
-        ),
+        h.span
+          .class(
+            "min-w-0 " +
+              (compact ? "@machines:flex @machines:items-baseline @machines:gap-2.5" : ""),
+          )
+          .children(
+            h.span
+              .attr("dir", "auto")
+              .class(
+                "leading-snug font-semibold text-ink group-hover:text-accent-text " +
+                  (compact
+                    ? "block truncate text-[0.9375rem]"
+                    : "line-clamp-2 text-base @machines:line-clamp-1"),
+              )
+              .children(item.title),
+            h.span
+              .class(
+                "block truncate text-[0.8125rem] leading-snug text-ink-muted " +
+                  (compact ? "@machines:shrink-0" : ""),
+              )
+              .children(kinds[item.kind].name, item.filesMissing && [" · ", missingNote(h)]),
+          ),
       ),
     cells:
       shown.length === 0
@@ -187,8 +192,10 @@ export function libraryRow<M>(
             h.span
               .key("cells")
               .class(
-                "contents @max-machines:col-span-6 @max-machines:-mt-2 @max-machines:flex @max-machines:flex-wrap @max-machines:gap-x-3 @max-machines:gap-y-0.5 @max-machines:text-[0.8125rem] " +
-                  (compact ? "@max-machines:ps-15" : "@max-machines:ps-22.5"),
+                "contents @max-machines:col-span-6 @max-machines:flex @max-machines:flex-wrap @max-machines:gap-x-3 @max-machines:gap-y-0.5 @max-machines:text-[0.8125rem] " +
+                  (compact
+                    ? "@max-machines:-mt-1 @max-machines:ps-15"
+                    : "@max-machines:-mt-2 @max-machines:ps-22.5"),
               )
               .children(shown.map((column) => cells[column]())),
           ],

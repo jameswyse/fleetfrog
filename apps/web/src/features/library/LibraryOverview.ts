@@ -27,9 +27,16 @@ import { cardGrid, libraryCard } from "./libraryCard.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { libraryFilterMenu } from "./libraryFilterMenu.ts";
 import { countArgs, listArgs, settled, typedArgs } from "./libraryListing.ts";
-import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";
+import {
+  CountItems,
+  ListItems,
+  longestSearch,
+  ReadStatus,
+  refreshLibrary,
+  typedText,
+} from "./libraryQueries.ts";
 import { libraryHeader, libraryRow, libraryTableColumns, sortable } from "./libraryRow.ts";
-import { LibraryType } from "./libraryTypes.ts";
+import { LibraryType, typeNames } from "./libraryTypes.ts";
 import { activeFacets, describeCounts, FacetPatch, noFacets } from "./libraryView.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
@@ -187,7 +194,11 @@ export const LibraryOverview = Html.component({
       const list = AsyncResult.isSuccess(items) ? items.value : null;
       const more = list?.more ?? { _tag: "End" as const };
       const searching = typed !== "" && (h.queries.typed.waiting || items.waiting);
-      const found = counted.found === null || searching ? null : plural(counted.found, "item");
+      const within = search.type === undefined ? "" : ` in ${typeNames[search.type]}`;
+
+      const found =
+        counted.found === null || searching ? null : plural(counted.found, "item") + within;
+
       const unavailable = loadedValue(checked)?.unavailable ?? null;
       const available = unavailable === null;
 
@@ -212,6 +223,7 @@ export const LibraryOverview = Html.component({
             inputRef: searchRef,
             label: "Search the Library",
             value: Redacted.value(text),
+            maxLength: longestSearch,
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
             onClear: Message.ClearedSearch(),
           },
@@ -253,7 +265,7 @@ export const LibraryOverview = Html.component({
         h.p
           .attr("role", "status")
           .class("sr-only")
-          .children(searching ? "Searching…" : narrowed && found !== null && `${found} found`),
+          .children(searching ? "Searching…" : narrowed && found !== null && `Found ${found}`),
         narrowed &&
           facetChips(h, {
             facets,
@@ -313,7 +325,11 @@ export const LibraryOverview = Html.component({
                 .children(
                   h.p
                     .attr("dir", "auto")
-                    .children(typed === "" ? "No items match." : `No items match "${typed}".`),
+                    .children(
+                      typed === ""
+                        ? `No items match${within}.`
+                        : `No items match "${typed}"${within}.`,
+                    ),
                   Button(h, { onPress: Message.ShowedAll() }).children("Show all items"),
                 )
             : h.div

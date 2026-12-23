@@ -1,4 +1,4 @@
-import { Effect, Ref } from "effect";
+import { Effect, Latch, Ref } from "effect";
 
 import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { leadOf, mediaTypeOf, type LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
@@ -150,6 +150,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const requests: Array<LibraryRead["Items"]> = [];
   const items = yield* Ref.make(saved);
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
+  const answering = yield* Latch.make(true);
 
   const matching = (
     filter: Pick<
@@ -216,6 +217,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           })),
       ),
     LibraryItem: Effect.fnUntraced(function* ({ item, version }) {
+      yield* answering.await;
       const found = (yield* Ref.get(items)).find((other) => other.item === item);
 
       if (found === undefined) {
@@ -248,6 +250,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       };
     }),
     LibraryNeighbours: Effect.fnUntraced(function* ({ item, ...filter }) {
+      yield* answering.await;
       const found = yield* matching(filter);
       const index = found.findIndex((other) => other.item === item);
 
@@ -267,5 +270,5 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
   const hub = yield* makeTestHub(handlers);
 
-  return { ...hub, listed: requests, items, unavailable };
+  return { ...hub, listed: requests, items, unavailable, answering };
 });

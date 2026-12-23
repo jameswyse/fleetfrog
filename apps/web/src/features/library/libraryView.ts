@@ -5,10 +5,10 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
-import { dateFacets, listOrNothing } from "../overview/facetFields.ts";
+import { dateFacets, facetOptions, listOrNothing, tally } from "../overview/facetFields.ts";
 import { toggled } from "../overview/overviewMenus.ts";
 import { SessionPeriod, startedBetween } from "../sessions/sessionDates.ts";
-import { byLabel, machineName, projectOf } from "../sessions/sessionsView.ts";
+import { machineName, projectOf } from "../sessions/sessionsView.ts";
 import { kinds, LibraryType, typeNames } from "./libraryTypes.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
@@ -66,15 +66,7 @@ export function libraryFilter(search: LibrarySearch, day: Day): LibraryFilter {
   };
 }
 
-function tally<Key>(rows: ReadonlyArray<Row>, key: (row: Row) => Key) {
-  const counts = new Map<Key, number>();
-
-  for (const row of rows) {
-    counts.set(key(row), (counts.get(key(row)) ?? 0) + row.items);
-  }
-
-  return counts;
-}
+const itemsIn = ({ items }: Row) => items;
 
 export interface LibraryCounted {
   readonly found: number | null;
@@ -106,19 +98,10 @@ export function describeCounts(
   const total = (counted: ReadonlyArray<Row>) =>
     rows && counted.reduce((sum, { items }) => sum + items, 0);
 
-  const byType = tally(kept("projects", "machines"), ({ kind }) => kinds[kind].type);
-  const byProject = tally(kept("type", "machines"), ({ project }) => project);
-  const byMachine = tally(kept("type", "projects"), ({ machine }) => machine);
+  const byType = tally(kept("projects", "machines"), ({ kind }) => kinds[kind].type, itemsIn);
+  const byProject = tally(kept("type", "machines"), ({ project }) => project, itemsIn);
+  const byMachine = tally(kept("type", "projects"), ({ machine }) => machine, itemsIn);
   const saved = new Set(rows?.map(({ kind }) => kinds[kind].type));
-
-  const options = <Value extends string | null>(
-    counts: ReadonlyMap<string | null, number>,
-    ids: Iterable<Value>,
-    label: (id: Value) => string,
-  ) =>
-    [...new Set(ids)]
-      .map((value) => ({ value, label: label(value), count: rows && (counts.get(value) ?? 0) }))
-      .toSorted(byLabel);
 
   return {
     found: total(kept("type", "projects", "machines")),
@@ -132,13 +115,13 @@ export function describeCounts(
           count: rows && (byType.get(name) ?? 0),
         })),
     ],
-    projects: options(
-      byProject,
+    projects: facetOptions(
+      rows && byProject,
       [...(rows ?? []).map(({ project }) => project), ...projects],
       (id) => projectOf(places, id).name,
     ),
-    machines: options(
-      byMachine,
+    machines: facetOptions(
+      rows && byMachine,
       [...(rows ?? []).map(({ machine }) => machine), ...machines].filter(isMaker),
       (id) => madeOn(places, id),
     ),

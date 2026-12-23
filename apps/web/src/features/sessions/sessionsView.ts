@@ -4,6 +4,7 @@ import { agentNames } from "#/ui/agentNames.ts";
 import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { facetOptions, tally, type FacetOption } from "../overview/facetFields.ts";
 import { ungrouped, type GroupChoice, type GroupSelection } from "../overview/overviewSections.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
 import { startedBetween } from "./sessionDates.ts";
@@ -12,7 +13,6 @@ import type { AppRoute } from "#/app/routes.ts";
 import type { HistoryTool, ListedSession, SessionCounts } from "@fleetfrog/protocol/domain/history";
 
 import type { Group } from "../groups/groupCommands.ts";
-import type { FacetOption } from "../overview/facetFields.ts";
 import type { Snapshot } from "../projects/directoryModel.ts";
 import type { Day, SessionFilter } from "./sessionQueries.ts";
 
@@ -132,22 +132,11 @@ export function sessionFilter(
   };
 }
 
-function tally<Key>(rows: Rows, key: (row: Row) => Key) {
-  const counts = new Map<Key, number>();
-
-  for (const row of rows) {
-    counts.set(key(row), (counts.get(key(row)) ?? 0) + row.sessions);
-  }
-
-  return counts;
-}
-
 const isMachineId = Schema.is(MachineId);
 
-const total = (rows: Rows) => rows.reduce((sum, { sessions }) => sum + sessions, 0);
+const sessionsIn = ({ sessions }: Row) => sessions;
 
-export const byLabel = <Value>(left: FacetOption<Value>, right: FacetOption<Value>) =>
-  left.label.localeCompare(right.label, undefined, { numeric: true });
+const total = (rows: Rows) => rows.reduce((sum, { sessions }) => sum + sessions, 0);
 
 export interface SessionCounted {
   readonly found: number | null;
@@ -177,24 +166,15 @@ export function describeCounts(
   const kept = (...facets: ReadonlyArray<keyof typeof passes>) =>
     rows?.filter((row) => facets.every((facet) => passes[facet](row))) ?? [];
 
-  const byGroup = tally(rows ?? [], ({ project }) => groupOf(places, project));
-  const byProject = tally(kept("machines", "agents"), ({ project }) => project);
-  const byMachine = tally(kept("projects", "agents"), ({ machine }) => machine);
-  const byAgent = tally(kept("projects", "machines"), ({ tool }) => tool);
+  const byGroup = tally(rows ?? [], ({ project }) => groupOf(places, project), sessionsIn);
+  const byProject = tally(kept("machines", "agents"), ({ project }) => project, sessionsIn);
+  const byMachine = tally(kept("projects", "agents"), ({ machine }) => machine, sessionsIn);
+  const byAgent = tally(kept("projects", "machines"), ({ tool }) => tool, sessionsIn);
 
   const count = <Key>(counts: ReadonlyMap<Key, number>, key: Key) =>
     rows === null ? null : (counts.get(key) ?? 0);
 
   const loose = count(byGroup, ungrouped);
-
-  const options = <Value extends string | null>(
-    counts: ReadonlyMap<string | null, number>,
-    ids: Iterable<Value>,
-    label: (id: Value) => string,
-  ) =>
-    [...new Set(ids)]
-      .map((value) => ({ value, label: label(value), count: count(counts, value) }))
-      .toSorted(byLabel);
 
   return {
     found: rows && total(kept("projects", "machines", "agents")),
@@ -209,8 +189,8 @@ export function describeCounts(
         ? [{ selection: ungrouped, label: "Other projects", count: loose }]
         : []),
     ],
-    projects: options(
-      byProject,
+    projects: facetOptions(
+      rows && byProject,
       [
         ...places.projects.keys(),
         ...(rows === null ? [null] : rows.map(({ project }) => project)),
@@ -218,15 +198,15 @@ export function describeCounts(
       ].filter((project) => inGroup(places, project, group)),
       (id) => projectOf(places, id).name,
     ),
-    machines: options(
-      byMachine,
+    machines: facetOptions(
+      rows && byMachine,
       [
         ...(rows === null ? places.machines.keys() : rows.map(({ machine }) => machine)),
         ...(machines ?? []),
       ].filter(isMachineId),
       (id) => machineName(places, id),
     ),
-    agents: options(byAgent, ["claude-code", "codex"], (tool) => agentNames[tool]),
+    agents: facetOptions(rows && byAgent, ["claude-code", "codex"], (tool) => agentNames[tool]),
   };
 }
 

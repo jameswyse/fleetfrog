@@ -38,6 +38,8 @@ const read = <A>(
   call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
 ) => OwnerClient.use((api) => api.request(owner, call));
 
+export const longestSearch = 200;
+
 export const typedText = (text: typeof SearchText.Type) => Redacted.value(text).trim();
 
 const phrase = (text: typeof SearchText.Type) => {
@@ -45,6 +47,11 @@ const phrase = (text: typeof SearchText.Type) => {
 
   return typed === "" ? {} : { text: typed };
 };
+
+const untilSearched = (
+  result: AsyncResult.AsyncResult<unknown, unknown>,
+  { text }: { readonly text: typeof SearchText.Type },
+) => (typedText(text) !== "" && AsyncResult.isSuccess(result) ? undefined : "30 seconds");
 
 export class ListItems extends Query.InfiniteService<ListItems>()("Library/list", {
   ...options,
@@ -54,8 +61,7 @@ export class ListItems extends Query.InfiniteService<ListItems>()("Library/list"
   key: ({ item }) => item,
   cursor: LibraryCursor,
   next: ({ next }) => Option.fromNullishOr(next),
-  refetchInterval: (result) =>
-    AsyncResult.isSuccess(result) && result.value.length > 1 ? undefined : "30 seconds",
+  refetchInterval: untilSearched,
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, filter, sort }, cursor) =>
@@ -80,7 +86,7 @@ export class CountItems extends Query.Service<CountItems>()("Library/counts", {
     to: LibraryRead.Counts.fields.to,
   },
   success: LibraryCounts,
-  refetchInterval: "30 seconds",
+  refetchInterval: untilSearched,
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, ...during }) =>
