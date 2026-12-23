@@ -493,7 +493,7 @@ export class UserStore extends Context.Service<
                 ) ??
                 all.find(
                   ({ email, oidc }) =>
-                    identity.emailVerified !== false &&
+                    (identity.activating || identity.emailVerified !== false) &&
                     email === identity.email &&
                     (oidc === null || oidc.issuer !== identity.issuer),
                 );
