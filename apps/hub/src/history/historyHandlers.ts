@@ -14,14 +14,7 @@ import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
-import {
-  checkHistoryAccess,
-  listReceipts,
-  moveSession,
-  purgeCount,
-  purgeSession,
-  collectionCounts,
-} from "./manageHistory.ts";
+import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
 import { repositoriesWithoutProject } from "./matchSessions.ts";
 import { readConversation, readEvent, readOutline } from "./readConversation.ts";
 import { findMatches, readSession, searchHistory } from "./readHistory.ts";
@@ -50,7 +43,6 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
           Effect.gen(function* () {
             const caller = yield* CurrentCaller;
             const projects = yield* caller.history;
-            yield* checkHistoryAccess();
 
             return yield* run({ owner: caller.owner, projects });
           }),
@@ -69,8 +61,6 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
             if (intent === "write") {
               yield* caller.write;
             }
-
-            yield* checkHistoryAccess();
 
             return yield* run(caller.owner);
           }),
@@ -96,7 +86,6 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Search: (input) => read((reader) => searchHistory(reader, input)),
       SessionMatches: (input) => read((reader) => findMatches(reader, input)),
       Session: (input) => read((reader) => readSession(reader, input)),
-      Receipts: () => manage(listReceipts, "read"),
       PurgeCount: () => manage(purgeCount, "read"),
       CollectionCounts: () => manage(collectionCounts, "read"),
       RepositoriesWithoutProject: () => manage(repositoriesWithoutProject, "read"),

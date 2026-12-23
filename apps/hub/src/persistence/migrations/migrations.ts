@@ -40,6 +40,7 @@ import { projectProblems } from "./0039_projectProblems.ts";
 import { taggedTitles } from "./0040_taggedTitles.ts";
 import { sessionCopies } from "./0041_sessionCopies.ts";
 import { providerAddress } from "./0042_providerAddress.ts";
+import { removeHistoryQuarantine } from "./0043_removeHistoryQuarantine.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -84,4 +85,5 @@ export const migrations = {
   "0040_taggedTitles": taggedTitles,
   "0041_sessionCopies": sessionCopies,
   "0042_providerAddress": providerAddress,
+  "0043_removeHistoryQuarantine": removeHistoryQuarantine,
 };

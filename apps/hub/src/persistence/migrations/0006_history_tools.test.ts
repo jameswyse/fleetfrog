@@ -8,7 +8,6 @@ import { NativeSessionId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { listReceipts } from "../../history/manageHistory.ts";
 import { readSession } from "../../history/readHistory.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
@@ -47,7 +46,7 @@ const upgrade = upgradedTestDatabase(
 );
 
 test(
-  "an upgrade keeps reassigned sessions and deletion receipts",
+  "an upgrade keeps reassigned and deleted sessions",
   liveEffect(() =>
     Effect.gen(function* () {
       assert.match(yield* readSession({ owner, projects: "all" }, { session }), {
@@ -61,7 +60,10 @@ test(
         },
         events: [{ event: { body: "/pond" } }],
       });
-      assert.deepEqual(yield* listReceipts(owner), [{ owner, session: deleted }]);
+      const sql = yield* SqlClient.SqlClient;
+      assert.deepEqual(yield* sql`select owner,session from history_sessions where purged`, [
+        { owner, session: deleted },
+      ]);
     }).pipe(Effect.provide(upgrade)),
   ),
 );

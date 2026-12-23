@@ -8,7 +8,6 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { listReceipts } from "../../history/manageHistory.ts";
 import { readSession } from "../../history/readHistory.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
@@ -101,7 +100,9 @@ test(
       assert.match(yield* readSession({ owner, projects: [project] }, { session: codex }), {
         session: { events: 5, machine: "shed" },
       });
-      assert.deepEqual(yield* listReceipts(owner), [{ owner, session: purged }]);
+      assert.deepEqual(yield* sql`select owner,session from history_sessions where purged`, [
+        { owner, session: purged },
+      ]);
     }).pipe(Effect.provide(upgrade)),
   ),
 );
