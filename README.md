@@ -83,7 +83,7 @@ Admins can use everything. Users can see everything and fetch, pull, clone, swit
 
 A session lasts 30 days from the last visit.
 
-Once the hub has held a private project, client grant, Library item or session, sign-in stays on for good, even after you delete them. It also stays on while the hub holds a machine's plan limits. You can't turn it off then, and the hub won't start with `FLEETFROG_AUTH_MODE=none`. While sign-in is off, anyone who can open the dashboard can use all of it, including Settings, where they can turn sign-in on and take over an account. The hub collects no sessions or plan limits until it's on.
+Once the hub has held a private project, client grant, Library item or session, sign-in stays on for good, even after you delete them. It also stays on while the hub holds a machine's plan limits. You can't turn it off then, and the hub won't start with `FLEETFROG_AUTH_MODE=none`. If you use a provider, keep **Email and password** on too, so you can still sign in when the provider isn't working. While sign-in is off, anyone who can open the dashboard can use all of it, including Settings, where they can turn sign-in on and take over an account. The hub collects no sessions or plan limits until it's on.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 
