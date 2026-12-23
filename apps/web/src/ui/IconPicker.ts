@@ -6,7 +6,7 @@ import { Upload } from "lucide";
 import { DirectoryIcon } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { imageMediaTypes } from "@fleetfrog/protocol/domain/uploadedImage";
 
-import { Icon } from "./Icon.ts";
+import { FileButton } from "./FileButton.ts";
 import { PickedIcon } from "./PickedIcon.ts";
 import { drawImage } from "./resizeImage.ts";
 import { SymbolGrid } from "./SymbolGrid.ts";
@@ -169,25 +169,14 @@ export const IconPicker = Html.component({
           .class("grid size-11 place-items-center rounded-xl bg-accent-soft text-accent-text")
           .children(PickedIcon(h, { icon, fallback, className: "size-6" })),
         uploads &&
-          h.label
-            .class(
-              "relative inline-flex min-h-10 cursor-pointer items-center gap-2 rounded-md border border-line bg-surface px-3 font-medium focus-within:ring-2 focus-within:ring-accent",
-            )
-            .children(
-              Icon(h, Upload),
-              "Upload image",
-              h.input
-                .class("absolute inset-0 w-full cursor-pointer opacity-0")
-                .attrs({
-                  type: "file",
-                  accept: "image/png,image/jpeg,image/webp",
-                  "aria-label": "Upload image",
-                  "aria-describedby": "image-help",
-                })
-                .disabled(disabled)
-                .value("")
-                .on("change", ({ files }) => Message.PickedFile({ files })),
-            ),
+          FileButton(h, {
+            label: "Upload image",
+            icon: Upload,
+            accept: "image/png,image/jpeg,image/webp",
+            describedBy: "image-help",
+            disabled,
+            onChoose: (files) => Message.PickedFile({ files }),
+          }),
         icon !== null &&
           h.button
             .attr("type", "button")
