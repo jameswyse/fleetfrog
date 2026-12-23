@@ -85,13 +85,13 @@ export const recordingsOfConversation = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const recordings = yield* sql`with recursive recordings as (
-      select member.session,member.started_at
+      select member.session,member.started_at,member.compared_events
       from retained_history_sessions s join retained_history_sessions member
-        on member.session=any(${conversationSessions(sql, reader, "s")})
+        on member.owner=s.owner and member.session=any(${conversationSessions(sql, reader, "s")})
       where s.session=${session} and ${readableBy(sql, reader, "s")}
       union
-      select h.session,h.started_at from retained_history_sessions h
-      join recordings r on h.unplaced_fork_of=r.session
+      select h.session,h.started_at,h.compared_events from retained_history_sessions h
+      join recordings r on h.forked_from=r.session and 0 in (h.compared_events,r.compared_events)
         and (h.started_at=r.started_at or h.started_at is null and h.events<h.target)
       where ${readableBy(sql, reader, "h")}
     )

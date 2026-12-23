@@ -224,6 +224,57 @@ test(
 );
 
 test(
+  "an earlier copy that someone returns to is the latest again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(1));
+
+      const dated = (minute: number, body: string) =>
+        line({ ...common, at: time(minute), kind: "user", body });
+
+      const second = yield* record([...turns(1), dated(20, "Carry on")], { from: first });
+      const row = { conversation: first.id, latest: null };
+      assert.deepEqual(yield* listed(client), [{ ...row, session: second.id }]);
+
+      yield* record([dated(30, "One more thing")], {
+        native: first.native,
+        after: first.position,
+        target: turns(1).length + 1,
+      });
+
+      assert.deepEqual(yield* listed(client), [{ ...row, session: first.id }]);
+    }),
+  ),
+);
+
+test(
+  "a copy that leaves its conversation joins another that holds all its work",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const shared = reply(20, "Plant the reeds");
+      const first = yield* record(turns(1));
+      const second = yield* record([...turns(1), reply(30, "Drain the pond")], { from: first });
+      const third = yield* record([...turns(1), shared, reply(21, "Water them")], { from: first });
+
+      yield* record([shared], {
+        native: first.native,
+        after: first.position,
+        target: turns(1).length + 1,
+      });
+
+      assert.deepEqual(
+        yield* listed(client),
+        bySession([{ session: third.id, conversation: first.id, latest: null }, alone(second.id)]),
+      );
+    }),
+  ),
+);
+
+test(
   "re-uploading the latest copy with other work in it brings the earlier one back as its own row",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -653,6 +704,45 @@ test(
       });
 
       assert.equal(rest.appended._tag, "Held");
+    }),
+  ),
+);
+
+test(
+  "deleting a session that is still uploading includes a copy that finished first",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, rpc, owner, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(2).slice(0, 4), { target: 20 });
+      yield* record(turns(2), { from: first });
+      assert.match(yield* client("Outline", { session: first.id }), { otherCopies: 1 });
+
+      const purge = { _tag: "Purge", session: first.id, otherCopies: 1 };
+      assert.equal((yield* rpc(owner, purge)).outcome, "Success");
+      assert.deepEqual(yield* listed(client), []);
+    }),
+  ),
+);
+
+test(
+  "a session with the same ID in another account doesn't count as a copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, database } = yield* recordings;
+      const { client } = reader;
+      const session = yield* record(turns(1));
+
+      yield* SqlClient.SqlClient.use((sql) =>
+        Effect.andThen(
+          sql`insert into users(id,email,display_name,role,created_at)
+            values ('neighbour','neighbour@example.test','Neighbour','member',now())`,
+          sql`insert into history_sessions(owner,session,machine,events,target,started_at)
+            values ('neighbour',${session.id},'barn',1,1,${time(-5)})`,
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.match(yield* client("Outline", { session: session.id }), { otherCopies: 0 });
     }),
   ),
 );

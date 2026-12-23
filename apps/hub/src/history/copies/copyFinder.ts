@@ -60,7 +60,7 @@ const skipUnique = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
   yield* lockHistory(owner);
 
-  yield* sql`update history_sessions h set compared_events=events,unplaced_fork_of=null
+  yield* sql`update history_sessions h set compared_events=events
     where h.owner=${owner} and h.compared_events<h.events and (
       h.parent is not null
       or h.events=h.target and h.copy_of is null
@@ -160,12 +160,6 @@ const findFront = Effect.fnUntraced(function* (
   recording: Recording,
   sameStart: ReadonlyArray<SameStart>,
 ) {
-  const current = sameStart.find(({ session }) => session === recording.copyOf);
-
-  if (current) {
-    return (yield* holdsWork(owner, { copy: recording, of: current })) ? current : undefined;
-  }
-
   for (const of of sameStart.filter(({ copyOf }) => copyOf === null)) {
     if (
       (yield* holdsWork(owner, { copy: recording, of })) &&
@@ -230,7 +224,7 @@ const joinCopies = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`update history_sessions h set copy_of=${front.session},unshared=j.unshared,
-      compared_events=j.events,unplaced_fork_of=null
+      compared_events=j.events
     from jsonb_to_recordset(${JSON.stringify(joining)}::jsonb)
       as j(session uuid,events integer,unshared integer[])
     where h.owner=${owner} and h.session=j.session`;
@@ -251,7 +245,7 @@ const putInFront = Effect.fnUntraced(function* (
     ) where c.owner=${owner} and c.copy_of=${session} and c.unshared<>'{}'`;
 
   yield* sql`update history_sessions
-    set copy_of=null,unshared='{}',compared_events=${events},unplaced_fork_of=null
+    set copy_of=null,unshared='{}',compared_events=${events}
     where owner=${owner} and session=${session}`;
 });
 
