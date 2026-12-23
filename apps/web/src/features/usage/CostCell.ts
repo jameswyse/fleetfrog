@@ -1,6 +1,11 @@
+import { TriangleAlert } from "lucide";
+
+import { Icon } from "#/ui/Icon.ts";
+
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { AmountFigure } from "./AmountFigure.ts";
 import { seriesFill } from "./UsageChart.ts";
+import { countingText, describeUnpriced } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -54,17 +59,55 @@ export function CostCell<M>(
     compact,
   }: { readonly costs: RecentCosts | null; readonly id: string; readonly compact: boolean },
 ) {
-  const cost = costs?.groups.get(id);
+  const label = h.span.class("text-ink-muted @machines:sr-only").children("Cost ");
 
-  if (costs === null || cost === undefined) {
+  if (costs?._tag === "Unavailable") {
     return h.span
       .key("cost")
-      .class(overviewCell + "text-ink-muted @max-machines:sr-only")
+      .class(overviewCell + "col-span-6 text-ink-muted")
       .children(
-        costs !== null && [
-          h.span.attr("aria-hidden", "true").children("–"),
-          h.span.class("sr-only").children("No usage in the last 30 days"),
-        ],
+        label,
+        h.span
+          .class("@machines:inline-block @machines:first-letter:uppercase")
+          .children("unavailable"),
+      );
+  }
+
+  if (costs === null) {
+    return h.span.key("cost").class(overviewCell + "@max-machines:sr-only");
+  }
+
+  const cost = costs.groups.get(id);
+  const unpriced = cost?.amount.unpriced ?? 0;
+
+  const doubts =
+    [
+      unpriced > 0 && describeUnpriced(unpriced),
+      costs.uncounted > 0 && countingText(costs.uncounted),
+      costs.outdated && "Couldn’t refresh costs. This may be out of date.",
+    ]
+      .filter((doubt) => doubt !== false)
+      .join(" ") || undefined;
+
+  const warning = [
+    costs.outdated && Icon(h, TriangleAlert, "ms-1.5 inline size-3.5 text-changes"),
+    doubts && h.span.class("sr-only").children(` ${doubts}`),
+  ];
+
+  if (cost === undefined) {
+    return h.span
+      .key("cost")
+      .attr("title", doubts)
+      .class(
+        overviewCell +
+          "text-ink-muted " +
+          (costs.outdated ? "col-span-6" : "@max-machines:sr-only"),
+      )
+      .children(
+        label,
+        h.span.attr("aria-hidden", "true").children("–"),
+        h.span.class("sr-only").children("No usage counted in the last 30 days."),
+        warning,
       );
   }
 
@@ -79,12 +122,14 @@ export function CostCell<M>(
     )
     .children(
       h.span
+        .attr("title", doubts)
         .class("min-w-28 shrink-0 whitespace-nowrap @machines:min-w-20 @machines:leading-tight")
         .children(
-          h.span.class("text-ink-muted @machines:sr-only").children("Cost "),
+          label,
           h.span
             .class("font-semibold tabular-nums @machines:text-[0.9375rem] @machines:leading-tight")
             .children(AmountFigure(h, { measure: "cost", amount: cost.amount })),
+          warning,
         ),
       dailyBars(h, {
         days: cost.days,

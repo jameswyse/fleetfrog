@@ -213,7 +213,7 @@ test("[deterministic] regular user can use repositories but cannot open administ
   const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
   await expect(settings.getByRole("link")).toHaveCount(4);
   await settings.getByRole("link", { name: "Clients", exact: true }).click();
-  await expect(screen.getByRole("button", { name: "Connect reader" })).toBeVisible();
+  await expect(screen.getByRole("button", { name: "Create token" })).toBeVisible();
   await settings.getByRole("link", { name: "Audit log", exact: true }).click();
   await expect(screen.getByRole("heading", { name: "Audit log", exact: true })).toBeVisible();
   await expect(screen.getByRole("table")).toBeVisible();

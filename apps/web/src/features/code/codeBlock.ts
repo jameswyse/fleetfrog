@@ -1,4 +1,4 @@
-import { CopyButton } from "#/ui/CopyButton.ts";
+import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 
 import { colourCode } from "./colourCode.ts";
 
@@ -52,7 +52,7 @@ export function codeBlock<M>(
             .attr("dir", "ltr")
             .class("min-w-0 truncate" + (info === null ? "" : " font-mono"))
             .children(info ?? names.get(language ?? "") ?? "Code"),
-          CopyButton(h, { key, props: { label: "Copy code", text: code } }),
+          CopyIconButton(h, { key, props: { label: "Copy code", text: code } }),
         ),
       h.pre
         .attrs({ dir: "ltr", tabindex: "0", role: "region", "aria-label": "Code" })

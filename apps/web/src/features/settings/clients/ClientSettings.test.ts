@@ -5,7 +5,7 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { testSessionHub } from "../../sessions/testSessions.ts";
+import { snapshot, testSessionHub } from "../../sessions/testSessions.ts";
 import { ClientSettings } from "./ClientSettings.ts";
 
 const browserPage = Effect.acquireRelease(
@@ -54,6 +54,63 @@ test(
       yield* release;
       yield* TestHost.settle;
       assert.deepEqual(listed(), ["Workshop", "Orchard notebook"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a client limited to a project names it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, layer } = yield* testSessionHub;
+      const [project] = snapshot.projects;
+      assert(project);
+      grants.push({
+        ...grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"),
+        projects: [project.projectId],
+      });
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text(`Can read ${project.name}`)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a token whose creation wasn't confirmed can be found by the ID in the notice",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, interruptOnly, layer } = yield* testSessionHub;
+      yield* interruptOnly("IssueReader");
+
+      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(layer)),
+      );
+
+      yield* TestHost.settle;
+      yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
+      yield* play.type(HtmlLocator.role("textbox", { name: "Client name" }), "Office");
+      yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
+      yield* TestHost.settle;
+
+      const notice = Locator.and(HtmlLocator.role("status"), Locator.text("didn’t confirm"));
+      const [id] = /[\da-f-]{36}/.exec(Locator.textOf(play.root.get(notice))) ?? [];
+      assert(id);
+
+      const listedId = Locator.and(Locator.tag("code"), Locator.text(id));
+      assert.equal(play.root.query(listedId), undefined);
+
+      yield* TestHost.setVisible(false);
+      grants.push({ ...grant(id, "Office"), signedIn: null });
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert(play.root.query(listedId));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

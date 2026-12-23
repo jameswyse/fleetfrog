@@ -21,14 +21,14 @@ Repeat these steps when you update the hub, then restart any running MCP servers
 
 To try an unreleased hub from a checkout, run `pnpm install --frozen-lockfile` and `pnpm --filter @fleetfrog/cli build` at the repository root. Install `apps/cli/dist/fleetfrog-cli.mjs` as above.
 
-## Connect a reader
+## Create a token
 
-1. Sign in to the dashboard and open **Settings › Clients**. Choose **Connect reader**.
-2. Name the client, choose **Selected projects only** and select the projects to share. The reader can see their Library items, folder paths and repository copies, and the hostname, operating system, hardware, online status and latest reading of the machines they're on. The default selection shares all current and future projects and everything in the Library.
-3. Choose **Review access**, check the selection, then choose **Create token** and **Show token**. Save the token in your secret manager before choosing **Done**. You can only reveal it once.
-4. To let the reader search and read collected conversations, choose **Edit access**, select **Allow reading sessions**, review the projects and choose **Save access**. This can expose prompts and tool results. A reader with session access to all current and future projects can also read your Claude Code, Codex and Grok Build plan limits, credit balance, pay-as-you-go spending and available limit resets.
+1. Sign in to the dashboard and open **Settings › Clients**. Choose **Create token**.
+2. Name the client, choose **Selected projects** and select the projects to share. The client can see their Library items, folder paths and repository copies, and the hostname, operating system, hardware, online status and latest reading of the machines they're on. **All projects** also shares new projects, everything in the Library, every machine's details, and active repository keys and labels across the fleet.
+3. Choose **Create token**, then **Copy token**. If your browser can't copy, choose **Show token**. Save the token in your secret manager before choosing **Done**, because you won't see it again.
+4. To let the client search and read collected conversations, choose **Edit**, select **Allow reading sessions**, then choose **Save access**. This can expose prompts and tool results. A client with selected projects can read a session only if it can read every project the hub recorded for that session. A client with session access to all projects can also read your Claude Code, Codex and Grok Build plan limits, credit balance, pay-as-you-go spending and available limit resets.
 
-Use a separate grant per client so you can revoke each one independently. To remove a client's access, choose **Revoke access**. The hub checks the grant on each call.
+Create a separate token for each client so you can revoke each one independently. To remove a client's access, choose **Revoke**, then **Revoke access**. The hub checks the token on each call.
 
 ## Run a command
 
@@ -84,7 +84,7 @@ fleetfrog-cli record --project-id "$project" --kind result \
   --library '{"item":"5f0c7a52-3c1e-4b8e-9d3a-6f2b1c4d8e90","version":7}'
 ```
 
-To replace a decision or result, pass its `recordId` from `locate` as `--replaces` on a new record of the same kind. The project page shows the five newest records in force. **Show earlier** reveals the rest, including replaced records. Deleting the replacement puts the previous surviving record back in force. Deleting the project removes its records.
+To replace a decision or result, pass its `recordId` from `locate` as `--replaces` on a new record of the same kind. The project page shows the five newest records in force, and **Show all** reveals the rest. A record that replaced others has a link to its earlier versions. Deleting the replacement puts the previous surviving record back in force. Deleting the project removes its records.
 
 FleetFrog looks for the complete `Recorded` reply in collected tool results, even inside wrapper output. A retry returns `Unchanged` and cannot establish a link. A fork can only claim records made after the hub first saw it. If the reply is missing, appears in two unrelated sessions or belongs to a session you can't read, you'll see `source: null`.
 
@@ -106,7 +106,7 @@ fleetfrog-cli report-problem --project-id "$project" \
 fleetfrog-cli problems --project-id "$project" --limit 3
 ```
 
-If you hit a known problem, add to it with its `problemId` instead of a title. Add `--workaround` only if yours is better, because it replaces the one shown.
+If you hit a known problem, add to it with its `problemId` instead of a title. Add `--workaround` only if yours is better, because it replaces the one shown. Only the owner can reword what goes wrong, in the dashboard.
 
 ```bash
 fleetfrog-cli report-problem --project-id "$project" --problem "$problem"

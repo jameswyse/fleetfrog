@@ -4,7 +4,7 @@ The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent
 
 ## Connect a client
 
-1. In FleetFrog, open **Settings › Clients** and copy the MCP address, such as `https://hub.example.com/mcp`. Use the address you open the dashboard at, because the links agents give you start with it.
+1. In FleetFrog, open **Settings › Clients** and choose **Copy address** to get the MCP address, such as `https://hub.example.com/mcp`. Use the address you open the dashboard at, because the links agents give you start with it.
 2. Add that address to the client. The client opens a FleetFrog page in your browser.
 3. Sign in if FleetFrog asks. Check the address that will receive access, choose what the client can do, then choose **Allow access**.
 
@@ -15,7 +15,7 @@ Every client you allow can read all your current and future projects, everything
 
 Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, close the page, because allowing it would give them access.
 
-The client then appears in **Settings › Clients**. Change what it can read there, or choose **Revoke access** to cut it off at once. Its access doesn't expire, and it continues after you sign out or change your password. It ends if your account is deleted.
+The client then appears in **Settings › Clients**. Choose **Edit** to change what it can read, or **Revoke** to cut it off at once. Every agent using the client shares its access. Its access doesn't expire, and it continues after you sign out or change your password. It ends if your account is deleted.
 
 Dashboard sign-in must be on. Use the hub's HTTPS address unless the client runs on the hub's own machine. Most clients refuse to sign in over plain HTTP, and one that doesn't sends its token where others on the network can read it. To limit a client to selected projects, [use a token](#use-a-token-instead).
 
@@ -52,7 +52,7 @@ The hub refuses any MCP request with an `Origin` header, so a web page can't con
 
 ## Tell your agents when to use it
 
-An agent can connect to FleetFrog and still forget to look there. **Settings › Clients** has a short set of **Agent instructions** that tell it when to. Choose **Copy instructions**, paste them into your own global instructions, and delete any lines you don't want. Claude Code reads `~/.claude/CLAUDE.md` and Codex reads `~/.codex/AGENTS.md`.
+An agent can connect to FleetFrog and still forget to look there. **Settings › Clients** has a short set of **Agent instructions** that tell it when to. Choose **Copy instructions**, or **Show instructions** to read them first. Paste them into your own global instructions, and delete any lines you don't want. Claude Code reads `~/.claude/CLAUDE.md` and Codex reads `~/.codex/AGENTS.md`.
 
 Keep them out of a project's repository, because other people who work on it may not have FleetFrog. FleetFrog never writes them anywhere itself.
 
@@ -60,7 +60,9 @@ The instructions tell the agent to call `guide`, which explains how to pick up a
 
 ## Use a token instead
 
-Use a token for a client that can't sign in, or to limit a client to selected projects. Follow [Connect a reader](cli.md#connect-a-reader), and use a separate token for each client. To let the agent search earlier work, choose **Edit access** and select **Allow reading sessions**.
+Use a token for a client that can't sign in, or to limit a client to selected projects. Follow [Create a token](cli.md#create-a-token), and use a separate token for each client. To let the agent search earlier work, choose **Edit** and select **Allow reading sessions**.
+
+To use a token with `fleetfrog-cli`, follow [Run a command](cli.md#run-a-command).
 
 Any client works if it can send this header with each request:
 
@@ -104,7 +106,7 @@ Agents often work around something broken in a project without saying so. These 
 - `problems` lists a project's problems, open ones first and the most reported at the top. Ask "Fix the top three problems in this project" and the agent can start from there.
 - `fix-problem` marks one as fixed, with a note about how. The client must be allowed to edit projects.
 
-Review them under **Problems** on the project page, where only you can decide that one isn't worth fixing.
+Review them under **Problems** on the project page. You can add your own there or reword one, and only you can decide that one isn't worth fixing.
 
 Search matches a phrase exactly, ignoring case. A word or two that someone probably used works better than a description. `history-sessions` and `history-search` return 10 results unless the agent sets `limit`, up to 50.
 

@@ -1,0 +1,42 @@
+import { Schema } from "effect";
+import { Query } from "effect/ui";
+
+import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { stayRefused } from "#/rpc/stayRefused.ts";
+import { ProjectProblem, ProjectRecord, RecordTarget } from "@fleetfrog/protocol/projects";
+
+export const recordsOf = { owner: Schema.String, projectId: RecordTarget.fields.projectId };
+
+const options = {
+  args: recordsOf,
+  error: ClientError,
+  staleTime: "30 seconds",
+  refetchInterval: "30 seconds",
+  idleTimeToLive: "30 seconds",
+} as const;
+
+export class ReadRecords extends Query.Service<ReadRecords>()("Projects/records", {
+  ...options,
+  success: Schema.Array(ProjectRecord),
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, projectId }) =>
+      OwnerClient.use((api) =>
+        api.request(owner, (client) => client("ReadRecords", { projectId, earlier: true })),
+      ),
+    ),
+  );
+}
+
+export class ReadProblems extends Query.Service<ReadProblems>()("Projects/problems", {
+  ...options,
+  success: Schema.Array(ProjectProblem),
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, projectId }) =>
+      OwnerClient.use((api) =>
+        api.request(owner, (client) => client("ReadProblems", { projectId })),
+      ),
+    ),
+  );
+}

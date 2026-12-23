@@ -3,7 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
-import { copyButton, copyFinished, CopyOutcome, forgetCopy } from "#/ui/CopyButton.ts";
+import { copyIconButton, copyFinished, CopyOutcome, forgetCopy } from "#/ui/CopyIconButton.ts";
 import { copyText } from "#/ui/copyText.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
@@ -67,6 +67,6 @@ export const CopyMessage = Html.component({
           : $.evolve({ outcome }).run(forgetCopy(Message.Finished({ outcome: "idle" }))),
     },
     view: (h, { outcome }) =>
-      copyButton(h, { label: h.props.label, outcome, onPress: Message.Pressed() }),
+      copyIconButton(h, { label: h.props.label, outcome, onPress: Message.Pressed() }),
   })
   .pipe(Component.provide(CopyWhole.layer));
