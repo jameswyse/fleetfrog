@@ -39,6 +39,7 @@ for (const [service, revision] of [
 }
 
 const backup = await step("The installation was backed up", () => {
+  hub.compose(["exec", "-T", "hub", "fleetfrog-hub", "set-up-code"]);
   hub.compose(["stop", "hub"]);
 
   return {

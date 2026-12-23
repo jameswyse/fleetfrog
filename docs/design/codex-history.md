@@ -158,7 +158,7 @@ After deletion, open **Settings › Sessions** and download `purges.json` under 
 
 A backup doesn't know about sessions, clients and machines removed after it was taken. These two scripts from [`apps/hub/sql`](../../apps/hub/sql) remove them again before anyone can use the restored copy. They only list people, whom you remove in the dashboard at its last step. Run them at step 2 of [Restore](../hosting.md#restore), while only Postgres is running. Run the commands below in the installation's folder, with `checkout` set to a FleetFrog checkout of the same version.
 
-The first script clears dashboard sessions and client grants, and blocks history access and collection.
+The first script clears dashboard sessions, client grants and any unused set-up code, and blocks history access and collection.
 
 ```sh
 docker compose exec -T postgres psql -X -U fleetfrog fleetfrog < "$checkout/apps/hub/sql/quarantine.sql"
