@@ -62,7 +62,7 @@ const UpgradeBehindStartingPage = Layer.effectDiscard(
 
 export const maxMessageSize = 128 * 1024 * 1024;
 
-const queryPlanning = { jit: "off", plan_cache_mode: "force_custom_plan" };
+const withoutCompiling = { jit: "off" };
 const stoppingWithTheHub = { client_connection_check_interval: "10s" };
 
 const createSchemas = Effect.gen(function* () {
@@ -114,7 +114,7 @@ export const HubConnection = Layer.unwrap(
         ...login,
         maxMessageSize,
         startupParameters: {
-          ...queryPlanning,
+          ...withoutCompiling,
           ...stoppingWithTheHub,
           search_path: "hub, public",
         },
@@ -140,7 +140,7 @@ export const DisposableClient = Layer.unwrap(
 
     const client = PgClient.layer({
       url,
-      startupParameters: { ...queryPlanning, search_path: `${schema}, public` },
+      startupParameters: { ...withoutCompiling, search_path: `${schema}, public` },
       maxConnections: 4,
       maxMessageSize,
     });

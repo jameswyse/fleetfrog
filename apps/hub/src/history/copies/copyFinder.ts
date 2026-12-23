@@ -129,6 +129,12 @@ const eventsOf = (
   sql`select ordinal,kind,body,details::json->>'call' as call from history_events
     where owner=${owner} and session=${session} and ordinal<${events} and ${kinds}`;
 
+const withoutNestedLoops = Effect.fnUntraced(function* <A, E, R>(compare: Effect.Effect<A, E, R>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql.withTransaction(Effect.andThen(sql`set local enable_nestloop to off`, compare));
+});
+
 const holdsWork = Effect.fnUntraced(function* (owner: UserId, { copy, of }: Copy) {
   const sql = yield* SqlClient.SqlClient;
   const calls = sql`kind='call'`;
@@ -151,7 +157,7 @@ const holdsWork = Effect.fnUntraced(function* (owner: UserId, { copy, of }: Copy
     ) limit 1`;
 
   return ownCall.length === 0;
-});
+}, withoutNestedLoops);
 
 const readUnshared = Effect.fnUntraced(function* (owner: UserId, { copy, of }: Copy) {
   const sql = yield* SqlClient.SqlClient;
@@ -164,7 +170,7 @@ const readUnshared = Effect.fnUntraced(function* (owner: UserId, { copy, of }: C
     ) order by own.ordinal`.pipe(Effect.flatMap(decodeOrdinals));
 
   return unshared.map(({ ordinal }) => ordinal);
-});
+}, withoutNestedLoops);
 
 const findFront = Effect.fnUntraced(function* (
   owner: UserId,
@@ -258,7 +264,7 @@ const putInFront = Effect.fnUntraced(function* (
   yield* sql`update history_sessions
     set copy_of=null,unshared='{}',compared_events=${events}
     where owner=${owner} and session=${session}`;
-});
+}, withoutNestedLoops);
 
 const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Recording) {
   const sql = yield* SqlClient.SqlClient;
