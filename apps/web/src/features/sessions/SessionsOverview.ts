@@ -8,6 +8,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -19,7 +20,7 @@ import {
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
 
-import { emptyPanel, facetChips, showMore } from "../overview/overviewFeedback.ts";
+import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
 import { ViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
@@ -288,11 +289,7 @@ export const SessionsOverview = Html.component({
 
       const found = counted.found === null || searching ? null : plural(counted.found, "session");
 
-      const status = tooShort
-        ? `Type at least ${minSearchLength} characters to search.`
-        : searching
-          ? "Searching…"
-          : found;
+      const status = tooShort ? `Type at least ${minSearchLength} characters to search.` : found;
 
       const sections = list === null || day === null ? [] : sessionDays(list.items, day);
 
@@ -338,7 +335,11 @@ export const SessionsOverview = Html.component({
           .attr("role", "status")
           .class("sr-only")
           .children(
-            tooShort || searching ? status : narrowed && found !== null && `${found} found`,
+            tooShort
+              ? status
+              : searching
+                ? searchingStatus(h)
+                : narrowed && found !== null && `${found} found`,
           ),
         (narrowed || tooShort) &&
           facetChips(h, {
@@ -362,13 +363,7 @@ export const SessionsOverview = Html.component({
               h.p.attr("role", "alert").children(describeFailure(failure, "load sessions")),
               Button(h, { onPress: Message.Retried() }).children("Try again"),
             ),
-        failure === undefined &&
-          list === null &&
-          !nothing &&
-          h.p
-            .key("loading")
-            .class("py-16 text-center text-sm text-ink-muted")
-            .children("Loading sessions…"),
+        failure === undefined && list === null && !nothing && pageLoading(h),
         list !== null &&
           day !== null &&
           filter !== null &&

@@ -58,6 +58,8 @@
   /* The main header's height once it fits on one row, so panels can sit just below it. */
   --app-header-height: 3.8125rem;
 
+  --loading-delay: 1s;
+
   --canvas: light-dark(var(--neutral-97), var(--neutral-18));
   --surface: light-dark(var(--neutral-100), var(--neutral-22));
   --surface-raised: light-dark(var(--neutral-99), var(--neutral-25));
@@ -246,6 +248,122 @@
   .rise-in {
     animation: rise-in 500ms cubic-bezier(0.2, 0, 0, 1) both;
   }
+}
+
+@keyframes appear {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes reveal {
+  from {
+    visibility: hidden;
+  }
+}
+
+.appears-late,
+.page-loader > p,
+:fullscreen [data-loading="pane"]::after {
+  animation:
+    appear 300ms ease-out var(--loading-delay) both,
+    reveal 1ms linear var(--loading-delay) both;
+}
+
+.page-loader {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  pointer-events: none;
+}
+
+.page-loader > p {
+  display: none;
+  justify-items: center;
+  gap: 0.875rem;
+  color: var(--ink-muted);
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+}
+
+.page-loader > p::before,
+.page-loader > p::after {
+  content: "";
+  grid-area: 1 / 1;
+  width: 4rem;
+  height: 4rem;
+}
+
+.page-loader > p::before {
+  @apply motion-safe:animate-spin;
+  border: 3px solid color-mix(in srgb, var(--accent) 18%, transparent);
+  border-top-color: var(--accent);
+  border-radius: 50%;
+}
+
+.page-loader > p::after {
+  background: url("./ui/frog.svg") center / 2.125rem no-repeat;
+}
+
+body:has(> #root:empty, [data-loading]) .page-loader > p {
+  display: grid;
+}
+
+[data-loading="settings"],
+[data-loading="pane"] {
+  anchor-name: --loading;
+}
+
+body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
+  position-anchor: --loading;
+  inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+}
+
+@media (width < 48rem) {
+  :root:not([data-opens-settings]) body:has(main [data-loading="settings"]) .page-loader {
+    position-anchor: --loading;
+    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+  }
+
+  :root[data-opens-settings] #content > :has([data-loading="settings"]) {
+    visibility: hidden;
+  }
+
+  :root[data-opens-settings] #content > :has([data-loading="settings"]) h1 {
+    visibility: visible;
+    opacity: 0;
+  }
+}
+
+@media (width >= 48rem) {
+  :root[data-opens-settings] body:has(> #root:empty) .page-loader,
+  body:has([data-loading="settings"]) .page-loader {
+    left: 16rem;
+  }
+}
+
+:fullscreen [data-loading="pane"] {
+  display: grid;
+  place-content: center;
+  color: var(--ink-muted);
+}
+
+:fullscreen [data-loading="pane"]::after {
+  content: "Loading…";
+}
+
+[data-loading="settings"] ~ * {
+  visibility: hidden;
+}
+
+#content > :has([data-loading="page"]) {
+  visibility: hidden;
+}
+
+#content > :has([data-loading="page"]) h1 {
+  visibility: visible;
+  opacity: 0;
 }
 
 [data-color="rose"] {

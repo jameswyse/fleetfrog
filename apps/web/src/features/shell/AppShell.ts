@@ -5,7 +5,7 @@ import { Html } from "effect/ui/html";
 
 import { page } from "#/app/page.ts";
 import { startPage } from "#/app/redirectFor.ts";
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, besideSettingsMenu } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Logo } from "#/ui/Logo.ts";
@@ -75,7 +75,7 @@ export const AppShell = Html.component({
         upgradeNotice ||
           h.p
             .attr("role", "status")
-            .class("p-6 text-sm text-ink-muted")
+            .class("grid min-h-dvh place-content-center p-6 text-center text-sm text-ink-muted")
             .children("Can't check your sign-in status. Retrying…"),
       );
     }
@@ -106,7 +106,7 @@ export const AppShell = Html.component({
 
     const body = page(h, route, user, pageRevision);
 
-    const withSidebar = path.startsWith("/settings/");
+    const withSidebar = besideSettingsMenu(route);
 
     return h.div.class("flex min-h-dvh flex-col has-[[data-fills-viewport]]:h-dvh").children(
       h.a

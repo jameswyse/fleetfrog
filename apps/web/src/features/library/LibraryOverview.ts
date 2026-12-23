@@ -8,13 +8,14 @@ import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
 import { LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
-import { emptyPanel, facetChips, showMore } from "../overview/overviewFeedback.ts";
+import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, sortControl, ViewMenu } from "../overview/overviewMenus.ts";
 import { addButtonClass, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -290,12 +291,14 @@ export const LibraryOverview = Html.component({
         h.p
           .attr("role", "status")
           .class("sr-only")
-          .children(searching ? "Searching…" : narrowed && found !== null && `Found ${found}`),
+          .children(
+            searching ? searchingStatus(h) : narrowed && found !== null && `Found ${found}`,
+          ),
         narrowed &&
           facetChips(h, {
             facets,
             searching,
-            status: searching ? "Searching…" : found,
+            status: found,
             onRemove: (patch) => Message.RemovedFilter({ patch }),
           }),
         saved._tag === "Failed" &&
@@ -307,12 +310,7 @@ export const LibraryOverview = Html.component({
           onRetry: Message.Retried(),
         }),
         failed,
-        failure === undefined &&
-          list === null &&
-          h.p
-            .key("loading")
-            .class("py-16 text-center text-sm text-ink-muted")
-            .children("Loading the Library…"),
+        failure === undefined && list === null && pageLoading(h),
         list !== null &&
           list.items.length > 0 &&
           (view.layout === "grid"

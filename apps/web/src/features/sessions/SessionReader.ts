@@ -11,6 +11,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
+import { pageLoading, paneLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
@@ -144,9 +145,9 @@ function settledValue<A>(result: AsyncResult.AsyncResult<A, ClientError>) {
   return result.waiting ? null : loadedValue(result);
 }
 
-function describeMatches(count: number | null, current: number | null) {
+function describeMatches<M>(h: Html.H<M>, count: number | null, current: number | null) {
   if (count === null) {
-    return "Searching this session…";
+    return h.span.class("appears-late").children("Searching this session…");
   }
 
   if (count === 0) {
@@ -183,6 +184,7 @@ export const SessionReader = Html.component({
     keepFocus: Schema.Boolean,
     listed: Schema.Boolean,
     refused: Schema.Boolean,
+    opened: Schema.Boolean,
     notice: Schema.String,
   }),
   message: Message,
@@ -242,6 +244,7 @@ export const SessionReader = Html.component({
       keepFocus: false,
       listed: false,
       refused: false,
+      opened: viewOf(props.route) !== "conversation",
       notice: "",
     }),
     onPropsChange: ({ route }, previous) =>
@@ -285,7 +288,7 @@ export const SessionReader = Html.component({
       Loaded: ($, { refused }) => {
         const { at } = $.props.route.search;
         const { conversation } = $.queries;
-        const next = $.evolve({ refused });
+        const next = $.evolve({ refused, opened: true });
 
         if (!$.model.locating || at === undefined || !AsyncResult.isSuccess(conversation)) {
           return next;
@@ -382,7 +385,7 @@ export const SessionReader = Html.component({
           refreshSessions.make({}),
         ),
     },
-    view: (h, { start, listed, refused, notice }) => {
+    view: (h, { start, listed, refused, opened, notice }) => {
       const { owner, purges, route, overview, text } = h.props;
       const { sessions, projects } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
@@ -413,10 +416,7 @@ export const SessionReader = Html.component({
           panel: [
             backLink,
             failure === undefined
-              ? h.p
-                  .key("loading")
-                  .class("flex items-center gap-2 text-ink-muted")
-                  .children(Spinner(h), "Loading session…")
+              ? pageLoading(h)
               : h.div
                   .key("failure")
                   .class("space-y-3")
@@ -722,7 +722,7 @@ export const SessionReader = Html.component({
                       .children(
                         AsyncResult.isFailure(found)
                           ? describeFailure(failureOf(found) ?? null, "search this session")
-                          : describeMatches(hits?.length ?? null, exact ? hit : null),
+                          : describeMatches(h, hits?.length ?? null, exact ? hit : null),
                       ),
                     failureOf(found) !== undefined &&
                       failureOf(found)?._tag !== "Denied" &&
@@ -785,11 +785,7 @@ export const SessionReader = Html.component({
                 earlier ? "Show the previous prompt" : "Show the start of the session",
               ),
           loaded === null
-            ? !timed &&
-              h.p
-                .key("loading")
-                .class("flex items-center gap-2 text-ink-muted")
-                .children(Spinner(h), "Loading conversation…")
+            ? !timed && (opened ? paneLoading(h) : pageLoading(h))
             : loaded.items.length === 0
               ? h.p
                   .key("empty")

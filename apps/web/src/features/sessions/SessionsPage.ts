@@ -79,13 +79,12 @@ export const SessionsPage = Html.component({
         .class("sr-only")
         .children("Sessions");
 
-      if (failure?._tag === "Denied") {
+      if (failure !== undefined) {
         return page.children(alert, heading);
       }
 
       return route._tag === "Session"
         ? page.children(
-            alert,
             SessionReader(h, {
               key: route.params.session,
               props: {
@@ -97,7 +96,7 @@ export const SessionsPage = Html.component({
               },
             }),
           )
-        : page.children(alert, heading, h.children.overview());
+        : page.children(heading, h.children.overview());
     },
   })
   .pipe(Component.provide(Purges.layer));

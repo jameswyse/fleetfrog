@@ -4,6 +4,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Button, Spinner } from "#/ui/Button.ts";
+import { LineLoading } from "#/ui/Loading.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 
@@ -106,9 +107,7 @@ const EventWindows = Html.component({
       }
 
       if (!AsyncResult.isSuccess(event)) {
-        return h.p
-          .class("flex items-center gap-2 text-sm text-ink-muted")
-          .children(Spinner(h), "Loading…");
+        return h.p.class("text-sm text-ink-muted").children(LineLoading(h, "Loading…"));
       }
 
       const { pages, more } = event.value;

@@ -5,7 +5,7 @@ import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
-import { Hub, LiveRuns } from "#/rpc/Hub.ts";
+import { Hub, LiveRuns, LiveFleet } from "#/rpc/Hub.ts";
 import { admin as ada, testDashboard } from "#/rpc/testDashboard.ts";
 import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
 import {
@@ -148,7 +148,9 @@ test(
 
 test("the audit log distinguishes an empty log, no matches and an unavailable log", () => {
   const scene = HtmlScene.start(AuditLogPage, { route: AppRoute.AuditLog() });
-  assert(scene.query(Locator.text("Loading…")));
+  assert(scene.query(Locator.attr("data-loading", "settings")));
+  scene.loaded("fleet", { status: "Reconnecting", snapshot: null });
+  assert(scene.query(Locator.text("Can't reach the hub")));
   scene.loaded("page", { _tag: "Ready", value: { entries: [], hasMore: false } });
   assert(scene.query(Locator.text("Nothing recorded yet")));
   scene.loaded("page", { _tag: "Failed", retrying: true, message: "Try again." });
@@ -257,6 +259,7 @@ test(
         Layer.mergeAll(
           Router.memory({ ...routing, url: AppRoute.print(route) }),
           Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
           TestHost.layer(),
         ),
       );
@@ -291,7 +294,7 @@ test(
         payload: { filter: { outcomes: ["Failed"] } },
       });
       assert.equal(play.root.query(renamed), undefined);
-      assert(play.root.query(Locator.text("Loading…")));
+      assert(play.root.query(Locator.attr("data-loading", "settings")));
     }),
   ),
 );
@@ -310,7 +313,12 @@ test(
       const url = AppRoute.print(route);
 
       const context = yield* Layer.build(
-        Layer.mergeAll(Router.memory({ ...routing, url }), Layer.mock(Hub, hub), TestHost.layer()),
+        Layer.mergeAll(
+          Router.memory({ ...routing, url }),
+          Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
+          TestHost.layer(),
+        ),
       );
 
       const play = yield* HtmlPlay.make(AuditLogPage, { route }).pipe(Effect.provide(context));
@@ -336,6 +344,7 @@ test(
             Layer.mergeAll(
               Router.memory({ ...routing, url: AppRoute.print(history) }),
               Layer.mock(Hub, hub),
+              LiveFleet.toLayer(() => Stream.never),
               TestHost.layer(),
             ),
           ),
@@ -377,7 +386,7 @@ test(
 );
 
 test("the audit log links past the most entries it can show at once, and back to the newest", () => {
-  const scene = HtmlScene.start(AuditLogPage, { route: history });
+  const scene = HtmlScene.start(AuditLogPage, { route: history }).keepPending("fleet");
 
   const page = {
     _tag: "Ready",

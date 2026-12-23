@@ -1,5 +1,44 @@
+import { AsyncResult } from "effect/reactivity";
+
+import { pageLoading, settingsLoading } from "./Loading.ts";
+
 import type { Html } from "effect/ui/html";
 
-export function waitingForHub<M>(h: Html.H<M>) {
-  return h.p.class("py-16 text-center text-sm text-ink-muted").children("Waiting for the hub…");
+import type { HubState } from "#/rpc/Hub.ts";
+
+function hubNotice<M>(h: Html.H<M>, title: string, text: string) {
+  return h.div
+    .class("mx-auto max-w-md px-4 py-24 text-center")
+    .children(
+      h.h2.class("text-lg font-semibold").children(title),
+      h.p.class("mt-2 text-sm text-ink-muted").children(text),
+    );
+}
+
+export function waitingForHub<M>(
+  h: Html.H<M>,
+  hub: AsyncResult.AsyncResult<HubState>,
+  place: "page" | "settings",
+) {
+  const status = AsyncResult.isSuccess(hub) ? hub.value.status : "Connecting";
+
+  switch (status) {
+    case "Connecting":
+    case "Live":
+      return place === "page" ? pageLoading(h) : settingsLoading(h);
+    case "Reconnecting":
+      return hubNotice(
+        h,
+        "Can't reach the hub",
+        "The dashboard will reconnect as soon as the hub is running again.",
+      );
+    case "Outdated":
+      return hubNotice(h, "FleetFrog was updated", "Reload to open this page.");
+
+    default: {
+      const _exhaustive: never = status;
+
+      return _exhaustive;
+    }
+  }
 }

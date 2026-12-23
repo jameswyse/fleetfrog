@@ -72,7 +72,7 @@ export const MachinePage = Html.component({
     const snapshot = currentSnapshot(h.queries.fleet);
 
     if (snapshot === null) {
-      return waitingForHub(h);
+      return waitingForHub(h, h.queries.fleet, "page");
     }
 
     const { fleet, receivedAt } = snapshot;

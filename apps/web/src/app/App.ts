@@ -8,9 +8,10 @@ import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
 import { AppShell, Reload } from "#/features/shell/AppShell.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
+import { pageLoading, settingsLoading } from "#/ui/Loading.ts";
 
 import { redirectFor } from "./redirectFor.ts";
-import { AppRoute, titles } from "./routes.ts";
+import { AppRoute, besideSettingsMenu, titles } from "./routes.ts";
 
 class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLocation", {
   args: { href: Schema.String },
@@ -34,9 +35,13 @@ const Redirect = Html.component({
   .make({
     init: ($) => $.set(null).run(ReplaceLocation.make($.props).pipe(Command.asNoop)),
     update: () => null,
-    view: (h) => h.div(),
+    view: (h) => pageLoading(h),
   })
   .pipe(Component.provide(ReplaceLocation.layer));
+
+function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
+  return besideSettingsMenu(route) ? settingsLoading(h) : pageLoading(h);
+}
 
 function shellKey(route: AppRoute, owner: ReturnType<typeof viewer>) {
   return route._tag === "Authentication" ? "authentication" : (owner ?? "open");
@@ -83,7 +88,7 @@ export const App = Html.component({
     const current = h.queries.session;
 
     if (!AsyncResult.isSuccess(current) || current.value._tag === "Loading") {
-      return h.div();
+      return firstLoading(h, route);
     }
 
     const state = current.value;
@@ -113,7 +118,7 @@ export const App = Html.component({
     if (state._tag === "SignedOut") {
       return route._tag === "Login"
         ? LoginPage(h, { props: { route, methods: state.methods } })
-        : h.div();
+        : pageLoading(h);
     }
 
     if (route._tag === "ClientSignIn" && state._tag !== "Unreachable") {

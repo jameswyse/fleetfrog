@@ -9,6 +9,7 @@ import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoading, PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
@@ -97,7 +98,7 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
 
 export const LibraryTrash = Html.component({
   name: "LibraryTrash",
-  props: Schema.Struct({ owner: Schema.String }),
+  props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
   model: Schema.Struct({
     erasing: Schema.NullOr(Erasure),
     done: Schema.NullOr(Schema.String),
@@ -161,10 +162,7 @@ export const LibraryTrash = Html.component({
               ),
           failure === undefined &&
             entries === null &&
-            h.p
-              .key("loading")
-              .class("py-8 text-center text-sm text-ink-muted")
-              .children("Loading the trash…"),
+            (h.props.holdsPage ? pageLoading(h) : PanelLoading(h, "Loading the trash…")),
           entries !== null &&
             (entries.length === 0
               ? emptyTrash(h, "Nothing from your Library is in the trash.")

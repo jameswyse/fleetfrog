@@ -1,5 +1,5 @@
-import { Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { paneLoading } from "#/ui/Loading.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -24,8 +24,4 @@ export const previewNotice = <M>(
       action,
     );
 
-export const previewLoading = <M>(h: Html.H<M>) =>
-  h.p
-    .key("loading")
-    .class("grid size-full place-content-center p-6 text-ink-muted")
-    .children(h.span.class("flex items-center gap-2").children(Spinner(h), "Loading…"));
+export const previewLoading = <M>(h: Html.H<M>) => paneLoading(h, "size-full");

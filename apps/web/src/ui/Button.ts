@@ -39,10 +39,10 @@ export function Button<M>(
   );
 }
 
-export function Spinner<M>(h: Html.H<M>, className = "") {
+export function Spinner<M>(h: Html.H<M>, className = "", size = "size-3") {
   return h.span
     .attr("aria-hidden", "true")
     .class(
-      `inline-block size-3 shrink-0 rounded-full border-2 border-current border-e-transparent opacity-70 motion-safe:animate-spin ${className}`,
+      `inline-block ${size} shrink-0 rounded-full border-2 border-current border-e-transparent opacity-70 motion-safe:animate-spin ${className}`,
     );
 }

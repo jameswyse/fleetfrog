@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Dialog } from "#/ui/Dialog.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
   BatchId,
@@ -134,7 +135,7 @@ const Panel = Html.component({
         onClose: Message.Closed(),
         content: [
           state === null
-            ? h.p.class("text-sm text-ink-muted").children("Loading…")
+            ? PanelLoading(h, "Loading this action…")
             : state._tag === "Failed"
               ? h.p.attr("role", "alert").class("text-sm text-danger").children(state.message)
               : batchDetails(h, state.value),

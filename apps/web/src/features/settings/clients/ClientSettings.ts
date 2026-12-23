@@ -4,6 +4,7 @@ import { Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { settingsLoading } from "#/ui/Loading.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
@@ -98,7 +99,13 @@ export const ClientSettings = Html.component({
       const { projects, grants } = h.queries;
       const data = settled(projects);
       const clients = AsyncResult.isSuccess(grants) ? grants.value : null;
-      const loading = !denied && (projects.waiting || (grants.waiting && !clients));
+
+      const loading =
+        !denied &&
+        !client &&
+        !AsyncResult.isFailure(projects) &&
+        !AsyncResult.isFailure(grants) &&
+        (AsyncResult.isInitial(projects) || AsyncResult.isInitial(grants));
 
       const retry = (message: string) =>
         h.div
@@ -145,17 +152,16 @@ export const ClientSettings = Html.component({
         title: "Clients",
         heading,
         content: [
-          h.div.class("space-y-4 text-sm wrap-anywhere").children(
-            h.div
-              .class("empty:sr-only")
-              .attr("role", "status")
-              .children(loading ? "Loading clients…" : notice),
-            !denied &&
-              !client &&
-              AsyncResult.isFailure(projects) &&
-              retry("Couldn’t load project names. You can still manage access."),
-            content(),
-          ),
+          h.div
+            .class("space-y-4 text-sm wrap-anywhere")
+            .children(
+              h.div.class("empty:sr-only").attr("role", "status").children(notice),
+              !denied &&
+                !client &&
+                AsyncResult.isFailure(projects) &&
+                retry("Couldn’t load project names. You can still manage access."),
+              loading ? settingsLoading(h) : content(),
+            ),
         ],
       });
     },

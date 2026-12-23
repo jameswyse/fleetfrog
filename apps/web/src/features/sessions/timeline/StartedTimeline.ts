@@ -5,7 +5,8 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { agentNames } from "#/ui/agentNames.ts";
-import { Button, Spinner } from "#/ui/Button.ts";
+import { Button } from "#/ui/Button.ts";
+import { paneLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
@@ -81,9 +82,7 @@ export const StartedTimeline = Html.component({
       }
 
       if (!AsyncResult.isSuccess(started) || !AsyncResult.isSuccess(prompts)) {
-        return h.p
-          .class("flex items-center gap-2 text-ink-muted")
-          .children(Spinner(h), "Loading sessions…");
+        return paneLoading(h);
       }
 
       if (started.value.length === 0) {

@@ -98,7 +98,7 @@ export const Collection = Html.component({
       const fleet = currentFleet(h.queries.fleet);
 
       if (fleet === null) {
-        return waitingForHub(h);
+        return waitingForHub(h, h.queries.fleet, "settings");
       }
 
       const counts = loadedValue(h.queries.counts);

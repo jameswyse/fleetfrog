@@ -9,6 +9,7 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { pageLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import {
@@ -280,7 +281,10 @@ export const UsageView = Html.component({
 
     const page = h.div.class("w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6").children(
       h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Usage"),
-      LimitsStrip(h, { key: "limits", props: { owner: h.props.owner } }),
+      LimitsStrip(h, {
+        key: "limits",
+        props: { owner: h.props.owner, holdsPage: !AsyncResult.isFailure(usage) },
+      }),
       UsageToolbar(h, {
         range,
         days: chosenDays(route),
@@ -322,24 +326,21 @@ export const UsageView = Html.component({
       }),
     );
 
-    if (AsyncResult.isFailure(usage) && !usage.waiting) {
+    if (AsyncResult.isFailure(usage) && period === null) {
       return page.children(
-        h.div
-          .class("flex flex-col items-center gap-3 py-16 text-ink-muted")
-          .children(
-            h.p.attr("role", "alert").children("Unable to load usage."),
-            Button(h, { onPress: Message.Retried() }).children("Try again"),
-          ),
+        h.div.class("flex flex-col items-center gap-3 py-16 text-ink-muted").children(
+          h.p.attr("role", "alert").children("Unable to load usage."),
+          Button(h, {
+            disabled: usage.waiting,
+            focusableWhenDisabled: true,
+            onPress: Message.Retried(),
+          }).children("Try again"),
+        ),
       );
     }
 
     if (period === null || AsyncResult.isInitial(projects)) {
-      return page.children(
-        h.p
-          .attr("role", "status")
-          .class("py-16 text-center text-ink-muted")
-          .children("Loading usage…"),
-      );
+      return page.children(pageLoading(h));
     }
 
     const replacing =

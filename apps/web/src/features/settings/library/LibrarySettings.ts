@@ -8,6 +8,7 @@ import { Hub } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
+import { settingsLoading } from "#/ui/Loading.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import {
   LibrarySettings as Settings,
@@ -158,15 +159,15 @@ export const LibrarySettings = Html.component({
         content:
           usage === null
             ? [
-                h.p
-                  .key("loading")
-                  .attr("role", AsyncResult.isFailure(read) ? "alert" : "status")
-                  .class("py-16 text-center text-sm text-ink-muted")
-                  .children(
-                    AsyncResult.isFailure(read)
-                      ? "Couldn’t load these settings. FleetFrog tries again every 30 seconds."
-                      : "Loading settings…",
-                  ),
+                AsyncResult.isFailure(read)
+                  ? h.p
+                      .key("failure")
+                      .attr("role", "alert")
+                      .class("py-16 text-center text-sm text-ink-muted")
+                      .children(
+                        "Couldn’t load these settings. FleetFrog tries again every 30 seconds.",
+                      )
+                  : settingsLoading(h),
               ]
             : [
                 usage.unavailable !== null && unavailableNotice(h, usage.unavailable),

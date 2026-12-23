@@ -4,8 +4,8 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Dialog } from "#/ui/Dialog.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
+import { pageLoading } from "#/ui/Loading.ts";
 
-import { icon as glyph } from "./directoryIcons.ts";
 import {
   Message,
   Edit,
@@ -32,22 +32,6 @@ const status = Html.ref("Project status", "div");
 export const focusStatus = HtmlCommand.focus(status, () => Component.noop);
 const heading = Html.ref("Projects", "h1");
 export const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
-
-function loading(h: Html.H<Message>, label: string) {
-  return h.div
-    .class("flex flex-col items-center gap-4 font-medium text-ink-muted")
-    .children(
-      h.div
-        .class("relative grid size-16 place-items-center text-accent-text [&>svg]:size-7")
-        .children(
-          h.span.class(
-            "absolute inset-0 rounded-full border-[3px] border-accent/15 border-t-accent motion-safe:animate-spin",
-          ),
-          glyph(h, "project"),
-        ),
-      label,
-    );
-}
 
 function dialogTitle(page: Page) {
   if (page._tag === "Delete") {
@@ -78,6 +62,7 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
   const { edit, page } = model;
   const denied = edit._tag === "Denied" || AsyncResult.isFailure(result);
   const snapshot = !denied && AsyncResult.isSuccess(result) ? result.value : null;
+  const loading = !denied && AsyncResult.isInitial(result);
   const project = snapshot?.projects.find((p) => p.projectId === projectId);
   const dialog = opensDialog(page);
 
@@ -122,11 +107,7 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
           ),
         denied &&
           "You don't have access to these projects. Sign in again. If you lost a reply, check whether your change was saved before trying again.",
-        !denied &&
-          snapshot === null &&
-          (AsyncResult.isInitial(result)
-            ? loading(h, "Loading projects…")
-            : "Can't reach the hub. Reconnecting…"),
+        !denied && snapshot === null && !loading && "Can't reach the hub. Reconnecting…",
         !denied &&
           Edit.match(edit, {
             Denied: () => null,
@@ -172,7 +153,7 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
   if (snapshot === null) {
     return h.div
       .class("flex flex-1 flex-col items-center justify-center px-4 py-16 text-center text-sm")
-      .children(title, feedback);
+      .children(title, feedback, loading && pageLoading(h));
   }
 
   const deleting = page._tag === "Delete" && projectId !== null;

@@ -370,7 +370,8 @@ export const ClientSignInPage = Html.component({
                 .class(checking ? "text-ink-muted" : "sr-only")
                 .children(
                   AsyncResult.match(review, {
-                    onInitial: () => (checking ? "Checking this request…" : ""),
+                    onInitial: () =>
+                      checking && h.span.class("appears-late").children("Checking this request…"),
                     onFailure: () => "The request check failed.",
                     onSuccess: () => "Request checked.",
                   }),

@@ -6,7 +6,9 @@ import { Html, HtmlSubscription } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { pageLoading } from "#/ui/Loading.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
 import { findGridCell } from "./gridMessages.ts";
@@ -189,17 +191,7 @@ export const RepositoriesPage = Html.component({
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
 
       if (!state?.snapshot) {
-        if (state?.status === "Outdated") {
-          return EmptyState(h, "FleetFrog was updated", [
-            "Reload the page to see your repositories.",
-          ]);
-        }
-
-        return state?.status === "Reconnecting"
-          ? EmptyState(h, "Can't reach the hub", [
-              "The dashboard will reconnect as soon as the hub is running again.",
-            ])
-          : EmptyState(h, "Connecting to the hub…", ["Loading your fleet."]);
+        return waitingForHub(h, hub, "page");
       }
 
       const { fleet, receivedAt } = state.snapshot;
@@ -227,10 +219,7 @@ export const RepositoriesPage = Html.component({
       }
 
       if (!AsyncResult.isSuccess(layout)) {
-        return h.p
-          .attr("role", "status")
-          .class("p-6 text-sm text-ink-muted")
-          .children("Loading your fleet.");
+        return pageLoading(h);
       }
 
       const { search } = h.props.route;

@@ -5,10 +5,12 @@ import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { signInFailureMessage } from "#/features/account/signInFailures.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
 import { save, SaveState, SaveStatus } from "../SaveState.ts";
@@ -45,6 +47,7 @@ export const AuthenticationSettings = Html.component({
   }),
   message: Message,
   queries: {
+    fleet: fleetQuery,
     auth: { query: LiveAuth, args: () => ({}) },
     session: { query: CurrentSession, args: () => ({}) },
   },
@@ -75,9 +78,7 @@ export const AuthenticationSettings = Html.component({
       if (!AsyncResult.isSuccess(auth)) {
         return SidebarPage(h, {
           title,
-          content: [
-            h.p.class("py-16 text-center text-sm text-ink-muted").children("Waiting for the hub…"),
-          ],
+          content: [waitingForHub(h, h.queries.fleet, "settings")],
         });
       }
 

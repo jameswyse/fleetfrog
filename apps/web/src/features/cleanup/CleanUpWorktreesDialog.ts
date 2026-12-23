@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { folderName } from "#/ui/folderName.ts";
+import { LineLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -61,10 +62,7 @@ function reviewList(
             h.p
               .class("text-xs text-ink-muted")
               .children(
-                check._tag === "Checking" &&
-                  h.span
-                    .class("inline-flex items-center gap-1.5")
-                    .children(Spinner(h), "Checking…"),
+                check._tag === "Checking" && LineLoading(h, "Checking…"),
                 check._tag === "Removable" && cleanUpLosses(check.inspection),
                 check._tag === "Kept" &&
                   h.span.class("text-changes").children("Kept. ", check.reason),
