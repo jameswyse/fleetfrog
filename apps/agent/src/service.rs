@@ -4,7 +4,7 @@ use std::path::PathBuf;
 
 use crate::instance;
 use crate::paths;
-use crate::process::run_tool;
+use crate::process::{CommandFailed, run_tool};
 
 pub enum ServiceError {
     CommandFailed(String),
@@ -253,18 +253,21 @@ pub fn is_installed() -> bool {
     std::path::Path::new(&definition).exists()
 }
 
-pub async fn is_running() -> bool {
+pub async fn is_running() -> Result<bool, CommandFailed> {
     if cfg!(target_os = "macos") {
         let service = format!("{}/{}", launchd_domain(), launchd_label());
 
-        return run("launchctl", &["print", &service])
+        return Ok(run("launchctl", &["print", &service])
             .await
-            .is_ok_and(|details| details.contains("state = running"));
+            .is_ok_and(|details| details.contains("state = running")));
     }
 
-    run("systemctl", &["--user", "is-active", &systemd_unit_name()])
+    let unit = systemd_unit_name();
+    let show = ["--user", "show", "--property=ActiveState", "--value", &unit];
+
+    run_tool("systemctl", &paths::home(), &show)
         .await
-        .is_ok()
+        .map(|state| state.trim() == "active")
 }
 
 pub fn log_location() -> String {

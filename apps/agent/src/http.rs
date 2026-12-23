@@ -70,7 +70,9 @@ pub async fn open_stream(url: &Url, tls: Option<rustls::ClientConfig>) -> Result
 
 fn describe_tls_error(error: &std::io::Error) -> String {
     match error.get_ref().and_then(|inner| inner.downcast_ref()) {
-        Some(rustls::Error::InvalidMessage(_)) => "The server there doesn't use TLS".into(),
+        Some(rustls::Error::InvalidMessage(rustls::InvalidMessage::InvalidContentType)) => {
+            "The server there doesn't use TLS".into()
+        }
         _ => error.to_string(),
     }
 }

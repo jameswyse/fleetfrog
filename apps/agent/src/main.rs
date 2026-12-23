@@ -288,10 +288,10 @@ fn status() -> ExitCode {
             machine::AGENT_VERSION
         ),
         Some(config) => {
-            let service = if runtime().block_on(service::is_running()) {
-                "running"
-            } else {
-                "not running. Start it with `fleetfrog service install`."
+            let service = match runtime().block_on(service::is_running()) {
+                Ok(true) => "running".into(),
+                Ok(false) => "not running. Start it with `fleetfrog service install`.".into(),
+                Err(error) => format!("couldn't be checked. {error}"),
             };
             let tiers: Vec<&str> = policy
                 .allowed_tiers
