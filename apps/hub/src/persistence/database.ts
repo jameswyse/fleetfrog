@@ -69,46 +69,55 @@ export const maxMessageSize = 128 * 1024 * 1024;
 const withoutCompiling = { jit: "off" };
 const stoppingWithTheHub = { client_connection_check_interval: "10s" };
 
-const createSchema = Effect.gen(function* () {
+const createSchemas = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
-  const [schema] = yield* sql`
-    select has_schema_privilege(to_regnamespace('hub'), 'create') as usable
+  const missing = yield* sql`
+    select name from unnest(array['hub', 'runner']) as name
+    where has_schema_privilege(to_regnamespace(name), 'create') is not true
   `;
 
-  if (schema?.usable) {
+  if (missing.length === 0) {
     return;
   }
 
   yield* sql.withTransaction(
     sql`create extension if not exists pg_trgm with schema public`.pipe(
-      Effect.andThen(sql`create schema hub`),
+      Effect.andThen(
+        Effect.forEach(missing, ({ name }) => sql`create schema ${sql(String(name))}`),
+      ),
     ),
   );
 });
 
+export const databaseLogin = Effect.gen(function* () {
+  const url = yield* databaseUrl("FLEETFROG_DATABASE_URL");
+  const password = yield* Config.Redacted("FLEETFROG_DATABASE_PASSWORD").pipe(Config.option);
+
+  return { url, password: Option.getOrUndefined(password) };
+});
+
 const unusableDatabase = explain(
-  "The hub couldn't prepare its database. Check that the database in FLEETFROG_DATABASE_URL exists, and that the hub's user owns it and any schema named hub in it.",
+  "The hub couldn't prepare its database. Check that the database in FLEETFROG_DATABASE_URL exists, and that the hub's user owns it and any schema named hub or runner in it.",
 );
 
-const hubClient = Layer.effectDiscard(createSchema).pipe(
+const hubClient = Layer.effectDiscard(createSchemas).pipe(
   Layer.provideMerge(
     Layer.unwrap(
-      Effect.gen(function* () {
-        const password = yield* Config.Redacted("FLEETFROG_DATABASE_PASSWORD").pipe(Config.option);
-
-        return PgClient.layer({
-          url: yield* databaseUrl("FLEETFROG_DATABASE_URL"),
-          password: Option.getOrUndefined(password),
-          maxMessageSize,
-          startupParameters: {
-            ...withoutCompiling,
-            ...stoppingWithTheHub,
-            search_path: "hub, public",
-          },
-          acquireTimeout: "5 seconds",
-        });
-      }),
+      databaseLogin.pipe(
+        Effect.map((login) =>
+          PgClient.layer({
+            ...login,
+            maxMessageSize,
+            startupParameters: {
+              ...withoutCompiling,
+              ...stoppingWithTheHub,
+              search_path: "hub, public",
+            },
+            acquireTimeout: "5 seconds",
+          }),
+        ),
+      ),
     ),
   ),
   Layer.build,

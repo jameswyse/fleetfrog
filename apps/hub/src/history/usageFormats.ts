@@ -16,7 +16,11 @@ const sessionUsageTools = HistoryTool.literals.filter(
   (tool) => usageFormats[tool].scope === "session",
 );
 
+export function belongsToPrompt(sql: SqlClient.SqlClient) {
+  return sql`(e.kind<>'usage' or s.tool<>all(${sessionUsageTools}::text[]))`;
+}
+
 export function promptEvents(sql: SqlClient.SqlClient) {
   return sql`(history_events e join retained_history_sessions s on s.owner=e.owner and s.session=e.session
-    and (e.kind<>'usage' or s.tool<>all(${sessionUsageTools}::text[])))`;
+    and ${belongsToPrompt(sql)})`;
 }

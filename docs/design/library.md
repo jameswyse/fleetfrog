@@ -67,13 +67,13 @@ Postgres holds titles, versions, sizes, checksums and links. The files go to sto
 | A folder           | A Docker volume by default, or a mounted NAS        | First |
 | S3-compatible (R2) | A hub in a cloud account, or anyone with S3 storage | Later |
 
-Setup creates a separate Docker volume, so most people never choose. The [hosting guide](../hosting.md#choose-where-library-files-go) explains how to use a folder instead, such as a NAS mounted on the host. Moving a library copies the files first, and the command that switches folders refuses one that doesn't hold a copy of the current one.
+They start in the hub's Docker volume, so most people never choose. The [hosting guide](../hosting.md#keep-library-files-in-a-folder) explains how to use a folder instead, such as a NAS mounted on the host.
 
 Each version has its own folder holding the original files under their own names, so the files are still usable without FleetFrog.
 
 - **Storage that isn't there.** When a NAS is offline, its mount can leave an empty folder behind. FleetFrog puts a file with the installation's ID in the storage folder and checks it before every write. Without a match, saving is refused and the Library says its files are unavailable. Titles and details still show, and the rest of FleetFrog keeps working.
 - **Unfinished saves.** Files go to a temporary folder and are checked against their checksums. The version appears only once they are all in place.
-- **Backups.** The hub's backup covers the database and not these files. The owner backs up the storage folder. After a restore, FleetFrog lists any version whose files are missing.
+- **Backups.** The owner backs up these files with the database, as the [hosting guide](../hosting.md#back-up) shows. After a restore, FleetFrog lists any version whose files are missing.
 
 ### Why not Cloudflare Artifacts
 

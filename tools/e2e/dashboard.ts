@@ -21,7 +21,7 @@ export function dashboardUrl(): string {
 export function withDashboard<A, E>(
   url: string,
   use: (client: DashboardClient) => Effect.Effect<A, E>,
-  signal?: AbortSignal,
+  { signal, cookie = "" }: { readonly signal?: AbortSignal; readonly cookie?: string } = {},
 ): Promise<A> {
   const socketUrl = new URL("/rpc", url);
 
@@ -29,7 +29,13 @@ export function withDashboard<A, E>(
 
   const protocol = RpcClient.layerProtocolSocket({ retryTransientErrors: false }).pipe(
     Layer.provide(Socket.layerWebSocket(socketUrl.href)),
-    Layer.provide([Socket.layerWebSocketConstructorGlobal, RpcSerialization.layerJson]),
+    Layer.provide([
+      Layer.succeed(
+        Socket.WebSocketConstructor,
+        (address) => new WebSocket(address, { headers: { cookie } }),
+      ),
+      RpcSerialization.layerJson,
+    ]),
   );
 
   return Effect.runPromise(
