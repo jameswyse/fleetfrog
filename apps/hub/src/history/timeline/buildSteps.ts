@@ -181,7 +181,6 @@ export function buildSteps(
 
         ready = later(ready, writing?.end ?? null);
         writing = null;
-        answered = false;
       }
     }
   }
