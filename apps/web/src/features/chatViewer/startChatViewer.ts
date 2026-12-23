@@ -7,6 +7,11 @@ import { mcpAppHost } from "./mcpAppHost.ts";
 
 import "../../styles.css";
 
+const loadingTime = Math.max(
+  0,
+  ...document.getAnimations().map(({ currentTime }) => Number(currentTime)),
+);
+
 const root = document.createElement("div");
 root.id = "root";
 root.className = "h-full";
@@ -18,8 +23,8 @@ document.body.insertAdjacentHTML(
   '<div class="page-loader" role="status"><p>Loading…</p></div>',
 );
 
-for (const animation of document.querySelector(".page-loader > p")?.getAnimations() ?? []) {
-  animation.currentTime = performance.now();
+for (const animation of document.getAnimations()) {
+  animation.currentTime = loadingTime;
 }
 
 BrowserHost.mount(ChatViewer, {}, root).pipe(
