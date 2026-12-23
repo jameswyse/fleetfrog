@@ -98,8 +98,13 @@ export function CostCell<M>(
     return h.span
       .key("cost")
       .attr("title", doubts)
-      .class(overviewCell + "text-ink-muted @max-machines:sr-only")
+      .class(
+        overviewCell +
+          "text-ink-muted " +
+          (costs.outdated ? "col-span-6" : "@max-machines:sr-only"),
+      )
       .children(
+        label,
         h.span.attr("aria-hidden", "true").children("–"),
         h.span.class("sr-only").children("No usage counted in the last 30 days."),
         warning,

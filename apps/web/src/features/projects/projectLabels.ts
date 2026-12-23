@@ -7,8 +7,10 @@ import type {
   ProjectSnapshot,
 } from "@fleetfrog/protocol/projects";
 
+const asDisplayed = (text: string) => text.trim().replace(/\s+/gu, " ");
+
 export function visibleSpaces(value: string) {
-  return value.startsWith('"') || value !== value.trim().replace(/\s+/gu, " ")
+  return value.startsWith('"') || value !== asDisplayed(value)
     ? JSON.stringify(value).replaceAll(" ", "\\u0020")
     : value;
 }
@@ -32,7 +34,11 @@ export function projectName(snapshot: ProjectSnapshot | null, id: string | null)
 }
 
 export function projectTitle(snapshot: ProjectSnapshot, { projectId, name }: Project) {
-  return snapshot.projects.some((other) => other.name === name && other.projectId !== projectId)
+  const displayed = asDisplayed(name);
+
+  return snapshot.projects.some(
+    (other) => other.projectId !== projectId && asDisplayed(other.name) === displayed,
+  )
     ? projectName(snapshot, projectId)
     : name;
 }

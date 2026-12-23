@@ -152,6 +152,22 @@ test("allowing sessions mentions plan limits only when the client can read all p
   assert(scene.query(planLimits));
 });
 
+test("projects whose names look the same are told apart by ID", () => {
+  const [orchardProject] = data.projects;
+  assert(orchardProject);
+  const lookalike = { ...orchardProject, projectId: missing, name: "Orchard " };
+
+  const scene = HtmlScene.start(ClientEditor, {
+    owner,
+    origin,
+    task: { _tag: "Edit", grant },
+    data: { ...data, projects: [orchardProject, lookalike] },
+  }).resolve(focusEditor, { found: true });
+
+  assert(scene.query(HtmlLocator.role("checkbox", { name: /ef4016e4/ })));
+  assert(scene.query(HtmlLocator.role("checkbox", { name: /fd30f838/ })));
+});
+
 test("the owner can undo a removal and narrow a reader while project names are unavailable", () => {
   const scene = HtmlScene.start(ClientEditor, {
     owner,
