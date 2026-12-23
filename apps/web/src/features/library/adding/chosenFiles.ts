@@ -8,22 +8,30 @@ const isUsableName = Schema.is(FilePath);
 
 const nameOnDisk = ({ name }: File) => name.normalize("NFC").toLowerCase();
 
-export function withFiles(chosen: readonly File[], added: readonly File[]) {
-  return [...new Map([...chosen, ...added].map((file) => [nameOnDisk(file), file])).values()];
-}
-
 export function titleFrom([first]: readonly File[]) {
   return first === undefined
     ? ""
     : (first.name.replace(/(.)\.[^.]*$/u, "$1") || first.name).trim().slice(0, longestTitle);
 }
 
-export function describeProblem({ name, size }: File, largest: number | null) {
-  if (largest !== null && size > largest) {
-    return `Too large. The limit is ${formatBytes(largest)}.`;
-  }
+export function describeProblems(files: readonly File[], largest: number | null) {
+  const taken = new Set<string>();
 
-  return isUsableName(name) ? null : "Rename this file, then choose it again.";
+  return files.map((file) => {
+    const name = nameOnDisk(file);
+    const repeated = taken.has(name);
+    taken.add(name);
+
+    if (repeated) {
+      return "Another file here has the same name. Remove one of them.";
+    }
+
+    if (largest !== null && file.size > largest) {
+      return `Too large. The limit is ${formatBytes(largest)}.`;
+    }
+
+    return isUsableName(file.name) ? null : "Rename this file, then choose it again.";
+  });
 }
 
 export function whyNotReady(files: readonly File[], largest: number | null) {
@@ -35,7 +43,7 @@ export function whyNotReady(files: readonly File[], largest: number | null) {
     return `An item can have up to ${maximumFiles.toLocaleString()} files. Remove some to continue.`;
   }
 
-  const refused = files.filter((file) => describeProblem(file, largest) !== null).length;
+  const refused = describeProblems(files, largest).filter((problem) => problem !== null).length;
 
   return refused === 0
     ? null

@@ -12,7 +12,7 @@ import { Select } from "#/ui/Select.ts";
 import { LibrarySave, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
 import { filesLabel } from "../libraryLabels.ts";
-import { describeProblem, titleFrom, whyNotReady, withFiles } from "./chosenFiles.ts";
+import { describeProblems, titleFrom, whyNotReady } from "./chosenFiles.ts";
 import { Upload, UploadItem } from "./UploadItem.ts";
 
 const { save: Id } = LibrarySave.fields;
@@ -21,12 +21,11 @@ const Files = Schema.Array(Schema.File);
 const Message = UiSchema.TaggedEnum({
   ChoseFiles: { files: Files },
   Hovered: { over: Schema.Boolean },
-  RemovedFile: { name: Schema.String },
+  RemovedFile: { position: Schema.Int },
   Named: { title: Schema.String },
   ChoseProject: { project: Schema.NullOr(Id) },
   Submitted: {},
   Uploaded: { upload: Upload },
-  Stopped: {},
   Closed: {},
 });
 
@@ -35,7 +34,19 @@ const Events = UiSchema.TaggedEnum({ Closed: {}, Added: { item: Id } });
 const field =
   "mt-1.5 block min-h-9 w-full rounded-md border border-line bg-canvas px-2.5 text-base disabled:opacity-60 sm:text-sm";
 
+const interruption = "Upload interrupted. Trying again…";
+
 const totalSize = (files: readonly File[]) => files.reduce((sum, { size }) => sum + size, 0);
+
+function describeProgress(upload: { sent: number; size: number; interrupted: boolean }) {
+  const { sent, size, interrupted } = upload;
+
+  if (interrupted) {
+    return interruption;
+  }
+
+  return sent >= size ? "Saving…" : `${formatBytes(sent)} of ${formatBytes(size)} uploaded`;
+}
 
 export const AddItem = Html.component({
   name: "AddItem",
@@ -50,8 +61,8 @@ export const AddItem = Html.component({
     over: Schema.Boolean,
     title: Schema.NullOr(Schema.String),
     project: Schema.NullOr(Id),
-    save: Schema.NullOr(Id),
     sent: Schema.NullOr(Schema.Int),
+    interrupted: Schema.Boolean,
     problem: Schema.NullOr(Schema.String),
   }),
   message: Message,
@@ -63,29 +74,24 @@ export const AddItem = Html.component({
       over: false,
       title: null,
       project,
-      save: null,
       sent: null,
+      interrupted: false,
       problem: null,
     }),
     update: {
       ChoseFiles: ($, { files }) =>
         $.model.sent === null
           ? $.evolve({
-              files: withFiles($.model.files, files),
+              files: [...$.model.files, ...files],
               over: false,
-              save: null,
               problem: null,
             })
           : $.model,
       Hovered: ($, { over }) => $.evolve({ over }),
-      RemovedFile: ($, { name }) =>
-        $.evolve({
-          files: $.model.files.filter((file) => file.name !== name),
-          save: null,
-          problem: null,
-        }),
-      Named: ($, { title }) => $.evolve({ title, save: null }),
-      ChoseProject: ($, { project }) => $.evolve({ project, save: null }),
+      RemovedFile: ($, { position }) =>
+        $.evolve({ files: (files) => files.toSpliced(position, 1), problem: null }),
+      Named: ($, { title }) => $.evolve({ title }),
+      ChoseProject: ($, { project }) => $.evolve({ project }),
       Submitted: ($) => {
         const { files, project, sent } = $.model;
         const { owner, largest } = $.props;
@@ -96,10 +102,10 @@ export const AddItem = Html.component({
           return $.evolve({ problem });
         }
 
-        const save = $.model.save ?? SecureRandom.uuidV4Unsafe();
+        const save = SecureRandom.uuidV4Unsafe();
         const title = ($.model.title ?? titleFrom(files)).trim();
 
-        return $.evolve({ save, sent: 0, problem: null }).run(
+        return $.evolve({ sent: 0, problem: null }).run(
           Command.map(
             UploadItem.make({ owner, save, title, project, files: [first, ...others] }),
             (upload) => Message.Uploaded({ upload }),
@@ -108,22 +114,18 @@ export const AddItem = Html.component({
       },
       Uploaded: ($, { upload }) =>
         Upload.match(upload, {
-          Progressed: ({ sent }) => $.evolve({ sent }),
+          Progressed: ({ sent }) => $.evolve({ sent, interrupted: false }),
+          Interrupted: () => $.evolve({ interrupted: true }),
           Finished: ({ item }) => $.emit(Events.Added({ item })),
-          Refused: ({ message, resumable }) =>
-            $.evolve({
-              sent: null,
-              problem: message,
-              save: (save) => (resumable ? save : null),
-            }),
+          Refused: ({ message }) => $.evolve({ sent: null, interrupted: false, problem: message }),
         }),
-      Stopped: ($) => $.evolve({ sent: null, save: null }).run(Command.interrupt(UploadItem)),
       Closed: ($) => $.emit(Events.Closed()),
     },
-    view: (h, { files, over, title, project, sent, problem }) => {
+    view: (h, { files, over, title, project, sent, interrupted, problem }) => {
       const { largest, projects } = h.props;
       const uploading = sent !== null;
       const size = totalSize(files);
+      const refusals = describeProblems(files, largest);
 
       const picker = h.div
         .key("picker")
@@ -171,11 +173,11 @@ export const AddItem = Html.component({
         .attr("aria-label", "Files to add")
         .class("max-h-52 divide-y divide-line overflow-y-auto rounded-lg border border-line")
         .children(
-          files.map((file) => {
-            const refused = describeProblem(file, largest);
+          files.map((file, position) => {
+            const refused = refusals[position];
 
             return h.li
-              .key(file.name)
+              .key(String(position))
               .class("flex min-h-10 items-center gap-3 ps-3 pe-1")
               .children(
                 h.div
@@ -185,7 +187,7 @@ export const AddItem = Html.component({
                       .attrs({ dir: "auto", title: file.name })
                       .class("truncate")
                       .children(file.name),
-                    refused !== null && h.p.class("text-[0.8125rem] text-danger").children(refused),
+                    refused && h.p.class("text-[0.8125rem] text-danger").children(refused),
                   ),
                 h.span
                   .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
@@ -193,7 +195,7 @@ export const AddItem = Html.component({
                 h.button
                   .attrs({ type: "button", "aria-label": `Remove ${file.name}`, title: "Remove" })
                   .disabled(uploading)
-                  .on("click", Message.RemovedFile({ name: file.name }))
+                  .on("click", Message.RemovedFile({ position }))
                   .class(
                     "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink disabled:invisible",
                   )
@@ -249,7 +251,9 @@ export const AddItem = Html.component({
           h.p
             .attr("role", "status")
             .class("sr-only")
-            .children(uploading && `Uploading ${filesLabel(files.length)}.`),
+            .children(
+              uploading && (interrupted ? interruption : `Uploading ${filesLabel(files.length)}.`),
+            ),
           uploading
             ? [
                 h.progress
@@ -265,11 +269,7 @@ export const AddItem = Html.component({
                 h.p
                   .key("sent")
                   .class("text-[0.8125rem] text-ink-muted tabular-nums")
-                  .children(
-                    sent >= size
-                      ? "Saving…"
-                      : `${formatBytes(sent)} of ${formatBytes(size)} uploaded`,
-                  ),
+                  .children(describeProgress({ sent, size, interrupted })),
               ]
             : problem !== null &&
                 h.p.key("problem").attr("role", "alert").class("text-danger").children(problem),
@@ -283,7 +283,6 @@ export const AddItem = Html.component({
         dismissible: !uploading,
         content: [
           h.form
-            .attr("aria-busy", uploading ? "true" : undefined)
             .on("submit", Message.Submitted())
             .class("space-y-4 text-sm")
             .children(
@@ -294,7 +293,7 @@ export const AddItem = Html.component({
               h.div.class("flex flex-wrap justify-end gap-2").children(
                 Button(h, {
                   tone: "quiet",
-                  onPress: uploading ? Message.Stopped() : Message.Closed(),
+                  onPress: Message.Closed(),
                 }).children(uploading ? "Cancel upload" : "Cancel"),
                 Button(h, {
                   tone: "primary",

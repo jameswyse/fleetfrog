@@ -17,7 +17,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { unavailableNotice } from "../../library/unavailableNotice.ts";
-import { save, SaveState, SaveStatus } from "../SaveState.ts";
+import { saveFailure, SaveState, SaveStatus } from "../SaveState.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 
 const gigabyte = 1_000_000_000;
@@ -57,6 +57,7 @@ class ReadMissing extends Query.Service<ReadMissing>()("LibrarySettings/missing"
   success: MissingLibraryFiles,
   error: ClientError,
   staleTime: "30 seconds",
+  refetchInterval: "30 seconds",
 }) {
   static readonly layer = this.toLayer(({ owner }) =>
     OwnerClient.use((api) => api.request(owner, (client) => client("MissingLibraryFiles", {}))),
@@ -65,15 +66,18 @@ class ReadMissing extends Query.Service<ReadMissing>()("LibrarySettings/missing"
 
 class SaveLimit extends Command.Service<SaveLimit>()("LibrarySettings/save", {
   args: Settings.fields,
-  success: SaveState,
+  success: Schema.Void,
+  error: SaveState,
+  mode: "queue",
+  optimistic: (settings) => [ReadUsage.patch({}, (usage) => ({ ...usage, ...settings }))],
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
       (hub) => (settings) =>
-        save(hub.write((client) => client.SetLibrarySettings({ settings }))).pipe(
-          Effect.tap(() => ReadUsage.invalidate()),
-        ),
+        hub
+          .write((client) => client.SetLibrarySettings({ settings }))
+          .pipe(Effect.mapError(saveFailure)),
     ),
   );
 }
@@ -131,12 +135,16 @@ export const LibrarySettings = Html.component({
 
         return limit.value.maximumFileBytes === current
           ? $.evolve({ draft: null, invalid: false })
-          : $.evolve({ invalid: false, state: SaveState.Saving() }).run(
-              Command.map(SaveLimit.make(limit.value), (state) => Message.Finished({ state })),
+          : $.evolve({ draft: null, invalid: false }).run(
+              SaveLimit.make(limit.value).pipe(
+                Command.match({
+                  onSuccess: () => Message.Finished({ state: SaveState.Saved() }),
+                  onFailure: (state) => Message.Finished({ state }),
+                }),
+              ),
             );
       },
-      Finished: ($, { state }) =>
-        $.evolve({ state, draft: (draft) => (state._tag === "Saved" ? null : draft) }),
+      Finished: ($, { state }) => $.evolve({ state }),
     },
     view: (h, { draft, invalid, state }) => {
       const { usage: read, missing } = h.queries;
@@ -162,7 +170,9 @@ export const LibrarySettings = Html.component({
                 usage.unavailable !== null && unavailableNotice(h, usage.unavailable),
                 SettingsSection(h, {
                   title: "Files for every account",
-                  status: SaveStatus(h, { state }),
+                  status: SaveStatus(h, {
+                    state: h.isRunning(SaveLimit) ? SaveState.Saving() : state,
+                  }),
                   children: [
                     SettingsRow(h, {
                       title: "Largest file",

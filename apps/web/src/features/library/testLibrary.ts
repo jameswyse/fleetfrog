@@ -161,6 +161,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const answering = yield* Latch.make(true);
   const trashed = yield* Ref.make<ReadonlyArray<LibraryTarget>>([]);
   const saves: LibrarySave[] = [];
+  const cancelled: string[] = [];
   const received = new Map<string, Set<string>>();
   const failing = yield* Ref.make<ReadonlyArray<string>>([]);
 
@@ -292,34 +293,24 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         unavailable: reason,
         maximumFileBytes: 2_000_000_000,
       })),
-    StartLibrarySave: Effect.fnUntraced(function* (input) {
-      saves.push(input);
-      const { save, to, files } = input;
-      const waiting = files.filter(({ path }) => !received.get(save)?.has(path));
-      const item = addedItem;
+    StartLibrarySave: (input) =>
+      Effect.sync(() => {
+        saves.push(input);
+        const { save, files } = input;
+        const waiting = files.filter(({ path }) => !received.get(save)?.has(path));
 
-      if (waiting.length > 0) {
-        return {
-          _tag: "Uploading" as const,
-          save,
-          item,
-          address: `/uploads/${save}`,
-          expiresAt: "2026-09-02T06:00:00.000Z",
-          waiting: waiting.map(({ path }) => path),
-        };
-      }
-
-      yield* Ref.update(items, (all) => [
-        savedItem(addedIndex, {
-          title: to._tag === "New" ? to.title : "",
-          kind: "document",
-          files: Arr.map(files, ({ path, size }) => savedFile(path, size)),
-        }),
-        ...all,
-      ]);
-
-      return { _tag: "Saved" as const, save, item, version: 1 };
-    }),
+        return waiting.length === 0
+          ? { _tag: "Saved" as const, save, item: addedItem, version: 1 }
+          : {
+              _tag: "Uploading" as const,
+              save,
+              item: addedItem,
+              address: `/uploads/${save}`,
+              expiresAt: "2026-09-02T06:00:00.000Z",
+              waiting: waiting.map(({ path }) => path),
+            };
+      }),
+    CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
     TrashFromLibrary: (target) => Ref.update(trashed, (targets) => [...targets, target]),
     RestoreToLibrary: ({ item, version }) =>
       Ref.update(trashed, (targets) =>
@@ -327,15 +318,29 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       ),
   });
 
+  const receive = Effect.fnUntraced(function* (save: string, name: string) {
+    const names = (received.get(save) ?? new Set()).add(name);
+    received.set(save, names);
+    const started = saves.find((start) => start.save === save);
+
+    if (started?.files.every(({ path }) => names.has(path))) {
+      yield* Ref.update(items, (all) => [
+        savedItem(addedIndex, {
+          title: started.to._tag === "New" ? started.to.title : "",
+          kind: "document",
+          files: Arr.map(started.files, ({ path, size }) => savedFile(path, size)),
+        }),
+        ...all,
+      ]);
+    }
+  });
+
   const uploads = Layer.succeed(FileUpload, {
     send: ({ address, file }) =>
       Effect.flatMap(Ref.get(failing), (names) =>
         names.includes(file.name)
           ? Effect.fail(new UploadInterrupted({ cause: "The connection was lost." }))
-          : Effect.sync(() => {
-              const save = address.split("/")[2] ?? "";
-              received.set(save, (received.get(save) ?? new Set()).add(file.name));
-            }),
+          : receive(address.split("/")[2] ?? "", file.name),
       ),
   });
 
@@ -345,6 +350,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     ...hub,
     uploads,
     saves,
+    cancelled,
     failing,
     trashed,
     listed: requests,

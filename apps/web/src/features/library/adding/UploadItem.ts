@@ -1,4 +1,4 @@
-import { Effect, Queue, Schema, Stream } from "effect";
+import { Effect, Queue, Schedule, Schema, Stream } from "effect";
 import { Command, UiSchema, type Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -27,10 +27,13 @@ type Refusal =
 
 export const Upload = UiSchema.TaggedEnum({
   Progressed: { sent: Schema.Int },
+  Interrupted: {},
   Finished: { item: Id },
-  Refused: { message: Schema.String, resumable: Schema.Boolean },
+  Refused: { message: Schema.String },
 });
 type Upload = typeof Upload.Type;
+
+const reconnecting = Schedule.exponential("1 second").pipe(Schedule.upTo({ times: 6 }));
 
 const isLostConnection = ({ _tag }: Refusal) =>
   _tag === "UploadInterrupted" || _tag === "ConnectionFailed" || _tag === "StorageUnavailable";
@@ -89,7 +92,7 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
             files: [declare(first), ...others.map(declare)],
           };
 
-          const progress = Effect.gen(function* () {
+          const start = Effect.gen(function* () {
             const answer = yield* api.request(owner, (client) =>
               client("StartLibrarySave", input).pipe(
                 Effect.catchTags({
@@ -116,7 +119,7 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
             );
 
           const transfer = Effect.gen(function* () {
-            const started = yield* progress;
+            const started = yield* start;
 
             if (started._tag === "Saved") {
               return started.item;
@@ -140,22 +143,22 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
               { concurrency: 3, discard: true },
             );
 
-            yield* progress;
-
             return started.item;
           });
 
           return transfer.pipe(
+            Effect.tapError((refusal) =>
+              isLostConnection(refusal) ? Queue.offer(queue, Upload.Interrupted()) : Effect.void,
+            ),
+            Effect.retry({ schedule: reconnecting, while: isLostConnection }),
             Effect.tap(() => Effect.all([ListItems.invalidate(), CountItems.invalidate()])),
             Effect.onInterrupt(() => cancel(owner, save)),
             Effect.map((item) => Upload.Finished({ item })),
-            Effect.catch((refusal: Refusal) => {
-              const resumable = isLostConnection(refusal);
-
-              return (resumable ? Effect.void : cancel(owner, save)).pipe(
-                Effect.as(Upload.Refused({ message: describeRefusal(refusal), resumable })),
-              );
-            }),
+            Effect.catch((refusal: Refusal) =>
+              cancel(owner, save).pipe(
+                Effect.as(Upload.Refused({ message: describeRefusal(refusal) })),
+              ),
+            ),
             Effect.flatMap((outcome) => Queue.offer(queue, outcome)),
             Effect.andThen(Queue.end(queue)),
           );
