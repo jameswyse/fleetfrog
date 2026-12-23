@@ -200,7 +200,7 @@ export const CloneForm = Html.component({
                   draft.root,
                   " doesn't exist on ",
                   label,
-                  ". Choose another repository folder, or fix it on the Machines page.",
+                  ". Choose another repository folder or fix it in Fleet.",
                 ),
           ),
           h.div

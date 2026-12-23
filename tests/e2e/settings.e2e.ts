@@ -59,7 +59,7 @@ test("[deterministic] scanning intervals reject invalid values and persist valid
   browser,
 }) => {
   await app.open("/settings/scanning");
-  const input = screen.getByLabel("Status checks while watching", { exact: true });
+  const input = screen.getByLabel("Git status when a dashboard is open", { exact: true });
   await input.fill("1");
   await input.press("Enter");
   await expect(input).toHaveAttribute("aria-invalid", "true");
@@ -237,7 +237,7 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
   await expect(screen.getByRole("button", { name: "Rescan", exact: true })).toBeDisabled();
   await screen.getByRole("button", { name: "Remove machine…", exact: true }).click();
   const dialog = screen.getByRole("dialog");
-  await expect(dialog).toContainText("token will stop working");
+  await expect(dialog).toContainText("revokes its token");
   await dialog.getByRole("button", { name: "Remove machine", exact: true }).click();
   await expect.poll(async () => (await fleetSnapshot()).machines.length).toBe(2);
 });

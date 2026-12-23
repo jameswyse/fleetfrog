@@ -40,7 +40,7 @@ export const noFacets = {
   to: undefined,
 } satisfies Record<keyof FacetPatch, undefined>;
 
-export const addedByHand = "Added by hand";
+export const addedByHand = "Saved manually";
 const noMachine = "No machine";
 
 export function madeOn(places: SessionPlaces, machine: string | null) {

@@ -321,14 +321,14 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
 
     await screen.getByRole("textbox", { name: "Dashboard URL", exact: true }).fill(app.baseUrl);
     await screen
-      .getByRole("textbox", { name: "Required group (optional)", exact: true })
+      .getByRole("textbox", { name: "Sign-in group (optional)", exact: true })
       .fill("fleetfrog-users");
     await expect(
       screen.getByText(new URL("/auth/oidc/callback", app.baseUrl).href, { exact: true }),
     ).toBeVisible();
     await secret.press("Enter");
     await expect(
-      screen.getByRole("status").filter({ hasText: "Saved. The provider answered." }),
+      screen.getByRole("status").filter({ hasText: "Saved. Connected to the provider." }),
     ).toBeVisible();
     await expect(secret).toBeFocused();
     await app.open("/settings/authentication");

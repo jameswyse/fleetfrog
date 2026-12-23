@@ -86,9 +86,9 @@ export function MachineNotices<M>(
           TriangleAlert,
           "danger",
           repositories.problems === 1
-            ? "1 repo has a problem."
-            : `${plural(repositories.problems, "repo")} have problems.`,
-          forwardLink(h, tab("repos"), "Review repos"),
+            ? "1 repository has a problem."
+            : `${plural(repositories.problems, "repository", "repositories")} have problems.`,
+          forwardLink(h, tab("repos"), "Review repositories"),
         ),
       update !== null &&
         notice(

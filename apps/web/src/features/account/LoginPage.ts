@@ -222,7 +222,7 @@ export const LoginPage = Html.component({
                     h.p
                       .class("text-sm text-ink-muted")
                       .children(
-                        "To sign in with Tailscale, open the dashboard at its Tailscale address on a device signed in to Tailscale.",
+                        "On a device signed in to Tailscale, open the dashboard at its Tailscale address.",
                       ),
                 ),
             ),

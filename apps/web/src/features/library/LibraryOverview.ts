@@ -285,7 +285,7 @@ export const LibraryOverview = Html.component({
           several: true,
           add: addButton
             .key("add")
-            .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Add item")),
+            .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Save item")),
         }),
         h.p
           .attr("role", "status")
@@ -365,10 +365,8 @@ export const LibraryOverview = Html.component({
                   h.h2.class("text-lg font-semibold text-ink").children("No items yet"),
                   h.p
                     .class("max-w-md")
-                    .children(
-                      "The Library keeps the documents, images, videos and 3D models your agents make. Ask an agent to save a file to the Library, or add one yourself.",
-                    ),
-                  addButton.children(Icon(h, Plus), "Add item"),
+                    .children("Save a file here or ask an agent to save it for you."),
+                  addButton.children(Icon(h, Plus), "Save item"),
                 )),
         showMore(h, {
           more,

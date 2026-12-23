@@ -166,7 +166,7 @@ export const ManageGroups = Html.component({
                         .children(
                           moving !== undefined && !dragging
                             ? `Select the handle where ${nameOf(moving.id)} should go, or use the arrow keys and Enter.`
-                            : "Drag groups into the order you want to see them in.",
+                            : "Drag to reorder groups.",
                         ),
                     sortable
                       .list(h.ul)
