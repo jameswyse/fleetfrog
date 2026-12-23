@@ -57,7 +57,7 @@ test("a failed refresh keeps the last costs and says they may be out of date", (
 
   const costs = loadedCosts(failed);
   assert.equal(costs.groups.get("orchard")?.amount.value, 10);
-  assert.deepEqual(costs.doubts, ["Couldn’t refresh costs. This may be out of date."]);
+  assert.equal(costs.outdated, true);
 });
 
 test("a project whose tokens have no known price ranks with those that have no cost", () => {

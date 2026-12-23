@@ -47,6 +47,7 @@ test(
         text: Redacted.make("https://hub.example.test/mcp"),
         label: "Copy address",
         tone: "secondary",
+        align: "end",
         whenRefused: "Couldn’t copy. Select the address and copy it yourself.",
       });
 

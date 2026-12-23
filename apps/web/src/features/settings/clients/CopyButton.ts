@@ -26,6 +26,7 @@ export const CopyButton = Html.component({
     text: Text,
     label: Schema.String,
     tone: Schema.Literals(["primary", "secondary"]),
+    align: Schema.Literals(["start", "end"]),
     whenRefused: Schema.String,
   }),
   model: Schema.Struct({ copied: Schema.NullOr(Schema.Boolean) }),
@@ -37,12 +38,19 @@ export const CopyButton = Html.component({
     FinishedCopy: ($, { success }) => $.evolve({ copied: success }),
   },
   view: (h, { copied }) =>
-    h.div.class("flex flex-wrap items-center gap-x-3 gap-y-1").children(
-      canCopy() &&
-        Button(h, { tone: h.props.tone, onPress: Message.RequestedCopy() }).children(h.props.label),
-      h.p
-        .attr("role", "status")
-        .class("text-sm text-ink-muted empty:sr-only")
-        .children(copied === true && "Copied", copied === false && h.props.whenRefused),
-    ),
+    h.div
+      .class(
+        "flex flex-wrap items-center gap-x-3 gap-y-1 " +
+          (h.props.align === "end" ? "sm:flex-row-reverse" : ""),
+      )
+      .children(
+        canCopy() &&
+          Button(h, { tone: h.props.tone, onPress: Message.RequestedCopy() }).children(
+            h.props.label,
+          ),
+        h.p
+          .attr("role", "status")
+          .class("text-sm text-ink-muted empty:sr-only")
+          .children(copied === true && "Copied", copied === false && h.props.whenRefused),
+      ),
 });

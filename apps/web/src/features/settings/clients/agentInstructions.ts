@@ -37,6 +37,7 @@ export function agentInstructions<M>(h: Html.H<M>) {
         text: Redacted.make(instructions),
         label: "Copy instructions",
         tone: "secondary",
+        align: "end",
         whenRefused: "Couldn’t copy. Show the instructions and copy them yourself.",
       },
     }),

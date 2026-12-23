@@ -2,7 +2,6 @@ import { AsyncResult } from "effect/reactivity";
 
 import { isOutdated, loadedValue } from "#/rpc/keepLoaded.ts";
 
-import { countingText } from "./usageLabels.ts";
 import { amountOf, chartUsage, defaultRange, groupKey } from "./usageView.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
@@ -22,7 +21,8 @@ export type RecentCosts =
       readonly _tag: "Loaded";
       readonly groups: ReadonlyMap<string, GroupCost>;
       readonly busiestDay: number;
-      readonly doubts: ReadonlyArray<string>;
+      readonly uncounted: number;
+      readonly outdated: boolean;
     };
 
 export function recentUsage(owner: string, by: UsageGrouping, filters: UsageFilters = {}) {
@@ -67,10 +67,8 @@ export function recentCosts(
     _tag: "Loaded",
     groups,
     busiestDay: Math.max(0, ...[...groups.values()].flatMap(({ days }) => days)),
-    doubts: [
-      ...(period.uncounted > 0 ? [countingText(period.uncounted)] : []),
-      ...(isOutdated([result]) ? ["Couldn’t refresh costs. This may be out of date."] : []),
-    ],
+    uncounted: period.uncounted,
+    outdated: isOutdated([result]),
   };
 }
 

@@ -1,7 +1,7 @@
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { AmountFigure } from "./AmountFigure.ts";
 import { seriesFill } from "./UsageChart.ts";
-import { describeUnpriced } from "./usageLabels.ts";
+import { countingText, describeUnpriced } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -84,7 +84,12 @@ export function CostCell<M>(
   }
 
   const { unpriced } = cost.amount;
-  const doubts = [...(unpriced > 0 ? [describeUnpriced(unpriced)] : []), ...costs.doubts];
+
+  const doubts = [
+    unpriced > 0 && describeUnpriced(unpriced),
+    costs.uncounted > 0 && countingText(costs.uncounted),
+    costs.outdated && "Couldn’t refresh costs. This may be out of date.",
+  ].filter((doubt) => doubt !== false);
 
   return h.span
     .key("cost")
