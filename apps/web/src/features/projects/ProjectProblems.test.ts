@@ -267,3 +267,23 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a problem you add shows below the five reported most",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* open(
+        Array.from({ length: 6 }, (_, index) => problem(`Known problem ${index}`, { reports: 2 })),
+      );
+
+      assert.equal(play.root.all(rows).length, 5);
+      yield* play.click(button("Add problem"));
+      yield* play.type(HtmlLocator.role("textbox", { name: "What goes wrong" }), "The seed fails");
+      yield* play.type(HtmlLocator.role("textbox", { name: "Workaround" }), "Run it twice");
+      yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Add problem")));
+      yield* TestHost.settle;
+      assert.equal(play.root.all(rows).length, 6);
+      yield* play.expect(list).toHaveText(/Known problem 4.*The seed fails/su);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

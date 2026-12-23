@@ -16,7 +16,7 @@ const saveFailures: Record<SaveFailure, string> = {
   Denied: refused,
   Changed: "This changed while you were saving. Try again.",
   LibraryItemGone: "That item is no longer in the Library. Choose another, then save.",
-  Unavailable: "Couldn’t save. Check your connection and try again.",
+  Unavailable: "Couldn't save. Check your connection and try again.",
 };
 
 export function saveFailure({ _tag }: { readonly _tag: string }): SaveFailure {
@@ -119,7 +119,7 @@ function changedMeanwhile<M>(h: Html.H<M>, { happened, says, saving }: ChangedMe
     );
 }
 
-export function recordForm<M, R>(
+export function formLayout<M, R>(
   h: Html.H<M>,
   options: {
     readonly saveLabel: string;

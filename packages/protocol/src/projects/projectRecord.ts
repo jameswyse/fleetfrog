@@ -5,19 +5,21 @@ import { isStorableText } from "../domain/storableText.ts";
 import { LibraryVersion } from "../library/libraryItem.ts";
 import { Id } from "./projectFields.ts";
 
+export const recordLimits = { title: 240, explanation: 2000 } as const;
+
 export const recordText = (limit: number) =>
   Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(limit), isStorableText);
 
 const fields = {
   projectId: Id,
   kind: Schema.Literals(["decision", "result"]),
-  title: recordText(240),
+  title: recordText(recordLimits.title),
 };
 
 export const RecordInput = Schema.Struct({
   ...fields,
   commandId: Id,
-  explanation: Schema.optionalKey(recordText(2000)),
+  explanation: Schema.optionalKey(recordText(recordLimits.explanation)),
   replaces: Schema.optionalKey(Id),
   library: Schema.optionalKey(LibraryVersion),
 });
@@ -44,7 +46,7 @@ export type RecordSource = typeof RecordSource.Type;
 export const ProjectRecord = Schema.Struct({
   ...fields,
   recordId: Id,
-  explanation: Schema.NullOr(recordText(2000)),
+  explanation: Schema.NullOr(recordText(recordLimits.explanation)),
   recordedAt: Schema.String,
   recordedBy: Schema.NullOr(Id),
   confirmedAt: Schema.NullOr(Schema.String),

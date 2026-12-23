@@ -6,9 +6,14 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { ProblemReport, ProjectProblem } from "@fleetfrog/protocol/projects";
+import {
+  problemLimits,
+  ProblemReport,
+  ProjectProblem,
+  RecordTarget,
+} from "@fleetfrog/protocol/projects";
 
-import { oneLine, recordForm, saveFailure, SaveFailure, textField } from "./recordFields.ts";
+import { formLayout, oneLine, saveFailure, SaveFailure, textField } from "./recordFields.ts";
 import { ReadProblems, recordsOf } from "./recordQueries.ts";
 
 const Field = Schema.Literals(["title", "workaround"]);
@@ -16,12 +21,15 @@ const Field = Schema.Literals(["title", "workaround"]);
 const Message = UiSchema.TaggedEnum({
   Typed: { field: Field, value: Schema.String },
   Submitted: {},
-  Saved: {},
+  Saved: { recordId: RecordTarget.fields.recordId },
   Failed: { failure: SaveFailure },
   Closed: {},
 });
 
-const Events = UiSchema.TaggedEnum({ Closed: {}, Saved: { announcement: Schema.String } });
+const Events = UiSchema.TaggedEnum({
+  Closed: {},
+  Saved: { recordId: RecordTarget.fields.recordId, announcement: Schema.String },
+});
 
 type Wording = Pick<ProjectProblem, "title" | "workaround">;
 
@@ -63,7 +71,7 @@ class SaveProblem extends Command.Service<SaveProblem>()("Projects/saveProblem",
         return (replacing === null ? save : Effect.andThen(unchanged, save)).pipe(
           Effect.ensuring(Effect.ignore(reload)),
           Effect.match({
-            onSuccess: () => Message.Saved(),
+            onSuccess: ({ recordId }) => Message.Saved({ recordId }),
             onFailure: (error) => Message.Failed({ failure: saveFailure(error) }),
           }),
         );
@@ -138,13 +146,16 @@ export const ProblemForm = Html.component({
           ...(latest !== null && { problem: latest.problemId }),
         };
 
-        return $.evolve({ attempt: report, saving: true, failure: null }).run(
-          SaveProblem.make({ owner, report, replacing: latest }),
-        );
+        return $.evolve({
+          attempt: latest === null ? report : null,
+          saving: true,
+          failure: null,
+        }).run(SaveProblem.make({ owner, report, replacing: latest }));
       },
-      Saved: ($) =>
+      Saved: ($, { recordId }) =>
         $.emit(
           Events.Saved({
+            recordId,
             announcement: $.props.latest === null ? "Problem added." : "Problem saved.",
           }),
         ),
@@ -172,7 +183,13 @@ export const ProblemForm = Html.component({
               saving: "Saving replaces it with yours.",
             };
 
-      const changed = editing !== null && !saving && !saysTheSame(latest, editing) ? outcome : null;
+      const changed =
+        editing !== null &&
+        !saving &&
+        !saysTheSame(latest, editing) &&
+        !saysTheSame(latest, { title: title.trim(), workaround: workaround.trim() })
+          ? outcome
+          : null;
 
       return Dialog(h, {
         key: "problem",
@@ -182,7 +199,7 @@ export const ProblemForm = Html.component({
         dismissible: !saving,
         returnFocus: !saving,
         content: [
-          recordForm(h, {
+          formLayout(h, {
             saveLabel: editing === null ? "Add problem" : "Save",
             saving,
             submitted: Message.Submitted(),
@@ -193,7 +210,7 @@ export const ProblemForm = Html.component({
                 label: "What goes wrong",
                 placeholder: "The print script fails on an empty spool",
                 value: title,
-                limit: 240,
+                limit: problemLimits.title,
                 autofocus: true,
                 saving,
                 error: missing === "title" ? "Say what goes wrong." : null,
@@ -207,7 +224,7 @@ export const ProblemForm = Html.component({
                 label: "Workaround",
                 placeholder: "Load the spool first, then run it again.",
                 value: workaround,
-                limit: 1000,
+                limit: problemLimits.workaround,
                 autofocus: false,
                 saving,
                 error: missing === "workaround" ? "Say how to get past it." : null,

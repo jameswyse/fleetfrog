@@ -70,7 +70,7 @@ test(
       assert.equal(play.root.all(rows).length, 5);
       yield* play.click(button("Show all"));
       assert.equal(play.root.all(rows).length, 6);
-      yield* play.click(button("1 earlier version"));
+      yield* play.click(HtmlLocator.role("button", { name: /^1 earlier version of/u }));
       assert.equal(play.root.all(rows).length, 7);
       assert(!play.root.query(button("Confirm Revision six fits")));
       assert(!play.root.query(button("Edit Revision six fits")));
@@ -162,7 +162,7 @@ test(
         },
       ]);
       yield* play.expect(button("Edit Keep 0.4 mm of clearance")).toBeFocused();
-      yield* play.click(button("1 earlier version"));
+      yield* play.click(HtmlLocator.role("button", { name: /^1 earlier version of/u }));
       assert(play.root.query(Locator.text("Keep the clearance")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -202,17 +202,20 @@ test(
   "an edit that lost to another keeps what was typed, shows the other one and then replaces it",
   testEffect(() =>
     Effect.gen(function* () {
-      const kept = record("Keep the clearance");
+      const lid = (version: number) => ({ item: crypto.randomUUID(), version, title: "Lid" });
+      const kept = record("Keep the clearance", { library: lid(2) });
       const { hub, play } = yield* open([kept]);
 
       yield* play.click(button("Edit Keep the clearance"));
       yield* play.type(field("Title"), "Keep 0.4 mm of clearance");
-      const other = record("Drop the clearance");
+      const other = record("Drop the clearance", { library: lid(3) });
       hub.records.splice(0, 1, other, { ...kept, replacedBy: other.recordId });
       yield* play.click(button("Save"));
       yield* TestHost.settle;
       yield* play.expect(field("Title")).toHaveValue("Keep 0.4 mm of clearance");
-      yield* play.expect(dialog).toHaveText(/changed while you were editing.*Drop the clearance/su);
+      yield* play
+        .expect(dialog)
+        .toHaveText(/changed while you were editing.*Drop the clearance.*Lid \(v3\)/su);
 
       yield* play.click(button("Save"));
       yield* TestHost.settle;
@@ -220,7 +223,11 @@ test(
       const attempts = changes(hub.requests);
       assert.equal(attempts.length, 2);
       assert.match(attempts[1], {
-        payload: { title: "Keep 0.4 mm of clearance", replaces: other.recordId },
+        payload: {
+          title: "Keep 0.4 mm of clearance",
+          replaces: other.recordId,
+          library: { version: 2 },
+        },
       });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -256,7 +263,7 @@ test(
       yield* play.type(field("Title"), "Keep the clearance");
       yield* play.click(button("Add decision"));
       yield* TestHost.settle;
-      yield* play.expect(dialog).toHaveText(/Couldn’t save/u);
+      yield* play.expect(dialog).toHaveText(/Couldn't save/u);
       yield* hub.recover;
       yield* play.click(button("Add decision"));
       yield* TestHost.settle;
@@ -264,6 +271,54 @@ test(
       assert(first);
       assert.deepEqual(second, first);
       assert.equal(play.root.all(rows).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "trying an edit again after a lost reply replaces what someone else saved meanwhile",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const kept = record("Keep the clearance");
+      const { hub, play } = yield* open([kept]);
+      yield* play.click(button("Edit Keep the clearance"));
+      yield* play.type(field("Title"), "Keep 0.4 mm of clearance");
+      yield* hub.interruptOnly("Record");
+      const other = record("Drop the clearance");
+      hub.records.splice(0, 1, other, { ...kept, replacedBy: other.recordId });
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      yield* play.expect(dialog).toHaveText(/Drop the clearance.*Couldn't save/su);
+      yield* hub.recover;
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.match(changes(hub.requests).at(-1), { payload: { replaces: other.recordId } });
+      assert(play.root.query(button("Edit Keep 0.4 mm of clearance")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the version chosen for a result stays listed after a newer one is saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const lid = (versions: number) =>
+        listing(
+          savedItem(1, { title: "Lid", kind: "model", files: [savedFile("a.stl")], versions }),
+        );
+
+      const items = [lid(3)];
+      const { play } = yield* open([], items);
+      const picker = HtmlLocator.role("combobox");
+      yield* play.click(button("Add decision or result"));
+      yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
+      yield* play.change(picker, `${lid(3).item}/3`);
+      items.splice(0, 1, lid(4));
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("Lid (v4)")));
+      assert(play.root.query(Locator.text("Lid (v3)")));
+      yield* play.expect(picker).toHaveValue(`${lid(3).item}/3`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

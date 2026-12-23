@@ -1,4 +1,4 @@
-import { Effect, Layer, Schema } from "effect";
+import { Array as Arr, Effect, Layer, Predicate, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -8,13 +8,18 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Select } from "#/ui/Select.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { ProjectRecord, RecordInput, RecordTarget } from "@fleetfrog/protocol/projects";
+import {
+  ProjectRecord,
+  RecordInput,
+  recordLimits,
+  RecordTarget,
+} from "@fleetfrog/protocol/projects";
 
 import { versionLabel } from "../library/libraryLabels.ts";
 import { newestFirst } from "../library/libraryListing.ts";
 import { ListItems } from "../library/libraryQueries.ts";
 import { noText } from "../sessions/sessionList.ts";
-import { oneLine, recordForm, saveFailure, SaveFailure, textField } from "./recordFields.ts";
+import { formLayout, oneLine, saveFailure, SaveFailure, textField } from "./recordFields.ts";
 import { ReadRecords, recordsOf } from "./recordQueries.ts";
 
 import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
@@ -22,11 +27,13 @@ import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 const Kind = ProjectRecord.fields.kind;
 type Kind = typeof Kind.Type;
 
+const { library: Library } = ProjectRecord.fields;
+
 const Message = UiSchema.TaggedEnum({
   ChoseKind: { kind: Kind },
   TypedTitle: { title: Schema.String },
   TypedExplanation: { explanation: Schema.String },
-  ChoseItem: { library: Schema.String },
+  ChoseItem: { library: Library },
   Submitted: {},
   Saved: { recordId: RecordTarget.fields.recordId },
   Failed: { failure: SaveFailure },
@@ -77,15 +84,26 @@ const names = {
 const titleField = Html.ref("Record title", "textarea");
 const explanationField = Html.ref("Record explanation", "textarea");
 
+const itemLabel = ({ title, version }: { readonly title: string; readonly version: number }) =>
+  `${title} (${versionLabel(version)})`;
+
 const isClaim = ({ kind, confirmedAt }: ProjectRecord) => kind === "result" && confirmedAt === null;
 
-const optionValue = ({ item, version }: LibraryVersion) => `${item}/${version}`;
+const optionValue = (library: LibraryVersion | null) =>
+  library === null ? "" : `${library.item}/${library.version}`;
 
-function chosenVersion(value: string) {
-  const [item = "", version = ""] = value.split("/");
-
-  return item === "" ? {} : { library: { item, version: Number(version) } };
-}
+const alreadySays = (
+  record: ProjectRecord | null,
+  {
+    title,
+    explanation,
+    library,
+  }: Pick<ProjectRecord, "title" | "library"> & { explanation: string },
+) =>
+  record !== null &&
+  record.title === title.trim() &&
+  (record.explanation ?? "") === explanation.trim() &&
+  optionValue(record.library) === optionValue(library);
 
 export const RecordForm = Html.component({
   name: "RecordForm",
@@ -98,7 +116,7 @@ export const RecordForm = Html.component({
     kind: Kind,
     title: Schema.String,
     explanation: Schema.String,
-    library: Schema.String,
+    library: Library,
     untitled: Schema.Boolean,
     attempt: Schema.NullOr(RecordInput),
     saving: Schema.Boolean,
@@ -123,7 +141,7 @@ export const RecordForm = Html.component({
       kind: editing?.kind ?? "decision",
       title: editing?.title ?? "",
       explanation: editing?.explanation ?? "",
-      library: editing?.library ? optionValue(editing.library) : "",
+      library: editing?.library ?? null,
       untitled: false,
       attempt: null,
       saving: false,
@@ -140,7 +158,7 @@ export const RecordForm = Html.component({
         const { kind, attempt, saving } = $.model;
         const title = $.model.title.trim();
         const explanation = $.model.explanation.trim();
-        const library = kind === "result" || editing?.library ? $.model.library : "";
+        const library = editing === null && kind === "decision" ? null : $.model.library;
 
         if (saving) {
           return $.model;
@@ -152,24 +170,21 @@ export const RecordForm = Html.component({
           );
         }
 
-        if (
-          latest !== null &&
-          title === latest.title &&
-          explanation === (latest.explanation ?? "") &&
-          library === (latest.library ? optionValue(latest.library) : "")
-        ) {
+        if (latest !== null && alreadySays(latest, $.model)) {
           return $.emit(
             isClaim(latest) ? Events.Confirmed({ recordId: latest.recordId }) : Events.Closed(),
           );
         }
 
-        const record = attempt ?? {
+        const repeated = attempt?.replaces === latest?.recordId ? attempt : null;
+
+        const record = repeated ?? {
           projectId,
           commandId: SecureRandom.uuidV4Unsafe(),
           kind,
           title,
           ...(explanation !== "" && { explanation }),
-          ...chosenVersion(library),
+          ...(library && { library: { item: library.item, version: library.version } }),
           ...(latest !== null && { replaces: latest.recordId }),
         };
 
@@ -207,12 +222,17 @@ export const RecordForm = Html.component({
         title,
       }));
 
-      const linked = editing?.library ?? null;
+      const linked = [editing?.library, latest?.library].filter(Predicate.isNotNullish);
 
-      const offered =
-        linked !== null && !newest.some((item) => optionValue(item) === optionValue(linked))
-          ? [linked, ...newest]
-          : newest;
+      const offered = Arr.dedupeWith(
+        [...newest, ...linked, ...(model.library ? [model.library] : [])],
+        (one, other) => optionValue(one) === optionValue(other),
+      );
+
+      const relinked =
+        optionValue(latest?.library ?? null) !== optionValue(editing?.library ?? null);
+
+      const linkNow = latest?.library ? itemLabel(latest.library) : "No Library item";
 
       const outcome =
         latest === null
@@ -223,12 +243,19 @@ export const RecordForm = Html.component({
             }
           : {
               happened: `This ${noun} changed while you were editing. It now says:`,
-              says: [latest.title, ...(latest.explanation ? [latest.explanation] : [])],
+              says: [latest.title, latest.explanation, relinked ? linkNow : null].filter(
+                Predicate.isNotNull,
+              ),
               saving: "Saving replaces it with yours.",
             };
 
       const changed =
-        editing !== null && !saving && latest?.recordId !== editing.recordId ? outcome : null;
+        editing !== null &&
+        !saving &&
+        latest?.recordId !== editing.recordId &&
+        !alreadySays(latest, model)
+          ? outcome
+          : null;
 
       const kinds = h.fieldset
         .key("kind")
@@ -262,23 +289,27 @@ export const RecordForm = Html.component({
             className: "mt-1 font-normal",
             element: h.select
               .attr("name", "library")
-              .value(model.library)
+              .value(optionValue(model.library))
               .disabled(saving)
-              .on("change", ({ value }) => Message.ChoseItem({ library: value })),
+              .on("change", ({ value }) =>
+                Message.ChoseItem({
+                  library: offered.find((item) => optionValue(item) === value) ?? null,
+                }),
+              ),
             children: [
               h.option.key("none").attr("value", "").children("None"),
               ...offered.map((item) =>
                 h.option
                   .key(optionValue(item))
                   .attr("value", optionValue(item))
-                  .children(`${item.title} (${versionLabel(item.version)})`),
+                  .children(itemLabel(item)),
               ),
               items?.more._tag !== "End" &&
                 items !== null &&
                 h.option
                   .key("older")
                   .attrs({ value: "older", disabled: "" })
-                  .children("Older items aren’t listed"),
+                  .children("Older items aren't listed"),
             ],
           }),
         );
@@ -291,7 +322,7 @@ export const RecordForm = Html.component({
         dismissible: !saving,
         returnFocus: !saving,
         content: [
-          recordForm(h, {
+          formLayout(h, {
             saveLabel:
               editing === null
                 ? `Add ${noun}`
@@ -308,7 +339,7 @@ export const RecordForm = Html.component({
                 label: "Title",
                 placeholder: example,
                 value: model.title,
-                limit: 240,
+                limit: recordLimits.title,
                 autofocus: true,
                 saving,
                 error: model.untitled ? "Enter a title." : null,
@@ -321,7 +352,7 @@ export const RecordForm = Html.component({
                 name: "explanation",
                 label: "Explanation (optional)",
                 value: model.explanation,
-                limit: 2000,
+                limit: recordLimits.explanation,
                 autofocus: false,
                 saving,
                 error: null,
@@ -330,7 +361,7 @@ export const RecordForm = Html.component({
                 submitted: Message.Submitted(),
                 enterSubmits: false,
               }),
-              (kind === "result" || linked !== null) && offered.length > 0 && picker,
+              (kind === "result" || linked.length > 0) && offered.length > 0 && picker,
             ],
             changed,
             failure,

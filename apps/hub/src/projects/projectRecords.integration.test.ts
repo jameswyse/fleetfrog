@@ -124,7 +124,14 @@ test(
         const [before] = yield* read;
         assert(before);
         assert.equal(before.library, null);
-        const edit = { ...result(project), title: "It fits", replaces: before.recordId };
+
+        const edit = {
+          ...result(project),
+          title: "It fits",
+          replaces: before.recordId,
+          ...(trashed === null && { library: { item, version } }),
+        };
+
         yield* dashboard("Record", edit);
         assert.equal((yield* dashboard("Record", edit)).status, "Unchanged");
         yield* dashboard("RestoreToLibrary", { item, version: trashed });
@@ -135,7 +142,12 @@ test(
       assert(linked);
       assert.notEqual(linked.recordId, recordId);
       yield* dashboard("Record", { ...result(project), replaces: linked.recordId });
-      assert.match(yield* read, [{ library: null }]);
+      const [unlinked] = yield* read;
+      assert(unlinked);
+      assert.equal(unlinked.library, null);
+      yield* dashboard("TrashFromLibrary", { item, version: null });
+      const late = { ...result(project), replaces: unlinked.recordId, library: { item, version } };
+      assert.equal((yield* Effect.flip(dashboard("Record", late)))._tag, "LibraryVersionMissing");
     }),
   ),
 );

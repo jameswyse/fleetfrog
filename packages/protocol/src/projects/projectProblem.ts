@@ -4,8 +4,10 @@ import { Count } from "../domain/count.ts";
 import { Id } from "./projectFields.ts";
 import { RecordSource, recordText } from "./projectRecord.ts";
 
-const title = recordText(240);
-const workaround = recordText(1000);
+export const problemLimits = { title: 240, workaround: 1000 } as const;
+
+const title = recordText(problemLimits.title);
+const workaround = recordText(problemLimits.workaround);
 const cost = recordText(160);
 const note = recordText(500);
 const ClosedAs = Schema.Literals(["fixed", "dismissed"]);

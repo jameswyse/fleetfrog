@@ -10,6 +10,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
@@ -240,6 +241,7 @@ export const ProjectRecords = Html.component({
       const row = (record: ProjectRecord) => {
         const { recordId, title, kind, confirmedAt } = record;
         const earlier = earlierThan(record);
+        const versions = plural(earlier.length, "earlier version");
         const open = expanded.includes(recordId);
 
         return h.li
@@ -258,13 +260,12 @@ export const ProjectRecords = Html.component({
                 earlier.length > 0 &&
                   h.button
                     .class("min-h-6 text-accent-text hover:underline")
-                    .attr("aria-expanded", open ? "true" : "false")
+                    .attrs({
+                      "aria-expanded": open ? "true" : "false",
+                      "aria-label": `${versions} of ${title}`,
+                    })
                     .on("click", Message.ToggledEarlier({ recordId }))
-                    .children(
-                      earlier.length === 1
-                        ? "1 earlier version"
-                        : `${earlier.length} earlier versions`,
-                    ),
+                    .children(versions),
               ),
               open &&
                 earlier.length > 0 &&

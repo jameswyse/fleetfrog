@@ -14,6 +14,7 @@ import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
+import { isReport } from "./projectProblems.ts";
 import { ProjectStore } from "./projectStore.ts";
 import { projectAccess, recordChange, transaction, write } from "./recordAccess.ts";
 
@@ -105,6 +106,8 @@ const trashedVersion = Effect.fnUntraced(function* ({ projectId, recordId }: Tar
   return linked;
 });
 
+const sameVersion = Schema.toEquivalence(LibraryVersion);
+
 export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput) {
   const { projectId, commandId, kind, title, explanation = null, replaces = null } = input;
   const caller = yield* projectAccess(projectId, "write");
@@ -112,12 +115,13 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
   const grant = caller._tag === "Grant" ? caller.id : null;
   const sql = yield* SqlClient.SqlClient;
 
-  const hidden =
-    caller._tag === "Owner" && replaces !== null && input.library === undefined
+  const trashed =
+    caller._tag === "Owner" && replaces !== null
       ? yield* trashedVersion({ projectId, recordId: replaces })
       : undefined;
 
-  const { item = null, version = null } = input.library ?? hidden ?? {};
+  const library = input.library ?? trashed;
+  const { item = null, version = null } = library ?? {};
 
   const [existing] = yield* sql`select record_id as "recordId",
     kind=${kind} and title=${title} and explanation is not distinct from ${explanation}
@@ -130,8 +134,8 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
     return yield* new Conflict();
   }
 
-  if (!existing && input.library) {
-    yield* requireVersion(caller, input.library);
+  if (!existing && library && !(trashed && sameVersion(library, trashed))) {
+    yield* requireVersion(caller, library);
   }
 
   const [saved] = existing
@@ -208,7 +212,9 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
     ${
       action === "confirm"
         ? sql`and record_id=${recordId} and title is not null and kind='result' and ${current(sql)}`
-        : sql`and (record_id=${recordId} and (title is null or kind<>'fixed' or ${current(sql)})
+        : sql`and (record_id=${recordId} and (title is null or kind<>'fixed' or not exists (
+              select 1 from project_records newer where newer.owner=r.owner and newer.project_id=r.project_id
+                and newer.series=r.series and newer.sequence>r.sequence and ${isReport(sql, "newer")}))
             or series=(select series from project_records
             where owner=${owner} and project_id=${projectId} and record_id=${recordId} and kind='problem'))`
     }

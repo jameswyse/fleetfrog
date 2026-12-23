@@ -43,7 +43,7 @@ const Message = UiSchema.TaggedEnum({
   LostFocus: {},
   OpenedForm: { editing: Schema.NullOr(ProjectProblem) },
   ClosedForm: {},
-  Saved: { announcement: Schema.String },
+  Saved: { recordId: RecordTarget.fields.recordId, announcement: Schema.String },
   RequestedDeletion: { problemId: ProjectProblem.fields.problemId },
   Cancelled: {},
   Submitted: change,
@@ -253,6 +253,7 @@ export const ProjectProblems = Html.component({
   model: Schema.Struct({
     announcement: Schema.String,
     closed: Schema.Boolean,
+    added: Schema.NullOr(ProjectProblem.fields.problemId),
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectProblem) })),
     placed: Schema.Array(
       Schema.Struct({ problemId: ProjectProblem.fields.problemId, amongClosed: Schema.Boolean }),
@@ -273,6 +274,7 @@ export const ProjectProblems = Html.component({
     init: () => ({
       announcement: "",
       closed: false,
+      added: null,
       form: null,
       placed: [],
       deleting: null,
@@ -287,10 +289,10 @@ export const ProjectProblems = Html.component({
       OpenedForm: ($, { editing }) =>
         $.evolve({ form: { editing }, announcement: "", error: null }),
       ClosedForm: ($) => $.evolve({ form: null }),
-      Saved: ($, { announcement: saved }) => {
+      Saved: ($, { recordId, announcement: saved }) => {
         const edited = $.model.form?.editing;
 
-        return $.evolve({ form: null, announcement: saved }).run(
+        return $.evolve({ form: null, added: recordId, announcement: saved }).run(
           HtmlCommand.focus(edited ? editButton.at(edited.problemId) : addButton, ({ found }) =>
             found ? Component.noop : Message.LostFocus(),
           ),
@@ -353,7 +355,11 @@ export const ProjectProblems = Html.component({
       const deleting =
         selected !== undefined && h.isRunning(ChangeProblem, { problemId: selected.problemId });
 
-      const shown = model.closed ? [...listed, ...closed] : listed.slice(0, previewSize);
+      const preview = listed.filter(
+        ({ problemId }, index) => index < previewSize || problemId === model.added,
+      );
+
+      const shown = model.closed ? [...listed, ...closed] : preview;
 
       return h.section
         .attr(

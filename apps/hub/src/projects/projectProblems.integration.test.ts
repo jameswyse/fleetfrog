@@ -283,12 +283,16 @@ test(
       const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
       const read = reader.client("ReadProblems", { projectId: project });
       const { recordId: problem } = yield* editor.client("ReportProblem", newProblem(project));
-      yield* editor.client("CloseProblem", {
-        projectId: project,
-        commandId: randomUUID(),
-        problem,
-        as: "fixed",
-      });
+
+      const fix = () =>
+        editor.client("CloseProblem", {
+          projectId: project,
+          commandId: randomUUID(),
+          problem,
+          as: "fixed",
+        });
+
+      const { recordId: closing } = yield* fix();
       const [before] = yield* read;
       assert(before);
 
@@ -302,6 +306,10 @@ test(
       yield* dashboard("ReportProblem", edit);
       assert.equal((yield* dashboard("ReportProblem", edit)).status, "Unchanged");
       assert.deepEqual(yield* read, [{ ...before, ...wording }]);
+
+      yield* dashboard("DeleteRecord", { projectId: project, recordId: closing });
+      assert.match(yield* read, [{ ...wording, status: "open", cameBack: false, closing: null }]);
+      yield* fix();
 
       const theirs = "Wait for the port to open.";
       yield* editor.client("ReportProblem", { ...again(project, problem), workaround: theirs });
@@ -328,8 +336,16 @@ test(
 
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
       assert.deepEqual(
-        (yield* recordedEntries(sql, ["Projects"])).slice(-5).map(({ detail }) => detail?.change),
-        ["ProblemReported", "ProblemFixed", "ProblemEdited", "ProblemReported", "ProblemReported"],
+        (yield* recordedEntries(sql, ["Projects"])).slice(-7).map(({ detail }) => detail?.change),
+        [
+          "ProblemReported",
+          "ProblemFixed",
+          "ProblemEdited",
+          "ProblemReopened",
+          "ProblemFixed",
+          "ProblemReported",
+          "ProblemReported",
+        ],
       );
     }),
   ),
