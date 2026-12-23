@@ -5,12 +5,19 @@ import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PairMachine, PairMessage, CreateOffer } from "./PairMachine.ts";
 import { controlledHub, machine, fleet, live, unconfirmedHub, unconfirmed } from "./testFleet.ts";
 
 const props = { route: AppRoute.Pair() };
+const other = { ...machine, id: MachineId.make(crypto.randomUUID()), customName: "Office" };
+
+const pairedAgain = (paired: typeof machine) => ({
+  ...paired,
+  pairedAt: DateTime.add(paired.pairedAt, { minutes: 1 }),
+});
 
 test("the first fleet report establishes which machines were already paired", () => {
   const story = Story.start(PairMachine, props)
@@ -34,17 +41,29 @@ test("a newly paired machine replaces the install command and gets focus", () =>
   assert.equal(scene.query(Locator.tag("code")), undefined);
 });
 
-test("a known machine that pairs again is recognised by its new pairing", () => {
+test("adding a machine waits for a new one, not for a known one that pairs again", () => {
+  const scene = HtmlScene.start(PairMachine, props)
+    .loaded("fleet", live(fleet))
+    .loaded("fleet", live({ ...fleet, machines: [pairedAgain(machine)] }));
+
+  assert(scene.query(Locator.tag("form")));
+  scene
+    .loaded("fleet", live({ ...fleet, machines: [pairedAgain(machine), other] }))
+    .resolve(HtmlCommand.Focus, { found: true });
+  assert(scene.query(HtmlLocator.role("link", { name: "Open Office" })));
+});
+
+test("pairing a known machine again waits for that machine, not for any other", () => {
   const scene = HtmlScene.start(PairMachine, {
     route: AppRoute.Pair({ search: { machine: machine.id } }),
-  }).loaded("fleet", live(fleet));
+  })
+    .loaded("fleet", live({ ...fleet, machines: [other, machine] }))
+    .loaded("fleet", live({ ...fleet, machines: [pairedAgain(other), machine] }));
 
   assert(scene.query(HtmlLocator.role("heading", { name: "Pair studio again" })));
-  assert.equal(scene.query(HtmlLocator.role("link", { name: "Open studio" })), undefined);
-
-  const pairedAt = DateTime.add(machine.pairedAt, { minutes: 1 });
+  assert(scene.query(Locator.tag("form")));
   scene
-    .loaded("fleet", live({ ...fleet, machines: [{ ...machine, pairedAt }] }))
+    .loaded("fleet", live({ ...fleet, machines: [pairedAgain(other), pairedAgain(machine)] }))
     .resolve(HtmlCommand.Focus, { found: true });
   assert(scene.query(HtmlLocator.role("link", { name: "Open studio" })));
 });

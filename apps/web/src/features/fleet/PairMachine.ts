@@ -105,14 +105,28 @@ class CopyCommand extends Command.Service<CopyCommand>()("web/CopyCommand", {
 }
 
 const Model = Schema.Struct({
-  pairings: Schema.NullOr(Schema.Array(Schema.String)),
+  before: Schema.NullOr(
+    Schema.Array(Schema.Struct({ id: MachineId, pairedAt: Schema.DateTimeUtc })),
+  ),
   paired: Schema.NullOr(MachineId),
   pairing: Pairing,
   copy: Schema.NullOr(Copy),
 });
 
-const pairingOf = ({ id, pairedAt }: Machine) =>
-  id + "@" + String(DateTime.toEpochMillis(pairedAt));
+type Pairings = ReadonlyArray<Pick<Machine, "id" | "pairedAt">>;
+
+function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | undefined) {
+  if (again === undefined) {
+    return now.find(({ id }) => !before.some((machine) => machine.id === id));
+  }
+
+  const previous = before.find(({ id }) => id === again);
+
+  return now.find(
+    ({ id, pairedAt }) =>
+      id === again && !(previous && DateTime.Equivalence(pairedAt, previous.pairedAt)),
+  );
+}
 
 function copyKey(target: typeof Target.Type, pairing: typeof Pairing.Type, version: string) {
   if (target === "install") {
@@ -232,7 +246,7 @@ export const PairMachine = Html.component({
   },
 })
   .make({
-    init: () => ({ pairings: null, paired: null, pairing: Pairing.Idle(), copy: null }),
+    init: () => ({ before: null, paired: null, pairing: Pairing.Idle(), copy: null }),
     subscriptions: ({ model }) => [
       model.pairing._tag === "Active" &&
         Subscription.make(
@@ -255,14 +269,15 @@ export const PairMachine = Html.component({
           return $.model;
         }
 
-        const { pairings, paired, copy } = $.model;
+        const { before, paired, copy } = $.model;
 
-        if (pairings === null) {
-          return $.evolve({ pairings: fleet.machines.map(pairingOf) });
+        if (before === null) {
+          return $.evolve({
+            before: fleet.machines.map(({ id, pairedAt }) => ({ id, pairedAt })),
+          });
         }
 
-        const id =
-          fleet.machines.find((machine) => !pairings.includes(pairingOf(machine)))?.id ?? null;
+        const id = awaitedMachine(before, fleet.machines, $.props.route.search.machine)?.id ?? null;
 
         if (id === paired) {
           return copy?.target === "install" && copy.key !== fleet.hubVersion
