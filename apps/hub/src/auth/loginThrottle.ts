@@ -2,6 +2,7 @@ import { Clock, Context, Duration, Effect, Layer, Option } from "effect";
 
 const firstWait = Duration.seconds(30);
 const longestWait = Duration.minutes(15);
+const rememberedFor = Duration.times(longestWait, 2);
 const freeAttempts = { email: 5, address: 20 } as const;
 const maximumEntries = 10_000;
 
@@ -47,7 +48,7 @@ export class LoginThrottle extends Context.Service<
       const previous = failures.get(key);
 
       const recent =
-        previous !== undefined && now - previous.lastAt <= Duration.toMillis(longestWait);
+        previous !== undefined && now - previous.lastAt <= Duration.toMillis(rememberedFor);
 
       failures.delete(key);
       failures.set(key, { count: (recent ? previous.count : 0) + 1, lastAt: now });

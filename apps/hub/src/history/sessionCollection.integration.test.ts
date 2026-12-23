@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Effect, Layer, Schema } from "effect";
+import { Array, Cause, Effect, Layer, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -11,10 +11,12 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { recordedEntries } from "../activity/testAuditLog.ts";
-import { execute } from "../client/testInstallation.ts";
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { execute, installationWithMachine } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
+import { testHubConfig } from "../testHubConfig.ts";
 import { hubSessionId } from "./historyIngest.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { purgeSession } from "./manageHistory.ts";
@@ -138,6 +140,56 @@ test(
       yield* SqlClient.SqlClient.use((sql) => sql`update machines set owner=null`).pipe(
         Effect.provide(database),
       );
+      assert.equal((yield* history.position(machineId, key))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "a hub that holds collected sessions can't turn sign-in off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, signIn, post, database } = yield* installationWithMachine;
+      const owner = yield* signIn("owner");
+      const recording = { version: 4, tool: "codex", session: randomUUID(), subagent: null };
+
+      const [reply, turnedOff] = yield* overlapWrites(
+        history.append(machineId, {
+          _tag: "Start",
+          ...recording,
+          origin,
+          target: 2,
+          pieces: [header, call],
+        }),
+        post("/auth/methods", owner, { _tag: "TurnOff" }),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Position");
+      assert.equal(turnedOff.status, 409);
+
+      const restarted = yield* Layer.build(AuthSettingsStore.layer).pipe(
+        Effect.provide(Layer.merge(database, testHubConfig({ authModeOverride: "none" }))),
+        Effect.exit,
+      );
+
+      assert(restarted._tag === "Failure");
+      assert(Cause.pretty(restarted.cause).includes("Remove FLEETFROG_AUTH_MODE"));
+    }),
+  ),
+);
+
+test(
+  "a hub with sign-in off collects nothing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, auth, database } = yield* setup;
+
+      const [, reply] = yield* overlapWrites(
+        auth.update((settings) => ({ ...settings, passwords: false })),
+        history.append(machineId, { ...key, position, target: 2, pieces: [header, call] }),
+      ).pipe(Effect.provide(database));
+
+      assert.equal(reply._tag, "Denied");
       assert.equal((yield* history.position(machineId, key))._tag, "Denied");
     }),
   ),

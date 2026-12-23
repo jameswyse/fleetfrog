@@ -74,7 +74,7 @@ Admins can use everything. Users can see everything and fetch, pull, clone, swit
 
 A session lasts 30 days from the last visit.
 
-Once an owner starts a private write, including issuing a client grant, the hub records the Projects store and refuses to start with sign-in off.
+Once the hub holds a private project, client grant, Library item or session, you can't turn sign-in off, and the hub won't start with `FLEETFROG_AUTH_MODE=none`. While sign-in is off, the hub collects no sessions.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 

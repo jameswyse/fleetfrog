@@ -85,13 +85,16 @@ test(
 
       assert.deepEqual(yield* throttle.reserve(ada), Option.some(Duration.minutes(15)));
 
+      yield* TestClock.adjust(Duration.minutes(16));
+      assert.equal(yield* fail(ada, 5), 1);
+
       yield* throttle.succeeded(ada);
       assert.deepEqual(yield* throttle.reserve(ada), Option.none());
 
       const bo = { email: "bo@example.com", address: null };
 
       yield* fail(bo, 4);
-      yield* TestClock.adjust(Duration.minutes(16));
+      yield* TestClock.adjust(Duration.minutes(31));
       assert.equal(yield* fail(bo, 5), 5);
     }).pipe(Effect.provide(LoginThrottle.layer)),
   ),

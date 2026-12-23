@@ -13,7 +13,9 @@ import {
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { Event, SessionId } from "@fleetfrog/protocol/domain/history";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
+import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
 import { joinConversation } from "./conversationProject.ts";
@@ -437,10 +439,14 @@ export class HistoryIngest extends Context.Service<
     HistoryIngest,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const auth = yield* AuthSettingsStore;
       const permits = yield* Semaphore.make(2);
 
       const transact = <A, E>(change: Effect.Effect<A, E, SqlClient.SqlClient>) =>
-        change.pipe(
+        sql`lock table settings in share mode`.pipe(
+          Effect.andThen(auth.methods),
+          Effect.filterOrFail(isSignInOn, () => denied),
+          Effect.andThen(change),
           sql.withTransaction,
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.withTracerEnabled(false),
@@ -471,7 +477,7 @@ export class HistoryIngest extends Context.Service<
 
             return acceptable(batch) ? yield* transact(append(machine, batch)) : held;
           },
-          Effect.catchTag("Held", () => Effect.succeed(held)),
+          Effect.catchTag(["Held", "Denied"], Effect.succeed),
           Effect.catchTag(["SqlError", "SchemaError"], (error) =>
             logStorageFailure(error).pipe(Effect.as(unavailable)),
           ),
