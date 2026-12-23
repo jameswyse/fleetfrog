@@ -1,11 +1,14 @@
 import { AppRoute } from "#/app/routes.ts";
 
+import { openedFrom } from "../projects/openedFrom.ts";
 import { sessionTitle } from "../sessions/sessionsView.ts";
 import { AmountFigure } from "./AmountFigure.ts";
 import { agentName, amountText, groupName, GroupPicture, shareText } from "./usageLabels.ts";
 import { amountOf, measuredAmount } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
+
+import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import type { UsageNames } from "./usageLabels.ts";
 import type { UsageMeasure, UsagePeriod } from "./usageView.ts";
@@ -21,12 +24,12 @@ export function TopSessions<M>(
     readonly period: UsagePeriod;
     readonly measure: UsageMeasure;
     readonly names: UsageNames;
-    readonly place: "Project" | "Usage";
+    readonly project: typeof ProjectId.Type | null;
   },
 ) {
-  const { period, measure, names, place } = options;
+  const { period, measure, names, project: within } = options;
   const all = amountOf(measure, period.total).value;
-  const heading = place === "Usage" ? h.h2 : h.h3;
+  const heading = within === null ? h.h2 : h.h3;
 
   return h.section
     .attr("aria-labelledby", "top-sessions")
@@ -49,13 +52,16 @@ export function TopSessions<M>(
 
             return h.li.key(session).children(
               h.a
-                .attr("href", AppRoute.Session.href({ params: { session } }))
+                .attr(
+                  "href",
+                  AppRoute.Session.href({ params: { session }, search: openedFrom(within) }),
+                )
                 .class(
                   "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 " +
-                    (place === "Usage" ? "sm:grid-cols-[auto_minmax(0,1fr)_auto]" : ""),
+                    (within === null ? "sm:grid-cols-[auto_minmax(0,1fr)_auto]" : ""),
                 )
                 .children(
-                  place === "Usage" &&
+                  within === null &&
                     h.span
                       .attr("aria-hidden", "true")
                       .class("grid w-7 place-items-center text-ink-muted max-sm:hidden")
@@ -74,7 +80,7 @@ export function TopSessions<M>(
                       h.span
                         .class("truncate text-[0.8125rem] text-ink-muted")
                         .children(
-                          (place === "Usage" ? `${groupName("project", project, names)} · ` : "") +
+                          (within === null ? `${groupName("project", project, names)} · ` : "") +
                             `${agentName(agent)} on ${groupName("machine", machine, names)}`,
                         ),
                     ),

@@ -10,7 +10,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { LineLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import { SessionsView } from "@fleetfrog/protocol/domain/preferences";
 
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -61,6 +61,7 @@ const StartedSessions = Html.component({
     depth: Count,
     date: Schema.NullOr(Schema.String),
     opened: OpenedSessions,
+    project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Null,
   message: Message,
@@ -193,7 +194,7 @@ export function sessionBranch<M>(
   item: ListedSession,
   branch: Branch<M>,
 ): View.Content<M, OwnerClient> {
-  const { owner, purges, filter, text, view, depth, date, opened, onToggle } = branch;
+  const { owner, purges, filter, text, view, depth, date, opened, project, onToggle } = branch;
   const { conversation, started } = item;
   const listId = `started-${conversation}`;
   const nests = started > 0 && !isSearchable(text);
@@ -236,6 +237,7 @@ export function sessionBranch<M>(
             depth: depth + 1,
             date,
             opened,
+            project,
           },
           onEmit: { Toggled: (event) => onToggle(event.session) },
         }),

@@ -34,7 +34,7 @@ export function startCard<M>(
           tone: "primary",
           disabled: blocked,
           onPress: onOpen(Page.LinkMany()),
-        }).children("Link repositories"),
+        }).children("Link repos"),
         Button(h, {
           disabled: blocked,
           onPress: onOpen(Page.Reference({ value: { ...draft(), kind: "Jira" } })),

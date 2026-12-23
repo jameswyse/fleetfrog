@@ -5,6 +5,7 @@ import { machineName, sessionTitle } from "../sessions/sessionsView.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { RecordSource } from "@fleetfrog/protocol/projects";
 
 import type { ClientNames } from "./clientNames.ts";
@@ -37,12 +38,21 @@ export function describeRecorder({ source, client }: Recorder, names: RecorderNa
 
 export function recordOrigin<M>(
   h: Html.H<M>,
-  { source, client, clients, machines }: Recorder & RecorderNames,
+  {
+    source,
+    client,
+    clients,
+    machines,
+    project,
+  }: Recorder & RecorderNames & { readonly project: typeof ProjectId.Type },
 ) {
   return source
     ? [
         h.a
-          .attr("href", AppRoute.Session.href({ params: { session: source.session } }))
+          .attr(
+            "href",
+            AppRoute.Session.href({ params: { session: source.session }, search: { project } }),
+          )
           .class(
             "block max-w-full truncate leading-6 text-accent-text hover:underline sm:max-w-[32ch]",
           )

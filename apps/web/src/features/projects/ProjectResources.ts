@@ -4,21 +4,14 @@ import { Html } from "effect/ui/html";
 
 import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { copyText } from "#/ui/copyText.ts";
-import { gitHost, logoPaths } from "#/ui/gitHost.ts";
 
-import { repositoryTarget, serviceTarget } from "./destinations.ts";
+import { serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
 import { Page, Edit, Snapshot, action, subtle } from "./directoryModel.ts";
-import { visibleSpaces, referenceContext, repositoryTitle } from "./projectLabels.ts";
+import { referenceContext } from "./projectLabels.ts";
 import { draft, serviceKind } from "./referenceDraft.ts";
 
-import type {
-  Project,
-  ProjectCopy,
-  ProjectLink,
-  ProjectReference,
-  ProjectSnapshot,
-} from "@fleetfrog/protocol/projects";
+import type { Project, ProjectReference, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 const Events = UiSchema.TaggedEnum({
   Opened: { page: Page },
@@ -27,21 +20,14 @@ const Events = UiSchema.TaggedEnum({
 
 const Message = UiSchema.TaggedEnum({
   Opened: { page: Page },
-  ToggledCopies: { linkId: Schema.String },
   RequestedCopy: { path: Schema.String },
   Copied: { success: Schema.Boolean },
 });
 type Message = typeof Message.Type;
-type Model = {
-  readonly expanded: readonly string[];
-  readonly blocked: boolean;
-};
 
 const copyPath = Command.make("Projects/copy", { args: { path: Schema.String } }, ({ path }) =>
   Effect.map(copyText(path), (success) => Message.Copied({ success })),
 );
-
-const observed = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "long" });
 
 function copyButton(h: Html.H<Message>, path: string) {
   return h.button
@@ -49,47 +35,6 @@ function copyButton(h: Html.H<Message>, path: string) {
     .attrs({ "aria-label": "Copy path " + path, title: "Copy path" })
     .on("click", Message.RequestedCopy({ path }))
     .children(icon(h, "copy"));
-}
-
-const controlCharacter = /[\p{Cc}\p{Zl}\p{Zp}]/u;
-
-function copyRow(h: Html.H<Message>, copy: ProjectCopy) {
-  const multiline = controlCharacter.test(copy.path);
-
-  return h.li
-    .class("grid gap-1 py-3 @lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] @lg:gap-4")
-    .children(
-      h.div.children(
-        h.p.class("font-medium").children(copy.machine),
-        h.p
-          .class(copy.online ? "text-clean" : "text-ink-muted")
-          .children(copy.online ? "Online" : "Offline"),
-      ),
-      h.div
-        .class("min-w-0 space-y-1")
-        .children(
-          h.div
-            .class("flex items-center gap-2")
-            .children(
-              h.code
-                .class("min-w-0 whitespace-pre-wrap text-[13px]")
-                .children(multiline ? JSON.stringify(copy.path) : copy.path),
-              !multiline && copyButton(h, copy.path),
-            ),
-          copy.archived && h.p.children("Archived"),
-          copy.worktree !== null &&
-            h.p.children("Main worktree ", h.code.children(visibleSpaces(copy.worktree))),
-          copy.branch !== null && h.p.children("Branch ", h.code.children(copy.branch)),
-          h.p
-            .class("text-xs text-ink-muted tabular-nums")
-            .children(
-              "Observed ",
-              h.time
-                .attr("datetime", copy.observedAt)
-                .children(observed.format(new Date(copy.observedAt))),
-            ),
-        ),
-    );
 }
 
 function editButton(h: Html.H<Message>, name: string, message: Message, blocked: boolean) {
@@ -132,75 +77,11 @@ function resource(
 const row = "flex items-center gap-3 px-4 py-3.5 @lg:gap-5 @lg:px-5";
 const provider = "flex w-24 shrink-0 items-center gap-2 text-[13px] text-ink-muted @lg:w-32";
 
-function repositoryRow(h: Html.H<Message>, model: Model, link: ProjectLink) {
-  const remote = repositoryTarget(link.key);
-
-  const host = remote
-    ? gitHost({ _tag: "Remote", host: remote.host, path: remote.path }, "exact")
-    : null;
-
-  const title = repositoryTitle(link);
-
-  const count = link.copies.length;
-
-  const expanded = model.expanded.includes(link.linkId);
-  const providerName = host?.name ?? (link.key.startsWith("root:") ? "Local" : "Git");
-
-  return h.li
-    .key(link.linkId)
-    .class("px-4 py-3 @lg:px-5")
-    .children(
-      h.div.class("flex flex-wrap items-center gap-x-3 @lg:gap-x-5").children(
-        h.span
-          .class("inline-flex size-8 shrink-0 items-center justify-center rounded-lg bg-canvas")
-          .attr("title", providerName)
-          .children(host?.logo ? mark(h, logoPaths[host.logo], "text-ink") : icon(h, "folder")),
-        resource(h, title, remote?.path ?? link.key, remote?.href, providerName),
-        editButton(
-          h,
-          "link for " + link.key,
-          Message.Opened({
-            page: Page.Repository({
-              linkId: link.linkId,
-              revision: link.revision,
-              title: link.title ?? "",
-              key: link.key,
-              purpose: link.purpose,
-            }),
-          }),
-          model.blocked,
-        ),
-        h.div.class("@max-lg:ml-11 @max-lg:w-full").children(
-          count === 0
-            ? h.span.class("text-xs text-ink-muted").children("No known copies")
-            : h.button
-                .class(
-                  "group flex min-h-9 items-center gap-1 rounded-md text-[13px] text-ink-muted hover:text-accent-text @lg:px-2",
-                )
-                .attrs({
-                  "aria-label": `${count} ${count === 1 ? "copy" : "copies"} of ${title}`,
-                  "aria-expanded": expanded ? "true" : "false",
-                })
-                .on("click", Message.ToggledCopies({ linkId: link.linkId }))
-                .children(
-                  count === 1 ? "1 copy" : String(count) + " copies",
-                  h.span.class("group-aria-expanded:rotate-180").children(icon(h, "down")),
-                ),
-        ),
-      ),
-      expanded &&
-        count > 0 &&
-        h.ul
-          .class("mt-2 min-w-0 divide-y divide-line border-t border-line @lg:ml-13")
-          .children(link.copies.map((copy) => copyRow(h, copy))),
-    );
-}
-
 function referenceRow(
   h: Html.H<Message>,
-  model: Model,
   item: ProjectReference,
   snapshot: ProjectSnapshot,
+  blocked: boolean,
 ) {
   const { target, label } = item;
 
@@ -211,7 +92,7 @@ function referenceRow(
       h,
       [label, identifier, scope].filter(Boolean).join(" · "),
       Message.Opened({ page: Page.Reference({ value: draft(item) }) }),
-      model.blocked,
+      blocked,
     );
 
   const li = h.li.key(item.linkId).class(row);
@@ -269,13 +150,18 @@ function referenceRow(
   );
 }
 
-function directory(h: Html.H<Message>, model: Model, project: Project, snapshot: ProjectSnapshot) {
+function directory(
+  h: Html.H<Message>,
+  project: Project,
+  snapshot: ProjectSnapshot,
+  blocked: boolean,
+) {
   const services = project.references.filter((item) => item.target._tag !== "Folder");
   const folders = project.references.filter((item) => item.target._tag === "Folder");
 
   const section = (
     name: string,
-    rows: ReadonlyArray<ReturnType<typeof repositoryRow>>,
+    rows: ReadonlyArray<ReturnType<typeof referenceRow>>,
     add: string,
     page: Page,
   ) =>
@@ -295,7 +181,7 @@ function directory(h: Html.H<Message>, model: Model, project: Project, snapshot:
               ),
             h.button
               .class(action)
-              .disabled(model.blocked)
+              .disabled(blocked)
               .on("click", Message.Opened({ page }))
               .children(icon(h, "plus"), add),
           ),
@@ -305,25 +191,19 @@ function directory(h: Html.H<Message>, model: Model, project: Project, snapshot:
               .children(rows)
           : h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
-              .children("No " + name.toLowerCase() + " linked yet."),
+              .children("No " + name.toLowerCase() + " added yet."),
       );
 
   return h.div.class("space-y-6 text-sm").children(
     section(
-      "Repositories",
-      project.links.map((link) => repositoryRow(h, model, link)),
-      "Link repositories",
-      Page.LinkMany(),
-    ),
-    section(
       "Services",
-      services.map((item) => referenceRow(h, model, item, snapshot)),
+      services.map((item) => referenceRow(h, item, snapshot, blocked)),
       "Add service",
       Page.Reference({ value: { ...draft(), kind: "Jira" } }),
     ),
     section(
       "Working folders",
-      folders.map((item) => referenceRow(h, model, item, snapshot)),
+      folders.map((item) => referenceRow(h, item, snapshot, blocked)),
       "Add folder",
       Page.Reference({ value: draft() }),
     ),
@@ -340,22 +220,20 @@ function directory(h: Html.H<Message>, model: Model, project: Project, snapshot:
   );
 }
 
-export const ProjectLinks = Html.component({
-  name: "ProjectLinks",
+export const ProjectResources = Html.component({
+  name: "ProjectResources",
   props: Schema.Struct({
     projectId: Schema.String,
     snapshot: Schema.NullOr(Snapshot),
     blocked: Schema.Boolean,
   }),
-  model: Schema.Array(Schema.String),
+  model: Schema.Null,
   message: Message,
   events: Events,
 }).make({
-  init: () => [],
+  init: () => null,
   update: {
     Opened: ($, { page }) => $.emit(Events.Opened({ page })),
-    ToggledCopies: ($, { linkId }) =>
-      $.model.includes(linkId) ? $.model.filter((id) => id !== linkId) : [...$.model, linkId],
     RequestedCopy: ($, { path }) =>
       $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success: null }) })).run(
         copyPath.make({ path }),
@@ -363,10 +241,10 @@ export const ProjectLinks = Html.component({
     Copied: ($, { success }) =>
       $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success }) })),
   },
-  view: (h, expanded) => {
+  view: (h) => {
     const { snapshot, projectId, blocked } = h.props;
     const project = snapshot?.projects.find((p) => p.projectId === projectId);
 
-    return snapshot && project ? directory(h, { expanded, blocked }, project, snapshot) : h.div();
+    return snapshot && project ? directory(h, project, snapshot, blocked) : h.div();
   },
 });

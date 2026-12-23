@@ -57,24 +57,10 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clone-project");
-    await link(screen, "Links").click();
-    const copies = button(screen, "2 copies of clone-project");
-    await expect(copies).toBeVisible();
-    await browser.reload();
-    await copies.click();
-
-    for (const [folder, machine] of [
-      ["projects", "E2E machine"],
-      ["second-projects", "E2E clone machine"],
-    ] as const) {
-      const copy = button(screen, `Copy path ${fleet.directory}/${folder}/clone-project`);
-      await expect(copy).toBeVisible();
-      await expect(screen.getByRole("listitem").filter({ has: copy }).last()).toContainText(
-        machine,
-      );
-    }
-
-    await screen.getByRole("link", { name: /^Repositories/ }).click();
+    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await button(screen, "Edit clone-project").click();
+    await expect(screen.getByRole("heading", { name: "Edit repo" })).toBeFocused();
+    await button(screen, "Cancel").click();
     await screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }).click();
     const copy = screen.getByRole("region", { name: "clone-project on E2E clone machine" });
     await expect(copy).toContainText(`${fleet.directory}/second-projects/clone-project`);
@@ -93,9 +79,9 @@ testOwner(
 
     await browser.setViewport({ width: 390, height: 500 });
     await link(screen, "Overview").click();
-    await link(screen, "Links").click();
-    await expect(screen.getByRole("region", { name: "Links" })).toBeFocused();
-    await expect(link(screen, "Links")).toBeInViewport();
+    await link(screen, "Resources").click();
+    await expect(screen.getByRole("region", { name: "Resources" })).toBeFocused();
+    await expect(link(screen, "Resources")).toBeInViewport();
   },
 );
 

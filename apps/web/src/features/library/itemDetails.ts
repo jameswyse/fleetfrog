@@ -17,10 +17,17 @@ import type { Html } from "effect/ui/html";
 
 import type { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
+import type { OpenedFrom } from "../projects/openedFrom.ts";
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
 
-export type ItemSearch = Pick<Extract<AppRoute, { _tag: "LibraryItem" }>["search"], "project">;
 export type ItemVersion = LibraryItem["versions"][number];
+
+interface ItemFacts {
+  readonly item: LibraryItem;
+  readonly shown: ItemVersion;
+  readonly places: SessionPlaces;
+  readonly search: OpenedFrom;
+}
 
 const card = "overflow-hidden rounded-xl border border-line bg-surface";
 const heading = "flex items-baseline gap-2 px-4 pt-3.5 pb-2 font-semibold";
@@ -44,7 +51,7 @@ function fact<M>(h: Html.H<M>, name: string, value: View.Children<M, never>) {
     );
 }
 
-function madeIn<M>(h: Html.H<M>, places: SessionPlaces, shown: ItemVersion) {
+function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "item">) {
   const { source } = shown;
 
   return source === null
@@ -59,7 +66,7 @@ function madeIn<M>(h: Html.H<M>, places: SessionPlaces, shown: ItemVersion) {
     : [
         h.a
           .attrs({
-            href: AppRoute.Session.href({ params: { session: source.session } }),
+            href: AppRoute.Session.href({ params: { session: source.session }, search }),
             dir: "auto",
           })
           .class("line-clamp-3 " + link)
@@ -70,14 +77,7 @@ function madeIn<M>(h: Html.H<M>, places: SessionPlaces, shown: ItemVersion) {
       ];
 }
 
-export function itemFacts<M>(
-  h: Html.H<M>,
-  options: {
-    readonly item: LibraryItem;
-    readonly shown: ItemVersion;
-    readonly places: SessionPlaces;
-  },
-) {
+export function itemFacts<M>(h: Html.H<M>, options: ItemFacts) {
   const { item, shown, places } = options;
   const project = projectLabel(h, "project", projectOf(places, item.project));
 
@@ -99,7 +99,7 @@ export function itemFacts<M>(
               ]
             : [project],
         ),
-        fact(h, "Made in", madeIn(h, places, shown)),
+        fact(h, "Made in", madeIn(h, options)),
         fact(h, "Size", [
           formatBytes(shown.size),
           item.versions.length > 1 &&
@@ -205,7 +205,7 @@ export function itemFiles<M>(
   );
 }
 
-export function itemVersions<M>(h: Html.H<M>, item: LibraryItem, search: ItemSearch) {
+export function itemVersions<M>(h: Html.H<M>, item: LibraryItem, search: OpenedFrom) {
   const versions = item.versions.toSorted((left, right) => right.version - left.version);
 
   return h.section

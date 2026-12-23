@@ -86,7 +86,7 @@ test(
       );
 
       const { hub, play } = yield* open([], [lid]);
-      const add = button("Add decision or result");
+      const add = button("Add record");
 
       yield* play.click(add);
       yield* play.click(button("Add decision"));
@@ -247,7 +247,7 @@ test(
     Effect.gen(function* () {
       const { hub, play } = yield* open([]);
       yield* hub.interruptOnly("Record");
-      yield* play.click(button("Add decision or result"));
+      yield* play.click(button("Add record"));
       yield* play.type(field("Title"), "Keep the clearance");
       yield* play.click(button("Add decision"));
       yield* TestHost.settle;
@@ -298,7 +298,7 @@ test(
       const items = [lid(3)];
       const { play } = yield* open([], items);
       const picker = HtmlLocator.role("combobox");
-      yield* play.click(button("Add decision or result"));
+      yield* play.click(button("Add record"));
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
       yield* play.change(picker, `${lid(3).item}/3`);
       items.splice(0, 1, lid(4));

@@ -22,6 +22,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionCost } from "@fleetfrog/protocol/domain/history";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
+import { openedFrom, projectTab } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn } from "./conversation.ts";
@@ -56,6 +57,8 @@ import type {
   SessionOutline,
   StartedBy,
 } from "@fleetfrog/protocol/domain/history";
+
+import type { OpenedFrom } from "../projects/openedFrom.ts";
 
 const SessionRoute = AppRoute.subset(["Session"]);
 type SessionRoute = typeof SessionRoute.Type;
@@ -106,7 +109,7 @@ function promptTotal(total: PromptTotals[number] | undefined) {
 const pageTool =
   "grid size-9 shrink-0 place-items-center rounded-md border border-line bg-surface hover:bg-surface-raised";
 
-function starterLine<M>(h: Html.H<M>, startedBy: StartedBy) {
+function starterLine<M>(h: Html.H<M>, startedBy: StartedBy, search: OpenedFrom) {
   const { kind, session } = startedBy;
 
   if (session === null) {
@@ -120,7 +123,7 @@ function starterLine<M>(h: Html.H<M>, startedBy: StartedBy) {
   }
 
   return h.a
-    .attr("href", AppRoute.Session.href({ params: { session } }))
+    .attr("href", AppRoute.Session.href({ params: { session }, search }))
     .class(
       "flex w-fit max-w-full items-center gap-1.5 text-[0.8125rem] font-medium text-accent-text hover:underline",
     )
@@ -130,14 +133,18 @@ function starterLine<M>(h: Html.H<M>, startedBy: StartedBy) {
     );
 }
 
-function latestCopyLine<M>(h: Html.H<M>, latest: NonNullable<SessionOutline["session"]["latest"]>) {
+function latestCopyLine<M>(
+  h: Html.H<M>,
+  latest: NonNullable<SessionOutline["session"]["latest"]>,
+  search: OpenedFrom,
+) {
   return h.p
     .key("latest")
     .class("text-[0.8125rem]")
     .children(
       "This is an earlier copy. The conversation continues in a later one. ",
       h.a
-        .attr("href", AppRoute.Session.href({ params: { session: latest } }))
+        .attr("href", AppRoute.Session.href({ params: { session: latest }, search }))
         .class("font-medium text-accent-text underline underline-offset-2 hover:decoration-2")
         .children("Open the latest copy"),
     );
@@ -147,6 +154,7 @@ function earlierCopiesList<M>(
   h: Html.H<M>,
   copies: SessionOutline["earlierCopies"],
   view: "timeline" | undefined,
+  search: OpenedFrom,
 ) {
   return h.details
     .key("earlier-copies")
@@ -165,7 +173,10 @@ function earlierCopiesList<M>(
             h.a
               .attr(
                 "href",
-                AppRoute.Session.href({ params: { session }, search: view ? { view } : {} }),
+                AppRoute.Session.href({
+                  params: { session },
+                  search: { ...search, ...(view && { view }) },
+                }),
               )
               .class("inline-block py-0.5 font-medium text-accent-text hover:underline")
               .children(
@@ -182,7 +193,7 @@ function earlierCopiesList<M>(
                       .attrs({
                         href: AppRoute.Session.href({
                           params: { session },
-                          search: { at: ordinal },
+                          search: { ...search, at: ordinal },
                         }),
                         dir: "auto",
                       })
@@ -233,6 +244,15 @@ function describeMatches<M>(h: Html.H<M>, count: number | null, current: number 
     : `Match ${whole.format(current + 1)} of ${total}`;
 }
 
+const listRoute = ({
+  route,
+  overview,
+}: {
+  readonly route: SessionRoute;
+  readonly overview: Extract<AppRoute, { _tag: "Sessions" }>;
+}) =>
+  route.search.project === undefined ? overview : projectTab(route.search.project, "sessions");
+
 const refreshConversation = Command.make(
   "Sessions/refreshConversation",
   { args: { readOn: Schema.Boolean } },
@@ -265,7 +285,15 @@ export const SessionReader = Html.component({
     day: { query: Today, args: () => ({}) },
     sessions: {
       query: ListSessions,
-      args: ({ props, queries }) => listArgs({ ...props, route: props.overview }, queries),
+      args: ({ props, queries }) =>
+        listArgs(
+          {
+            ...props,
+            route: props.overview,
+            project: props.route.search.project ?? null,
+          },
+          queries,
+        ),
     },
     outline: {
       query: ReadOutline,
@@ -455,7 +483,7 @@ export const SessionReader = Html.component({
       Outdated: ($) => $.run(refreshReader.make({}), refreshSessions.make({})),
       Deleted: ($) =>
         $.run(
-          Router.replace(AppRoute, $.props.overview).pipe(Command.asNoop),
+          Router.replace(AppRoute, listRoute($.props)).pipe(Command.asNoop),
           refreshSessions.make({}),
         ),
     },
@@ -467,13 +495,15 @@ export const SessionReader = Html.component({
       const found = keepLoaded(h.queries.found);
       const id = route.params.session;
       const { at } = route.search;
-      const back = AppRoute.print(overview);
+      const within = openedFrom(route.search.project);
+      const back = AppRoute.print(listRoute({ route, overview }));
+      const backLabel = route.search.project === undefined ? "All sessions" : "Back to project";
       const phrase = Redacted.value(text).trim();
       const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
       const failure = refused ? new Denied() : failureOf(outlined, conversation);
 
       const backLink = h.a
-        .attrs({ href: back, "aria-label": "All sessions", title: "All sessions" })
+        .attrs({ href: back, "aria-label": backLabel, title: backLabel })
         .class(
           "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
         )
@@ -562,6 +592,7 @@ export const SessionReader = Html.component({
               href: AppRoute.Session.href({
                 params: { session: item.session },
                 search: {
+                  ...within,
                   ...(item.match !== undefined && { at: item.match.ordinal }),
                   ...(shown !== "conversation" && { view: shown }),
                 },
@@ -726,7 +757,7 @@ export const SessionReader = Html.component({
                   h.div
                     .class("space-y-1.5")
                     .children(
-                      session.startedBy !== null && starterLine(h, session.startedBy),
+                      session.startedBy !== null && starterLine(h, session.startedBy, within),
                       h.h1
                         .ref(heading)
                         .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
@@ -772,9 +803,14 @@ export const SessionReader = Html.component({
                         facts.map((fact) => h.span.key(fact).children(fact)),
                         session.incomplete && incompleteNote(h),
                       ),
-                    session.latest !== null && latestCopyLine(h, session.latest),
+                    session.latest !== null && latestCopyLine(h, session.latest, within),
                     earlierCopies.length > 0 &&
-                      earlierCopiesList(h, earlierCopies, shown === "timeline" ? shown : undefined),
+                      earlierCopiesList(
+                        h,
+                        earlierCopies,
+                        shown === "timeline" ? shown : undefined,
+                        within,
+                      ),
                   ),
                 ),
             ),
@@ -871,6 +907,7 @@ export const SessionReader = Html.component({
                     session: id,
                     tool: session.tool,
                     machine: session.machine,
+                    project: route.search.project ?? null,
                   },
                 }),
               ),

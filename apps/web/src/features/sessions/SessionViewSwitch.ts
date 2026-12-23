@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { AppRoute } from "#/app/routes.ts";
 
+import { openedFrom } from "../projects/openedFrom.ts";
 import { ordinalOf } from "./timeline/timelineRows.ts";
 
 import type { Html } from "effect/ui/html";
@@ -16,7 +17,9 @@ export function viewOf({ search }: SessionRoute): typeof SessionView.Type {
 }
 
 function inConversation({ step, subagent, view: _, ...place }: SessionPlace): SessionPlace {
-  return step === undefined || subagent !== undefined ? place : { at: ordinalOf(step) };
+  return step === undefined || subagent !== undefined
+    ? place
+    : { at: ordinalOf(step), ...openedFrom(place.project) };
 }
 
 const whole = new Intl.NumberFormat();

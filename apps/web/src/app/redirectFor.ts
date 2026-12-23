@@ -33,11 +33,11 @@ export function startPage(access: Role | "Open") {
 }
 
 function sessionsAddress(route: AppRoute) {
-  if (route._tag !== "History" && (route._tag !== "Project" || route.search.view === undefined)) {
+  if (route._tag !== "History") {
     return null;
   }
 
-  const { view, list, session, from, event } = route.search;
+  const { view, list = "all", session, from, event } = route.search;
 
   if (view === "sources") {
     return AppRoute.SessionSettings.href();
@@ -49,9 +49,7 @@ function sessionsAddress(route: AppRoute) {
     return AppRoute.Session.href({ params: { session }, search: at === undefined ? {} : { at } });
   }
 
-  const project = list ?? (route._tag === "Project" ? route.params.projectId : "all");
-
-  return AppRoute.Sessions.href({ search: project === "all" ? {} : { projects: [project] } });
+  return AppRoute.Sessions.href({ search: list === "all" ? {} : { projects: [list] } });
 }
 
 function usageTabAddress(route: AppRoute) {

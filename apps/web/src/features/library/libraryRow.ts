@@ -11,6 +11,7 @@ import {
   sortButton,
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
+import { openedFrom } from "../projects/openedFrom.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { makerName, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
@@ -60,14 +61,15 @@ export function libraryHeader<M>(
   options: {
     readonly found: number | null;
     readonly view: LibraryView;
+    readonly heading: "h2" | "h3";
     readonly defaultSort: LibrarySort;
-    readonly onSort: ((sort: LibrarySort) => M) | null;
+    readonly onSort: (sort: LibrarySort) => M;
   },
 ) {
-  const { found, view, defaultSort, onSort } = options;
+  const { found, view, heading, defaultSort, onSort } = options;
 
   return h.div.class(overviewGrids.wideName + " items-center border-x border-transparent").children(
-    h.h2
+    h[heading]
       .attr("id", "library-items")
       .class(
         overviewCell +
@@ -88,7 +90,7 @@ export function libraryHeader<M>(
 
       const sorted = sortOf(column);
 
-      return sorted === undefined || onSort === null
+      return sorted === undefined
         ? h.span
             .key(column)
             .attr("aria-hidden", "true")
@@ -112,13 +114,13 @@ interface ItemRowOptions {
   readonly places: SessionPlaces;
   readonly view: LibraryView;
   readonly available: boolean;
-  readonly openedFrom?: typeof ProjectId.Type;
+  readonly project: typeof ProjectId.Type | null;
 }
 
 export function libraryRow<M>(
   h: Html.H<M>,
   item: LibraryListing,
-  { places, view: { compact, hiddenColumns }, available, openedFrom }: ItemRowOptions,
+  { places, view: { compact, hiddenColumns }, available, project }: ItemRowOptions,
 ) {
   const [newestResult] = item.results;
   const saved = instant(item.savedAt);
@@ -154,7 +156,7 @@ export function libraryRow<M>(
     id: item.item,
     href: AppRoute.LibraryItem.href({
       params: { item: item.item },
-      ...(openedFrom && { search: { project: openedFrom } }),
+      search: openedFrom(project),
     }),
     label: item.title,
     compact,

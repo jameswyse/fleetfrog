@@ -23,7 +23,12 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
-import { ProjectProblem, RecordTarget } from "@fleetfrog/protocol/projects";
+import {
+  ClosedAs,
+  ProjectProblem,
+  ProjectRecord,
+  RecordTarget,
+} from "@fleetfrog/protocol/projects";
 
 const auditLog = {
   kinds: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ActivityKind))),
@@ -114,12 +119,18 @@ export const AppRoute = Route.union({
   Project: Route.make("/projects/:projectId", {
     params: { projectId: ProjectId },
     search: {
-      ...retiredHistory,
       ...shownRepository,
       tab: Schema.optionalKey(ProjectTab),
+      kind: Schema.optionalKey(ProjectRecord.fields.kind),
       record: Schema.optionalKey(RecordTarget.fields.recordId),
+      status: Schema.optionalKey(ClosedAs),
       problem: Schema.optionalKey(ProjectProblem.fields.problemId),
-      closed: Schema.optionalKey(Schema.Boolean),
+      type: Schema.optionalKey(LibraryType),
+      machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(Schema.NullOr(MachineId)))),
+      agents: Schema.optionalKey(Schema.fromJsonString(Schema.Array(HistoryTool))),
+      period: Schema.optionalKey(SessionPeriod),
+      from: Schema.optionalKey(CalendarDay),
+      to: Schema.optionalKey(CalendarDay),
       measure: Schema.optionalKey(UsageMeasure),
     },
   }),
@@ -143,6 +154,7 @@ export const AppRoute = Route.union({
       view: Schema.optionalKey(Schema.Literals(["timeline", "sessions"])),
       step: Schema.optionalKey(StepName),
       subagent: Schema.optionalKey(SessionId),
+      project: Schema.optionalKey(ProjectId),
     },
   }),
   Library: Route.make("/library", {

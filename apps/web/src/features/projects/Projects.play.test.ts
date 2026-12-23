@@ -15,6 +15,7 @@ import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
+import { FileUpload } from "../library/adding/FileUpload.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
 import { CurrentLayout, RepositoryLayoutService } from "../repositories/RepositoryLayoutService.ts";
 import {
@@ -77,6 +78,7 @@ function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = pro
       Layer.mergeAll(
         services,
         preferences.layer,
+        FileUpload.layer,
         LiveFleet.toLayer(() => Stream.never),
         LiveRuns.toLayer(() => Stream.never),
         CurrentSession.toLayer(() => Stream.never),
@@ -297,58 +299,6 @@ test(
 );
 
 test(
-  "expanded copies survive cancelling an edit and visiting another project",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const project = {
-        projectId,
-        revision: 1,
-        name: "Garden",
-        references: [],
-        links: [
-          {
-            linkId: projectId,
-            key: "remote:example.test/tools",
-            revision: 1,
-            purpose: "",
-            copies: [
-              {
-                machineId: projectId,
-                machine: "Work",
-                online: true,
-                archived: false,
-                path: "/work/tools",
-                branch: null,
-                worktree: null,
-                observedAt: "2026-12-20T00:00:00Z",
-              },
-            ],
-          },
-        ],
-      };
-
-      const services = Layer.mock(OwnerClient, {
-        request: () => Effect.never,
-        watch: () =>
-          Stream.make({ ...snapshot, projects: [project, ...snapshot.projects.slice(0, 1)] }).pipe(
-            Stream.concat(Stream.never),
-          ),
-      });
-
-      const { play, visit } = yield* openPage(services, projectRoute(projectId, { tab: "links" }));
-
-      yield* play.click(button("1 copy of tools"));
-      yield* play.click("Add service");
-      yield* play.click("Cancel");
-      assert(play.root.query(button("Copy path /work/tools")));
-      yield* visit(projectRoute(other));
-      yield* visit(projectRoute(projectId, { tab: "links" }));
-      assert(play.root.query(button("Copy path /work/tools")));
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
-
-test(
   "a failed appearance save after a rename closes the picker and keeps the chosen icon",
   testEffect(() =>
     Effect.gen(function* () {
@@ -466,13 +416,13 @@ test(
 
       const { play } = yield* openPage(services);
 
-      yield* play.click(button("Link repositories"));
+      yield* play.click(button("Link repos"));
 
       for (const name of [/api/, /app/, /web/]) {
         yield* play.click(HtmlLocator.role("checkbox", { name }));
       }
 
-      yield* play.click(button("Link repositories"));
+      yield* play.click(button("Link repos"));
       yield* play.expect(Locator.text("project list is catching up")).toExist();
       yield* play.click(button("Retry"));
       yield* play.expect(Locator.text("Some repositories couldn’t be linked")).toExist();
@@ -876,21 +826,12 @@ test(
 
       assert.deepEqual(
         tabs().map(({ text }) => text),
-        [
-          "Overview",
-          "Where it stands",
-          "Problems1",
-          "Repositories",
-          "Sessions",
-          "Library",
-          "Usage",
-          "Links",
-        ],
+        ["Overview", "Records", "Problems1", "Repos0", "Sessions", "Library", "Usage", "Resources"],
       );
 
       yield* visit(projectRoute(orchardId, { tab: "problems" }));
-      yield* visit(projectRoute(orchardId, { tab: "links" }));
-      assert.deepEqual(opened(), ["Links"]);
+      yield* visit(projectRoute(orchardId, { tab: "resources" }));
+      assert.deepEqual(opened(), ["Resources"]);
       history.go(-1);
       yield* TestHost.settle;
       assert.deepEqual(opened(), ["Problems1"]);
@@ -1023,7 +964,10 @@ test(
     Effect.gen(function* () {
       const hub = yield* testSessionHub;
 
-      const { play, visit } = yield* openPage(hub.layer, projectRoute(orchardId, { tab: "links" }));
+      const { play, visit } = yield* openPage(
+        hub.layer,
+        projectRoute(orchardId, { tab: "resources" }),
+      );
 
       const editor = HtmlLocator.role("heading", { name: "Add service" });
       yield* play.click(button("Add service"));
@@ -1032,16 +976,16 @@ test(
       assert.equal(play.root.query(editor), undefined);
       assert(play.root.query(button("Add problem")));
 
-      yield* visit(projectRoute(orchardId, { tab: "links" }));
+      yield* visit(projectRoute(orchardId, { tab: "resources" }));
       assert.equal(play.root.query(editor), undefined);
       yield* play.click(button("Add service"));
       yield* play.click("Cancel");
-      const links = HtmlLocator.role("region", { name: "Links" });
-      yield* play.expect(links).toBeFocused();
+      const resources = HtmlLocator.role("region", { name: "Resources" });
+      yield* play.expect(resources).toBeFocused();
       yield* play.click(button("Add service"));
-      yield* play.click(HtmlLocator.role("link", { name: "Links" }));
+      yield* play.click(HtmlLocator.role("link", { name: "Resources" }));
       assert.equal(play.root.query(editor), undefined);
-      yield* play.expect(links).toBeFocused();
+      yield* play.expect(resources).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

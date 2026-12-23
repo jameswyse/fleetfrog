@@ -1,11 +1,12 @@
 import { Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
 import { describeFailure, failureOf } from "./sessionFailure.ts";
+import { SessionsPatch } from "./sessionFilterMenu.ts";
 import { noText } from "./sessionList.ts";
 import { isSearchable, Purges, SearchText } from "./sessionQueries.ts";
 import { SessionReader } from "./SessionReader.ts";
@@ -19,6 +20,7 @@ const Model = Schema.Struct({ overview: SessionsRoute, text: SearchText });
 const Message = UiSchema.TaggedEnum({
   LeftOverview: { overview: SessionsRoute },
   Searched: { text: SearchText },
+  Narrowed: { search: SessionsPatch },
 });
 
 function overviewRoute({ overview }: { overview: SessionsRoute }, route: SessionsPageRoute) {
@@ -39,8 +41,9 @@ export const SessionsPage = Html.component({
         shown: route._tag === "Sessions",
         text: model.text,
         purges: loadedValue(queries.purges),
+        project: null,
       },
-      onEmit: { Searched: ({ text }) => Message.Searched({ text }) },
+      onEmit: (event) => event,
     }),
   }),
 })
@@ -56,6 +59,10 @@ export const SessionsPage = Html.component({
     update: {
       LeftOverview: ($, { overview }) => $.evolve({ overview }),
       Searched: ($, { text }) => $.evolve({ text }),
+      Narrowed: ($, { search }) =>
+        $.props.route._tag === "Sessions"
+          ? $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop))
+          : $.model,
     },
     view: (h, { overview, text }) => {
       const { route, owner } = h.props;
@@ -82,20 +89,21 @@ export const SessionsPage = Html.component({
         );
       }
 
-      return route._tag === "Session"
-        ? page.children(
-            SessionReader(h, {
-              key: route.params.session,
-              props: {
-                owner,
-                purges: count,
-                route,
-                overview,
-                text: isSearchable(text) ? text : noText,
-              },
-            }),
-          )
-        : page.children(heading, h.children.overview());
+      if (route._tag === "Sessions") {
+        return page.children(heading, h.children.overview());
+      }
+
+      const listed =
+        route.search.project === undefined
+          ? { overview, text: isSearchable(text) ? text : noText }
+          : { overview: AppRoute.Sessions(), text: noText };
+
+      return page.children(
+        SessionReader(h, {
+          key: route.params.session,
+          props: { owner, purges: count, route, ...listed },
+        }),
+      );
     },
   })
   .pipe(Component.provide(Purges.layer));

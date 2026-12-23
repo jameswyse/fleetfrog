@@ -1,21 +1,21 @@
 import { Effect, Layer } from "effect";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { AppRoute } from "#/app/routes.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../../fleet/testFleet.ts";
 import { itemId, savedFile, savedItem, testLibraryHub } from "../../library/testLibrary.ts";
 import { orchard, workshop } from "../../sessions/testSessions.ts";
+import { openProjectTab } from "../testProjectTab.ts";
 import { ProjectLibrary } from "./ProjectLibrary.ts";
 
 const project = ProjectId.make(orchard);
 
 const open = Effect.fnUntraced(function* (projects: ReadonlyArray<string>) {
-  const { layer } = yield* testLibraryHub(
+  const { layer, uploads } = yield* testLibraryHub(
     projects.map((of, index) =>
       savedItem(index + 1, {
         title: `Report ${index + 1}`,
@@ -28,28 +28,37 @@ const open = Effect.fnUntraced(function* (projects: ReadonlyArray<string>) {
 
   const preferences = yield* testPreferences;
 
-  const play = yield* HtmlPlay.make(ProjectLibrary, { owner: "tester", project }).pipe(
-    Effect.provide(yield* Layer.build(Layer.merge(layer, preferences.layer))),
+  return yield* openProjectTab(
+    Layer.mergeAll(layer, uploads, preferences.layer),
+    { tab: "library" },
+    (h, route) => ProjectLibrary(h, { props: { owner: "tester", route } }),
   );
-
-  yield* TestHost.settle;
-
-  return play;
 });
 
 test(
   "a project's Library tab lists its own items newest first, and each opens beside the rest of the project's",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* open([orchard, workshop, orchard, orchard]);
+      const { play } = yield* open([orchard, workshop, orchard, orchard]);
 
       assert.deepEqual(
         play.root.all(HtmlLocator.role("link")).map(({ attrs }) => attrs?.href),
-        [
-          AppRoute.Library.href({ search: { projects: [project] } }),
-          ...[1, 3, 4].map((index) => `/library/${itemId(index)}?project=${project}`),
-        ],
+        [1, 3, 4].map((index) => `/library/${itemId(index)}?project=${project}`),
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "choosing a type narrows the project's items and stays on the project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* open([orchard, workshop, orchard]);
+      yield* play.click(HtmlLocator.role("button", { name: /^Documents\s*2$/u }));
+      yield* TestHost.settle;
+
+      assert.equal(history.entries().at(-1), `/projects/${orchard}?tab=library&type=documents`);
+      assert.equal(play.root.all(HtmlLocator.role("link")).length, 2);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -58,12 +67,8 @@ test(
   "a project without Library items says how to add one",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* open([workshop]);
-      assert(
-        play.root.query(
-          Locator.text("No items yet. Save one from the Library, or ask an agent to."),
-        ),
-      );
+      const { play } = yield* open([workshop]);
+      assert(play.root.query(Locator.text("Save a file here or ask an agent to save it for you.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

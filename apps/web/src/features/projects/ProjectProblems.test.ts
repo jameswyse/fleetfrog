@@ -40,14 +40,14 @@ const open = Effect.fnUntraced(function* (
 const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payload: unknown }>) =>
   requests.filter(({ tag }) => tag !== "ListGrants");
 
-const button = (name: string) => HtmlLocator.role("button", { name });
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const rows = HtmlLocator.role("listitem");
 const list = HtmlLocator.role("list");
 const chosen = Locator.and(rows, Locator.attr("aria-current", "true"));
 const heading = HtmlLocator.role("heading", { name: "Problems" });
 
 test(
-  "a problem marked as fixed keeps its place and offers undo, and moves to the closed ones later",
+  "a problem marked as fixed keeps its place and offers undo, and moves to its own list later",
   testEffect(() =>
     Effect.gen(function* () {
       const seed = testProblem("The seed script fails", { reports: 3, cameBack: true });
@@ -69,17 +69,19 @@ test(
         { tag: "CloseProblem", payload: { problem: seed.problemId, as: "dismissed" } },
       ]);
 
-      yield* play.click(button("Show closed"));
-      yield* play.expect(button("Hide closed")).toBeFocused();
+      yield* play.click(button(/^Not worth fixing\s*1$/u));
+      yield* TestHost.settle;
       assert(play.root.query(button("Reopen: The seed script fails")));
-      yield* play.click(button("Hide closed"));
       assert.equal(play.root.all(rows).length, 1);
+      yield* play.click(button(/^Open\s*1$/u));
+      yield* TestHost.settle;
+      yield* play.expect(rows).toHaveText(/The guide is out of date/u);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "a problem reopened from the closed ones keeps its place until they're hidden",
+  "a problem reopened among the fixed ones keeps its place until another list is shown",
   testEffect(() =>
     Effect.gen(function* () {
       const closing = {
@@ -94,15 +96,18 @@ test(
         testProblem("The guide is out of date"),
       ]);
 
-      yield* play.click(button("Show closed"));
-      yield* play.expect(list).toHaveText(/guide.*seed script/su);
+      yield* play.click(button(/^Fixed\s*1$/u));
+      yield* TestHost.settle;
+      yield* play.expect(rows).toHaveText(/seed script/u);
       yield* play.click(button("Reopen: The seed script fails"));
       yield* TestHost.settle;
       assert(play.root.query(button("Mark fixed: The seed script fails")));
-      yield* play.expect(list).toHaveText(/guide.*seed script/su);
-      yield* play.click(button("Hide closed"));
+      yield* play.click(button(/^Open\s*2$/u));
+      yield* TestHost.settle;
       yield* play.expect(list).toHaveText(/seed script.*guide/su);
-      yield* play.expect(heading).toBeFocused();
+      yield* play.click(button(/^Fixed\s*0$/u));
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text("No fixed problems.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -261,7 +266,7 @@ test(
 );
 
 test(
-  "a link to a closed problem marks it among the closed ones",
+  "a link to a fixed problem opens the list it is in",
   testEffect(() =>
     Effect.gen(function* () {
       const fixed = testProblem("The seed script fails", {
@@ -279,13 +284,13 @@ test(
       });
 
       yield* play.expect(chosen).toHaveText(/The seed script fails/u);
-      assert(play.root.query(button("Hide closed")));
+      assert.equal(play.root.all(rows).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "Back hides the closed problems again",
+  "Back returns to the open problems",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, history } = yield* open([
@@ -293,13 +298,13 @@ test(
         testProblem("The guide is out of date"),
       ]);
 
-      yield* play.click(button("Show closed"));
+      yield* play.click(button(/^Not worth fixing\s*1$/u));
       yield* TestHost.settle;
-      assert.equal(play.root.all(rows).length, 2);
+      yield* play.expect(rows).toHaveText(/seed script/u);
       history.go(-1);
       yield* TestHost.settle;
-      assert.equal(play.root.all(rows).length, 1);
-      assert(play.root.query(button("Show closed")));
+      assert.equal(play.root.query(button(/^Reopen/u)), undefined);
+      yield* play.expect(rows).toHaveText(/guide/u);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

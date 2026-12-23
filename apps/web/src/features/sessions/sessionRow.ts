@@ -16,6 +16,7 @@ import {
   OverviewLink,
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
+import { openedFrom } from "../projects/openedFrom.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
 import { shortDate } from "./sessionDates.ts";
 import {
@@ -31,7 +32,7 @@ import {
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { ListedSession } from "@fleetfrog/protocol/domain/history";
+import type { ListedSession, ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { SessionColumn, SessionsView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { Day, SearchText } from "./sessionQueries.ts";
@@ -207,9 +208,10 @@ export function sessionLink<M>(
     readonly depth: number;
     readonly date: string | null;
     readonly zone: Day["zone"];
+    readonly project: typeof ProjectId.Type | null;
   },
 ) {
-  const { places, text, view, depth, date, zone } = options;
+  const { places, text, view, depth, date, zone, project } = options;
   const { compact, hiddenColumns } = view;
   const { session, match, startedBy, latest } = item;
   const nested = depth > 0;
@@ -287,7 +289,7 @@ export function sessionLink<M>(
     id: session,
     href: AppRoute.Session.href({
       params: { session },
-      search: match === undefined ? {} : { at: match.ordinal },
+      search: { ...(match !== undefined && { at: match.ordinal }), ...openedFrom(project) },
     }),
     label: sessionTitle(item),
     ...(describedBy !== "" && { describedBy }),

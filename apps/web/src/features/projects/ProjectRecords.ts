@@ -16,24 +16,53 @@ import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protoco
 
 import { versionLabel } from "../library/libraryLabels.ts";
 import { withInlineCode } from "../markdown/withInlineCode.ts";
+import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
+import { addTo } from "./addTo.ts";
 import { ChangeRecord, recordChange, RecordOutcome } from "./changeRecord.ts";
 import { chosenRow, revealChosen } from "./chosenRow.ts";
 import { clientNames, ReadClients } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
-import { action, subtle } from "./directoryModel.ts";
+import { subtle } from "./directoryModel.ts";
 import { describeLoadFailure } from "./recordFields.ts";
 import { RecordForm } from "./RecordForm.ts";
 import { recordOrigin } from "./recordOrigin.ts";
 import { ReadRecords, recordsOf } from "./recordQueries.ts";
 import { recordVersions } from "./recordVersions.ts";
 
-const heading = Html.ref("Where it stands", "h3");
+import type { ProjectRoute } from "./projectSelection.ts";
+
+const heading = Html.ref("Records", "h3");
 const addButton = Html.ref("Add record", "button");
 const editButton = Html.ref("Edit record", "button");
 
+const Kind = ProjectRecord.fields.kind;
+type Kind = typeof Kind.Type;
+
+const kinds = [
+  { selection: null, label: "All" },
+  { selection: "decision", label: "Decisions" },
+  { selection: "result", label: "Results" },
+] as const;
+
+const nothingListed = {
+  all: "No decisions or results yet.",
+  decision: "No decisions yet.",
+  result: "No results yet.",
+} satisfies Record<Kind | "all", string>;
+
+const showKind = (route: ProjectRoute, kind: Kind | null) =>
+  Router.patchSearch(
+    AppRoute,
+    route,
+    { kind: kind ?? undefined, record: undefined },
+    { history: "push" },
+  ).pipe(Command.asNoop);
+
 const Message = UiSchema.TaggedEnum({
+  ChoseKind: { kind: Schema.NullOr(Kind) },
+  Folded: { folded: Schema.Boolean },
   ToggledEarlier: { recordId: Schema.NullOr(RecordTarget.fields.recordId) },
   OpenedForm: { editing: Schema.NullOr(ProjectRecord) },
   ClosedForm: {},
@@ -53,6 +82,7 @@ export const ProjectRecords = Html.component({
     route: AppRoute.subset(["Project"]),
   }),
   model: Schema.Struct({
+    folded: Schema.Boolean,
     announcement: Schema.String,
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectRecord) })),
     deleting: Schema.NullOr(Schema.String),
@@ -69,12 +99,15 @@ export const ProjectRecords = Html.component({
 })
   .make({
     init: () => ({
+      folded: false,
       announcement: "",
       form: null,
       deleting: null,
       error: null,
     }),
     update: {
+      ChoseKind: ($, { kind }) => $.run(showKind($.props.route, kind)),
+      Folded: ($, { folded }) => $.evolve({ folded }),
       ToggledEarlier: ($, { recordId }) =>
         $.run(
           Router.patchSearch(
@@ -90,11 +123,13 @@ export const ProjectRecords = Html.component({
       Saved: ($, { recordId, announcement }) => {
         const added = $.model.form?.editing === null;
 
-        return $.evolve({ form: null, announcement }).run(
+        const saved = $.evolve({ form: null, announcement }).run(
           HtmlCommand.focus(added ? addButton : editButton.at(recordId), ({ found }) =>
             found ? Component.noop : Message.LostRow(),
           ),
         );
+
+        return added ? saved.run(showKind($.props.route, null)) : saved;
       },
       LostRow: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
       RequestedDeletion: ($, { recordId }) => $.evolve({ deleting: recordId, error: null }),
@@ -116,7 +151,7 @@ export const ProjectRecords = Html.component({
           HtmlCommand.focus(heading, () => Component.noop),
         ),
     },
-    view: (h, { form, deleting, error, announcement }) => {
+    view: (h, { folded, form, deleting, error, announcement }) => {
       const query = h.queries.records;
       const loading = AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients);
       const records = loading ? [] : (loadedValue(query) ?? []);
@@ -125,8 +160,12 @@ export const ProjectRecords = Html.component({
       const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
       const pending = h.isRunning(ChangeRecord);
       const { current, earlierThan, latestOf } = recordVersions(records);
-      const { record: named } = h.props.route.search;
+      const { projectId: project } = h.props.route.params;
+      const { record: named, kind: chosenKind = null } = h.props.route.search;
       const chosen = named === undefined ? null : latestOf(named);
+
+      const shown = current.filter(({ kind }) => chosenKind === null || kind === chosenKind);
+
       const selected = records.find((r) => r.recordId === deleting);
 
       const restore = selected?.replacedBy === null && earlierThan(selected)[0];
@@ -144,6 +183,7 @@ export const ProjectRecords = Html.component({
               "href",
               AppRoute.LibraryVersion.href({
                 params: { item: library.item, version: library.version },
+                search: { project },
               }),
             )
             .class(
@@ -160,7 +200,7 @@ export const ProjectRecords = Html.component({
         const at = instant(recordedAt);
 
         return [
-          ...recordOrigin(h, { source, client: recordedBy, clients, machines }),
+          ...recordOrigin(h, { source, client: recordedBy, clients, machines, project }),
           at && RelativeTime(h, { key: recordId, props: { at } }),
         ];
       };
@@ -272,36 +312,50 @@ export const ProjectRecords = Html.component({
         .attr("aria-busy", loading ? "true" : "false")
         .class("@container space-y-2 text-sm [&_button]:scroll-mt-20")
         .children(
-          h.div.class("flex min-h-9 items-center justify-between gap-2").children(
-            h.h3
-              .ref(heading)
-              .attr("tabindex", "-1")
-              .class("scroll-mt-20 font-semibold")
-              .children("Where it stands"),
-            h.div.class("flex items-center gap-1").children(
-              !loading &&
-                h.button
-                  .key("add")
-                  .ref(addButton)
-                  .class(action)
-                  .attr("aria-label", "Add decision or result")
-                  .on("click", Message.OpenedForm({ editing: null }))
-                  .children(icon(h, "plus"), "Add"),
-            ),
-          ),
-          current.length > 0
+          h.h3
+            .ref(heading)
+            .attr("tabindex", "-1")
+            .class("sr-only scroll-mt-20")
+            .children("Records"),
+          OverviewToolbar(h, {
+            groups: {
+              label: "Show records",
+              choices: kinds.map(({ selection, label }) => ({
+                selection,
+                label,
+                count:
+                  loadedValue(query) === null
+                    ? null
+                    : current.filter(({ kind }) => selection === null || kind === selection).length,
+              })),
+              saved: true,
+              shown: true,
+              selection: chosenKind,
+              folded,
+              onFold: (next) => Message.Folded({ folded: next }),
+              onChoose: (kind) => Message.ChoseKind({ kind }),
+            },
+            find: null,
+            add: addTo(h, {
+              label: "Add record",
+              ref: addButton,
+              disabled: loading,
+              onPress: Message.OpenedForm({ editing: null }),
+            }),
+          }),
+          shown.length > 0
             ? h.ul
                 .onMount(revealChosen({}))
                 .class(
                   "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
                 )
-                .children(current.map(row))
+                .children(shown.map(row))
             : loading
               ? paneLoadingMark(h)
               : !AsyncResult.isFailure(query) &&
                 h.p
                   .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
-                  .children("No decisions or results yet."),
+                  .children(nothingListed[chosenKind ?? "all"]),
           h.p
             .attr("role", "status")
             .class(problem ? "text-ink-muted" : "sr-only")

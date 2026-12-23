@@ -2,15 +2,18 @@ import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 
 function listBefore(link: HTMLAnchorElement) {
-  const underList = `${new URL(link.href).pathname}/`;
+  const list = new URL(link.href).pathname;
+  const underSection = `/${location.pathname.split("/")[1]}/`;
   const current = navigation.currentEntry?.index ?? 0;
+
+  const pathOf = ({ url }: NavigationHistoryEntry) => (url === null ? null : new URL(url).pathname);
 
   const before = navigation
     .entries()
     .slice(0, current)
-    .findLast(({ url }) => url === null || !new URL(url).pathname.startsWith(underList));
+    .findLast((entry) => !pathOf(entry)?.startsWith(underSection));
 
-  return before?.url === link.href ? before : undefined;
+  return before !== undefined && pathOf(before) === list ? before : undefined;
 }
 
 export const backToList = Mount.make("BackToList", {}, (link: HTMLAnchorElement) =>

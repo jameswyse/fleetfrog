@@ -10,7 +10,7 @@ const title = recordText(problemLimits.title);
 const workaround = recordText(problemLimits.workaround);
 const cost = recordText(160);
 const note = recordText(500);
-const ClosedAs = Schema.Literals(["fixed", "dismissed"]);
+export const ClosedAs = Schema.Literals(["fixed", "dismissed"]);
 
 export const ProblemReport = Schema.Struct({
   projectId: Id,

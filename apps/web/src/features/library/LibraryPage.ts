@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { Component, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -7,10 +7,8 @@ import { AppRoute } from "#/app/routes.ts";
 import { noText } from "../sessions/sessionList.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
 import { LibraryItemPage } from "./LibraryItemPage.ts";
-import { newestFirst } from "./libraryListing.ts";
 import { LibraryOverview, LibraryRoute } from "./LibraryOverview.ts";
-
-import type { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { LibraryPatch } from "./libraryView.ts";
 
 export const LibraryPageRoute = AppRoute.subset(["Library", "LibraryItem", "LibraryVersion"]);
 export type LibraryPageRoute = typeof LibraryPageRoute.Type;
@@ -18,12 +16,7 @@ export type LibraryPageRoute = typeof LibraryPageRoute.Type;
 const Message = UiSchema.TaggedEnum({
   LeftOverview: { overview: LibraryRoute },
   Searched: { text: SearchText },
-});
-
-const projectList = (project: typeof ProjectId.Type) => ({
-  overview: AppRoute.Library({ search: { projects: [project] } }),
-  text: noText,
-  sort: newestFirst,
+  Narrowed: { search: LibraryPatch },
 });
 
 export const LibraryPage = Html.component({
@@ -41,8 +34,9 @@ export const LibraryPage = Html.component({
         overview: route._tag === "Library" ? route : model.overview,
         shown: route._tag === "Library",
         text: model.text,
+        project: null,
       },
-      onEmit: { Searched: ({ text }) => Message.Searched({ text }) },
+      onEmit: (event) => event,
     }),
   }),
 }).make({
@@ -57,6 +51,10 @@ export const LibraryPage = Html.component({
   update: {
     LeftOverview: ($, { overview }) => $.evolve({ overview }),
     Searched: ($, { text }) => $.evolve({ text }),
+    Narrowed: ($, { search }) =>
+      $.props.route._tag === "Library"
+        ? $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop))
+        : $.model,
   },
   view: (h, { overview, text }) => {
     const { route, owner } = h.props;
@@ -70,9 +68,11 @@ export const LibraryPage = Html.component({
       );
     }
 
-    const { project } = route.search;
-    const list = project === undefined ? { overview, text, sort: null } : projectList(project);
+    const listed =
+      route.search.project === undefined
+        ? { overview, text }
+        : { overview: AppRoute.Library(), text: noText };
 
-    return page.children(LibraryItemPage(h, { key: "item", props: { owner, route, ...list } }));
+    return page.children(LibraryItemPage(h, { key: "item", props: { owner, route, ...listed } }));
   },
 });

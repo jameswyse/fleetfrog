@@ -9,8 +9,9 @@ import { Button } from "#/ui/Button.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
+import { HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 
+import { openedFrom } from "../../projects/openedFrom.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { plusMeaning } from "../../usage/usageLabels.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
@@ -34,6 +35,7 @@ export const StartedTimeline = Html.component({
     session: SessionId,
     tool: HistoryTool,
     machine: Schema.String,
+    project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({ limit: Count }),
   message: Message,
@@ -64,7 +66,7 @@ export const StartedTimeline = Html.component({
       Retried: ($) => $.run(refreshReader.make({})),
     },
     view: (h, { limit }) => {
-      const { tool, machine } = h.props;
+      const { tool, machine, project } = h.props;
       const started = keepLoaded(h.queries.started);
       const prompts = keepLoaded(h.queries.prompts);
       const failure = failureOf(started, prompts);
@@ -109,6 +111,7 @@ export const StartedTimeline = Html.component({
           limit,
           where: `${agentNames[tool]} on ${machineName(places, machine)}`,
           places,
+          within: openedFrom(project),
         }),
         left > 0 &&
           Button(h, { onPress: Message.RequestedMore() })

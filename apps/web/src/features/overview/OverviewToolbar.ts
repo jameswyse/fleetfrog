@@ -135,22 +135,25 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
       readonly onChoose: (selection: Selection | null) => M;
       readonly onManage?: M;
     };
-    readonly search: {
+    readonly find: {
       readonly inputRef: Renderer.Ref<HTMLInputElement>;
       readonly label: string;
       readonly value: string;
       readonly maxLength?: number;
+      readonly shortcut?: boolean;
       readonly onSearch: (search: string) => M;
       readonly onClear: M;
-    };
-    readonly filterMenu: View.Content<M, R>;
-    readonly viewMenu: View.Content<M, R>;
-    readonly several: boolean;
+      readonly filterMenu: View.Content<M, R>;
+    } | null;
+    readonly viewMenu?: View.Content<M, R>;
+    readonly actions?: View.Content<M, R>;
     readonly add?: View.Content<M>;
   },
 ) {
-  const { groups, search, several } = options;
+  const { groups, find, actions } = options;
   const { choices, saved, shown, selection, folded, onFold, onChoose, onManage } = groups;
+  const crowded = find !== null || actions !== undefined;
+  const ownRow = crowded ? "min-w-27 max-sm:basis-full" : "min-w-27";
 
   return h.div.class("flex flex-wrap items-center gap-2 max-md:gap-1.5").children(
     shown || selection !== null || !saved
@@ -158,9 +161,7 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
           .key("groups")
           .class(
             "relative flex-1",
-            choices.length > 0
-              ? "min-w-27 max-sm:basis-full"
-              : "max-md:flex-none max-[24rem]:basis-full",
+            choices.length > 0 ? ownRow : "max-md:flex-none max-[24rem]:basis-full",
           )
           .onMount(watchOverflow().pipe(Mount.map(onFold)))
           .children(
@@ -175,20 +176,22 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
             }),
           )
       : h.div.key("ungrouped").class("flex-1 max-md:hidden"),
-    several && [
+    find !== null && [
       SearchBox(h, {
-        inputRef: search.inputRef,
-        label: search.label,
+        inputRef: find.inputRef,
+        label: find.label,
         placeholder: "Search",
-        value: search.value,
-        maxLength: search.maxLength,
+        value: find.value,
+        maxLength: find.maxLength,
+        shortcut: find.shortcut,
         className: "text-sm max-md:min-w-10 max-md:flex-1 md:w-40 xl:w-56",
-        onSearch: search.onSearch,
-        onClear: search.onClear,
+        onSearch: find.onSearch,
+        onClear: find.onClear,
       }),
-      options.filterMenu,
+      find.filterMenu,
     ],
     options.viewMenu,
+    actions,
     options.add,
   );
 }

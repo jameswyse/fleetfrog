@@ -1,5 +1,3 @@
-import { ProjectId } from "@fleetfrog/protocol/domain/history";
-
 import { ProjectOverview } from "./overview/ProjectOverview.ts";
 import { ProjectProblems } from "./ProjectProblems.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
@@ -24,13 +22,12 @@ export function projectTabContent(
     readonly project: Project;
     readonly snapshot: Snapshot;
     readonly blocked: boolean;
-    readonly links: View.Content<Message> | null;
+    readonly resources: View.Content<Message> | null;
   },
 ) {
-  const { owner, route, project, snapshot, blocked, links } = options;
+  const { owner, route, project, snapshot, blocked, resources } = options;
   const { machines } = snapshot;
   const { projectId } = project;
-  const historyId = ProjectId.make(projectId);
 
   const content = {
     overview: () =>
@@ -43,11 +40,16 @@ export function projectTabContent(
       ProjectRecords(h, { key: projectId, props: { owner, projectId, machines, route } }),
     problems: () =>
       ProjectProblems(h, { key: projectId, props: { owner, projectId, machines, route } }),
-    repositories: () => ProjectRepositories(h, { key: projectId, props: { project, route } }),
-    sessions: () => ProjectSessions(h, { key: projectId, props: { owner, project: historyId } }),
-    library: () => ProjectLibrary(h, { key: projectId, props: { owner, project: historyId } }),
+    repositories: () =>
+      ProjectRepositories(h, {
+        key: projectId,
+        props: { project, route, blocked },
+        onEmit: (event) => event,
+      }),
+    sessions: () => ProjectSessions(h, { key: projectId, props: { owner, route } }),
+    library: () => ProjectLibrary(h, { key: projectId, props: { owner, route } }),
     usage: () => ProjectUsage(h, { key: projectId, props: { owner, route, snapshot } }),
-    links: () => links,
+    resources: () => resources,
   };
 
   return content[route.search.tab ?? "overview"]();

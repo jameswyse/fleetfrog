@@ -195,9 +195,9 @@ export const ProjectOverview = Html.component({
           .children(
             overviewPanel(h, {
               id: "records",
-              title: "Where it stands",
+              title: "Records",
               href: tabHref("records"),
-              action: add("Record", "Add decision or result"),
+              action: add("Record", "Add record"),
               body: loaded(records, "records", (value) =>
                 recordRows(h, {
                   projectId,
@@ -220,11 +220,11 @@ export const ProjectOverview = Html.component({
             }),
             overviewPanel(h, {
               id: "repositories",
-              title: "Repositories",
+              title: "Repos",
               href: tabHref("repositories"),
               body:
                 links.length === 0
-                  ? emptyRow(h, "No repositories linked yet.")
+                  ? emptyRow(h, "No repos linked yet.")
                   : live === null
                     ? emptyRow(h, "Can't reach the hub. Reconnecting…")
                     : repositoryTable(h, { projectId, ...projectRepositories(links, live) }),
@@ -234,7 +234,7 @@ export const ProjectOverview = Html.component({
               title: "Recent sessions",
               href: tabHref("sessions"),
               body: loaded(sessions, "the latest sessions", (value) =>
-                sessionRows(h, { sessions: value, machines }),
+                sessionRows(h, { projectId: ProjectId.make(projectId), sessions: value, machines }),
               ),
             }),
           );

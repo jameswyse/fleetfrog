@@ -25,14 +25,14 @@ const counts = (
 ) => Object.fromEntries(options.map(({ label, count }) => [label, count]));
 
 test("galleries count and filter as images", () => {
-  const { types, found } = describeCounts(rows, { type: "images" }, places);
+  const { types, found } = describeCounts(rows, { type: "images" }, places, null);
   assert.equal(found, 19);
   assert.deepEqual(counts(types), { All: 31, Documents: 4, Images: 19, "3D models": 8 });
   assert.deepEqual(libraryFilter({ type: "images" }, day).kinds?.toSorted(), ["gallery", "image"]);
 });
 
 test("each filter counts what choosing it would show alongside the other filters", () => {
-  const described = describeCounts(rows, { type: "images", projects: [orchard] }, places);
+  const described = describeCounts(rows, { type: "images", projects: [orchard] }, places, null);
   assert.equal(described.found, 3);
   assert.deepEqual(counts(described.projects), { "No project": 16, Orchard: 3, Workshop: 0 });
   assert.deepEqual(counts(described.machines), { "No machine": 0, Studio: 3 });
@@ -40,7 +40,7 @@ test("each filter counts what choosing it would show alongside the other filters
 });
 
 test("a type with no items stays in the list while it is chosen", () => {
-  assert.deepEqual(counts(describeCounts(rows, { type: "video" }, places).types), {
+  assert.deepEqual(counts(describeCounts(rows, { type: "video" }, places, null).types), {
     All: 31,
     Documents: 4,
     Images: 19,

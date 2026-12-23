@@ -18,7 +18,7 @@ export function sessionDaySection<M>(
   { date, items }: { readonly date: string | null; readonly items: ReadonlyArray<ListedSession> },
   options: {
     readonly day: Day;
-    readonly heading: "h2" | "h4";
+    readonly heading: "h2" | "h3";
     readonly complete: boolean;
     readonly branch: Omit<Parameters<typeof sessionBranch<M>>[2], "depth" | "date" | "zone">;
   },

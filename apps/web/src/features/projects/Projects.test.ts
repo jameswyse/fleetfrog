@@ -13,7 +13,7 @@ import { detailsPage } from "./detailsPage.ts";
 import { Message, Page, locked, Submission } from "./directoryModel.ts";
 import { Save, Arrange } from "./projectCommands.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
-import { ProjectLinks } from "./ProjectLinks.ts";
+import { ProjectResources } from "./ProjectResources.ts";
 import { Projects } from "./Projects.ts";
 import { ProjectsRoute } from "./projectSelection.ts";
 import { ProjectsOverview } from "./ProjectsOverview.ts";
@@ -58,7 +58,7 @@ test("copying a path leaves the partial link warning visible", () => {
   const scene = HtmlScene.start(Projects, at(other))
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
-    .childEmit(ProjectLinks, { _tag: "Opened", page: Page.LinkMany() })
+    .childEmit(ProjectResources, { _tag: "Opened", page: Page.LinkMany() })
     .resolve(HtmlCommand.Focus, { found: true })
     .childEmit(RepositoryPicker, other, {
       _tag: "Submitted",
@@ -71,7 +71,7 @@ test("copying a path leaves the partial link warning visible", () => {
   scene.resolve(Save, Message.Failed({ command, error: new Conflict() }));
   const warning = Locator.text("Some repositories couldn’t be linked");
   assert(scene.query(warning));
-  scene.resolve(HtmlCommand.Focus, { found: true }).childEmit(ProjectLinks, {
+  scene.resolve(HtmlCommand.Focus, { found: true }).childEmit(ProjectResources, {
     _tag: "ChangedFeedback",
     edit: { _tag: "Clipboard", success: true },
   });
@@ -481,7 +481,7 @@ test("copying a second path clears the previous confirmation while it is pending
   const scene = HtmlScene.start(Projects, at(other))
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
-    .childEmit(ProjectLinks, {
+    .childEmit(ProjectResources, {
       _tag: "ChangedFeedback",
       edit: { _tag: "Clipboard", success: true },
     });
@@ -489,7 +489,7 @@ test("copying a second path clears the previous confirmation while it is pending
   const confirmation = Locator.text("Path copied.");
   assert(scene.query(confirmation));
 
-  const links = Story.start(ProjectLinks, {
+  const links = Story.start(ProjectResources, {
     snapshot,
     projectId: other,
     blocked: false,
@@ -497,7 +497,7 @@ test("copying a second path clears the previous confirmation while it is pending
 
   const pending = links.current.emitted[0];
   assert(pending);
-  scene.childEmit(ProjectLinks, pending);
+  scene.childEmit(ProjectResources, pending);
   assert.equal(scene.query(confirmation), undefined);
 });
 

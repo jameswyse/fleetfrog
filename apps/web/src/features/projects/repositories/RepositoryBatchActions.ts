@@ -91,7 +91,7 @@ export const RepositoryBatchActions = Html.component({
       const count = plural(repositories.length, "repository", "repositories");
 
       return h.div
-        .class("ms-auto flex flex-wrap items-center justify-end gap-2 @max-[36rem]:w-full")
+        .class("ms-auto flex flex-wrap items-center justify-end gap-2 @max-[36rem]:flex-1")
         .children(
           h.p
             .attr("role", "status")

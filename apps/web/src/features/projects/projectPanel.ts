@@ -56,9 +56,9 @@ export function missingProject(h: Html.H<Message>) {
 function editorTitle(page: EditorPage) {
   switch (page._tag) {
     case "Repository":
-      return "Edit repository";
+      return "Edit repo";
     case "LinkMany":
-      return "Link repositories";
+      return "Link repos";
     case "Reference":
       return (
         (page.value.editing ? "Edit " : "Add ") +
@@ -164,11 +164,11 @@ export function projectPanel<EditorServices>(
     readonly project: Project;
     readonly snapshot: Snapshot;
     readonly feedback: View.Input<Message>;
-    readonly links: View.Content<Message> | null;
+    readonly resources: View.Content<Message> | null;
     readonly editor: View.Content<Message, EditorServices> | null;
   },
 ) {
-  const { owner, route, model, project, snapshot, feedback, links, editor } = options;
+  const { owner, route, model, project, snapshot, feedback, resources, editor } = options;
   const { page } = model;
   const { tab } = route.search;
   const blocked = locked(model);
@@ -187,7 +187,7 @@ export function projectPanel<EditorServices>(
             "aria-label": tab === undefined ? "Overview" : projectTabNames[tab],
           })
           .class("mx-auto max-w-repositories pt-4 focus-visible:outline-none sm:pt-5")
-          .children(projectTabContent(h, { owner, route, project, snapshot, blocked, links }))
+          .children(projectTabContent(h, { owner, route, project, snapshot, blocked, resources }))
       : h.div
           .key("editor")
           .class("mx-auto w-full max-w-xl space-y-5 pt-6")

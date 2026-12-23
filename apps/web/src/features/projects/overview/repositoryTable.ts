@@ -7,6 +7,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { CellState } from "../../repositories/CellContent.ts";
 import { attentionFirst } from "../projectRepositories.ts";
 import { repositoryHref } from "../repositories/repositoryHref.ts";
+import { repositoryCopies } from "./repositoryCopies.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -18,23 +19,33 @@ export function repositoryTable<M>(
   h: Html.H<M>,
   { projectId, machines, repositories }: ProjectRepositories & { readonly projectId: string },
 ) {
+  const [only] = repositories;
+
+  if (only !== undefined && repositories.length === 1 && only.cells.size > 0) {
+    return repositoryCopies(h, { projectId, machines, repository: only });
+  }
+
   const rows = attentionFirst(repositories).slice(0, mostRows);
 
   return h.div
     .class(
-      "@container flex flex-1 flex-col overflow-hidden rounded-xl border border-line bg-surface",
+      "@container flex flex-col overflow-hidden rounded-xl border border-line bg-surface " +
+        (rows.length < mostRows ? "" : "flex-1"),
     )
     .children(
       h.div.class("relative flex grow flex-col overflow-x-auto").children(
         h.table
-          .class("w-full grow border-collapse @max-[30rem]:block @min-[30rem]:table-fixed")
+          .class(
+            "w-full border-collapse @max-[30rem]:block @min-[30rem]:table-fixed" +
+              (rows.length < mostRows ? "" : " grow"),
+          )
           .children(
             h.thead.class("@max-[30rem]:sr-only").children(
               h.tr.children(
                 h.th
                   .attr("scope", "col")
                   .class("w-36 px-4 py-2 text-start text-[13px] font-medium text-ink-muted")
-                  .children("Repository"),
+                  .children("Repo"),
                 machines.map((machine) =>
                   h.th
                     .key(machine.id)
@@ -106,7 +117,7 @@ export function repositoryTable<M>(
             "flex min-h-10 items-center gap-1 border-t border-line px-4 text-[13px] font-medium text-accent-text hover:bg-surface-raised focus-visible:-outline-offset-2",
           )
           .children(
-            `All ${repositories.length} repositories`,
+            `All ${repositories.length} repos`,
             Icon(h, ChevronRight, "size-3.75 rtl:-scale-x-100"),
           ),
     );

@@ -13,6 +13,7 @@ import { BriefCost } from "./BriefCost.ts";
 import { lengthOf } from "./sessionGroups.ts";
 import { columns, lane, timeAxis } from "./timelineLanes.ts";
 
+import type { OpenedFrom } from "../../projects/openedFrom.ts";
 import type { SessionPlaces } from "../sessionsView.ts";
 import type { DatedGroup, GroupedSession, Period, SessionGroup } from "./sessionGroups.ts";
 
@@ -140,7 +141,7 @@ function startedRow<M>(
   h: Html.H<M>,
   group: SessionGroup,
   { session: started, period: ran }: GroupedSession,
-  places: SessionPlaces,
+  { places, within }: { readonly places: SessionPlaces; readonly within: OpenedFrom },
 ) {
   const { session, tool, machine, kind, started: count, cost } = started;
   const title = sessionTitle(started);
@@ -162,7 +163,7 @@ function startedRow<M>(
             h.a
               .ref(sessionName.at(session))
               .attrs({
-                href: AppRoute.Session.href({ params, search: { view: "timeline" } }),
+                href: AppRoute.Session.href({ params, search: { ...within, view: "timeline" } }),
                 dir: "auto",
               })
               .class(
@@ -173,7 +174,7 @@ function startedRow<M>(
             count > 0 &&
               h.a
                 .attrs({
-                  href: AppRoute.Session.href({ params, search: { view: "sessions" } }),
+                  href: AppRoute.Session.href({ params, search: { ...within, view: "sessions" } }),
                   "aria-label": `${startedCount(count)} started by ${title}`,
                 })
                 .class(
@@ -203,11 +204,13 @@ export function startedTable<M>(
     limit,
     where,
     places,
+    within,
   }: {
     readonly groups: ReadonlyArray<SessionGroup>;
     readonly limit: number;
     readonly where: string;
     readonly places: SessionPlaces;
+    readonly within: OpenedFrom;
   },
 ) {
   let room = limit;
@@ -256,7 +259,7 @@ export function startedTable<M>(
             .children(
               groupHeading(h, group),
               group.kind === "dated" && ownRow(h, group, where),
-              shown.map((row) => startedRow(h, group, row, places)),
+              shown.map((row) => startedRow(h, group, row, { places, within })),
             )
         );
       }),

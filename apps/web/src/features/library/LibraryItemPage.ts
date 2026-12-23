@@ -14,12 +14,12 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
   LibraryPreview,
-  LibrarySort,
   LibraryTarget,
   type LibraryItem,
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { openedFrom, projectTab } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces } from "../sessions/sessionList.ts";
@@ -33,7 +33,6 @@ import {
   itemVersions,
   privateNote,
   type ItemVersion,
-  type ItemSearch,
 } from "./itemDetails.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { listArgs } from "./libraryListing.ts";
@@ -48,6 +47,8 @@ import { unavailableNotice } from "./unavailableNotice.ts";
 import type { View } from "effect/ui";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
+
+import type { OpenedFrom } from "../projects/openedFrom.ts";
 
 const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
 type ItemRoute = typeof ItemRoute.Type;
@@ -83,13 +84,10 @@ function describeMissing(error: ClientError | null) {
     : describeFailure(error, "load this item");
 }
 
-const listSearch = ({ search: { project } }: ItemRoute): ItemSearch =>
-  project === undefined ? {} : { project };
-
 function versionLine(
   h: Html.H<Message>,
   { item, versions }: LibraryItem,
-  { shown, search }: { readonly shown: ItemVersion; readonly search: ItemSearch },
+  { shown, search }: { readonly shown: ItemVersion; readonly search: OpenedFrom },
 ): View.Children<Message, never> {
   const saved = instant(shown.savedAt);
   const latest = Math.max(...versions.map(({ version }) => version));
@@ -124,7 +122,7 @@ function step(
   options: {
     readonly label: string;
     readonly item: string | null;
-    readonly search: ItemSearch;
+    readonly search: OpenedFrom;
     readonly forward: boolean;
   },
 ) {
@@ -181,7 +179,6 @@ export const LibraryItemPage = Html.component({
     route: ItemRoute,
     overview: AppRoute.subset(["Library"]),
     text: SearchText,
-    sort: Schema.NullOr(LibrarySort),
   }),
   model: Schema.Struct({
     opened: Schema.Boolean,
@@ -204,7 +201,10 @@ export const LibraryItemPage = Html.component({
       query: ReadNeighbours,
       dropPrevious: true,
       args: ({ props, queries }) => {
-        const listing = listArgs(props, queries);
+        const listing = listArgs(
+          { ...props, project: props.route.search.project ?? null },
+          queries,
+        );
 
         return listing && { ...listing, item: props.route.params.item };
       },
@@ -228,7 +228,10 @@ export const LibraryItemPage = Html.component({
           ? change.run(
               Router.replace(
                 AppRoute,
-                AppRoute.LibraryItem({ params: { item: target.item }, search: listSearch(route) }),
+                AppRoute.LibraryItem({
+                  params: { item: target.item },
+                  search: openedFrom(route.search.project),
+                }),
               ).pipe(Command.asNoop),
             )
           : change;
@@ -253,7 +256,14 @@ export const LibraryItemPage = Html.component({
     },
     view: (h, { opened, deleted, problem }) => {
       const { owner, route, overview } = h.props;
-      const search = listSearch(route);
+      const { project } = route.search;
+      const search = openedFrom(project);
+
+      const back =
+        project === undefined
+          ? { href: AppRoute.print(overview), label: "Back to the Library" }
+          : { href: AppRoute.print(projectTab(project, "library")), label: "Back to project" };
+
       const loaded = keepLoaded(h.queries.item);
       const around = loadedValue(h.queries.neighbours);
       const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
@@ -288,9 +298,9 @@ export const LibraryItemPage = Html.component({
               h.div.class("flex min-w-0 flex-1 basis-72 items-center gap-2").children(
                 h.a
                   .attrs({
-                    href: AppRoute.print(overview),
-                    "aria-label": "Back to the Library",
-                    title: "Back to the Library",
+                    href: back.href,
+                    "aria-label": back.label,
+                    title: back.label,
                   })
                   .class(iconButton + " -ms-2")
                   .onMount(backToList())
@@ -396,9 +406,9 @@ export const LibraryItemPage = Html.component({
                     .children("Open the latest version")
                 : gone
                   ? h.a
-                      .attr("href", AppRoute.print(overview))
+                      .attr("href", back.href)
                       .class("font-medium text-accent-text hover:underline")
-                      .children("Back to the Library")
+                      .children(back.label)
                   : Button(h, { onPress: Message.Retried() }).children("Try again"),
             ),
         );
@@ -474,7 +484,7 @@ export const LibraryItemPage = Html.component({
                 "min-w-0 space-y-4 wrap-anywhere sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:items-start sm:max-lg:gap-4 sm:max-lg:space-y-0",
               )
               .children(
-                itemFacts(h, { item, shown, places }),
+                itemFacts(h, { item, shown, places, search }),
                 itemFiles(h, {
                   item,
                   path,

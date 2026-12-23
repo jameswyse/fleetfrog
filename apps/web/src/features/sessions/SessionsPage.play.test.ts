@@ -4,6 +4,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "./openSessionsPage.ts";
@@ -312,6 +313,24 @@ test(
       const tags = hub.requests.slice(before).map(({ tag }) => tag);
       assert(tags.includes("Outline"));
       assert.equal(tags.includes("SessionCounts"), false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session opened from a project goes back to that project's sessions",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const project = ProjectId.make(orchard);
+
+      const { play } = yield* openPage(
+        AppRoute.Session({ params: { session: pumpSession }, search: { project } }),
+      );
+
+      assert.equal(
+        play.root.get(link(/^Back to project$/)).attrs?.href,
+        AppRoute.Project.href({ params: { projectId: orchard }, search: { tab: "sessions" } }),
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

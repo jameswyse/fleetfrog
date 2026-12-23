@@ -1,22 +1,23 @@
 import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Router, UiSchema } from "effect/ui";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
-import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { minSearchLength, SessionId } from "@fleetfrog/protocol/domain/history";
+import { minSearchLength, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import {
   defaultSessionsView,
   SessionsView,
   type Preferences,
+  type SessionColumn,
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
@@ -28,7 +29,13 @@ import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { activeFacets, noFacets, sessionFilterMenu, FacetPatch } from "./sessionFilterMenu.ts";
+import {
+  activeFacets,
+  FacetPatch,
+  noFacets,
+  sessionFilterMenu,
+  SessionsPatch,
+} from "./sessionFilterMenu.ts";
 import {
   countArgs,
   listArgs,
@@ -37,6 +44,7 @@ import {
   noText,
   settled,
   typedArgs,
+  within,
 } from "./sessionList.ts";
 import {
   CountSessions,
@@ -56,7 +64,10 @@ export type SessionsRoute = typeof SessionsRoute.Type;
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
 
-const Events = UiSchema.TaggedEnum({ Searched: { text: SearchText } });
+const Events = UiSchema.TaggedEnum({
+  Searched: { text: SearchText },
+  Narrowed: { search: SessionsPatch },
+});
 
 const Message = UiSchema.TaggedEnum({
   ChoseGroup: { selection: Schema.NullOr(ChosenGroup) },
@@ -83,9 +94,7 @@ const searchRef = Html.ref("Session search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
 const filterButton = Html.ref("Session filter", "button");
 
-function narrow(route: SessionsRoute, search: Router.SearchPatch<SessionsRoute>) {
-  return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
-}
+const narrowTo = (search: typeof SessionsPatch.Type) => Events.Narrowed({ search });
 
 function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
   return AsyncResult.isSuccess(preferences) ? preferences.value.sessions : defaultSessionsView;
@@ -99,6 +108,7 @@ export const SessionsOverview = Html.component({
     shown: Schema.Boolean,
     text: SearchText,
     purges: Schema.NullOr(Count),
+    project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
@@ -145,23 +155,19 @@ export const SessionsOverview = Html.component({
         ? Message.Refined()
         : undefined,
     update: {
-      ChoseGroup: ($, { selection }) =>
-        $.run(narrow($.props.route, { group: selection ?? undefined })),
+      ChoseGroup: ($, { selection }) => $.emit(narrowTo({ group: selection ?? undefined })),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
-      Filtered: ($, { patch }) => $.run(narrow($.props.route, patch)),
+      Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       RemovedFilter: ($, { patch }) =>
-        $.run(narrow($.props.route, patch)).run(
-          HtmlCommand.focus(filterButton, () => Component.noop),
-        ),
+        $.emit(narrowTo(patch)).run(HtmlCommand.focus(filterButton, () => Component.noop)),
       FoundProject: ($, { find }) => $.evolve({ find }),
       ShowedAll: ($) =>
-        $.emit(Events.Searched({ text: noText })).run(
-          narrow($.props.route, { group: undefined, ...noFacets }),
-          focusSearch,
-        ),
+        $.emit(Events.Searched({ text: noText }))
+          .emit(narrowTo({ group: undefined, ...noFacets }))
+          .run(focusSearch),
       ToggledMenu: ($, { menu, open }) =>
         $.evolve({
           menu: (current) => (open ? menu : current === menu ? null : current),
@@ -183,10 +189,12 @@ export const SessionsOverview = Html.component({
       Retried: ($) => $.run(refreshSessions.make({})),
     },
     subscriptions: ({ props }) => [
-      props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+      props.shown &&
+        props.project === null &&
+        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { menu, folded, opened, saved, find, refused, refined }) => {
-      const { owner, purges, route, text } = h.props;
+      const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
       const { search } = route;
@@ -194,12 +202,21 @@ export const SessionsOverview = Html.component({
       const places = loadedPlaces(projects);
       const group = shownGroup(search, places ?? noPlaces);
       const view = savedView(preferences);
+      const offers = (column: SessionColumn) => project === null || column !== "project";
+
+      const shownView =
+        project === null
+          ? view
+          : { ...view, hiddenColumns: [...view.hiddenColumns, "project" as const] };
+
       const typed = Redacted.value(text).trim();
       const searchable = isSearchable(text);
       const tooShort = typed !== "" && !searchable;
 
       const page = h.div.class(
-        "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
+        project === null
+          ? "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8"
+          : "space-y-4",
       );
 
       const failure = refused ? new Denied() : failureOf(projects, sessions);
@@ -218,12 +235,21 @@ export const SessionsOverview = Html.component({
         );
       }
 
-      const counted = describeCounts(loadedValue(h.queries.counts), search, places ?? noPlaces);
+      const counted = describeCounts(
+        loadedValue(h.queries.counts),
+        search,
+        places ?? noPlaces,
+        project,
+      );
 
       const facets = activeFacets(search, places ?? noPlaces);
       const narrowed = searchable || facets.length > 0;
 
-      const filter = day !== null && places !== null ? sessionFilter(search, places, day) : null;
+      const filter =
+        day !== null && places !== null
+          ? sessionFilter(within(search, project), places, day)
+          : null;
+
       const nothing = day !== null && places !== null && filter === null;
 
       const list = AsyncResult.isSuccess(sessions) && !nothing ? sessions.value : null;
@@ -244,38 +270,38 @@ export const SessionsOverview = Html.component({
           groups: {
             choices: counted.groups,
             saved: true,
-            shown: true,
+            shown: project === null,
             selection: group,
             folded,
             onFold: (value) => Message.Folded({ folded: value }),
             onChoose: (selection) => Message.ChoseGroup({ selection }),
           },
-          search: {
+          find: {
+            shortcut: project === null,
             inputRef: searchRef,
             label: "Search messages and tools",
             value: Redacted.value(text),
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
             onClear: Message.ClearedSearch(),
+            filterMenu: sessionFilterMenu(h, {
+              search,
+              counts: counted,
+              find,
+              triggerRef: filterButton,
+              open: menu === "filter",
+              onOpenChange: toggleMenu("filter"),
+              onFind: (value) => Message.FoundProject({ find: value }),
+              onChange: (patch) => Message.Filtered({ patch }),
+            }),
           },
-          filterMenu: sessionFilterMenu(h, {
-            search,
-            counts: counted,
-            find,
-            triggerRef: filterButton,
-            open: menu === "filter",
-            onOpenChange: toggleMenu("filter"),
-            onFind: (value) => Message.FoundProject({ find: value }),
-            onChange: (patch) => Message.Filtered({ patch }),
-          }),
           viewMenu: ViewMenu(h, {
             view,
             defaultView: defaultSessionsView,
-            columns: sessionTableColumns,
+            columns: sessionTableColumns.filter(({ column }) => offers(column)),
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
             onChange: (next) => Message.ChangedView({ view: next }),
           }),
-          several: true,
         }),
         h.p
           .attr("role", "status")
@@ -312,7 +338,11 @@ export const SessionsOverview = Html.component({
         failure === undefined &&
           list === null &&
           !nothing &&
-          (refined ? !searching && PanelLoading(h, "Loading sessions…") : pageLoadingMark(h)),
+          (refined
+            ? !searching && PanelLoading(h, "Loading sessions…")
+            : project === null
+              ? pageLoadingMark(h)
+              : paneLoadingMark(h)),
         list !== null &&
           day !== null &&
           filter !== null &&
@@ -325,7 +355,7 @@ export const SessionsOverview = Html.component({
               sections.map((section, index) =>
                 sessionDaySection(h, section, {
                   day,
-                  heading: "h2",
+                  heading: project === null ? "h2" : "h3",
                   complete: index < sections.length - 1 || more._tag === "End",
                   branch: {
                     owner,
@@ -333,8 +363,9 @@ export const SessionsOverview = Html.component({
                     filter,
                     places: places ?? noPlaces,
                     text,
-                    view,
+                    view: shownView,
                     opened,
+                    project,
                     onToggle: (session) => Message.ToggledSession({ session }),
                   },
                 }),
@@ -355,11 +386,15 @@ export const SessionsOverview = Html.component({
                 .key("empty")
                 .class(emptyPanel)
                 .children(
-                  h.h2.class("text-lg font-semibold text-ink").children("No sessions yet"),
+                  h[project === null ? "h2" : "h3"]
+                    .class("text-lg font-semibold text-ink")
+                    .children("No sessions yet"),
                   h.p
                     .class("max-w-md")
                     .children(
-                      "Admins can check collection for each machine in Settings › Sessions.",
+                      project === null
+                        ? "Admins can check collection for each machine in Settings › Sessions."
+                        : "Start one in a linked repo or folder.",
                     ),
                 )),
         showMore(h, {

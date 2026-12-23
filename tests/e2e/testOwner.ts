@@ -57,7 +57,7 @@ export async function createProject(screen: Screen, name: string) {
 }
 
 export async function linkRepository(screen: Screen, name: string) {
-  await button(screen, "Link repositories").click();
+  await button(screen, "Link repos").click();
   await screen.getByRole("checkbox", { name: new RegExp(`^${RegExp.escape(name)} `) }).check();
-  await button(screen, "Link repositories").click();
+  await button(screen, "Link repos").click();
 }

@@ -113,7 +113,7 @@ const openRepositories = Effect.fnUntraced(function* ({
       Layer.mock(RepositoryLayoutService, {}),
     ),
     { tab: "repositories", ...search },
-    (h, route) => ProjectRepositories(h, { props: { project: shown, route } }),
+    (h, route) => ProjectRepositories(h, { props: { project: shown, route, blocked: false } }),
   );
 
   return {
@@ -125,7 +125,7 @@ const openRepositories = Effect.fnUntraced(function* ({
 });
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
-const button = (name: string) => HtmlLocator.role("button", { name });
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
 test(
   "a filter is in the address, and Fetch acts on the repositories it shows",
@@ -136,7 +136,7 @@ test(
       assert(play.root.query(link("clean")));
       assert(play.root.query(button("Fetch 2 repositories")));
 
-      yield* play.click(HtmlLocator.role("radio", { name: /Has changes/ }));
+      yield* play.click(button(/^Has changes/u));
       yield* TestHost.settle;
 
       assert.equal(history.entries().length, 2);

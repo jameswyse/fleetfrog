@@ -1,13 +1,13 @@
 import { Schema, Struct } from "effect";
 
 export const projectTabNames = {
-  records: "Where it stands",
+  records: "Records",
   problems: "Problems",
-  repositories: "Repositories",
+  repositories: "Repos",
   sessions: "Sessions",
   library: "Library",
   usage: "Usage",
-  links: "Links",
+  resources: "Resources",
 } as const;
 
 export const ProjectTab = Schema.Literals(Struct.keys(projectTabNames));

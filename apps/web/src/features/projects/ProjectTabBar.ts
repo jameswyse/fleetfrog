@@ -38,7 +38,7 @@ export const ProjectTabBar = Html.component({
 
       const totals: Partial<Record<ProjectTab, number | null>> = {
         problems: problems?.filter(({ status }) => status === "open").length ?? null,
-        ...(repositories > 0 && { repositories }),
+        repositories,
       };
 
       return PageTabs(h, {

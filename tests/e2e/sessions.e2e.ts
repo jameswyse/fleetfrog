@@ -136,8 +136,8 @@ testOwner(
 
     await openPage(screen, "Projects");
     await link(screen, "Orchard").click();
-    await link(screen, "Links").click();
-    await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
+    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await expect(screen.getByRole("link", { name: /^clean-project on E2E machine/ })).toBeVisible();
   },
 );
 
@@ -147,8 +147,8 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clean-project");
-    await link(screen, "Links").click();
-    await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
+    await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
+    await expect(screen.getByRole("link", { name: /^clean-project on E2E machine/ })).toBeVisible();
     recordCodexSession(fleet.directory);
 
     const session = screen.getByRole("link", { name: /Find the failing revision/ });

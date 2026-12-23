@@ -23,7 +23,7 @@ export const openProjectTab = Effect.fnUntraced(function* <Services>(
   tab: (
     h: Html.H<Message>,
     route: ProjectRoute,
-  ) => View.Content<Message, Services | Router.PatchSearch>,
+  ) => View.Content<Message, Services | Router.PatchSearch | Router.Push>,
 ) {
   const route = AppRoute.Project({ params: { projectId: orchard }, search });
   const history = Router.memoryHistory(AppRoute.print(route));

@@ -4,7 +4,7 @@ import { AppRoute } from "#/app/routes.ts";
 
 import { locked, Message, Page, type Model, type Snapshot } from "./directoryModel.ts";
 import { ProjectEditor } from "./ProjectEditor.ts";
-import { ProjectLinks } from "./ProjectLinks.ts";
+import { ProjectResources } from "./ProjectResources.ts";
 import { namedProject, overviewRoute, type ProjectsRoute } from "./projectSelection.ts";
 import { ProjectsFromRepositories } from "./ProjectsFromRepositories.ts";
 import { ProjectSidebar } from "./ProjectSidebar.ts";
@@ -51,9 +51,9 @@ export function projectChildren(
         },
         onEmit: (event) => event,
       }),
-    links:
+    resources:
       route._tag === "Project" &&
-      Component.child(ProjectLinks, {
+      Component.child(ProjectResources, {
         props: { ...common, projectId: route.params.projectId },
         onEmit: (event) => event,
       }),

@@ -32,6 +32,11 @@ export const FacetPatch = Schema.Struct({
 });
 export type FacetPatch = typeof FacetPatch.Type;
 
+export const LibraryPatch = Schema.Struct({
+  ...FacetPatch.fields,
+  type: Schema.optional(LibraryType),
+});
+
 export const noFacets = {
   projects: undefined,
   machines: undefined,
@@ -78,10 +83,13 @@ export interface LibraryCounted {
 const isMaker = Schema.is(Schema.NullOr(MachineId));
 
 export function describeCounts(
-  rows: ReadonlyArray<Row> | null,
+  all: ReadonlyArray<Row> | null,
   search: LibrarySearch,
   places: SessionPlaces,
+  within: typeof ProjectId.Type | null,
 ): LibraryCounted {
+  const rows = within === null ? all : (all?.filter(({ project }) => project === within) ?? null);
+
   const { type } = search;
   const projects: ReadonlyArray<string | null> = search.projects ?? [];
   const machines: ReadonlyArray<string | null> = search.machines ?? [];
@@ -115,11 +123,14 @@ export function describeCounts(
           count: rows && (byType.get(name) ?? 0),
         })),
     ],
-    projects: facetOptions(
-      rows && byProject,
-      [...(rows ?? []).map(({ project }) => project), ...projects],
-      (id) => projectOf(places, id).name,
-    ),
+    projects:
+      within !== null
+        ? []
+        : facetOptions(
+            rows && byProject,
+            [...(rows ?? []).map(({ project }) => project), ...projects],
+            (id) => projectOf(places, id).name,
+          ),
     machines: facetOptions(
       rows && byMachine,
       [...(rows ?? []).map(({ machine }) => machine), ...machines].filter(isMaker),

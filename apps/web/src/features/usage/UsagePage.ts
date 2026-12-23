@@ -407,7 +407,7 @@ export const UsageView = Html.component({
             }),
           onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
         }),
-        TopSessions(h, { period, measure, names, place: "Usage" }),
+        TopSessions(h, { period, measure, names, project: null }),
       ),
     );
   },

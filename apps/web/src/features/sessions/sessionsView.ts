@@ -5,6 +5,7 @@ import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import {
   HistoryTool,
   type ListedSession,
+  type ProjectId,
   type SessionCounts,
   type StartedBy,
 } from "@fleetfrog/protocol/domain/history";
@@ -152,10 +153,13 @@ export interface SessionCounted {
 }
 
 export function describeCounts(
-  rows: Rows | null,
+  all: Rows | null,
   search: SessionSearch,
   places: SessionPlaces,
+  within: typeof ProjectId.Type | null,
 ): SessionCounted {
+  const rows = within === null ? all : (all?.filter(({ project }) => project === within) ?? null);
+
   const group = shownGroup(search, places);
   const projects = chosen(search.projects);
   const machines = chosen<string>(search.machines);
@@ -194,15 +198,18 @@ export function describeCounts(
         ? [{ selection: ungrouped, label: "Other projects", count: loose }]
         : []),
     ],
-    projects: facetOptions(
-      rows && byProject,
-      [
-        ...places.projects.keys(),
-        ...(rows === null ? [null] : rows.map(({ project }) => project)),
-        ...(projects ?? []),
-      ].filter((project) => inGroup(places, project, group)),
-      (id) => projectOf(places, id).name,
-    ),
+    projects:
+      within !== null
+        ? []
+        : facetOptions(
+            rows && byProject,
+            [
+              ...places.projects.keys(),
+              ...(rows === null ? [null] : rows.map(({ project }) => project)),
+              ...(projects ?? []),
+            ].filter((project) => inGroup(places, project, group)),
+            (id) => projectOf(places, id).name,
+          ),
     machines: facetOptions(
       rows && byMachine,
       [

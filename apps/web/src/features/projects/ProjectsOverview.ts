@@ -242,25 +242,27 @@ export const ProjectsOverview = Html.component({
               onChoose: (chosen) => Message.ChoseGroup({ selection: chosen }),
               onManage: manageGroups,
             },
-            search: {
-              inputRef: searchRef,
-              label: "Search projects",
-              value: search,
-              onSearch: (text) => Message.Searched({ search: text }),
-              onClear: Message.ClearedSearch(),
-            },
-            filterMenu: overviewFilterMenu(h, {
-              legend: "Show projects with",
-              filters: ProjectFilter.literals.map((value) => ({
-                value,
-                label: filterLabels[value],
-                count: projects.filter((item) => passesFilter(item, value)).length,
-              })),
-              active: filters,
-              open: menu === "filter",
-              onOpenChange: toggleMenu("filter"),
-              onChange: (next) => Message.Filtered({ filters: next }),
-            }),
+            find: several
+              ? {
+                  inputRef: searchRef,
+                  label: "Search projects",
+                  value: search,
+                  onSearch: (text) => Message.Searched({ search: text }),
+                  onClear: Message.ClearedSearch(),
+                  filterMenu: overviewFilterMenu(h, {
+                    legend: "Show projects with",
+                    filters: ProjectFilter.literals.map((value) => ({
+                      value,
+                      label: filterLabels[value],
+                      count: projects.filter((item) => passesFilter(item, value)).length,
+                    })),
+                    active: filters,
+                    open: menu === "filter",
+                    onOpenChange: toggleMenu("filter"),
+                    onChange: (next) => Message.Filtered({ filters: next }),
+                  }),
+                }
+              : null,
             viewMenu: overviewViewMenu(h, {
               view,
               hasGroups: groups.length > 0,
@@ -270,7 +272,6 @@ export const ProjectsOverview = Html.component({
               onOpenChange: toggleMenu("view"),
               onChange: changeView,
             }),
-            several,
             add: h.button
               .attr("type", "button")
               .disabled(blocked)

@@ -57,7 +57,7 @@ export const ProjectUsage = Html.component({
             period,
             measure,
             names: { snapshot, fleet: currentFleet(fleet) },
-            place: "Project",
+            project: route.params.projectId,
           }),
       );
     },

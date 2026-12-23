@@ -226,25 +226,27 @@ export const FleetOverview = Html.component({
               dialog: managingGroups({ hasGroups: fleet.groups.length > 0 }),
             }),
           },
-          search: {
-            inputRef: searchRef,
-            label: "Search machines",
-            value: search,
-            onSearch: (text) => Message.Searched({ search: text }),
-            onClear: Message.ClearedSearch(),
-          },
-          filterMenu: overviewFilterMenu(h, {
-            legend: "Show machines that are",
-            filters: MachineFilter.literals.map((value) => ({
-              value,
-              label: filterLabels[value],
-              count: machines.filter((machine) => passesFilter(machine, value)).length,
-            })),
-            active: filters,
-            open: menu === "filter",
-            onOpenChange: toggleMenu("filter"),
-            onChange: (next) => Message.Filtered({ filters: next }),
-          }),
+          find: several
+            ? {
+                inputRef: searchRef,
+                label: "Search machines",
+                value: search,
+                onSearch: (text) => Message.Searched({ search: text }),
+                onClear: Message.ClearedSearch(),
+                filterMenu: overviewFilterMenu(h, {
+                  legend: "Show machines that are",
+                  filters: MachineFilter.literals.map((value) => ({
+                    value,
+                    label: filterLabels[value],
+                    count: machines.filter((machine) => passesFilter(machine, value)).length,
+                  })),
+                  active: filters,
+                  open: menu === "filter",
+                  onOpenChange: toggleMenu("filter"),
+                  onChange: (next) => Message.Filtered({ filters: next }),
+                }),
+              }
+            : null,
           viewMenu: overviewViewMenu(h, {
             view,
             hasGroups: fleet.groups.length > 0,
@@ -254,7 +256,6 @@ export const FleetOverview = Html.component({
             onOpenChange: toggleMenu("view"),
             onChange: changeView,
           }),
-          several,
           add: addMachineLink(h, "max-md:sr-only"),
         }),
         h.p

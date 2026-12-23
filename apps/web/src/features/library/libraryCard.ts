@@ -2,6 +2,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
+import { openedFrom } from "../projects/openedFrom.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
@@ -10,6 +11,7 @@ import { kinds } from "./libraryTypes.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
@@ -19,7 +21,15 @@ export const cardGrid = "grid grid-cols-[repeat(auto-fill,minmax(min(100%,15.5re
 export function libraryCard<M>(
   h: Html.H<M>,
   item: LibraryListing,
-  { places, available }: { readonly places: SessionPlaces; readonly available: boolean },
+  {
+    places,
+    available,
+    project,
+  }: {
+    readonly places: SessionPlaces;
+    readonly available: boolean;
+    readonly project: typeof ProjectId.Type | null;
+  },
 ) {
   const [newestResult] = item.results;
   const saved = instant(item.savedAt);
@@ -28,7 +38,10 @@ export function libraryCard<M>(
   return h.li.key(item.item).children(
     h.a
       .attrs({
-        href: AppRoute.LibraryItem.href({ params: { item: item.item } }),
+        href: AppRoute.LibraryItem.href({
+          params: { item: item.item },
+          search: openedFrom(project),
+        }),
         "aria-label": item.title,
         "aria-describedby": detailsId,
       })
@@ -70,7 +83,7 @@ export function libraryCard<M>(
               h.span
                 .class("flex items-center justify-between gap-3 text-ink-muted")
                 .children(
-                  projectLabel(h, item.item, projectOf(places, item.project)),
+                  project === null && projectLabel(h, item.item, projectOf(places, item.project)),
                   saved !== null &&
                     h.span
                       .class("shrink-0 tabular-nums")

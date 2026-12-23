@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -97,7 +98,7 @@ test(
       const addresses = (name: string) =>
         play.root.all(within(name, links)).map(({ attrs }) => attrs?.href);
 
-      assert.deepEqual(addresses("Where it stands"), [
+      assert.deepEqual(addresses("Records"), [
         tabAddress("records"),
         tabAddress("records", { record: kept.recordId }),
       ]);
@@ -107,8 +108,14 @@ test(
       ]);
       assert.deepEqual(addresses("Recent sessions"), [
         tabAddress("sessions"),
-        AppRoute.Session.href({ params: { session: pumpSession } }),
-        AppRoute.Session.href({ params: { session: valveSession } }),
+        AppRoute.Session.href({
+          params: { session: pumpSession },
+          search: { project: ProjectId.make(orchard) },
+        }),
+        AppRoute.Session.href({
+          params: { session: valveSession },
+          search: { project: ProjectId.make(orchard) },
+        }),
       ]);
       assert.deepEqual(hub.requests.map(({ tag }) => tag).toSorted(), [
         "ListGrants",
@@ -219,7 +226,7 @@ test(
         );
         assert.equal(
           play.root.query(link("All 6 services"))?.attrs?.href,
-          count === 6 ? tabAddress("links") : undefined,
+          count === 6 ? tabAddress("resources") : undefined,
         );
       }
     }).pipe(Effect.provide(TestHost.layer())),
@@ -252,12 +259,12 @@ test(
       });
 
       const names = play.root
-        .all(within("Repositories", HtmlLocator.role("rowheader")))
+        .all(within("Repos", HtmlLocator.role("rowheader")))
         .map(Locator.textOf);
 
       assert.deepEqual(names, ["pump", "bed", "frame", "gate"]);
       assert.deepEqual(
-        play.root.all(within("Repositories", links)).map(({ attrs }) => attrs?.href),
+        play.root.all(within("Repos", links)).map(({ attrs }) => attrs?.href),
         [
           tabAddress("repositories"),
           ...["pump", "bed", "frame"].map((name) =>
@@ -287,7 +294,7 @@ test(
         yield* hub.purge(valveSession);
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
-        assert(play.root.query(button("Link repositories")));
+        assert(play.root.query(button("Link repos")));
         assert.equal(play.root.query(panel("Problems")) === undefined, records.length === 0);
       }
     }).pipe(Effect.provide(TestHost.layer())),

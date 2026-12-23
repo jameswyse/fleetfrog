@@ -36,9 +36,10 @@ interface PageTab {
 function totalLabel<M>(h: Html.H<M>, total: number | null) {
   return h.span
     .class(
-      "min-w-7 rounded-md bg-fill-hover px-1.5 py-0.5 text-center text-xs font-semibold text-ink tabular-nums empty:invisible",
+      "min-w-6 rounded-md px-1.5 py-0.5 text-center text-xs tabular-nums empty:invisible " +
+        (total ? "bg-fill-hover font-semibold text-ink" : "bg-fill font-medium text-ink-muted"),
     )
-    .children(total ? (total > highestShown ? `${highestShown}+` : String(total)) : null);
+    .children(total !== null && (total > highestShown ? `${highestShown}+` : String(total)));
 }
 
 export function PageTabs<M>(

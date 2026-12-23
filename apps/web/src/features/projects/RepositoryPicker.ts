@@ -70,7 +70,7 @@ export const RepositoryPicker = Html.component({
         h.fieldset.class("min-w-0 space-y-2").children(
           h.legend
             .class("font-semibold")
-            .children("Repositories · " + String(selected.size) + " selected"),
+            .children("Repos · " + String(selected.size) + " selected"),
           h.label
             .class("flex items-center gap-2 rounded-lg border border-ink-muted bg-surface px-3")
             .children(
@@ -138,7 +138,7 @@ export const RepositoryPicker = Html.component({
             .class(primary)
             .attr("type", "submit")
             .disabled(blocked || !selected.size || Boolean(unavailable.length))
-            .children("Link repositories"),
+            .children("Link repos"),
           cancelButton(h, { blocked, cancelled: Message.Cancelled() }),
         ),
       );

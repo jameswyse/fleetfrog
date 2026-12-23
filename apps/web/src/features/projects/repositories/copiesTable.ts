@@ -9,21 +9,26 @@ import { unfinishedCloneFor } from "../../actions/runLookup.ts";
 import { machineCell } from "../../repositories/machineCell.ts";
 import { selectionKey } from "../../repositories/RepositorySelection.ts";
 import { repositoryTarget } from "../destinations.ts";
+import { icon } from "../directoryIcons.ts";
+import { subtle } from "../directoryModel.ts";
 import { machineName } from "./machineName.ts";
 
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { ProjectLink } from "@fleetfrog/protocol/projects";
 
 import type { RepositoryCopies } from "../projectRepositories.ts";
 
 export const repositoryLink = Html.ref("Repository in the project", "a");
 export const copyLink = Html.ref("Copy in the project", "a");
 
-interface CopiesTable {
+interface CopiesTable<M> {
   readonly machines: ReadonlyArray<Machine>;
   readonly repositories: ReadonlyArray<RepositoryCopies>;
   readonly runs: RunsSnapshot;
   readonly href: (key: string, machine?: Machine) => string;
+  readonly blocked: boolean;
+  readonly onEdit: (link: ProjectLink) => M;
 }
 
 export const involves =
@@ -49,7 +54,7 @@ function machineHeading<M>(h: Html.H<M>, machine: Machine) {
 
 function copyCell<M>(
   h: Html.H<M>,
-  { runs, href }: CopiesTable,
+  { runs, href }: CopiesTable<M>,
   copies: RepositoryCopies,
   machine: Machine,
 ) {
@@ -107,8 +112,12 @@ function repositoryNote({ link, repository }: RepositoryCopies) {
   return link.copies.some(({ archived }) => archived) ? "Only in the archive" : "No copies found";
 }
 
-function repositoryRowHeader<M>(h: Html.H<M>, { href }: CopiesTable, copies: RepositoryCopies) {
-  const { key, title, repository } = copies;
+function repositoryRowHeader<M>(
+  h: Html.H<M>,
+  { href, blocked, onEdit }: CopiesTable<M>,
+  copies: RepositoryCopies,
+) {
+  const { key, title, link, repository } = copies;
   const note = repositoryNote(copies);
   const target = repositoryTarget(key);
 
@@ -129,7 +138,7 @@ function repositoryRowHeader<M>(h: Html.H<M>, { href }: CopiesTable, copies: Rep
       ),
   ];
 
-  const layout = "flex min-h-14 items-center gap-3 px-4 py-2";
+  const layout = "flex min-h-14 min-w-0 flex-1 items-center gap-3 py-2 ps-4 pe-1";
 
   return h.th
     .attr("scope", "row")
@@ -137,21 +146,29 @@ function repositoryRowHeader<M>(h: Html.H<M>, { href }: CopiesTable, copies: Rep
       "p-0 text-start @max-machines:block @machines:sticky @machines:start-0 @machines:z-[1] @machines:bg-surface",
     )
     .children(
-      repository === null
-        ? h.span.class(layout).children(content)
-        : h.a
-            .ref(repositoryLink.at(key))
-            .attr("href", href(key))
-            .class(layout + " hover:bg-surface-raised focus-visible:-outline-offset-2")
-            .children(content),
+      h.div.class("flex items-center pe-1.5").children(
+        repository === null
+          ? h.span.class(layout).children(content)
+          : h.a
+              .ref(repositoryLink.at(key))
+              .attr("href", href(key))
+              .class(layout + " hover:bg-surface-raised focus-visible:-outline-offset-2")
+              .children(content),
+        h.button
+          .class(subtle + " shrink-0 font-normal")
+          .attrs({ type: "button", "aria-label": `Edit ${title}`, title: "Edit repo" })
+          .disabled(blocked)
+          .on("click", onEdit(link))
+          .children(icon(h, "edit")),
+      ),
     );
 }
 
-export function copiesTable<M>(h: Html.H<M>, table: CopiesTable) {
+export function copiesTable<M>(h: Html.H<M>, table: CopiesTable<M>) {
   const { machines, repositories } = table;
 
   return h.div
-    .attrs({ role: "region", "aria-label": "Repositories by machine", tabindex: "0" })
+    .attrs({ role: "region", "aria-label": "Repos by machine", tabindex: "0" })
     .class(
       "relative overflow-x-auto overscroll-x-contain @machines:rounded-xl @machines:border @machines:border-line @machines:bg-surface",
     )
@@ -162,7 +179,7 @@ export function copiesTable<M>(h: Html.H<M>, table: CopiesTable) {
             h.th
               .attr("scope", "col")
               .class("sticky start-0 z-[1] w-54 bg-surface px-4 py-2.5 text-start font-semibold")
-              .children("Repository"),
+              .children("Repo"),
             machines.map((machine) => machineHeading(h, machine)),
           ),
         ),

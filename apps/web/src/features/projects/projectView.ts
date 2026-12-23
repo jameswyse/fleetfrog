@@ -24,7 +24,7 @@ import { namedProject, type ProjectsRoute } from "./projectSelection.ts";
 interface Children<OverviewServices, SidebarServices, EditorServices> {
   readonly overview: View.Content<Message, OverviewServices> | null;
   readonly sidebar: View.Content<Message, SidebarServices> | null;
-  readonly links: View.Content<Message> | null;
+  readonly resources: View.Content<Message> | null;
   readonly editor: View.Content<Message, EditorServices> | null;
 }
 
@@ -209,7 +209,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
                 project,
                 snapshot,
                 feedback: dialog ? null : feedback,
-                links: children.links,
+                resources: children.resources,
                 editor: children.editor,
               }),
         ),

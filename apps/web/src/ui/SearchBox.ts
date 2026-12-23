@@ -13,11 +13,14 @@ export function SearchBox<M>(
     placeholder: string;
     value: string;
     maxLength?: number | undefined;
+    shortcut?: boolean | undefined;
     className: string;
     onSearch: (query: string) => M;
     onClear: M;
   },
 ) {
+  const { shortcut = true } = options;
+
   return h.div.class("relative " + options.className).children(
     Icon(
       h,
@@ -29,7 +32,7 @@ export function SearchBox<M>(
       .attrs({
         type: "search",
         "aria-label": options.label,
-        "aria-keyshortcuts": "/",
+        "aria-keyshortcuts": shortcut ? "/" : undefined,
         placeholder: options.placeholder,
         maxlength: options.maxLength?.toString(),
       })
@@ -45,11 +48,12 @@ export function SearchBox<M>(
         "absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 pointer-coarse:end-0 pointer-coarse:size-9 place-items-center rounded text-ink-muted peer-placeholder-shown:hidden hover:bg-surface-raised hover:text-ink",
       )
       .children(Icon(h, X)),
-    h.kbd
-      .attr("aria-hidden", "true")
-      .class(
-        "pointer-events-none absolute end-2 top-1/2 hidden min-w-5 -translate-y-1/2 rounded border border-line bg-surface-raised px-1 text-center font-mono text-xs leading-5 text-ink-muted sm:peer-[:placeholder-shown:not(:focus)]:block",
-      )
-      .children("/"),
+    shortcut &&
+      h.kbd
+        .attr("aria-hidden", "true")
+        .class(
+          "pointer-events-none absolute end-2 top-1/2 hidden min-w-5 -translate-y-1/2 rounded border border-line bg-surface-raised px-1 text-center font-mono text-xs leading-5 text-ink-muted sm:peer-[:placeholder-shown:not(:focus)]:block",
+        )
+        .children("/"),
   );
 }

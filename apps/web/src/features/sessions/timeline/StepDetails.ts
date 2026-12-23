@@ -17,6 +17,8 @@ import type { Html } from "effect/ui/html";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
 
+import type { OpenedFrom } from "../../projects/openedFrom.ts";
+
 function recordedText<M>(
   h: Html.H<M>,
   event: EventProps,
@@ -77,11 +79,13 @@ export function StepDetails<M>(
   {
     row,
     opened,
+    within,
     event,
     onClose,
   }: {
     readonly row: TimelineRow;
     readonly opened: typeof SessionId.Type;
+    readonly within: OpenedFrom;
     readonly event: Omit<EventProps, "session" | "target">;
     readonly onClose: M;
   },
@@ -129,7 +133,7 @@ export function StepDetails<M>(
               describeRow(row).map((fact) => h.span.key(fact).children(fact)),
             ),
           h.a
-            .attr("href", AppRoute.Session.href({ params: { session }, search: { at } }))
+            .attr("href", AppRoute.Session.href({ params: { session }, search: { ...within, at } }))
             .class(
               "inline-flex min-h-6 items-center text-[0.8125rem] font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
             )

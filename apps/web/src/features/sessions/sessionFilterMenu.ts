@@ -13,6 +13,7 @@ import {
   projectFacet,
 } from "../overview/facetFields.ts";
 import { FilterMenu, toggled } from "../overview/overviewMenus.ts";
+import { ChosenGroup } from "../overview/overviewSections.ts";
 import { SessionPeriod } from "./sessionDates.ts";
 import { filterCount, machineName, projectOf } from "./sessionsView.ts";
 
@@ -42,6 +43,11 @@ export const FacetPatch = Schema.Struct({
   to: Schema.optional(CalendarDay),
 });
 export type FacetPatch = typeof FacetPatch.Type;
+
+export const SessionsPatch = Schema.Struct({
+  ...FacetPatch.fields,
+  group: Schema.optional(ChosenGroup),
+});
 
 export function sessionFilterMenu<M>(
   h: Html.H<M>,

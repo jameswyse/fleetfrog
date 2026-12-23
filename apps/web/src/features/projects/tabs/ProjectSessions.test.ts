@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { TestClock } from "effect/testing";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -10,6 +10,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../../fleet/testFleet.ts";
 import { orchard, pumpSession, testSessionHub } from "../../sessions/testSessions.ts";
+import { openProjectTab } from "../testProjectTab.ts";
 import { ProjectSessions } from "./ProjectSessions.ts";
 
 const project = ProjectId.make(orchard);
@@ -18,27 +19,28 @@ const empty = Locator.text("No sessions yet. Start one in a linked repository or
 const open = Effect.fnUntraced(function* (hub: Effect.Success<typeof testSessionHub>) {
   const preferences = yield* testPreferences;
 
-  const play = yield* HtmlPlay.make(ProjectSessions, { owner: "tester", project }).pipe(
-    Effect.provide(yield* Layer.build(Layer.merge(hub.layer, preferences.layer))),
+  return yield* openProjectTab(
+    Layer.merge(hub.layer, preferences.layer),
+    { tab: "sessions" },
+    (h, route) => ProjectSessions(h, { props: { owner: "tester", route } }),
   );
-
-  yield* TestHost.settle;
-
-  return play;
 });
 
 test(
-  "a project's Sessions tab reads only that project and links to the same list in Sessions",
+  "a project's Sessions tab reads only that project, and each session opens as part of it",
   testEffect(() =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
       const hub = yield* testSessionHub;
-      const play = yield* open(hub);
+      const { play } = yield* open(hub);
       const read = hub.requests.find(({ tag }) => tag === "Sessions");
       assert.match(read?.payload, { projects: [project] });
       const addresses = play.root.all(HtmlLocator.role("link")).map(({ attrs }) => attrs?.href);
-      assert(addresses.includes(AppRoute.Sessions.href({ search: { projects: [project] } })));
-      assert(addresses.includes(AppRoute.Session.href({ params: { session: pumpSession } })));
+      assert(
+        addresses.includes(
+          AppRoute.Session.href({ params: { session: pumpSession }, search: { project } }),
+        ),
+      );
       assert.equal(play.root.query(empty), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -64,7 +66,7 @@ for (const { reason, change, message, kept } of [
       Effect.gen(function* () {
         yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
         const hub = yield* testSessionHub;
-        const play = yield* open(hub);
+        const { play } = yield* open(hub);
         const session = HtmlLocator.role("link", { name: /Which pump/u });
         assert(play.root.query(session));
         yield* hub[change];

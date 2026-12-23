@@ -159,15 +159,17 @@ test(
     Effect.gen(function* () {
       const project = ProjectId.make(orchard);
 
-      const { play, follow, address } = yield* openPage(
+      const { play, follow } = yield* openPage(
         AppRoute.LibraryItem({ params: { item: itemId(1) }, search: { project } }),
       );
 
       yield* play.expect(Locator.text("1 of 2")).toExist();
       yield* follow(link("Next item"));
       yield* play.expect(Locator.text("2 of 2")).toExist();
-      yield* follow(link("Back to the Library"));
-      assert.equal(address(), AppRoute.Library.href({ search: { projects: [project] } }));
+      assert.equal(
+        play.root.get(link("Back to project")).attrs?.href,
+        AppRoute.Project.href({ params: { projectId: orchard }, search: { tab: "library" } }),
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -178,7 +180,7 @@ const oldestFirst = (current: Preferences): Preferences => ({
 });
 
 test(
-  "an item opened from a project keeps that page's order, whatever order the Library is in",
+  "an item opened from a project steps through its items in the order the Library is sorted",
   testEffect(() =>
     Effect.gen(function* () {
       const project = ProjectId.make(orchard);
@@ -190,9 +192,9 @@ test(
       yield* SubscriptionRef.update(preferences.state, oldestFirst);
 
       yield* TestHost.settle;
-      assert(play.root.all(Locator.text("1 of 2")).length > 0);
-      yield* follow(link("Next item"));
       assert(play.root.all(Locator.text("2 of 2")).length > 0);
+      yield* follow(link("Previous item"));
+      assert(play.root.all(Locator.text("1 of 2")).length > 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -208,16 +210,17 @@ test(
       );
 
       yield* SubscriptionRef.update(preferences.state, oldestFirst);
-      yield* follow(link("Previous item"));
+      yield* TestHost.settle;
+      yield* follow(link("Next item"));
       yield* follow(link(/Version 3/));
       yield* visit(AppRoute.Library.href());
       yield* play.type(searchBox, "lid");
       yield* TestClock.adjust("300 millis");
       yield* TestHost.settle;
       yield* back;
-      assert(play.root.all(Locator.text("1 of 2")).length > 0);
+      assert(play.root.all(Locator.text("2 of 2")).length > 0);
       yield* back;
-      assert(play.root.all(Locator.text("1 of 2")).length > 0);
+      assert(play.root.all(Locator.text("2 of 2")).length > 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

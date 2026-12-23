@@ -6,6 +6,7 @@ import { isSearchable } from "./sessionQueries.ts";
 import { sessionFilter, sessionPlaces, type SessionPlaces } from "./sessionsView.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
+import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import type { Snapshot } from "../projects/directoryModel.ts";
 import type { Day, SearchText } from "./sessionQueries.ts";
@@ -18,7 +19,11 @@ interface SessionListing {
   readonly shown: boolean;
   readonly text: typeof SearchText.Type;
   readonly purges: number | null;
+  readonly project: typeof ProjectId.Type | null;
 }
+
+export const within = <Search extends object>(search: Search, project: SessionListing["project"]) =>
+  project === null ? search : { ...search, projects: [project] };
 
 export const noPlaces: SessionPlaces = { groups: [], projects: new Map(), machines: new Map() };
 
@@ -32,7 +37,8 @@ export function loadedPlaces(result: AsyncResult.AsyncResult<Snapshot | null, un
 
 export const noText = Redacted.make("");
 
-export const typedArgs = ({ text }: SessionListing) => (isSearchable(text) ? { text } : undefined);
+export const typedArgs = ({ text }: Pick<SessionListing, "text">) =>
+  isSearchable(text) ? { text } : undefined;
 
 export const settled = (
   listing: SessionListing,
@@ -54,7 +60,7 @@ export function countArgs(
 }
 
 export function listArgs(
-  { owner, route, text, purges }: Omit<SessionListing, "shown">,
+  { owner, route, text, purges, project }: Omit<SessionListing, "shown">,
   queries: {
     readonly projects: AsyncResult.AsyncResult<Snapshot | null, unknown>;
     readonly day: AsyncResult.AsyncResult<Day, unknown>;
@@ -66,7 +72,7 @@ export function listArgs(
     return undefined;
   }
 
-  const filter = sessionFilter(route.search, places, queries.day.value);
+  const filter = sessionFilter(within(route.search, project), places, queries.day.value);
 
   return filter === null
     ? undefined

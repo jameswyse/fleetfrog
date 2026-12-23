@@ -8,12 +8,17 @@ import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
+import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import {
+  defaultLibraryView,
+  LibraryView,
+  type LibraryColumn,
+} from "@fleetfrog/protocol/domain/preferences";
 import { LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
 import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
@@ -21,6 +26,7 @@ import { menuChoice, sortControl, ViewMenu } from "../overview/overviewMenus.ts"
 import { addButtonClass, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces, noText } from "../sessions/sessionList.ts";
@@ -33,7 +39,7 @@ import { countArgs, listArgs, settled, typedArgs } from "./libraryListing.ts";
 import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";
 import { libraryHeader, libraryRow, libraryTableColumns, sortable } from "./libraryRow.ts";
 import { LibraryType, typeNames } from "./libraryTypes.ts";
-import { activeFacets, describeCounts, FacetPatch, noFacets } from "./libraryView.ts";
+import { activeFacets, describeCounts, FacetPatch, LibraryPatch, noFacets } from "./libraryView.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 export const LibraryRoute = AppRoute.subset(["Library"]);
@@ -41,7 +47,10 @@ export type LibraryRoute = typeof LibraryRoute.Type;
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
 
-const Events = UiSchema.TaggedEnum({ Searched: { text: SearchText } });
+const Events = UiSchema.TaggedEnum({
+  Searched: { text: SearchText },
+  Narrowed: { search: LibraryPatch },
+});
 
 const Message = UiSchema.TaggedEnum({
   ChoseType: { selection: Schema.NullOr(LibraryType) },
@@ -69,9 +78,7 @@ const searchRef = Html.ref("Library search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
 const filterButton = Html.ref("Library filter", "button");
 
-function narrow(route: LibraryRoute, search: Router.SearchPatch<LibraryRoute>) {
-  return Router.patchSearch(AppRoute, route, search).pipe(Command.asNoop);
-}
+const narrowTo = (search: typeof LibraryPatch.Type) => Events.Narrowed({ search });
 
 const layouts = [
   { value: "list", label: "List" },
@@ -85,6 +92,7 @@ export const LibraryOverview = Html.component({
     overview: LibraryRoute,
     shown: Schema.Boolean,
     text: SearchText,
+    project: Schema.NullOr(ProjectId),
   }),
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
@@ -141,23 +149,19 @@ export const LibraryOverview = Html.component({
         : Message.Refined();
     },
     update: {
-      ChoseType: ($, { selection }) =>
-        $.run(narrow($.props.overview, { type: selection ?? undefined })),
+      ChoseType: ($, { selection }) => $.emit(narrowTo({ type: selection ?? undefined })),
       Searched: ($, { text }) => $.emit(Events.Searched({ text })),
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
-      Filtered: ($, { patch }) => $.run(narrow($.props.overview, patch)),
+      Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
       RemovedFilter: ($, { patch }) =>
-        $.run(narrow($.props.overview, patch)).run(
-          HtmlCommand.focus(filterButton, () => Component.noop),
-        ),
+        $.emit(narrowTo(patch)).run(HtmlCommand.focus(filterButton, () => Component.noop)),
       FoundProject: ($, { find }) => $.evolve({ find }),
       ShowedAll: ($) =>
-        $.emit(Events.Searched({ text: noText })).run(
-          narrow($.props.overview, { type: undefined, ...noFacets }),
-          focusSearch,
-        ),
+        $.emit(Events.Searched({ text: noText }))
+          .emit(narrowTo({ type: undefined, ...noFacets }))
+          .run(focusSearch),
       ToggledMenu: ($, { menu, open }) =>
         $.evolve({
           menu: (current) => (open ? menu : current === menu ? null : current),
@@ -179,23 +183,38 @@ export const LibraryOverview = Html.component({
       ClosedAdd: ($) => $.evolve({ adding: false }),
       Added: ($, { item }) =>
         $.evolve({ adding: false }).run(
-          Router.push(AppRoute, AppRoute.LibraryItem({ params: { item } })).pipe(Command.asNoop),
+          Router.push(
+            AppRoute,
+            AppRoute.LibraryItem({ params: { item }, search: openedFrom($.props.project) }),
+          ).pipe(Command.asNoop),
         ),
     },
     subscriptions: ({ props }) => [
-      props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+      props.shown &&
+        props.project === null &&
+        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { menu, folded, saved, find, refused, refined, adding }) => {
-      const { overview, text } = h.props;
+      const { overview, text, project } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
       const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
       const places = loadedPlaces(projects) ?? noPlaces;
       const view = loadedValue(preferences)?.library ?? defaultLibraryView;
+      const heading = project === null ? "h2" : "h3";
+      const offers = (column: LibraryColumn) => project === null || column !== "project";
+
+      const shownView =
+        project === null
+          ? view
+          : { ...view, hiddenColumns: [...view.hiddenColumns, "project" as const] };
+
       const typed = typedText(text);
 
       const page = h.div.class(
-        "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
+        project === null
+          ? "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8"
+          : "space-y-4",
       );
 
       const failure = refused ? new Denied() : failureOf(items);
@@ -217,7 +236,7 @@ export const LibraryOverview = Html.component({
         return page.children(failed);
       }
 
-      const counted = describeCounts(loadedValue(h.queries.counts), search, places);
+      const counted = describeCounts(loadedValue(h.queries.counts), search, places, project);
       const facets = activeFacets(search, places);
       const narrowed = typed !== "" || facets.length > 0;
       const list = AsyncResult.isSuccess(items) ? items.value : null;
@@ -243,7 +262,8 @@ export const LibraryOverview = Html.component({
         .class(addButtonClass)
         .on("click", Message.OpenedAdd());
 
-      const chosenProject = search.projects?.length === 1 ? (search.projects[0] ?? null) : null;
+      const chosenProject =
+        project ?? (search.projects?.length === 1 ? (search.projects[0] ?? null) : null);
 
       return page.children(
         OverviewToolbar(h, {
@@ -257,29 +277,33 @@ export const LibraryOverview = Html.component({
             onFold: (value) => Message.Folded({ folded: value }),
             onChoose: (selection) => Message.ChoseType({ selection }),
           },
-          search: {
+          find: {
+            shortcut: project === null,
             inputRef: searchRef,
             label: "Search the Library",
             value: Redacted.value(text),
             maxLength: longestTitle,
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
             onClear: Message.ClearedSearch(),
+            filterMenu: libraryFilterMenu(h, {
+              active: facets.length,
+              search,
+              counts: counted,
+              find,
+              triggerRef: filterButton,
+              open: menu === "filter",
+              onOpenChange: toggleMenu("filter"),
+              onFind: (value) => Message.FoundProject({ find: value }),
+              onChange: (patch) => Message.Filtered({ patch }),
+            }),
           },
-          filterMenu: libraryFilterMenu(h, {
-            active: facets.length,
-            search,
-            counts: counted,
-            find,
-            triggerRef: filterButton,
-            open: menu === "filter",
-            onOpenChange: toggleMenu("filter"),
-            onFind: (value) => Message.FoundProject({ find: value }),
-            onChange: (patch) => Message.Filtered({ patch }),
-          }),
           viewMenu: ViewMenu(h, {
             view,
             defaultView: defaultLibraryView,
-            columns: view.layout === "list" ? libraryTableColumns : null,
+            columns:
+              view.layout === "list"
+                ? libraryTableColumns.filter(({ column }) => offers(column))
+                : null,
             order: [
               menuChoice(h, {
                 legend: "Layout",
@@ -298,7 +322,6 @@ export const LibraryOverview = Html.component({
             onOpenChange: toggleMenu("view"),
             onChange: changeView,
           }),
-          several: true,
           add: addButton
             .key("add")
             .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Save item")),
@@ -327,7 +350,11 @@ export const LibraryOverview = Html.component({
         failed,
         failure === undefined &&
           list === null &&
-          (refined ? !searching && PanelLoading(h, "Loading the Library…") : pageLoadingMark(h)),
+          (refined
+            ? !searching && PanelLoading(h, "Loading the Library…")
+            : project === null
+              ? pageLoadingMark(h)
+              : paneLoadingMark(h)),
         list !== null &&
           list.items.length > 0 &&
           (view.layout === "grid"
@@ -335,7 +362,9 @@ export const LibraryOverview = Html.component({
                 .key("grid")
                 .attrs({ "aria-label": "Items", "aria-busy": items.waiting ? "true" : undefined })
                 .class(cardGrid)
-                .children(list.items.map((item) => libraryCard(h, item, { places, available })))
+                .children(
+                  list.items.map((item) => libraryCard(h, item, { places, available, project })),
+                )
             : h.section
                 .key("list")
                 .attrs({
@@ -346,14 +375,17 @@ export const LibraryOverview = Html.component({
                 .children(
                   libraryHeader(h, {
                     found: counted.found,
-                    view,
+                    view: shownView,
+                    heading,
                     defaultSort: defaultLibraryView.sort,
                     onSort: (sort) => changeView({ ...view, sort }),
                   }),
                   h.ul
                     .class("overflow-hidden rounded-xl border border-line bg-surface")
                     .children(
-                      list.items.map((item) => libraryRow(h, item, { places, view, available })),
+                      list.items.map((item) =>
+                        libraryRow(h, item, { places, view: shownView, available, project }),
+                      ),
                     ),
                 )),
         list !== null &&
@@ -377,7 +409,7 @@ export const LibraryOverview = Html.component({
                 .class(emptyPanel)
                 .children(
                   Icon(h, LibraryBig, "size-8"),
-                  h.h2.class("text-lg font-semibold text-ink").children("No items yet"),
+                  h[heading].class("text-lg font-semibold text-ink").children("No items yet"),
                   h.p
                     .class("max-w-md")
                     .children("Save a file here or ask an agent to save it for you."),
@@ -390,6 +422,7 @@ export const LibraryOverview = Html.component({
           onPress: Message.RequestedMore(),
         }),
         list !== null &&
+          project === null &&
           h.p
             .key("trash")
             .class("text-center")

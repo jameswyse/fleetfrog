@@ -48,7 +48,7 @@ export function backToRepositories<M>(h: Html.H<M>, href: string) {
     .class(
       "-ms-1 inline-flex min-h-9 items-center gap-1 rounded pe-2 font-medium text-accent-text hover:underline",
     )
-    .children(Icon(h, ChevronLeft, "size-4 rtl:-scale-x-100"), "Repositories");
+    .children(Icon(h, ChevronLeft, "size-4 rtl:-scale-x-100"), "Repos");
 }
 
 function machineChoice<M>(

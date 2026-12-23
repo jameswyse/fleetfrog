@@ -1,4 +1,4 @@
-import { Option, Schema } from "effect";
+import { Option, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -6,17 +6,18 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery, currentSnapshot } from "#/rpc/fleetQuery.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
-import { forwardLink } from "#/ui/forwardLink.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Project } from "@fleetfrog/protocol/projects";
 
+import { OverviewToolbar } from "../../overview/OverviewToolbar.ts";
 import { repositoryMatches } from "../../repositories/checkoutSummary.ts";
-import { filterChoices } from "../../repositories/filterChoices.ts";
 import { Filter } from "../../repositories/gridLayout.ts";
 import { missingRepository } from "../../repositories/panel/missingRepository.ts";
 import { panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
 import { RepositorySelection, selectionKey } from "../../repositories/RepositorySelection.ts";
+import { addTo } from "../addTo.ts";
+import { Page } from "../directoryModel.ts";
 import { repositoryTitle } from "../projectLabels.ts";
 import { attentionFirst, projectRepositories } from "../projectRepositories.ts";
 import { copiesTable, copyLink, involves, repositoryLink } from "./copiesTable.ts";
@@ -24,10 +25,19 @@ import { RepositoryBatchActions } from "./RepositoryBatchActions.ts";
 import { repositoryHref } from "./repositoryHref.ts";
 import { backToRepositories, repositoryHeading, repositoryPage } from "./repositoryPage.ts";
 
+import type { View } from "effect/ui";
+
+import type { Hub } from "#/rpc/Hub.ts";
+
+import type { OverviewChoice } from "../../overview/overviewSections.ts";
 import type { RepositoryFilter } from "../../repositories/checkoutSummary.ts";
 import type { RepositoryCopies } from "../projectRepositories.ts";
 
+const Events = UiSchema.TaggedEnum({ Opened: { page: Page } });
+
 const Message = UiSchema.TaggedEnum({
+  Opened: { page: Page },
+  Folded: { folded: Schema.Boolean },
   Filtered: { filter: Filter },
   ChoseMachine: { machine: MachineId },
   ChosePath: { path: Schema.String },
@@ -36,10 +46,19 @@ const Message = UiSchema.TaggedEnum({
   ReturnedToList: { repository: Schema.String },
 });
 
+type Message = typeof Message.Type;
+
 const tabHeading = Html.ref("Repositories tab heading", "h3");
+const linkButton = Html.ref("Link repositories", "button");
+
+const filters = {
+  all: "All",
+  changes: "Has changes",
+  "out-of-sync": "Out of sync",
+} satisfies Record<RepositoryFilter, string>;
 
 const nothingShown = {
-  all: "No repositories linked yet.",
+  all: "No repos linked yet.",
   changes: "No copy has changes.",
   "out-of-sync": "Every copy is in sync.",
 } satisfies Record<RepositoryFilter, string>;
@@ -52,12 +71,17 @@ const isShown =
 
 export const ProjectRepositories = Html.component({
   name: "ProjectRepositories",
-  props: Schema.Struct({ project: Project, route: AppRoute.subset(["Project"]) }),
-  model: Schema.Null,
+  props: Schema.Struct({
+    project: Project,
+    route: AppRoute.subset(["Project"]),
+    blocked: Schema.Boolean,
+  }),
+  model: Schema.Struct({ folded: Schema.Boolean }),
   message: Message,
+  events: Events,
   queries: { ...panelQueries, fleet: fleetQuery },
 }).make({
-  init: () => null,
+  init: () => ({ folded: false }),
   onPropsChange: ({ route }, previous) => {
     const { repo: repository, machine = null } = previous.route.search;
 
@@ -66,6 +90,8 @@ export const ProjectRepositories = Html.component({
       : undefined;
   },
   update: {
+    Opened: ($, { page }) => $.emit(Events.Opened({ page })),
+    Folded: ($, { folded }) => $.evolve({ folded }),
     Filtered: ($, { filter }) =>
       $.run(
         Router.patchSearch(
@@ -105,8 +131,8 @@ export const ProjectRepositories = Html.component({
         HtmlCommand.focus(repositoryLink.at(repository), () => Component.noop),
       ),
   },
-  view: (h) => {
-    const { project, route } = h.props;
+  view: (h, { folded }) => {
+    const { project, route, blocked } = h.props;
     const { projectId, links, name } = project;
     const { filter, repo, machine, path } = route.search;
     const hub = h.queries.fleet;
@@ -167,11 +193,32 @@ export const ProjectRepositories = Html.component({
       );
     }
 
-    const heading = h.h3
-      .ref(tabHeading)
-      .attr("tabindex", "-1")
-      .class("font-semibold focus-visible:outline-none")
-      .children("Repositories");
+    const heading = h.h3.ref(tabHeading).attr("tabindex", "-1").class("sr-only").children("Repos");
+
+    const toolbar = (
+      choices: ReadonlyArray<OverviewChoice<RepositoryFilter>>,
+      actions?: View.Content<Message, Hub>,
+    ) =>
+      OverviewToolbar(h, {
+        groups: {
+          label: "Show repos",
+          choices,
+          saved: true,
+          shown: true,
+          selection: filter ?? "all",
+          folded,
+          onFold: (next) => Message.Folded({ folded: next }),
+          onChoose: (value) => Message.Filtered({ filter: value ?? "all" }),
+        },
+        find: null,
+        ...(actions && { actions }),
+        add: addTo(h, {
+          label: "Link repos",
+          ref: linkButton,
+          disabled: blocked,
+          onPress: Message.Opened({ page: Page.LinkMany() }),
+        }),
+      });
 
     const empty = (text: string) =>
       h.p
@@ -179,21 +226,7 @@ export const ProjectRepositories = Html.component({
         .children(text);
 
     if (links.length === 0) {
-      return h.section
-        .class("space-y-3")
-        .children(
-          h.div
-            .class("flex min-h-9 items-center")
-            .children(
-              heading,
-              forwardLink(
-                h,
-                AppRoute.Project.href({ params: { projectId }, search: { tab: "links" } }),
-                "Link repositories",
-              ),
-            ),
-          empty(nothingShown.all),
-        );
+      return h.section.class("space-y-3").children(heading, toolbar([]), empty(nothingShown.all));
     }
 
     if (snapshot === null) {
@@ -206,14 +239,13 @@ export const ProjectRepositories = Html.component({
     const shown = attentionFirst(repositories.filter(isShown(chosen)));
 
     return h.section.class("@container space-y-3").children(
-      h.div.class("flex flex-wrap items-center gap-x-4 gap-y-2").children(
-        heading,
-        filterChoices(h, {
-          filter: chosen,
-          labelClass: "@max-[50rem]:sr-only",
-          count: (value) => repositories.filter(isShown(value)).length,
-          onChoose: (value) => Message.Filtered({ filter: value }),
-        }),
+      heading,
+      toolbar(
+        Struct.keys(filters).map((value) => ({
+          selection: value,
+          label: filters[value],
+          count: repositories.filter(isShown(value)).length,
+        })),
         RepositoryBatchActions(h, {
           key: "actions",
           props: {
@@ -235,6 +267,11 @@ export const ProjectRepositories = Html.component({
                 key,
                 ...(on && { machine: on.id }),
                 ...(filter && { filter }),
+              }),
+            blocked,
+            onEdit: ({ linkId, revision, title, key, purpose }) =>
+              Message.Opened({
+                page: Page.Repository({ linkId, revision, title: title ?? "", key, purpose }),
               }),
           }),
     );

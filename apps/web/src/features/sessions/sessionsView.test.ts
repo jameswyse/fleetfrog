@@ -33,7 +33,7 @@ const counts = (
 ) => Object.fromEntries(options.map(({ label, count }) => [label, count]));
 
 test("each filter counts what choosing it would show alongside the other filters", () => {
-  const described = describeCounts(rows, { agents: ["codex"], projects: [orchard] }, places);
+  const described = describeCounts(rows, { agents: ["codex"], projects: [orchard] }, places, null);
   assert.equal(described.found, 4);
 
   assert.deepEqual(counts(described.projects), {
@@ -52,12 +52,12 @@ test("each filter counts what choosing it would show alongside the other filters
 });
 
 test("groups count every session, and only known projects belong to one", () => {
-  const { groups } = describeCounts(rows, { agents: ["codex"] }, places);
+  const { groups } = describeCounts(rows, { agents: ["codex"] }, places, null);
   assert.deepEqual(counts(groups), { All: 62, Garden: 6, "Other projects": 8 });
 });
 
 test("a search too common to count shows no totals", () => {
-  const described = describeCounts(null, {}, places);
+  const described = describeCounts(null, {}, places, null);
   assert.equal(described.found, null);
   assert.deepEqual(counts(described.groups), { All: null, Garden: null, "Other projects": null });
   assert.deepEqual(counts(described.projects), {
@@ -79,5 +79,5 @@ test("a project outside the chosen group matches nothing instead of everything",
 
 test("a link to a deleted group shows every session", () => {
   assert.deepEqual(sessionFilter({ group: removed }, places, day), {});
-  assert.equal(describeCounts(rows, { group: removed }, places).found, 62);
+  assert.equal(describeCounts(rows, { group: removed }, places, null).found, 62);
 });

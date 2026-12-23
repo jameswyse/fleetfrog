@@ -88,7 +88,7 @@ export function serviceTiles<M>(h: Html.H<M>, { projectId, references }: Project
               h.a
                 .attr(
                   "href",
-                  AppRoute.Project.href({ params: { projectId }, search: { tab: "links" } }),
+                  AppRoute.Project.href({ params: { projectId }, search: { tab: "resources" } }),
                 )
                 .class(tileClass + " font-medium text-accent-text @max-[34rem]:min-h-11")
                 .children(

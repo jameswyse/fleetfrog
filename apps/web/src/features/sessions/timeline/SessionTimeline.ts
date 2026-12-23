@@ -11,6 +11,7 @@ import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
+import { openedFrom } from "../../projects/openedFrom.ts";
 import { describeCost } from "../../usage/usageLabels.ts";
 import { timeOf } from "../conversation.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
@@ -360,6 +361,7 @@ export const SessionTimeline = Html.component({
             StepDetails(h, {
               row: selected,
               opened: route.params.session,
+              within: openedFrom(route.search.project),
               event: { owner, purges, text: noText },
               onClose: Message.Closed(),
             }),

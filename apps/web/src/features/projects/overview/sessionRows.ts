@@ -7,16 +7,18 @@ import { emptyRow, panelRows, rowDetails, rowLink } from "./overviewPanel.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { ListedSession } from "@fleetfrog/protocol/domain/history";
+import type { ListedSession, ProjectId } from "@fleetfrog/protocol/domain/history";
 
 const shown = 4;
 
 export function sessionRows<M>(
   h: Html.H<M>,
   {
+    projectId,
     sessions,
     machines,
   }: {
+    readonly projectId: typeof ProjectId.Type;
     readonly sessions: ReadonlyArray<ListedSession>;
     readonly machines: ReadonlyMap<string, string>;
   },
@@ -34,7 +36,10 @@ export function sessionRows<M>(
             .class(rowClass + "px-4 py-2.5")
             .children(
               h.a
-                .attr("href", AppRoute.Session.href({ params: { session } }))
+                .attr(
+                  "href",
+                  AppRoute.Session.href({ params: { session }, search: { project: projectId } }),
+                )
                 .class(rowLink)
                 .children(
                   h.span
