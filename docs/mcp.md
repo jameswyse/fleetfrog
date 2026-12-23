@@ -116,8 +116,8 @@ Ask for it, such as "Show me the lid that fitted" or "Save that report and show 
 
 - **The device you read the chat on loads the files from the hub**, so it must be able to reach the hub's address. If the client's own page uses HTTPS, the hub's address must too.
 - **The viewer never runs an item's code.** An HTML file shows as its source.
-- **Files open for an hour after the agent shows the item.** After that, the viewer asks for a new address through the chat, which works only while the client is connected to FleetFrog. T3 Code disconnects when the agent has been idle for a few minutes, so send a message and choose **Try again**, or use the link.
-- **Anyone who can open the conversation can open the files for that hour**, because the client keeps the address with the conversation. The agent doesn't see it.
+- **Files open for a day after the agent shows the item**, or until the hub restarts. After that, the viewer asks for a new address through the chat, which works only while the client is connected to FleetFrog. T3 Code disconnects when the agent has been idle for a few minutes, so send a message and choose **Try again**, or use the link.
+- **Anyone who can open the conversation can open the files for that day**, because the client keeps the address with the conversation. The agent doesn't see it. To close the files sooner, revoke the client's access or move the item to the trash.
 
 An Executor app has to pass on more than the tool's reply. The app must:
 
