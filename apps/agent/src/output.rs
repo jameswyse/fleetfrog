@@ -34,7 +34,7 @@ pub fn redact_credentials(text: &str) -> String {
         let after_scheme = start + "://".len();
         let authority = rest[after_scheme..]
             .split(|character: char| {
-                character.is_whitespace() || matches!(character, '/' | '"' | '<' | '>' | '\\' | '`')
+                character.is_whitespace() || matches!(character, '/' | '"' | '\\')
             })
             .next()
             .unwrap_or_default();

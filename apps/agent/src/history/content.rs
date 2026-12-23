@@ -13,21 +13,40 @@ static SECRET: LazyLock<Regex> = LazyLock::new(|| {
     aws\s+configure\s+set\s+aws_secret_access_key\s+|
     (?:(?:api|auth|access|private|encryption)[_-]?key|client-key-data|
     secret(?:[_-]?key(?:[_-]base)?)?|authorization|
-    password|passwd|passphrase|_pwd|token|cookie)["'\\\s]*[:=]|
-    (?:^|[^a-z0-9]|\\[nrt])pass["'\\\s]*=|
-    (?:^|[^a-z0-9\s]|\\[nrt])\s*pass["'\\\s]*:)
+    password|passwd|passphrase|(?:db|database|sql|smtp|ftp|ldap|admin|root|user)_pwd|
+    (?:^|[^a-z0-9]|\\[nrt])pass|token|cookie)["'\\\s]*[:=])
     (?:\s*[!&]\S*)*)|
-    (?:-u|--user)\s+[^\s:]*[^\s:\d][^\s:]*:\S+|
-    (?-u:\b)login\s+\S+\s+password\s+\S|
-    (?-u:\b)(?:bearer|basic)\s+[\w.~+/-]{8,}\d|
+    (?:-u|--user)\s+(?:[^\s:]*[^\s:\d][^\s:]*:\S|\d+:\d*[a-z])|
+    authorization["'`\\\s\]]*[,=]\s*\\*["'`](?:bearer|basic)\s+[\w+/]|
+    bearer\s+(?:[\w.~+/|-]{8,}\d|[\w.~+/|-]*\d[\w.~+/|-]{8})|
+    basic\s+[a-z0-9+/]{8,}[0-9=]|
     "auth\\?"\s*:\s*\\?"[a-z0-9+/]{8,}[0-9=]|
-    (?:(?-u:\b)|\\[nrt])(?-i:
-    (?:sk|xai)-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|sk_(?:live|test)_[A-Za-z0-9]|
+    (?-i:
+    (?:^|[^A-Za-z0-9]|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\[[0-9;]*[mK])
+    sk-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|
+    xai-[A-Za-z0-9]{20}|sk_(?:live|test)_[A-Za-z0-9]{16}|
     gh[pousr]_[A-Za-z0-9_]{12}|github_pat_|glpat-[A-Za-z0-9_-]{12}|
     npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{34}|tskey-[a-z]+-|
     AIza[A-Za-z0-9_-]{35}|ya29\.|AKIA[A-Z0-9]{16}|xox[baprs]-|xapp-[0-9]|
     eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.)
     "#,
+    )
+    .unwrap()
+});
+
+static PASS_COUNT: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?ix)pass["'\\\s]*:["'\\\s]*
+    (?:$|(?:[\d./%]+|true|false)(?:$|[\s"'\\,;)}\]]))"#,
+    )
+    .unwrap()
+});
+
+static NETRC_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?x)machine(?:\s|\\[nrt])+[^\s\\]+(?:\s|\\[nrt])+
+    login(?:\s|\\[nrt])+[^\s\\]+(?:\s|\\[nrt])+
+    password(?:\s|\\[nrt])+[^\s\\]+",
     )
     .unwrap()
 });
@@ -99,8 +118,11 @@ pub(super) fn clean(text: &str) -> String {
         return "[redacted]".into();
     }
     let mut result = String::new();
-    for line in text.split_inclusive('\n') {
-        if SECRET.is_match(line) || PASSWORD_FLAG.is_match(line) {
+    for line in NETRC_ENTRY
+        .replace_all(text, "[redacted]")
+        .split_inclusive('\n')
+    {
+        if SECRET.is_match(&PASS_COUNT.replace_all(line, " ")) || PASSWORD_FLAG.is_match(line) {
             result.push_str("[redacted]");
             if credential_continues(line) {
                 break;
@@ -179,6 +201,22 @@ mod tests {
             "echo $npm_config_registry",
             "Minsk-based-team-12345",
             "Set the password before you login.",
+            "Enter your login and password to continue.",
+            "Rename the login or password helper.",
+            "The login form password field needs a label.",
+            "Password reset",
+            "- Pass: 12",
+            "- Pass:\n- Watering\n- Pruning",
+            "Results (pass: 12/14, fail: 2)",
+            r#"{"pass": true, "reason": "ripe"}"#,
+            r#"{"stdout":"done\npass: 12\nfail: 0"}"#,
+            r#"{"command":"docker run --user 1000:1000"}"#,
+            "a basic python3.12 setup",
+            "basic react-router-v6 setup",
+            "OLD_PWD=$(pwd)",
+            "script_pwd = os.getcwd()",
+            "headers.set('Authorization', `Bearer ${token}`);",
+            r#"allowedHeaders: ["Authorization", "Content-Type"]"#,
         ] {
             assert_eq!(clean(text), text);
         }
@@ -214,8 +252,37 @@ mod tests {
             "xapp-1-A0123456789",
             "ya29.a0AbCdEf",
             "xai-abcdefghijklmnopqrstuvwxyz",
+            "username: robin pass: hunter2",
+            "Admin Pass: 2026!orchard",
+            r#"{"content":"curl\nBearer abc123def456"}"#,
+            "Bearer 7Kqwertyuiopasdfghjklzxcvb",
+            r#"req.Header.Set("Authorization", "Bearer orchard-admin-token")"#,
+            r#"headers.set(\\\"Authorization\\\", \\\"Basic cm9iaW46aHVudGVy\\\")"#,
+            "headers.common['Authorization'] = 'Bearer 3|AbCdEf0123456789'",
+            "curl -u 123456:AbCdEf0123456789 https://example.test",
+            "\u{1b}[32msk-proj-AbCdEf0123456789AbCdEf0123456789",
+            "\u{1b}[Ksk-proj-AbCdEf0123456789AbCdEf0123456789",
+            "\u{1b}[33mghp_AbCdEf0123456789AbCdEf0123456789abcd",
+            r#"{"url":"https://example.test/?key\u003dsk-proj-AbCdEf0123456789"}"#,
+            "https://example.test/?key%3DAIzaAbCdEf0123456789AbCdEf0123456789AbC",
         ] {
             assert_eq!(clean(text), "[redacted]");
+        }
+    }
+
+    #[test]
+    fn removes_only_the_entry_from_a_netrc_file() {
+        for (text, cleaned) in [
+            (
+                "Saved:\nmachine example.test\n  login robin\n  password hunter2\nDone",
+                "Saved:\n[redacted]\nDone",
+            ),
+            (
+                r#"{"path":"/x/.netrc","content":"machine example.test\nlogin robin\npassword hunter2\n"}"#,
+                r#"{"path":"/x/.netrc","content":"[redacted]\n"}"#,
+            ),
+        ] {
+            assert_eq!(clean(text), cleaned);
         }
     }
 }
