@@ -156,25 +156,30 @@ After deletion, open **Settings › Sessions** and download `purges.json` under 
 
 ## Restore a backup without reopening deleted sessions
 
-For the single-host installation, follow [Restore offline and review access](../hosting.md#restore-offline-and-review-access). The installer runs both SQL scripts and checks that only Postgres is running.
+A backup doesn't know about sessions, clients and machines removed after it was taken. These two scripts from [`apps/hub/sql`](../../apps/hub/sql) remove them again before anyone can use the restored copy. They only list people, whom you remove in the dashboard at its last step. Run them at step 2 of [Restore](../hosting.md#restore), while only Postgres is running. Run the commands below in the installation's folder, with `checkout` set to a FleetFrog checkout of the same version.
 
-For a standalone database trial, stop the hub and runner. Connect `psql` to the disposable restored database as the hub role. Check the host and database before running any script. Quarantine clears dashboard sessions and client grants and blocks history access and collection.
+The first script clears dashboard sessions and client grants, and blocks history access and collection.
 
 ```sh
-psql -X -f apps/hub/sql/quarantine.sql
+docker compose exec -T postgres psql -X -U fleetfrog fleetfrog < "$checkout/apps/hub/sql/quarantine.sql"
 ```
 
-Compare the listed users and machines with a trusted record newer than the backup. Reconcile removed accounts before reopening access. Deleting a user also deletes their history. Record account removals outside the backup and apply them to the restore before reconciling sessions.
+Compare the listed users and machines with a trusted record newer than the backup. Note which users to remove in the dashboard afterwards. Deleting a user also deletes their history.
 
 List the pairings to retain in `$trial/retained.json` as a JSON array of distinct lowercase machine UUIDs from this snapshot. The script deletes every other pairing. Use `[]` only if no machine should reconnect.
 
-Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Keep the FleetFrog session ID from the receipt even when the original tool shows a different ID. Exclude a missing owner only after confirming the account was created after the snapshot or its removal has already been applied. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
+Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Keep the FleetFrog session ID from the receipt even when the original tool shows a different ID. Exclude a missing owner only after confirming the account was created after the snapshot. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
 
-Use a database with migration 0003 applied. For an older single-host backup, [upgrade an isolated recovery copy](../hosting.md#recover-a-projects-backup-from-before-history). Keep the installation isolated if the trusted record is missing or incomplete.
+If the trusted record is missing or incomplete, leave the hub stopped.
 
-```bash
-set -eo pipefail
-pnpm exec bash tools/hosting/reconcile.sh "$trial/retained.json" "$trial/purges.json" | psql -X
+```sh
+{
+  printf '\\set machines_base64 %s\n' "$(base64 < "$trial/retained.json" | tr -d '\n')"
+  printf '\\set purges_base64 %s\n' "$(base64 < "$trial/purges.json" | tr -d '\n')"
+  cat "$checkout/apps/hub/sql/reconcile.sql"
+} | docker compose exec -T postgres psql -X -U fleetfrog fleetfrog
 ```
 
-Pairing removals and purges commit together. The script marks each ID as purged, including sessions imported and erased after the snapshot. Check any absent sessions against the receipts before allowing clients back in. If the records disagree, keep the hub offline and start again from the backup. Start the applications privately. If the database predates migration 0007, upgrade the isolated copy through 0007 before replaying moves. [Check session moves](../hosting.md#check-session-moves-before-sharing-history) before enabling client history.
+Pairing removals and purges commit together. The script marks each ID as purged, including sessions imported and erased after the snapshot. Check any absent sessions against the receipts before starting the hub. If the records disagree, keep the hub stopped and start again from the backup.
+
+The restore also loses any session moves made after the backup. Before you let clients read sessions again, [move those sessions](#correct-a-sessions-project) once more in the same order.

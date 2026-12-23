@@ -63,7 +63,7 @@ An additional fixture contained 80,000 distinct hexadecimal strings and a path e
 - A revoked source could not retry. With two live Postgres transactions, an upload waiting on a revocation saw the denial after commit. In the opposite order, revocation waited for the upload to finish, then denied the retry.
 - Deleting one session and attempting to import it again left 199,900 events and 49,975 requests. Its search hit stayed gone. Another owner could still find the corresponding phrase.
 - After revoking a second source, a logical dump of each small Postgres trial with a stored vector or trigrams restored into a fresh database on the same server. An ordered export of the retained events had the same SHA-256 digest. Search results, grants, source positions, deletion markers and usage totals also matched. The trigram restore required the extension in the new database.
-- Two test roles could read their own tables. The runner role could create a table in its own schema and could not read history. The hub role could not read the runner's table. The [hosting trial](hosting-trial.md) checked the roles after Cluster created its tables.
+- Two test roles could read their own tables. The runner role could create a table in its own schema and could not read history. The hub role could not read the runner's table.
 
 This trial assumed stable session, event and request identities. It did not resolve rewritten records, cumulative usage, partial files or overlap between providers. A database restore on the same machine covers only part of the [v1 recovery test](v1.md#local-and-cloud-hosting).
 
