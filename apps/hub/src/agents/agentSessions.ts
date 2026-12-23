@@ -25,8 +25,8 @@ import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
-import { watchDatabase } from "../persistence/watchDatabase.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 
 import type { Cause, Scope } from "effect";
@@ -189,7 +189,7 @@ export class AgentSessions extends Context.Service<
             ),
           ),
         ),
-        watchDatabase,
+        (work) => repeatInBackground(work, "Sending settings to agents"),
       );
 
       const expireSilentAgents = Effect.gen(function* () {
