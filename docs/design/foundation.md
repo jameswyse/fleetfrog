@@ -172,5 +172,4 @@ Fleet becomes a top-level section beside Projects, with the same list and panel 
 
 ## Outside this plan
 
-- The install needs an isolated single-node Swarm because of how Alchemy beta.88 builds the runner. [v1.md](v1.md#single-host-deployment) records this as open.
 - V1 rests on Effect 4.2, the experimental `effect/ui` and a beta Alchemy. They're pinned exactly, which manages the risk without removing it.

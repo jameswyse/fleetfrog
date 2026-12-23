@@ -9,6 +9,9 @@ import { fixturePaths } from "../../tools/e2e/repositories.ts";
 import { openPage, openSettings } from "./testFleet.ts";
 import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
 
+import type { Browser } from "@e2e-dev/web";
+import type { Locator } from "e2e";
+
 const recorded = {
   prompt: "Find the failing revision.",
   reply: "Fixed by switching to revision two.",
@@ -28,6 +31,13 @@ function recordCodexSession(directory: string, { prompt, reply } = recorded) {
   );
 }
 
+async function waitUntilCollected(browser: Browser, session: Locator) {
+  await expect(async () => {
+    await browser.reload();
+    await expect(session).toBeVisible({ timeout: 10_000 });
+  }).toPass({ timeout: 60_000 });
+}
+
 testOwner(
   "[deterministic] an agent connected from Settings finds a session once someone allows it, and its link opens the match",
   async ({ fleet, browser, screen }) => {
@@ -35,9 +45,10 @@ testOwner(
     await browser.goto(`${fleet.url}/history?view=sources`);
     await expect(screen.getByRole("table", { name: /Session collection/ })).toBeVisible();
     await openPage(screen, "Sessions");
-    await expect(screen.getByRole("link", { name: /Find the failing revision/ })).toBeVisible({
-      timeout: 60_000,
-    });
+    await waitUntilCollected(
+      browser,
+      screen.getByRole("link", { name: /Find the failing revision/ }),
+    );
     await openSettings(screen, "Clients");
     await button(screen, "Create token").click();
     await screen.getByRole("textbox", { name: "Client name" }).fill("Orchard reader");
@@ -78,7 +89,7 @@ testOwner(
     recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/sessions`);
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
-    await expect(session).toBeVisible({ timeout: 60_000 });
+    await waitUntilCollected(browser, session);
     await expect(session).toContainText("No project");
 
     await openPage(screen, "Projects");
@@ -110,9 +121,9 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await openPage(screen, "Sessions");
-    await screen
-      .getByRole("link", { name: /Find the failing revision/ })
-      .click({ timeout: 60_000 });
+    const session = screen.getByRole("link", { name: /Find the failing revision/ });
+    await waitUntilCollected(browser, session);
+    await session.click();
 
     await button(screen, "Session options").click();
     await button(screen, "Move to a project…").click();
@@ -140,7 +151,7 @@ testOwner(
 
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
     await openPage(screen, "Sessions");
-    await expect(session).toBeVisible({ timeout: 60_000 });
+    await waitUntilCollected(browser, session);
     await expect(session).toContainText("Fixed by switching to revision two.");
 
     await screen
@@ -223,7 +234,8 @@ testOwner(
 
     await browser.goto(`${fleet.url}/sessions`);
     const session = screen.getByRole("link", { name: /Find the failing `revision`/ });
-    await session.click({ timeout: 60_000 });
+    await waitUntilCollected(browser, session);
+    await session.click();
     const rule = screen.getByText("Rule 33", { exact: true });
     await expect(screen.getByText("const revision = 2;")).toBeVisible();
     await expect(rule).toBeHidden();
@@ -263,7 +275,9 @@ testOwner(
     );
 
     await browser.goto(`${fleet.url}/sessions`);
-    await screen.getByRole("link", { name: /Count the mangoes/ }).click({ timeout: 60_000 });
+    const session = screen.getByRole("link", { name: /Count the mangoes/ });
+    await waitUntilCollected(browser, session);
+    await session.click();
     await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
     await openSettings(screen, "Sessions");
     const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
@@ -295,7 +309,9 @@ testOwner(
         readFileSync("apps/agent/tests/fixtures/grok-build.jsonl"),
       );
       await browser.goto(`${fleet.url}/sessions`);
-      await screen.getByRole("link", { name: /Lemon harvest/ }).click({ timeout: 60_000 });
+      const session = screen.getByRole("link", { name: /Lemon harvest/ });
+      await waitUntilCollected(browser, session);
+      await session.click();
       await expect(screen.getByText(/200 tokens/)).toBeVisible();
       await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
       await openSettings(screen, "Sessions");

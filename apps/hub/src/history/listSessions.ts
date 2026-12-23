@@ -12,7 +12,7 @@ import {
 } from "./copies/conversationCopies.ts";
 import { countableMatches, newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
-import { runSearch, matchedText } from "./searchText.ts";
+import { matchedText, runSearch, withoutWorkers } from "./searchText.ts";
 import { isoTime, sessionHeader, startedCount } from "./sessionHeader.ts";
 import { isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
 
@@ -152,7 +152,7 @@ const listSessions = Effect.fnUntraced(function* (
         sql`join (select session,min(ordinal) as first_match from ${matches} m(session,ordinal)
           group by session) m using(session)`,
         match,
-      ),
+      ).pipe(withoutWorkers),
   );
 });
 
