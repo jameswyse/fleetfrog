@@ -86,7 +86,17 @@ function copyCell(h: Html.H<never>, { key, title, cells }: RepositoryCopies, mac
       );
 }
 
-function repositoryHeading(h: Html.H<never>, { key, title, link, cells }: RepositoryCopies) {
+function repositoryNote({ link, cells }: RepositoryCopies) {
+  if (cells.size > 0) {
+    return link.purpose;
+  }
+
+  return link.copies.some(({ archived }) => archived) ? "Only in the archive" : "No copies found";
+}
+
+function repositoryHeading(h: Html.H<never>, repository: RepositoryCopies) {
+  const { key, title, cells } = repository;
+  const note = repositoryNote(repository);
   const target = repositoryTarget(key);
 
   const host = gitHost(
@@ -101,10 +111,8 @@ function repositoryHeading(h: Html.H<never>, { key, title, link, cells }: Reposi
       .class("min-w-0")
       .children(
         h.span.class("block truncate font-semibold").children(title),
-        (link.purpose !== "" || cells.size === 0) &&
-          h.span
-            .class("block truncate text-[13px] font-normal text-ink-muted")
-            .children(cells.size === 0 ? "No copies found" : link.purpose),
+        note !== "" &&
+          h.span.class("block truncate text-[13px] font-normal text-ink-muted").children(note),
       ),
   ];
 
