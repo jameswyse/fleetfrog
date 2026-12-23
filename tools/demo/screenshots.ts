@@ -56,7 +56,7 @@ const otherScreens: ReadonlyArray<Screen> = [
   },
   {
     path: "/sessions",
-    link: 'main a[href^="/sessions/"]',
+    link: 'main a[href^="/sessions/"]:has-text("A customer\'s endpoint was down")',
     ready: "tool calls",
     outputs: [...readmeOutputs("session"), ...siteOutputs("session")],
   },

@@ -71,6 +71,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Expiring access for signed-in clients.** A signed-in client holds one access token that lasts until someone revokes it. Short-lived tokens with a refresh token would limit how long a stolen one works.
 - **Clients that return to a custom link.** Some desktop clients finish signing in at an address such as `example-app://callback`. The hub accepts only HTTPS addresses and apps on the same device.
 - **When a client was last used.** Settings › Clients shows when a client signed in, not when it last connected.
+- **Shorter answers about a project's copies.** `read` lists every copy of a project's repositories, including each worktree. A project with dozens of worktrees, as coding agents make, gets a long answer that fills an agent's context. Give the main copies and a count of the worktrees, and list them on request.
 
 ## Archive and trash
 
@@ -81,6 +82,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Emptying the trash automatically.** Purge trashed checkouts after a set time, such as 30 days.
 - **Trash on another disk.** The trash lives in the home directory, so moving a checkout on another disk to the trash fails. A trash folder on each disk would need its own records.
 - **Destinations below a linked folder.** When a repository folder is a symbolic link, the dashboard compares its configured path with the real path Git reports. The archive dialog shows a destination without the group folder, and the Archive page can show the wrong place to unarchive to. The agent moves the checkout to the right place and the result shows where. To preview it too, the agent would report each folder's real path.
+- **Trash items with no files left.** If the agent stops after deleting an item's last file but before its record, the item stays in the Trash and can't be deleted. Let the agent remove the record.
 
 ## Agent capabilities
 
@@ -100,6 +102,8 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Clones checked locally.** Discovery folders and clone URLs come from the hub, so a compromised hub could clone any HTTPS or SSH repository into any non-hidden folder. Writable folders and allowed hosts kept in the agent's local policy would close that.
 - **Turning on a saved provider as one operation.** The "Save and sign in with" button saves the OpenID Connect provider over the dashboard socket, then starts sign-in with `POST /auth/oidc/activate`. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
 - **Stricter tier defaults.** A newly paired machine allows every tier until its owner runs `fleetfrog deny`. Denying `cleanup` and `update` by default would make the hub ask before it can delete checkouts or replace the agent; existing machines keep their recorded policy.
+- **Addresses from a proxy.** The hub takes a visitor's address from `X-Forwarded-For`, whoever sends it, so someone who reaches port 7420 directly can avoid the limit on wrong passwords for each address. The limit for each email address still applies. Accept the header only from a proxy the owner has named.
+- **Pairing without an admin.** Only admins can pair a machine, and its sessions belong to the admin who created the code. Let people pair their own, so their sessions belong to them.
 
 ## Sessions
 
@@ -119,6 +123,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Standalone Grok Build sessions.** Read standalone Grok Build sessions under `~/.grok/sessions`, which aren't collected now. There were no real standalone sessions to check the layout against. The agent reads Grok's plan limit only on a machine with a collected Grok Build session from the last week, so this would also show the limit for someone who uses Grok only in a terminal.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Titles the agents save themselves.** Codex, Claude Code and DeepSeek Harness save a title for some of their sessions, but FleetFrog's agent doesn't collect it. The hub could prefer it to the opening of the first request.
+- **Sessions run in scratch folders.** An agent that tests something with `claude -p` or `codex exec` often runs it in a temporary folder that has no Git remote and isn't linked to a project, so the session has no project. FleetFrog doesn't know which session started it either. Until then, linking the scratch folder to the project as a working folder fixes past and later sessions. Claude Code's own scratchpad folders contain the ID of the session they belong to, so a session run inside one could take that session's project.
 - **Copies of a Codex conversation.** FleetFrog shows [copies of a Claude conversation](design/history.md#copies-of-a-conversation) as one session, but Codex gives a fork new times, so its copies stay separate. They look rare: of about 9,500 main Codex sessions checked, one was a full copy of another. Matching them needs the responses they share, which the usage counter already identifies.
 - **Steps inside a prompt for agents.** `history-timeline` stops at each prompt, while a session's Timeline also shows the calls inside one. Let an agent ask for one prompt's steps, with their names, durations and usage, if finding the costly prompt isn't enough to explain it.
 - **Prompts an agent wrote.** A session's page labels every prompt You, including one another agent sent through an app. Name the agent or app instead.
@@ -161,6 +166,10 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 - **npm packages.** The agent through npm, as a wrapper package with one package per platform, and `@fleetfrog/protocol` built to JavaScript for other clients. The service must not run a binary from inside a Node.js installation, because nvm and similar tools remove it when Node.js changes.
 
 - **An upgrade test with an earlier agent.** Tests check that the hub reads the messages recorded from earlier agents, but no test connects an earlier agent to the new hub. `pnpm test:compose:upgrade` could pair the last released agent, upgrade the hub, then check that the agent reconnects and updates. That would also catch a change to the connection, which comes from Effect's RPC, or to a command or reply that earlier agents can't read.
+
+## Checks
+
+- **Reuse the Rust build between runs.** `Swatinem/rust-cache` saves an empty cache, so each job that builds the agent compiles every crate again. pnpm keeps the crates in `apps/agent/.pnpm`, inside the Cargo workspace, and the action leaves out anything it finds there. Try `cache-workspace-crates: "true"`. A pull request can only read caches saved by its own branch, its base branch or the default branch, so this helps most once CI runs on the branch that pull requests target.
 
 ## Demo mode
 
