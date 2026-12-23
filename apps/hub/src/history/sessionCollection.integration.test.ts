@@ -402,7 +402,10 @@ test(
       });
 
       assert(sessions.some(({ session }) => session === main));
-      assert.equal((yield* rpc(owner, { _tag: "Purge", session: main })).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session: main, otherCopies: 0 })).outcome,
+        "Success",
+      );
       assert.deepEqual((yield* reader.client("Sessions", {})).sessions, []);
 
       const fork = {
@@ -430,7 +433,7 @@ test(
       const owner = yield* machineOwner(machineId).pipe(Effect.provide(database));
 
       const [, reply] = yield* overlapWrites(
-        purgeSession(owner, { session: main.session }),
+        purgeSession(owner, { session: main.session, otherCopies: 0 }),
         history.append(machineId, {
           ...batch,
           subagent: "a1b2c3",
@@ -457,7 +460,7 @@ test(
 
       const early = yield* startedBy(child, randomUUID());
       assert.equal(early._tag, "Position");
-      yield* rpc(owner, { _tag: "Purge", session: key.session });
+      yield* rpc(owner, { _tag: "Purge", session: key.session, otherCopies: 0 });
       assert.equal((yield* startedBy(key.session, child))._tag, "Held");
       assert.equal((yield* startedBy(child, randomUUID()))._tag, "Held");
       assert.deepEqual((yield* reader.client("Sessions", {})).sessions, []);
@@ -469,7 +472,9 @@ test(
   "a fork that was collected before its original was purged keeps collecting, and the purge is recorded once",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, key, position, reader, rpc, owner, database } = yield* collected;
+      const { history, machineId, key, position, reader, rpc, owner, database, copyFinder } =
+        yield* collected;
+
       const session = randomUUID();
 
       const fork = {
@@ -482,8 +487,9 @@ test(
       };
 
       yield* history.append(machineId, fork);
+      yield* copyFinder.findCopies;
       const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
-      const purge = { _tag: "Purge", session: key.session };
+      const purge = { _tag: "Purge", session: key.session, otherCopies: 0 };
       yield* rpc(owner, purge);
       yield* rpc(owner, purge);
       const recorded = yield* recordedEntries(sql, ["Sessions"]);

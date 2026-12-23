@@ -21,6 +21,7 @@ import { usageCosting } from "../usage/testUsage.ts";
 import type { Rpc, RpcGroup } from "effect/rpc";
 
 import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
 import type {
   ConversationEntry,
   ListedSession,
@@ -44,6 +45,7 @@ export const pumpSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a01"
 export const lidSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a02");
 export const valveSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a03");
 export const stockSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a04");
+export const pumpCopy = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a05");
 
 const owner = UserId.make("0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c11");
 
@@ -61,6 +63,8 @@ function listed(
   changes: Pick<ListedSession, "session" | "title" | "project"> & Partial<ListedSession>,
 ): ListedSession {
   return {
+    conversation: changes.session,
+    latest: null,
     tool: "codex",
     machine: studio,
     events: 600,
@@ -142,7 +146,7 @@ const conversation: ReadonlyArray<ConversationEntry> = [
 ];
 
 function outline(session: ListedSession): SessionOutline {
-  const { prompts: _, match: __, ...header } = session;
+  const { prompts: _, match: __, conversation: ___, ...header } = session;
 
   return {
     session: {
@@ -161,6 +165,8 @@ function outline(session: ListedSession): SessionOutline {
       { ordinal: 500, text: "Order the spare valves" },
     ],
     subagents: 0,
+    otherCopies: 0,
+    onlyInEarlierCopies: [],
     eventsWithSubagents: session.events,
     counted: true,
   };
@@ -265,6 +271,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const steps = yield* Ref.make(orderedValves);
   const counted = yield* Ref.make(true);
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
+  const copied = yield* Ref.make(false);
   const held = new Map<string, Deferred.Deferred<void>>();
 
   const answer =
@@ -298,7 +305,19 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
   const open = Effect.fnUntraced(function* (id: typeof SessionId.Type) {
     const gone = yield* Ref.get(purged);
-    const found = sessions.find(({ session }) => session === id && !gone.includes(id));
+
+    const recordings = (yield* Ref.get(copied))
+      ? sessions.flatMap((item) =>
+          item.session === pumpSession
+            ? [
+                { ...item, latest: pumpCopy },
+                { ...item, session: pumpCopy },
+              ]
+            : [item],
+        )
+      : sessions;
+
+    const found = recordings.find(({ session }) => session === id && !gone.includes(id));
 
     return found ?? (yield* new Denied());
   });
@@ -306,9 +325,16 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const visible = Effect.gen(function* () {
     const gone = yield* Ref.get(purged);
     const count = yield* Ref.get(helpers);
+    const front = (yield* Ref.get(copied)) ? pumpCopy : pumpSession;
 
     return [
-      ...sessions.map((item) => (item.session === lidSession ? { ...item, started: count } : item)),
+      ...sessions.map((item) =>
+        item.session === lidSession
+          ? { ...item, started: count }
+          : item.session === pumpSession
+            ? { ...item, session: front }
+            : item,
+      ),
       ...Array.from({ length: count }, (_, index) => lidHelper(index + 1)),
     ].filter(({ session }) => !gone.includes(session));
   });
@@ -475,6 +501,11 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
           return {
             ...outline({ ...found, events }),
+            otherCopies: (yield* Ref.get(copied)) && found.conversation === pumpSession ? 1 : 0,
+            onlyInEarlierCopies:
+              session === pumpCopy
+                ? [{ session: pumpSession, ordinal: 500, text: "Fit the spare valve" }]
+                : [],
             cost: { known: 13.74, complete: false },
             counted: yield* Ref.get(counted),
             eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
@@ -550,11 +581,22 @@ export const makeTestHub = Effect.fnUntraced(function* (
         Effect.andThen(open(session), Ref.get(matches)),
       ),
       Move: answer("Move", ({ session, project }) => Effect.succeed({ session, project })),
-      Purge: answer("Purge", ({ session }) =>
-        Effect.as(
-          Ref.update(purged, (gone) => [...gone, session]),
-          { owner, session },
-        ),
+      Purge: answer(
+        "Purge",
+        Effect.fnUntraced(function* ({ session, otherCopies }: HistoryChange["Purge"]) {
+          const recordings =
+            (yield* Ref.get(copied)) && [pumpSession, pumpCopy].includes(session)
+              ? [pumpSession, pumpCopy]
+              : [session];
+
+          if (otherCopies !== recordings.length - 1) {
+            return yield* new Conflict();
+          }
+
+          yield* Ref.update(purged, (gone) => [...gone, ...recordings]);
+
+          return { owner, session };
+        }),
       ),
     }),
   );
@@ -587,6 +629,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     steps,
     counted,
     hold,
+    copyPump: Ref.set(copied, true),
     refuse: Ref.set(signedOut, true),
     interrupt: Ref.set(interrupted, () => true),
     interruptOnly: (only: string) => Ref.set(interrupted, (tag) => tag === only),

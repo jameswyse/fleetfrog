@@ -96,11 +96,18 @@ function shortLeastMoney(cost: number) {
 
 export function describeCost(
   { known, complete }: SessionCost,
-  { withSubagents }: { readonly withSubagents: boolean },
+  {
+    withSubagents,
+    withCopies = false,
+  }: { readonly withSubagents: boolean; readonly withCopies?: boolean },
 ) {
   const cost = complete ? `About ${dollars.format(known)}` : `At least ${leastMoney(known)}`;
 
-  return withSubagents ? `${cost} with subagents` : cost;
+  if (withSubagents && withCopies) {
+    return `${cost} with subagents and other copies`;
+  }
+
+  return withSubagents ? `${cost} with subagents` : withCopies ? `${cost} with other copies` : cost;
 }
 
 export function describeUnpriced(tokens: number) {

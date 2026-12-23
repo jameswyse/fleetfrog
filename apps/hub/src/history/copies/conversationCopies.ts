@@ -1,0 +1,88 @@
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { SessionId } from "@fleetfrog/protocol/domain/history";
+
+import { containsText } from "../searchText.ts";
+import { readableBy } from "../visibleHistory.ts";
+
+import type { HistoryReader } from "../visibleHistory.ts";
+
+type Sql = SqlClient.SqlClient;
+
+const decodeSessions = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
+);
+
+export function latestCopy(sql: Sql, reader: HistoryReader, session: string) {
+  return reader.projects === "all"
+    ? sql`${sql(session)}.copy_of`
+    : sql`(select latest.session from retained_history_sessions latest
+        where latest.session=${sql(session)}.copy_of and ${readableBy(sql, reader, "latest")})`;
+}
+
+export function isEarlierCopy(sql: Sql, reader: HistoryReader, session: string) {
+  return sql`(${sql(session)}.copy_of is not null and ${latestCopy(sql, reader, session)} is not null)`;
+}
+
+export function conversationSessions(sql: Sql, reader: HistoryReader, session: string) {
+  return sql`array(
+    select member.session
+    from (select coalesce(${latestCopy(sql, reader, session)},${sql(session)}.session) as latest) shown
+    join retained_history_sessions member
+      on member.session=shown.latest or member.copy_of=shown.latest
+    where ${readableBy(sql, reader, "member")}
+  )`;
+}
+
+export function firstCopy(sql: Sql, reader: HistoryReader, session: string) {
+  return sql`(select member.session from retained_history_sessions member
+    where member.session=any(${conversationSessions(sql, reader, session)})
+      and member.owner=${reader.owner}
+    order by member.fork_seen_at nulls first,member.active_at nulls first,member.session limit 1)`;
+}
+
+const isLaterCopy = (sql: Sql, reader: HistoryReader) =>
+  sql`other.copy_of=s.copy_of and ${readableBy(sql, reader, "other")}
+    and (other.active_at,other.session)>(s.active_at,s.session)
+    and f.owner=other.owner and f.session=other.session and f.ordinal=any(other.unshared)`;
+
+export function inNoLaterCopy(sql: Sql, reader: HistoryReader) {
+  return sql`not exists(
+    select 1 from retained_history_sessions other cross join history_events f
+    where ${isLaterCopy(sql, reader)} and f.kind=e.kind and f.body=e.body
+  )`;
+}
+
+export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string) {
+  return sql`not exists(
+      select 1 from history_events f
+      where f.owner=s.owner and f.session=s.copy_of and ${containsText(sql, text, "f")}
+    )
+    and not exists(
+      select 1 from retained_history_sessions other cross join history_events f
+      where ${isLaterCopy(sql, reader)} and ${containsText(sql, text, "f")}
+    )`;
+}
+
+export const recordingsOfConversation = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  session: typeof SessionId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const recordings = yield* sql`with recursive recordings as (
+      select member.session,member.started_at
+      from retained_history_sessions s join retained_history_sessions member
+        on member.session=any(${conversationSessions(sql, reader, "s")})
+      where s.session=${session} and ${readableBy(sql, reader, "s")}
+      union
+      select h.session,h.started_at from retained_history_sessions h
+      join recordings r on h.unplaced_fork_of=r.session
+        and (h.started_at=r.started_at or h.started_at is null and h.events<h.target)
+      where ${readableBy(sql, reader, "h")}
+    )
+    select session from recordings`.pipe(Effect.flatMap(decodeSessions));
+
+  return recordings.map((recording) => recording.session);
+});

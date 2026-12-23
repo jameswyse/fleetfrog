@@ -206,9 +206,17 @@ const restart = Effect.fnUntraced(function* (
     repository: origin.repository && repositoryKey(origin.repository),
   };
 
+  const [source] = yield* sql`select project,assigned_project,previous_projects
+    from history_sessions where owner=${owner} and session=${forkedFrom} and not purged`;
+
   yield* sql`insert into history_sessions ${sql.insert({
     owner,
     session,
+    project: null,
+    assigned_project: null,
+    previous_projects: [],
+    ...source,
+    unplaced_fork_of: forkedFrom,
     claude_collector: tool === "claude-code" ? machine : null,
     fork_seen_at: forkedFrom ? "now" : null,
     source_tool: sourceTool,
@@ -220,6 +228,7 @@ const restart = Effect.fnUntraced(function* (
     chain: "",
     events: 0,
     read_events: 0,
+    compared_events: 0,
     pending: 0,
     started_at: null,
     active_at: null,

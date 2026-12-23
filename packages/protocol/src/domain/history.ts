@@ -214,8 +214,11 @@ export type StartedBy = typeof StartedBy.Type;
 
 const lineage = { title, startedBy: Schema.NullOr(StartedBy) };
 
+const latest = Schema.NullOr(SessionId);
+
 const Hit = Schema.Struct({
   ...lineage,
+  latest,
   tool: HistoryTool,
   project: Schema.NullOr(ProjectId),
   machine: Schema.String,
@@ -235,6 +238,7 @@ const Session = Schema.Struct({
   events: Count,
   incomplete: Schema.Boolean,
   ...lineage,
+  latest,
   started: Count,
 });
 
@@ -259,6 +263,7 @@ export const SessionList = Schema.Struct({
       ...Session.fields,
       ...about,
       session: SessionId,
+      conversation: SessionId,
       prompts: Count,
       match: Schema.optionalKey(
         Schema.Struct({ ordinal, kind: Schema.String, offset, snippet: Schema.String }),
@@ -336,6 +341,10 @@ export const SessionOutline = Schema.Struct({
   cost: Schema.NullOr(SessionCost),
   prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
   subagents: Count,
+  otherCopies: Count,
+  onlyInEarlierCopies: Schema.Array(
+    Schema.Struct({ session: SessionId, ordinal, text: Schema.NullOr(Schema.String) }),
+  ),
   eventsWithSubagents: Count,
   counted: Schema.Boolean,
 });

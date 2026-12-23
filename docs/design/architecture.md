@@ -87,6 +87,29 @@ Otherwise the session stays at the top level with `startedBy.session` set to nul
 
 Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 so the hub reads every session again.
 
+## Copies of a conversation
+
+An app can carry a conversation on in a copy. T3 Code prepares the compaction of a long Claude conversation in a fork, then switches to it, so one thread can leave dozens of sessions with the same start. FleetFrog shows them as one session, with the latest in front.
+
+The [copy finder](../../apps/hub/src/history/copies/copyFinder.ts) checks every two seconds for sessions whose events it hasn't compared. A session is an earlier copy of another when all of these hold:
+
+- They have the same owner, agent, machine and start time, to the millisecond, and neither is a subagent.
+- Their first dated reply or tool call is the same.
+- The later one has every reply and every tool call of the earlier one. Replies match by text, counting repeats, and calls by ID.
+
+A reply or call of its own makes a session a fork, and it keeps its own row. A prompt, notice or tool result of its own doesn't, because an app can interrupt a prompt or trim a result as it switches. The hub saves which session is the latest in `copy_of`, and the positions of those entries in `unshared`. When a session gets more events, the hub compares it again, so a copy that someone continues separately becomes a fork. An earlier copy always points straight at the latest.
+
+Codex gives a fork new times, so its forks never match this way.
+
+- **Lists, counts and search.** The latest copy stands for the conversation. An earlier copy appears only for text in its `unshared` entries, once. Search within one session covers all of it.
+- **Links.** A link to an earlier copy opens that copy, with a link to the latest. The latest links to what only earlier copies hold.
+- **Access.** The hub hides an earlier copy only from someone who can read the latest one. Anyone else sees each copy they can read as its own session, and nothing says that another exists.
+- **What it started.** Sessions started from any copy sit beneath the conversation.
+- **Cost.** The header, a started session's row and the top sessions in Usage add up the copies the reader can see. The timeline covers one copy.
+- **Moving and deleting.** Both apply to every copy, with their subagents. A deletion says how many copies it covers, and the hub refuses it if the number has changed. It includes forks of the conversation that started with it and are still waiting for comparison. A new copy takes the project of the session it came from as its first events arrive.
+
+Someone who deletes a conversation that is still going won't see it return, because each new copy names the session it came from and the hub refuses forks of a purged session. The exception is a copy of a copy that arrives first, after a machine was offline while an app made both.
+
 ## Counting and deleting history
 
 The hub calculates usage from the usage events in collected sessions, and the agent keeps no separate count. A repeated delivery and a repeated charge are different problems. Codex reports a running total with each response. Claude repeats usage across content blocks. Both copy earlier responses into a session that you fork or resume. [`modelResponses`](../../apps/hub/src/usage/modelResponses.ts) turns one session's events into responses, and the [usage counter](../../apps/hub/src/usage/usageCounter.ts) counts each response once across all of the owner's sessions.
@@ -118,7 +141,7 @@ A session's timeline shows one prompt at a time. `PromptTotals` gives how long e
 - A reply starts when the step before it ends, because agents record only when a reply finishes. A tool's time runs from its call to its result, so it includes any wait for approval.
 - A time that is missing, or earlier than the one it follows, stays unknown. So does the start of a reply that follows a step with an unknown end. When the prompt itself has no time, none of its steps do.
 - A subagent belongs to the prompt that was running when it started. A prompt lasts until its last subagent finishes, even when that is after the next prompt. Sessions that an app started aren't included, because their cost isn't in the header either.
-- Costs come from the same responses and prices as [usage](#counting-and-deleting-history). A reply whose response was copied from another session shows that its cost is counted there, so it contributes to the cost only once. When all reports belong to prompts, their costs add up to the total in the session header.
+- Costs come from the same responses and prices as [usage](#counting-and-deleting-history). A reply whose response was copied from another session shows that its cost is counted there, so it contributes to the cost only once. When all reports belong to prompts, their costs add up to the total in the session header, unless the conversation has [earlier copies](#copies-of-a-conversation), whose costs the header includes.
 - Codex and Claude Code report a reply's tokens after its tool calls. DeepSeek reports them before the calls. So once a prompt has a report with `response` counts, the calls after it belong to the reply it covers. Grok Build uses the same counts as DeepSeek, but a run can span several prompts. Its reports follow the session header and count only towards the session total. They don't start replies or assign costs, tokens or times to prompts.
 - A step's `ordinal` is its first text or call, because the conversation doesn't show usage reports. A reply with neither keeps the ordinal of its report.
 - A tool call counts as failed only when its output starts or ends with a non-zero exit code or a failure in the form the agent itself writes. A command that prints "error:" and exits with 0 hasn't failed.

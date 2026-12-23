@@ -3,7 +3,8 @@ import { SqlClient } from "effect/sql";
 
 import { SessionCost, SessionTimeline, StartedTotals } from "@fleetfrog/protocol/domain/history";
 
-import { familyTotals } from "../../usage/sessionTotals.ts";
+import { conversations, familyTotals } from "../../usage/sessionTotals.ts";
+import { conversationSessions, isEarlierCopy } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { isoTime, startedCount } from "../sessionHeader.ts";
 import { readableBy } from "../visibleHistory.ts";
@@ -31,18 +32,23 @@ export const readStartedSessions = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   yield* openSession(reader, session);
 
+  const starters = sql`(select ${conversationSessions(sql, reader, "x")}
+    from retained_history_sessions x where x.owner=${reader.owner} and x.session=${session})::uuid[]`;
+
+  const started = sql`s.starter=any(${starters}) and not ${isEarlierCopy(sql, reader, "s")}`;
+
   const startedAt = sql`greatest(s.started_at,copied.until)`;
 
   return yield* sql`select s.session,s.title,s.tool,s.machine,
       case when s.parent is null then 'app' else 'subagent' end as kind,
       ${isoTime(sql, startedAt)} as "startedAt",${isoTime(sql, sql`s.active_at`)} as "activeAt",
-      ${startedCount(sql, readableBy(sql, reader, "c"))},t.known,t.complete,t.tokens
-    from (${familyTotals(sql, reader, sql`s.starter=${session}`)}) t
+      ${startedCount(sql, reader, readableBy(sql, reader, "c"))},t.known,t.complete,t.tokens
+    from (${familyTotals(sql, reader, conversations(sql, reader, started))}) t
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=t.session
     left join (
       select r.session,max(r.at) as until
       from history_responses p join history_responses r using(owner,key)
-      where p.owner=${reader.owner} and p.session=${session} group by r.session
+      where p.owner=${reader.owner} and p.session=any(${starters}) group by r.session
     ) copied on copied.session=s.session
     order by ${startedAt} nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 });

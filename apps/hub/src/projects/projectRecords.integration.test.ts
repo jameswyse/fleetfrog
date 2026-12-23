@@ -298,15 +298,21 @@ test(
       assert.match((yield* rpc(owner, { _tag: "ReadRecords", projectId: project })).value, [
         { source: null },
       ]);
-      assert.equal((yield* rpc(owner, { _tag: "Purge", session: duplicate })).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session: duplicate, otherCopies: 0 })).outcome,
+        "Success",
+      );
       assert.match(yield* read, [{ source: null }]);
       assert.match((yield* rpc(owner, { _tag: "ReadRecords", projectId: project })).value, linked);
-      assert.equal((yield* rpc(owner, { _tag: "Purge", session: key.session })).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session: key.session, otherCopies: 0 })).outcome,
+        "Success",
+      );
       assert.match((yield* rpc(owner, { _tag: "ReadRecords", projectId: project })).value, [
         { source: null, title: input.title },
       ]);
       assert.equal(
-        (yield* rpc(owner, { _tag: "Purge", session: fork.session })).outcome,
+        (yield* rpc(owner, { _tag: "Purge", session: fork.session, otherCopies: 0 })).outcome,
         "Success",
       );
       assert.deepEqual(

@@ -200,7 +200,10 @@ test(
     Effect.gen(function* () {
       const { client, owner, rpc, session } = yield* restoredAccess;
 
-      assert.equal((yield* rpc(owner, { _tag: "Purge", session })).outcome, "Success");
+      assert.equal(
+        (yield* rpc(owner, { _tag: "Purge", session, otherCopies: 0 })).outcome,
+        "Success",
+      );
       assert.equal((yield* Effect.flip(client("Session", { session })))._tag, "Denied");
     }),
   ),

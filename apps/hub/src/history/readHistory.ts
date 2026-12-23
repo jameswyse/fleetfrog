@@ -10,6 +10,7 @@ import {
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
+import { inNoLaterCopy, isEarlierCopy, latestCopy } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
@@ -60,14 +61,14 @@ export const searchHistory = Effect.fnUntraced(function* (
     sql`with page as (
       select * from (
         select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.title,s.events,s.target,
-          s.parent,s.sender,s.starter,m.ordinal
+          s.parent,s.sender,s.starter,s.copy_of,m.ordinal
         from retained_history_sessions s join ${matches} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
       ) s order by ${newestFirst(sql)},s.ordinal limit ${limit + 1}
     )
     select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,${offset} as "offset",
       ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
-      ${isoTime(sql, sql`s.started_at`)} as "startedAt"
+      ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt"
     from page s join history_events e using(owner,session,ordinal)
     order by ${newestFirst(sql)},s.ordinal`.pipe(Effect.flatMap(decodeHits));
 
@@ -79,6 +80,8 @@ export const searchHistory = Effect.fnUntraced(function* (
           {
             visible,
             text,
+            isEarlierCopy: isEarlierCopy(sql, reader, "s"),
+            shownFromEarlierCopy: inNoLaterCopy(sql, reader),
             remaining: { sessions, events: unread(sql`e.ordinal`) },
             matchesPerSession: limit + 1,
             limit: limit + 1,

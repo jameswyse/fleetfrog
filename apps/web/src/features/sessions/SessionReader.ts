@@ -24,7 +24,7 @@ import { describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
-import { SessionOptions } from "./SessionOptions.ts";
+import { describeCopies, SessionOptions } from "./SessionOptions.ts";
 import {
   FindInSession,
   isSearchable,
@@ -47,7 +47,12 @@ import { StartedTimeline } from "./timeline/StartedTimeline.ts";
 import { describePromptTotal } from "./timeline/timelineLabels.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
-import type { ConversationPage, PromptTotals, StartedBy } from "@fleetfrog/protocol/domain/history";
+import type {
+  ConversationPage,
+  PromptTotals,
+  SessionOutline,
+  StartedBy,
+} from "@fleetfrog/protocol/domain/history";
 
 export const SessionRoute = AppRoute.subset(["Session"]);
 export type SessionRoute = typeof SessionRoute.Type;
@@ -121,6 +126,43 @@ function starterLine<M>(h: Html.H<M>, startedBy: StartedBy) {
     .children(
       Icon(h, CornerLeftUp, "size-3.5 shrink-0 rtl:-scale-x-100"),
       h.span.attr("dir", "auto").class("truncate").children(starterText(startedBy)),
+    );
+}
+
+function latestCopyLine<M>(h: Html.H<M>, latest: NonNullable<SessionOutline["session"]["latest"]>) {
+  return h.p
+    .key("latest")
+    .class("text-[0.8125rem]")
+    .children(
+      "This is an earlier copy. The conversation continues in a later one. ",
+      h.a
+        .attr("href", AppRoute.Session.href({ params: { session: latest } }))
+        .class("font-medium text-accent-text underline underline-offset-2 hover:decoration-2")
+        .children("Open the latest copy"),
+    );
+}
+
+function earlierCopiesOnly<M>(h: Html.H<M>, entries: SessionOutline["onlyInEarlierCopies"]) {
+  return h.details
+    .key("earlier-copies")
+    .class("text-[0.8125rem]")
+    .children(
+      h.summary
+        .class("w-fit cursor-pointer text-ink-muted hover:text-ink")
+        .children("Some of this conversation is only in earlier copies"),
+      h.ul.class("mt-1 max-w-prose space-y-0.5 ps-4").children(
+        entries.map(({ session, ordinal, text }) =>
+          h.li.key(`${session}-${ordinal}`).children(
+            h.a
+              .attrs({
+                href: AppRoute.Session.href({ params: { session }, search: { at: ordinal } }),
+                dir: "auto",
+              })
+              .class("line-clamp-2 py-0.5 text-accent-text hover:underline")
+              .children(text?.trim() || "A tool result or notice"),
+          ),
+        ),
+      ),
     );
 }
 
@@ -434,7 +476,9 @@ export const SessionReader = Html.component({
         });
       }
 
-      const { session, prompts, tokens, cost, subagents } = outline;
+      const { session, prompts, tokens, cost, subagents, otherCopies, onlyInEarlierCopies } =
+        outline;
+
       const { matchedProject } = session;
       const places = loadedPlaces(projects) ?? noPlaces;
       const agent = agentNames[session.tool];
@@ -469,7 +513,11 @@ export const SessionReader = Html.component({
           : DateTime.toEpochMillis(until) - DateTime.toEpochMillis(from);
 
       const listedSessions = AsyncResult.isSuccess(sessions) ? sessions.value.items : [];
-      const position = listedSessions.findIndex((item) => item.session === id);
+      const latest = session.latest ?? id;
+
+      const position = listedSessions.findIndex(
+        (item) => item.session === latest || item.latest === latest,
+      );
 
       const neighbour = (offset: -1 | 1, label: string) => {
         const item = position === -1 ? undefined : listedSessions[position + offset];
@@ -535,10 +583,16 @@ export const SessionReader = Html.component({
         from === null ? null : started.format(DateTime.toEpochMillis(from)),
         duration === null || duration < 1000 ? null : formatDuration(duration),
         plural(prompts.length, "prompt"),
+        otherCopies === 0 ? null : describeCopies(otherCopies),
         tokens === null
           ? "Token count unknown"
           : `${tokens.complete ? "" : "At least "}${compact.format(tokens.known)} tokens`,
-        cost === null ? null : describeCost(cost, { withSubagents: subagents > 0 }),
+        cost === null
+          ? null
+          : describeCost(cost, {
+              withSubagents: subagents > 0,
+              withCopies: otherCopies > 0,
+            }),
         matchedProject === null || matchedProject === session.project
           ? null
           : `Matched to ${projectOf(places, matchedProject).name}`,
@@ -663,6 +717,8 @@ export const SessionReader = Html.component({
                       facts.map((fact) => h.span.key(fact).children(fact)),
                       session.incomplete && incompleteNote(h),
                     ),
+                  session.latest !== null && latestCopyLine(h, session.latest),
+                  onlyInEarlierCopies.length > 0 && earlierCopiesOnly(h, onlyInEarlierCopies),
                 ),
                 h.div.class("flex shrink-0 gap-1.5").children(
                   neighbour(-1, "Newer session"),
@@ -673,6 +729,7 @@ export const SessionReader = Html.component({
                       owner,
                       id,
                       session,
+                      otherCopies,
                       snapshot: AsyncResult.isSuccess(projects) ? projects.value : null,
                     },
                     onEmit: {
@@ -746,6 +803,11 @@ export const SessionReader = Html.component({
                   .attrs({ tabindex: "-1", dir: "auto" })
                   .class("line-clamp-2 max-w-prose scroll-mt-48 font-semibold lg:scroll-mt-32")
                   .children(current?.text ?? opening),
+                otherCopies > 0 &&
+                  h.p
+                    .key("copies")
+                    .class("text-[0.8125rem] text-ink-muted")
+                    .children("Tokens and costs by prompt count what this copy used."),
                 SessionTimeline(h, {
                   key: String(current?.ordinal ?? 0),
                   props: {
