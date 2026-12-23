@@ -53,7 +53,7 @@ test("a 3MF whose parts share an object ID is refused, because one part would sh
 
   const file = zipSync({
     "3D/3dmodel.model": part('id="2"'),
-    "3D/Objects/lid.model": part('id="1"'),
+    "3D/Objects/lid.model": part(`name="lid id = '8'" id="1"`),
     "3D/Objects/base.model": part('id = "1"'),
   });
 
