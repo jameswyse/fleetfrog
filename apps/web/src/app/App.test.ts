@@ -194,7 +194,7 @@ test(
   "an open form stays open when the hub is updated",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hubState } = yield* dashboard(AppRoute.Users());
+      const { play, hubState } = yield* dashboard(AppRoute.Users(), signedIn("admin"));
       yield* play.click(HtmlLocator.role("button", { name: "Add user" }));
       yield* play.expect(HtmlLocator.role("dialog")).toHaveCount(1);
       yield* SubscriptionRef.update(hubState, (hub) => ({ ...hub, status: "Outdated" as const }));
