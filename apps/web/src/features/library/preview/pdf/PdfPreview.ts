@@ -91,13 +91,17 @@ export const PdfPreview = Html.component({
       drawing._tag !== "Shown" &&
         h.div
           .key("note")
+          .attr("role", "status")
           .class("absolute inset-0")
           .children(
             drawing._tag === "Loading"
               ? previewLoading(h)
               : previewNotice(h, kinds[kind].icon, fileName, notes[drawing._tag]),
           ),
-      h.div.key("pages").class("space-y-4 p-3 sm:p-5").onMount(showPdf({ address, wantsPicture })),
+      h.div
+        .key("pages")
+        .class("space-y-4 p-3 sm:p-5" + (drawing._tag === "Shown" ? "" : " invisible"))
+        .onMount(showPdf({ address, wantsPicture })),
     );
   },
 });
