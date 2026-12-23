@@ -46,7 +46,17 @@ const other = {
 };
 
 const layout = { ...defaultRepositoryLayout, groups: [group, other] };
-const props = { fleet, layout, live: true, selection: null, filter: "all" as const, query: "" };
+
+const props = {
+  fleet,
+  layout,
+  live: true,
+  selection: null,
+  filter: "all" as const,
+  query: "",
+  admin: true,
+};
+
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const shop = button("shop");
 const work = button(/^Work/);
@@ -345,7 +355,15 @@ test("a fleet without repositories is only waiting until its machines have been 
   const finished = empty([searched]);
 
   assert(finished.query(heading("No repositories found")));
-  assert(finished.query(Locator.attr("href", `/fleet/${machine.id}?tab=settings`)));
+  const folders = Locator.attr("href", `/fleet/${machine.id}?tab=settings`);
+  assert(finished.query(folders));
+  finished.props({
+    ...props,
+    fleet: { ...fleet, machines: [searched], repositories: [] },
+    admin: false,
+  });
+  assert(finished.query(Locator.text("Ask an admin to choose other folders in Fleet.")));
+  assert.equal(finished.query(folders), undefined);
 });
 
 test("an owner section counts affected repositories and retains the row selection", () => {

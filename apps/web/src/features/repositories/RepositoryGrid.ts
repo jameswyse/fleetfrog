@@ -51,7 +51,11 @@ const idle = { dragged: null, over: null };
 
 export const RepositoryGrid = Html.component({
   name: "RepositoryGrid",
-  props: Schema.Struct({ ...GridOptions.fields, selection: Schema.NullOr(RepositorySelection) }),
+  props: Schema.Struct({
+    ...GridOptions.fields,
+    selection: Schema.NullOr(RepositorySelection),
+    admin: Schema.Boolean,
+  }),
   model: Schema.Struct({
     dragged: Schema.NullOr(Dragged),
     over: Schema.NullOr(Schema.String),
@@ -168,7 +172,7 @@ export const RepositoryGrid = Html.component({
       },
     },
     view: (h, { dragged, over, dialog, error }) => {
-      const { fleet, live, layout, selection } = h.props;
+      const { fleet, live, layout, selection, admin } = h.props;
       const { machines } = fleet;
       const { arrangement, dragging } = gridLayout(h.props, dragged);
       const rows = visibleRows(arrangement);
@@ -195,9 +199,12 @@ export const RepositoryGrid = Html.component({
               .children(
                 searching
                   ? "Repositories appear once an agent finishes searching its repository folders."
-                  : "No machine has a Git repository in the folders it searches.",
+                  : admin
+                    ? "No machine has a Git repository in the folders it searches."
+                    : "No machine has a Git repository in the folders it searches. Ask an admin to choose other folders in Fleet.",
               ),
             !searching &&
+              admin &&
               h.ul.class("mt-4 space-y-2 text-sm").children(
                 machines.map((machine) =>
                   h.li.key(machine.id).children(

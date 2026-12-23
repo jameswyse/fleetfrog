@@ -8,6 +8,7 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
+import { guideLink } from "#/ui/guideLink.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -131,6 +132,14 @@ function instructions(
         ? `Create a code, then run the command it gives you on ${name}, as the user who owns its repositories. The command installs the agent, pairs it with this hub and starts it.`
         : `This hub was built from source, so build the agent from the same revision on ${name}. Then create a code and run the command it gives you, which pairs the agent and starts it. If fleetfrog isn't on your PATH, use apps/agent/dist/fleetfrog in its place.`,
     ),
+    released
+      ? h.p.children(
+          "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you turn that off first. ",
+          guideLink(h, "Keep sessions on the machine", "hosting.md#add-a-machine"),
+        )
+      : h.p.children(
+          "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you run fleetfrog deny sessions first.",
+        ),
     h.p.class("text-ink-muted").children("A code works once and expires in 10 minutes."),
   ];
 

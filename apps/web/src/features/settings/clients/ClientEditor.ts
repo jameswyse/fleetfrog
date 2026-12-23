@@ -6,13 +6,13 @@ import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { CopyButton } from "#/ui/CopyButton.ts";
+import { guideLink } from "#/ui/guideLink.ts";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { ClientGrant, ClientLabel, GrantChange } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 import { projectTitleById } from "../../projects/projectLabels.ts";
 import { choice, control } from "./accessStyles.ts";
-import { guideLink } from "./guideLink.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 
@@ -512,7 +512,7 @@ export const ClientEditor = Html.component({
             .class("flex flex-wrap items-center justify-between gap-2")
             .children(
               Button(h, { onPress: cancelled }).children("Done"),
-              guideLink(h, "Token setup on GitHub", "#use-a-token-instead"),
+              guideLink(h, "Token setup on GitHub", "mcp.md#use-a-token-instead"),
             ),
         );
       }

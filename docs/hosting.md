@@ -48,6 +48,13 @@ When you've lost a password, or your OpenID Connect provider isn't working, get 
 
 ## Add a machine
 
+The agent sends the hub the machine's Codex, Claude Code, DeepSeek Harness and Grok Build sessions. To keep them on the machine, run this there before you add it:
+
+```sh
+curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
+~/.local/bin/fleetfrog deny sessions
+```
+
 If agents should connect through a proxy or on another port, [set their address](#serve-it-over-https) first.
 
 1. Open **Fleet › Add machine** and choose **Create pairing code**.
@@ -60,13 +67,6 @@ The machine appears in **Fleet** within a few seconds. If it doesn't, the comman
 The agent looks for checkouts in `~/Projects`, `~/projects`, `~/code`, `~/src` and `~/dev`. If yours are somewhere else, add that folder in the machine's settings.
 
 Agents connect to port 7421 at the host name in the dashboard's address, and check the hub's own certificate against the pairing code.
-
-The agent collects the machine's Codex, Claude Code, DeepSeek Harness and Grok Build sessions. To keep them off the hub, run this on the machine before you add it:
-
-```sh
-curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
-~/.local/bin/fleetfrog deny sessions
-```
 
 ## Serve it over HTTPS
 
