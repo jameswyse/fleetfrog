@@ -14,7 +14,6 @@ import { timeOf } from "../conversation.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
 import { noText } from "../sessionList.ts";
 import { ReadPromptSteps, refreshReader } from "../sessionQueries.ts";
-import { revealSelected } from "./revealSelected.ts";
 import { StepDetails } from "./StepDetails.ts";
 import { splitParts } from "./timelineLabels.ts";
 import { isWithin, openedRows, rowKey, RowPlace, type TimelineRow } from "./timelineRows.ts";
@@ -344,7 +343,6 @@ export const SessionTimeline = Html.component({
             h.div
               .key("steps")
               .class("rounded-lg border border-line bg-surface")
-              .onMount(revealSelected({ selected: selected?.key ?? null }))
               .children(
                 table(h, {
                   steps,

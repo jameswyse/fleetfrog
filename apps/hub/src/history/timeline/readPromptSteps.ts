@@ -5,7 +5,7 @@ import { responseCosts } from "../../usage/responseCosts.ts";
 import { callSummary } from "../callSummary.ts";
 import { excerptLength } from "../sessionSummary.ts";
 import { buildSteps } from "./buildSteps.ts";
-import { eventTime, later, offsetFrom, runsBackwards } from "./eventTime.ts";
+import { eventTime, later, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
 import { addCosts, costOf, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
@@ -180,7 +180,6 @@ export const readPromptSteps = Effect.fnUntraced(function* (
 
   const timelineRun = (run: Run): TimelineRun => {
     const total = totals.get(run);
-    const end = total?.end ?? null;
 
     return {
       session: run.session,
@@ -188,7 +187,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       parent: (run.host && position.get(run.host)) ?? null,
       title: family.titles.get(run.session) ?? null,
       start: offsetFrom(origin, run.at),
-      end: runsBackwards({ start: run.at, end }) ? null : offsetFrom(origin, end),
+      end: offsetFrom(origin, total?.end ?? null),
       cost: costOf(total),
       steps: steps.get(run) ?? [],
     };

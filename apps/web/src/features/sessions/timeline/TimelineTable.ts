@@ -6,6 +6,7 @@ import { formatDuration, formatShortDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import { axisTicks } from "./axisTicks.ts";
+import { revealSelected } from "./revealSelected.ts";
 import {
   describeStart,
   durationOf,
@@ -108,6 +109,25 @@ export function timelineTable<M>({
     const cost = shortCost(row);
     const summary = rowSummary(row);
 
+    const button = h.button
+      .ref(rowButton.at(key))
+      .attrs({
+        type: "button",
+        tabindex: tabStop ? "0" : "-1",
+        "aria-current": current ? "true" : undefined,
+        "aria-expanded": item.kind === "subagent" ? (open ? "true" : "false") : undefined,
+      })
+      .on("click", onSelect(row.place))
+      .on(
+        "keydown",
+        ({ key: name, alt, ctrl, meta }) =>
+          alt || ctrl || meta || !isRowKeyName(name) ? undefined : onPress(key, name),
+        { preventDefault: true },
+      )
+      .class(
+        "flex min-h-8 min-w-0 flex-1 scroll-mt-46 scroll-mb-[calc(var(--covered)+3rem)] items-center gap-1.5 text-start focus-visible:outline-0 after:pointer-events-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink @timeline:scroll-mb-[calc(var(--covered)+1rem)] lg:scroll-mt-32",
+      );
+
     return h.tr
       .key(key)
       .attr("role", "row")
@@ -146,46 +166,28 @@ export function timelineTable<M>({
             h.span
               .attr("aria-hidden", "true")
               .class("size-2.5 shrink-0 rounded-xs " + rowColors[item.kind].swatch),
-            h.button
-              .ref(rowButton.at(key))
-              .attrs({
-                type: "button",
-                tabindex: tabStop ? "0" : "-1",
-                "aria-current": current ? "true" : undefined,
-                "aria-expanded": item.kind === "subagent" ? (open ? "true" : "false") : undefined,
-              })
-              .on("click", onSelect(row.place))
-              .on(
-                "keydown",
-                ({ key: name, alt, ctrl, meta }) =>
-                  alt || ctrl || meta || !isRowKeyName(name) ? undefined : onPress(key, name),
-                { preventDefault: true },
-              )
-              .class(
-                "flex min-h-8 min-w-0 flex-1 scroll-mt-46 scroll-mb-[calc(var(--covered)+3rem)] items-center gap-1.5 text-start focus-visible:outline-0 after:pointer-events-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink @timeline:scroll-mb-[calc(var(--covered)+1rem)] lg:scroll-mt-32",
-              )
-              .children(
-                level > 1 && h.span.class("sr-only").children(`Level ${level}: `),
-                h.span.class("max-w-[60%] shrink-0 truncate font-medium").children(rowName(row)),
-                " ",
-                item.kind === "tool" &&
-                  item.failure !== null &&
-                  h.span
-                    .class(
-                      "inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-danger",
-                    )
-                    .children(Icon(h, CircleX, "size-3.5"), "Failed"),
-                " ",
-                summary !== null &&
-                  h.span
-                    .attr("dir", item.kind === "tool" ? "ltr" : "auto")
-                    .class(
-                      "min-w-0 truncate " +
-                        (item.kind === "subagent" ? "" : "text-ink-muted ") +
-                        (item.kind === "tool" ? "font-mono text-xs" : ""),
-                    )
-                    .children(summary),
-              ),
+            (current ? button.onMount(revealSelected()) : button).children(
+              level > 1 && h.span.class("sr-only").children(`Level ${level}: `),
+              h.span.class("max-w-[60%] shrink-0 truncate font-medium").children(rowName(row)),
+              " ",
+              item.kind === "tool" &&
+                item.failure !== null &&
+                h.span
+                  .class(
+                    "inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-danger",
+                  )
+                  .children(Icon(h, CircleX, "size-3.5"), "Failed"),
+              " ",
+              summary !== null &&
+                h.span
+                  .attr("dir", item.kind === "tool" ? "ltr" : "auto")
+                  .class(
+                    "min-w-0 truncate " +
+                      (item.kind === "subagent" ? "" : "text-ink-muted ") +
+                      (item.kind === "tool" ? "font-mono text-xs" : ""),
+                  )
+                  .children(summary),
+            ),
           ),
         h.td.attrs({ role: "cell", title: describeStart(row) }).children(
           h.span.class("sr-only").children(describeStart(row)),

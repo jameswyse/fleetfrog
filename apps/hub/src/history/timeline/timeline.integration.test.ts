@@ -211,11 +211,14 @@ test(
   "a time that is missing or runs backwards is unknown",
   liveEffect(() =>
     Effect.gen(function* () {
+      const spent = tokenMeter();
+
       const { client, session } = yield* openRecording([
         ask("10:00:10", "Which pump?"),
         { ...say("10:00:12", "This one."), at: null },
         call("10:00:20", "back", "ls"),
         result("10:00:18", "back"),
+        spent("10:00:20", "first", 1000, 100),
         call("10:00:21", "never", "sleep 1"),
         call("10:00:05", "early", "pwd"),
         result("10:00:22", "early"),

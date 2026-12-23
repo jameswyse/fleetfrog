@@ -99,6 +99,7 @@ export function buildSteps(
     continued.end = later(continued.end, output.at);
     continued.model ??= output.model;
     continued.outputs++;
+    ready = later(ready, output.at);
 
     return continued;
   };
@@ -171,15 +172,14 @@ export function buildSteps(
 
           if (reply.outputs === 0) {
             reply.end = later(reply.end, event.at);
+            ready = later(ready, event.at);
           }
 
           reply.model ??= response.model;
           reply.responses.add(response);
           replies.set(response.reply, reply);
-          ready = later(ready, reply.end);
         }
 
-        ready = later(ready, writing?.end ?? null);
         writing = null;
       }
     }
