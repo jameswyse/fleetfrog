@@ -71,7 +71,7 @@ export const resultsFor = (
   projects: ProjectSelection,
   about: Statement.Fragment,
 ) => sql`
-  select r.record_id as record,r.title,r.confirmed_at is not null as confirmed,r.sequence,s.number as version
+  select r.record_id as record,r.title,r.confirmed_at is not null as confirmed,r.sequence,s.number as version,s.save_id
   from project_records r join library_versions s
     on s.item_id=r.library_item and s.number=r.library_version
   where ${about} and r.kind='result' and r.title is not null

@@ -20,6 +20,7 @@ export function libraryCard<M>(
   item: LibraryListing,
   { places, available }: { readonly places: SessionPlaces; readonly available: boolean },
 ) {
+  const [newestResult] = item.results;
   const saved = instant(item.savedAt);
   const detailsId = "card-" + item.item;
 
@@ -75,7 +76,7 @@ export function libraryCard<M>(
                       .children(RelativeTime(h, { key: item.item, props: { at: saved } })),
                 ),
               item.filesMissing && missingNote(h),
-              item.result !== null && resultNote(h, item.result, item.version),
+              newestResult && resultNote(h, newestResult, item.version),
             ),
         ),
       ),
