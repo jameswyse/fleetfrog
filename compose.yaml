@@ -5,6 +5,8 @@ services:
     image: ghcr.io/jameswyse/fleetfrog-hub:1
     restart: unless-stopped
     stop_grace_period: 30s
+    logging:
+      driver: local
     depends_on:
       postgres:
         condition: service_healthy

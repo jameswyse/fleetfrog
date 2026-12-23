@@ -103,7 +103,7 @@ Open **Fleet › Add machine**. Follow the [pairing steps](docs/hosting.md#add-a
 
 ## Update
 
-[Back up the hub, get its new image and restart it](docs/hosting.md#upgrade), then update each machine's agent from **Fleet** or with `fleetfrog update`.
+[Get the hub's new image and restart it](docs/hosting.md#upgrade), then update each machine's agent from **Fleet** or with `fleetfrog update`.
 
 ## Actions
 
