@@ -10,4 +10,6 @@ pnpm measure:agent /path/to/fleetfrog # Another build, such as one of the base b
 
 It needs Linux, Docker, Git and `ss`, and takes a few minutes. It starts its own hub and database, and an agent with its own home folder that holds 100 made-up repository copies and 5,110 made-up sessions. It doesn't read your own files or touch an installed agent. `gh`, `claude`, `codex` and `grok` aren't on the agent's `PATH`, so their cost isn't included.
 
-The agent checks its copies every 30 seconds here instead of every 5 minutes, so an idle minute contains two of those checks and four checks for new session text. "Git runs" and "read MB" barely change between runs. Processor time depends on what else the machine is doing, so measure both builds close together.
+If your temporary folder is held in memory, set `TMPDIR` to a folder on a disk, or "written MB" is always 0.
+
+The agent checks its copies every 30 seconds here instead of every 5 minutes, so an idle minute contains two of those checks and four checks for new session text. The 30 seconds start when a check ends, so a slow build can fit only one. Its "Git runs" are then half what they should be, and you need to measure again. Otherwise "Git runs" and "read MB" barely change between runs. Processor time depends on what else the machine is doing, so measure both builds close together.

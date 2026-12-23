@@ -41,21 +41,23 @@ const binary = path.resolve(process.argv[2] ?? agentBinary);
 const ticksPerSecond = Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }));
 
 const temporary = mkdtempDisposableSync(path.join(tmpdir(), "fleetfrog-performance-"));
+const gitRunsInMemory = mkdtempDisposableSync("/dev/shm/fleetfrog-performance-");
 
 process.once("exit", () => {
   temporary.remove();
+  gitRunsInMemory.remove();
 });
 
 await using running = new AsyncDisposableStack();
 
 const directory = temporary.path;
 const home = path.join(directory, "home");
-const gitRuns = path.join(directory, "git-runs");
+const gitRuns = gitRunsInMemory.path;
 const programs = path.join(directory, "programs");
 const agentLog = path.join(directory, "agent.log");
 const hubLog = path.join(directory, "hub.log");
 
-for (const folder of [home, gitRuns, programs]) {
+for (const folder of [home, programs]) {
   mkdirSync(folder);
 }
 
