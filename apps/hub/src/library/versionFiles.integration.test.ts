@@ -22,6 +22,7 @@ test(
         "pretend.png": "<script>alert(1)</script>",
         "print.gcode": long,
         "empty.txt": "",
+        "manual.pdf": "%PDF-1.7",
         "clip.mp4": Uint8Array.of(0, 1, 2, 3),
         "scan.stl": new Uint8Array(40_000).fill(0x80),
       });
@@ -53,7 +54,7 @@ test(
       });
       assert.deepEqual(yield* read("empty.txt"), { _tag: "Text", text: "", next: null });
 
-      for (const path of ["pretend.png", "clip.mp4", "scan.stl"]) {
+      for (const path of ["pretend.png", "manual.pdf", "clip.mp4", "scan.stl"]) {
         assert.equal(yield* read(path), null);
       }
 
