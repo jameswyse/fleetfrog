@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
-import { freePort } from "../../tools/e2e/environment.ts";
+import { freePort, runCommand } from "../../tools/e2e/environment.ts";
 
 export type Installation = ReturnType<typeof installation>;
 
@@ -37,22 +37,25 @@ function installation({
 `,
   );
 
+  const project = ["compose", "--project-name", name, "--file", composeFile, "--file", override];
+  const env = { ...process.env, FLEETFROG_DATABASE_PASSWORD: databasePassword };
+
   function compose(arguments_: readonly string[], input?: string | Uint8Array) {
-    return execFileSync(
-      "docker",
-      ["compose", "--project-name", name, "--file", composeFile, "--file", override, ...arguments_],
-      {
-        env: { ...process.env, FLEETFROG_DATABASE_PASSWORD: databasePassword },
-        input,
-        maxBuffer: 1024 ** 3,
-        stdio: ["pipe", "pipe", "inherit"],
-      },
-    );
+    return execFileSync("docker", [...project, ...arguments_], {
+      env,
+      input,
+      maxBuffer: 1024 ** 3,
+      stdio: ["pipe", "pipe", "inherit"],
+    });
   }
 
-  function start() {
+  async function start() {
     try {
-      compose(["up", "--detach", "--wait", "--wait-timeout", "120"]);
+      await runCommand(
+        "docker",
+        [...project, "up", "--detach", "--wait", "--wait-timeout", "120"],
+        env,
+      );
     } catch (error) {
       process.stderr.write(compose(["logs", "--no-color"]));
       throw error;

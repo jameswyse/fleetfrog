@@ -32,7 +32,7 @@ for (const [service, revision] of [
 ] as const) {
   hub.compose(["kill", service]);
   await step(`The installation recovered from a killed ${service}`, async () => {
-    hub.start();
+    await hub.start();
     await checkOrchard(hub, orchard, revision);
     await machineConnects(hub, orchard);
   });
@@ -81,7 +81,7 @@ await step("A second installation restored the backup", async () => {
     backup.files,
   );
   reviewRestoredAccess(restored);
-  restored.start();
+  await restored.start();
   const signedInAgain = { ...orchard, cookie: await recoverOwner(restored) };
   await checkOrchard(restored, signedInAgain, 3);
   await machineConnects(restored, signedInAgain);

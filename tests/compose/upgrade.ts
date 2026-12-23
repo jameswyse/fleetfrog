@@ -33,8 +33,8 @@ assert(hasPlantOrchard(tests), `${earlierOrchard.pathname} doesn't export plantO
 const { install } = await temporaryInstallations();
 const earlier = install("upgraded", earlierImage, composeFile);
 
-const orchard = await step("The earlier version saved a project and a file", () => {
-  earlier.start();
+const orchard = await step("The earlier version saved a project and a file", async () => {
+  await earlier.start();
 
   return tests.plantOrchard(earlier);
 });
@@ -42,6 +42,6 @@ const orchard = await step("The earlier version saved a project and a file", () 
 const upgraded = install("upgraded", image, composeFile);
 
 await step("The new version kept them, and the owner's sign-in", async () => {
-  upgraded.start();
+  await upgraded.start();
   await checkOrchard(upgraded, orchard, 1);
 });
