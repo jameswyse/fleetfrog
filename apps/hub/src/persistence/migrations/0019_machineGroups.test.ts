@@ -8,6 +8,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   defaultFleetView,
   defaultProjectsView,
+  defaultLibraryView,
   defaultSessionsView,
   defaultUsageView,
 } from "@fleetfrog/protocol/domain/preferences";
@@ -58,6 +59,7 @@ test(
         fleet: defaultFleetView,
         projects: defaultProjectsView,
         sessions: defaultSessionsView,
+        library: defaultLibraryView,
         usage: defaultUsageView,
       };
 

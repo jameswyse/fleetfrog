@@ -2,10 +2,12 @@ import { Option, Schema } from "effect";
 
 import {
   defaultFleetView,
+  defaultLibraryView,
   defaultProjectsView,
   defaultSessionsView,
   defaultUsageView,
   FleetView,
+  LibraryView,
   ProjectsView,
   SessionsView,
   UsageView,
@@ -16,22 +18,6 @@ import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 const colorSchemeKey = "fleetfrog.colorScheme";
 const retiredSlowProjectUpdatesKey = "fleetfrog.slowProjectUpdates";
 const blurPersonalKey = "fleetfrog.blurPersonal";
-const fleetViewKey = "fleetfrog.fleetView";
-const projectsViewKey = "fleetfrog.projectsView";
-const sessionsViewKey = "fleetfrog.sessionsView";
-const usageViewKey = "fleetfrog.usageView";
-const FleetViewJson = Schema.fromJsonString(FleetView);
-const ProjectsViewJson = Schema.fromJsonString(ProjectsView);
-const SessionsViewJson = Schema.fromJsonString(SessionsView);
-const UsageViewJson = Schema.fromJsonString(UsageView);
-const decodeFleetView = Schema.decodeUnknownOption(FleetViewJson);
-const decodeProjectsView = Schema.decodeUnknownOption(ProjectsViewJson);
-const decodeSessionsView = Schema.decodeUnknownOption(SessionsViewJson);
-const decodeUsageView = Schema.decodeUnknownOption(UsageViewJson);
-const encodeFleetView = Schema.encodeSync(FleetViewJson);
-const encodeProjectsView = Schema.encodeSync(ProjectsViewJson);
-const encodeSessionsView = Schema.encodeSync(SessionsViewJson);
-const encodeUsageView = Schema.encodeSync(UsageViewJson);
 
 function readItem(key: string) {
   try {
@@ -53,6 +39,24 @@ function writeItem(key: string, value: string | null) {
   } catch {}
 }
 
+function viewCopy<View>(key: string, view: Schema.Codec<View, unknown>, defaultView: View) {
+  const json = Schema.fromJsonString(view);
+  const decode = Schema.decodeUnknownOption(json);
+  const encode = Schema.encodeSync(json);
+
+  return {
+    key,
+    load: () => Option.getOrElse(decode(readItem(key)), () => defaultView),
+    save: (value: View) => writeItem(key, encode(value)),
+  };
+}
+
+const fleetCopy = viewCopy("fleetfrog.fleetView", FleetView, defaultFleetView);
+const projectsCopy = viewCopy("fleetfrog.projectsView", ProjectsView, defaultProjectsView);
+const sessionsCopy = viewCopy("fleetfrog.sessionsView", SessionsView, defaultSessionsView);
+const libraryCopy = viewCopy("fleetfrog.libraryView", LibraryView, defaultLibraryView);
+const usageCopy = viewCopy("fleetfrog.usageView", UsageView, defaultUsageView);
+
 export function loadCopy(): Preferences {
   writeItem(retiredSlowProjectUpdatesKey, null);
 
@@ -61,28 +65,24 @@ export function loadCopy(): Preferences {
   return {
     colorScheme: colorScheme === "light" || colorScheme === "dark" ? colorScheme : "system",
     blurPersonal: readItem(blurPersonalKey) === "on",
-    fleet: Option.getOrElse(decodeFleetView(readItem(fleetViewKey)), () => defaultFleetView),
-    projects: Option.getOrElse(
-      decodeProjectsView(readItem(projectsViewKey)),
-      () => defaultProjectsView,
-    ),
-    sessions: Option.getOrElse(
-      decodeSessionsView(readItem(sessionsViewKey)),
-      () => defaultSessionsView,
-    ),
-    usage: Option.getOrElse(decodeUsageView(readItem(usageViewKey)), () => defaultUsageView),
+    fleet: fleetCopy.load(),
+    projects: projectsCopy.load(),
+    sessions: sessionsCopy.load(),
+    library: libraryCopy.load(),
+    usage: usageCopy.load(),
   } satisfies Preferences;
 }
 
 export function saveCopy(preferences: Preferences) {
-  const { colorScheme, blurPersonal, fleet, projects, sessions, usage } = preferences;
+  const { colorScheme, blurPersonal, fleet, projects, sessions, library, usage } = preferences;
 
   writeItem(colorSchemeKey, colorScheme === "system" ? null : colorScheme);
   writeItem(blurPersonalKey, blurPersonal ? "on" : null);
-  writeItem(fleetViewKey, encodeFleetView(fleet));
-  writeItem(projectsViewKey, encodeProjectsView(projects));
-  writeItem(sessionsViewKey, encodeSessionsView(sessions));
-  writeItem(usageViewKey, encodeUsageView(usage));
+  fleetCopy.save(fleet);
+  projectsCopy.save(projects);
+  sessionsCopy.save(sessions);
+  libraryCopy.save(library);
+  usageCopy.save(usage);
 }
 
 export function apply({ colorScheme, blurPersonal }: Preferences) {
@@ -103,10 +103,11 @@ export function preferenceKey(key: string | null) {
     [
       colorSchemeKey,
       blurPersonalKey,
-      fleetViewKey,
-      projectsViewKey,
-      sessionsViewKey,
-      usageViewKey,
+      fleetCopy.key,
+      projectsCopy.key,
+      sessionsCopy.key,
+      libraryCopy.key,
+      usageCopy.key,
     ].includes(key)
   );
 }
