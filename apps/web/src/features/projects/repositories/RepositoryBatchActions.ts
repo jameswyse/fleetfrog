@@ -22,7 +22,7 @@ import {
   repositoriesScope,
 } from "../../repositories/repositoryBatch.ts";
 
-const more = Html.ref("More repository actions", "button");
+const more = Html.ref("More repo actions", "button");
 
 const Message = UiSchema.TaggedEnum({
   ...batchResults,
@@ -88,7 +88,7 @@ export const RepositoryBatchActions = Html.component({
         repositories.map(({ key }) => key),
       );
 
-      const count = plural(repositories.length, "repository", "repositories");
+      const count = plural(repositories.length, "repo", "repos");
 
       return h.div
         .class("ms-auto flex flex-wrap items-center justify-end gap-2 @max-[36rem]:flex-1")
@@ -117,7 +117,7 @@ export const RepositoryBatchActions = Html.component({
             .children(Icon(h, ArrowDownToLine, "size-4 text-ink-muted"), "Pull…"),
           Menu(h, {
             key: "more",
-            label: "More repository actions",
+            label: "More repo actions",
             open,
             triggerRef: more,
             initialFocus: false,

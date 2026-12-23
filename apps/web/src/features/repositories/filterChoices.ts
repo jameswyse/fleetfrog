@@ -17,11 +17,10 @@ export function filterChoices<M>(
   options: {
     readonly filter: RepositoryFilter;
     readonly count: (filter: RepositoryFilter) => number;
-    readonly labelClass: string;
     readonly onChoose: (filter: RepositoryFilter) => M;
   },
 ) {
-  const { filter, count, labelClass, onChoose } = options;
+  const { filter, count, onChoose } = options;
 
   return h.fieldset
     .class("flex justify-between rounded-md border border-line bg-surface p-0.5")
@@ -44,7 +43,7 @@ export function filterChoices<M>(
               ? label
               : [
                   h.span.attr("aria-hidden", "true").class(symbol.className).children(symbol.text),
-                  h.span.class(labelClass).children(label),
+                  h.span.class("sr-only").children(label),
                   h.span.class("sr-only").children(","),
                 ],
             h.span.class("tabular-nums").children(String(count(value))),

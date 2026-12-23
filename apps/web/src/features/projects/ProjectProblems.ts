@@ -320,7 +320,10 @@ export const ProjectProblems = Html.component({
       error: null,
     }),
     onPropsChange: ({ route }, previous) =>
-      route.search.status === previous.route.search.status ? undefined : Message.ChangedList(),
+      route.search.status === previous.route.search.status &&
+      route.search.problem === previous.route.search.problem
+        ? undefined
+        : Message.ChangedList(),
     update: {
       ChoseList: ($, { list }) => $.run(showList($.props.route, list)),
       ChangedList: ($) => $.evolve({ placed: [] }),
@@ -422,10 +425,9 @@ export const ProjectProblems = Html.component({
             find: null,
             add: addTo(h, {
               label: "Add problem",
-              ref: addButton,
               disabled: loading,
               onPress: Message.OpenedForm({ editing: null }),
-            }),
+            }).ref(addButton),
           }),
           loading
             ? paneLoadingMark(h)

@@ -23,7 +23,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 
 ## Projects
 
-- **Choosing which services show first.** A project's overview shows up to five services, or the first four and a link to the rest, in the order they were added. If the four aren't the ones people open, let them reorder services in **Links**.
+- **Choosing which services show first.** A project's overview shows up to five services, or the first four and a link to the rest, in the order they were added. If the four aren't the ones people open, let them reorder services in **Resources**.
 
 ## Git actions
 

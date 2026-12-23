@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -35,6 +36,8 @@ const empty: Project = {
   links: [],
   references: [],
 };
+
+const pumpKey = RepositoryKey.make("remote:example.test/pump");
 
 const linkedTo = (names: ReadonlyArray<string>): Project => ({
   ...empty,
@@ -280,6 +283,50 @@ test(
           tabAddress("repositories"),
         ],
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a project with one repo lists the machines that have it, stops at four and links to the rest",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = ["ash", "beech", "cedar", "elm", "fir"].map((name) => ({
+        ...machine,
+        id: MachineId.make(crypto.randomUUID()),
+        name,
+      }));
+
+      const { play } = yield* open({
+        fleet: {
+          ...fleet,
+          machines,
+          repositories: [
+            {
+              ...repository,
+              key: pumpKey,
+              name: "pump",
+              checkouts: machines.map(({ id }) => ({
+                machineId: id,
+                checkout: checkoutWith(mainGit),
+              })),
+            },
+          ],
+        },
+      });
+
+      assert.deepEqual(
+        play.root.all(within("Repos", links)).map(({ attrs }) => attrs?.href),
+        [
+          tabAddress("repositories"),
+          tabAddress("repositories", { repo: pumpKey }),
+          ...machines
+            .slice(0, 4)
+            .map(({ id }) => tabAddress("repositories", { repo: pumpKey, machine: id })),
+          tabAddress("repositories", { repo: pumpKey }),
+        ],
+      );
+      assert(play.root.query(link("All 5 machines")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

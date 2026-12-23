@@ -134,7 +134,7 @@ test(
       const { play, history, requests } = yield* openRepositories({});
 
       assert(play.root.query(link("clean")));
-      assert(play.root.query(button("Fetch 2 repositories")));
+      assert(play.root.query(button("Fetch 2 repos")));
 
       yield* play.click(button(/^Has changes/u));
       yield* TestHost.settle;
@@ -144,7 +144,7 @@ test(
       assert.equal(play.root.query(link("clean")), undefined);
       assert(play.root.query(link("edited")));
 
-      yield* play.click(button("Fetch 1 repository"));
+      yield* play.click(button("Fetch 1 repo"));
       const { payload } = yield* Queue.take(requests);
 
       assert.match(payload, {
@@ -276,11 +276,11 @@ test(
         inventory: [waiting],
       });
 
-      yield* play.click(button("Pull 1 repository…"));
+      yield* play.click(button("Pull 1 repo…"));
       yield* rescan([repositoryWith("clean", mainGit, [machine]), other]);
-      yield* play.expect(button("Pull 1 repository…")).toExist();
+      yield* play.expect(button("Pull 1 repo…")).toExist();
       yield* rescan([waiting, other]);
-      yield* play.expect(button("Pull 2 repositories…")).toExist();
+      yield* play.expect(button("Pull 2 repos…")).toExist();
       yield* play.click(button("Pull 1 checkout"));
       const { payload } = yield* Queue.take(requests);
 

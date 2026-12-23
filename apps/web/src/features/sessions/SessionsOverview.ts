@@ -44,7 +44,7 @@ import {
   noText,
   settled,
   typedArgs,
-  within,
+  inProject,
 } from "./sessionList.ts";
 import {
   CountSessions,
@@ -247,7 +247,7 @@ export const SessionsOverview = Html.component({
 
       const filter =
         day !== null && places !== null
-          ? sessionFilter(within(search, project), places, day)
+          ? sessionFilter(inProject(search, project), places, day)
           : null;
 
       const nothing = day !== null && places !== null && filter === null;

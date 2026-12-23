@@ -98,7 +98,7 @@ export const RepositoryEditor = Html.component({
       })
       .children(
         h.label.class("min-w-0 grow basis-56").children(
-          "Repository",
+          "Repo",
           Select(h, {
             className: "mt-1",
             element: h.select
@@ -108,7 +108,7 @@ export const RepositoryEditor = Html.component({
               .value(key)
               .on("change", ({ value }) => Message.Picked({ key: value })),
             children: [
-              h.option.attr("value", "").children("Choose a repository"),
+              h.option.attr("value", "").children("Choose a repo"),
               unavailable && h.option.key(key).attr("value", key).children("Unavailable · ", key),
               ...available.map((repo) =>
                 h.option
@@ -123,7 +123,7 @@ export const RepositoryEditor = Html.component({
           "Title (optional)",
           h.input
             .class(input)
-            .attrs({ name: "title", maxlength: "100", placeholder: "Use repository name" })
+            .attrs({ name: "title", maxlength: "100", placeholder: "Use repo name" })
             .disabled(blocked)
             .value(title)
             .on("input", ({ value }) => Message.Titled({ title: value })),
@@ -147,7 +147,7 @@ export const RepositoryEditor = Html.component({
             remove(h, Message, {
               confirm: model.confirm,
               blocked,
-              label: "Unlink repository",
+              label: "Unlink repo",
               identifier: visibleSpaces(original.key),
               command: () => ({
                 _tag: "Unlink",

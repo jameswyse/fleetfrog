@@ -14,7 +14,7 @@ import { openProjectTab } from "../testProjectTab.ts";
 import { ProjectSessions } from "./ProjectSessions.ts";
 
 const project = ProjectId.make(orchard);
-const empty = Locator.text("No sessions yet. Start one in a linked repository or folder.");
+const empty = HtmlLocator.role("heading", { name: "No sessions yet" });
 
 const open = Effect.fnUntraced(function* (hub: Effect.Success<typeof testSessionHub>) {
   const preferences = yield* testPreferences;

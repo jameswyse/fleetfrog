@@ -24,22 +24,22 @@ export interface GitHost {
   readonly colour: string | null;
 }
 
-export function gitHost(identity: RepositoryIdentity, match: "exact" | "guess" = "guess"): GitHost {
+export function gitHost(identity: RepositoryIdentity): GitHost {
   if (identity._tag === "RootCommit") {
     return { name: "Local repository", logo: null, colour: null };
   }
 
   const host = identity.host.toLowerCase();
 
-  if (host === "github.com" || (match === "guess" && host.includes("github"))) {
+  if (host.includes("github")) {
     return { name: "GitHub", logo: "github", colour: null };
   }
 
-  if (host === "gitlab.com" || (match === "guess" && host.includes("gitlab"))) {
+  if (host.includes("gitlab")) {
     return { name: "GitLab", logo: "gitlab", colour: null };
   }
 
-  if (host === "bitbucket.org" || (match === "guess" && host.includes("bitbucket"))) {
+  if (host.includes("bitbucket")) {
     return { name: "Bitbucket", logo: "bitbucket", colour: "var(--bitbucket)" };
   }
 
@@ -47,7 +47,7 @@ export function gitHost(identity: RepositoryIdentity, match: "exact" | "guess" =
     return { name: "Codeberg", logo: "codeberg", colour: null };
   }
 
-  if (host === "gitea.com" || (match === "guess" && host.includes("gitea"))) {
+  if (host.includes("gitea")) {
     return { name: "Gitea", logo: "gitea", colour: null };
   }
 

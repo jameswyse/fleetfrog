@@ -1,7 +1,7 @@
 import { AsyncResult } from "effect/reactivity";
 
 import { startedBetween } from "../sessions/sessionDates.ts";
-import { noText, within } from "../sessions/sessionList.ts";
+import { inProject, noText } from "../sessions/sessionList.ts";
 import { typedText } from "./libraryQueries.ts";
 import { libraryFilter } from "./libraryView.ts";
 
@@ -41,7 +41,7 @@ export function listArgs(
     ? {
         owner,
         text,
-        filter: libraryFilter(within(overview.search, project), day.value),
+        filter: libraryFilter(inProject(overview.search, project), day.value),
         sort: preferences.value.library.sort,
       }
     : undefined;

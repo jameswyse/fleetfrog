@@ -338,10 +338,9 @@ export const ProjectRecords = Html.component({
             find: null,
             add: addTo(h, {
               label: "Add record",
-              ref: addButton,
               disabled: loading,
               onPress: Message.OpenedForm({ editing: null }),
-            }),
+            }).ref(addButton),
           }),
           shown.length > 0
             ? h.ul

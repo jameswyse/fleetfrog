@@ -78,9 +78,9 @@ export const RepositoryPicker = Html.component({
               h.input
                 .class("min-h-11 min-w-0 flex-1 bg-transparent text-sm")
                 .attrs({
-                  "aria-label": "Search repositories",
+                  "aria-label": "Search repos",
                   type: "search",
-                  placeholder: "Search repositories",
+                  placeholder: "Search repos",
                 })
                 .value(model.repoFilter)
                 .on(
@@ -95,13 +95,13 @@ export const RepositoryPicker = Html.component({
           !choices.length &&
             h.p.children(
               filter
-                ? "No matching repositories."
+                ? "No matching repos."
                 : snapshot.repositories.length
-                  ? "All available repositories are linked."
-                  : "Scan a machine to find repositories.",
+                  ? "All available repos are linked."
+                  : "Scan a machine to find repos.",
             ),
           unavailable.length > 0 &&
-            h.p.attr("role", "alert").children("Deselect unavailable repositories to continue."),
+            h.p.attr("role", "alert").children("Deselect unavailable repos to continue."),
           h.div
             .class(
               "max-h-[44dvh] divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface",
@@ -124,7 +124,7 @@ export const RepositoryPicker = Html.component({
                       .class("min-w-0 font-medium")
                       .children(
                         label,
-                        !validKey(key) && " · Unsupported repository key",
+                        !validKey(key) && " · Unsupported repo key",
                         h.span
                           .class("block text-xs font-normal text-ink-muted")
                           .children(key.replace(remotePrefix, "")),

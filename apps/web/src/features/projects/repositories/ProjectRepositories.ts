@@ -49,7 +49,6 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type;
 
 const tabHeading = Html.ref("Repositories tab heading", "h3");
-const linkButton = Html.ref("Link repositories", "button");
 
 const filters = {
   all: "All",
@@ -214,7 +213,6 @@ export const ProjectRepositories = Html.component({
         ...(actions && { actions }),
         add: addTo(h, {
           label: "Link repos",
-          ref: linkButton,
           disabled: blocked,
           onPress: Message.Opened({ page: Page.LinkMany() }),
         }),

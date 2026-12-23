@@ -113,6 +113,30 @@ test(
 );
 
 test(
+  "a problem reopened from a link to it is among the open ones as soon as they are shown",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const closing = {
+        recordId: crypto.randomUUID(),
+        note: null,
+        closedAt: "2026-09-02T00:00:00.000Z",
+        closedBy: null,
+      };
+
+      const seed = testProblem("The seed script fails", { status: "fixed", closing });
+      const { play } = yield* open([seed], [], { problem: seed.problemId });
+
+      yield* play.click(button("Reopen: The seed script fails"));
+      yield* TestHost.settle;
+      yield* play.click(button(/^Open\s*1$/u));
+      yield* TestHost.settle;
+      yield* play.expect(rows).toHaveText(/The seed script fails/u);
+      assert.equal(play.root.all(rows).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "deleting the only problem says so and leaves focus on the heading",
   testEffect(() =>
     Effect.gen(function* () {

@@ -109,8 +109,11 @@ testOwner(
     await openPage(screen, "Projects");
     await link(screen, "clean-project").click();
     await expect(screen.getByRole("heading", { name: "Recent sessions" })).toBeVisible();
+    await browser.goto(`${await browser.url()}?tab=sessions&period=week`);
     await session.click();
     await expect(screen.getByRole("heading", { name: /Find the failing revision/ })).toBeVisible();
+    await link(screen, "Back to project").click();
+    await expect(browser).toHaveURL(/tab=sessions&period=week/);
   },
 );
 

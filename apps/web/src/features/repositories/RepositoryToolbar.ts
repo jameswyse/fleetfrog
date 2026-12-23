@@ -76,7 +76,6 @@ export const RepositoryToolbar = Html.component({
       }),
       filterChoices(h, {
         filter,
-        labelClass: "sr-only",
         count: (value) =>
           repositories.filter((repository) =>
             repositoryMatches({ repository, filter: value, query }),

@@ -14,10 +14,7 @@ function webRepository(host: string, parts: readonly string[]) {
   }
 
   try {
-    const encoded = parts.map(encodeURIComponent).join("/");
-    const url = new URL(`https://${host}/${encoded}`);
-
-    return url.hostname === host ? { host, path: parts.join("/"), href: url.href } : null;
+    return new URL(`https://${host}`).hostname === host ? { host, path: parts.join("/") } : null;
   } catch {
     return null;
   }

@@ -27,7 +27,7 @@ test("linking an existing project checks keys and sends only the selected reposi
   );
   scene
     .click(HtmlLocator.role("checkbox", { name: /api/ }))
-    .type(HtmlLocator.role("searchbox", { name: "Search repositories" }), "APP");
+    .type(HtmlLocator.role("searchbox", { name: "Search repos" }), "APP");
   assert.equal(scene.query(HtmlLocator.role("checkbox", { name: /api/ })), undefined);
   scene
     .click(HtmlLocator.role("checkbox", { name: /app/ }))

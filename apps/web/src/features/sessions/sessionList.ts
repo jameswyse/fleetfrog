@@ -22,8 +22,10 @@ interface SessionListing {
   readonly project: typeof ProjectId.Type | null;
 }
 
-export const within = <Search extends object>(search: Search, project: SessionListing["project"]) =>
-  project === null ? search : { ...search, projects: [project] };
+export const inProject = <Search extends object>(
+  search: Search,
+  project: SessionListing["project"],
+) => (project === null ? search : { ...search, projects: [project] });
 
 export const noPlaces: SessionPlaces = { groups: [], projects: new Map(), machines: new Map() };
 
@@ -72,7 +74,7 @@ export function listArgs(
     return undefined;
   }
 
-  const filter = sessionFilter(within(route.search, project), places, queries.day.value);
+  const filter = sessionFilter(inProject(route.search, project), places, queries.day.value);
 
   return filter === null
     ? undefined

@@ -59,7 +59,13 @@ testOwner(
     await linkRepository(screen, "clone-project");
     await screen.getByRole("link", { name: /^Repos\s*1$/ }).click();
     await button(screen, "Edit clone-project").click();
-    await expect(screen.getByRole("heading", { name: "Edit repo" })).toBeFocused();
+    await expect(screen.getByRole("combobox", { name: "Repo" })).toBeFocused();
+    await screen.getByRole("textbox", { name: /Title/ }).fill("clone-project");
+    await screen.getByRole("textbox", { name: /Purpose/ }).fill("Build firmware");
+    await button(screen, "Save link").click();
+    await button(screen, "Edit clone-project").click();
+    await expect(screen.getByRole("textbox", { name: /Title/ })).toHaveValue("clone-project");
+    await expect(screen.getByRole("textbox", { name: /Purpose/ })).toHaveValue("Build firmware");
     await button(screen, "Cancel").click();
     await screen.getByRole("link", { name: /^clone-project on E2E clone machine/ }).click();
     const copy = screen.getByRole("region", { name: "clone-project on E2E clone machine" });
