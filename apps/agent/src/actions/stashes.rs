@@ -55,6 +55,7 @@ async fn saved_changes(location: &CheckoutLocation) -> Result<Vec<String>, GitEr
     let refs = run_git(
         &location.common_directory,
         &[
+            "--git-dir=.",
             "for-each-ref",
             "--format=%(refname) %(objectname)",
             "refs/stash",
