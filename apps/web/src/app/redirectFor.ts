@@ -47,6 +47,14 @@ function sessionsAddress(route: AppRoute) {
   return AppRoute.Sessions.href({ search: project === "all" ? {} : { projects: [project] } });
 }
 
+function usageTabAddress(route: AppRoute) {
+  return route._tag === "Project" &&
+    route.search.measure !== undefined &&
+    route.search.tab === undefined
+    ? AppRoute.Project.href({ ...route, search: { ...route.search, tab: "usage" } })
+    : null;
+}
+
 const movedPages: ReadonlyMap<AppRoute["_tag"], string> = new Map([
   ["Cleanup", AppRoute.Trash.href()],
   ["CleanupTrash", AppRoute.Trash.href()],
@@ -99,10 +107,10 @@ export function redirectFor(
     return AppRoute.Running.href({ search: route.search });
   }
 
-  const sessions = sessionsAddress(route);
+  const earlierAddress = sessionsAddress(route) ?? usageTabAddress(route);
 
-  if (sessions !== null || ownerPages.includes(route._tag)) {
-    return access === "admin" || access === "user" ? sessions : start;
+  if (earlierAddress !== null || ownerPages.includes(route._tag)) {
+    return access === "admin" || access === "user" ? earlierAddress : start;
   }
 
   if (route._tag === "LibrarySettings" && access === "Open") {

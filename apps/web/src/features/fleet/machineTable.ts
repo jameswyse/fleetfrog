@@ -127,11 +127,11 @@ function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact:
           connection._tag === "Online"
             ? system !== null && [
                 "Up ",
-                OnlineUptime(h, { key: "uptime", props: { bootedAt: system.bootedAt } }),
+                OnlineUptime(h, { key: machine.id, props: { bootedAt: system.bootedAt } }),
               ]
             : connection.lastSeenAt === null
               ? "Never connected"
-              : RelativeTime(h, { key: "seen", props: { at: connection.lastSeenAt } }),
+              : RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
         ),
     );
 }
@@ -153,7 +153,7 @@ function identity<M>(
         .onMount(sharedElement({ name: "machine-art-" + machine.id }))
         .children(
           MachineArt(h, {
-            key: "art",
+            key: machine.id,
             machine,
             className:
               "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +

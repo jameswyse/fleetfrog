@@ -6,6 +6,7 @@ import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
 import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
+import { ProjectTab } from "#/features/projects/projectTabs.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
 import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
 import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
@@ -22,6 +23,7 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
+import { ProjectProblem, RecordTarget } from "@fleetfrog/protocol/projects";
 
 const auditLog = {
   kinds: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ActivityKind))),
@@ -106,7 +108,14 @@ export const AppRoute = Route.union({
   }),
   Project: Route.make("/projects/:projectId", {
     params: { projectId: ProjectId },
-    search: { ...retiredHistory, measure: Schema.optionalKey(UsageMeasure) },
+    search: {
+      ...retiredHistory,
+      tab: Schema.optionalKey(ProjectTab),
+      record: Schema.optionalKey(RecordTarget.fields.recordId),
+      problem: Schema.optionalKey(ProjectProblem.fields.problemId),
+      closed: Schema.optionalKey(Schema.Boolean),
+      measure: Schema.optionalKey(UsageMeasure),
+    },
   }),
   History: Route.make("/history", { search: retiredHistory }),
   Sessions: Route.make("/sessions", {
@@ -191,7 +200,7 @@ export const AppRoute = Route.union({
       filters: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineFilter))),
     },
   }),
-  Pair: Route.make("/fleet/pair"),
+  Pair: Route.make("/fleet/pair", { search: { machine: Schema.optionalKey(MachineId) } }),
   Machine: Route.make("/fleet/:machineId", {
     params: { machineId: MachineId },
     search: {

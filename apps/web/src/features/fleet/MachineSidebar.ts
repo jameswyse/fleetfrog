@@ -93,7 +93,7 @@ function machineLink(
             .onMount(sharedElement({ name: "machine-art-" + machine.id }))
             .children(
               MachineArt(h, {
-                key: "art",
+                key: machine.id,
                 machine,
                 className: "w-8.5 " + (online ? "" : "grayscale"),
               }),

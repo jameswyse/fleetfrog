@@ -56,10 +56,12 @@ export const memberWords = {
   },
 } satisfies Record<MemberKind, Record<string, string>>;
 
-export function memberArt<M>(h: Html.H<M>, { art }: GroupMember) {
+export function memberArt<M>(h: Html.H<M>, { id, art }: GroupMember) {
   return art._tag === "Machine"
-    ? MachineArt(h, { key: "art", machine: art.machine, className: "w-8" })
+    ? MachineArt(h, { key: id, machine: art.machine, className: "w-8" })
     : h.span
         .class("grid size-8 shrink-0 place-items-center rounded-lg bg-fill text-ink-muted")
-        .children(PickedIcon(h, { icon: art.icon, fallback: "project", className: "size-4.5" }));
+        .children(
+          PickedIcon(h, { key: id, icon: art.icon, fallback: "project", className: "size-4.5" }),
+        );
 }

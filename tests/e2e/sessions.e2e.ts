@@ -136,6 +136,7 @@ testOwner(
 
     await openPage(screen, "Projects");
     await link(screen, "Orchard").click();
+    await link(screen, "Links").click();
     await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
   },
 );
@@ -146,6 +147,7 @@ testOwner(
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await linkRepository(screen, "clean-project");
+    await link(screen, "Links").click();
     await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
     recordCodexSession(fleet.directory);
 

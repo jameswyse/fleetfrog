@@ -79,7 +79,14 @@ function projectLink(
       h.span
         .class("shared-element shrink-0")
         .onMount(sharedElement({ name: "project-icon-" + projectId }))
-        .children(PickedIcon(h, { icon: item.icon, fallback: "project", className: "size-5" })),
+        .children(
+          PickedIcon(h, {
+            key: projectId,
+            icon: item.icon,
+            fallback: "project",
+            className: "size-5",
+          }),
+        ),
       h.span
         .class("shared-element min-w-0 truncate")
         .onMount(sharedElement({ name: "project-name-" + projectId }))

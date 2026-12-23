@@ -258,7 +258,7 @@ export function groupName(by: UsageGrouping, id: string | null, { snapshot, flee
 
 export function GroupPicture<M>(
   h: Html.H<M>,
-  { by, id, names }: { by: UsageGrouping; id: string | null; names: UsageNames },
+  { key, by, id, names }: { key: string; by: UsageGrouping; id: string | null; names: UsageNames },
 ) {
   switch (by) {
     case "project": {
@@ -270,14 +270,19 @@ export function GroupPicture<M>(
         ({ projectId }) => projectId === id,
       )?.icon;
 
-      return PickedIcon(h, { icon: icon ?? null, fallback: "project", className: "size-5" });
+      return PickedIcon(h, {
+        key,
+        icon: icon ?? null,
+        fallback: "project",
+        className: "size-5",
+      });
     }
 
     case "machine": {
       const machine = names.fleet?.machines.find((other) => other.id === id);
 
       return machine
-        ? MachineArt(h, { key: machine.id, machine, className: "h-6" })
+        ? MachineArt(h, { key, machine, className: "h-6" })
         : Icon(h, Monitor, "size-5");
     }
 

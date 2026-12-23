@@ -282,6 +282,11 @@ export const FleetRpcs = RpcGroup.make(
     error: Schema.Union([MachineNotFound, InvalidArchiveFolder]),
   }),
   Rpc.make("CreatePairingOffer", { success: PairingOffer, error: TailscaleServeUnavailable }),
+  Rpc.make("CreatePairingOfferFor", {
+    payload: { machineId: MachineId },
+    success: PairingOffer,
+    error: Schema.Union([TailscaleServeUnavailable, MachineNotFound]),
+  }),
 ).middleware(DashboardAuthentication);
 
 export const ActivityRpcs = RpcGroup.make(
