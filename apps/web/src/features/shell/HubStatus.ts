@@ -74,7 +74,9 @@ export const HubStatus = Html.component({
           tabindex: details ? "0" : undefined,
           "aria-describedby": details ? "hub-details" : undefined,
         })
-        .class("peer rounded-md text-sm text-ink-muted")
+        .class(
+          "peer rounded-md text-sm text-ink-muted max-lg:-mx-2 max-lg:-my-3 max-lg:px-2 max-lg:py-3",
+        )
         .children(
           h.span
             .key(status)
