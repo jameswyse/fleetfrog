@@ -142,7 +142,13 @@ async function startHub() {
 
   await Effect.runPromise(
     Effect.tryPromise({
-      try: () => fetch(`${url}/auth/session`),
+      try: async () => {
+        const { ok, status } = await fetch(`${url}/auth/session`);
+
+        if (!ok) {
+          throw new Error(`The hub answered ${status}.`);
+        }
+      },
       catch: () => `The hub did not start:\n${readFileSync(hubLog, "utf8")}`,
     }).pipe(
       Effect.retry({
@@ -242,31 +248,45 @@ async function caughtUp(agent: ChildProcess, times: number) {
   }
 }
 
-const firstHub = await startHub();
+async function setUpOwner() {
+  const code = execFileSync(process.execPath, ["apps/hub/src/command.ts", "set-up-code"], {
+    env: hubEnvironment,
+    encoding: "utf8",
+  })
+    .split("\n", 1)
+    .join("");
 
-const invitation = await withDashboard(url, (client) =>
-  Effect.gen(function* () {
-    yield* client.UpdatePolling({ patch: { idleStatusSeconds: 30, watchingStatusSeconds: 30 } });
-    const { code, certificateFingerprint } = yield* client.CreatePairingOffer();
+  const response = await fetch(`${url}/auth/set-up`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Origin: url },
+    body: JSON.stringify({ ...owner, code }),
+  });
 
-    return encodePairingString({ agentUrl, code, certificateFingerprint });
-  }),
+  const [cookie] = response.headers.getSetCookie();
+
+  if (!response.ok || cookie === undefined) {
+    throw new Error(`Could not set up the hub's owner: ${response.status}`);
+  }
+
+  return cookie.split(";", 1).join("");
+}
+
+const hub = await startHub();
+
+const invitation = await withDashboard(
+  url,
+  (client) =>
+    Effect.gen(function* () {
+      yield* client.UpdatePolling({ patch: { idleStatusSeconds: 30, watchingStatusSeconds: 30 } });
+      const { code, certificateFingerprint } = yield* client.CreatePairingOffer();
+
+      return encodePairingString({ agentUrl, code, certificateFingerprint });
+    }),
+  { cookie: await setUpOwner() },
 );
 
 await runCommand(binary, ["pair", invitation], environment);
 
-const signIn = await fetch(`${url}/auth/methods`, {
-  method: "POST",
-  headers: { "Content-Type": "application/json", Origin: url },
-  body: JSON.stringify({ _tag: "EnablePasswords", ...owner }),
-});
-
-if (!signIn.ok) {
-  throw new Error(`Could not turn on sign-in, which sessions need: ${signIn.status}`);
-}
-
-await stop(firstHub);
-const hub = await startHub();
 const startAgent = () => start(binary, ["run"], environment, agentLog);
 const agent = startAgent();
 
