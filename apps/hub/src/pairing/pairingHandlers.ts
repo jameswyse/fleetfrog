@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
+import { InvalidPairingCode, PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 
 import { AuditLog } from "../activity/auditLog.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
@@ -25,32 +25,38 @@ export const PairingHandlers = PairingRpcs.toLayer(
     return {
       Pair: ({ code, info, suggestedRoots }) =>
         Effect.gen(function* () {
-          const { owner } = yield* offers.redeem(code);
-
-          const machineId = MachineId.make(randomUUID());
+          const target = yield* offers.redeem(code);
           const { token, tokenHash } = issueAgentToken();
+          const pairedAt = yield* DateTime.now;
 
-          yield* sql.withTransaction(
-            Effect.gen(function* () {
-              yield* machines.create({
-                id: machineId,
-                tokenHash,
-                info,
-                discoveryRoots: suggestedRoots,
-                pairedAt: yield* DateTime.now,
-                owner,
-              });
+          const machineId =
+            target.kind === "KnownMachine" ? target.machineId : MachineId.make(randomUUID());
 
-              yield* audit.record(
-                {
-                  _tag: "MachinePaired",
-                  machineId,
-                  machineName: machineLabel({ customName: null, info }),
-                },
-                null,
-              );
-            }),
-          );
+          yield* sql
+            .withTransaction(
+              Effect.gen(function* () {
+                yield* target.kind === "KnownMachine"
+                  ? machines.pairAgain({ machineId, tokenHash, pairedAt })
+                  : machines.create({
+                      id: machineId,
+                      tokenHash,
+                      info,
+                      discoveryRoots: suggestedRoots,
+                      pairedAt,
+                      owner: target.owner,
+                    });
+
+                yield* audit.record(
+                  {
+                    _tag: "MachinePaired",
+                    machineId,
+                    machineName: machineLabel(yield* machines.find(machineId)),
+                  },
+                  null,
+                );
+              }),
+            )
+            .pipe(Effect.catchTag("MachineNotFound", () => Effect.fail(new InvalidPairingCode())));
           yield* feed.invalidate;
           yield* Effect.logInfo("Paired machine").pipe(Effect.annotateLogs({ machineId }));
 

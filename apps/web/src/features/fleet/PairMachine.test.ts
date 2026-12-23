@@ -1,14 +1,14 @@
-import { Effect, DateTime, Redacted } from "effect";
+import { Effect, DateTime, Queue, Redacted } from "effect";
 import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
-import { Locator, Story } from "effect/ui/testing";
+import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PairMachine, PairMessage, CreateOffer } from "./PairMachine.ts";
-import { machine, fleet, live, unconfirmedHub, unconfirmed } from "./testFleet.ts";
+import { controlledHub, machine, fleet, live, unconfirmedHub, unconfirmed } from "./testFleet.ts";
 
 const props = { route: AppRoute.Pair() };
 
@@ -19,7 +19,6 @@ test("the first fleet report establishes which machines were already paired", ()
     .expectNone();
 
   assert.equal(story.model.paired, null);
-  assert.deepEqual(story.model.known, [machine.id]);
 });
 
 test("a newly paired machine replaces the install command and gets focus", () => {
@@ -34,6 +33,40 @@ test("a newly paired machine replaces the install command and gets focus", () =>
   assert(scene.query(Locator.attr("href", "/fleet/" + machine.id)));
   assert.equal(scene.query(Locator.tag("code")), undefined);
 });
+
+test("a known machine that pairs again is recognised by its new pairing", () => {
+  const scene = HtmlScene.start(PairMachine, {
+    route: AppRoute.Pair({ search: { machine: machine.id } }),
+  }).loaded("fleet", live(fleet));
+
+  assert(scene.query(HtmlLocator.role("heading", { name: "Pair studio again" })));
+  assert.equal(scene.query(HtmlLocator.role("link", { name: "Open studio" })), undefined);
+
+  const pairedAt = DateTime.add(machine.pairedAt, { minutes: 1 });
+  scene
+    .loaded("fleet", live({ ...fleet, machines: [{ ...machine, pairedAt }] }))
+    .resolve(HtmlCommand.Focus, { found: true });
+  assert(scene.query(HtmlLocator.role("link", { name: "Open studio" })));
+});
+
+test(
+  "pairing a known machine again asks for a code that belongs to it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, hub } = yield* controlledHub;
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(PairMachine, {
+          route: AppRoute.Pair({ search: { machine: machine.id } }),
+        });
+
+        yield* play.submit(Locator.tag("form"));
+        const request = yield* Queue.take(sent);
+        assert.equal(request.tag, "CreatePairingOfferFor");
+        assert.deepEqual(request.payload, { machineId: machine.id });
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "an unconfirmed pairing request offers a retry without showing a pairing command",

@@ -1,6 +1,6 @@
 import { Clock, DateTime, Effect, Layer, Redacted, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, Subscription, UiSchema } from "effect/ui";
+import { Command, Component, Head, Subscription, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -9,11 +9,15 @@ import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { canCopy, copyText } from "#/ui/copyText.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
 import { agentInstallCommand } from "./agentInstaller.ts";
+import { unpairedMachine } from "./unpairedMachine.ts";
+
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 const openMachine = Html.ref("open-machine", "a");
 const Secret = Schema.Redacted(Schema.String);
@@ -47,39 +51,44 @@ export const PairMessage = UiSchema.TaggedEnum({
 });
 
 export class CreateOffer extends Command.Service<CreateOffer>()("web/CreateOffer", {
-  args: {},
+  args: { machineId: Schema.NullOr(MachineId) },
   success: PairMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
-      (hub) => () =>
-        hub
-          .write((client) => client.CreatePairingOffer())
-          .pipe(
-            Effect.match({
-              onFailure: ({ message }) => PairMessage.FailedCreation({ message }),
-              onSuccess: ({ endpoint, code, certificateFingerprint, expiresAt }) => {
-                const host = endpoint._tag === "DashboardHost" ? window.location.hostname : "";
+      (hub) =>
+        ({ machineId }) =>
+          hub
+            .write((client) =>
+              machineId === null
+                ? client.CreatePairingOffer()
+                : client.CreatePairingOfferFor({ machineId }),
+            )
+            .pipe(
+              Effect.match({
+                onFailure: ({ message }) => PairMessage.FailedCreation({ message }),
+                onSuccess: ({ endpoint, code, certificateFingerprint, expiresAt }) => {
+                  const host = endpoint._tag === "DashboardHost" ? window.location.hostname : "";
 
-                const agentUrl =
-                  endpoint._tag === "DashboardHost"
-                    ? endpoint.scheme + "://" + host + ":" + String(endpoint.port)
-                    : endpoint.url;
+                  const agentUrl =
+                    endpoint._tag === "DashboardHost"
+                      ? endpoint.scheme + "://" + host + ":" + String(endpoint.port)
+                      : endpoint.url;
 
-                const invite = encodePairingString({ agentUrl, code, certificateFingerprint });
+                  const invite = encodePairingString({ agentUrl, code, certificateFingerprint });
 
-                return PairMessage.CreatedCode({
-                  offer: {
-                    command: Redacted.make("fleetfrog pair " + invite),
-                    expiresAt,
-                    tailnet: endpoint._tag === "Tailnet",
-                    loopback: ["localhost", "127.0.0.1", "[::1]"].includes(host),
-                  },
-                });
-              },
-            }),
-          ),
+                  return PairMessage.CreatedCode({
+                    offer: {
+                      command: Redacted.make("fleetfrog pair " + invite),
+                      expiresAt,
+                      tailnet: endpoint._tag === "Tailnet",
+                      loopback: ["localhost", "127.0.0.1", "[::1]"].includes(host),
+                    },
+                  });
+                },
+              }),
+            ),
     ),
   );
 }
@@ -96,11 +105,14 @@ class CopyCommand extends Command.Service<CopyCommand>()("web/CopyCommand", {
 }
 
 const Model = Schema.Struct({
-  known: Schema.NullOr(Schema.Array(MachineId)),
+  pairings: Schema.NullOr(Schema.Array(Schema.String)),
   paired: Schema.NullOr(MachineId),
   pairing: Pairing,
   copy: Schema.NullOr(Copy),
 });
+
+const pairingOf = ({ id, pairedAt }: Machine) =>
+  id + "@" + String(DateTime.toEpochMillis(pairedAt));
 
 function copyKey(target: typeof Target.Type, pairing: typeof Pairing.Type, version: string) {
   if (target === "install") {
@@ -120,12 +132,14 @@ function instructions(
   h: Html.H<typeof PairMessage.Type>,
   model: typeof Model.Type,
   install: string | null,
+  known: Machine | undefined,
 ) {
   const clipboard = canCopy();
   const { pairing, copy } = model;
   const offer = pairing._tag === "Active" ? pairing.offer : null;
   const expired = pairing._tag === "Expired";
   const creating = h.isRunning(CreateOffer);
+  const name = known === undefined ? "the new machine" : machineLabel(known);
 
   const copyButton = (target: typeof Target.Type) =>
     clipboard &&
@@ -150,12 +164,17 @@ function instructions(
 
   return [
     h.p("If you built the hub from source, build the agent from the same revision."),
-    install !== null && h.p("For a released hub, install the agent on the new machine."),
+    install !== null &&
+      h.p(
+        known === undefined
+          ? "For a released hub, install the agent on the new machine."
+          : `If ${name} doesn't have the agent, install it first.`,
+      ),
     install !== null && commandBox(h, install),
     install !== null && copyButton("install"),
     failed("install"),
     h.p(
-      "Create a code, then run the pairing command on the new machine. The code works once and expires in 10 minutes.",
+      `Create a code, then run the pairing command on ${name}. The code works once and expires in 10 minutes.`,
     ),
     !clipboard && h.p.class("text-ink-muted").children("Select the text to copy it."),
     offer === null &&
@@ -213,7 +232,7 @@ export const PairMachine = Html.component({
   },
 })
   .make({
-    init: () => ({ known: null, paired: null, pairing: Pairing.Idle(), copy: null }),
+    init: () => ({ pairings: null, paired: null, pairing: Pairing.Idle(), copy: null }),
     subscriptions: ({ model }) => [
       model.pairing._tag === "Active" &&
         Subscription.make(
@@ -236,13 +255,14 @@ export const PairMachine = Html.component({
           return $.model;
         }
 
-        const { known, paired, copy } = $.model;
+        const { pairings, paired, copy } = $.model;
 
-        if (known === null) {
-          return $.evolve({ known: fleet.machines.map((machine) => machine.id) });
+        if (pairings === null) {
+          return $.evolve({ pairings: fleet.machines.map(pairingOf) });
         }
 
-        const id = fleet.machines.find((machine) => !known.includes(machine.id))?.id ?? null;
+        const id =
+          fleet.machines.find((machine) => !pairings.includes(pairingOf(machine)))?.id ?? null;
 
         if (id === paired) {
           return copy?.target === "install" && copy.key !== fleet.hubVersion
@@ -260,7 +280,7 @@ export const PairMachine = Html.component({
         $.evolve({
           pairing: $.model.pairing._tag === "Failed" ? Pairing.Idle() : $.model.pairing,
           copy: null,
-        }).run(CreateOffer.make({})),
+        }).run(CreateOffer.make({ machineId: $.props.route.search.machine ?? null })),
       CreatedCode: ($, { offer }) =>
         $.model.paired === null
           ? $.evolve({ pairing: Pairing.Active({ offer }), copy: null })
@@ -310,8 +330,28 @@ export const PairMachine = Html.component({
           : $.model;
       },
     },
+    head: ({ props, queries }) => {
+      const known = currentFleet(queries.fleet)?.machines.find(
+        ({ id }) => id === props.route.search.machine,
+      );
+
+      return known === undefined
+        ? []
+        : [Head.title(`Pair ${machineLabel(known)} again · FleetFrog`)];
+    },
     view: (h, model) => {
       const fleet = currentFleet(h.queries.fleet);
+      const again = h.props.route.search.machine;
+      const known = fleet?.machines.find(({ id }) => id === again);
+
+      if (again !== undefined && fleet === null) {
+        return waitingForHub(h, h.queries.fleet, "page");
+      }
+
+      if (again !== undefined && known === undefined) {
+        return unpairedMachine(h);
+      }
+
       const machine = fleet?.machines.find((item) => item.id === model.paired);
       const waiting = model.pairing._tag === "Active" ? "Waiting for the machine to pair…" : "";
 
@@ -319,10 +359,24 @@ export const PairMachine = Html.component({
         h.h2
           .attrs({ tabindex: "-1", autofocus: "" })
           .class("text-2xl font-semibold tracking-tight")
-          .children("Add a machine"),
+          .children(known === undefined ? "Add a machine" : `Pair ${machineLabel(known)} again`),
+        known === undefined &&
+          machine === undefined &&
+          fleet !== null &&
+          fleet.machines.length > 0 &&
+          h.p
+            .class("text-ink-muted")
+            .children(
+              "If the machine is already in Fleet, open its settings and choose Pair again, so it keeps its name, settings and history.",
+            ),
+        known !== undefined &&
+          machine === undefined &&
+          h.p
+            .class("text-ink-muted")
+            .children(`${machineLabel(known)} keeps its name, settings and history.`),
         h.div.class("space-y-4 rounded-xl border border-line bg-surface p-5").children(
           machine === undefined
-            ? instructions(h, model, fleet && agentInstallCommand(fleet.hubVersion))
+            ? instructions(h, model, fleet && agentInstallCommand(fleet.hubVersion), known)
             : null,
           h.p
             .attr("role", "status")
@@ -331,7 +385,13 @@ export const PairMachine = Html.component({
               machine !== undefined &&
                 h.span.class("font-semibold").children(machineLabel(machine)),
               machine !== undefined
-                ? " is paired. Its repositories appear on the Repos page after its first scan."
+                ? known === undefined
+                  ? " is paired. Its repositories appear on the Repos page after its first scan."
+                  : [
+                      " is paired again. To connect it, run ",
+                      h.code.class("font-mono text-[13px]").children("fleetfrog service install"),
+                      " on it.",
+                    ]
                 : model.pairing._tag === "Expired"
                   ? "This code has expired. Create a new code to pair."
                   : waiting,
