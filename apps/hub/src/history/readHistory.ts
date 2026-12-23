@@ -1,12 +1,12 @@
-import { Array, Effect, Schema, Struct } from "effect";
+import { Array, Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
   SearchResults,
-  SessionList,
   SessionMatches,
   SessionPage,
   eventsPerWindow,
+  historyPageSize,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
@@ -25,16 +25,7 @@ import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 
 import type { HistoryReader } from "./visibleHistory.ts";
 
-const hitsPerPage = 50;
-
-const decodeHits = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      ...SearchResults.fields.hits.value.fields,
-      startedAt: SessionList.fields.sessions.value.fields.startedAt,
-    }),
-  ),
-);
+const decodeHits = Schema.decodeUnknownEffect(SearchResults.fields.hits);
 
 const decodeMatches = Schema.decodeUnknownEffect(SessionMatches);
 
@@ -49,7 +40,7 @@ const decodePage = Schema.decodeUnknownEffect(
 
 export const searchHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { text, project, session, before }: HistoryRead["Search"],
+  { text, project, session, before, limit = historyPageSize }: HistoryRead["Search"],
 ) {
   const sql = yield* SqlClient.SqlClient;
   const { offset, snippet } = matchedText(sql, text);
@@ -66,13 +57,14 @@ export const searchHistory = Effect.fnUntraced(function* (
   const readHits = (matches: Statement.Fragment) =>
     sql`with page as (
       select * from (
-        select s.*,m.ordinal
+        select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.title,s.events,s.target,
+          s.parent,s.sender,s.starter,m.ordinal
         from retained_history_sessions s join ${matches} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
-      ) s order by ${newestFirst(sql)},s.ordinal limit ${hitsPerPage + 1}
+      ) s order by ${newestFirst(sql)},s.ordinal limit ${limit + 1}
     )
-    select e.id::text,s.project,s.tool,s.session,s.ordinal,e.kind,${offset} as "offset",
-      ${snippet} as snippet,s.events<s.target as incomplete,s.title,${startedBy(sql, reader)},
+    select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,${offset} as "offset",
+      ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
       ${isoTime(sql, sql`s.started_at`)} as "startedAt"
     from page s join history_events e using(owner,session,ordinal)
     order by ${newestFirst(sql)},s.ordinal`.pipe(Effect.flatMap(decodeHits));
@@ -86,20 +78,20 @@ export const searchHistory = Effect.fnUntraced(function* (
             visible,
             text,
             remaining: { sessions, events: unread(sql`e.ordinal`) },
-            matchesPerSession: hitsPerPage + 1,
-            limit: hitsPerPage + 1,
+            matchesPerSession: limit + 1,
+            limit: limit + 1,
           },
           readHits,
         )
   ).pipe(runSearch);
 
-  const hits = found.slice(0, hitsPerPage);
+  const hits = found.slice(0, limit);
   const last = hits.at(-1);
 
   return {
-    hits: hits.map(Struct.omit(["startedAt"])),
+    hits,
     before:
-      last && found.length > hitsPerPage
+      last && found.length > limit
         ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}`
         : null,
   };

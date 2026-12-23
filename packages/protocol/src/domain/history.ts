@@ -87,8 +87,6 @@ export type Event = typeof Event.Type;
 
 export const ProjectId = uuid;
 
-const eventId = Schema.String.check(Schema.isPattern(/^[1-9][0-9]{0,18}$/));
-
 const sessionCursor = Schema.String.check(
   Schema.isPattern(
     /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
@@ -128,6 +126,12 @@ const listed = {
 const chosen = <Item extends Schema.Top>(item: Item, most: number) =>
   Schema.optionalKey(Schema.NonEmptyArray(item).check(Schema.isMaxLength(most)));
 
+export const historyPageSize = 50;
+
+const pageSize = Schema.optionalKey(
+  Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: historyPageSize })),
+);
+
 export const windowSize = 8192;
 export const eventsPerWindow = 20;
 
@@ -144,6 +148,7 @@ export const HistoryRead = {
     tools: chosen(HistoryTool, HistoryTool.literals.length),
     startedBy: Schema.optionalKey(Schema.NullOr(SessionId)),
     before: Schema.optionalKey(sessionCursor),
+    limit: pageSize,
   }),
   SessionCounts: Schema.Struct(listed),
   RecentSessions: Schema.Struct({ project: ProjectId }),
@@ -155,6 +160,7 @@ export const HistoryRead = {
     project: Schema.optionalKey(ProjectId),
     session: Schema.optionalKey(SessionId),
     before: Schema.optionalKey(matchCursor),
+    limit: pageSize,
   }),
   SessionMatches: Schema.Struct({ session: SessionId, text: phrase }),
   Session: Schema.Struct({
@@ -180,10 +186,11 @@ const lineage = { title, startedBy: Schema.NullOr(StartedBy) };
 
 const Hit = Schema.Struct({
   ...lineage,
-  id: eventId,
   tool: HistoryTool,
   project: Schema.NullOr(ProjectId),
+  machine: Schema.String,
   session: SessionId,
+  startedAt: common.at,
   ordinal: Count,
   kind: Schema.String,
   offset: Count,

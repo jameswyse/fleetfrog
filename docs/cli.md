@@ -1,6 +1,8 @@
 # Use projects and sessions from a terminal or an MCP client
 
-`fleetfrog-cli` runs both clients. It requires Node 26. The separate `fleetfrog` command runs the machine agent.
+`fleetfrog-cli` runs commands in a terminal and a local MCP server. It requires Node 26. The separate `fleetfrog` command runs the machine agent.
+
+To connect an MCP client without installing anything on its machine, [use the hub's MCP address](mcp.md).
 
 ## Install or update
 
@@ -78,13 +80,13 @@ Moving or purging a session leaves the record in its original project. Purging r
 fleetfrog-cli machines
 ```
 
-Narrow `history-sessions` by machine, agent, day or text to find an earlier session. `--from` and `--to` are the first and last days a session could have started, and both count. Days are in your computer's time zone, or the one you name, such as `--time-zone Australia/Brisbane`.
+Narrow `history-sessions` by machine, agent, day or text to find an earlier session. `--from` and `--to` are the first and last days a session could have started, and both count. Days are in your computer's time zone, or the one you name, such as `--time-zone Australia/Brisbane`. The command returns 10 sessions. Set `--limit` for up to 50, or pass the returned `before` value as `--before` for the next page.
 
 ```bash
 fleetfrog-cli history-sessions --agent claude-code --from 2026-12-01 --to 2026-12-07 --text 'connector clearance'
 ```
 
-Each session has a `title` that says what it was asked to do, and shows when it was last active. When you search for text, `match` names the first event that contains it. Pass its `ordinal` to `history-session` as `--from` to read from there. To find every match in that session, search inside it.
+Each session has a `title` that says what it was asked to do, with its project, machine, folder and when it was last active. `link` opens it in the dashboard. When you search for text, `match` names the first event that contains it, and `link` opens the session there. Pass the match's `ordinal` to `history-session` as `--from` to read from it in the terminal. To find every match in that session, search inside it.
 
 ```bash
 read -r -p 'Session ID: ' session

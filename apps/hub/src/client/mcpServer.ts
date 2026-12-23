@@ -1,0 +1,151 @@
+import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
+
+import { Effect, Layer } from "effect";
+import { McpProtocol, McpSchema, McpServer } from "effect/ai";
+import {
+  Headers,
+  HttpEffect,
+  HttpRouter,
+  HttpServerRequest,
+  HttpServerResponse,
+} from "effect/http";
+import { RpcTest } from "effect/rpc";
+
+import { clientTools, mcpServer } from "@fleetfrog/client-tools/mcpTools";
+import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
+import { ClientRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
+
+import packageJson from "../../package.json" with { type: "json" };
+import { HistoryHandlers } from "../history/historyHandlers.ts";
+import { requestOrigin } from "../http/requestOrigin.ts";
+import { rpcStorage } from "../persistence/storageFailure.ts";
+import { authenticateClient, ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
+import { ProjectHandlers } from "./projectHandlers.ts";
+
+import type { SqlClient } from "effect/sql";
+
+const sessionHeader = "mcp-session-id";
+
+function sealSessions() {
+  const key = randomBytes(32);
+
+  const seal = (session: string, authorization: string) =>
+    `${session}.${createHmac("sha256", key).update(`${session}\n${authorization}`).digest("hex")}`;
+
+  const open = (sealed: string, authorization: string) => {
+    const [session = ""] = sealed.split(".");
+    const expected = Buffer.from(seal(session, authorization));
+    const actual = Buffer.from(sealed);
+
+    return actual.length === expected.length && timingSafeEqual(actual, expected) ? session : null;
+  };
+
+  return { seal, open };
+}
+
+const unauthorized = HttpServerResponse.text("Send a valid bearer token.", {
+  status: 401,
+  headers: { "www-authenticate": "Bearer" },
+});
+
+const unavailable = HttpServerResponse.text("The hub couldn't check the token. Try again.", {
+  status: 503,
+});
+
+const unknownSession = HttpServerResponse.jsonUnsafe(
+  {
+    jsonrpc: "2.0",
+    id: null,
+    error: {
+      code: McpSchema.INVALID_REQUEST_ERROR_CODE,
+      message: "Unknown or expired session. Send initialize to start a new one.",
+    },
+  },
+  { status: 404 },
+);
+
+const BearerOnly = HttpRouter.middleware(
+  Effect.gen(function* () {
+    const context = yield* Effect.context<SqlClient.SqlClient>();
+    const { seal, open } = sealSessions();
+
+    return (serve) =>
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const { authorization, [sessionHeader]: sealed } = request.headers;
+
+        if (authorization === undefined) {
+          return unauthorized;
+        }
+
+        yield* authenticateClient(authorization).pipe(Effect.provideContext(context), rpcStorage);
+
+        const session = sealed === undefined ? undefined : open(sealed, authorization);
+
+        if (session === null) {
+          return unknownSession;
+        }
+
+        const headers =
+          session === undefined
+            ? request.headers
+            : Headers.set(request.headers, sessionHeader, session);
+
+        const response = yield* serve.pipe(
+          Effect.provideService(HttpServerRequest.HttpServerRequest, request.modify({ headers })),
+        );
+
+        yield* HttpEffect.appendPreResponseHandler((_, sent) => {
+          const started = sent.headers[sessionHeader];
+
+          return Effect.succeed(
+            HttpServerResponse.setHeaders(sent, {
+              "cache-control": "no-store",
+              ...(started && { [sessionHeader]: seal(started, authorization) }),
+            }),
+          );
+        });
+
+        return response;
+      }).pipe(
+        Effect.catchTags({
+          Denied: () => Effect.succeed(unauthorized),
+          StorageUnavailable: () => Effect.succeed(unavailable),
+        }),
+      );
+  }),
+).layer;
+
+const Unserved = HttpRouter.add("*", `${mcpPath}/*`, HttpServerResponse.empty({ status: 404 }));
+
+const McpRoutes = Layer.unwrap(
+  Effect.gen(function* () {
+    const client = yield* RpcTest.makeClient(ClientRpcs, {
+      flatten: true,
+      disableFatalDefects: true,
+    });
+
+    return McpServer.layerHttp({
+      ...mcpServer,
+      version: packageJson.version,
+      path: mcpPath,
+      protocols: [
+        McpProtocol.v2026_07_28,
+        McpProtocol.v2025_11_25,
+        McpProtocol.v2025_06_18,
+        McpProtocol.v2025_03_26,
+      ],
+      allowSubscriptions: false,
+      registrations: clientTools(
+        HttpServerRequest.HttpServerRequest.pipe(
+          Effect.map((request) => ({ client, origin: requestOrigin(request) })),
+        ),
+      ),
+    });
+  }),
+);
+
+export const HubMcpServer = Layer.merge(McpRoutes, Unserved).pipe(
+  Layer.provide([BearerOnly, ProjectHandlers, HistoryHandlers, ClientAuthenticationLive]),
+  Layer.orDie,
+);
