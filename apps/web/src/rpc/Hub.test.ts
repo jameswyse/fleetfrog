@@ -19,7 +19,7 @@ import { DashboardRpcs, Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { makeHubClient } from "./Hub.ts";
+import { makeHubClient, statusAfterDisconnect } from "./Hub.ts";
 import { testDashboard } from "./testDashboard.ts";
 
 import type { DashboardClient } from "./dashboardClient.ts";
@@ -288,3 +288,22 @@ test(
     }),
   ),
 );
+
+const closedWith = (code: number) =>
+  Exit.fail(new RpcClientError.RpcClientError({ reason: new Socket.SocketCloseError({ code }) }));
+
+const refused = Exit.fail(
+  new RpcClientError.RpcClientError({
+    reason: new Socket.SocketOpenError({ kind: "Unknown", cause: new Error("refused") }),
+  }),
+);
+
+test("a hub that shut down is restarting until it answers, and a lost one is unreachable", () => {
+  const stopped = statusAfterDisconnect(closedWith(1001), "Live");
+  assert.equal(stopped, "Restarting");
+  assert.equal(statusAfterDisconnect(refused, stopped), "Restarting");
+
+  const lost = statusAfterDisconnect(closedWith(1006), "Live");
+  assert.equal(lost, "Reconnecting");
+  assert.equal(statusAfterDisconnect(refused, lost), "Reconnecting");
+});
