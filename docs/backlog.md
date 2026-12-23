@@ -148,7 +148,7 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 
 ## Networking and platforms
 
-- **Project updates over the WebSocket.** Each visible tab on Projects, Sessions, the Library, Usage or a machine's page holds a streaming HTTP request, `WatchProjects`, beside its WebSocket. Browsers allow six HTTP/1.1 connections to one address, so with six dashboard windows visible at once over plain HTTP, the hub's pages stop loading in that browser. Move `WatchProjects` to the WebSocket, which that limit doesn't count.
+- **Project updates over the WebSocket.** Each visible tab on Projects, Sessions, the Library, Usage or a machine's Overview holds a streaming HTTP request, `WatchProjects`, beside its WebSocket. Browsers allow six HTTP/1.1 connections to one address, so with six dashboard windows visible at once over plain HTTP, the hub's pages stop loading in that browser. Move `WatchProjects` to the WebSocket, which that limit doesn't count.
 - **Windows**, maybe.
 - **Agents after logout on macOS.** launchd agents stop when the user logs out.
 
