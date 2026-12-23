@@ -1,4 +1,4 @@
-import { Deferred, Effect, Latch, Layer, Ref, Schema, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Layer, Ref, Schema, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -911,25 +911,33 @@ const renamed = (name: string, revision: number): Snapshot => ({
 
 const countedProjects = Effect.gen(function* () {
   const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
-  const reachable = yield* Latch.make(true);
+  const starting = yield* Ref.make(false);
   const open = yield* Ref.make(0);
 
   const watch = () =>
     Stream.unwrap(
-      Effect.acquireRelease(
-        Ref.update(open, (count) => count + 1),
-        () => Ref.update(open, (count) => count - 1),
-      ).pipe(Effect.andThen(Latch.await(reachable)), Effect.as(SubscriptionRef.changes(state))),
+      Effect.gen(function* () {
+        if (yield* Ref.get(starting)) {
+          return yield* new ProjectsUnavailable();
+        }
+
+        yield* Effect.acquireRelease(
+          Ref.update(open, (count) => count + 1),
+          () => Ref.update(open, (count) => count - 1),
+        );
+
+        return SubscriptionRef.changes(state);
+      }),
     );
 
-  return { state, reachable, open, watch };
+  return { state, starting, open, watch };
 });
 
 test(
   "a background tab gives its connection back, and keeps its page until it has caught up",
   testEffect(() =>
     Effect.gen(function* () {
-      const { state, reachable, open, watch } = yield* countedProjects;
+      const { state, starting, open, watch } = yield* countedProjects;
 
       const { play } = yield* openPage(
         projectLayer({ watch, save: () => Effect.die("Unexpected project change") }),
@@ -945,24 +953,25 @@ test(
       assert.equal(play.root.text(), before);
 
       yield* SubscriptionRef.set(state, renamed("Garden", 2));
-      yield* Latch.close(reachable);
+      yield* Ref.set(starting, true);
       yield* TestHost.setVisible(true);
       yield* TestHost.settle;
-      assert.equal(yield* Ref.get(open), 1);
       assert.equal(play.root.text(), before);
 
-      yield* Latch.open(reachable);
-      yield* TestHost.settle;
+      yield* Ref.set(starting, false);
+      yield* TestClock.adjust("3 seconds");
       yield* play.expect(HtmlLocator.role("heading", { name: "Garden" })).toExist();
+      assert.equal(yield* Ref.get(open), 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "a tab opened in the background loads its page and gives its connection back",
+  "a tab opened in the background while the hub starts loads its page and gives its connection back",
   testEffect(() =>
     Effect.gen(function* () {
-      const { open, watch } = yield* countedProjects;
+      const { starting, open, watch } = yield* countedProjects;
+      yield* Ref.set(starting, true);
       yield* TestHost.setVisible(false);
 
       const { play } = yield* openPage(
@@ -970,6 +979,8 @@ test(
       );
 
       yield* TestHost.settle;
+      yield* Ref.set(starting, false);
+      yield* TestClock.adjust("3 seconds");
       yield* play.expect(HtmlLocator.role("heading", { name: "Orchard" })).toExist();
       assert.equal(yield* Ref.get(open), 0);
     }).pipe(Effect.provide(TestHost.layer())),

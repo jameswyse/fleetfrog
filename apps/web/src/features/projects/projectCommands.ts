@@ -45,7 +45,9 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
       );
 
       return tabVisible.pipe(
-        Stream.switchMap((visible) => (visible ? updates : Stream.take(updates, 1))),
+        Stream.switchMap((visible) =>
+          visible ? updates : Stream.takeUntil(updates, (snapshot) => snapshot !== null),
+        ),
         Stream.map(
           (snapshot) =>
             snapshot && {
