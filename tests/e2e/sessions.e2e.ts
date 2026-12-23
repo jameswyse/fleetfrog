@@ -6,6 +6,7 @@ import { expect } from "e2e";
 
 import { findSessions } from "../../tools/e2e/mcpClient.ts";
 import { fixturePaths } from "../../tools/e2e/repositories.ts";
+import { openPage, openSettings } from "./testFleet.ts";
 import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
@@ -43,13 +44,12 @@ testOwner(
     recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/history?view=sources`);
     await expect(screen.getByRole("table", { name: /Session collection/ })).toBeVisible();
-    await link(screen, "Sessions").first().click();
+    await openPage(screen, "Sessions");
     await waitUntilCollected(
       browser,
       screen.getByRole("link", { name: /Find the failing revision/ }),
     );
-    await link(screen, "Settings").click();
-    await link(screen, "Clients").click();
+    await openSettings(screen, "Clients");
     await button(screen, "Create token").click();
     await screen.getByRole("textbox", { name: "Client name" }).fill("Orchard reader");
     await screen.getByRole("radio", { name: "All projects" }).check();
@@ -92,7 +92,7 @@ testOwner(
     await waitUntilCollected(browser, session);
     await expect(session).toContainText("No project");
 
-    await link(screen, "Projects").click();
+    await openPage(screen, "Projects");
     await button(screen, "Create from repositories").click();
     const dialog = screen.getByRole("dialog", { name: "Create projects from repositories" });
     await expect(dialog.getByRole("listitem").first()).toContainText("1 session");
@@ -103,10 +103,10 @@ testOwner(
     await expect(link(screen, "clone-project")).toBeVisible();
     await expect(screen.getByRole("heading", { name: "Projects", level: 1 })).toBeFocused();
 
-    await link(screen, "Sessions").click();
+    await openPage(screen, "Sessions");
     await expect(session).toContainText("clean-project");
 
-    await link(screen, "Projects").click();
+    await openPage(screen, "Projects");
     await link(screen, "clean-project").click();
     await expect(screen.getByRole("heading", { name: "Recent sessions" })).toBeVisible();
     await session.click();
@@ -120,7 +120,7 @@ testOwner(
     recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
-    await link(screen, "Sessions").first().click();
+    await openPage(screen, "Sessions");
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
     await waitUntilCollected(browser, session);
     await session.click();
@@ -134,7 +134,7 @@ testOwner(
     await expect(dialog).toBeHidden();
     await expect(screen.getByText("Orchard", { exact: true })).toBeVisible();
 
-    await link(screen, "Projects").click();
+    await openPage(screen, "Projects");
     await link(screen, "Orchard").click();
     await link(screen, "Links").click();
     await expect(screen.getByRole("button", { name: /1 copy of clean-project/ })).toBeVisible();
@@ -152,7 +152,7 @@ testOwner(
     recordCodexSession(fleet.directory);
 
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
-    await link(screen, "Sessions").first().click();
+    await openPage(screen, "Sessions");
     await waitUntilCollected(browser, session);
     await expect(session).toContainText("Fixed by switching to revision two.");
 
@@ -203,15 +203,14 @@ testOwner(
     await browser.goto(`${fleet.url}/sessions`);
     await session.click();
 
-    await link(screen, "Settings").click();
-    await link(screen, "Sessions").last().click();
+    await openSettings(screen, "Sessions");
     const collected = screen.getByRole("row").filter({ hasText: "1 collected" });
     const codex = collected.getByRole("checkbox", { name: /Codex/ });
     await codex.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
     await expect(codex).not.toBeChecked();
-    await link(screen, "Sessions").first().click();
+    await openPage(screen, "Sessions");
     await session.click();
 
     await button(screen, "Session options").click();
@@ -292,8 +291,7 @@ testOwner(
     await waitUntilCollected(browser, session);
     await session.click();
     await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
-    await link(screen, "Settings").click();
-    await link(screen, "Sessions").last().click();
+    await openSettings(screen, "Sessions");
     const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
     const deepseek = machine.getByRole("checkbox", { name: /DeepSeek/ });
     await expect(deepseek).toBeChecked();
@@ -328,8 +326,7 @@ testOwner(
       await session.click();
       await expect(screen.getByText(/200 tokens/)).toBeVisible();
       await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
-      await link(screen, "Settings").click();
-      await link(screen, "Sessions").last().click();
+      await openSettings(screen, "Sessions");
       const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
       const grok = machine.getByRole("checkbox", { name: /Grok Build/ });
       await expect(grok).toBeChecked();

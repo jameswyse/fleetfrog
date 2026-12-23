@@ -44,10 +44,6 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
 - **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
 
-## Settings
-
-- **Navigation on phones.** The full list of Settings pages pushes the selected form below the first screen. Collapse the list on phones and keep the current page name visible.
-
 ## Shared dashboard parts
 
 - **One searchable checklist.** `GroupEditor`, the repository `GroupDialog`, `RepositoryPicker` and `ProjectsFromRepositories` each have their own search box, Enter handling, scrolling list and "nothing matches" text. Move them to one view in `ui/`. Keep the two group editors' saves apart, because repository groups merge into a layout with a revision.

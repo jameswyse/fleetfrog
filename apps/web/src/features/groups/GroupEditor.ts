@@ -251,7 +251,7 @@ export const GroupEditor = Html.component({
                             { preventDefault: true },
                           )
                           .class(
-                            "min-h-10 w-full bg-canvas ps-9 pe-3 text-base focus-visible:-outline-offset-2 sm:text-sm",
+                            "min-h-10 w-full bg-canvas ps-9 pe-3 text-sm focus-visible:-outline-offset-2",
                           ),
                       ),
                     h.ul.class("max-h-60 overflow-auto overscroll-contain").children(

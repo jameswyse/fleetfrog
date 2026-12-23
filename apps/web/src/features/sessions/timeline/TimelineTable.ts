@@ -85,7 +85,7 @@ export function timelineTable<M>({
         { preventDefault: true },
       )
       .class(
-        "flex min-h-8 min-w-0 flex-1 scroll-mt-46 scroll-mb-[calc(var(--covered)+3rem)] items-center gap-1.5 text-start focus-visible:outline-0 after:pointer-events-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink @timeline:scroll-mb-[calc(var(--covered)+1rem)] lg:scroll-mt-32",
+        "flex min-h-8 min-w-0 flex-1 scroll-mt-32 scroll-mb-[calc(var(--covered)+3rem)] items-center gap-1.5 text-start focus-visible:outline-0 after:pointer-events-none after:absolute after:inset-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink @timeline:scroll-mb-[calc(var(--covered)+1rem)]",
       );
 
     return h.tr

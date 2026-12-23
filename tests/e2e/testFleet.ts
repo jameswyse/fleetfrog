@@ -37,6 +37,45 @@ export function selectedWorkingTree(screen: Screen, branch: string) {
     .getByRole("button", { name: startingWith(branch), expanded: true });
 }
 
+export async function mainNavigation(screen: Screen) {
+  await expect(screen.getByRole("banner")).toBeVisible();
+
+  const menu = screen.getByRole("button", { name: /^(Menu|.+, menu)(, updates available)?$/ });
+
+  if (await menu.isVisible()) {
+    await menu.click();
+  }
+
+  return screen.getByRole("navigation", { name: "Main", exact: true });
+}
+
+export async function settingsNavigation(screen: Screen) {
+  const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
+
+  await expect(settings).toBeVisible();
+
+  const closedList = settings.getByRole("button", {
+    name: "All settings",
+    exact: true,
+    expanded: false,
+  });
+
+  if (await closedList.isVisible()) {
+    await closedList.click();
+  }
+
+  return settings;
+}
+
+export async function openPage(screen: Screen, name: string) {
+  await (await mainNavigation(screen)).getByRole("link", { name, exact: true }).click();
+}
+
+export async function openSettings(screen: Screen, name: string) {
+  await openPage(screen, "Settings");
+  await (await settingsNavigation(screen)).getByRole("link", { name, exact: true }).click();
+}
+
 export function fleetSnapshot() {
   return withDashboard(dashboardUrl(), (client) =>
     client.WatchFleet().pipe(fleetsFrom, Stream.runHead, Effect.map(Option.getOrThrow)),

@@ -5,6 +5,7 @@ import path from "node:path";
 import { expect } from "e2e";
 
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
+import { openPage } from "./testFleet.ts";
 import { button, link, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
@@ -71,7 +72,7 @@ testOwner(
     await link(screen, "trash").click();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
-    await link(screen, "Library").click();
+    await openPage(screen, "Library");
     await expect(screen.getByRole("link", { name: /^Pump lid/ })).toBeVisible();
   },
 );

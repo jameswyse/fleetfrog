@@ -99,7 +99,7 @@ export const CopyLink = Html.component({
                   .attrs({ type: "text", readonly: "", "aria-label": "Link", dir: "ltr" })
                   .value(outcome.address)
                   .class(
-                    "min-h-9 w-full rounded-md border border-line bg-canvas px-2 font-mono text-base sm:text-xs",
+                    "min-h-9 w-full rounded-md border border-line bg-canvas px-2 font-mono text-xs",
                   ),
               ),
         ],

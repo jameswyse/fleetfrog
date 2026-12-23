@@ -168,7 +168,7 @@ export const IgnoredBranches = Html.component({
                   id: "new-ignored-branch",
                   input: h.input.ref(input),
                   label: "Branch to ignore",
-                  placeholder: "Add a branch, such as release",
+                  placeholder: "release",
                   onInput: (value) => BranchMessage.ChangedDraft({ value }),
                   onSubmit: BranchMessage.SubmittedBranch(),
                 }),

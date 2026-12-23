@@ -55,7 +55,7 @@ export const periodNames = {
 const searchableProjects = 8;
 
 const fieldInput =
-  "mt-1 block min-h-9 w-full rounded-md border border-line bg-surface px-2 text-base sm:text-sm";
+  "mt-1 block min-h-9 w-full rounded-md border border-line bg-surface px-2 text-sm";
 
 export function listOrNothing<Item>(items: ReadonlyArray<Item>) {
   return items.length > 0 ? items : undefined;

@@ -3,6 +3,7 @@ import { expect } from "e2e";
 import { owner } from "../../tools/e2e/environment.ts";
 import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
+import { mainNavigation, openPage, settingsNavigation } from "./testFleet.ts";
 import { setUpOwner, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
@@ -127,11 +128,9 @@ testOwner(
       { fleet, browser, screen },
       { email: "regular@e2e.example.test", password: userPassword },
     );
-    await expect(
-      screen
-        .getByRole("navigation", { name: "Main", exact: true })
-        .getByRole("link", { name: "Fleet", exact: true }),
-    ).toHaveCount(0);
+    const sections = await mainNavigation(screen);
+    await expect(sections.getByRole("link", { name: "Repos", exact: true })).toBeVisible();
+    await expect(sections.getByRole("link", { name: /^Fleet/ })).toHaveCount(0);
     await screen.getByRole("button", { name: /^Account menu/ }).click();
     await screen.getByRole("link", { name: "Trash", exact: true }).click();
     await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
@@ -147,18 +146,19 @@ testOwner(
     ).toHaveCount(0);
 
     await browser.goto(`${fleet.url}/repos`);
-    await screen
-      .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("link", { name: "Settings", exact: true })
-      .click();
+    await openPage(screen, "Settings");
     await expect(screen.getByRole("heading", { name: "Sessions", exact: true })).toBeVisible();
     await expect(screen.getByRole("button", { name: "Download purges.json" })).toBeVisible();
     await expect(screen.getByRole("table")).toHaveCount(0);
-    const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
+    const settings = await settingsNavigation(screen);
     await expect(settings.getByRole("link")).toHaveCount(4);
     await settings.getByRole("link", { name: "Clients", exact: true }).click();
     await expect(screen.getByRole("button", { name: "Create token" })).toBeVisible();
-    await settings.getByRole("link", { name: "Audit log", exact: true }).click();
+    await (
+      await settingsNavigation(screen)
+    )
+      .getByRole("link", { name: "Audit log", exact: true })
+      .click();
     await expect(screen.getByRole("heading", { name: "Audit log", exact: true })).toBeVisible();
     await expect(screen.getByRole("table")).toBeVisible();
     await expect(screen.getByRole("table")).not.toContainText("E2E regular user");

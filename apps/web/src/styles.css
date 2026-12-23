@@ -56,7 +56,7 @@
   --atlassian-69: #4c9aff;
   --atlassian-48: #0052cc;
 
-  /* The main header's height once it fits on one row, so panels can sit just below it. */
+  /* The main header's height, so panels can sit just below it. */
   --app-header-height: 3.8125rem;
 
   --loading-delay: 1s;
@@ -218,7 +218,7 @@
     outline-offset: 2px;
   }
 
-  h1[autofocus]:focus-visible {
+  :is(h1, h2)[autofocus]:focus-visible {
     outline: none;
   }
 
@@ -254,6 +254,14 @@
 @media (prefers-reduced-motion: no-preference) {
   .rise-in {
     animation: rise-in 500ms cubic-bezier(0.2, 0, 0, 1) both;
+  }
+}
+
+@media (pointer: coarse) {
+  input,
+  select,
+  textarea {
+    font-size: 1rem;
   }
 }
 

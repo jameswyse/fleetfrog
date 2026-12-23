@@ -93,7 +93,7 @@ export function OverviewSidebar<M, R>(
     ),
     h.div
       .class(
-        "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-11.3rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
+        "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
           sidebarList.scroller +
           " " +
           (listed ? "" : "max-md:hidden"),
