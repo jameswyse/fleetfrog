@@ -232,6 +232,14 @@ export const LibrarySettings = Html.component({
                     }),
                   ],
                 }),
+                AsyncResult.isFailure(missing) &&
+                  h.p
+                    .key("unchecked")
+                    .attr("role", "status")
+                    .class("px-1 text-sm text-ink-muted")
+                    .children(
+                      "Couldn’t check for missing files. FleetFrog tries again every 30 seconds.",
+                    ),
                 without.length > 0 &&
                   h.div.key("missing").children(
                     SettingsSection(h, {

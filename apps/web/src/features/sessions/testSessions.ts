@@ -317,7 +317,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ConfirmRecord: answer("ConfirmRecord", Effect.succeed),
       DeleteRecord: answer("DeleteRecord", Effect.succeed),
       ReadMachines: unexpected,
-      WatchProjects: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+      WatchProjects: () =>
+        Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(
+          Stream.concat(Stream.never),
+        ),
       Create: unexpected,
       Rename: unexpected,
       Delete: unexpected,
@@ -561,4 +564,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
   };
 });
 
-export const testSessionHub = makeTestHub(LibraryRpcs.toLayer(noLibrary));
+export const testSessionHub = makeTestHub(
+  LibraryRpcs.toLayer({
+    ...noLibrary,
+    LibraryItems: () => Effect.succeed({ items: [], next: null }),
+    LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
+  }),
+);

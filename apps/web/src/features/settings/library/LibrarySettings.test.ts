@@ -16,11 +16,13 @@ import type { LibraryUsage } from "@fleetfrog/protocol/library/libraryItem";
 
 const gigabytes = (count: number) => count * 1_000_000_000;
 
-const openSettings = Effect.gen(function* () {
+const openSettings = Effect.fnUntraced(function* (
+  missing: Effect.Effect<never, StorageUnavailable> = Effect.never,
+) {
   const { requests, write, hub } = yield* testDashboard;
 
   const context = yield* Layer.build(
-    Layer.mergeAll(Layer.mock(Hub, hub), Layer.mock(OwnerClient, { request: () => Effect.never })),
+    Layer.mergeAll(Layer.mock(Hub, hub), Layer.mock(OwnerClient, { request: () => missing })),
   );
 
   const play = yield* HtmlPlay.make(LibrarySettings, { owner: "tester" }).pipe(
@@ -68,7 +70,7 @@ test(
   "the size can't change again until its save is answered, and a refused size goes back",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, shown, locked, setLimit, next } = yield* openSettings;
+      const { play, shown, locked, setLimit, next } = yield* openSettings();
       yield* setLimit("6");
       const { answer } = yield* next("SetLibrarySettings");
       assert.equal(locked(), true);
@@ -86,7 +88,7 @@ test(
   "a saved size stays when the next read fails, and can still go back to the old one",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, shown, setLimit, next } = yield* openSettings;
+      const { play, shown, setLimit, next } = yield* openSettings();
       yield* setLimit("5");
       const { answer } = yield* next("SetLibrarySettings");
       yield* answer(Exit.void);
@@ -101,6 +103,16 @@ test(
       yield* setLimit("2");
       const { payload } = yield* next("SetLibrarySettings");
       assert.deepEqual(payload, { settings: { maximumFileBytes: gigabytes(2) } });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a failed check for missing files says so",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openSettings(Effect.fail(new StorageUnavailable()));
+      yield* play.expect(Locator.text("Couldn’t check for missing files")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
