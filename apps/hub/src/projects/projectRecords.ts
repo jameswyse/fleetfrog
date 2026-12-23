@@ -14,9 +14,10 @@ import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { isReport } from "./projectProblems.ts";
 import { ProjectStore } from "./projectStore.ts";
-import { projectAccess, recordChange, transaction, write } from "./recordAccess.ts";
+import { projectAccess, recordChange, write } from "./recordAccess.ts";
 
 import type { Statement } from "effect/sql";
 

@@ -95,10 +95,32 @@ async fn linked_worktree_paths(directory: &str) -> Vec<String> {
 
 /// The Archive folder as a path on this machine, or None when none is set or it can't be one here
 /// because it holds a repository folder.
-pub fn archive_path(archive_folder: Option<&str>, roots: &[String]) -> Option<String> {
+fn archive_path(archive_folder: Option<&str>, roots: &[String]) -> Option<String> {
     match paths::check_archive_folder(archive_folder?, &paths::home(), roots) {
         paths::ArchiveFolderCheck::Valid(path) => Some(path),
         _ => None,
+    }
+}
+
+/// This machine's repository folders and Archive folder with symbolic links resolved, so they
+/// compare with the paths Git reports.
+pub struct LocalFolders {
+    pub roots: Vec<String>,
+    pub archive: Option<String>,
+}
+
+impl LocalFolders {
+    pub fn resolve(roots: &[String], archive_folder: Option<&str>) -> LocalFolders {
+        let resolved =
+            |path: String| paths::resolve_existing(&path).unwrap_or(paths::resolve("/", &path));
+        let archive = archive_path(archive_folder, roots).map(resolved);
+        let roots: Vec<String> = roots.iter().map(|root| resolved(root_path(root))).collect();
+
+        LocalFolders {
+            archive: archive
+                .filter(|archive| !roots.iter().any(|root| paths::is_within(root, archive))),
+            roots,
+        }
     }
 }
 
@@ -187,11 +209,11 @@ pub async fn repository_checkouts(
 }
 
 pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) -> Discovery {
-    let archive = archive_path(archive_folder, roots);
+    let LocalFolders { roots, archive } = LocalFolders::resolve(roots, archive_folder);
     let mut directories = Vec::new();
 
     for root in roots {
-        directories.extend(find_in_background(root_path(root), archive.clone()).await);
+        directories.extend(find_in_background(root, archive.clone()).await);
     }
 
     let archived = match &archive {

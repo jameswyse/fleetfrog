@@ -20,6 +20,9 @@ import {
   type VersionFolder,
 } from "./libraryStorage.ts";
 
+export const itemsFolder = "items";
+export const markerFile = ".fleetfrog-library";
+
 const chunkSize = 256 * 1024;
 const slowDisk = "10 minutes";
 const abandonedAfter = Duration.days(1);
@@ -46,8 +49,8 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
     const root = path.resolve(libraryDirectory);
     const incoming = path.join(root, "incoming");
-    const items = path.join(root, "items");
-    const marker = path.join(root, ".fleetfrog-library");
+    const items = path.join(root, itemsFolder);
+    const marker = path.join(root, markerFile);
 
     const itemFolder = ({ item }: VersionFolder) => path.join(items, item);
     const folderOf = (version: VersionFolder) => path.join(itemFolder(version), version.folder);
@@ -134,7 +137,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
 
     return LibraryStorage.of({
       installation: attempt(() => fs.readFile(marker, "utf8")).pipe(
-        Effect.map((text) => text.trim()),
+        Effect.map((text) => text.trim() || null),
         Effect.catchTag("FileMissing", () => Effect.succeed(null)),
         unavailable,
         Effect.withSpan("LibraryStorage.installation"),

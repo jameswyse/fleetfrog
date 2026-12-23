@@ -22,7 +22,7 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 FROM debian:13-slim
 WORKDIR /app
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libatomic1 \
+    && apt-get install -y --no-install-recommends ca-certificates libatomic1 postgresql-client-17 \
     && rm -rf /var/lib/apt/lists/*
 # Match the uid and gid of the official Node.js image's user, which owns existing data volumes.
 RUN groupadd --gid 1000 node \

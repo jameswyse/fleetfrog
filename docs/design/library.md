@@ -73,7 +73,7 @@ Each version has its own folder holding the original files under their own names
 
 - **Storage that isn't there.** When a NAS is offline, its mount can leave an empty folder behind. FleetFrog puts a file with the installation's ID in the storage folder and checks it before every write. Without a match, saving is refused and the Library says its files are unavailable. Titles and details still show, and the rest of FleetFrog keeps working.
 - **Unfinished saves.** Files go to a temporary folder and are checked against their checksums. The version appears only once they are all in place.
-- **Backups.** The owner backs up these files with the database, as the [hosting guide](../hosting.md#back-up) shows. After a restore, FleetFrog lists any version whose files are missing.
+- **Backups.** [A backup](../hosting.md#back-up) holds these files and the database. After a restore, FleetFrog lists any version whose files are missing.
 
 ### Why not Cloudflare Artifacts
 

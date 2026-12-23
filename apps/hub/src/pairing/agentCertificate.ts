@@ -7,6 +7,8 @@ import { Context, DateTime, Effect, FileSystem, Layer } from "effect";
 import { HubConfig } from "../hubConfig.ts";
 import { createSelfSignedCertificate } from "./createSelfSignedCertificate.ts";
 
+export const certificateFolder = "agent-tls";
+
 const validityYears = 20;
 
 export class AgentCertificate extends Context.Service<
@@ -28,7 +30,7 @@ export class AgentCertificate extends Context.Service<
       }
 
       const fs = yield* FileSystem.FileSystem;
-      const directory = path.join(config.dataDirectory, "agent-tls");
+      const directory = path.join(config.dataDirectory, certificateFolder);
       const certificatePath = path.join(directory, "certificate.pem");
       const privateKeyPath = path.join(directory, "private-key.pem");
 

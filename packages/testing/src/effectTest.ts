@@ -3,9 +3,9 @@ import { TestClock, TestConsole } from "effect/testing";
 
 import type { Scope } from "effect";
 
-export type TestServices = TestClock.TestClock | TestConsole.TestConsole;
+type TestServices = TestClock.TestClock | TestConsole.TestConsole;
 
-export type EffectTest = (context: { readonly signal: AbortSignal }) => Promise<void>;
+type EffectTest = (context: { readonly signal: AbortSignal }) => Promise<void>;
 
 const testServices = Layer.mergeAll(TestConsole.layer, TestClock.layer());
 

@@ -32,11 +32,10 @@ export const MachineKind = Schema.Literals([
 ]);
 export type MachineKind = typeof MachineKind.Type;
 
-export const MachineModel = Schema.Struct({
+const MachineModel = Schema.Struct({
   name: ReportedText,
   detail: Schema.NullOr(ReportedText),
 });
-export type MachineModel = typeof MachineModel.Type;
 
 export const SystemInfo = Schema.Struct({
   os: ReportedText,

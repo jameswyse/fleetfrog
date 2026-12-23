@@ -3,6 +3,7 @@ import * as fs from "node:fs/promises";
 import path from "node:path";
 
 import { Array as Arr, Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import {
@@ -14,6 +15,7 @@ import {
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries, recordedEvents } from "../activity/testAuditLog.ts";
+import { forgetFiles } from "./emptyLibrary.ts";
 import { describe, librarySetup, newest, sha256, type Contents } from "./testLibrary.ts";
 
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
@@ -714,9 +716,13 @@ test(
       yield* Effect.promise(() => fs.mkdir(libraryDirectory));
       yield* refuse("NotFound");
       assert.deepEqual(yield* Effect.promise(() => fs.readdir(libraryDirectory)), []);
-      yield* Effect.promise(() =>
-        fs.writeFile(path.join(libraryDirectory, ".fleetfrog-library"), randomUUID()),
-      );
+
+      const mark = (text: string) =>
+        Effect.promise(() => fs.writeFile(path.join(libraryDirectory, ".fleetfrog-library"), text));
+
+      yield* mark("");
+      yield* refuse("NotFound");
+      yield* mark(randomUUID());
       yield* refuse("AnotherLibrary");
       assert.equal((yield* dashboard("LibraryItems", list)).items.length, 2);
       assert.deepEqual(yield* dashboard("MissingLibraryFiles", {}), []);
@@ -741,17 +747,8 @@ test(
   "starting again with empty storage lists every lost file and forgets unfinished saves",
   liveEffect(() =>
     Effect.gen(function* () {
-      const {
-        editor,
-        dashboard,
-        save,
-        start,
-        put,
-        libraryDirectory,
-        libraryUpkeep,
-        runScript,
-        sql,
-      } = yield* librarySetup;
+      const { editor, dashboard, save, start, put, libraryDirectory, libraryUpkeep, sql } =
+        yield* librarySetup;
 
       const lost = yield* save(report);
       const unfinished = newItem({ "a.txt": "a", "b.txt": "b" });
@@ -760,7 +757,7 @@ test(
 
       yield* Effect.promise(() => fs.rm(libraryDirectory, { recursive: true }));
       yield* Effect.promise(() => fs.mkdir(libraryDirectory));
-      yield* runScript("empty-library.sql");
+      yield* Effect.provideService(forgetFiles, SqlClient.SqlClient, sql);
 
       const [missing] =
         yield* sql`select count(*)::integer as files from library_files where missing`;
@@ -779,42 +776,13 @@ test(
 );
 
 test(
-  "after an older database is restored, only files it had already erased go and missing files are listed",
+  "a file that disappears is listed as missing until it is back",
   liveEffect(() =>
     Effect.gen(function* () {
-      const {
-        editor,
-        dashboard,
-        save,
-        start,
-        put,
-        download,
-        libraryDirectory,
-        libraryUpkeep,
-        runScript,
-        sql,
-      } = yield* librarySetup;
+      const { dashboard, save, download, libraryDirectory, libraryUpkeep } = yield* librarySetup;
 
-      const restored = yield* save(report);
       const lost = yield* save({ "a.txt": "a", "b.txt": "b" });
-      const erased = yield* save(report);
-      yield* sql`delete from library_items where id=${erased.item}`;
-
-      const finishedLater = yield* start(editor.client, newItem(report));
-      yield* put(finishedLater.address, "report.md", report["report.md"]);
-      yield* sql`update library_versions set number=null,saved_at=null,token_hash='x',expires_at=now()-interval '2 days' where item_id=${finishedLater.item}`;
-      yield* sql`update library_items set last_version=0 where id=${finishedLater.item}`;
-      yield* sql`update library_items set trashed_at=now()-interval '40 days' where id=${restored.item}`;
-      yield* runScript("restored-library.sql");
-      yield* libraryUpkeep.sweep;
-
       const items = path.join(libraryDirectory, "items");
-      assert.deepEqual(
-        (yield* Effect.promise(() => fs.readdir(items))).toSorted(),
-        [restored.item, lost.item, finishedLater.item].toSorted(),
-      );
-      assert.match(yield* dashboard("LibraryTrash", {}), [{ item: restored.item }]);
-
       const [folder] = yield* Effect.promise(() => fs.readdir(path.join(items, lost.item)));
       assert(folder);
       const file = path.join(items, lost.item, folder, "b.txt");

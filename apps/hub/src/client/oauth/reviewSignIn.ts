@@ -32,7 +32,7 @@ export function checkSignIn(input: ClientSignIn) {
   );
 }
 
-export type CheckedSignIn = Option.Option.Value<ReturnType<typeof checkSignIn>>;
+type CheckedSignIn = Option.Option.Value<ReturnType<typeof checkSignIn>>;
 
 export function answer(
   { redirect_uri, state }: CheckedSignIn,

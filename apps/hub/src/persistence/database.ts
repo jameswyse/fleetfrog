@@ -1,80 +1,41 @@
 import { randomUUID } from "node:crypto";
 
+import { NodeServices } from "@effect/platform-node";
 import { PgClient } from "@effect/sql-pg";
-import { Config, Effect, Layer, Option, Record, Runtime, Schema } from "effect";
+import { Effect, Layer, Record, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
 import { StartingPage } from "../dashboard/startingPage.ts";
 import { HubConfig } from "../hubConfig.ts";
+import { copyBeforeUpgrade, refuseNewerDatabase } from "../installation/upgrade.ts";
+import { explain } from "../invalidHubSetup.ts";
+import { databaseLogin, databaseUrl } from "./databaseLogin.ts";
+import { refuseSkippedMigrations } from "./migrationHistory.ts";
 import { migrations } from "./migrations/migrations.ts";
 import { logStorageFailure } from "./storageFailure.ts";
 
 import type { SqlError } from "effect/sql";
 
-export class InvalidHubSetup extends Schema.TaggedError<
-  InvalidHubSetup,
-  { readonly brand: unique symbol }
->()("InvalidHubSetup", {
-  message: Schema.String,
-}) {
-  override readonly [Runtime.errorReported] = false;
-}
-
 export const migrate = Migrator.make({});
 
-const loader = Migrator.fromRecord(
-  Record.map(migrations, (migration, name) =>
-    Effect.andThen(Effect.logInfo(`Updating the database: ${name}`), migration),
+const loggedMigrations = Record.map(migrations, (migration, name) =>
+  Effect.andThen(Effect.logInfo(`Updating the database: ${name}`), migration),
+);
+
+export const Migrations = Layer.effectDiscard(
+  migrate({ loader: Migrator.fromRecord(loggedMigrations) }).pipe(
+    Effect.andThen(refuseSkippedMigrations),
   ),
 );
 
-const refuseMismatchedDatabase = Effect.gen(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const known = yield* loader;
-  const newestKnown = Math.max(...known.map(([id]) => id));
-  const recorded = yield* sql`select migration_id as id, name from effect_sql_migrations`;
-
-  if (recorded.some(({ id }) => Number(id) > newestKnown)) {
-    return yield* new InvalidHubSetup({
-      message:
-        "A newer version of FleetFrog has used this database, and this version can't read it. Start the hub image you used before or a newer one. To return to this version, restore a backup made before the upgrade.",
-    });
-  }
-
-  const ran = new Set(recorded.map(({ id, name }) => [id, name].join("_")));
-  const skipped = known.map(([id, name]) => [id, name].join("_")).filter((name) => !ran.has(name));
-
-  if (skipped.length > 0) {
-    return yield* new InvalidHubSetup({
-      message: `This database skipped ${skipped.join(", ")}, because another migration with the same or a higher number had already run. Renumber what it skipped to come after the newest migration, then start the hub again.`,
-    });
-  }
-
-  return undefined;
-});
-
-export const Migrations = Layer.effectDiscard(
-  migrate({ loader }).pipe(Effect.andThen(refuseMismatchedDatabase)),
-);
-
-const MigrationsBehindStartingPage = Layer.effectDiscard(
-  Effect.scoped(Effect.andThen(Layer.build(StartingPage), Layer.build(Migrations))),
-);
-
-const explain = (message: string) => () => Effect.fail(new InvalidHubSetup({ message }));
-
-const databaseUrl = (variable: string) =>
-  Config.Redacted(variable).pipe(
-    Config.option,
-    Effect.flatMap(
-      Option.match({
-        onNone: explain(`FleetFrog keeps its data in PostgreSQL, but ${variable} isn't set.
-If this hub ran version 0.x until now, its image updated itself to a version that can't read the old data. Nothing was changed. Set the image to ghcr.io/jameswyse/fleetfrog-hub:0.11 to keep using it.
-To install this version, follow https://github.com/jameswyse/fleetfrog/blob/main/docs/hosting.md`),
-        onSome: Effect.succeed,
-      }),
-    ),
-  );
+const UpgradeBehindStartingPage = Layer.effectDiscard(
+  Effect.gen(function* () {
+    yield* Layer.build(StartingPage);
+    yield* refuseNewerDatabase;
+    yield* copyBeforeUpgrade;
+    yield* Layer.build(Migrations);
+  }).pipe(Effect.scoped),
+).pipe(Layer.provide(NodeServices.layer));
 
 export const maxMessageSize = 128 * 1024 * 1024;
 
@@ -100,13 +61,6 @@ const createSchemas = Effect.gen(function* () {
       ),
     ),
   );
-});
-
-export const databaseLogin = Effect.gen(function* () {
-  const url = yield* databaseUrl("FLEETFROG_DATABASE_URL");
-  const password = yield* Config.Redacted("FLEETFROG_DATABASE_PASSWORD").pipe(Config.option);
-
-  return { url, password: Option.getOrUndefined(password) };
 });
 
 const unusableDatabase = explain(
@@ -178,7 +132,7 @@ export const DisposableClient = Layer.unwrap(
   }),
 );
 
-export const Database = MigrationsBehindStartingPage.pipe(
+export const Database = UpgradeBehindStartingPage.pipe(
   Layer.provideMerge(
     Layer.unwrap(HubConfig.useSync(({ demo }) => (demo ? DisposableClient : hubClient))),
   ),

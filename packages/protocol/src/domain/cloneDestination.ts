@@ -63,7 +63,7 @@ export function checkFolderPath(options: {
     : { _tag: "Valid", path };
 }
 
-export type DestinationCheck =
+type DestinationCheck =
   | { readonly _tag: "Valid"; readonly path: string; readonly root: string }
   | { readonly _tag: "NotAbsolute" }
   | { readonly _tag: "Hidden" }

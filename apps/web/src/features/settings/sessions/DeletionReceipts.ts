@@ -85,7 +85,7 @@ export const DeletionReceipts = Html.component({
           SettingsRow(h, {
             title: "Deletion receipts",
             description:
-              "Backups can contain deleted sessions. Keep these receipts separately and merge them into purges.json before restoring a backup so the hub deletes those sessions again.",
+              "This file lists the sessions you’ve deleted. Restoring an older backup brings them back, so delete them again.",
             control: Button(h, {
               disabled: downloading,
               focusableWhenDisabled: true,

@@ -10,7 +10,7 @@ use futures_util::stream;
 use tokio::sync::{OnceCell, watch};
 
 use crate::actions::archive::Folders;
-use crate::discovery::{archive_path, discover_checkouts, repository_checkouts, root_path};
+use crate::discovery::{discover_checkouts, repository_checkouts, root_path};
 use crate::git::{self, CheckoutLocation, RepositoryRefs};
 use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
@@ -408,9 +408,8 @@ impl Scanner {
             None => Vec::new(),
             Some(main) => {
                 let folders = self.folders.lock().unwrap().clone();
-                let archive = archive_path(folders.archive_folder.as_deref(), &folders.roots);
 
-                repository_checkouts(main, archive.as_deref()).await?
+                repository_checkouts(main, folders.resolve().archive.as_deref()).await?
             }
         };
         let removed_paths: Vec<String> = {

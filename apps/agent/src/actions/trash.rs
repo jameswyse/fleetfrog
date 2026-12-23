@@ -314,7 +314,8 @@ struct CheckoutInTrash {
     root: String,
     checkout: String,
     item: TrashedCheckout,
-    worktrees: Vec<LinkedWorktree>,
+    /// None when its deletion began and stopped partway, so there's nothing left to protect.
+    worktrees: Option<Vec<LinkedWorktree>>,
 }
 
 async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTrash>, GitError> {
@@ -324,8 +325,11 @@ async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTra
         return Ok(None);
     };
     let checkout = store::item_checkout_path(&root, id);
-    let mut worktrees =
-        git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?;
+    let mut worktrees = if store::deletion_began(&root, id) {
+        None
+    } else {
+        Some(git::read_linked_worktrees(&checkout, &paths::join(&checkout, ".git")).await?)
+    };
     if root != trash {
         let alias = format!("{}/", store::item_directory(trash, id));
         let directory = store::item_directory(&root, id);
@@ -333,7 +337,7 @@ async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTra
             .worktrees
             .iter_mut()
             .map(|tree| &mut tree.trashed_path)
-            .chain(worktrees.iter_mut().map(|tree| &mut tree.path))
+            .chain(worktrees.iter_mut().flatten().map(|tree| &mut tree.path))
         {
             if let Some(relative) = path.strip_prefix(&alias) {
                 *path = format!("{directory}/{relative}");
@@ -357,10 +361,16 @@ pub async fn restore_checkout(
         return Ok(skipped(SkipReason::NotInTrash));
     };
     let item = &trashed.item;
+    let Some(worktrees) = &trashed.worktrees else {
+        return Ok(failed(format!(
+            "FleetFrog already started deleting this checkout, so it can't be restored. Any files that are left are in {}. Delete it permanently to finish.",
+            store::item_directory(&trashed.root, id)
+        )));
+    };
     let planned = match super::moves::plan_with_worktrees(
         &trashed.checkout,
         &paths::join(&trashed.checkout, ".git"),
-        &trashed.worktrees,
+        worktrees,
         &item.original_path,
         |worktree| {
             item.worktrees
@@ -373,7 +383,7 @@ pub async fn restore_checkout(
         Ok(planned) => planned,
         Err(refused) => return Ok(refused),
     };
-    if let Some(problem) = worktree_problem(item, &trashed.worktrees, true) {
+    if let Some(problem) = worktree_problem(item, worktrees, true) {
         return Ok(problem);
     }
 
@@ -386,7 +396,7 @@ pub async fn restore_checkout(
         return Ok(problem);
     }
     if planned.main.to != item.original_path
-        && let Some(tree) = crate::inspect::unavailable_worktree(&trashed.worktrees)
+        && let Some(tree) = crate::inspect::unavailable_worktree(worktrees)
     {
         return Ok(failed(format!(
             "Restored the checkout to {}. The worktree at {} may still point to {}. Check which checkout owns it before repairing the Git link.",
@@ -397,6 +407,46 @@ pub async fn restore_checkout(
     Ok(succeeded(ActionResult::Restored {
         path: Some(planned.main.to),
         branch: None,
+    }))
+}
+
+/// Why deleting the trashed checkout would take something else with it, or None when it wouldn't.
+async fn purge_problem(
+    trashed: &CheckoutInTrash,
+    worktrees: &[LinkedWorktree],
+    id: &str,
+) -> Result<Option<ActionOutcome>, GitError> {
+    let item = &trashed.item;
+    git::check_broken_worktrees(&trashed.checkout, worktrees)?;
+    if let Some(problem) = worktree_problem(item, worktrees, false) {
+        return Ok(Some(problem));
+    }
+    if let Some(message) = crate::inspect::unavailable_worktree_problem(worktrees) {
+        return Ok(Some(failed(message)));
+    }
+    let directory = store::item_directory(&trashed.root, id);
+    if let Some(external) = worktrees.iter().find(|tree| {
+        tree.state == WorktreeState::Present && !paths::is_within(&tree.path, &directory)
+    }) {
+        return Ok(Some(failed(format!(
+            "The worktree at {} still uses this checkout. Restore the checkout before emptying the trash.",
+            external.path
+        ))));
+    }
+    let roots = crate::inspect::repository_paths(&directory).await?;
+    let nested = roots.into_iter().find(|path| {
+        path != std::path::Path::new(&trashed.checkout)
+            && !item
+                .worktrees
+                .iter()
+                .any(|tree| std::path::Path::new(&tree.trashed_path) == path)
+    });
+
+    Ok(nested.map(|nested| {
+        failed(format!(
+            "Restore this checkout and move the nested repository at {} out before emptying the trash.",
+            nested.display()
+        ))
     }))
 }
 
@@ -411,35 +461,10 @@ pub async fn purge_checkout(
     };
 
     let item = &trashed.item;
-    let worktrees = &trashed.worktrees;
-    git::check_broken_worktrees(&trashed.checkout, worktrees)?;
-    if let Some(problem) = worktree_problem(item, worktrees, false) {
+    if let Some(worktrees) = &trashed.worktrees
+        && let Some(problem) = purge_problem(&trashed, worktrees, id).await?
+    {
         return Ok(problem);
-    }
-    if let Some(message) = crate::inspect::unavailable_worktree_problem(worktrees) {
-        return Ok(failed(message));
-    }
-    let directory = store::item_directory(&trashed.root, id);
-    if let Some(external) = worktrees.iter().find(|tree| {
-        tree.state == WorktreeState::Present && !paths::is_within(&tree.path, &directory)
-    }) {
-        return Ok(failed(format!(
-            "The worktree at {} still uses this checkout. Restore the checkout before emptying the trash.",
-            external.path
-        )));
-    }
-    let roots = crate::inspect::repository_paths(&directory).await?;
-    if let Some(nested) = roots.into_iter().find(|path| {
-        path != std::path::Path::new(&trashed.checkout)
-            && !item
-                .worktrees
-                .iter()
-                .any(|tree| std::path::Path::new(&tree.trashed_path) == path)
-    }) {
-        return Ok(failed(format!(
-            "Restore this checkout and move the nested repository at {} out before emptying the trash.",
-            nested.display()
-        )));
     }
 
     if let Err(problem) = store::remove_trash_item(&trashed.root, id).await {

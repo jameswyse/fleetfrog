@@ -1,12 +1,12 @@
 import { Effect } from "effect";
-import { SqlClient } from "effect/sql";
 
 import { CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
-import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
+
+import type { SqlClient } from "effect/sql";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -75,10 +75,3 @@ export const projectsReady = Effect.fnUntraced(function* (project: string | null
     yield* ProjectStore.use((store) => store.available);
   }
 });
-
-export function transaction<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return SqlClient.SqlClient.use((sql) => sql.withTransaction(effect)).pipe(
-    Effect.withTracerEnabled(false),
-    rpcStorage,
-  );
-}
