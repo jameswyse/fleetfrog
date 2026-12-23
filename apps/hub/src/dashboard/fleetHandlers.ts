@@ -227,9 +227,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
           });
         }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
       CreatePairingOffer: () =>
-        Effect.gen(function* () {
-          return yield* offers.create({ kind: "NewMachine", createdBy: yield* viewerId });
-        }),
+        viewerId.pipe(
+          Effect.flatMap((createdBy) => offers.create({ kind: "NewMachine", createdBy })),
+        ),
       CreatePairingOfferFor: ({ machineId }) =>
         Effect.gen(function* () {
           yield* machines.find(machineId);
