@@ -11,7 +11,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { hubSessionId } from "./historyIngest.ts";
 import { common, header, line, origin, setup } from "./testHistory.ts";
-import { sessionLibrary } from "./testSessions.ts";
+import { sessionLibrary, workshop } from "./testSessions.ts";
 
 import type { Schema } from "effect";
 
@@ -90,7 +90,11 @@ test(
 
       const [first, second] = yield* record([sentFrom("orchard", 10), sentFrom("orchard", 20)]);
       assert(second);
-      const [grandchild] = yield* record([{ at: time(21), parent: second }]);
+
+      const [grandchild] = yield* record([
+        { at: time(21), parent: second, events: [response(25)] },
+      ]);
+
       yield* usageCounter.countStale;
 
       const list = (parent: typeof SessionId.Type | null) =>
@@ -116,6 +120,40 @@ test(
       assert.match(outline, { session: { started: 2 }, subagents: 0 });
       assert(alone.cost !== null);
       assert.deepEqual(outline.cost, alone.cost);
+
+      const totals = yield* client("StartedTotals", { session: starter });
+
+      const [firstCost, secondCost] = yield* Effect.forEach([first, second], (session) =>
+        client("Outline", { session }).pipe(Effect.map(({ cost }) => cost)),
+      );
+
+      assert(firstCost && secondCost && secondCost.known > firstCost.known);
+
+      const run = {
+        kind: "app",
+        title: "Drain the pond",
+        tool: "codex",
+        machine: workshop,
+      } as const;
+
+      assert.deepEqual(totals, [
+        {
+          ...run,
+          session: first,
+          startedAt: time(10),
+          activeAt: time(11),
+          started: 0,
+          cost: firstCost,
+        },
+        {
+          ...run,
+          session: second,
+          startedAt: time(20),
+          activeAt: time(21),
+          started: 1,
+          cost: secondCost,
+        },
+      ]);
     }),
   ),
 );
