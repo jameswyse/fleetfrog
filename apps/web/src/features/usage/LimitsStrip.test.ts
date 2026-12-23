@@ -76,6 +76,38 @@ test(
 );
 
 test(
+  "a limit ahead of pace keeps the pace it had when it was read, until it resets",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const ahead: AccountLimits = {
+        ...account,
+        windows: [
+          { minutes: 300, name: null, usedPercent: 80, resetsAt: DateTime.makeUnsafe(10_800_000) },
+        ],
+      };
+
+      const context = yield* showing(Effect.succeed([ahead]));
+
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.expect(Locator.text("Runs out in 30 min")).toExist();
+      assert(play.root.query(Locator.text("40% of the time passed")));
+
+      yield* TestClock.adjust("1 hour");
+      yield* play.expect(Locator.text("May have run out")).toExist();
+      assert(play.root.query(Locator.text("40% of the time passed")));
+
+      yield* TestClock.adjust("2 hours");
+      yield* play.expect(Locator.text("Has reset")).toExist();
+      yield* play.expect(Locator.text("May have run out")).toBeAbsent();
+      yield* play.expect(Locator.text("40% of the time passed")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "credits say when they are paying, and a reset goes away as it expires",
   testEffect(() =>
     Effect.gen(function* () {

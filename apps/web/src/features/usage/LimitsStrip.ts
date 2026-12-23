@@ -20,14 +20,18 @@ import {
   describeBalance,
   describeCheck,
   describeReset,
+  describeRunOut,
   describeSpending,
   describeWindow,
   outcomeFor,
+  paceWhenRead,
   refreshOutcomes,
   tellApart,
 } from "./limitsView.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { agentName, groupName, wholeNumber } from "./usageLabels.ts";
+
+import type { DateTime } from "effect";
 
 import type {
   LimitCredits,
@@ -55,8 +59,23 @@ function FactHeading<M>(h: Html.H<M>, label: string, value: string | null) {
 
 const factNote = "text-[0.8125rem] text-ink-muted";
 
-function WindowFact<M>(h: Html.H<M>, window: LimitWindow, now: number) {
+function TimePassedMark<M>(h: Html.H<M>, passed: number) {
+  const x = `${passed * 100}%`;
+
+  return h.svg
+    .attr("aria-hidden", "true")
+    .class("absolute inset-x-0 -top-0.75 h-3 w-full overflow-visible")
+    .children(
+      h.rect
+        .attrs({ x, width: "6", height: "12", transform: "translate(-3)" })
+        .class("fill-surface"),
+      h.rect.attrs({ x, width: "2", height: "12", transform: "translate(-1)" }).class("fill-ink"),
+    );
+}
+
+function WindowFact<M>(h: Html.H<M>, window: LimitWindow, readAt: DateTime.Utc, now: number) {
   const { over, text } = describeReset(window, now);
+  const pace = paceWhenRead(window, readAt, now);
 
   return h.li.class("min-w-0 space-y-1").children(
     FactHeading(
@@ -64,12 +83,23 @@ function WindowFact<M>(h: Html.H<M>, window: LimitWindow, now: number) {
       describeWindow(window),
       over ? null : `${wholePercent.format(window.usedPercent / 100)} used`,
     ),
-    Gauge(h, {
-      share: over ? 0 : Math.min(1, window.usedPercent / 100),
-      problem: window.usedPercent >= nearlyUsed,
-      ticks: false,
-    }),
-    h.p.class(factNote).children(text),
+    h.div.class("relative").children(
+      Gauge(h, {
+        share: over ? 0 : Math.min(1, window.usedPercent / 100),
+        problem: window.usedPercent >= nearlyUsed,
+        ticks: false,
+      }),
+      pace && TimePassedMark(h, pace.passed),
+      pace &&
+        h.span.class("sr-only").children(`${wholePercent.format(pace.passed)} of the time passed`),
+    ),
+    h.div
+      .class(`${factNote} leading-5 ${window.minutes === null ? "" : "min-h-10"}`)
+      .children(
+        h.p.children(text),
+        pace?.runsOutAt &&
+          h.p.class("font-medium text-ink").children(describeRunOut(pace.runsOutAt, now)),
+      ),
   );
 }
 
@@ -185,6 +215,10 @@ export const LimitsStrip = Html.component({
       const refreshing = refresh._tag === "Running";
       const failed = refresh._tag === "Failed";
 
+      const marked = limits.some(({ windows, readAt }) =>
+        windows.some((window) => paceWhenRead(window, readAt, now.value) !== null),
+      );
+
       const placeOf = (account: AccountLimits, accounts: readonly AccountLimits[]) =>
         tellApart(account, accounts, (id) => groupName("machine", id, names));
 
@@ -223,15 +257,25 @@ export const LimitsStrip = Html.component({
         .class("rounded-xl border border-line bg-surface px-4 sm:px-5")
         .children(
           h.div.class("flex items-center gap-2 border-b border-line py-1.5").children(
-            h.h2.attr("id", "plan-limits").class("shrink-0 font-semibold").children("Plan limits"),
+            h.h2
+              .attr("id", "plan-limits")
+              .class("me-auto shrink-0 font-semibold")
+              .children("Plan limits"),
             h.p
               .attr("role", "status")
-              .class(failed ? "ms-auto min-w-0 truncate text-[0.8125rem] text-danger" : "sr-only")
+              .class(failed ? "min-w-0 truncate text-[0.8125rem] text-danger" : "sr-only")
               .children(announcement),
+            marked &&
+              h.p
+                .attr("aria-hidden", "true")
+                .class(
+                  `shrink-0 items-center gap-1.5 text-[0.8125rem] text-ink-muted ${failed ? "hidden sm:flex" : "flex"}`,
+                )
+                .children(h.span.class("h-3 w-0.5 bg-ink"), "Time passed"),
             Button(h, {
               tone: "quiet",
               size: "compact",
-              className: `-me-2.5 shrink-0 ${failed ? "" : "ms-auto"}`,
+              className: "-me-2.5 shrink-0",
               disabled: refreshing,
               focusableWhenDisabled: true,
               onPress: Message.Refreshed(),
@@ -291,7 +335,7 @@ export const LimitsStrip = Html.component({
                     )
                     .children(
                       windows.map((window, index) =>
-                        WindowFact(h, window, now.value).key(String(index)),
+                        WindowFact(h, window, readAt, now.value).key(String(index)),
                       ),
                       credits && CreditsFact(h, credits).key("credits"),
                       payAsYouGo && SpendingFact(h, payAsYouGo).key("spending"),

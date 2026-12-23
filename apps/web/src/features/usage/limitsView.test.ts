@@ -8,10 +8,11 @@ import {
   describeBalance,
   describeSpending,
   describeWindow,
+  paceWhenRead,
   tellApart,
 } from "./limitsView.ts";
 
-import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
+import type { AccountLimits, LimitWindow } from "@fleetfrog/protocol/domain/limits";
 
 const pond = MachineId.make("00000000-0000-4000-8000-000000000001");
 const kiln = MachineId.make("00000000-0000-4000-8000-000000000002");
@@ -29,6 +30,49 @@ test("a window is named by its length, and by its model when it covers only one"
     [window(300), window(10_080), window(43_200), window(10_080, "Heron"), window(null)],
     ["5 hours", "Week", "30 days", "Week, Heron", "Limit"],
   );
+});
+
+const hourMillis = 3_600_000;
+
+function paceAfter(hoursPassed: number, usedPercent: number, window: Partial<LimitWindow> = {}) {
+  const pace = paceWhenRead(
+    {
+      minutes: 600,
+      name: null,
+      usedPercent,
+      resetsAt: DateTime.makeUnsafe(10 * hourMillis),
+      ...window,
+    },
+    DateTime.makeUnsafe(hoursPassed * hourMillis),
+    hoursPassed * hourMillis,
+  );
+
+  return (
+    pace && {
+      passed: pace.passed,
+      runsOutAfterHours: pace.runsOutAt && DateTime.toEpochMillis(pace.runsOutAt) / hourMillis,
+    }
+  );
+}
+
+test("a limit is predicted to run out only when more of it is used than time has passed", () => {
+  assert.deepEqual(paceAfter(4, 80), { passed: 0.4, runsOutAfterHours: 5 });
+  assert.deepEqual(paceAfter(4, 40.4), { passed: 0.4, runsOutAfterHours: null });
+  assert.deepEqual(paceAfter(4, 10), { passed: 0.4, runsOutAfterHours: null });
+});
+
+test("nothing is predicted in the first tenth of a period", () => {
+  assert.deepEqual(paceAfter(0.5, 20), { passed: 0.05, runsOutAfterHours: null });
+  assert.deepEqual(paceAfter(1, 20), { passed: 0.1, runsOutAfterHours: 5 });
+});
+
+test("a limit has no pace when it is used up or its place in the period is unknown", () => {
+  assert.equal(paceAfter(4, 100), null);
+  assert.equal(paceAfter(4, 50, { minutes: null }), null);
+  assert.equal(paceAfter(4, 50, { minutes: 0 }), null);
+  assert.equal(paceAfter(4, 50, { resetsAt: null }), null);
+  assert.equal(paceAfter(-0.1, 50), null);
+  assert.equal(paceAfter(10, 50), null);
 });
 
 test("each reset is listed soonest first, and any without details are counted apart", () => {
