@@ -48,6 +48,9 @@ function describeProgress(upload: { sent: number; size: number; interrupted: boo
   return sent >= size ? "Saving…" : `${formatBytes(sent)} of ${formatBytes(size)} uploaded`;
 }
 
+const offered = (project: string | null, projects: ReadonlyArray<{ readonly id: string }>) =>
+  projects.some(({ id }) => id === project) ? project : null;
+
 export const AddItem = Html.component({
   name: "AddItem",
   props: Schema.Struct({
@@ -93,8 +96,9 @@ export const AddItem = Html.component({
       Named: ($, { title }) => $.evolve({ title }),
       ChoseProject: ($, { project }) => $.evolve({ project }),
       Submitted: ($) => {
-        const { files, project, sent } = $.model;
-        const { owner, largest } = $.props;
+        const { files, sent } = $.model;
+        const { owner, largest, projects } = $.props;
+        const project = offered($.model.project, projects);
         const [first, ...others] = files;
         const problem = whyNotReady(files, largest);
 
@@ -231,7 +235,7 @@ export const AddItem = Html.component({
               className: "mt-1.5 font-normal",
               element: h.select
                 .attr("name", "project")
-                .value(project ?? "")
+                .value(offered(project, projects) ?? "")
                 .disabled(uploading)
                 .on("change", ({ value }) => Message.ChoseProject({ project: value || null })),
               children: [

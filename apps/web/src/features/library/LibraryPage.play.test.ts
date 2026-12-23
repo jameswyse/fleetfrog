@@ -505,6 +505,29 @@ test(
   ),
 );
 
+test(
+  "a deleted project in the address doesn't stop an item being added",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const deleted = ProjectId.make("0196f1de-0000-7000-8000-00000000dead");
+
+      const { play, hub, address } = yield* openPage(
+        AppRoute.Library({ search: { projects: [deleted] } }),
+      );
+
+      yield* play.click(button("Add item"));
+      yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(
+        hub.saves.map(({ to }) => to),
+        [{ _tag: "New", title: "notes", project: null }],
+      );
+      assert.equal(address(), `/library/${addedItem}`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 const startInterruptedUpload = Effect.gen(function* () {
   const page = yield* openPage(AppRoute.Library());
   yield* page.play.click(button("Add item"));
