@@ -199,19 +199,24 @@ pub async fn delete_checkout(
         return Ok(problem);
     }
 
-    let worktrees = git::read_linked_worktrees(&location.path, &location.common_directory).await?;
-    let (current, problem, unique) = if discard_unique_work {
-        let contents = checkout_contents(location, &worktrees).await?;
-        (contents.fingerprint, contents.deletion_problem, false)
+    let unique = if discard_unique_work {
+        false
     } else {
         let inspection = inspect_checkout(location, fetch, context.cancel).await?;
-        let unique = !inspection.nothing_unique();
-        (inspection.fingerprint, inspection.deletion_problem, unique)
+
+        if inspection.fingerprint != fingerprint {
+            return Ok(skipped(SkipReason::ChangedSinceInspection));
+        }
+
+        !inspection.nothing_unique()
     };
-    if current != fingerprint {
+    let worktrees = git::read_linked_worktrees(&location.path, &location.common_directory).await?;
+    let contents = checkout_contents(location, &worktrees).await?;
+
+    if contents.fingerprint != fingerprint {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
-    if let Some(message) = problem {
+    if let Some(message) = contents.deletion_problem {
         return Ok(failed(message));
     }
     if unique {
@@ -221,9 +226,6 @@ pub async fn delete_checkout(
     let count = git::count_linked_worktrees(&worktrees, WorktreeState::Present);
     if !discard_unique_work && count > 0 {
         return Ok(skipped(SkipReason::HasWorktrees { count }));
-    }
-    if git::read_linked_worktrees(&location.path, &location.common_directory).await? != worktrees {
-        return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
 
     for worktree in worktrees

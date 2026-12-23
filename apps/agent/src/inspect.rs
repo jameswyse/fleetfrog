@@ -77,26 +77,44 @@ pub enum Fetch {
 /// The ignored files and folders, each folder once rather than everything inside it, split into
 /// caches and anything else.
 async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
-    let output = run_git(
-        path,
-        &[
-            "ls-files",
-            "--others",
-            "--ignored",
-            "--exclude-standard",
-            "--directory",
-            "--no-empty-directory",
-            "-z",
-        ],
-    )
-    .await?;
-    let (caches, other) = output
+    let (status, hidden) = tokio::try_join!(
+        run_git(
+            path,
+            &[
+                "status",
+                "--porcelain",
+                "--ignored",
+                "--untracked-files=normal",
+                "-z",
+            ],
+        ),
+        tracked_files_hidden_from_status(path),
+    )?;
+    let (caches, mut other): (Vec<String>, Vec<String>) = status
         .split('\0')
-        .filter(|entry| !entry.is_empty())
+        .filter_map(|entry| entry.strip_prefix("!! "))
         .map(String::from)
         .partition(|entry| is_cache(entry));
 
+    other.extend(hidden);
     Ok(IgnoredEntries { caches, other })
+}
+
+async fn tracked_files_hidden_from_status(path: &str) -> Result<Vec<String>, CommandFailed> {
+    let tracked = run_git(path, &["ls-files", "-v", "-z"]).await?;
+
+    Ok(tracked
+        .split('\0')
+        .filter_map(|entry| entry.split_once(' '))
+        .filter(|(tag, _)| {
+            let skip_worktree = *tag == "S";
+            let assume_unchanged = tag.starts_with(|tag: char| tag.is_lowercase());
+
+            skip_worktree || assume_unchanged
+        })
+        .map(|(_, file)| file.to_string())
+        .filter(|file| std::fs::symlink_metadata(paths::join(path, file)).is_ok())
+        .collect())
 }
 
 fn digest(parts: &[&str]) -> String {
@@ -418,7 +436,7 @@ pub async fn inspect_checkout(
     location: &CheckoutLocation,
     fetch: Fetch,
     stop: &Cancel,
-) -> Result<Inspection, CommandFailed> {
+) -> Result<Inspection, GitError> {
     let remote = check_remotes(location, fetch, stop).await?;
     let status = git::read_git_status(location).await?;
     // Every ref counts, including notes and the trash's, and HEAD too, since a detached HEAD can
@@ -437,7 +455,7 @@ pub async fn inspect_checkout(
         .parse()
         .unwrap_or(0);
     let unpushed_tags = if remote == RemoteCheck::Fetched {
-        count_unpushed_tags(location, stop).await.unwrap_or(0)
+        count_unpushed_tags(location, stop).await?
     } else {
         0
     };

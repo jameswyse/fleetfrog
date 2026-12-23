@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use crate::git::{self, CheckoutLocation, remote::cloneable_url};
 use crate::paths::{self, DestinationCheck};
-use crate::process::{GitAction, GitError, run_git, run_git_action};
+use crate::process::{Cancel, GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{
     ActionOutcome, ActionResult, BranchAtCommit, Count, DELETED_BRANCH_PREFIX, GitStatus, Head,
     SkipReason, SkippedBranch, failed, parse_deleted_ref, skipped, succeeded,
@@ -161,14 +161,17 @@ pub async fn pull_checkout(
         return Ok(succeeded(ActionResult::UpToDate));
     }
 
-    // Git also refuses if the merge would overwrite an untracked file or a change made just now.
+    let never_stopped = Cancel::new();
+
+    // Git also refuses if the merge would overwrite an untracked or ignored file, or a change made
+    // just now.
     run_git_action(
         GitAction::new(
             &location.path,
-            &["merge", "--ff-only", "@{upstream}"],
+            &["merge", "--ff-only", "--no-overwrite-ignore", "@{upstream}"],
             context.output,
         ),
-        context.cancel,
+        &never_stopped,
     )
     .await?;
 
@@ -191,9 +194,10 @@ pub async fn ref_commit(path: &str, name: &str) -> Option<String> {
     .map(|sha| sha.trim().to_string())
 }
 
-/// Files in a worktree's Git directory naming a branch an operation is part-way through.
+const NOTHING_STASHED: &str = "Git found no changes it could stash. Changes inside a submodule have to be stashed in the submodule.";
 const NOTHING_DISCARDED: &str = "Git found no changes it could stash, so nothing was discarded. Changes inside a submodule have to be discarded in the submodule.";
 
+/// Files in a worktree's Git directory naming a branch an operation is part-way through.
 const OPERATION_BRANCH_FILES: [&str; 3] = [
     "rebase-merge/head-name",
     "rebase-apply/head-name",
@@ -263,7 +267,7 @@ pub async fn switch_branch(
     }
 
     let changed_files = status.changed.total;
-    let mut discarded = false;
+    let (mut stashed_files, mut discarded_files) = (0, 0);
 
     if changed_files > 0 {
         if !stash_changes && !discard_changes {
@@ -296,7 +300,11 @@ pub async fn switch_branch(
         .await?;
 
         if discard_changes {
-            discarded = trash_new_stash(&location.path, before.as_deref(), context).await?;
+            if trash_new_stash(&location.path, before.as_deref(), context).await? {
+                discarded_files = changed_files;
+            }
+        } else if stash_tip(&location.path).await? != before {
+            stashed_files = changed_files;
         }
     }
 
@@ -309,18 +317,12 @@ pub async fn switch_branch(
     run_git_action(
         GitAction::new(
             &location.path,
-            &["switch", "--no-guess", branch],
+            &["switch", "--no-guess", "--no-overwrite-ignore", branch],
             context.output,
         ),
         context.cancel,
     )
     .await?;
-
-    let (stashed_files, discarded_files) = match (discard_changes, discarded) {
-        (false, _) => (changed_files, 0),
-        (true, true) => (0, changed_files),
-        (true, false) => (0, 0),
-    };
 
     Ok(succeeded(ActionResult::Switched {
         branch: branch.to_string(),
@@ -343,8 +345,13 @@ pub async fn stash_changes(
     }
 
     let message = format!("Stashed from FleetFrog on {}", stash_date(Utc::now()));
+    let before = stash_tip(&location.path).await?;
 
     stash_including_untracked(&location.path, &message, context).await?;
+
+    if stash_tip(&location.path).await? == before {
+        return Ok(failed(NOTHING_STASHED));
+    }
 
     Ok(succeeded(ActionResult::Stashed {
         files: status.changed.total + status.untracked.total,

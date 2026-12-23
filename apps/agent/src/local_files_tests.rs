@@ -1,0 +1,442 @@
+use std::fs;
+use std::path::Path;
+use std::time::Duration;
+
+use crate::actions::archive::Folders;
+use crate::actions::git_actions::{pull_checkout, stash_changes, switch_branch};
+use crate::actions::{Context, trash, worktree};
+use crate::git::{CheckoutLocation, locate_checkout};
+use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
+use crate::output::ActionOutput;
+use crate::process::{Cancel, GitError};
+use crate::protocol::{ActionOutcome, ActionResult, SizedPath, SkipReason};
+use crate::test_support::{Sandbox, context, git, worktree_pair};
+
+fn paths(entries: &[SizedPath]) -> Vec<&str> {
+    let mut paths: Vec<&str> = entries.iter().map(|entry| entry.path.as_str()).collect();
+
+    paths.sort_unstable();
+    paths
+}
+
+async fn commit_file(checkout: &str, name: &str, content: &str) {
+    fs::write(Path::new(checkout).join(name), content).unwrap();
+    git(checkout, &["add", "--force", name]).await;
+    git(checkout, &["commit", "-m", name]).await;
+}
+
+async fn clone(home: &Sandbox, source: &CheckoutLocation) -> CheckoutLocation {
+    let path = home.path("clone");
+
+    git(&home.path(""), &["clone", "-q", &source.path, &path]).await;
+    git(&path, &["config", "user.name", "Fixture"]).await;
+    git(&path, &["config", "user.email", "fixture@example.com"]).await;
+    locate_checkout(&path).await.unwrap()
+}
+
+#[tokio::test]
+async fn edits_hidden_from_git_status_are_listed_before_deletion() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    for name in ["assumed", "skipped", "absent", "unmarked"] {
+        commit_file(&linked.path, name, "committed").await;
+    }
+    git(
+        &linked.path,
+        &["update-index", "--assume-unchanged", "assumed"],
+    )
+    .await;
+    git(
+        &linked.path,
+        &["update-index", "--skip-worktree", "skipped", "absent"],
+    )
+    .await;
+    fs::write(home.path("linked/assumed"), "local value").unwrap();
+    fs::write(home.path("linked/skipped"), "local value").unwrap();
+    fs::remove_file(home.path("linked/absent")).unwrap();
+
+    let worktree = inspect_worktree(
+        &main.path,
+        &main.common_directory,
+        &linked.path,
+        &Cancel::new(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    assert_eq!(paths(&worktree.ignored.items), ["assumed", "skipped"]);
+
+    let checkout = inspect_checkout(&linked, Fetch::NotAllowed, &Cancel::new())
+        .await
+        .unwrap();
+
+    assert_eq!(paths(&checkout.ignored.items), ["assumed", "skipped"]);
+}
+
+#[tokio::test]
+async fn ignored_files_in_a_new_folder_are_listed_before_a_worktree_is_removed() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, ".gitignore", ".env\nnode_modules/\n").await;
+    fs::create_dir_all(home.path("linked/service/node_modules")).unwrap();
+    fs::write(home.path("linked/service/node_modules/package"), "").unwrap();
+    fs::write(home.path("linked/service/index"), "new").unwrap();
+    fs::write(home.path("linked/service/.env"), "secret").unwrap();
+
+    let inspect = async || {
+        inspect_worktree(
+            &main.path,
+            &main.common_directory,
+            &linked.path,
+            &Cancel::new(),
+        )
+        .await
+        .unwrap()
+        .unwrap()
+    };
+    let inspection = inspect().await;
+
+    assert_eq!(paths(&inspection.ignored.items), ["service/.env"]);
+
+    fs::write(home.path("linked/service/.env.local"), "").unwrap();
+    fs::rename(
+        home.path("linked/service/.env"),
+        home.path("linked/service/index"),
+    )
+    .unwrap();
+
+    assert_ne!(inspect().await.fingerprint, inspection.fingerprint);
+}
+
+#[tokio::test]
+async fn a_checkout_with_unique_work_needs_consent_to_delete() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    commit_file(&checkout.path, "work", "unpushed").await;
+
+    let inspection = inspect_checkout(&checkout, Fetch::Allowed, &Cancel::new())
+        .await
+        .unwrap();
+    let outcome = trash::delete_checkout(
+        &checkout,
+        &inspection.fingerprint,
+        false,
+        Fetch::Allowed,
+        &context(),
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        outcome,
+        ActionOutcome::Skipped {
+            reason: SkipReason::UniqueWork
+        }
+    ));
+    assert!(Path::new(&home.path("clone/work")).exists());
+
+    git(
+        &checkout.path,
+        &["push", "-q", "origin", "HEAD:refs/heads/work"],
+    )
+    .await;
+
+    let inspection = inspect_checkout(&checkout, Fetch::Allowed, &Cancel::new())
+        .await
+        .unwrap();
+    let outcome = trash::delete_checkout(
+        &checkout,
+        &inspection.fingerprint,
+        false,
+        Fetch::Allowed,
+        &context(),
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        outcome,
+        ActionOutcome::Succeeded {
+            result: ActionResult::Deleted
+        }
+    ));
+    assert!(!Path::new(&checkout.path).exists());
+}
+
+#[tokio::test]
+async fn a_file_saved_while_a_deletion_is_checked_stops_it() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+
+    commit_file(&source.path, "tracked", "same").await;
+
+    let checkout = clone(&home, &source).await;
+    let inspection = inspect_checkout(&checkout, Fetch::Allowed, &Cancel::new())
+        .await
+        .unwrap();
+
+    fs::write(
+        home.path("clone/.git/info/attributes"),
+        "tracked filter=save\n",
+    )
+    .unwrap();
+    git(
+        &checkout.path,
+        &[
+            "config",
+            "filter.save.clean",
+            "if ps -o args= -p $PPID | grep -q -- --ignored; then echo work > saved; fi; cat",
+        ],
+    )
+    .await;
+    fs::File::open(home.path("clone/tracked"))
+        .unwrap()
+        .set_modified(std::time::UNIX_EPOCH)
+        .unwrap();
+
+    let outcome = trash::delete_checkout(
+        &checkout,
+        &inspection.fingerprint,
+        false,
+        Fetch::Allowed,
+        &context(),
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        outcome,
+        ActionOutcome::Skipped {
+            reason: SkipReason::ChangedSinceInspection
+        }
+    ));
+    assert_eq!(
+        fs::read_to_string(home.path("clone/saved")).unwrap(),
+        "work\n"
+    );
+}
+
+#[tokio::test]
+async fn pull_and_switch_keep_an_ignored_file_that_git_would_replace() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+
+    commit_file(&source.path, ".gitignore", ".env\n").await;
+
+    let checkout = clone(&home, &source).await;
+
+    git(&source.path, &["switch", "-q", "-c", "example"]).await;
+    commit_file(&source.path, ".env", "example").await;
+    git(&checkout.path, &["fetch", "-q"]).await;
+    git(
+        &checkout.path,
+        &["branch", "-q", "example", "origin/example"],
+    )
+    .await;
+    git(&source.path, &["switch", "-q", "main"]).await;
+    git(&source.path, &["merge", "-q", "example"]).await;
+    fs::write(home.path("clone/.env"), "my secret").unwrap();
+
+    let refused = |result: Result<ActionOutcome, GitError>| {
+        let Err(GitError::Failed(message)) = result else {
+            panic!("{result:?}");
+        };
+
+        assert!(message.contains(".env"), "{message}");
+        assert_eq!(
+            fs::read_to_string(home.path("clone/.env")).unwrap(),
+            "my secret"
+        );
+    };
+
+    refused(pull_checkout(&checkout, &checkout.identity.key(), &context()).await);
+    refused(switch_branch(&checkout, "example", false, false, &context()).await);
+    assert_eq!(
+        git(&checkout.path, &["branch", "--show-current"]).await,
+        "main"
+    );
+}
+
+#[tokio::test]
+async fn stopping_a_pull_lets_git_finish_writing_files() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    commit_file(&source.path, "slow", "content").await;
+    fs::write(
+        home.path("clone/.git/info/attributes"),
+        "slow filter=slow\n",
+    )
+    .unwrap();
+    git(
+        &checkout.path,
+        &[
+            "config",
+            "filter.slow.smudge",
+            "touch ../writing; sleep 1; cat",
+        ],
+    )
+    .await;
+
+    let cancel = Cancel::new();
+    let output = ActionOutput::new();
+    let context = Context {
+        cancel: &cancel,
+        output: &output,
+    };
+    let key = checkout.identity.key();
+    let (outcome, ()) = tokio::join!(pull_checkout(&checkout, &key, &context), async {
+        while !Path::new(&home.path("writing")).exists() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        cancel.cancel();
+    });
+
+    assert!(matches!(
+        outcome,
+        Ok(ActionOutcome::Succeeded {
+            result: ActionResult::FastForwarded { commits: 1 }
+        })
+    ));
+    assert_eq!(git(&checkout.path, &["status", "--porcelain"]).await, "");
+}
+
+#[tokio::test]
+async fn switching_branches_keeps_changes_in_a_stash() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+
+    commit_file(&main.path, "tracked", "committed").await;
+    git(&main.path, &["branch", "next"]).await;
+    fs::write(home.path("main/tracked"), "changed").unwrap();
+
+    assert!(matches!(
+        switch_branch(&main, "next", false, false, &context())
+            .await
+            .unwrap(),
+        ActionOutcome::Skipped {
+            reason: SkipReason::UncommittedChanges { files: 1 }
+        }
+    ));
+
+    let outcome = switch_branch(&main, "next", true, false, &context())
+        .await
+        .unwrap();
+
+    assert!(matches!(
+        outcome,
+        ActionOutcome::Succeeded {
+            result: ActionResult::Switched {
+                stashed_files: 1,
+                discarded_files: 0,
+                ..
+            }
+        }
+    ));
+    assert_eq!(git(&main.path, &["branch", "--show-current"]).await, "next");
+    assert_eq!(
+        git(&main.path, &["show", "stash@{0}:tracked"]).await,
+        "changed"
+    );
+}
+
+#[tokio::test]
+async fn a_change_git_cannot_stash_is_not_reported_as_stashed() {
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+
+    git(
+        &main.path,
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "add",
+            "-q",
+            "./",
+            "module",
+        ],
+    )
+    .await;
+    git(&main.path, &["commit", "-m", "module"]).await;
+    git(&main.path, &["branch", "next"]).await;
+    fs::write(home.path("main/module/.gitmodules"), "changed").unwrap();
+    git(&home.path("main/module"), &["add", "--intent-to-add", "."]).await;
+
+    let stashed = stash_changes(&main, &context()).await.unwrap();
+
+    assert!(
+        matches!(stashed, ActionOutcome::Failed { .. }),
+        "{stashed:?}"
+    );
+
+    let switched = switch_branch(&main, "next", true, false, &context())
+        .await
+        .unwrap();
+
+    assert!(
+        matches!(
+            switched,
+            ActionOutcome::Succeeded {
+                result: ActionResult::Switched {
+                    stashed_files: 0,
+                    ..
+                }
+            }
+        ),
+        "{switched:?}"
+    );
+}
+
+#[tokio::test]
+async fn removing_a_worktree_needs_a_fresh_look_after_a_hidden_edit() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, "config", "committed").await;
+
+    let inspection = inspect_worktree(
+        &main.path,
+        &main.common_directory,
+        &linked.path,
+        &Cancel::new(),
+    )
+    .await
+    .unwrap()
+    .unwrap();
+
+    git(&linked.path, &["update-index", "--skip-worktree", "config"]).await;
+    fs::write(home.path("linked/config"), "local value").unwrap();
+
+    let outcome = worktree::remove_worktree(
+        &Folders {
+            roots: vec![home.path("")],
+            archive_folder: None,
+        },
+        &main,
+        &linked.path,
+        &inspection.fingerprint,
+        false,
+        None,
+        &context(),
+    )
+    .await
+    .unwrap();
+
+    assert!(matches!(
+        outcome,
+        ActionOutcome::Skipped {
+            reason: SkipReason::ChangedSinceInspection
+        }
+    ));
+    assert_eq!(
+        fs::read_to_string(home.path("linked/config")).unwrap(),
+        "local value"
+    );
+}
