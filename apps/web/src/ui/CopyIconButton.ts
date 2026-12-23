@@ -3,7 +3,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { Check, Copy, X } from "lucide";
 
-import { canCopy, copyText } from "./copyText.ts";
+import { copyText } from "./copyText.ts";
 import { Icon } from "./Icon.ts";
 
 export const CopyOutcome = Schema.Literals(["idle", "copied", "refused"]);
@@ -18,19 +18,18 @@ export function copyIconButton<M>(
   h: Html.H<M>,
   { label, outcome, onPress }: { label: string; outcome: CopyOutcome; onPress: M },
 ) {
-  return h.span.class("inline-flex min-h-7").children(
-    canCopy() &&
-      h.button
-        .attrs({
-          type: "button",
-          "aria-label": label,
-          title: outcome === "idle" ? label : announcements[outcome],
-        })
-        .on("click", onPress)
-        .class(
-          "relative grid size-7 place-items-center rounded-md text-ink-muted after:absolute after:-inset-1 hover:bg-fill-hover hover:text-ink",
-        )
-        .children(Icon(h, icons[outcome], "size-3.5")),
+  return h.span.class("inline-flex").children(
+    h.button
+      .attrs({
+        type: "button",
+        "aria-label": label,
+        title: outcome === "idle" ? label : announcements[outcome],
+      })
+      .on("click", onPress)
+      .class(
+        "relative grid size-7 place-items-center rounded-md text-ink-muted after:absolute after:-inset-1 hover:bg-fill-hover hover:text-ink",
+      )
+      .children(Icon(h, icons[outcome], "size-3.5")),
     h.span.attr("role", "status").class("sr-only").children(announcements[outcome]),
   );
 }

@@ -3,7 +3,9 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { AppRoute } from "#/app/routes.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { DeleteGroupDialog } from "./DeleteGroupDialog.ts";
@@ -41,7 +43,7 @@ export const GridEvents = {
 
 const Events = UiSchema.TaggedEnum(GridEvents);
 
-const firstScan = Html.ref("Waiting for the first scan", "h2");
+const noRepositories = Html.ref("No repositories", "h2");
 const noMatches = Html.ref("No repositories match", "p");
 const grid = Html.ref("Repositories", "table");
 const focusGrid = HtmlCommand.focus(grid, () => Component.noop);
@@ -49,7 +51,11 @@ const idle = { dragged: null, over: null };
 
 export const RepositoryGrid = Html.component({
   name: "RepositoryGrid",
-  props: Schema.Struct({ ...GridOptions.fields, selection: Schema.NullOr(RepositorySelection) }),
+  props: Schema.Struct({
+    ...GridOptions.fields,
+    selection: Schema.NullOr(RepositorySelection),
+    admin: Schema.Boolean,
+  }),
   model: Schema.Struct({
     dragged: Schema.NullOr(Dragged),
     over: Schema.NullOr(Schema.String),
@@ -138,7 +144,7 @@ export const RepositoryGrid = Html.component({
         if (arrangement.sections.length === 0) {
           return next.run(
             $.props.fleet.repositories.length === 0
-              ? HtmlCommand.focus(firstScan, () => Component.noop)
+              ? HtmlCommand.focus(noRepositories, () => Component.noop)
               : HtmlCommand.focus(noMatches, () => Component.noop),
           );
         }
@@ -166,7 +172,7 @@ export const RepositoryGrid = Html.component({
       },
     },
     view: (h, { dragged, over, dialog, error }) => {
-      const { fleet, live, layout, selection } = h.props;
+      const { fleet, live, layout, selection, admin } = h.props;
       const { machines } = fleet;
       const { arrangement, dragging } = gridLayout(h.props, dragged);
       const rows = visibleRows(arrangement);
@@ -175,25 +181,47 @@ export const RepositoryGrid = Html.component({
         ? h.queries.runs.value
         : { active: [], activeBatches: [], latest: [] };
 
+      const searching = machines.some(({ lastDiscoveryAt }) => lastDiscoveryAt === null);
+
       let row = 0;
 
       return h.div.class("contents").children(
         error !== null && h.p.attr("role", "alert").class("text-sm text-danger").children(error),
         fleet.repositories.length === 0 &&
-          h.div
-            .class("mx-auto max-w-md px-4 py-24 text-center")
-            .children(
-              h.h2
-                .ref(firstScan)
-                .attr("tabindex", "-1")
-                .class("text-lg font-semibold")
-                .children("Waiting for the first scan"),
-              h.p
-                .class("mt-2 text-sm text-ink-muted")
-                .children(
-                  "Repositories appear once an agent finishes searching its repository folders.",
+          h.div.class("mx-auto max-w-md px-4 py-24 text-center").children(
+            h.h2
+              .ref(noRepositories)
+              .attr("tabindex", "-1")
+              .class("text-lg font-semibold")
+              .children(searching ? "Waiting for the first scan" : "No repositories found"),
+            h.p
+              .class("mt-2 text-sm text-ink-muted")
+              .children(
+                searching
+                  ? "Repositories appear once an agent finishes searching its repository folders."
+                  : admin
+                    ? "No machine has a Git repository in the folders it searches."
+                    : "No machine has a Git repository in the folders it searches. Ask an admin to choose other folders in Fleet.",
+              ),
+            !searching &&
+              admin &&
+              h.ul.class("mt-4 space-y-2 text-sm").children(
+                machines.map((machine) =>
+                  h.li.key(machine.id).children(
+                    h.a
+                      .attr(
+                        "href",
+                        AppRoute.Machine.href({
+                          params: { machineId: machine.id },
+                          search: { tab: "settings" },
+                        }),
+                      )
+                      .class("font-medium text-accent-text hover:underline")
+                      .children("Choose repository folders on ", machineLabel(machine)),
+                  ),
                 ),
-            ),
+              ),
+          ),
         arrangement.sections.length === 0
           ? fleet.repositories.length > 0 &&
               h.p

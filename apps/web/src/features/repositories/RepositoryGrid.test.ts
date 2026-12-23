@@ -46,7 +46,17 @@ const other = {
 };
 
 const layout = { ...defaultRepositoryLayout, groups: [group, other] };
-const props = { fleet, layout, live: true, selection: null, filter: "all" as const, query: "" };
+
+const props = {
+  fleet,
+  layout,
+  live: true,
+  selection: null,
+  filter: "all" as const,
+  query: "",
+  admin: true,
+};
+
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const shop = button("shop");
 const work = button(/^Work/);
@@ -325,6 +335,35 @@ test("a missing checkout distinguishes first scan, absence, offline results and 
   });
   assert(scene.query(Locator.text("Fetching")));
   assert.equal(scene.query(Locator.text("Clone failed")), undefined);
+});
+
+test("a fleet without repositories is only waiting until its machines have been searched", () => {
+  const empty = (machines: (typeof fleet)["machines"]) =>
+    HtmlScene.start(RepositoryGrid, { ...props, fleet: { ...fleet, machines, repositories: [] } });
+
+  const heading = (name: string) => HtmlLocator.role("heading", { name });
+  const searched = { ...machine, lastDiscoveryAt: machine.pairedAt };
+
+  const unsearched = {
+    ...searched,
+    id: MachineId.make(crypto.randomUUID()),
+    lastDiscoveryAt: null,
+  };
+
+  assert(empty([searched, unsearched]).query(heading("Waiting for the first scan")));
+
+  const finished = empty([searched]);
+
+  assert(finished.query(heading("No repositories found")));
+  const folders = Locator.attr("href", `/fleet/${machine.id}?tab=settings`);
+  assert(finished.query(folders));
+  finished.props({
+    ...props,
+    fleet: { ...fleet, machines: [searched], repositories: [] },
+    admin: false,
+  });
+  assert(finished.query(Locator.text("Ask an admin to choose other folders in Fleet.")));
+  assert.equal(finished.query(folders), undefined);
 });
 
 test("an owner section counts affected repositories and retains the row selection", () => {

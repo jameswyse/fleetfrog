@@ -9,7 +9,15 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PairMachine, PairMessage, CreateOffer } from "./PairMachine.ts";
-import { controlledHub, machine, fleet, live, unconfirmedHub, unconfirmed } from "./testFleet.ts";
+import {
+  controlledHub,
+  fleet,
+  live,
+  machine,
+  offline,
+  unconfirmed,
+  unconfirmedHub,
+} from "./testFleet.ts";
 
 const props = { route: AppRoute.Pair() };
 const other = { ...machine, id: MachineId.make(crypto.randomUUID()), customName: "Office" };
@@ -28,17 +36,24 @@ test("the first fleet report establishes which machines were already paired", ()
   assert.equal(story.model.paired, null);
 });
 
-test("a newly paired machine replaces the install command and gets focus", () => {
+test("a newly paired machine gets focus, and is only connected once its agent starts", () => {
   const scene = HtmlScene.start(PairMachine, props).loaded(
     "fleet",
     live({ ...fleet, machines: [] }),
   );
 
-  assert(scene.query(Locator.text("FLEETFROG_VERSION=1.1.0")));
-  scene.loaded("fleet", live(fleet)).resolve(HtmlCommand.Focus, { found: true });
+  const paired = { ...machine, connection: offline.connection };
+  scene
+    .loaded("fleet", live({ ...fleet, machines: [paired] }))
+    .resolve(HtmlCommand.Focus, { found: true });
   assert(scene.query(HtmlLocator.role("link", { name: "Open studio" })));
   assert(scene.query(Locator.attr("href", "/fleet/" + machine.id)));
-  assert.equal(scene.query(Locator.tag("code")), undefined);
+  assert.equal(scene.query(Locator.tag("form")), undefined);
+
+  const status = () => Locator.textOf(scene.get(HtmlLocator.role("status")));
+  assert.match(status(), /^studio is paired and connects when its agent starts/);
+  scene.loaded("fleet", live(fleet));
+  assert.match(status(), /^studio is connected/);
 });
 
 test("adding a machine waits for a new one, not for a known one that pairs again", () => {
@@ -78,6 +93,7 @@ test(
           route: AppRoute.Pair({ search: { machine: machine.id } }),
         });
 
+        yield* play.expect(Locator.tag("form")).toExist();
         yield* play.submit(Locator.tag("form"));
         const request = yield* Queue.take(sent);
         assert.equal(request.tag, "CreatePairingOfferFor");
@@ -92,6 +108,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(PairMachine, props);
+      yield* play.expect(Locator.tag("form")).toExist();
       yield* play.submit(Locator.tag("form"));
       assert(play.root.query(Locator.text(unconfirmed)));
       yield* play
@@ -114,7 +131,7 @@ test("a clock update after sleep hides the expired command and leaves a way to c
     PairMessage.CreatedCode({
       offer: {
         expiresAt,
-        command: Redacted.make(crypto.randomUUID()),
+        pairingString: Redacted.make(crypto.randomUUID()),
         tailnet: false,
         loopback: false,
       },
@@ -126,15 +143,4 @@ test("a clock update after sleep hides the expired command and leaves a way to c
   assert(!scene.query(Locator.tag("code")));
   assert(scene.query(HtmlLocator.role("button", { name: "New code" })));
   assert(scene.query(Locator.text("This code has expired")));
-});
-
-test("clipboard feedback belongs to the displayed hub build", () => {
-  const story = Story.start(PairMachine, props)
-    .loaded("fleet", live(fleet))
-    .loaded("now", 0)
-    .send(PairMessage.FinishedCopy({ target: "install", key: fleet.hubVersion, success: true }));
-
-  assert.equal(story.model.copy?.success, true);
-  story.loaded("fleet", live({ ...fleet, hubVersion: "1.2.0" }));
-  assert.equal(story.model.copy, null);
 });

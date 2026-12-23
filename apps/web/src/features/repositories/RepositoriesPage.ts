@@ -259,7 +259,7 @@ export const RepositoriesPage = Html.component({
             }),
             RepositoryGrid(h, {
               key: "grid",
-              props: { ...props, selection },
+              props: { ...props, selection, admin: isAdmin(session) },
               onEmit: { Selected: Message.Selected },
             }),
           ),

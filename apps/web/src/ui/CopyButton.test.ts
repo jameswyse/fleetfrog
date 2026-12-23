@@ -22,13 +22,11 @@ const clipboard = Effect.acquireRelease(
       value: { clipboard: { writeText } },
       configurable: true,
     });
-    Object.assign(globalThis, { isSecureContext: true });
 
     return { written, access, before };
   }),
   ({ before }) =>
     Effect.sync(() => {
-      Reflect.deleteProperty(globalThis, "isSecureContext");
       Reflect.deleteProperty(globalThis, "navigator");
 
       if (before) {

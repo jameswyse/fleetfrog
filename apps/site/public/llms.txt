@@ -9,9 +9,9 @@ How it fits together:
 - FleetFrog v1 runs the hub and PostgreSQL 18 on a Linux machine from one Docker Compose file. The dashboard is on port 7420, over plain HTTP or behind an HTTPS proxy. The hub image, `ghcr.io/jameswyse/fleetfrog-hub`, is published for `linux/amd64` and `linux/arm64`.
 - The agent is a single Rust binary for Linux on x86-64 or ARM64 and macOS on Apple silicon. It needs Git, reads pull requests through the GitHub CLI when `gh` is signed in, and connects to the hub on port 7421 over TLS after pairing.
 - The hub never sends commands. It asks for a named action on a checkout the agent reported, and the agent decides whether to run it. Each machine's owner can deny Git actions, cleanup, updates or session collection, and the agent keeps a local audit log the hub can't change.
-- A new hub prints a set-up code in its log. Enter it in the dashboard to create the first admin account. The hub supports email and password and OpenID Connect.
+- `docker compose exec hub fleetfrog-hub set-up-code` prints a set-up code on the hub's machine. Enter it in the dashboard to create the first admin account. The hub supports email and password and OpenID Connect.
 
-Follow the [hosting guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/hosting.md) for a fresh installation, backups, upgrades and recovery. Use the same release for the hub, dashboard and agents. Open Fleet › Add machine and run the install and pairing commands on that machine. Run `fleetfrog service install` to keep the agent running.
+Follow the [hosting guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/hosting.md) for a fresh installation, backups, upgrades and recovery. Use the same release for the hub, dashboard and agents. Open Fleet › Add machine, create a pairing code and run the command it gives you on that machine. The command installs the agent, pairs it and starts it.
 
 To try a simulated fleet, run `pnpm install --frozen-lockfile` and `pnpm demo` from a v1 checkout with pnpm, Rustup and Docker. The demo starts a temporary PostgreSQL database and prints a local dashboard address.
 

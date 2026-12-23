@@ -72,6 +72,7 @@ class SessionFailure extends Schema.TaggedError<
   reason: Schema.Literals([
     "Unreachable",
     "Rejected",
+    "Forbidden",
     "StorageUnavailable",
     "MissingCredentials",
     "PasswordsOff",
@@ -88,6 +89,9 @@ class SessionConflict extends Schema.TaggedError<
 }) {}
 
 export type SessionError = SessionFailure | SessionConflict | LoginFailure;
+
+const rejected = ({ status }: HttpClientResponse.HttpClientResponse) =>
+  new SessionFailure({ reason: status === 403 ? "Forbidden" : "Rejected" });
 
 const decode = HttpClientResponse.schemaBodyJson(Schema.toCodecJson(Session));
 
@@ -330,22 +334,28 @@ const makeSession = Effect.gen(function* () {
       return yield* new SessionFailure({ reason: "PasswordsOff" });
     }
 
-    return yield* new SessionFailure({ reason: "Rejected" });
+    return yield* rejected(response);
   }, write);
 
-  const providerError = (response: HttpClientResponse.HttpClientResponse) =>
-    response.status === 409
-      ? response.text.pipe(
-          Effect.mapError(
-            (cause) => new SessionFailure({ reason: "Unreachable", cause: Redacted.make(cause) }),
-          ),
-          Effect.flatMap((message) => Effect.fail(new SessionConflict({ message }))),
-        )
-      : Effect.fail(
-          new SessionFailure({
-            reason: response.status === 503 ? "StorageUnavailable" : "Rejected",
-          }),
-        );
+  const providerError = Effect.fnUntraced(function* (
+    response: HttpClientResponse.HttpClientResponse,
+  ) {
+    if (response.status === 409) {
+      const message = yield* response.text.pipe(
+        Effect.mapError(
+          (cause) => new SessionFailure({ reason: "Unreachable", cause: Redacted.make(cause) }),
+        ),
+      );
+
+      return yield* new SessionConflict({ message });
+    }
+
+    if (response.status === 503) {
+      return yield* new SessionFailure({ reason: "StorageUnavailable" });
+    }
+
+    return yield* rejected(response);
+  });
 
   const signInWithTailscale = post("/auth/tailscale").pipe(
     Effect.flatMap(({ response, previous }) =>

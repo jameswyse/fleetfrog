@@ -3,7 +3,7 @@ import { Command, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { Button } from "#/ui/Button.ts";
-import { canCopy, copyText } from "#/ui/copyText.ts";
+import { copyText } from "#/ui/copyText.ts";
 
 const Message = UiSchema.TaggedEnum({
   RequestedCopy: {},
@@ -12,7 +12,7 @@ const Message = UiSchema.TaggedEnum({
 
 const Text = Schema.Redacted(Schema.String);
 
-const copy = Command.make("Clients/copy", { args: { text: Text } }, ({ text }) =>
+const copy = Command.make("CopyButton/copy", { args: { text: Text } }, ({ text }) =>
   Effect.map(copyText(Redacted.value(text)), (success) => Message.FinishedCopy({ success })),
 );
 
@@ -40,10 +40,7 @@ export const CopyButton = Html.component({
           (h.props.align === "end" ? "sm:flex-row-reverse" : ""),
       )
       .children(
-        canCopy() &&
-          Button(h, { tone: h.props.tone, onPress: Message.RequestedCopy() }).children(
-            h.props.label,
-          ),
+        Button(h, { tone: h.props.tone, onPress: Message.RequestedCopy() }).children(h.props.label),
         h.p
           .attr("role", "status")
           .class("text-sm text-ink-muted empty:sr-only")

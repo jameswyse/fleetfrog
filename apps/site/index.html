@@ -322,7 +322,7 @@
                   >hosting guide</a
                 >
                 to start the hub and its database from one Compose file. Then create your account
-                with the set-up code from the hub's log.
+                with a set-up code from the hub.
               </p>
             </li>
             <li class="step">
@@ -330,26 +330,10 @@
                 <span class="step-number" aria-hidden="true">2</span>Add your machines
               </h3>
               <p class="step-text">
-                Open Fleet › Add machine and run the commands shown there. The downloads below are
-                for the latest release. After pairing, start the agent on each machine.
+                For each one, open Fleet › Add machine, create a pairing code and run the command it
+                gives you there. The command installs the agent, pairs it and starts it. You can
+                also download the latest release yourself.
               </p>
-              <div class="command">
-                <pre><code><span class="command-line">fleetfrog service install</span></code></pre>
-                <button
-                  type="button"
-                  class="copy-button"
-                  aria-label="Copy the service install command"
-                  data-copy
-                >
-                  <svg viewBox="0 0 24 24" class="icon copy-icon" aria-hidden="true">
-                    <rect width="14" height="14" x="8" y="8" rx="2" ry="2" />
-                    <path d="M4 16c-1.1 0-2-.9-2-2V4c0-1.1.9-2 2-2h10c1.1 0 2 .9 2 2" />
-                  </svg>
-                  <svg viewBox="0 0 24 24" class="icon copied-icon" aria-hidden="true">
-                    <path d="M20 6 9 17l-5-5" />
-                  </svg>
-                </button>
-              </div>
               <ul class="downloads mt-5 grid gap-2">
                 <li>
                   <a
@@ -444,7 +428,5 @@
         </nav>
       </div>
     </footer>
-
-    <p class="sr-only" role="status" data-copy-status></p>
   </body>
 </html>

@@ -54,6 +54,10 @@ export function sessionFailure(error: SessionError, action: "login" | "changeMet
           action === "login"
             ? "The hub didn't sign you in. Try again."
             : "The hub didn't accept that change. Try again.",
+        Forbidden:
+          action === "login"
+            ? "The hub received a different address from the one in your browser, so it didn't sign you in. If you use a proxy, set it to keep the browser's Host header."
+            : "The hub didn't accept that change. Try again.",
         StorageUnavailable: storageUnavailable,
         MissingCredentials: "Enter your email address and password.",
         PasswordsOff: "Password sign-in is off. Reload the page.",
