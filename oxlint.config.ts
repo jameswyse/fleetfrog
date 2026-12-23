@@ -10,7 +10,13 @@ export default createLintConfig({
   node: ["apps/hub/**/*.ts", "packages/**/*.ts"],
   tests: ["**/*.e2e.ts"],
   effect: true,
-  env: ["tools/database/**", "tools/e2e/**", "tools/demo/**", "tests/compose/**"],
+  env: [
+    "tools/database/**",
+    "tools/e2e/**",
+    "tools/demo/**",
+    "tools/performance/**",
+    "tests/compose/**",
+  ],
   boundaries: [
     {
       files: ["packages/protocol/src/**"],
