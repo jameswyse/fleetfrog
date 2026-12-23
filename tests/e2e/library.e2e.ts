@@ -1,9 +1,14 @@
+import assert from "node:assert/strict";
 import { writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect } from "e2e";
 
+import { startChatHost } from "../../tools/e2e/chatHost.ts";
 import { button, link, testOwner } from "./testOwner.ts";
+
+import type { Browser } from "@e2e-dev/web";
+import type { Screen } from "e2e";
 
 const pdf = `%PDF-1.4
 1 0 obj<</Type/Catalog/Pages 2 0 R>>endobj
@@ -27,26 +32,35 @@ endloop
 endfacet
 endsolid lid`;
 
+async function addItem(
+  {
+    fleet,
+    browser,
+    screen,
+  }: { fleet: { url: string; directory: string }; browser: Browser; screen: Screen },
+  title: string,
+  contents: Readonly<Record<string, string>>,
+) {
+  const files = Object.entries(contents).map(([name, content]) => {
+    const file = path.join(fleet.directory, name);
+    writeFileSync(file, content);
+
+    return file;
+  });
+
+  await browser.goto(`${fleet.url}/library`);
+  await button(screen, "Add item").first().click();
+  const dialog = screen.getByRole("dialog", { name: "Add item" });
+  await dialog.getByLabel("Choose files").setInputFiles(files);
+  await dialog.getByRole("textbox", { name: "Title" }).fill(title);
+  await dialog.getByRole("button", { name: "Add item", exact: true }).click();
+  await expect(screen.getByRole("heading", { name: title })).toBeVisible();
+}
+
 testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
-    const files = [
-      { name: "manual.pdf", content: pdf },
-      { name: "lid.stl", content: stl },
-    ].map(({ name, content }) => {
-      const file = path.join(fleet.directory, name);
-      writeFileSync(file, content);
-
-      return file;
-    });
-
-    await browser.goto(`${fleet.url}/library`);
-    await button(screen, "Add item").first().click();
-    const dialog = screen.getByRole("dialog", { name: "Add item" });
-    await dialog.getByLabel("Choose files").setInputFiles(files);
-    await dialog.getByRole("textbox", { name: "Title" }).fill("Pump lid");
-    await dialog.getByRole("button", { name: "Add item", exact: true }).click();
-    await expect(screen.getByRole("heading", { name: "Pump lid" })).toBeVisible();
+    await addItem({ fleet, browser, screen }, "Pump lid", { "manual.pdf": pdf, "lid.stl": stl });
 
     await screen.getByRole("button", { name: /^lid\.stl/ }).click();
     await expect(screen.getByRole("img", { name: "Pump lid, 30 × 20 × 0" })).toBeVisible();
@@ -59,5 +73,90 @@ testOwner(
     await expect(screen.getByText("Nothing from your Library is in the trash.")).toBeVisible();
     await link(screen, "Library").click();
     await expect(screen.getByRole("link", { name: /^Pump lid/ })).toBeVisible();
+  },
+);
+
+const attack = "parent.postMessage('attack', '*')";
+
+testOwner(
+  "[deterministic] an agent shows a Library item in a chat, where its files open without running their code",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/settings/clients`);
+    await button(screen, "Connect reader").click();
+    await screen.getByRole("textbox", { name: "Client name" }).fill("Chat");
+    await screen.getByRole("radio", { name: "All current and future projects" }).check();
+    await button(screen, "Review access").click();
+    await button(screen, "Create token").click();
+    const address = await screen.getByRole("textbox", { name: "MCP address" }).inputValue();
+    await button(screen, "Show token").click();
+    const token = await screen.getByRole("textbox", { name: "Reader token" }).inputValue();
+
+    await addItem({ fleet, browser, screen }, "Pump report", {
+      "a-report.md": `# Which pump?\n\n<script>${attack}</script>\n\nSee [the maker](https://pumps.example.test/).`,
+      "b-photo.svg": `<svg xmlns="http://www.w3.org/2000/svg" width="40" height="30" onload="${attack}"><script>${attack}</script><rect width="40" height="30"/></svg>`,
+      "c-page.html": `<h1>Pumps</h1><script>${attack}</script>`,
+      "d-manual.pdf": pdf,
+      "e-lid.stl": stl,
+    });
+
+    const page = await browser.url();
+    const item = /\/library\/([\da-f-]+)/u.exec(page)?.[1] ?? "";
+
+    for (const route of ["direct", "executor"] as const) {
+      const chat = await startChatHost({ address, token, item, route });
+
+      try {
+        await browser.goto(chat.url);
+        const shown = browser.frameLocator("iframe[title='Library item']");
+        const next = shown.getByRole("button", { name: "Next file" });
+        await expect(shown.getByRole("img", { name: "Pump report, 30 × 20 × 0" })).toBeVisible();
+        await shown.getByRole("link", { name: "Open in FleetFrog" }).click();
+        await expect(screen.getByLabel("Opened link")).toContainText(
+          `${fleet.url}/library/${item}`,
+        );
+
+        const fill = shown.getByRole("button", { name: "Fill the screen" });
+        await fill.click();
+        await shown.getByRole("button", { name: "Leave full screen" }).press("Escape");
+        await expect(fill).toBeVisible();
+
+        await next.click();
+        await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
+        await shown.getByRole("link", { name: "the maker" }).click();
+        await expect(screen.getByLabel("Opened link")).toHaveText("https://pumps.example.test/");
+
+        await next.click();
+        await expect(shown.getByRole("img", { name: "Pump report" })).toBeVisible();
+        await next.click();
+        await expect(shown.getByRole("region", { name: "c-page.html" })).toContainText(
+          "<h1>Pumps</h1><script>",
+        );
+        await next.click();
+        await expect(shown.getByRole("region", { name: "Page 1 of 1" })).toContainText(
+          "Pump manual",
+        );
+        await expect(screen.getByLabel("Messages")).not.toContainText("unexpected");
+
+        const readable = await browser.evaluate(
+          async (routes: string[]) => {
+            const reads = await Promise.allSettled(routes.map((resource) => fetch(resource)));
+
+            return routes.filter((_, index) => reads[index]?.status === "fulfilled");
+          },
+          [
+            "/chat/viewer.js",
+            "/",
+            "/client",
+            "/auth/session",
+            `/library-files/${item}/1/a-report.md`,
+            `/library-previews/${item}/1`,
+          ].map((resource) => `${fleet.url}${resource}`),
+        );
+
+        assert.deepEqual(readable, [`${fleet.url}/chat/viewer.js`]);
+      } finally {
+        await chat.close();
+      }
+    }
   },
 );

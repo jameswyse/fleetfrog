@@ -23,6 +23,7 @@ import type {
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import type { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
+import type { ShownFiles } from "@fleetfrog/protocol/library/shownItem";
 
 export const defaultLimit = 10;
 
@@ -118,6 +119,7 @@ export type NewId = "projectId" | "commandId" | "linkId" | "save";
 interface Answer {
   readonly value: unknown;
   readonly image: UploadedImage | null;
+  readonly shownFiles?: ShownFiles;
 }
 
 export function answeringOperation<const Name extends string, A>(

@@ -1,6 +1,4 @@
-import type { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
-
-export type ItemFile = LibraryItem["shown"]["files"][number];
+import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 function decoded(path: string) {
   try {
@@ -10,7 +8,7 @@ function decoded(path: string) {
   }
 }
 
-export function fileBeside(files: ReadonlyArray<ItemFile>, document: string, url: string) {
+export function fileBeside(files: ReadonlyArray<ShownFile>, document: string, url: string) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/|\\|#|\?)/iu.test(url)) {
     return undefined;
   }

@@ -48,6 +48,7 @@ const openPage = Effect.fnUntraced(function* (
     readonly pageSize?: number;
     readonly text?: string;
     readonly held?: string;
+    readonly unreadable?: boolean;
   } = {},
 ) {
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -62,7 +63,9 @@ const openPage = Effect.fnUntraced(function* (
     const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
     const text = lead && options.text !== undefined ? options.text : `Saved at ${url.pathname}`;
 
-    return Effect.succeed(HttpClientResponse.fromWeb(request, new Response(text)));
+    const answer = new Response(text, { status: options.unreadable ? 404 : 200 });
+
+    return Effect.succeed(HttpClientResponse.fromWeb(request, answer));
   }).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
 
   const context = yield* Layer.build(
@@ -459,6 +462,30 @@ test(
         play.root.get(link("Download")).attrs?.href,
         `/library-files/${itemId(1)}/1/index.html?download`,
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "trying a file again says so when it has gone missing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const saved = (missing: boolean) => [
+        savedItem(1, {
+          title: "Pump report",
+          kind: "document",
+          files: [{ ...savedFile("report.md"), missing }],
+        }),
+      ];
+
+      const { play, hub } = yield* openPage(latest(1), { items: saved(false), unreadable: true });
+      yield* play.expect(button("Try again")).toExist();
+
+      yield* Ref.set(hub.items, saved(true));
+      yield* play.click(button("Try again"));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("This file is missing")).toExist();
+      assert.equal(play.root.all(button("Try again")).length, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

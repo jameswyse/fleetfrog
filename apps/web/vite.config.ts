@@ -1,12 +1,26 @@
 import tailwindcss from "@tailwindcss/vite";
 import { defineConfig } from "vite";
 
+import { chatViewerPath } from "@fleetfrog/protocol/library/shownItem";
+
 import { pdfjsFiles } from "./pdfjsFiles.ts";
 
 const hubUrl = process.env.FLEETFROG_HUB_URL ?? "http://localhost:7420";
 
 export default defineConfig({
   plugins: [tailwindcss(), pdfjsFiles()],
+  build: {
+    rolldownOptions: {
+      input: { index: "index.html", chat: "src/chatMain.ts" },
+      output: {
+        entryFileNames: ({ name }) =>
+          name === "chat" ? chatViewerPath.slice(1) : "assets/[name]-[hash].js",
+      },
+    },
+  },
+  experimental: {
+    renderBuiltUrl: (_, { hostType }) => (hostType === "js" ? { relative: true } : undefined),
+  },
   server: {
     port: 5173,
     proxy: {

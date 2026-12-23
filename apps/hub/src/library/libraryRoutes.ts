@@ -35,6 +35,12 @@ const safeHeaders = {
   "x-content-type-options": "nosniff",
 };
 
+const anyPageCanRead = {
+  "access-control-allow-origin": "*",
+  "access-control-expose-headers": "accept-ranges, content-range",
+  "cross-origin-resource-policy": "cross-origin",
+};
+
 const privately = "private, no-cache, no-transform";
 
 const databaseUnavailable = HttpServerResponse.text(
@@ -269,9 +275,12 @@ const receiveUpload = Effect.gen(function* () {
 
 export const LibraryRoutes = Layer.mergeAll(
   HttpRouter.add("GET", `${libraryFilesPath}/:item/:version/*`, answerReader(serveFile)),
-  HttpRouter.add("GET", downloadRoute, answerReader(serveDownload), {
-    redactedParams: ["signature"],
-  }),
+  HttpRouter.add(
+    "GET",
+    downloadRoute,
+    answerReader(serveDownload).pipe(Effect.map(HttpServerResponse.setHeaders(anyPageCanRead))),
+    { redactedParams: ["signature"] },
+  ),
   HttpRouter.add("GET", `${libraryPreviewsPath}/:item/:version`, answerReader(servePreview)),
   HttpRouter.add(
     "PUT",
