@@ -15,7 +15,7 @@ import {
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { GridMode, EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
+import { EditGrid, layoutFailure, type GridEdit } from "./gridLayout.ts";
 import { GroupDialog } from "./GroupDialog.ts";
 
 const triggerClass =
@@ -45,7 +45,6 @@ const sorts = [
 }>;
 
 const Props = Schema.Struct({
-  mode: Schema.optionalKey(GridMode),
   repositories: Schema.Array(Repository),
   layout: RepositoryLayout,
 });
@@ -95,8 +94,7 @@ export const ViewControls = Html.component({
       FailedChangeViewLayout: ($, { error }) => $.evolve({ error }),
     },
     view: (h, { sortOpen, groupsOpen, groupId, error }) => {
-      const { layout, repositories, mode } = h.props;
-      const order = mode === "usage" ? "Highest cost first" : "Latest session first";
+      const { layout, repositories } = h.props;
       const current = sorts.find(({ value }) => value === layout.sort) ?? sorts[0];
 
       const sortMenu = Menu(h, {
@@ -187,15 +185,7 @@ export const ViewControls = Html.component({
       });
 
       return h.div.class("contents").children(
-        mode === "usage" || mode === "activity"
-          ? h.span
-              .class("flex h-9 items-center justify-center gap-2 text-sm font-medium " + sortWidth)
-              .attr("title", order)
-              .children(
-                Icon(h, ArrowDownUp, "size-4 text-ink-muted"),
-                h.span.class("@max-[52rem]:sr-only").children(order),
-              )
-          : sortMenu,
+        sortMenu,
         groupsMenu,
         h.p.attr("role", "status").class("text-sm text-danger empty:hidden").children(error),
         groupId !== null &&

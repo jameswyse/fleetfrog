@@ -17,7 +17,6 @@ import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { readRepositoryHistory } from "../history/readRepositoryHistory.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -93,8 +92,6 @@ export const FleetHandlers = FleetRpcs.toLayer(
         groups.arrange(groupIds).pipe(commitMachineChange(), rpcStorage),
       SetMachineGroup: (update) =>
         machines.setGroup(update).pipe(commitMachineChange(), rpcStorage),
-      ReadRepositoryHistory: (query) =>
-        readRepositoryHistory(query).pipe(sql.withTransaction, rpcStorage),
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       DeleteMachineGroup: ({ groupId }) =>
         groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
