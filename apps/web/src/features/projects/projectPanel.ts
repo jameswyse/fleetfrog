@@ -20,6 +20,7 @@ import {
   type Snapshot,
 } from "./directoryModel.ts";
 import { projectName } from "./projectLabels.ts";
+import { ProjectProblems } from "./ProjectProblems.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
 
 import type { Project } from "@fleetfrog/protocol/projects";
@@ -138,12 +139,18 @@ export function projectPanel<UsageServices, EditorServices>(
             key: "records-" + project.projectId,
             props: { owner, projectId: project.projectId, machines: snapshot.machines },
           }),
+          ProjectProblems(h, {
+            key: "problems-" + project.projectId,
+            props: { owner, projectId: project.projectId, machines: snapshot.machines },
+          }),
           RecentItems(h, {
             key: "items-" + project.projectId,
             props: { owner, project: ProjectId.make(project.projectId) },
           }),
           h.div
-            .class("space-y-6 peer-aria-busy/items:hidden peer-aria-busy/records:hidden")
+            .class(
+              "space-y-6 peer-aria-busy/items:hidden peer-aria-busy/problems:hidden peer-aria-busy/records:hidden",
+            )
             .children(
               RecentSessions(h, {
                 key: "sessions-" + project.projectId,
