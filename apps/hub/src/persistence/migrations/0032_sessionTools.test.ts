@@ -9,7 +9,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { openSession } from "../../history/openSession.ts";
-import { conversationTotals } from "../../usage/sessionTotals.ts";
+import { sessionTotals } from "../../usage/sessionTotals.ts";
 import { UsageCounter } from "../../usage/usageCounter.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
@@ -51,7 +51,7 @@ test(
       yield* UsageCounter.use(({ countStale }) => countStale).pipe(
         Effect.provide(UsageCounter.layer),
       );
-      const { cost } = yield* conversationTotals(reader, SessionId.make(claude));
+      const { cost } = yield* sessionTotals(reader, [SessionId.make(claude)]);
       assert.deepEqual(cost, { known: 4, complete: false });
     }).pipe(Effect.provide(upgrade)),
   ),

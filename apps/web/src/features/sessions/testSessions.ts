@@ -169,7 +169,7 @@ function outline(session: ListedSession): SessionOutline {
     ],
     subagents: 0,
     otherCopies: 0,
-    onlyInEarlierCopies: [],
+    earlierCopies: [],
     eventsWithSubagents: session.events,
     counted: true,
   };
@@ -570,9 +570,16 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return {
             ...outline({ ...found, events }),
             otherCopies: (yield* Ref.get(copied)) && found.conversation === pumpSession ? 1 : 0,
-            onlyInEarlierCopies:
+            earlierCopies:
               session === pumpCopy
-                ? [{ session: pumpSession, ordinal: 500, text: "Fit the spare valve" }]
+                ? [
+                    {
+                      session: pumpSession,
+                      activeAt: "2026-06-03T10:00:00.000Z",
+                      prompts: 21,
+                      onlyHere: [{ ordinal: 500, text: "Fit the spare valve" }],
+                    },
+                  ]
                 : [],
             cost: { known: 13.74, complete: false },
             counted: yield* Ref.get(counted),

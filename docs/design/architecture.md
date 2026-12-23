@@ -97,16 +97,16 @@ The [copy finder](../../apps/hub/src/history/copies/copyFinder.ts) checks every 
 - Their first dated reply or tool call is the same.
 - The later one has every reply and every tool call of the earlier one. Replies match by text, counting repeats, and calls by ID.
 
-A reply or call of its own makes a session a fork, and it keeps its own row. A prompt, notice or tool result of its own doesn't, because an app can interrupt a prompt or trim a result as it switches. The hub saves which session is the latest in `copy_of`, and the positions of those entries in `unshared`. When a session gets more events, the hub compares it again, so a copy that someone continues separately becomes a fork. An earlier copy always points straight at the latest.
+A reply or call of its own makes a session a fork, and it keeps its own row. A prompt, notice or tool result of its own doesn't, because an app can interrupt a prompt or trim a result as it switches. The hub saves which session is the latest in `copy_of`, and the positions of the entries the latest doesn't have in `unshared`. An earlier copy always points straight at the latest. When a session gets more events, the hub compares it again, so a copy that someone continues separately becomes a fork. When a new copy takes the front, the hub compares every earlier copy with it, and one it no longer covers gets its own row. An entry leaves `unshared` once the latest copy has it too, such as a prompt sent again.
 
 Codex gives a fork new times, so its forks never match this way.
 
 - **Lists, counts and search.** The latest copy stands for the conversation. An earlier copy appears only for text in its `unshared` entries, once. Search within one session covers all of it.
-- **Links.** A link to an earlier copy opens that copy, with a link to the latest. The latest links to what only earlier copies hold.
+- **Links.** A link to an earlier copy opens that copy, with a link to the latest. The latest links to every earlier copy and to what only that copy holds, and `history-timeline` returns their IDs as `earlierCopies`.
 - **Access.** The hub hides an earlier copy only from someone who can read the latest one. Anyone else sees each copy they can read as its own session, and nothing says that another exists.
 - **What it started.** Sessions started from any copy sit beneath the conversation.
-- **Cost.** The header, a started session's row and the top sessions in Usage add up the copies the reader can see. The timeline covers one copy.
-- **Moving and deleting.** Both apply to every copy, with their subagents. A deletion says how many copies it covers, and the hub refuses it if the number has changed. It includes forks of the conversation that started with it and are still waiting for comparison. A new copy takes the project of the session it came from as its first events arrive.
+- **Cost.** The header, a started session's row and the top sessions in Usage add up the copies the reader can see. The timeline covers one copy, so what an earlier prompt cost can be in an earlier copy's timeline. The header also counts copies that are still waiting for comparison.
+- **Moving and deleting.** Both apply to every copy, with their subagents. A deletion says how many copies it covers, and the hub refuses it if the number has changed. It includes forks of the conversation that started with it and are still waiting for comparison. A new copy takes the project of the session it came from as its first events arrive. Claude Code records a real fork the same way, so that takes the project too. Codex forks don't.
 
 Someone who deletes a conversation that is still going won't see it return, because each new copy names the session it came from and the hub refuses forks of a purged session. The exception is a copy of a copy that arrives first, after a machine was offline while an app made both.
 

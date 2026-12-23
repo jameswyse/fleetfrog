@@ -88,38 +88,17 @@ export function familyTotals(
     from family f left join spent u using(session) group by f.root`;
 }
 
-const readTotals = Effect.fnUntraced(function* (
+export const sessionTotals = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  recordings: Statement.Fragment,
+  recordings: ReadonlyArray<typeof SessionId.Type>,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   const [{ known, complete, counted, events, tokens }] = yield* familyTotals(
     sql,
     reader,
-    recordings,
+    sql`select null as root,unnest(${recordings}::uuid[]) as session`,
   ).pipe(Effect.flatMap(decodeTotals));
 
   return { events, counted, tokens, complete, cost: known === null ? null : { known, complete } };
-});
-
-export const recordingTotals = Effect.fnUntraced(function* (
-  reader: HistoryReader,
-  session: typeof SessionId.Type,
-) {
-  const sql = yield* SqlClient.SqlClient;
-
-  return yield* readTotals(
-    reader,
-    sql`select ${session}::uuid as root,${session}::uuid as session`,
-  );
-});
-
-export const conversationTotals = Effect.fnUntraced(function* (
-  reader: HistoryReader,
-  session: typeof SessionId.Type,
-) {
-  const sql = yield* SqlClient.SqlClient;
-
-  return yield* readTotals(reader, conversations(sql, reader, sql`s.session=${session}`));
 });

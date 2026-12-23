@@ -142,24 +142,54 @@ function latestCopyLine<M>(h: Html.H<M>, latest: NonNullable<SessionOutline["ses
     );
 }
 
-function earlierCopiesOnly<M>(h: Html.H<M>, entries: SessionOutline["onlyInEarlierCopies"]) {
+function earlierCopiesList<M>(
+  h: Html.H<M>,
+  copies: SessionOutline["earlierCopies"],
+  view: "timeline" | undefined,
+) {
   return h.details
     .key("earlier-copies")
     .class("text-[0.8125rem]")
     .children(
       h.summary
         .class("w-fit cursor-pointer text-ink-muted hover:text-ink")
-        .children("Some of this conversation is only in earlier copies"),
-      h.ul.class("mt-1 max-w-prose space-y-0.5 ps-4").children(
-        entries.map(({ session, ordinal, text }) =>
-          h.li.key(`${session}-${ordinal}`).children(
+        .children(
+          copies.some(({ onlyHere }) => onlyHere.length > 0)
+            ? "Some of this conversation is only in earlier copies"
+            : "Earlier copies",
+        ),
+      h.ul.class("mt-1 max-h-60 max-w-prose space-y-1.5 overflow-y-auto ps-4").children(
+        copies.map(({ session, activeAt, prompts, onlyHere }) =>
+          h.li.key(session).children(
             h.a
-              .attrs({
-                href: AppRoute.Session.href({ params: { session }, search: { at: ordinal } }),
-                dir: "auto",
-              })
-              .class("line-clamp-2 py-0.5 text-accent-text hover:underline")
-              .children(text?.trim() || "A tool result or notice"),
+              .attr(
+                "href",
+                AppRoute.Session.href({ params: { session }, search: view ? { view } : {} }),
+              )
+              .class("inline-block py-0.5 font-medium text-accent-text hover:underline")
+              .children(
+                activeAt === null
+                  ? "Undated copy"
+                  : `Copy up to ${started.format(new Date(activeAt))}`,
+              ),
+            h.span.class("ps-2 text-ink-muted tabular-nums").children(plural(prompts, "prompt")),
+            onlyHere.length > 0 &&
+              h.ul.class("ps-4").children(
+                onlyHere.map(({ ordinal, text }) =>
+                  h.li.key(String(ordinal)).children(
+                    h.a
+                      .attrs({
+                        href: AppRoute.Session.href({
+                          params: { session },
+                          search: { at: ordinal },
+                        }),
+                        dir: "auto",
+                      })
+                      .class("line-clamp-2 py-0.5 text-accent-text hover:underline")
+                      .children(text?.trim() || "A tool result or notice"),
+                  ),
+                ),
+              ),
           ),
         ),
       ),
@@ -476,8 +506,7 @@ export const SessionReader = Html.component({
         });
       }
 
-      const { session, prompts, tokens, cost, subagents, otherCopies, onlyInEarlierCopies } =
-        outline;
+      const { session, prompts, tokens, cost, subagents, otherCopies, earlierCopies } = outline;
 
       const { matchedProject } = session;
       const places = loadedPlaces(projects) ?? noPlaces;
@@ -718,7 +747,8 @@ export const SessionReader = Html.component({
                       session.incomplete && incompleteNote(h),
                     ),
                   session.latest !== null && latestCopyLine(h, session.latest),
-                  onlyInEarlierCopies.length > 0 && earlierCopiesOnly(h, onlyInEarlierCopies),
+                  earlierCopies.length > 0 &&
+                    earlierCopiesList(h, earlierCopies, shown === "timeline" ? shown : undefined),
                 ),
                 h.div.class("flex shrink-0 gap-1.5").children(
                   neighbour(-1, "Newer session"),

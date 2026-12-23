@@ -342,8 +342,13 @@ export const SessionOutline = Schema.Struct({
   prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
   subagents: Count,
   otherCopies: Count,
-  onlyInEarlierCopies: Schema.Array(
-    Schema.Struct({ session: SessionId, ordinal, text: Schema.NullOr(Schema.String) }),
+  earlierCopies: Schema.Array(
+    Schema.Struct({
+      session: SessionId,
+      activeAt: common.at,
+      prompts: Count,
+      onlyHere: Schema.Array(Schema.Struct({ ordinal, text: Schema.NullOr(Schema.String) })),
+    }),
   ),
   eventsWithSubagents: Count,
   counted: Schema.Boolean,
@@ -435,6 +440,7 @@ export const SessionTimeline = Schema.Struct({
     }),
   ),
   after: Schema.NullOr(ordinal),
+  earlierCopies: Schema.Array(SessionId),
 });
 export type SessionTimeline = typeof SessionTimeline.Type;
 

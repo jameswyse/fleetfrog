@@ -173,6 +173,8 @@ fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 
 `startedBy` names the session that started it, either as its subagent or through an app such as T3 Code. A `startedBy` with a null `session` means FleetFrog doesn't know which one it was, or your token can't read it. `started` counts the sessions it started that fit the project, machine, agent and day filters. Searching for text doesn't change that count. To list them, pass its ID.
 
+An app such as T3 Code can carry a conversation on in a copy. The list shows the copies as one session, with the latest in front. `latest` is null, except when text you searched for is only in an earlier copy. Then it names the latest copy.
+
 ```bash
 fleetfrog-cli history-sessions --started-by "$session"
 ```
@@ -187,7 +189,7 @@ fleetfrog-cli history-timeline --session "$session"
 
 It lists the 10 costliest prompts, without their text. Set `--order` to `tokens`, `duration` or `time` to sort them another way, and `--limit` for up to 50. Pass the returned `after` value as `--after`, with the same order, for the next page. `durationMs` includes the time spent waiting for approval. Costs are estimates in US dollars at API list prices, and `complete` is false when an entry has no tokens, a subagent in it worked without reporting any, some of its usage counts in another session, or a model has no known price. It can't show when only some of a prompt's replies went unreported. The `total` is complete only when every prompt that did any work is.
 
-A forked session starts with a copy of an earlier conversation, and so do some Codex subagents. Copied usage usually counts in the original session, so a copied prompt has no tokens or cost in the copy. If the session carries on under the last copied prompt, that prompt shows only the new usage. Grok Build prompts never have tokens or cost, because Grok Build reports usage for the whole session. In each case the prompt's `complete` is false, and so is the `total`'s.
+A forked session starts with a copy of an earlier conversation, and so do some Codex subagents. Copied usage usually counts in the original session, so a copied prompt has no tokens or cost in the copy. When the list shows the copies as one session, `earlierCopies` names the earlier ones, latest first. Pass one as `--session` to see what its prompts used. If the session carries on under the last copied prompt, that prompt shows only the new usage. Grok Build prompts never have tokens or cost, because Grok Build reports usage for the whole session. In each case the prompt's `complete` is false, and so is the `total`'s.
 
 A prompt's figures include the subagents it started. `started` lists its five costliest started sessions, and `startedCount` counts them all. A subagent that a later prompt continued is listed under each one, with what it used there and when that part began. A session with the kind `app` was started through an app such as T3 Code, and its usage isn't in the prompt's figures or the session's `total`. Its `complete` can be true even if a prompt inside it reported no usage. To check, pass a started session's ID as `--session` and see its own prompts. To read a prompt, pass its `ordinal` to `history-session` as `--from`.
 

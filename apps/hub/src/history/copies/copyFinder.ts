@@ -25,9 +25,10 @@ type Recording = typeof Recording.Type;
 
 const decodeRecordings = Schema.decodeUnknownEffect(Schema.Array(Recording));
 
-const decodeSameStart = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ ...Recording.fields, later: Schema.Boolean })),
-);
+const SameStart = Schema.Struct({ ...Recording.fields, later: Schema.Boolean });
+type SameStart = typeof SameStart.Type;
+
+const decodeSameStart = Schema.decodeUnknownEffect(Schema.Array(SameStart));
 
 const decodeWaiting = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId })),
@@ -40,6 +41,10 @@ const decodeOrdinals = Schema.decodeUnknownEffect(
 interface Copy {
   readonly copy: Recording;
   readonly of: Recording;
+}
+
+interface Joining extends Recording {
+  readonly unshared: ReadonlyArray<number>;
 }
 
 const isSettled = (sql: SqlClient.SqlClient, session: string) =>
@@ -150,88 +155,135 @@ const readUnshared = Effect.fnUntraced(function* (owner: UserId, { copy, of }: C
   return unshared.map(({ ordinal }) => ordinal);
 });
 
-const isUnchanged = (sql: SqlClient.SqlClient, owner: UserId, recording: Recording, name: string) =>
-  sql`${sql(name)}.owner=${owner} and ${sql(name)}.session=${recording.session}
-    and not ${sql(name)}.purged and ${sql(name)}.events>=${recording.events}
-    and ${sql(name)}.compared_events>=${recording.compared}`;
-
-const joinCopy = Effect.fnUntraced(function* (owner: UserId, pair: Copy) {
-  const sql = yield* SqlClient.SqlClient;
-  const { copy, of } = pair;
-  const unshared = yield* readUnshared(owner, pair);
-
-  yield* Effect.gen(function* () {
-    yield* lockHistory(owner);
-
-    const joined = yield* sql`update history_sessions h
-      set copy_of=${of.session},unshared=${unshared}::integer[],
-        compared_events=${copy.events},unplaced_fork_of=null
-      from history_sessions l
-      where ${isUnchanged(sql, owner, copy, "h")} and ${isUnchanged(sql, owner, of, "l")}
-        and l.copy_of is null
-      returning h.session`;
-
-    if (joined.length > 0) {
-      yield* sql`update history_sessions set copy_of=${of.session}
-        where owner=${owner} and copy_of=${copy.session}`;
-    }
-  }).pipe(sql.withTransaction);
-});
-
-const standAlone = Effect.fnUntraced(function* (owner: UserId, recording: Recording) {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* Effect.gen(function* () {
-    yield* lockHistory(owner);
-
-    yield* sql`update history_sessions h
-      set copy_of=null,unshared='{}',compared_events=${recording.events},unplaced_fork_of=null
-      where ${isUnchanged(sql, owner, recording, "h")}`;
-  }).pipe(sql.withTransaction);
-});
-
-const releaseCopies = Effect.fnUntraced(function* (owner: UserId, { session }: Recording) {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* Effect.gen(function* () {
-    yield* lockHistory(owner);
-
-    yield* sql`update history_sessions set copy_of=null,unshared='{}',compared_events=0
-      where owner=${owner} and copy_of=${session}`;
-  }).pipe(sql.withTransaction);
-});
-
-const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Recording) {
-  if (recording.compared === 0) {
-    yield* releaseCopies(owner, recording);
-  }
-
-  const sameStart = yield* readSameStart(owner, recording);
+const findFront = Effect.fnUntraced(function* (
+  owner: UserId,
+  recording: Recording,
+  sameStart: ReadonlyArray<SameStart>,
+) {
   const current = sameStart.find(({ session }) => session === recording.copyOf);
-  const others = sameStart.filter(({ copyOf }) => copyOf === null);
 
-  for (const of of current ? [current] : others) {
-    const isCopy = yield* holdsWork(owner, { copy: recording, of });
-
-    if (
-      isCopy &&
-      (of === current || of.later || !(yield* holdsWork(owner, { copy: of, of: recording })))
-    ) {
-      return yield* joinCopy(owner, { copy: recording, of });
-    }
+  if (current) {
+    return (yield* holdsWork(owner, { copy: recording, of: current })) ? current : undefined;
   }
 
-  yield* standAlone(owner, recording);
-
-  for (const copy of others) {
-    const pair = { copy, of: { ...recording, compared: recording.events } };
-
-    if (yield* holdsWork(owner, pair)) {
-      yield* joinCopy(owner, pair);
+  for (const of of sameStart.filter(({ copyOf }) => copyOf === null)) {
+    if (
+      (yield* holdsWork(owner, { copy: recording, of })) &&
+      (of.later || !(yield* holdsWork(owner, { copy: of, of: recording })))
+    ) {
+      return of;
     }
   }
 
   return undefined;
+});
+
+const readJoining = Effect.fnUntraced(function* (
+  owner: UserId,
+  of: Recording,
+  candidates: ReadonlyArray<Recording>,
+  sameStart: ReadonlyArray<Recording>,
+) {
+  const joining: Joining[] = [];
+  const unchecked = [...candidates];
+
+  for (const copy of unchecked) {
+    if (yield* holdsWork(owner, { copy, of })) {
+      joining.push({ ...copy, unshared: yield* readUnshared(owner, { copy, of }) });
+      unchecked.push(...sameStart.filter(({ copyOf }) => copyOf === copy.session));
+    }
+  }
+
+  return joining;
+});
+
+const hasChanged = Effect.fnUntraced(function* (owner: UserId, compared: ReadonlyArray<Recording>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const changed = yield* sql`select 1 from jsonb_to_recordset(${JSON.stringify(compared)}::jsonb)
+      as c(session uuid,events integer,compared integer)
+    where not exists(select 1 from history_sessions h
+      where h.owner=${owner} and h.session=c.session and not h.purged
+        and h.events>=c.events and h.compared_events>=c.compared) limit 1`;
+
+  return changed.length > 0;
+});
+
+const releaseCopies = Effect.fnUntraced(function* (
+  owner: UserId,
+  fronts: ReadonlyArray<Recording>,
+  joining: ReadonlyArray<Joining>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const sessions = (recordings: ReadonlyArray<Recording>) => recordings.map((r) => r.session);
+
+  yield* sql`update history_sessions set copy_of=null,unshared='{}',compared_events=0
+    where owner=${owner} and copy_of=any(${sessions(fronts)}::uuid[])
+      and session<>all(${sessions(joining)}::uuid[])`;
+});
+
+const joinCopies = Effect.fnUntraced(function* (
+  owner: UserId,
+  front: Recording,
+  joining: ReadonlyArray<Joining>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update history_sessions h set copy_of=${front.session},unshared=j.unshared,
+      compared_events=j.events,unplaced_fork_of=null
+    from jsonb_to_recordset(${JSON.stringify(joining)}::jsonb)
+      as j(session uuid,events integer,unshared integer[])
+    where h.owner=${owner} and h.session=j.session`;
+});
+
+const putInFront = Effect.fnUntraced(function* (
+  owner: UserId,
+  { session, events, compared }: Recording,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update history_sessions c set unshared=array(
+      select e.ordinal from history_events e
+      where e.owner=c.owner and e.session=c.session and e.ordinal=any(c.unshared) and not exists(
+        select 1 from history_events f where f.owner=c.owner and f.session=${session}
+          and f.ordinal>=${compared} and f.ordinal<${events} and f.kind=e.kind and f.body=e.body
+      ) order by e.ordinal
+    ) where c.owner=${owner} and c.copy_of=${session} and c.unshared<>'{}'`;
+
+  yield* sql`update history_sessions
+    set copy_of=null,unshared='{}',compared_events=${events},unplaced_fork_of=null
+    where owner=${owner} and session=${session}`;
+});
+
+const placeSession = Effect.fnUntraced(function* (owner: UserId, recording: Recording) {
+  const sql = yield* SqlClient.SqlClient;
+  const isResent = recording.compared === 0;
+  const sameStart = yield* readSameStart(owner, recording);
+  const front = yield* findFront(owner, recording, sameStart);
+
+  const candidates = front
+    ? [recording]
+    : sameStart.filter(
+        ({ copyOf }) => copyOf === null || (isResent && copyOf === recording.session),
+      );
+
+  const joining = yield* readJoining(owner, front ?? recording, candidates, sameStart);
+
+  yield* Effect.gen(function* () {
+    yield* lockHistory(owner);
+
+    if (yield* hasChanged(owner, [recording, ...(front ? [front] : []), ...joining])) {
+      return;
+    }
+
+    yield* releaseCopies(owner, isResent ? [recording, ...joining] : joining, joining);
+
+    if (!front) {
+      yield* putInFront(owner, recording);
+    }
+
+    yield* joinCopies(owner, front ?? recording, joining);
+  }).pipe(sql.withTransaction);
 });
 
 export class CopyFinder extends Context.Service<

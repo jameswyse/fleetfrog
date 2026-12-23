@@ -65,6 +65,19 @@ export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string
     )`;
 }
 
+export const readEarlierCopies = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  session: typeof SessionId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const copies = yield* sql`select s.session from retained_history_sessions s
+    where s.copy_of=${session} and ${readableBy(sql, reader, "s")}
+    order by s.active_at desc nulls last,s.session`.pipe(Effect.flatMap(decodeSessions));
+
+  return copies.map((copy) => copy.session);
+});
+
 export const recordingsOfConversation = Effect.fnUntraced(function* (
   reader: HistoryReader,
   session: typeof SessionId.Type,

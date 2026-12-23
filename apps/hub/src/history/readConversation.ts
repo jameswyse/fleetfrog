@@ -12,12 +12,12 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
-import { conversationTokens, conversationTotals } from "../usage/sessionTotals.ts";
+import { conversationTokens, sessionTotals } from "../usage/sessionTotals.ts";
 import { callSummary } from "./callSummary.ts";
 import { inNoLaterCopy, recordingsOfConversation } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
-import { promptBody, sessionHeader } from "./sessionHeader.ts";
+import { isoTime, promptBody, sessionHeader } from "./sessionHeader.ts";
 import { promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
@@ -47,14 +47,9 @@ const decodeCount = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ subagents: SessionOutline.fields.subagents })]),
 );
 
-const decodeOnlyInCopies = Schema.decodeUnknownEffect(
-  Schema.Array(
-    Schema.Struct({
-      ...SessionOutline.fields.onlyInEarlierCopies.value.fields,
-      text: Schema.NullOr(Schema.String),
-    }),
-  ),
-);
+const EarlierCopy = SessionOutline.fields.earlierCopies.value;
+
+const decodeEarlierCopies = Schema.decodeUnknownEffect(Schema.Array(EarlierCopy));
 
 const [Message, Call, Step] = ConversationEntry.members;
 const next = ConversationPage.fields.next;
@@ -92,30 +87,36 @@ function knownTokens(usage: Effect.Success<ReturnType<typeof sessionUsage>>) {
   return usage.reported ? { known: totalTokens(usage), complete: usage.unresolved === 0 } : null;
 }
 
-const readOnlyInCopies = Effect.fnUntraced(function* (
+const describeEarlierCopies = Effect.fnUntraced(function* (
   reader: HistoryReader,
   session: typeof SessionId.Type,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const entries = yield* sql`with own as (
-      select s.session,s.active_at,e.ordinal,e.prompt,
-        case when e.prompt then ${promptBody(sql)} end as text
+  const copies = yield* sql`with onlyhere as (
+      select s.session,e.ordinal,e.prompt,case when e.prompt then ${promptBody(sql)} end as text
       from retained_history_sessions s join history_events e on e.owner=s.owner
         and e.session=s.session and e.ordinal=any(s.unshared)
-      where s.copy_of=${session} and ${readableBy(sql, reader, "s")}
-        and ${inNoLaterCopy(sql, reader)}
+      where s.copy_of=${session} and ${readableBy(sql, reader, "s")} and ${inNoLaterCopy(sql, reader)}
     ), placed as (
       select *,bool_or(prompt) over (partition by session) as prompted,
         row_number() over (partition by session order by ordinal) as position
-      from own
+      from onlyhere
     )
-    select session,ordinal,text from placed where prompt or not prompted and position=1
-    order by active_at,session,ordinal`.pipe(Effect.flatMap(decodeOnlyInCopies));
+    select s.session,s.prompts,${isoTime(sql, sql`s.active_at`)} as "activeAt",
+      coalesce((select json_agg(json_build_object('ordinal',p.ordinal,'text',p.text) order by p.ordinal)
+        from placed p where p.session=s.session and (p.prompt or not p.prompted and p.position=1)
+      ),'[]') as "onlyHere"
+    from retained_history_sessions s
+    where s.copy_of=${session} and ${readableBy(sql, reader, "s")}
+    order by s.active_at desc nulls last,s.session`.pipe(Effect.flatMap(decodeEarlierCopies));
 
-  return entries.map(({ text, ...entry }) => ({
-    ...entry,
-    text: text === null ? null : promptExcerpt(text),
+  return copies.map((copy) => ({
+    ...copy,
+    onlyHere: copy.onlyHere.map(({ ordinal, text }) => ({
+      ordinal,
+      text: text === null ? null : promptExcerpt(text),
+    })),
   }));
 });
 
@@ -144,7 +145,7 @@ export const readOutline = Effect.fnUntraced(function* (
     Effect.flatMap(decodeCount),
   );
 
-  const { events, counted, cost } = yield* conversationTotals(reader, session);
+  const { events, counted, cost } = yield* sessionTotals(reader, recordings);
 
   const tokens =
     recordings.length === 1
@@ -162,7 +163,7 @@ export const readOutline = Effect.fnUntraced(function* (
     }),
     subagents,
     otherCopies: recordings.length - 1,
-    onlyInEarlierCopies: yield* readOnlyInCopies(reader, session),
+    earlierCopies: yield* describeEarlierCopies(reader, session),
     eventsWithSubagents: events,
     counted,
   };

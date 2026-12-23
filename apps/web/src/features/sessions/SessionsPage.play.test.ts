@@ -520,6 +520,10 @@ test(
       assert.equal(address(), `/sessions/${pumpCopy}`);
       yield* follow(HtmlLocator.role("link", { name: "Fit the spare valve", hidden: true }));
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+
+      yield* follow(link(/Open the latest copy/));
+      yield* follow(HtmlLocator.role("link", { name: /^Copy up to/, hidden: true }));
+      assert.equal(address(), `/sessions/${pumpSession}`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
