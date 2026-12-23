@@ -101,7 +101,6 @@ jobs:
           workspaces: apps/agent -> target
       - run: pnpm test:unit --filter=@fleetfrog/agent
 
-  # Builds the image, then installs it with compose.yaml, kills it, and restores a backup of it.
   hub-image:
     name: Hub image
     runs-on: ubuntu-24.04
@@ -129,3 +128,21 @@ jobs:
           workspaces: apps/agent -> target
       - run: pnpm --filter @fleetfrog/agent build
       - run: pnpm test:compose fleetfrog-hub:test
+      - if: github.event_name == 'pull_request'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          path: earlier
+          persist-credentials: false
+      - if: hashFiles('earlier/tests/compose/orchard.ts') != ''
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: earlier
+          file: earlier/apps/hub/Dockerfile
+          load: true
+          tags: fleetfrog-hub:earlier
+          cache-from: type=gha,scope=hub-amd64
+      - if: hashFiles('earlier/tests/compose/orchard.ts') != ''
+        run: |
+          pnpm --dir earlier install --frozen-lockfile
+          pnpm test:compose:upgrade fleetfrog-hub:test fleetfrog-hub:earlier earlier

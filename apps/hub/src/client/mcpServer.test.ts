@@ -20,7 +20,7 @@ import {
 } from "../history/testHistory.ts";
 import { sessionLibrary } from "../history/testSessions.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
-import { installation } from "./testInstallation.ts";
+import { installation, openInstallation } from "./testInstallation.ts";
 import { bearer, connect, reply } from "./testMcpClient.ts";
 
 const initialize = {
@@ -135,13 +135,11 @@ test(
 );
 
 test(
-  "turning sign-in off leaves MCP closed without a token",
+  "an open hub keeps MCP closed without a token",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { url, signIn, post } = yield* installation;
+      const { url, signIn } = yield* openInstallation;
       const cookie = yield* signIn("owner");
-      const turnedOff = yield* post("/auth/methods", cookie, { _tag: "TurnOff" });
-      assert.equal(turnedOff.status, 200);
 
       for (const headers of [{}, { cookie }, bearer("wrong")]) {
         assert.equal((yield* send(url, headers)).status, 401);
@@ -514,7 +512,7 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* recorded;
-      const { owner, reader, editor, grant, rpc, create, permit, project, key } = hub;
+      const { owner, reader, editor, grant, create, setSessionAccess, project, key } = hub;
       const hidden = randomUUID();
       yield* create(hidden, editor.client, "remote:example.test/hidden");
 
@@ -557,16 +555,7 @@ test(
       yield* denied(limited.call("read", { projectId: project }));
       yield* denied(limited.call("problems", { projectId: project }));
 
-      const allowed = {
-        _tag: "Update",
-        id: selected.id,
-        revision: 1,
-        label: "Hidden only",
-        projects: [hidden],
-        historyRead: true,
-      };
-
-      assert.equal((yield* rpc(owner, allowed)).outcome, "Success");
+      yield* setSessionAccess(owner, selected.id, true);
       assert.deepEqual(reply(yield* limited.call("history-sessions", { text: "private blue" })), {
         sessions: [],
         before: null,
@@ -601,7 +590,7 @@ test(
 
       const open = reading.call("history-session", { session: key.session });
       assert(!(yield* open).isError);
-      assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
+      yield* setSessionAccess(owner, reader.id, false);
       yield* denied(open);
     }),
   ),

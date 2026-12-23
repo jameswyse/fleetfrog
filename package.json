@@ -27,6 +27,7 @@
     "prepare": "node scripts/installHooks.mjs && effect-tsgo patch --typescript",
     "screenshots": "node tools/demo/screenshots.ts",
     "test:compose": "node tests/compose/run.ts",
+    "test:compose:upgrade": "node tests/compose/upgrade.ts",
     "test:e2e": "node tools/e2e/run.ts",
     "test:e2e:agent": "pnpm test:e2e tests/e2e/agent.e2e.ts",
     "test:e2e:deterministic": "pnpm test:e2e --grep deterministic",

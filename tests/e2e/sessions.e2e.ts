@@ -221,7 +221,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written",
+  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written, even while code colours can't load",
   async ({ fleet, browser, screen }) => {
     const rules = Array.from({ length: 40 }, (_, index) => `Rule ${index + 1}: tend the orchard.`);
     const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
@@ -233,6 +233,9 @@ testOwner(
     });
 
     const clipboard = () => browser.evaluate<string>("navigator.clipboard.readText()");
+    const codeColours = /\/codeTokens-[^/]*\.js$/;
+    const blocked = browser.waitForRequest(codeColours);
+    await browser.route(codeColours, (route) => route.abort());
 
     await browser.goto(`${fleet.url}/sessions`);
     const session = screen.getByRole("link", { name: /Find the failing `revision`/ });
@@ -258,6 +261,13 @@ testOwner(
     await expect(session).toContainText("Rule 33");
     await session.click();
     await expect(rule).toBeInViewport();
+
+    await blocked;
+    await browser.unroute(codeColours);
+    await browser.reload();
+    await expect
+      .poll(() => browser.evaluate<string[]>("[...CSS.highlights.keys()]"))
+      .toContain("code-keyword");
   },
 );
 

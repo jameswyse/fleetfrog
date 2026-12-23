@@ -11,7 +11,6 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
 import { save, SaveState, SaveStatus } from "../SaveState.ts";
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
@@ -95,7 +94,7 @@ export const AuthenticationSettings = Html.component({
       }
 
       const settings = auth.value.value;
-      const { passwords, provider, tailscale, oidc, overridden } = settings;
+      const { passwords, provider, tailscale, oidc } = settings;
 
       const user =
         AsyncResult.isSuccess(session) && session.value._tag === "SignedIn"
@@ -103,7 +102,8 @@ export const AuthenticationSettings = Html.component({
           : null;
 
       const failure = signInFailureMessage(h.props.route.search.failure);
-      const signInOn = isSignInOn(settings);
+      const only = [passwords, provider, tailscale].filter(Boolean).length === 1;
+      const keptOn = "The only way to sign in, so it stays on until you turn on another.";
       const ask = (method: typeof Method.Type) => Message.RequestedChange({ method });
       const wanted = model.wanted && oidc === null;
 
@@ -112,24 +112,12 @@ export const AuthenticationSettings = Html.component({
           return Message.ChangedProvider({ wanted: on });
         }
 
-        if (!on) {
-          return ask(passwords || tailscale ? "DisableProvider" : "TurnOff");
-        }
-
-        return ask("ActivateProvider");
+        return ask(on ? "ActivateProvider" : "DisableProvider");
       };
 
       return SidebarPage(h, {
         title,
         content: [
-          overridden &&
-            h.p
-              .class(
-                "rounded-xl border border-changes/30 bg-changes-soft px-5 py-4 text-sm text-changes",
-              )
-              .children(
-                "FLEETFROG_AUTH_MODE=none on the hub keeps sign-in off. Remove it and restart the hub to choose here.",
-              ),
           failure !== null &&
             h.p
               .attr("role", "alert")
@@ -142,26 +130,25 @@ export const AuthenticationSettings = Html.component({
             children: [
               SettingsRow(h, {
                 title: "Email and password",
-                description: "Manage accounts under Users.",
+                description: only && passwords ? keptOn : "Manage accounts under Users.",
                 htmlFor: "passwords",
                 control: Switch(h, {
                   id: "passwords",
                   label: "Email and password",
                   descriptionId: "passwords-description",
                   checked: passwords,
-                  disabled: overridden,
-                  onToggle: (on) =>
-                    on
-                      ? Message.RequestedSetup()
-                      : ask(provider || tailscale ? "DisablePasswords" : "TurnOff"),
+                  disabled: only && passwords,
+                  onToggle: (on) => (on ? Message.RequestedSetup() : ask("DisablePasswords")),
                 }),
               }),
               SettingsRow(h, {
                 title: "OpenID Connect",
                 description:
-                  oidc === null
-                    ? "Set up a sign-in provider such as Authentik."
-                    : `People sign in through ${oidc.providerName}.`,
+                  only && provider
+                    ? keptOn
+                    : oidc === null
+                      ? "Set up a sign-in provider such as Authentik."
+                      : `People sign in through ${oidc.providerName}.`,
                 htmlFor: "provider",
                 control: h.div.class("flex items-center gap-4").children(
                   oidc !== null &&
@@ -174,7 +161,7 @@ export const AuthenticationSettings = Html.component({
                     label: "OpenID Connect",
                     descriptionId: "provider-description",
                     checked: provider || wanted,
-                    disabled: overridden,
+                    disabled: only && provider,
                     onToggle: toggleProvider,
                   }),
                 ),
@@ -198,24 +185,19 @@ export const AuthenticationSettings = Html.component({
               (settings.tailscaleAvailable || tailscale) &&
                 SettingsRow(h, {
                   title: "Tailscale",
-                  description: settings.tailscaleAvailable
-                    ? "Open the dashboard at its Tailscale address to sign in with Tailscale."
-                    : "Tailscale sign-in is unavailable. Check FLEETFROG_DASHBOARD_SOCKET on the hub.",
+                  description: !settings.tailscaleAvailable
+                    ? "Tailscale sign-in is unavailable. Check FLEETFROG_DASHBOARD_SOCKET on the hub."
+                    : only && tailscale
+                      ? keptOn
+                      : "Open the dashboard at its Tailscale address to sign in with Tailscale.",
                   htmlFor: "tailscale",
                   control: Switch(h, {
                     id: "tailscale",
                     label: "Tailscale",
                     descriptionId: "tailscale-description",
                     checked: tailscale,
-                    disabled: overridden,
-                    onToggle: (on) =>
-                      ask(
-                        on
-                          ? "EnableTailscale"
-                          : passwords || provider
-                            ? "DisableTailscale"
-                            : "TurnOff",
-                      ),
+                    disabled: only && tailscale,
+                    onToggle: (on) => ask(on ? "EnableTailscale" : "DisableTailscale"),
                   }),
                 }),
             ],
@@ -241,9 +223,10 @@ export const AuthenticationSettings = Html.component({
             ],
           }),
           model.asking === "Setup"
-            ? UserDialog(h, {
+            ? user !== null &&
+              UserDialog(h, {
                 key: "setup",
-                props: { action: { _tag: "Setup", user, signInOn } },
+                props: { action: { _tag: "Setup", user } },
                 onEmit: { Closed: () => Message.ClosedDialog() },
               })
             : model.asking !== null &&

@@ -1,6 +1,7 @@
 import { Html } from "effect/ui/html";
 import { ChevronDown } from "lucide";
 
+import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -17,15 +18,19 @@ export function CloneDestinationField<M>(
     label,
     machine,
     value,
+    suggestedRoot,
     errorId,
     onChange,
+    onAcceptFolder,
   }: {
     id: string;
     label: string;
     machine: Machine;
     value: DestinationDraft;
+    suggestedRoot: string;
     errorId: string | undefined;
     onChange: (next: DestinationDraft) => M;
+    onAcceptFolder: (next: DestinationDraft) => M;
   },
 ) {
   const roots = machine.discoveryRoots;
@@ -86,5 +91,12 @@ export function CloneDestinationField<M>(
           .on("input", ({ value: name }) => onChange({ ...value, name }))
           .class(`min-w-0 flex-1 bg-transparent py-1.5 pe-2.5 ${pathText} outline-hidden`),
       ),
+    roots.length === 1 &&
+      value.root !== suggestedRoot &&
+      Button(h, {
+        size: "compact",
+        className: "mt-2 max-w-full",
+        onPress: onAcceptFolder({ ...value, root: suggestedRoot }),
+      }).children(h.span.class("truncate").children(`Use ${suggestedRoot}`)),
   );
 }

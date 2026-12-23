@@ -127,6 +127,7 @@ export const SettingsSidebar = Html.component({
               link("top", AppRoute.LibrarySettings.href(), "Library", LibraryBig),
             admin && link("top", AppRoute.CleanupSettings.href(), "Cleanup", BrushCleaning),
             admin &&
+              signedIn &&
               link("top", AppRoute.Authentication.href(), "Authentication", KeyRound, {
                 nested: [
                   link("sub", AppRoute.Users.href(), "Users", Users),
@@ -143,7 +144,7 @@ export const SettingsSidebar = Html.component({
           ),
       ),
       route._tag === "AuditLog" &&
-        AuditLogFilters(h, { key: account, props: { route, fleet, admin } }),
+        AuditLogFilters(h, { key: account, props: { route, fleet, admin: account === "admin" } }),
     );
   },
 });

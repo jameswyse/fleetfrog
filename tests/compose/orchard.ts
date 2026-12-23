@@ -34,12 +34,18 @@ async function post(url: string, route: string, body: unknown) {
   return response;
 }
 
-export async function signIn({ url }: Installation) {
-  const response = await post(url, "/auth/login", { email: owner.email, password: owner.password });
+async function setUpOwner({ url }: Installation, code: string) {
+  const response = await post(url, "/auth/set-up", { ...owner, code });
   const [cookie] = response.headers.getSetCookie();
   assert(cookie);
 
   return cookie.split(";", 1).join("");
+}
+
+export function recoverOwner(hub: Installation) {
+  const command = hub.compose(["exec", "-T", "hub", "fleetfrog-hub", "set-up-code"]);
+
+  return setUpOwner(hub, command.toString().split("\n", 1).join(""));
 }
 
 function asOwner<A, E>(
@@ -57,8 +63,10 @@ function asOwner<A, E>(
 }
 
 export async function plantOrchard(hub: Installation) {
-  await post(hub.url, "/auth/methods", { _tag: "EnablePasswords", ...owner });
-  const cookie = await signIn(hub);
+  const log = hub.compose(["logs", "--no-color", "hub"]).toString();
+  const [code] = /(?:[0-9A-Z]{4}-){3}[0-9A-Z]{4}/u.exec(log) ?? [];
+  assert(code, "The hub's log has no set-up code");
+  const cookie = await setUpOwner(hub, code);
   const creation = { projectId: randomUUID(), commandId: randomUUID(), name: "Orchard" };
 
   const address = await asOwner(hub, cookie, (client) =>
@@ -85,17 +93,27 @@ export async function plantOrchard(hub: Installation) {
 
 export type Orchard = Awaited<ReturnType<typeof plantOrchard>>;
 
-export async function checkOrchard(hub: Installation, { cookie, creation }: Orchard) {
+export async function checkOrchard(
+  hub: Installation,
+  { cookie, creation }: Orchard,
+  revision: number,
+) {
+  const { projectId } = creation;
+  const nameAt = (saved: number) => (saved === 1 ? creation.name : `${creation.name} ${saved}`);
+
   const item = await asOwner(hub, cookie, (client) =>
     Effect.gen(function* () {
       const [project] = (yield* client("ReadProjects", {})).projects;
-      assert.equal(project?.projectId, creation.projectId);
+      assert.deepEqual(
+        [project?.projectId, project?.revision, project?.name],
+        [projectId, revision, nameAt(revision)],
+        "The project isn't as it was saved",
+      );
 
       const receipt = yield* client("Create", creation);
       assert.deepEqual([receipt.status, receipt.revision], ["Saved", 1], "The receipt was lost");
 
-      const { projectId, revision } = project;
-      const edit = { projectId, revision, commandId: randomUUID(), name: `Orchard ${revision}` };
+      const edit = { projectId, revision, commandId: randomUUID(), name: nameAt(revision + 1) };
       assert.equal((yield* client("Rename", edit)).revision, revision + 1);
 
       const { items } = yield* client("LibraryItems", { sort: { by: "saved", descending: true } });

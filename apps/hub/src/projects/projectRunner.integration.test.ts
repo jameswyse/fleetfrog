@@ -14,7 +14,7 @@ import {
   Schedule,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
-import { ChildProcess } from "effect/process";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -42,6 +42,11 @@ const emptyDatabase = Effect.gen(function* () {
   return url.href;
 });
 
+const hubEnvironment = (database: string, dataDirectory: string) => ({
+  FLEETFROG_DATABASE_URL: database,
+  FLEETFROG_DATA_DIR: dataDirectory,
+});
+
 const startHub = Effect.fnUntraced(function* (database: string, dataDirectory: string) {
   const port = yield* Effect.promise(freePort);
   const agentPort = yield* Effect.promise(freePort);
@@ -49,8 +54,7 @@ const startHub = Effect.fnUntraced(function* (database: string, dataDirectory: s
 
   const process_ = yield* ChildProcess.make(process.execPath, ["src/main.ts"], {
     env: {
-      FLEETFROG_DATABASE_URL: database,
-      FLEETFROG_DATA_DIR: dataDirectory,
+      ...hubEnvironment(database, dataDirectory),
       FLEETFROG_HOST: "127.0.0.1",
       FLEETFROG_DASHBOARD_PORT: String(port),
       FLEETFROG_AGENT_PORT: String(agentPort),
@@ -68,13 +72,27 @@ const startHub = Effect.fnUntraced(function* (database: string, dataDirectory: s
   return { url, kill: process_.kill({ killSignal: "SIGKILL" }) };
 });
 
-const createOwner = Effect.fnUntraced(function* (url: string) {
+const createOwner = Effect.fnUntraced(function* (
+  url: string,
+  database: string,
+  dataDirectory: string,
+) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  const answer = yield* spawner.string(
+    ChildProcess.make(process.execPath, ["src/command.ts", "set-up-code"], {
+      env: hubEnvironment(database, dataDirectory),
+      extendEnv: true,
+      stderr: "inherit",
+    }),
+  );
+
   const response = yield* Effect.promise((signal) =>
-    fetch(`${url}/auth/methods`, {
+    fetch(`${url}/auth/set-up`, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify({
-        _tag: "EnablePasswords",
+        code: answer.split("\n", 1)[0],
         email: "orchard@example.test",
         displayName: "Orchard owner",
         password: randomUUID(),
@@ -100,7 +118,7 @@ test(
       const database = yield* emptyDatabase;
       const sql = yield* connect(database);
       const killed = yield* startHub(database, dataDirectory);
-      const headers = yield* createOwner(killed.url);
+      const headers = yield* createOwner(killed.url, database, dataDirectory);
       const before = yield* makeClient({ url: killed.url, headers });
       const projects = Array.from({ length: 16 }, () => randomUUID());
 
