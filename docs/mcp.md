@@ -148,7 +148,7 @@ Without `_meta`, items still show, but only while the client is connected.
 
 ## If it doesn't connect
 
-- **The client never opens a sign-in page**, or says the addresses don't match. Open `https://hub.example.com/.well-known/oauth-protected-resource/mcp`, with your hub's address. `resource` should be exactly the address you gave the client. If it starts with `http://`, the proxy leaves out `X-Forwarded-Proto`. If you see a sign-in page or an error, the proxy isn't forwarding that path. See [Hosting](hosting.md#publish-only-on-the-private-network).
+- **The client never opens a sign-in page**, or says the addresses don't match. Open `https://hub.example.com/.well-known/oauth-protected-resource/mcp`, with your hub's address. `resource` should be exactly the address you gave the client. If it starts with `http://`, the proxy leaves out `X-Forwarded-Proto`. If you see a sign-in page or an error, the proxy isn't forwarding that path. See [Hosting](hosting.md#serve-it-over-https).
 - **"Turn on sign-in to connect a client"** means anyone can open the dashboard without signing in. Turn on a sign-in method in **Settings › Authentication**, then connect again.
 - **"This sign-in link doesn't work"** means the client's request was incomplete, or asked to return somewhere it didn't register. Connect again from the client.
 - **"This request is for another address"** means the client asked for a different address from the one that opened the page. Give the client the address shown.
@@ -157,5 +157,5 @@ Without `_meta`, items still show, but only while the client is connected.
 - **403 Forbidden** means the client sent an `Origin` header.
 - **An item in a chat says "This device can't reach FleetFrog"** when your device can't load the viewer. Connect to the hub's network or VPN and choose **Try again**. If the message stays, close the conversation and open it again, because Safari can remember a load that failed partway. If that doesn't help, open the address it shows in the device's browser. If it opens there, check that it starts with `https://`. An item shown before this message existed says "If nothing appears, this device can't reach that address" and has no button, so close the conversation and open it again.
 - **404 Not Found** with "Unknown or expired session" can follow a hub restart. Reconnect the client.
-- **Links open the wrong address** when the client uses a different address from yours, or a proxy changes the `Host` header or leaves out `X-Forwarded-Proto`. See [Hosting](hosting.md#publish-only-on-the-private-network).
+- **Links open the wrong address** when the client uses a different address from yours, or a proxy changes the `Host` header or leaves out `X-Forwarded-Proto`. See [Hosting](hosting.md#serve-it-over-https).
 - **Access denied** from a tool means the token works but doesn't cover that project, can't make changes or can't read sessions. Check it in **Settings › Clients**.
