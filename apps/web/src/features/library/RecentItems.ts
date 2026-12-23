@@ -37,26 +37,32 @@ function recentRow(h: Html.H<never>, item: LibraryListing, available: boolean) {
       .children(
         rowPicture(h, item, { available, compact: false }),
         h.span
-          .class("min-w-0 flex-1")
+          .class("min-w-0 flex-1 sm:flex sm:items-center sm:gap-3.5")
           .children(
             h.span
-              .attr("dir", "auto")
-              .class("block truncate font-semibold group-hover:text-accent-text")
-              .children(item.title),
-            h.span
-              .class("block truncate text-[13px] text-ink-muted")
+              .class("block min-w-0 flex-1")
               .children(
-                `${kinds[item.kind].name} · ${versionLabel(item.version)}`,
-                item.filesMissing && [" · ", missingNote(h)],
+                h.span
+                  .attr("dir", "auto")
+                  .class(
+                    "block font-semibold group-hover:text-accent-text max-sm:line-clamp-2 max-sm:wrap-anywhere sm:truncate",
+                  )
+                  .children(item.title),
+                h.span
+                  .class("block text-[13px] text-ink-muted sm:truncate")
+                  .children(
+                    `${kinds[item.kind].name} · ${versionLabel(item.version)}`,
+                    item.filesMissing && [" · ", missingNote(h)],
+                  ),
               ),
+            saved !== null &&
+              h.span
+                .class("block shrink-0 text-[13px] text-ink-muted tabular-nums")
+                .children(
+                  h.span.class("sr-only").children("Saved "),
+                  RelativeTime(h, { key: item.item, props: { at: saved } }),
+                ),
           ),
-        saved !== null &&
-          h.span
-            .class("shrink-0 text-[13px] text-ink-muted tabular-nums")
-            .children(
-              h.span.class("sr-only").children("Saved "),
-              RelativeTime(h, { key: item.item, props: { at: saved } }),
-            ),
         Icon(h, ChevronRight, "size-4 shrink-0 text-ink-muted rtl:-scale-x-100 max-sm:hidden"),
       ),
   );
