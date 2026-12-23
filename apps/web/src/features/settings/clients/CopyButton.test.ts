@@ -1,11 +1,11 @@
-import { Effect } from "effect";
+import { Effect, Redacted } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { AgentInstructions } from "./AgentInstructions.ts";
+import { CopyButton } from "./CopyButton.ts";
 
 const clipboard = Effect.acquireRelease(
   Effect.sync(() => {
@@ -38,25 +38,32 @@ const clipboard = Effect.acquireRelease(
 );
 
 test(
-  "says when the agent instructions were copied, and what to do when the browser refuses",
+  "says when the text was copied, and what to do when the browser refuses",
   testEffect(() =>
     Effect.gen(function* () {
       const { written, access } = yield* clipboard;
-      const play = yield* HtmlPlay.make(AgentInstructions, {});
+
+      const play = yield* HtmlPlay.make(CopyButton, {
+        text: Redacted.make("https://hub.example.test/mcp"),
+        label: "Copy address",
+        tone: "secondary",
+        align: "end",
+        whenRefused: "Couldn’t copy. Select the address and copy it yourself.",
+      });
+
       const status = () => Locator.textOf(play.root.get(HtmlLocator.role("status")));
-      const copy = HtmlLocator.role("button", { name: "Copy instructions" });
+      const copy = HtmlLocator.role("button", { name: "Copy address" });
       assert.equal(status(), "");
 
       yield* play.click(copy);
       yield* TestHost.settle;
       assert.equal(status(), "Copied");
-      assert.equal(written.length, 1);
-      assert.match(written[0] ?? "", /^## FleetFrog\n/);
+      assert.deepEqual(written, ["https://hub.example.test/mcp"]);
 
       access.allowed = false;
       yield* play.click(copy);
       yield* TestHost.settle;
-      assert.equal(status(), "Couldn’t copy. Select the text and copy it yourself.");
+      assert.equal(status(), "Couldn’t copy. Select the address and copy it yourself.");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
