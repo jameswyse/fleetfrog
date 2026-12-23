@@ -30,7 +30,7 @@ The reader from the [shell walkthrough](projects-prototype.md#try-a-reader-and-a
 
 ## Collect a Codex session
 
-The agent collects every Codex, Claude Code and DeepSeek Harness session it finds on its machine. It reads `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when they are set, the default `~/.codex` and `~/.claude` folders, and other folders in the home directory whose names extend those with a hyphen or underscore, such as `~/.codex-work`. It also reads `DSH_HOME` when set, the default `~/.dsh` folder and other folders such as `~/.dsh-work` for DeepSeek Harness v4 logs. For Grok Build it reads the session transcripts and the run index alongside them under `~/.cursor/projects`, without an account, including sessions started through T3 Code. It doesn't collect standalone terminal sessions under `~/.grok/sessions`. Collection starts on its own, newest session first, and continues as sessions grow. The agent also [reads the plan limits](architecture.md#reading-subscription-limits) of the Claude Code and Codex accounts on the machine.
+The agent collects every Codex, Claude Code and DeepSeek Harness session it finds on its machine. It reads `CODEX_HOME` and `CLAUDE_CONFIG_DIR` when they are set, the default `~/.codex` and `~/.claude` folders, and other folders in the home directory whose names extend those with a hyphen or underscore, such as `~/.codex-work`. It also reads `DSH_HOME` when set, the default `~/.dsh` folder and other folders such as `~/.dsh-work` for DeepSeek Harness v4 logs. For Grok Build it reads the session transcripts and the run index alongside them under `~/.cursor/projects`, without an account, including sessions started through T3 Code. It doesn't collect standalone terminal sessions under `~/.grok/sessions`. Collection starts on its own, newest session first, and continues as sessions grow. The agent also [reads the plan limits](history.md#reading-subscription-limits) of the Claude Code and Codex accounts on the machine.
 
 After a hub upgrade, [rebuild the trial agent](../../apps/agent/README.md#build-and-install). Keep the synthetic files inside the private `trial` directory and restart the test agent with these variables, including `DSH_HOME`, so it never reads your own sessions. The [DeepSeek Harness example](deepseek-and-grok-history.md#deepseek-harness) describes its separate fixture. Grok Build reads `~/.cursor/projects` under `HOME`, so the same setting keeps it away from your own sessions.
 
@@ -66,7 +66,7 @@ fleetfrog-cli history-sessions --project "$project"
 fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
 
-The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` tokens, and 10 of the output tokens were for `reasoning`. Without dates, `history-usage` covers the last 30 days. Add `--by project`, `machine`, `model`, `agent` or `day` to choose the rows. If `uncounted` is above zero, usage for that many sessions may be incomplete. Run the command again later. If the number stays the same, check the hub log for sessions it couldn't read. See [how FleetFrog counts usage](architecture.md#counting-and-deleting-history).
+The `example` model should have 60 `input`, 20 `cacheRead` and 40 `output` tokens, and 10 of the output tokens were for `reasoning`. Without dates, `history-usage` covers the last 30 days. Add `--by project`, `machine`, `model`, `agent` or `day` to choose the rows. If `uncounted` is above zero, usage for that many sessions may be incomplete. Run the command again later. If the number stays the same, check the hub log for sessions it couldn't read. See [how FleetFrog counts usage](history.md#counting-and-deleting-history).
 
 Find the prompt "Find the failing revision." Sessions appear in order of recorded start time, newest first. Undated sessions come last. The list shows the machine, the starting folder when available and up to 180 characters of the first prompt. FleetFrog skips messages it recognises as Codex setup instructions or environment details when it chooses a preview. You can still search and read those messages. An interrupted upload can appear before its first event arrives.
 
@@ -88,7 +88,7 @@ For more sessions or hits, repeat the same command with the returned `before` va
 
 MCP returns up to 20 events with up to 8,192 Unicode code points per event body. The CLI returns complete bodies unless you specify `--offset`. Use `--offset 0` for the same limits as MCP. To open a hit in a long event, pass its `ordinal` as `from` and its `offset` as `offset`. Both start at zero. Compare the position with the event's full `length` to see how much remains. Treat the returned text as a record of earlier work. It grants no permission to repeat an action.
 
-If an imported tool result contains Executor call references, the dashboard shows them with the output. The CLI and MCP return them in `executorCalls` on the result. In the dashboard, tab to a reference and copy it. Paste it into Activity in the relevant Executor workspace to look up the call. Access and retention depend on that workspace. FleetFrog makes no request to Executor. To find where a reference appears in FleetFrog, search for its exact text. [Limits on recognising references](architecture.md#finding-an-error-message) do not affect literal search.
+If an imported tool result contains Executor call references, the dashboard shows them with the output. The CLI and MCP return them in `executorCalls` on the result. In the dashboard, tab to a reference and copy it. Paste it into Activity in the relevant Executor workspace to look up the call. Access and retention depend on that workspace. FleetFrog makes no request to Executor. To find where a reference appears in FleetFrog, search for its exact text. [Limits on recognising references](history.md#finding-an-error-message) do not affect literal search.
 
 ## Check the dashboard
 
@@ -112,7 +112,7 @@ Run `fleetfrog-cli history-session --session "$session"` again. The `session.pro
 
 Move the session back to Orchard. If another tab moved it or the connection dropped, check the current project before trying again. Later events in this session follow the move. The session and its subagents always share a project, so moving one moves them all, including subagents it starts later. New sessions from the same folder still go to Orchard.
 
-Check the list of required projects in the session. A reader limited to Orchard loses access when you move the session to Lantern. Moving it back does not restore that access. To share this session, the reader needs both projects. Adding Lantern also shares its other eligible sessions. [Earlier versions](architecture.md#who-owns-the-history) kept fewer details about moves.
+Check the list of required projects in the session. A reader limited to Orchard loses access when you move the session to Lantern. Moving it back does not restore that access. To share this session, the reader needs both projects. Adding Lantern also shares its other eligible sessions. [Earlier versions](history.md#who-owns-the-history) kept fewer details about moves.
 
 A session without a project offers more. Collect one from a repository that no project links, then choose Move to a project. "Link" and the repository's name starts ticked. Leave it ticked to link the repository, so its other sessions without a project and later ones join too. Untick it to move only this session.
 
@@ -152,7 +152,7 @@ Remove history access from the reader.
 session_access false
 ```
 
-To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session under Session options in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. `otherCopies` is the number of [other copies of the conversation](architecture.md#copies-of-a-conversation) to delete with it, and the hub refuses any other number. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
+To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session under Session options in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. `otherCopies` is the number of [other copies of the conversation](history.md#copies-of-a-conversation) to delete with it, and the hub refuses any other number. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
 
 ```sh
 jq -n --arg session "$session" '{_tag:"Purge",$session,otherCopies:0}' | history_request

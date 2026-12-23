@@ -1,6 +1,6 @@
 # How a FleetFrog project works
 
-Discussion draft, 20/12/2026. This expands the [product vision](vision.md) and the [proposal for project history](architecture.md). The examples describe proposed behaviour. The service mappings, account labels and hardware revisions are illustrative.
+Discussion draft, 20/12/2026. This expands the [product vision](vision.md) and the [proposal for project history](history.md). The examples describe proposed behaviour. The service mappings, account labels and hardware revisions are illustrative.
 
 A project is something you want to come back to by name. The practical test is whether you can start a fresh agent on another machine, tell it what you want to do and leave out the explanation of where everything lives.
 

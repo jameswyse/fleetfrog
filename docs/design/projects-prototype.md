@@ -71,7 +71,7 @@ In Projects, select Create project, enter Orchard and press Enter. Choose Link r
 3. Check that only Orchard is ticked. The reader can see Orchard's references, linked folders and every reported copy of a linked repository, including archived copies. It can also see the hostname, operating system, hardware, online status and latest reading of each machine that has one of these.
 4. Choose **Create token**, then **Show token**. Save the token in the client's private environment as `FLEETFROG_PROJECTS_TOKEN`. Choose **Done**. The list should show **Can’t read sessions** for this reader. You cannot reveal the token again. If the reply goes missing, choose **Revoke** for the reader and match its client ID to the one in the notice. Revoke it before trying again. Names can repeat.
 5. Create another project. Run the CLI or MCP `list` command with the reader token. Only Orchard should appear. New projects stay private until you change the selection.
-6. To share conversations and token counts, choose **Edit** for this reader. Select **Allow reading sessions**, check the project list and choose **Save access**. The same token can now read eligible [history](codex-history.md) from both tools. Every agent using the token shares this access.
+6. To share conversations and token counts, choose **Edit** for this reader. Select **Allow reading sessions**, check the project list and choose **Save access**. The same token can now read eligible [history](history-walkthrough.md) from both tools. Every agent using the token shares this access.
 7. Choose **Revoke** for the reader. Check the name and ID, then choose **Revoke access**. Repeat `list` and expect `Denied`. The projects and recordings stay on the hub.
 
 ### Try a reader and an editor across all projects
@@ -174,7 +174,7 @@ To change or remove a reference, use `edit-reference` or `remove-reference` with
 
 ### Revoke access
 
-To [try the history dashboard](codex-history.md), keep the reader grant and both linked copies until the end of that walkthrough. When you finish, in the shell that owns the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
+To [try the history dashboard](history-walkthrough.md), keep the reader grant and both linked copies until the end of that walkthrough. When you finish, in the shell that owns the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
 
 ```sh
 for file in "$trial/reader" "$trial/editor"; do
