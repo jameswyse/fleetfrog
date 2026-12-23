@@ -8,13 +8,20 @@ import {
   SessionTimeline,
   ToolCall,
 } from "@fleetfrog/protocol/domain/history";
-import { Project, ProjectRecord, ProjectSnapshot } from "@fleetfrog/protocol/projects";
+import {
+  Project,
+  ProjectProblem,
+  ProjectRecord,
+  ProjectSnapshot,
+} from "@fleetfrog/protocol/projects";
 
 export const ProjectsAnswer = Schema.Struct({
   projects: Schema.Array(Project.mapFields(Struct.omit(["links", "references"]))),
   machines: Schema.optionalKey(ProjectSnapshot.fields.machines),
   repositories: Schema.optionalKey(ProjectSnapshot.fields.repositories),
 });
+
+export const locatedProblem = ["problemId", "title", "workaround", "reports", "status"] as const;
 
 export const LocateAnswer = Schema.Struct({
   matches: Schema.Array(
@@ -24,6 +31,10 @@ export const LocateAnswer = Schema.Struct({
       references: Schema.optionalKey(Project.fields.references),
       records: Schema.optionalKey(Schema.Array(ProjectRecord)),
       libraryItems: Schema.optionalKey(Count),
+      problems: Schema.optionalKey(
+        Schema.Array(Schema.Struct(Struct.pick(ProjectProblem.fields, locatedProblem))),
+      ),
+      moreProblems: Schema.optionalKey(Count),
     }),
   ),
 });
