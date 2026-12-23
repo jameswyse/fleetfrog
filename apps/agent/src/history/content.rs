@@ -5,49 +5,56 @@ use serde_json::Value;
 
 use crate::output::redact_credentials;
 
-static SECRET: LazyLock<Regex> = LazyLock::new(|| {
+static ASSIGNMENT: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r#"(?ix)
-    (?P<assignment>(?:
+    (?:
     --(?:[\w-]+[-_])?(?:password|passphrase|token|(?:api|auth)[_-]?key|secret)\s+|
     aws\s+configure\s+set\s+aws_secret_access_key\s+|
     (?:(?:api|auth|access|private|encryption)[_-]?key|client-key-data|
     secret(?:[_-]?key(?:[_-]base)?)?|authorization|
     password|passwd|passphrase|(?:db|database|sql|smtp|ftp|ldap|admin|root|user)_pwd|
-    (?:^|[^a-z0-9]|\\[nrt])pass|token|cookie)["'\\\s]*[:=])
-    (?:\s*[!&]\S*)*)|
-    (?:-u|--user)\s+(?:[^\s:]*[^\s:\d][^\s:]*:\S|\d+:\d*[a-z])|
-    authorization["'`\\\s\]]*[,=]\s*\\*["'`](?:bearer|basic)\s+[\w+/]|
-    bearer\s+(?:[\w.~+/|-]{8,}\d|[\w.~+/|-]*\d[\w.~+/|-]{8})|
-    basic\s+[a-z0-9+/]{8,}[0-9=]|
-    "auth\\?"\s*:\s*\\?"[a-z0-9+/]{8,}[0-9=]|
-    (?-i:
-    (?:^|[^A-Za-z0-9]|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\[[0-9;]*[mK])
+    token|cookie)["'\\\s]*[:=]|
+    (?:^|[^a-z0-9]|\\[nrt])pass["'\\\s]*=["'\\\s]*\d*[^\s\d"'\\$(),;=>]
+    )
+    (?:\s*[!&]\S*)*
+    "#,
+    )
+    .unwrap()
+});
+
+static CREDENTIAL: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r#"(?x)
+    (?i:-u|--user)\s+(?:[^\s:]*[^\s:\d][^\s:]*:\S|\d+:\d*[^\s\d"'\\),;])|
+    (?i:authorization)["'`\\\s\]]*[,=]\s*\\*["'`](?i:bearer|basic)\s+[\w+/]|
+    (?:^|[^A-Za-z0-9]|\\[nrt])[Pp]ass["'\\\s]*:\s*(?:
+    \\*["'][^\s"'\\,;)}\]]|[A-Za-z]{16}|
+    [^\s"'\\,;)}\]]*(?:[A-Za-z][^\s"'\\,;)}\]]*\d|\d[^\s"'\\,;)}\]]*[A-Za-z]))|
+    (?:^|[^A-Za-z0-9]|\\[nrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|\[[0-9;?]*[A-Za-z])(?:
     sk-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|
     xai-[A-Za-z0-9]{20}|sk_(?:live|test)_[A-Za-z0-9]{16}|
     gh[pousr]_[A-Za-z0-9_]{12}|github_pat_|glpat-[A-Za-z0-9_-]{12}|
     npm_[A-Za-z0-9]{36}|hf_[A-Za-z0-9]{34}|tskey-[a-z]+-|
-    AIza[A-Za-z0-9_-]{35}|ya29\.|AKIA[A-Z0-9]{16}|xox[baprs]-|xapp-[0-9]|
+    AIza[A-Za-z0-9_-]{35}|ya29\.|AKIA[A-Z0-9]{16}|xox[baprs]-|xapp-[0-9]-|
     eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.)
     "#,
     )
     .unwrap()
 });
 
-static PASS_COUNT: LazyLock<Regex> = LazyLock::new(|| {
+static ENCODED: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
-        r#"(?ix)pass["'\\\s]*:["'\\\s]*
-    (?:$|(?:[\d./%]+|true|false)(?:$|[\s"'\\,;)}\]]))"#,
+        r#"(?i)bearer\s+[a-z0-9_.~+/|-]{9,}|(?:basic\s+|"auth\\*"\s*:\s*\\*")[a-z0-9+/]{8,}=*"#,
     )
     .unwrap()
 });
 
 static NETRC_ENTRY: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(
-        r"(?x)machine(?:\s|\\[nrt])+[^\s\\]+(?:\s|\\[nrt])+
-    login(?:\s|\\[nrt])+[^\s\\]+(?:\s|\\[nrt])+
-    password(?:\s|\\[nrt])+[^\s\\]+",
-    )
+    let gap = r"(?:\\[nrt]|[^A-Za-z])+";
+    Regex::new(&format!(
+        r#"machine{gap}[^\s\\]*\.[^\s\\]*{gap}login{gap}[^\s\\]+{gap}password{gap}[^\s\\"]+"#
+    ))
     .unwrap()
 });
 
@@ -65,11 +72,11 @@ fn starts_block(value: &str) -> bool {
 }
 
 fn credential_continues(line: &str) -> bool {
-    let assignments = SECRET
-        .captures_iter(line)
-        .filter_map(|m| m.name("assignment"));
     let mut last = 0..0;
-    for key in PASSWORD_FLAG.find_iter(line).chain(assignments) {
+    for key in PASSWORD_FLAG
+        .find_iter(line)
+        .chain(ASSIGNMENT.find_iter(line))
+    {
         if starts_block(&line[key.end()..]) {
             return true;
         }
@@ -113,6 +120,17 @@ fn open_expression(line: &str, value_start: usize) -> bool {
     quote.is_some() || depth > 0
 }
 
+fn has_credential(line: &str) -> bool {
+    ASSIGNMENT.is_match(line)
+        || CREDENTIAL.is_match(line)
+        || PASSWORD_FLAG.is_match(line)
+        || ENCODED.find_iter(line).any(|found| {
+            found
+                .as_str()
+                .contains(|c: char| c == '=' || c.is_ascii_digit())
+        })
+}
+
 pub(super) fn clean(text: &str) -> String {
     if text.contains("PRIVATE KEY-----") {
         return "[redacted]".into();
@@ -122,7 +140,7 @@ pub(super) fn clean(text: &str) -> String {
         .replace_all(text, "[redacted]")
         .split_inclusive('\n')
     {
-        if SECRET.is_match(&PASS_COUNT.replace_all(line, " ")) || PASSWORD_FLAG.is_match(line) {
+        if has_credential(line) {
             result.push_str("[redacted]");
             if credential_continues(line) {
                 break;
@@ -141,7 +159,7 @@ pub(super) fn identifier(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| {
         !s.is_empty()
             && s.len() <= 256
-            && !SECRET.is_match(s)
+            && !has_credential(s)
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_.:/".contains(&b))
     })
@@ -200,12 +218,21 @@ mod tests {
             "from huggingface_hub import hf_hub_download",
             "echo $npm_config_registry",
             "Minsk-based-team-12345",
+            "cd ~/code/reduxapp-2 && npm test",
+            "holiday/playa29.png",
+            "highs_and_lows_chart_data",
             "Set the password before you login.",
             "Enter your login and password to continue.",
-            "Rename the login or password helper.",
-            "The login form password field needs a label.",
+            "SSH to the machine and login without password prompts.",
             "Password reset",
+            "First pass: outline the parser. Second pass: fill in the tests.",
+            "The importer doesn't lose sessions now. All tests pass: hub, agent and web.",
+            "PASS: tests/parser2.sh",
+            "pass=0; fail=0",
+            "PASS=$((PASS+1))",
+            "if (pass === total) finish();",
             "- Pass: 12",
+            r#"{"content":"case \"pass\":"}"#,
             "- Pass:\n- Watering\n- Pruning",
             "Results (pass: 12/14, fail: 2)",
             r#"{"pass": true, "reason": "ripe"}"#,
@@ -254,17 +281,23 @@ mod tests {
             "xai-abcdefghijklmnopqrstuvwxyz",
             "username: robin pass: hunter2",
             "Admin Pass: 2026!orchard",
+            "  pass: hunter2 # main",
+            "  pass: abcdefghijklmnop",
             r#"{"content":"curl\nBearer abc123def456"}"#,
             "Bearer 7Kqwertyuiopasdfghjklzxcvb",
             r#"req.Header.Set("Authorization", "Bearer orchard-admin-token")"#,
             r#"headers.set(\\\"Authorization\\\", \\\"Basic cm9iaW46aHVudGVy\\\")"#,
-            "headers.common['Authorization'] = 'Bearer 3|AbCdEf0123456789'",
+            "Bearer 3|AbCdEf0123456789",
+            "Bearer abcd1234efgh",
+            "Basic cm9iaW46aHVudGVyMg==",
+            r#"{"name":"Authorization","value":"Basic cm9iaW46aHVudGVy"}"#,
             "curl -u 123456:AbCdEf0123456789 https://example.test",
+            "curl -u 123456:12-ab-34 https://example.test",
             "\u{1b}[32msk-proj-AbCdEf0123456789AbCdEf0123456789",
             "\u{1b}[Ksk-proj-AbCdEf0123456789AbCdEf0123456789",
             "\u{1b}[33mghp_AbCdEf0123456789AbCdEf0123456789abcd",
             r#"{"url":"https://example.test/?key\u003dsk-proj-AbCdEf0123456789"}"#,
-            "https://example.test/?key%3DAIzaAbCdEf0123456789AbCdEf0123456789AbC",
+            "https://example.test/?key%3Dsk-proj-AbCdEf0123456789",
         ] {
             assert_eq!(clean(text), "[redacted]");
         }
@@ -280,6 +313,18 @@ mod tests {
             (
                 r#"{"path":"/x/.netrc","content":"machine example.test\nlogin robin\npassword hunter2\n"}"#,
                 r#"{"path":"/x/.netrc","content":"[redacted]\n"}"#,
+            ),
+            (
+                r#"{\"content\":\"machine example.test\\n  login robin\\n  password hunter2\"}"#,
+                r#"{\"content\":\"[redacted]\"}"#,
+            ),
+            (
+                "1\tmachine example.test\n2\t  login robin\n3\t  password hunter2\n4\t",
+                "1\t[redacted]\n4\t",
+            ),
+            (
+                "+machine example.test\n+  login robin\n+  password hunter2",
+                "+[redacted]",
             ),
         ] {
             assert_eq!(clean(text), cleaned);
