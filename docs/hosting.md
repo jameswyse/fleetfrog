@@ -130,55 +130,113 @@ volumes:
 
 Mount a NAS on the host rather than through Docker, and use `soft` and `nofail` in `/etc/fstab`. The hub then runs without it, and only the Library's files are unavailable. If the NAS is mounted after the hub starts, run `docker compose restart hub`.
 
-## Back up
-
-Stop the hub so the database and files match, save both, then start it again.
+If you lose only the Library's files, get them back from a [backup](#back-up). Everything else stays as it is, and anything saved since the backup stays listed without its files.
 
 ```sh
-umask 077
 docker compose stop hub
-docker compose exec -T postgres pg_dump -U fleetfrog -Fc fleetfrog > fleetfrog.dump
-docker compose run --rm -T --no-deps hub tar -C /data -c . > fleetfrog-data.tar
-docker compose start hub
+docker compose run --rm -T hub tar --extract --directory=/data/library .fleetfrog-library items < fleetfrog.tar
+docker compose up -d --wait
 ```
 
-`fleetfrog.dump` holds your projects, accounts and coding sessions. `fleetfrog-data.tar` holds the Library's files and the certificate that paired machines trust. Keep them together and private, with a copy of `compose.yaml` and `.env`.
+Without a backup, start again with an empty Library. Everything saved before stays listed, but without its files.
+
+```sh
+docker compose stop hub
+docker compose run --rm hub fleetfrog-hub empty-library
+docker compose up -d --wait
+```
+
+## Back up
+
+One command saves everything to one file: the database, the Library's files and the certificate that paired machines trust. The hub can keep running.
+
+```sh
+(umask 077 && docker compose exec -T hub fleetfrog-hub backup > fleetfrog.tar)
+```
+
+Wait for "Backup finished". If the command fails, delete the file, because it's incomplete.
+
+Keep the file on another machine with a copy of `compose.yaml` and `.env`. It holds everyone's data and the key to every machine's connection, so keep it private.
+
+The commands on this page use PostgreSQL 17's tools. If you use a database server of your own instead of the one in `compose.yaml`, run the same major version.
 
 ## Restore
 
-Restore into a new installation. Put `compose.yaml` and `.env` in a new folder with the backup. If the original is on the same machine, stop it with `docker compose down` and give the new one its own name on the first line of its `compose.yaml`, such as `name: fleetfrog-restored`. The original's data stays in its volumes in case you need it.
+Restore into a new installation. Put `compose.yaml` and `.env` in a new folder with the backup. If the original is on the same machine, stop it with `docker compose down` and give the new one its own name on the first line of its `compose.yaml`, such as `name: fleetfrog-restored`. The original's data stays in its volumes in case you need it. If its `compose.yaml` keeps the Library in a folder, change that to a new, empty folder that user 1000 owns, because two installations can't share one.
 
-1. Restore the database and the files. If the Library is in a folder, user 1000 needs to own it.
+1. Restore the backup.
 
    ```sh
-   docker compose up -d --wait postgres
-   docker compose exec -T postgres pg_restore -U fleetfrog -d fleetfrog --exit-on-error < fleetfrog.dump
-   docker compose run --rm -T --no-deps hub tar -C /data -x < fleetfrog-data.tar
+   docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar
    ```
 
-2. The backup also brings back clients, machines and sessions you've removed since. If there are any, [remove them again](design/history-walkthrough.md#restore-a-backup-without-reopening-deleted-sessions) now, while nobody can reach the hub.
+   A large database takes a while, because PostgreSQL rebuilds the search index and shows no progress while it does. A 6 GB one takes about half an hour. If the restore fails or is interrupted, run it again. Add `--replace` if it then says that the installation already has people.
 
-3. If you've removed people or changed passwords since the backup, keep the hub private until you've corrected them, because those people and the old passwords work again. In `compose.yaml`, change the ports to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, which a proxy doesn't forward to either.
+2. The restore ends with a list of the people, machines and clients that can connect again, including any you've removed since the backup. A client you've restricted since has its old access back, and old passwords also work again. If any of that applies, keep the hub private until you've corrected it. In `compose.yaml`, change the ports to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, which a proxy doesn't forward to either. If people sign in only through an OpenID Connect provider, add the redirect URI `http://127.0.0.1:17420/auth/oidc/callback` there until you've finished.
 
-4. Start the hub.
+3. Start the hub.
 
    ```sh
    docker compose up -d --wait
    ```
 
-5. If you changed the ports, open `http://127.0.0.1:17420` on that machine. Remove the people and change the passwords under **Settings › Authentication › Users**, then put the ports back and run the command again.
+4. If you changed the ports, open `http://127.0.0.1:17420` on that machine. To open it from another one, run `ssh -L 17420:127.0.0.1:17420 <hub machine>` there first. Remove the people and change the passwords under **Settings › Authentication › Users**, and remove the machines in **Fleet**. Each person removes or restricts their own clients in **Settings › Clients**. Then put the ports back and run the command again.
 
-Paired machines reconnect on their own if the new installation has the original's address.
+Everyone has to sign in again. Paired machines reconnect on their own if agents still use the same address. If they don't, [pair them again](#move-to-another-machine-or-address). Sessions deleted since the backup can return, including from your machines, so delete them again. Library items in the trash stay there for another 30 days.
+
+To go back to a backup in the installation you already use, run `docker compose stop hub` first and add `--replace` to the restore. It deletes everything in the installation and needs about as much free disk space as the installation already takes.
+
+## Move to another machine or address
+
+1. On the new machine, make a folder with copies of `compose.yaml` and `.env`. If the dashboard gets a new address behind a proxy, [set the proxy up](#serve-it-over-https). If agents get a new one, change `FLEETFROG_AGENT_URL` in the new `.env`. If the Library is in a folder, make an empty one that user 1000 owns.
+
+2. If people sign in through an OpenID Connect provider and the dashboard gets a new address, add the redirect URI `https://<new address>/auth/oidc/callback` at the provider. If the provider gives people a different ID at each address, called a pairwise subject identifier, make it keep the same IDs. FleetFrog recognises people by that ID.
+
+3. On the old machine, stop the hub, back it up, then remove its containers. The data stays in Docker's volumes.
+
+   ```sh
+   docker compose stop hub
+   (umask 077 && docker compose run --rm -T hub fleetfrog-hub backup > fleetfrog.tar)
+   docker compose down
+   ```
+
+   Don't start the old hub again. Machines trust both copies, so some could connect to the old one, and changes made there wouldn't reach the new one.
+
+4. Copy `fleetfrog.tar` to the new folder and [restore it](#restore). You don't need to check its list, because nothing has changed since the backup.
+
+If every address stays the same, point its DNS record at the new machine and you're done. Otherwise, update what still uses the old address:
+
+- **Machines**, if the address agents use has changed. Open each one in **Fleet**, choose **Pair again** under **Settings**, create a code and run the command it shows on that machine. Then run `fleetfrog service install` there to connect it. It keeps its name, settings and history. **Add machine** would list it as a new machine.
+- **Clients.** Change the MCP address in each one. A client that signed in has to sign in again, and a [token](mcp.md#use-a-token-instead) keeps working.
+- **Links** to the old address stop working unless its proxy redirects them. With Caddy, use `redir https://fleetfrog.example.com{uri}`.
+
+When you've checked the new installation, run `docker compose down --volumes` in the old folder to delete the old data.
 
 ## Upgrade
 
-[Back up](#back-up), then get the new images and restart.
+Get the new images and restart. If either command is interrupted, run it again.
 
 ```sh
 docker compose pull
 docker compose up -d --wait
 ```
 
-The `1` tag in `compose.yaml` gets every version 1 release and never moves you to version 2. An older hub refuses a database that a newer one has used. To go back, [restore](#restore) the backup with the earlier version in the image's tag, such as `fleetfrog-hub:1.2.3`.
+The `1` tag in `compose.yaml` gets every version 1 release and never moves you to version 2.
+
+Open dashboards and machines reconnect on their own. When a version changes how data is stored, the hub saves a copy of the database and updates it before it starts. With a large database that takes several minutes, and the dashboard's address says so until it's ready.
 
 Then open each machine in **Fleet** and choose **Update to** the hub's version, or run `fleetfrog update` on it. If its owner has denied updates from the hub, only the second works.
+
+### Go back to the previous version
+
+Set the hub's `image` in `compose.yaml` to the version you used before, such as `ghcr.io/jameswyse/fleetfrog-hub:1.2.0`, then run `docker compose up -d --wait`.
+
+If that version can't read the updated database, it doesn't start, and `docker compose logs hub` says so. Return to the copy the hub saved before the upgrade. You lose everything saved since then.
+
+```sh
+docker compose stop hub
+docker compose run --rm hub fleetfrog-hub undo-upgrade
+docker compose up -d --wait
+```
+
+The hub keeps one copy, from the last upgrade that changed the database, in its data folder. If there isn't enough free space for it, the hub logs a warning and upgrades without one. To go back further, restore a backup.

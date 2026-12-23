@@ -9,6 +9,11 @@ import { freePort, runCommand } from "../../tools/e2e/environment.ts";
 
 export type Installation = ReturnType<typeof installation>;
 
+interface BundleFile {
+  readonly file: string;
+  readonly text: string;
+}
+
 function installation({
   name,
   image,
@@ -16,6 +21,7 @@ function installation({
   directory,
   ports,
   databasePassword,
+  bundle,
 }: {
   readonly name: string;
   readonly image: string;
@@ -23,8 +29,15 @@ function installation({
   readonly directory: string;
   readonly ports: { readonly dashboard: number; readonly agents: number };
   readonly databasePassword: string;
+  readonly bundle: BundleFile | undefined;
 }) {
-  const override = path.join(directory, `${name}.yaml`);
+  const settings = mkdtempSync(path.join(directory, `${name}-`));
+  const override = path.join(settings, "override.yaml");
+  const replacement = path.join(settings, "bundle.mjs");
+
+  if (bundle) {
+    writeFileSync(replacement, bundle.text, { mode: 0o644 });
+  }
 
   writeFileSync(
     override,
@@ -34,7 +47,9 @@ function installation({
     ports: !override
       - "127.0.0.1:${ports.dashboard}:7420"
       - "127.0.0.1:${ports.agents}:7421"
-`,
+    volumes:
+      - hub:/data
+${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}`,
   );
 
   const project = ["compose", "--project-name", name, "--file", composeFile, "--file", override];
@@ -98,9 +113,19 @@ export async function temporaryInstallations() {
   function install(
     name: string,
     image: string,
-    composeFile = fileURLToPath(new URL("../../compose.yaml", import.meta.url)),
+    {
+      composeFile = fileURLToPath(new URL("../../compose.yaml", import.meta.url)),
+      bundle,
+    }: { readonly composeFile?: string; readonly bundle?: BundleFile } = {},
   ) {
-    const created = installation({ ...settings, name: `${prefix}-${name}`, image, composeFile });
+    const created = installation({
+      ...settings,
+      name: `${prefix}-${name}`,
+      image,
+      composeFile,
+      bundle,
+    });
+
     installed.push(created);
 
     return created;
