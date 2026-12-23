@@ -8,7 +8,7 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"(?x)
         (?P<before>
             ^|[^A-Za-z0-9]|\\[bfnrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|
-            (?:\x1b|\\(?:u001[bB]|x1[bB]|033|e))(?:\[[0-9;?]*[A-Za-z]|\([A-Z0-9])
+            \[[0-9;?:]+[A-Za-z]|(?:\x1b|\\(?:u001[bB]|x1[bB]|033|e))(?:\[[A-Za-z]|\([A-Z0-9])
         )
         (?:
             sk-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|
@@ -34,12 +34,12 @@ static QUOTED_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
         r#"(?x)
         (?P<before>
             (?:
-                (?i:{PASSWORD})\\*["'`]?[\ \t]*(?:=>|:?=|:)|
+                (?i:{PASSWORD})\\*["'`]?(?:[\ \t]*(?:=>|:?=)|:)|
                 --(?:password|passphrase)[\ \t]
             )
             [\ \t]*\\*["']
         )
-        [{VALUE}--[/.~|\-]](?:{VALUE}|\ ){{5,}}
+        [{VALUE}--[/.~|\-+]](?:{VALUE}|\ ){{5,}}
         (?P<after>\\*["'])"#
     ))
     .unwrap()
@@ -51,7 +51,7 @@ static UNQUOTED_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r#"(?x)
         (?P<before>(?:{environment})=|--(?:password|passphrase)[\ \t=]+)
-        [{VALUE}--[/.~|\-]]{VALUE}{{5,}}
+        [{VALUE}--[/.~|\-%]][{VALUE}--[.]]{{9,}}
         (?P<after>[\s"'`\\;&|)]|$)"#
     ))
     .unwrap()
@@ -222,6 +222,14 @@ mod tests {
             r#"{ first_pass: "optimise", second_pass: "inline calls" }"#,
             "options='--username --password --no-auth-cache'",
             "psql --no-password orchard",
+            "-p, --password string   Password or access token",
+            "Use --password instead of -p.",
+            "DB_PASSWORD=undefined",
+            "echo PASSWORD=%DB_PASSWORD%",
+            "app.config.update(PASSWORD=settings.password)",
+            r#""password="+password+"&user="+user"#,
+            "aria-label={shown ? 'Hide password' : 'Show password'}",
+            r#"autoComplete={isNew ? "new-password" : "current-password"}"#,
             "Use --password or sign in first.",
             "if token != current_token:\n    retry()",
             "cookie: string;",
@@ -299,6 +307,11 @@ mod tests {
                 "ghp_AbCdEf0123456789AbCdEf0123456789abcd",
                 r"\e[0m'",
             ),
+            (
+                "^[[32m",
+                "ghp_AbCdEf0123456789AbCdEf0123456789abcd",
+                "^[[0m done",
+            ),
             ("\u{1b}[32mTOKEN=", "hunter2", "\u{1b}[0m done"),
             (
                 "https://example.test/cb?access_token=",
@@ -324,7 +337,7 @@ mod tests {
             ("db --password ", "correct-horse", " --verbose"),
             ("db --password '", "correct horse", "' --verbose"),
             ("PGPASSWORD=", "correct-horse", " psql -h db.test"),
-            ("POSTGRES_PASSWORD=", "orchard!", "\nWORKERS=4"),
+            ("POSTGRES_PASSWORD=", "correcthorse!", "\nWORKERS=4"),
             ("  password: '", "correct horse battery", "' # main"),
             (r#"{"password":""#, "correct horse 1", r#"","status":200}"#),
             (r#"{\"dbPassword\": \""#, "correct-horse", r#"\"}"#),
