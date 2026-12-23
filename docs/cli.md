@@ -166,7 +166,7 @@ Run `fleetfrog-cli plan-limits` or use the `plan-limits` MCP tool to see the lat
 
 With an [editor grant](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), you can also run `fleetfrog-cli create --name Orchard`. Editors can change all projects. Run `fleetfrog-cli rename --help` for the flags to rename one.
 
-The CLI writes JSON results to standard output. Before sending any edit, it prints the project and command IDs and any link ID to standard error. Keep them. A failed command exits with code 1 and prints a reason and advice to standard error. If the outcome is `Unknown`, check whether the edit was saved before retrying. Reuse the same IDs and arguments for a retry.
+The CLI writes JSON results to standard output, except for `guide`, which prints text. Before sending any edit, it prints the project and command IDs and any link ID to standard error. Keep them. A failed command exits with code 1 and prints a reason and advice to standard error. If the outcome is `Unknown`, check whether the edit was saved before retrying. Reuse the same IDs and arguments for a retry.
 
 When you finish, run `unset FLEETFROG_PROJECTS_TOKEN` or close the shell.
 

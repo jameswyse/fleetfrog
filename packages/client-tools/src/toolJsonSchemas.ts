@@ -17,7 +17,7 @@ export const inputJsonSchema = (
   schema: Schema.Top & { readonly fields: Schema.Struct.Fields },
 ) => ({
   ...(Object.keys(schema.fields).length === 0
-    ? { type: "object" as const }
+    ? { type: "object" as const, properties: {} }
     : rewrite(schema, shortenId)),
   additionalProperties: false,
 });
