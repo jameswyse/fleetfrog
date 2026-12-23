@@ -3,7 +3,7 @@ import { NodeRuntime, NodeServices } from "@effect/platform-node";
 import { Console, Effect, Record, Schema, SchemaAST, String } from "effect";
 import { CliError, Command, Flag } from "effect/cli";
 
-import { clientFailure, internalError, Invalid } from "@fleetfrog/client-tools/clientFailure";
+import { clientFailure, internalError } from "@fleetfrog/client-tools/clientFailure";
 import { operations } from "@fleetfrog/client-tools/operations";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
@@ -12,15 +12,13 @@ import { hubConnection } from "./hubConnection.ts";
 import { libraryDownload } from "./libraryDownload.ts";
 import { librarySave } from "./librarySave.ts";
 import { mcp } from "./mcp.ts";
+import { wrongFlags } from "./wrongFlags.ts";
 
 const json = (name: string) =>
   Flag.String(name).pipe(Flag.withSchema(Schema.fromJsonString(Schema.Json)));
 
 const help = new Map<string, string>([
-  [
-    "history-session",
-    " Use --from for more events. Add --offset to read part of the first event, starting at that character.",
-  ],
+  ["history-session", " Without --offset, events come back whole."],
   [
     "library-read",
     " This command only describes an image. Use library-download, then open the file to see it.",
@@ -58,9 +56,11 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
         : id.pipe(Flag.withDescription("Required."));
     }
 
-    const flag: Flag.Flag<unknown> = SchemaAST.isNumber(type)
-      ? Flag.Int(flagName)
-      : Flag.String(flagName);
+    const flag: Flag.Flag<unknown> = SchemaAST.isBoolean(type)
+      ? Flag.Boolean(flagName)
+      : SchemaAST.isNumber(type)
+        ? Flag.Int(flagName)
+        : Flag.String(flagName);
 
     return SchemaAST.isOptional(type)
       ? Flag.withDefault(flag, undefined)
@@ -99,7 +99,9 @@ Command.make("fleetfrog-cli").pipe(
   Command.run({ version: packageJson.version, renderErrors: false }),
   Effect.tapError((error) =>
     Console.error(
-      JSON.stringify(clientFailure(CliError.isCliError(error) ? new Invalid() : error)),
+      JSON.stringify(
+        clientFailure(CliError.isCliError(error) ? wrongFlags(error) : error, String.kebabCase),
+      ),
     ),
   ),
   Effect.tapDefect(() => Console.error(JSON.stringify(internalError))),

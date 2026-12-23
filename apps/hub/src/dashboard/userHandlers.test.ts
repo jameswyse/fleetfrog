@@ -9,6 +9,7 @@ import { UserRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
@@ -160,6 +161,34 @@ test(
         asBo,
       );
       assert.equal((yield* users.find(ada.id)).role, "user");
+
+      const entries = yield* recordedEntries(yield* SqlClient.SqlClient);
+      assert.deepEqual(
+        entries.map(({ event, by }) => [event, by?.name]),
+        [
+          [
+            {
+              _tag: "AccountChanged",
+              userId: ada.id,
+              name: "Ada",
+              role: "admin",
+              fields: ["Name", "Email"],
+            },
+            "Ada",
+          ],
+          [
+            {
+              _tag: "AccountChanged",
+              userId: ada.id,
+              name: "Ada",
+              role: "user",
+              fields: ["Role"],
+            },
+            "bo@example.com",
+          ],
+        ],
+      );
+      assert.notContains(JSON.stringify(entries.map(({ event }) => event)), "@");
     }).pipe(Effect.provide(services)),
   ),
 );

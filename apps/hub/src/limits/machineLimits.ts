@@ -1,21 +1,35 @@
-import { Array, DateTime, Duration, Effect, Order, Schema } from "effect";
+import { Array, DateTime, Duration, Effect, Order, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import { HeldLimits, HomeLimits, LimitsTurn, LimitTool } from "@fleetfrog/protocol/domain/limits";
+import {
+  creditsAndResetsAt,
+  HeldLimits,
+  HomeLimits,
+  LimitsTurn,
+  LimitTool,
+} from "@fleetfrog/protocol/domain/limits";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
 import { JsonColumn } from "../persistence/database.ts";
+import { planName } from "./planName.ts";
 
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
 
-const readEvery = Duration.minutes(10);
-const longestRest = 6;
+const askAgainAfter = Duration.minutes(10);
+const longestRest = Duration.hours(1);
+
+const readEvery = {
+  codex: Duration.minutes(10),
+  "claude-code": Duration.minutes(10),
+  "grok-build": Duration.hours(1),
+} satisfies Record<typeof LimitTool.Type, Duration.Duration>;
+
 const keptFor = Duration.weeks(1);
 
 const LimitsColumn = JsonColumn(Schema.Array(HeldLimits));
@@ -57,9 +71,9 @@ function settle(limits: HomeLimits, prior: HeldLimits | null, now: DateTime.Utc)
 
   return HomeLimits.match(limits, {
     Unchanged: () => prior,
-    Read: ({ account, plan, windows }) => ({
+    Read: (read) => ({
       ...tried,
-      reading: { account, plan, windows, readAt: now },
+      reading: { ...Struct.omit(read, ["_tag", "tool", "home"]), readAt: now },
     }),
     NoLimits: () => tried,
     Failed: () => ({
@@ -70,10 +84,10 @@ function settle(limits: HomeLimits, prior: HeldLimits | null, now: DateTime.Utc)
   });
 }
 
-function restsUntil({ triedAt, failures }: HeldLimits) {
+function restsUntil({ tool, triedAt, failures }: HeldLimits) {
   return DateTime.addDuration(
     triedAt,
-    Duration.times(readEvery, Math.min(2 ** failures, longestRest)),
+    Duration.min(Duration.times(readEvery[tool], 2 ** failures), longestRest),
   );
 }
 
@@ -95,7 +109,7 @@ function nextTurn(
 
   return DateTime.max(
     restsUntil(limits),
-    DateTime.addDuration(lastTried, Duration.times(readEvery, ahead.length + 1)),
+    DateTime.addDuration(lastTried, Duration.times(readEvery[limits.tool], ahead.length + 1)),
   );
 }
 
@@ -160,10 +174,10 @@ export const recordLimits = Effect.fnUntraced(
     if (next === undefined || DateTime.isGreaterThan(next.due, now)) {
       yield* save(held);
 
-      const wait = next === undefined ? readEvery : DateTime.distance(now, next.due);
+      const wait = next === undefined ? askAgainAfter : DateTime.distance(now, next.due);
 
       return LimitsTurn.cases.Wait.make({
-        seconds: Math.ceil(Duration.toSeconds(Duration.min(wait, readEvery))),
+        seconds: Math.ceil(Duration.toSeconds(Duration.min(wait, askAgainAfter))),
       });
     }
 
@@ -206,13 +220,11 @@ export const readLimits = Effect.fnUntraced(function* (owner: UserId) {
         ({ account, machine, home }) => account ?? JSON.stringify([machine, home]),
       ),
     ).map((shared): AccountLimits => {
-      const { plan, windows, readAt } = Array.max(shared, newestReading);
+      const latest = Array.max(shared, newestReading);
 
       return {
-        tool,
-        plan,
-        windows,
-        readAt,
+        ...Struct.omit(latest, ["account", "machine", "home"]),
+        plan: planName(tool, latest.plan),
         homes: Array.map(shared, ({ machine, home }) => ({ machine, home })),
       };
     }),
@@ -227,12 +239,13 @@ export const readPlanLimits = Effect.fnUntraced(function* ({ owner, projects }: 
   const accounts = yield* readLimits(owner);
   const now = yield* DateTime.now;
 
-  return accounts.map(({ tool, plan, windows, readAt }, index) => ({
+  return accounts.map((account, index) => ({
+    ...Struct.omit(account, ["homes"]),
+    ...creditsAndResetsAt(account, now.epochMilliseconds),
     accountNumber: index + 1,
-    tool,
-    plan,
-    windows,
-    readAt,
-    ageSeconds: Math.max(0, Math.floor((now.epochMilliseconds - readAt.epochMilliseconds) / 1000)),
+    ageSeconds: Math.max(
+      0,
+      Math.floor((now.epochMilliseconds - account.readAt.epochMilliseconds) / 1000),
+    ),
   }));
 });

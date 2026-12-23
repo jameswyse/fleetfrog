@@ -4,12 +4,11 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 
 use super::program::{Home, Program};
-use super::{Reading, account_key, decode};
-use crate::protocol::LimitWindow;
+use super::{Reading, WEEK, account_key, decode, spending};
+use crate::protocol::{LimitSpending, LimitWindow};
 use crate::time::Utc;
 
 const FIVE_HOURS: u32 = 5 * 60;
-const WEEK: u32 = 7 * 24 * 60;
 
 const ARGS: [&str; 10] = [
     "-p",
@@ -33,6 +32,8 @@ struct SignIn {
 #[derive(Deserialize)]
 struct Account {
     email: Option<String>,
+    #[serde(rename = "subscriptionType")]
+    plan: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -47,6 +48,21 @@ struct Limits {
     five_hour: Option<Window>,
     seven_day: Option<Window>,
     model_scoped: Option<Vec<ModelWindow>>,
+    spend: Option<Value>,
+}
+
+#[derive(Deserialize)]
+struct Spend {
+    enabled: bool,
+    used: Amount,
+    limit: Option<Amount>,
+}
+
+#[derive(Deserialize)]
+struct Amount {
+    amount_minor: f64,
+    exponent: i32,
+    currency: String,
 }
 
 #[derive(Deserialize)]
@@ -69,6 +85,22 @@ fn window(minutes: u32, name: Option<String>, window: Window) -> Option<LimitWin
         used_percent: window.utilization?.max(0.0),
         resets_at: window.resets_at,
     })
+}
+
+fn read_spend(reply: Value) -> Option<LimitSpending> {
+    let Spend {
+        enabled,
+        used,
+        limit,
+    } = serde_json::from_value(reply).ok()?;
+
+    spending(
+        used.amount_minor,
+        limit.map(|limit| limit.amount_minor),
+        used.exponent,
+        used.currency,
+    )
+    .filter(|_| enabled)
 }
 
 async fn ask(program: &mut Program, id: &str, request: Value) -> io::Result<Value> {
@@ -106,6 +138,7 @@ fn read_reply(sign_in: Value, usage: Value) -> io::Result<Option<Reading>> {
             _ => Err(io::Error::other("Claude Code could not fetch its limits")),
         };
     };
+    let (email, plan) = account.map_or((None, None), |account| (account.email, account.plan));
     let windows: Vec<LimitWindow> = [(FIVE_HOURS, limits.five_hour), (WEEK, limits.seven_day)]
         .into_iter()
         .filter_map(|(minutes, found)| window(minutes, None, found?))
@@ -119,12 +152,12 @@ fn read_reply(sign_in: Value, usage: Value) -> io::Result<Option<Reading>> {
         .collect();
 
     Ok((!windows.is_empty()).then(|| Reading {
-        account: account_key(
-            stored_login_organization_uuid,
-            account.and_then(|account| account.email),
-        ),
-        plan: subscription_type,
+        account: account_key(stored_login_organization_uuid, email),
+        plan: plan.or(subscription_type),
         windows,
+        credits: None,
+        resets: Vec::new(),
+        pay_as_you_go: limits.spend.and_then(read_spend),
     }))
 }
 
@@ -187,12 +220,65 @@ mod tests {
     }
 
     #[test]
+    fn the_signed_in_account_names_the_plan_when_it_can() {
+        let plan = |account: Value| {
+            read_reply(
+                json!({"account": account}),
+                json!({
+                    "subscription_type": "max",
+                    "rate_limits": {"seven_day": {"utilization": 40}},
+                }),
+            )
+            .unwrap()
+            .unwrap()
+            .plan
+        };
+
+        assert_eq!(
+            plan(json!({"subscriptionType": "Claude Ultra"})).as_deref(),
+            Some("Claude Ultra")
+        );
+        assert_eq!(plan(json!({})).as_deref(), Some("max"));
+    }
+
+    #[test]
     fn an_account_without_plan_limits_has_no_reading() {
         for usage in [
             json!({"subscription_type": null, "rate_limits_available": false, "rate_limits": null}),
             json!({"rate_limits": {"five_hour": null, "seven_day": null}}),
         ] {
             assert!(read_reply(json!({}), usage).unwrap().is_none());
+        }
+    }
+
+    #[test]
+    fn usage_credits_that_are_on_report_what_they_have_spent() {
+        let spent = |spend: Value| {
+            read_reply(
+                json!({}),
+                json!({"rate_limits": {"seven_day": {"utilization": 40}, "spend": spend}}),
+            )
+            .unwrap()
+            .unwrap()
+            .pay_as_you_go
+        };
+        let money = |minor: u32| json!({"amount_minor": minor, "currency": "AUD", "exponent": 2});
+
+        assert_eq!(
+            spent(json!({"enabled": true, "used": money(1250), "limit": money(5000)})),
+            Some(LimitSpending {
+                used: 12.5,
+                limit: Some(50.0),
+                currency: "AUD".into(),
+            })
+        );
+
+        for hidden in [
+            json!({"enabled": false, "used": money(1250), "limit": money(5000)}),
+            json!({"enabled": true, "used": 1250}),
+            Value::Null,
+        ] {
+            assert_eq!(spent(hidden), None);
         }
     }
 

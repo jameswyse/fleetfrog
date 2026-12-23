@@ -1,8 +1,9 @@
 import { randomUUID } from "node:crypto";
 
-import { Deferred, Effect, Fiber, Layer, Option } from "effect";
+import { DateTime, Deferred, Duration, Effect, Fiber, Layer, Option } from "effect";
 import { Headers, HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import { SqlClient } from "effect/sql";
+import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { Email } from "@fleetfrog/protocol/domain/user";
@@ -324,6 +325,65 @@ test(
       yield* Fiber.join(otherTab);
     }).pipe(Effect.provide(services)),
   ),
+);
+
+test(
+  "an open tab disconnects when its session expires, and stays connected while the session is extended",
+  testEffect(() => {
+    const signInAndWait = Effect.gen(function* () {
+      const users = yield* UserStore;
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+
+      const owner = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "admin",
+        passwordHash: null,
+      });
+
+      yield* auth.update((current) => ({ ...current, provider: true }));
+      const signedInAt = yield* DateTime.now;
+
+      const daysSinceSignIn = DateTime.now.pipe(
+        Effect.map((now) => Duration.toDays(DateTime.distance(signedInAt, now))),
+      );
+
+      const openTab = Effect.gen(function* () {
+        const cookie = "fleetfrog_session=" + (yield* sessions.start(owner.id));
+        const viewer = yield* sessions.viewer(Headers.fromInput({ cookie }));
+        assert(viewer._tag === "SignedIn");
+
+        const closedAfter = yield* sessions
+          .connect(viewer, Effect.never)
+          .pipe(Effect.andThen(daysSinceSignIn), Effect.forkScoped);
+
+        return { extend: sessions.extend(viewer.sessionHash), closedAfter };
+      });
+
+      const untilWaiting = (tabs: number) =>
+        TestClock.testClockWith((clock) =>
+          Effect.sync(() => clock.stateUnsafe().sleeps.length),
+        ).pipe(Effect.repeat({ until: (waiting) => waiting === tabs }));
+
+      const idle = yield* openTab;
+      const extended = yield* openTab;
+      yield* untilWaiting(2);
+
+      yield* TestClock.adjust("20 days");
+      yield* extended.extend;
+      yield* TestClock.adjust("10 days");
+      assert.equal(yield* Fiber.join(idle.closedAfter), 30);
+
+      yield* untilWaiting(1);
+      yield* TestClock.adjust("20 days");
+      assert.equal(yield* Fiber.join(extended.closedAfter), 50);
+    });
+
+    return TestClock.withLive(Layer.build(services)).pipe(
+      Effect.flatMap((context) => Effect.provideContext(signInAndWait, context)),
+    );
+  }),
 );
 
 test(

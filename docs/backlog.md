@@ -36,7 +36,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Agents at work.** Show how many coding agents are running or waiting for an answer on each machine. Agents don't report their processes yet.
 - **What fills a disk.** Break a machine's disk use down by projects, containers, caches and trash. Agents report only the totals.
 - **Sandboxes.** List cloud sandboxes, such as boat.dev instances, in a condensed section of their own with their cost.
-- **Recent activity on a machine.** Show a machine's latest actions and agent sessions on its page, linked to Activity filtered by machine.
+- **Recent activity on a machine.** Show a machine's latest actions and agent sessions on its page, linked to the audit log filtered by machine.
 - **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
 - **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
 
@@ -57,6 +57,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 ## Agents and MCP
 
 - **Client ID metadata documents.** MCP clients introduce themselves to the hub through dynamic client registration, which the 2026-07-28 MCP specification deprecates in favour of these documents. Supporting them means the hub fetches an address that a stranger supplied, so it needs limits on where the hub can connect. Every client checked in December 2026 still supports registration.
+- **Described results for the other MCP tools.** `list`, `locate`, `read` and the three history tools declare what they return. The rest don't, because their results are mostly read by the agent or shown to a person. Add them with `typedOperation` when a program needs to chain them, starting with the edit receipts and `library-search`. Some clients put these descriptions in the agent's context, so measure what each adds.
 - **Expiring access for signed-in clients.** A signed-in client holds one access token that lasts until someone revokes it. Short-lived tokens with a refresh token would limit how long a stolen one works.
 - **Clients that return to a custom link.** Some desktop clients finish signing in at an address such as `example-app://callback`. The hub accepts only HTTPS addresses and apps on the same device.
 - **When a client was last used.** Settings › Clients shows when a client signed in, not when it last connected.
@@ -84,7 +85,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 - **Provider access after reactivation.** If one admin changes the OpenID Connect provider or its groups and reactivates it, another admin's old provider link still counts as a way to sign in. That admin can turn off passwords and lose access. The admin who reactivated the provider can restore password sign-in. Check that the acting admin has signed in through the provider since the change before relying on that link.
 - **DNS rebinding.** With sign-in off, the dashboard socket's `Origin` check doesn't stop DNS rebinding. A `Host` allowlist would.
-- **Trusted-header sign-in.** Behind a proxy that signs people in, such as Pangolin or Authentik's proxy outpost, the hub could read the user from a header such as `Remote-User`, giving roles and Activity attribution without a second sign-in. It's safe only when the hub can't be reached except through the proxy. Tailscale sign-in does this for Tailscale Serve, trusting its headers only on the hub's dashboard socket.
+- **Trusted-header sign-in.** Behind a proxy that signs people in, such as Pangolin or Authentik's proxy outpost, the hub could read the user from a header such as `Remote-User`, giving roles and audit log attribution without a second sign-in. It's safe only when the hub can't be reached except through the proxy. Tailscale sign-in does this for Tailscale Serve, trusting its headers only on the hub's dashboard socket.
 - **Clones checked locally.** Discovery folders and clone URLs come from the hub, so a compromised hub could clone any HTTPS or SSH repository into any non-hidden folder. Writable folders and allowed hosts kept in the agent's local policy would close that.
 - **Turning on a saved provider as one operation.** The "Save and sign in with" button saves the OpenID Connect provider over the dashboard socket, then starts sign-in with `POST /auth/oidc/activate`. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
 - **Stricter tier defaults.** A newly paired machine allows every tier until its owner runs `fleetfrog deny`. Denying `cleanup` and `update` by default would make the hub ask before it can delete checkouts or replace the agent; existing machines keep their recorded policy.
@@ -100,12 +101,13 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Asking about sessions when pairing.** Agents collect every Codex and Claude Code session by default. `fleetfrog pair` could ask first, so someone can keep a machine's sessions out before anything is sent.
 - **Leaving folders out.** Keep sessions from chosen folders or repositories on the machine. Today the choice covers a whole tool on a machine.
 - **Home folder of a session.** Show or filter by the agent home folder a session came from, such as `~/.codex` or `~/.codex-t3`, to tell sessions from different apps apart when each app has its own `CODEX_HOME`. The agent knows the folder but doesn't send it. It isn't clear yet whether this is needed.
-- **Standalone Grok Build sessions.** Read standalone Grok Build sessions under `~/.grok/sessions`, which aren't collected now. There were no real standalone sessions to check the layout against.
+- **Standalone Grok Build sessions.** Read standalone Grok Build sessions under `~/.grok/sessions`, which aren't collected now. There were no real standalone sessions to check the layout against. The agent reads Grok's plan limit only on a machine with a collected Grok Build session from the last week, so this would also show the limit for someone who uses Grok only in a terminal.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Titles the agents save themselves.** Codex, Claude Code and DeepSeek Harness save a title for some of their sessions, but FleetFrog's agent doesn't collect it. The hub could prefer it to the opening of the first request.
 - **Sessions run in scratch folders.** An agent that tests something with `claude -p` or `codex exec` often runs it in a temporary folder that has no Git remote and isn't linked to a project, so the session has no project. FleetFrog doesn't know which session started it either. Until then, linking the scratch folder to the project as a working folder fixes past and later sessions. Claude Code's own scratchpad folders contain the ID of the session they belong to, so a session run inside one could take that session's project.
 - **Copies of one conversation.** Forking or resuming can leave several sessions that share a thread and most of their messages. Show them as one row. This could also settle some of the starters FleetFrog leaves unknown because more than one copy fits.
 - **Prompts an agent wrote.** A session's page labels every prompt You, including one another agent sent through an app. Name the agent or app instead.
+- **Claude's limit resets.** Usage shows the limit resets available on a Codex account, but not those on a Claude account. Claude Code 2.1.356 leaves them out of its `get_usage` reply and of `/usage`, and Agent SDK 0.3.356 has no type for them. Add them once either reports how many are available and when each expires. FleetFrog shouldn't ask Anthropic's servers itself, because the agent never uses a program's sign-in.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.
 - **Cost by repository in Usage.** Usage breaks cost down by project, model, agent, machine and day. Add repositories, so someone can see what each one cost, including work outside a project.
 
@@ -136,7 +138,7 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 
 - **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode signs every visitor in as the same admin, who can change settings, users and sign-in, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
 - **Visual regression tests.** Compare `pnpm screenshots` output against committed images in CI, so an unintended change to the Repos page shows up in review. Demo mode makes the page deterministic for the first 90 seconds, until the simulated fleet starts changing.
-- **The Activity page in the screenshots.** The README and the website show Repos, Projects, Sessions and Usage. Capture Activity for them too.
+- **The audit log in the screenshots.** The README and the website show Repos, Projects, Sessions and Usage. Capture the audit log for them too.
 
 ## Website
 

@@ -117,6 +117,7 @@ export function libraryRow<M>(
   item: LibraryListing,
   { places, view: { compact, hiddenColumns }, available }: ItemRowOptions,
 ) {
+  const [newestResult] = item.results;
   const saved = instant(item.savedAt);
 
   const cell = (column: LibraryColumn, className: string) =>
@@ -127,9 +128,9 @@ export function libraryRow<M>(
     version: () =>
       cell("version", "tabular-nums").children(
         versionLabel(item.version),
-        item.result !== null &&
+        newestResult &&
           !compact &&
-          h.span.class("@max-machines:hidden").children(resultNote(h, item.result, item.version)),
+          h.span.class("@max-machines:hidden").children(resultNote(h, newestResult, item.version)),
       ),
     machine: () => cell("machine", "text-ink-muted").children(makerName(places, item)),
     files: () => cell("files", "text-ink-muted tabular-nums").children(filesLabel(item.files)),

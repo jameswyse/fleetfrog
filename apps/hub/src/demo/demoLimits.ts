@@ -13,8 +13,13 @@ const session = 5 * 60;
 const week = 7 * 24 * 60;
 
 const plans = {
-  "claude-code": { plan: "Max 20x", folder: ".claude", usedByReset: { [session]: 62, [week]: 71 } },
-  codex: { plan: "Pro", folder: ".codex", usedByReset: { [session]: 38, [week]: 54 } },
+  "claude-code": {
+    plan: "Claude Ultra",
+    folder: ".claude",
+    usedByReset: { [session]: 62, [week]: 71 },
+  },
+  codex: { plan: "pro", folder: ".codex", usedByReset: { [session]: 38, [week]: 54 } },
+  "grok-build": { plan: "Premium", folder: ".grok", usedByReset: { [week]: 47 } },
 } satisfies Record<
   typeof LimitTool.Type,
   { readonly plan: string; readonly folder: string; readonly usedByReset: Record<number, number> }
@@ -29,6 +34,19 @@ function limitWindow(minutes: number, usedByReset: number, now: DateTime.Utc): L
     name: null,
     usedPercent: Math.round((usedByReset * elapsed) / length),
     resetsAt: DateTime.add(now, { milliseconds: length - elapsed }),
+  };
+}
+
+function spareUse(now: DateTime.Utc) {
+  const fullReset = (hours: number) => ({
+    count: 1,
+    name: "Full reset",
+    expiresAt: DateTime.add(now, { hours }),
+  });
+
+  return {
+    credits: { balance: 1840, unlimited: false, paying: false },
+    resets: [fullReset(36), fullReset(12 * 24)],
   };
 }
 
@@ -47,6 +65,10 @@ export function sampleLimits({ key, home }: DemoMachine, now: DateTime.Utc) {
         home: `${home}/${folder}`,
         account: `demo-${tool}`,
         plan,
+        ...(tool === "codex" && spareUse(now)),
+        ...(tool === "grok-build" && {
+          payAsYouGo: { used: 3.4, limit: 25, currency: "USD" },
+        }),
         windows: Object.entries(usedByReset).map(([minutes, used]) =>
           limitWindow(Number(minutes), used, now),
         ),

@@ -14,10 +14,12 @@ import {
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
+import { AuditLog } from "../activity/auditLog.ts";
 import { isStorageError, type StorageError } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 
+import type { AccountField, HubEvent } from "@fleetfrog/protocol/domain/hubEvent";
 import type { AuthSettings, Avatar, Email, User } from "@fleetfrog/protocol/domain/user";
 
 const Timestamp = Schema.DateTimeUtcFromString;
@@ -64,7 +66,8 @@ export interface ProviderIdentity {
   readonly name: string | null;
   readonly picture: string | null;
   readonly emailVerified: boolean | null;
-  readonly role: Role | null;
+  readonly groupRole: Role | null;
+  readonly activating: boolean;
 }
 
 export interface TailnetUser {
@@ -92,6 +95,10 @@ function toRecord(row: typeof UserRow.Type) {
     createdAt: row.created_at,
     lastSignedInAt: row.last_signed_in_at,
   };
+}
+
+function changedFields(fields: ReadonlyArray<readonly [AccountField, boolean]>) {
+  return fields.flatMap(([field, changed]) => (changed ? [field] : []));
 }
 
 interface Describing {
@@ -154,7 +161,7 @@ export class UserStore extends Context.Service<
       readonly role: Role;
       readonly actorId: UserId | null;
     }) => Effect.Effect<
-      { readonly roleChanged: boolean },
+      ReadonlyArray<AccountField>,
       | StorageError
       | UserNotFound
       | EmailTaken
@@ -177,7 +184,7 @@ export class UserStore extends Context.Service<
     readonly findAvatar: (id: string) => Effect.Effect<Option.Option<UploadedImage>, StorageError>;
     readonly remove: (
       userId: UserId,
-      endSessions: Effect.Effect<void, StorageError>,
+      onRemoved: Effect.Effect<void, StorageError>,
     ) => Effect.Effect<void, StorageError | UserNotFound | LastAdmin | ProjectsUnavailable>;
     readonly recordSignIn: (userId: UserId) => Effect.Effect<void, StorageError>;
     readonly signInFromProvider: (
@@ -199,6 +206,7 @@ export class UserStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const auth = yield* AuthSettingsStore;
       const projects = yield* ProjectStore;
+      const audit = yield* AuditLog;
 
       const selectUsers = sql`
         select users.*, user_avatars.id as avatar_id
@@ -240,6 +248,26 @@ export class UserStore extends Context.Service<
         yield* sql`insert into users ${sql.insert(user)}`;
         yield* sql`update machines set owner = ${user.id}
           where owner is null and not exists (select 1 from users where id <> ${user.id})`;
+      });
+
+      const recordAtSignIn = Effect.fnUntraced(function* (
+        userId: UserId,
+        change:
+          | Omit<Extract<HubEvent, { _tag: "AccountCreated" }>, "userId" | "name">
+          | Omit<Extract<HubEvent, { _tag: "AccountChanged" }>, "userId" | "name">,
+      ) {
+        if (change._tag === "AccountChanged" && change.fields.length === 0) {
+          return;
+        }
+
+        const person = yield* audit.person(userId);
+
+        if (person === null) {
+          return;
+        }
+
+        const groupChangedRole = change._tag === "AccountChanged" && change.roleFrom !== undefined;
+        yield* audit.record({ ...change, ...person }, groupChangedRole ? null : person);
       });
 
       const emailTaken = (email: string, except: UserId | null) =>
@@ -337,6 +365,7 @@ export class UserStore extends Context.Service<
               }
 
               const roleChanged = record.role !== role;
+              const shown = describeUser(record, describing(yield* auth.current));
 
               if (roleChanged && (yield* rolesManagedByGroup)) {
                 return yield* new RoleManagedByGroup();
@@ -355,7 +384,11 @@ export class UserStore extends Context.Service<
                 where id = ${userId}
               `;
 
-              return { roleChanged };
+              return changedFields([
+                ["Name", shown.displayName !== displayName],
+                ["Email", record.email !== email],
+                ["Role", roleChanged],
+              ]);
             }),
           ),
         ),
@@ -404,7 +437,7 @@ export class UserStore extends Context.Service<
             Effect.map(([avatar]) => Option.fromUndefinedOr(avatar)),
           ),
         ),
-        remove: Effect.fn("UserStore.remove")(function* (userId, endSessions) {
+        remove: Effect.fn("UserStore.remove")(function* (userId, onRemoved) {
           const removal = yield* sql.withTransaction(
             lockUsers.pipe(
               Effect.andThen(checkRemoval(userId)),
@@ -444,7 +477,7 @@ export class UserStore extends Context.Service<
 
               yield* sql`delete from users where id = ${userId}`;
 
-              return yield* endSessions;
+              return yield* onRemoved;
             }),
           );
         }, Effect.scoped),
@@ -465,6 +498,9 @@ export class UserStore extends Context.Service<
                     (oidc === null || oidc.issuer !== identity.issuer),
                 );
 
+              const roleFromGroup = !identity.activating && identity.groupRole !== null;
+              const assignedRole = identity.activating ? "admin" : identity.groupRole;
+
               const fields = {
                 email: identity.email,
                 oidc_issuer: identity.issuer,
@@ -479,13 +515,19 @@ export class UserStore extends Context.Service<
 
               if (existing === undefined) {
                 const id = UserId.make(randomUUID());
+                const newRole = assignedRole ?? "user";
 
                 yield* insertUser({
                   ...fields,
                   id,
                   display_name: identity.name ?? identity.email.split("@")[0] ?? identity.email,
-                  role: identity.role ?? "user",
+                  role: newRole,
                   created_at: yield* now,
+                });
+                yield* recordAtSignIn(id, {
+                  _tag: "AccountCreated",
+                  role: newRole,
+                  ...(roleFromGroup && { roleFrom: "ProviderGroup" }),
                 });
 
                 return { id, roleChanged: false };
@@ -493,10 +535,11 @@ export class UserStore extends Context.Service<
 
               const demotesLastAdmin =
                 existing.role === "admin" &&
-                identity.role === "user" &&
+                assignedRole === "user" &&
                 (yield* otherAdmins(existing.id)) === 0;
 
-              const role = demotesLastAdmin ? existing.role : (identity.role ?? existing.role);
+              const role = demotesLastAdmin ? existing.role : (assignedRole ?? existing.role);
+              const roleChanged = existing.role !== role;
 
               if (demotesLastAdmin) {
                 yield* Effect.logWarning(
@@ -505,8 +548,35 @@ export class UserStore extends Context.Service<
               }
 
               yield* sql`update users set ${sql.update({ ...fields, role })} where id = ${existing.id}`;
+              yield* recordAtSignIn(existing.id, {
+                _tag: "AccountChanged",
+                role,
+                fields: changedFields([
+                  [
+                    "Name",
+                    (existing.providerName ?? existing.displayName) !==
+                      (identity.name ?? existing.displayName),
+                  ],
+                  ["Email", existing.email !== identity.email],
+                  ["Role", roleChanged && !roleFromGroup],
+                  [
+                    "Provider",
+                    existing.oidc?.issuer !== identity.issuer ||
+                      existing.oidc.subject !== identity.subject,
+                  ],
+                ]),
+              });
 
-              return { id: existing.id, roleChanged: role !== existing.role };
+              if (roleChanged && roleFromGroup) {
+                yield* recordAtSignIn(existing.id, {
+                  _tag: "AccountChanged",
+                  role,
+                  fields: ["Role"],
+                  roleFrom: "ProviderGroup",
+                });
+              }
+
+              return { id: existing.id, roleChanged };
             }),
           ).pipe(
             Effect.flatMap(({ id, roleChanged }) =>
@@ -535,15 +605,17 @@ export class UserStore extends Context.Service<
                 }
 
                 const id = UserId.make(randomUUID());
+                const newRole = identity.admin ? "admin" : "user";
 
                 yield* insertUser({
                   id,
                   email: identity.email,
                   display_name: identity.name,
-                  role: identity.admin ? "admin" : "user",
+                  role: newRole,
                   tailscale_login: identity.login,
                   created_at: yield* now,
                 });
+                yield* recordAtSignIn(id, { _tag: "AccountCreated", role: newRole });
 
                 return { id, roleChanged: false };
               }
@@ -551,6 +623,14 @@ export class UserStore extends Context.Service<
               const role = identity.admin ? "admin" : existing.role;
 
               yield* sql`update users set ${sql.update({ tailscale_login: identity.login, role })} where id = ${existing.id}`;
+              yield* recordAtSignIn(existing.id, {
+                _tag: "AccountChanged",
+                role,
+                fields: changedFields([
+                  ["Role", existing.role !== role],
+                  ["Tailscale", existing.tailscaleLogin === null],
+                ]),
+              });
 
               return { id: existing.id, roleChanged: existing.role !== role };
             }),

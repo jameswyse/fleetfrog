@@ -1,6 +1,7 @@
 import { AppRoute } from "#/app/routes.ts";
 
 import { sessionTitle } from "../sessions/sessionsView.ts";
+import { AmountFigure } from "./AmountFigure.ts";
 import { agentName, amountText, groupName, GroupPicture, shareText } from "./usageLabels.ts";
 import { amountOf, measuredAmount } from "./usageView.ts";
 
@@ -68,15 +69,17 @@ export function TopSessions<M>(
                           `${groupName("project", project, names)} · ${agentName(agent)} on ${groupName("machine", machine, names)}`,
                         ),
                     ),
-                  h.span.class("grid gap-y-0.5 text-end tabular-nums").children(
-                    h.span
-                      .class("font-semibold")
-                      .attr("title", amountText(measure, amount, "whole"))
-                      .children(amountText(measure, amount, "compact")),
-                    h.span
-                      .class("text-[0.8125rem] text-ink-muted")
-                      .children(shareText(amount, all)),
-                  ),
+                  h.span
+                    .class("grid gap-y-0.5 text-end tabular-nums")
+                    .children(
+                      h.span
+                        .class("font-semibold")
+                        .attr("title", amountText(measure, amount))
+                        .children(AmountFigure(h, { measure, amount })),
+                      h.span
+                        .class("text-[0.8125rem] text-ink-muted")
+                        .children(shareText(amount, all)),
+                    ),
                 ),
             );
           }),

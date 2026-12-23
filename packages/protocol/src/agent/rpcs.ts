@@ -6,7 +6,7 @@ import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
-import { HomeLimits, LimitsTurn } from "../domain/limits.ts";
+import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
 import { ReportedMachineInfo, SystemUsage } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
@@ -43,6 +43,7 @@ export const HubCommand = Schema.TaggedUnion({
     schedule: AgentSchedule,
     archiveFolder: Schema.NullOr(Schema.String),
     collectSessions: Schema.Array(HistoryTool),
+    limitTools: Schema.Array(LimitTool),
   },
   Refresh: {},
   RunAction: { runId: RunId, request: ActionRequest },

@@ -6,6 +6,7 @@ import { SqlClient } from "effect/sql";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { Conflict, Denied, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { AuditLog, decodeLabels, nameOf, requesterOf } from "../activity/auditLog.ts";
 import { checkHistoryAccess } from "../history/manageHistory.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -17,6 +18,7 @@ import type { Owner } from "./clientAuthenticationLive.ts";
 
 const conflict = new Conflict();
 const denied = new Denied();
+
 const decodeClients = Schema.decodeUnknownEffect(Schema.Array(ClientGrant));
 
 export const hashGrant = (token: string) => createHash("sha256").update(token).digest("hex");
@@ -42,10 +44,12 @@ const validateSelection = Effect.fnUntraced(function* (owner: UserId, ids: reado
 });
 
 export const issueGrant = Effect.fnUntraced(function* (
-  { owner, write }: Owner,
+  caller: Owner,
   { id, label, access, projects }: Pick<ClientGrant, "id" | "label" | "access" | "projects">,
 ) {
+  const { owner, write } = caller;
   const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
 
   if (projects !== "all") {
     yield* ProjectStore.use((store) => store.available);
@@ -72,27 +76,45 @@ export const issueGrant = Effect.fnUntraced(function* (
         return yield* conflict;
       }
 
+      yield* audit.recordForOwner({
+        owner,
+        by: requesterOf(caller),
+        event: { _tag: "ClientConnected", through: "Token" },
+        detail: nameOf(label),
+      });
+
       return { id, token: Redacted.make(token) };
     }),
   );
 });
 
 export const revokeGrant = Effect.fnUntraced(function* (
-  { owner, write }: Owner,
+  caller: Owner,
   { id, revision }: Extract<GrantChange, { _tag: "Revoke" }>,
 ) {
+  const { owner, write } = caller;
   const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
 
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* write;
 
       const [removed] =
-        yield* sql`delete from project_grants where owner=${owner} and id=${id} and revision=${revision} returning id`;
+        yield* sql`delete from project_grants where owner=${owner} and id=${id} and revision=${revision} returning label`.pipe(
+          Effect.flatMap(decodeLabels),
+        );
 
       if (!removed) {
         return yield* conflict;
       }
+
+      yield* audit.recordForOwner({
+        owner,
+        by: requesterOf(caller),
+        event: { _tag: "ClientRevoked", reason: "Owner" },
+        detail: nameOf(removed.label),
+      });
 
       return { id };
     }),
@@ -100,10 +122,12 @@ export const revokeGrant = Effect.fnUntraced(function* (
 });
 
 export const updateGrant = Effect.fnUntraced(function* (
-  { owner, write }: Owner,
+  caller: Owner,
   change: Extract<GrantChange, { _tag: "Update" }>,
 ) {
+  const { owner, write } = caller;
   const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
 
   const [grant] = yield* listGrants(owner, change.id);
 
@@ -117,6 +141,9 @@ export const updateGrant = Effect.fnUntraced(function* (
 
   const previous = grant.projects === "all" ? null : grant.projects;
   const selected = change.projects === "all" ? null : change.projects.toSorted();
+  const reselected = previous?.toSorted().join() !== selected?.join();
+  const renamed = grant.label !== change.label;
+  const sessionAccessChanged = grant.historyRead !== change.historyRead;
   const added = selected?.filter((id) => !previous?.includes(id)) ?? [];
 
   if (added.length) {
@@ -142,6 +169,20 @@ export const updateGrant = Effect.fnUntraced(function* (
       }
 
       yield* validateSelection(owner, added);
+
+      if (renamed || reselected || sessionAccessChanged) {
+        yield* audit.recordForOwner({
+          owner,
+          by: requesterOf(caller),
+          event: { _tag: "ClientChanged" },
+          detail: {
+            ...nameOf(change.label),
+            ...(renamed && grant.label !== null && { previousName: grant.label }),
+            ...(reselected && { projectsChanged: true }),
+            ...(sessionAccessChanged && { sessionAccess: change.historyRead }),
+          },
+        });
+      }
 
       return { id: change.id };
     }),

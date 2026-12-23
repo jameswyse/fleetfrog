@@ -1,6 +1,6 @@
 import { overviewCell } from "../overview/OverviewTable.ts";
+import { AmountFigure } from "./AmountFigure.ts";
 import { seriesFill } from "./UsageChart.ts";
-import { amountText } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -84,7 +84,7 @@ export function CostCell<M>(
           h.span.class("text-ink-muted @machines:sr-only").children("Cost "),
           h.span
             .class("font-semibold tabular-nums @machines:text-[0.9375rem] @machines:leading-tight")
-            .children(amountText("cost", cost.amount, "compact")),
+            .children(AmountFigure(h, { measure: "cost", amount: cost.amount })),
         ),
       dailyBars(h, {
         days: cost.days,

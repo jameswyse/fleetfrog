@@ -1,7 +1,7 @@
 import { Console, Effect, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import { Invalid, Unavailable } from "@fleetfrog/client-tools/clientFailure";
+import { invalidArguments, Unavailable } from "@fleetfrog/client-tools/clientFailure";
 import {
   libraryLink,
   SaveInput,
@@ -58,7 +58,7 @@ export const librarySave = Command.make(
     const input = yield* decodeInput({
       ...Object.fromEntries(Object.entries(details).filter(([, value]) => value !== undefined)),
       files: described,
-    }).pipe(Effect.mapError(() => new Invalid()));
+    }).pipe(Effect.mapError(invalidArguments));
 
     const { client, origin } = yield* hubConnection;
     const started = yield* startSave(client, input);

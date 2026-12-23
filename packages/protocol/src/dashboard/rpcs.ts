@@ -302,6 +302,7 @@ export const ActivityRpcs = RpcGroup.make(
     payload: {
       filter: ActivityFilter,
       limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: activityLimit })),
+      before: Schema.optionalKey(Schema.DateTimeUtc),
     },
     success: ActivityPage,
     stream: true,

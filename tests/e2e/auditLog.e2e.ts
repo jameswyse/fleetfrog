@@ -19,8 +19,10 @@ test("[deterministic] action history opens details and filters by repository and
 }) => {
   await openCheckout(app, screen, "dirty-project");
   await screen.getByRole("button", { name: "Fetch", exact: true }).click();
-  await expect(screen.getByRole("link", { name: "View in Activity", exact: true })).toBeVisible();
-  await screen.getByRole("link", { name: "View in Activity", exact: true }).click();
+  await expect(
+    screen.getByRole("link", { name: "View in the audit log", exact: true }),
+  ).toBeVisible();
+  await screen.getByRole("link", { name: "View in the audit log", exact: true }).click();
   await expect(screen.getByRole("dialog")).toContainText("dirty-project");
   await screen.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
   await showFilters(screen);
@@ -35,12 +37,12 @@ test("[deterministic] action history opens details and filters by repository and
   await expect(screen.getByRole("table")).toBeVisible();
 });
 
-test("[deterministic] activity repository search and machine filter persist in URL", async ({
+test("[deterministic] audit log repository search and machine filter persist in URL", async ({
   app,
   screen,
   browser,
 }) => {
-  await app.open("/activity");
+  await app.open("/settings/audit-log");
   await showFilters(screen);
   await screen
     .getByRole("searchbox", { name: "Find a repository", exact: true })
@@ -57,6 +59,6 @@ test("[deterministic] running activity is empty when all actions have finished",
   app,
   screen,
 }) => {
-  await app.open("/activity/running");
+  await app.open("/settings/audit-log/running");
   await expect(screen.getByText("Nothing is running", { exact: true })).toBeVisible();
 });

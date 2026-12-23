@@ -7,7 +7,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 
-import { ActivityFeed } from "../activity/activityFeed.ts";
+import { AuditLog } from "../activity/auditLog.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
@@ -20,7 +20,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
     const offers = yield* PairingOffers;
     const machines = yield* MachineStore;
     const feed = yield* FleetFeed;
-    const activity = yield* ActivityFeed;
+    const audit = yield* AuditLog;
 
     return {
       Pair: ({ code, info, suggestedRoots }) =>
@@ -41,7 +41,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
                 owner,
               });
 
-              yield* activity.recordEvent(
+              yield* audit.record(
                 {
                   _tag: "MachinePaired",
                   machineId,

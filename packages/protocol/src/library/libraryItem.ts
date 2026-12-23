@@ -3,16 +3,13 @@ import { Predicate, Schema } from "effect";
 import { Count } from "../domain/count.ts";
 import { HistoryTool, SessionId } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
+import { isStorableText } from "../domain/storableText.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import { Id } from "../projects/projectFields.ts";
 import { FilePath, FilesToSave, LibraryFile, LibraryKind } from "./libraryFiles.ts";
 
 const text = (limit: number) =>
-  Schema.Trim.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(limit),
-    Schema.makeFilter((value) => value.isWellFormed() && !value.includes("\0")),
-  );
+  Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(limit), isStorableText);
 
 const largestVersion = 2 ** 31 - 1;
 const Version = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: largestVersion }));
@@ -35,6 +32,7 @@ export const LibraryFilter = Schema.Struct({
   projects: chosen(Project, 2000),
   machines: chosen(Schema.NullOr(MachineId), 256),
   kinds: chosen(LibraryKind, LibraryKind.literals.length),
+  confirmed: Schema.optionalKey(Schema.Boolean),
 });
 export type LibraryFilter = typeof LibraryFilter.Type;
 
@@ -109,7 +107,9 @@ export const LibraryListing = Schema.Struct({
   lead: LibraryFile,
   excerpt: Schema.NullOr(Schema.String),
   preview: Schema.Boolean,
-  result: Schema.NullOr(Schema.Struct({ ...Result.fields, version: Version })),
+  results: Schema.Array(
+    Schema.Struct({ ...Result.fields, version: Version, filesMissing: Schema.Boolean }),
+  ),
 });
 export type LibraryListing = typeof LibraryListing.Type;
 

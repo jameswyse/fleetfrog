@@ -3,6 +3,7 @@ import { RpcTest } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
 import { DashboardRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
@@ -27,16 +28,11 @@ const dashboards = Effect.gen(function* () {
   assert.deepEqual(other.polling, before.polling);
   assert.deepEqual(other.cleanup, before.cleanup);
 
-  const events = first
-    .WatchActivity({
-      filter: { machineIds: [], repositoryKeys: [], outcomes: [] },
-      limit: 3,
-    })
-    .pipe(
-      Stream.runHead,
-      Effect.map(Option.getOrThrow),
-      Effect.map(({ entries }) => entries.map((entry) => entry._tag === "Event" && entry.event)),
-    );
+  const events = first.WatchActivity({ filter: everyActivity, limit: 3 }).pipe(
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+    Effect.map(({ entries }) => entries.map((entry) => entry._tag === "Event" && entry.event)),
+  );
 
   return { first, second, before, current: fleet(second), events };
 });

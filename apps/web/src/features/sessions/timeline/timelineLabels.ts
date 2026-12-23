@@ -75,25 +75,23 @@ export function describeStart({ start }: Pick<TimelineRow, "start">) {
 }
 
 export function briefCost(cost: ReplyStep["cost"]) {
-  if (cost === null) {
-    return "Unknown";
+  if (cost === null || cost === "elsewhere") {
+    return { figure: cost === null ? "Unknown" : "Elsewhere", minimum: false };
   }
 
-  if (cost === "elsewhere") {
-    return "Elsewhere";
-  }
+  const { known, complete } = cost;
 
-  return cost.complete ? money(cost.known) : `${leastMoney(cost.known)}+`;
+  return { figure: (complete ? money : leastMoney)(known), minimum: !complete };
 }
 
-export function shortCost({ item }: TimelineRow) {
+export function costOf({ item }: TimelineRow) {
   switch (item.kind) {
     case "reply":
-      return briefCost(item.cost);
+      return item.cost;
     case "tool":
-      return null;
+      return undefined;
     case "subagent":
-      return briefCost(item.run.cost);
+      return item.run.cost;
 
     default: {
       const _exhaustive: never = item;
@@ -139,10 +137,15 @@ export function describeRow(row: TimelineRow) {
 }
 
 export function describePromptTotal({ duration, cost }: PromptTotals[number]) {
-  return [
-    duration === null ? "Time unknown" : formatShortDuration(duration),
-    ...(cost === null ? [] : [briefCost(cost)]),
-  ].join(" · ");
+  const time = duration === null ? "Time unknown" : formatShortDuration(duration);
+
+  if (cost === null) {
+    return time;
+  }
+
+  const { figure, minimum } = briefCost(cost);
+
+  return `${time} · ${figure}${minimum ? "+" : ""}`;
 }
 
 export function describeFailedTool(exitCode: number | null) {

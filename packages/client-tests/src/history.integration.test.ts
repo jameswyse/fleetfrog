@@ -412,6 +412,20 @@ test(
         events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
       });
       assert.equal(page.usage, undefined);
+
+      const one = yield* cli(
+        "history-session",
+        "--session",
+        key.session,
+        "--from",
+        "2",
+        "--limit=1",
+      );
+
+      assert.match(JSON.parse(one), {
+        events: [{ ordinal: 2, event: { body: firstPart + text } }],
+        from: 3,
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -429,7 +443,7 @@ test(
           tool: "claude-code",
           home: "/private-folder",
           account: "private-account",
-          plan: "max",
+          plan: "Claude Ultra",
           windows: [{ ...window, resetsAt: DateTime.makeUnsafe(resetsAt) }],
         }),
       ]);
@@ -440,7 +454,7 @@ test(
         accounts: [
           {
             tool: "claude-code",
-            plan: "max",
+            plan: "Ultra",
             accountNumber: 1,
             ageSeconds: Schema.is(Count),
             readAt: /^\d{4}-\d{2}-\d{2}T/,
@@ -457,6 +471,34 @@ test(
       const denied = yield* plans;
       assert(denied.isError);
       assert.contains(JSON.stringify(denied.content), "sessions in all projects");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "the CLI names a wrong flag and what it takes, without repeating the value",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+      const refusal = (...args: string[]) =>
+        spawner.string(ChildProcess.make(process.execPath, [cliPath, ...args]), {
+          includeStderr: true,
+        });
+
+      const [hyphens, id, starter] = yield* Effect.all(
+        [
+          refusal("history-search", "--text", "--private phrase"),
+          refusal("read", "--project-id", "private"),
+          refusal("history-sessions", "--started-by", "private"),
+        ],
+        { concurrency: 3 },
+      );
+
+      assert.contains(hyphens, "--text=--draft");
+      assert.contains(id, "project-id: Expected a UUID.");
+      assert.contains(starter, "started-by: Expected a UUID.");
+      assert.notContains(hyphens + id + starter, "private");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

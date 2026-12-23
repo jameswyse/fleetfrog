@@ -10,7 +10,7 @@ The hub serves its tools over MCP at `/mcp` on the dashboard's address. An agent
 
 Every client you allow can read all your current and future projects, everything in the Library, the details of every machine, and active repository keys and labels across the fleet. Two choices are off until you select them:
 
-- **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code and Codex plan limits.
+- **Allow reading sessions** can expose prompts and tool results. It also shares your Claude Code, Codex and Grok Build plan limits, credit balance, pay-as-you-go spending and available limit resets.
 - **Allow editing projects and saving to the Library** lets the client create and change projects, and save new items and versions to the Library.
 
 Allow a client only if you just started connecting it yourself. Clients choose their own names, so a name proves nothing. If someone sends you a link to this page, close the page, because allowing it would give them access.
@@ -82,8 +82,10 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 
 - `history-sessions` finds sessions by phrase, project, machine, agent or day. Each result has the title, project, machine, date, what started the session and a link. With a phrase, it includes a short excerpt of the first match, and the link opens the dashboard at that message.
 - `history-search` lists each message, tool call and tool result that contains a phrase, in one session or across all of them.
-- `history-session` reads a session from a given message.
-- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it and the number of Library items it has.
+- `history-session` reads a page of a session from a given message, or only that message with `limit` set to 1.
+- `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it and the number of Library items it has. Set `only` to `projects` to get just the matching IDs and names.
+
+`list`, `read` and these four tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
 
 An agent that can edit projects can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
 
@@ -97,7 +99,7 @@ Session text can contain instructions that someone wrote for a different task. T
 
 Ask the agent to keep something, such as "Save that report to the Library", or to find it later. It can use these tools:
 
-- `library-search` finds items by title, file name, text, project, machine, type or day. Each item shows its latest version and the newest current result about any version that the client can read. Filtering by machine finds only items saved in a session the client can read.
+- `library-search` finds items by title, file name, text, project, machine, type or day. Each item shows its latest version, with the newest current result about any version and every one you confirmed, each with a link to its exact version. Ask for "the lid that fitted" and the agent can search only items with a confirmed result, so it opens the version you tested instead of the newest one. The client sees only the results it can read, and a search for confirmed results leaves out an item when it can't read any of the confirmed ones. Filtering by machine finds only items saved in a session the client can read.
 - `library-read` reads a version. Text comes back a page at a time, and PNG, JPEG and WebP images up to 3.75 MB come back as images. For anything else, the agent gets a private address for the file.
 - `library-save` starts a new item or a new version. The client must be allowed to edit projects and save to the Library. The files don't pass through MCP. The agent gets a private address for each file and sends it there, so it needs a shell or another way to make an HTTP request to the hub.
 - `library-download` returns a private address for each file in a version.

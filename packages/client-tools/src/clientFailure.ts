@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Array, Schema, SchemaIssue } from "effect";
 
 import {
   Conflict,
@@ -6,7 +6,6 @@ import {
   EditRejection,
   SearchTimeout,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { minSearchLength } from "@fleetfrog/protocol/domain/history";
 import {
   LibraryChecksumNeeded,
   LibraryFileMissing,
@@ -20,14 +19,16 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
+const Problem = Schema.Struct({
+  argument: Schema.NullOr(Schema.String),
+  message: Schema.String,
+});
+export type Problem = typeof Problem.Type;
+
 export class Invalid extends Schema.TaggedError<Invalid, { readonly brand: unique symbol }>()(
   "Invalid",
-  {},
+  { problems: Schema.Array(Problem) },
 ) {}
-export class SearchTooShort extends Schema.TaggedError<
-  SearchTooShort,
-  { readonly brand: unique symbol }
->()("SearchTooShort", {}) {}
 export class PlanLimitsDenied extends Schema.TaggedError<
   PlanLimitsDenied,
   { readonly brand: unique symbol }
@@ -99,7 +100,6 @@ export class Unconfirmed extends Schema.TaggedError<
 
 export type ClientFailure =
   | Invalid
-  | SearchTooShort
   | PlanLimitsDenied
   | Configuration
   | Unavailable
@@ -119,7 +119,6 @@ export type ClientFailure =
 
 const messages = {
   Invalid: "Check the arguments against the command or tool description.",
-  SearchTooShort: `Search text needs at least ${minSearchLength} characters.`,
   Configuration:
     "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
   Conflict:
@@ -161,14 +160,54 @@ const messages = {
   CommandIdReused: "Use a new command ID for a different change.",
 };
 
+const mostProblems = 5;
+
+const problemsIn = SchemaIssue.makeFormatterStandardSchemaV1({
+  leafHook: (issue) => {
+    if (issue._tag === "MissingKey") {
+      return "Required";
+    }
+
+    return issue._tag === "UnexpectedKey"
+      ? "Not an argument here"
+      : SchemaIssue.defaultLeafHook(issue);
+  },
+});
+
+export const invalid = (problems: readonly Problem[]) =>
+  new Invalid({
+    problems: Array.dedupeWith(problems, (one, other) => one.argument === other.argument).slice(
+      0,
+      mostProblems,
+    ),
+  });
+
+export const invalidArguments = ({ issue }: Schema.SchemaError) =>
+  invalid(
+    problemsIn(issue).issues.map(({ path = [], message }) => ({
+      argument: path.length === 0 ? null : path.map(String).join("."),
+      message,
+    })),
+  );
+
 export const internalError = {
   reason: "InternalError",
   message:
     "An internal error stopped the request. Check the hub and confirm any edit before retrying with the same IDs.",
 };
 
-function describe(error: Exclude<ClientFailure, Unconfirmed>) {
+type SpellArgument = (name: string) => string;
+
+function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgument) {
   const reason = error._tag === "Rejected" ? error.rejection : error;
+
+  if (reason._tag === "Invalid" && reason.problems.length > 0) {
+    const problems = reason.problems.map(({ argument, message }) =>
+      argument === null ? message : `${argument.replace(/^[^.]+/u, spell)}: ${message}`,
+    );
+
+    return { reason: reason._tag, message: `${problems.join(". ")}.` };
+  }
 
   if (reason._tag === "RevisionConflict") {
     const { expected, actual } = reason;
@@ -199,15 +238,15 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>) {
   };
 }
 
-export function clientFailure(error: ClientFailure) {
+export function clientFailure(error: ClientFailure, spell: SpellArgument = (name) => name) {
   if (error._tag !== "Unconfirmed") {
-    return describe(error);
+    return describe(error, spell);
   }
 
   const { retry, projectId, commandId, linkId } = error;
 
   return {
-    ...describe(retry),
+    ...describe(retry, spell),
     outcome: "Unknown",
     projectId,
     commandId,

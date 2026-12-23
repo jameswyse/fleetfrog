@@ -1547,3 +1547,115 @@ async fn grok_reenable_with_inaccessible_neighbour() {
         2
     );
 }
+
+async fn world_with_grok_session() -> World {
+    let world = World::new().await;
+    let root = ".cursor/projects/orchard";
+
+    world.collect(&["grok-build"]);
+    world.write(
+        &format!("{root}/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl"),
+        GROK,
+        1,
+    );
+    grok_database(&world, root);
+    world.program("grok", "#!/bin/sh\ncat \"$HOME/answers/$1.json\"\n");
+    world
+}
+
+fn read_grok() -> Answer {
+    Answer::Reply(json!({"_tag": "Read", "home": 0}))
+}
+
+const GROK_USAGE: &str = r#"{
+  "status": "ok",
+  "plan": "Heron",
+  "period": "weekly",
+  "usedPercent": 40,
+  "resetsAt": null,
+  "partialFailure": null
+}"#;
+
+#[tokio::test]
+async fn a_signed_in_grok_reports_its_limit_without_the_email_address() {
+    let mut world = world_with_grok_session().await;
+    let signed_in = |state: &support::State| {
+        state
+            .limits
+            .as_ref()
+            .is_some_and(|limits| limits["homes"][0]["_tag"] == "Read")
+    };
+
+    world.write(
+        "answers/whoami.json",
+        r#"{"isAuthenticated": true, "userInfo": {"userId": 7, "email": "robin@example.test"}}"#,
+        0,
+    );
+    world.write("answers/usage.json", GROK_USAGE, 0);
+    world.state().limits_answers.push_back(read_grok());
+    world.start();
+    world.until("the limit is reported", signed_in).await;
+
+    let limits = world.state().limits.clone().unwrap();
+    let reading = &limits["homes"][0];
+
+    assert_eq!(reading["home"], json!(world.path(".grok")));
+    assert_eq!(reading["windows"][0]["usedPercent"], 40.0);
+    assert_eq!(reading["account"].as_str().unwrap().len(), 64);
+    assert!(!limits.to_string().contains("robin"));
+}
+
+#[tokio::test]
+async fn a_signed_out_grok_has_no_limit_and_is_not_asked_for_one() {
+    let mut world = world_with_grok_session().await;
+
+    world.write("answers/whoami.json", r#"{"isAuthenticated": false}"#, 0);
+    world.write("answers/usage.json", GROK_USAGE, 0);
+    world.state().limits_answers.push_back(read_grok());
+    world.start();
+    world
+        .until("grok has no limits", |state| {
+            state
+                .limits
+                .as_ref()
+                .is_some_and(|limits| limits["homes"][0]["_tag"] == "NoLimits")
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn a_program_that_keeps_failing_is_logged_once_even_after_reconnecting() {
+    let world = world_with_grok_session().await;
+    let answers = [read_grok(), read_grok(), Answer::Drop, read_grok()];
+    let reports = answers.len();
+
+    world.state().limits_answers.extend(answers);
+
+    let log = world.path("agent.log");
+    let _agent = world
+        .command(&["run"])
+        .stderr(fs::File::create(&log).unwrap())
+        .stdout(fs::File::options().append(true).open(&log).unwrap())
+        .spawn()
+        .unwrap();
+
+    world
+        .until("every read has failed", |state| {
+            let asked = state.requests.iter().filter(|tag| *tag == "ReportLimits");
+
+            asked.count() > reports
+        })
+        .await;
+
+    assert_eq!(
+        world.state().limits.as_ref().unwrap()["homes"][0]["_tag"],
+        "Failed"
+    );
+    assert_eq!(
+        fs::read_to_string(&log)
+            .unwrap()
+            .matches("Could not read the plan limits")
+            .count(),
+        1
+    );
+}

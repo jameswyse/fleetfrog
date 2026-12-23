@@ -25,7 +25,7 @@ export function makerName(
 
 export function resultNote<M>(
   h: Html.H<M>,
-  { title, confirmed, version }: NonNullable<LibraryListing["result"]>,
+  { title, confirmed, version }: LibraryListing["results"][number],
   latest: number,
 ) {
   return h.span
