@@ -12,7 +12,7 @@ interface EventTime {
   readonly at: number | null;
 }
 
-export type StepEvent = EventTime &
+type StepEvent = EventTime &
   (
     | { readonly kind: "user" | "developer" | "system" }
     | { readonly kind: "usage"; readonly model: string | null; readonly claimsLaterCalls: boolean }

@@ -12,7 +12,7 @@ import { ClusterWorkflowEngine, RunnerAddress, Sharding, SingleRunner } from "ef
 
 import { Handlers, Projects } from "@fleetfrog/domain/Projects.model";
 
-import { databaseLogin } from "../persistence/database.ts";
+import { databaseLogin } from "../persistence/databaseLogin.ts";
 
 import type { HostedEntity } from "@alchemy.run/effect-cluster";
 import type { WorkflowEngine } from "effect/workflow";

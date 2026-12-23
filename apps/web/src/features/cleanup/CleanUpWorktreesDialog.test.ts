@@ -21,7 +21,7 @@ import type { ActionOutcome } from "@fleetfrog/protocol/domain/action";
 
 const props = { machine, worktrees: [worktree], finished: [worktree] };
 const result = { _tag: "WorktreeInspected", inspection: inspected } as const;
-const remove = button("Remove 1 worktree and branches");
+const remove = button("Remove 1 worktree");
 const at = DateTime.makeUnsafe("2026-10-20T00:00:00Z");
 
 const combined = {
@@ -179,7 +179,7 @@ test("stale or failed inspections leave no worktree to remove", () => {
     const scene = HtmlScene.start(CleanUpWorktreesDialog, { ...props, finished: options.finished });
     scene.resolve(InspectWorktrees, new Map([[worktree.path, options.inspection]]));
     assert(scene.query(Locator.text("Kept.")));
-    assert.equal(scene.get(button("Remove 0 worktrees and branches")).attrs?.disabled, "");
+    assert.equal(scene.get(button("Remove 0 worktrees")).attrs?.disabled, "");
     scene.click(button("Cancel")).emitted({ _tag: "Closed" });
   }
 });

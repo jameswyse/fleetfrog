@@ -45,7 +45,7 @@ export function InspectionForm<M>(
           ),
         options.details,
         h.p.attr("role", "status").class("text-danger").children(options.error?.message),
-        h.div.class("flex justify-end gap-3").children(
+        h.div.class("flex flex-wrap justify-end gap-3").children(
           Button(h, { onPress: options.onClose }).children("Cancel"),
           options.details !== null &&
             Button(h, {

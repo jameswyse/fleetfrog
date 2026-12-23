@@ -85,7 +85,7 @@ export function projectView<OverviewServices, SidebarServices, EditorServices>(
       .class(
         floating
           ? "floating-notice " + (edit._tag === "Saved" || copied === true ? "project-saved" : "")
-          : "scroll-mt-48 space-y-1 empty:sr-only " +
+          : "scroll-mt-20 space-y-1 empty:sr-only " +
               (!dialog && page._tag === "Browse" ? "py-3" : ""),
       )
       .children(

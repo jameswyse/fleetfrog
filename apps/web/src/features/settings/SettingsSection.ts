@@ -42,7 +42,7 @@ export function SettingsRow<M, R = never>(
   return h.div
     .class("flex flex-wrap items-center justify-between gap-x-6 gap-y-3 px-5 py-4")
     .children(
-      h.div.class("min-w-0 flex-1 basis-64").children(
+      h.div.class("min-w-0 flex-1 basis-40").children(
         (htmlFor === undefined ? h.p : h.label.attr("for", htmlFor))
           .class("block text-sm font-medium")
           .children(title),
@@ -53,6 +53,6 @@ export function SettingsRow<M, R = never>(
             .children(description),
       ),
       control !== undefined && h.div.class("max-w-full shrink-0").children(control),
-      children !== undefined && h.div.class("basis-full").children(children),
+      children !== undefined && h.div.class("min-w-0 basis-full").children(children),
     );
 }

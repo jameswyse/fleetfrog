@@ -12,7 +12,8 @@ import {
   type LibraryVersion,
 } from "@fleetfrog/protocol/library/libraryItem";
 
-import { libraryReader, transaction, type LibraryReader } from "./libraryAccess.ts";
+import { transaction } from "../persistence/transaction.ts";
+import { libraryReader, type LibraryReader } from "./libraryAccess.ts";
 import { openVersion, VersionAddress } from "./versionFiles.ts";
 
 const key = randomBytes(32);

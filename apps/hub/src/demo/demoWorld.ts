@@ -34,7 +34,7 @@ import type {
   DemoRepository,
 } from "./demoFleetData.ts";
 
-export interface SimCommit {
+interface SimCommit {
   readonly sha: string;
   readonly subject: string;
   readonly committedAt: DateTime.Utc;
@@ -52,7 +52,7 @@ export interface SimRemote {
   readonly mergedPullRequests: ReadonlyArray<MergedPullRequest>;
 }
 
-export interface SimBranch {
+interface SimBranch {
   readonly name: string;
   readonly commits: ReadonlyArray<SimCommit>;
   ahead: number;
@@ -69,7 +69,7 @@ export interface SimTree {
   operation: Operation | null;
 }
 
-export interface SimStash {
+interface SimStash {
   readonly message: string;
   readonly sha: string;
 }
@@ -94,7 +94,7 @@ export function treesOf(repository: SimRepository): ReadonlyArray<SimTree> {
   return [repository.main, ...repository.linked];
 }
 
-export interface SimTrashEntry {
+interface SimTrashEntry {
   readonly item: TrashedCheckout;
   readonly repository: SimRepository;
 }

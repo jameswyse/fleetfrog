@@ -15,7 +15,7 @@ export interface DemoProject {
   readonly references: ReadonlyArray<DemoProjectReference>;
 }
 
-export interface DemoProjectGroup extends Pick<DirectoryGroup, "name" | "color" | "icon"> {
+interface DemoProjectGroup extends Pick<DirectoryGroup, "name" | "color" | "icon"> {
   readonly projects: ReadonlyArray<DemoProject>;
 }
 

@@ -13,4 +13,4 @@ export const revealChosen = Mount.make("RevealChosen", {}, (list: HTMLElement) =
 );
 
 export const chosenRow =
-  "scroll-mt-48 lg:scroll-mt-20 focus-visible:-outline-offset-2 aria-[current]:bg-accent-soft aria-[current]:shadow-[inset_3px_0_0_var(--accent)]";
+  "scroll-mt-20 focus-visible:-outline-offset-2 aria-[current]:bg-accent-soft aria-[current]:shadow-[inset_3px_0_0_var(--accent)]";

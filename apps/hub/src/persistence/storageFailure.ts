@@ -30,7 +30,7 @@ export const logStorageFailure = (error: StorageError) =>
     }),
   );
 
-export function redactTransactionDefects<A, E, R>(effect: Effect.Effect<A, E, R>) {
+function redactTransactionDefects<A, E, R>(effect: Effect.Effect<A, E, R>) {
   return effect.pipe(
     Effect.catchCauseIf(
       (cause) =>
@@ -69,14 +69,13 @@ export function streamStorage<A, E, R>(stream: Stream.Stream<A, E | StorageError
   );
 }
 
+const isStorageUnavailable = Schema.is(StorageUnavailable);
+
 export function httpStorage<A, E, R>(effect: Effect.Effect<A, E | StorageError, R>) {
-  return effect.pipe(
-    redactTransactionDefects,
-    Effect.catchIf(isStorageError, (error) =>
-      logStorageFailure(error).pipe(
-        Effect.as(
-          HttpServerResponse.text("The hub couldn't access its data. Try again.", { status: 503 }),
-        ),
+  return rpcStorage(effect).pipe(
+    Effect.catchIf(isStorageUnavailable, () =>
+      Effect.succeed(
+        HttpServerResponse.text("The hub couldn't access its data. Try again.", { status: 503 }),
       ),
     ),
   );

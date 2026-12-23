@@ -44,10 +44,6 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
 - **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
 
-## Settings
-
-- **Navigation on phones.** The full list of Settings pages pushes the selected form below the first screen. Collapse the list on phones and keep the current page name visible.
-
 ## Shared dashboard parts
 
 - **One searchable checklist.** `GroupEditor`, the repository `GroupDialog`, `RepositoryPicker` and `ProjectsFromRepositories` each have their own search box, Enter handling, scrolling list and "nothing matches" text. Move them to one view in `ui/`. Keep the two group editors' saves apart, because repository groups merge into a layout with a revision.
@@ -83,6 +79,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Preserving on GitHub.** Push every branch of a checkout whose remote is gone to a new private repository, so it can be cloned again.
 - **Emptying the trash automatically.** Purge trashed checkouts after a set time, such as 30 days.
 - **Trash on another disk.** The trash lives in the home directory, so moving a checkout on another disk to the trash fails. A trash folder on each disk would need its own records.
+- **Destinations below a linked folder.** When a repository folder is a symbolic link, the dashboard compares its configured path with the real path Git reports. The archive dialog shows a destination without the group folder, and the Archive page can show the wrong place to unarchive to. The agent moves the checkout to the right place and the result shows where. To preview it too, the agent would report each folder's real path.
 
 ## Agent capabilities
 

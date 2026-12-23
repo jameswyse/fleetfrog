@@ -17,9 +17,7 @@ export function trashSection<M, R>(
 ) {
   const { id, title, heading, note, outcome, action, content } = options;
 
-  const name = h.h2
-    .attrs({ id, tabindex: "-1" })
-    .class("scroll-mt-48 font-semibold lg:scroll-mt-20");
+  const name = h.h2.attrs({ id, tabindex: "-1" }).class("scroll-mt-20 font-semibold");
 
   return h.section
     .attr("aria-labelledby", id)

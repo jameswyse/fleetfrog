@@ -1,6 +1,6 @@
 import type { SourceLine } from "./sourceLines.ts";
 
-export interface PastedCode {
+interface PastedCode {
   readonly last: number;
   readonly language: string | null;
 }

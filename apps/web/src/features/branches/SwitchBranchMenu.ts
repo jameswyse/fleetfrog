@@ -170,7 +170,7 @@ export const SwitchBranchMenu = Html.component({
                   .children(
                     MenuItemIcon(h, Icon(h, GitBranch)),
                     h.span
-                      .class("min-w-0 flex-1 truncate font-mono text-[13px]")
+                      .class("min-w-0 flex-1 font-mono text-[13px] wrap-anywhere")
                       .children(h.span.class("sr-only").children("Switch to "), branch.name, " "),
                     BranchState(h, { branch, merged }),
                   ),
@@ -198,7 +198,9 @@ export const SwitchBranchMenu = Html.component({
                     h.span
                       .class("min-w-0 flex-1 text-ink-muted")
                       .children(
-                        h.span.class("block truncate font-mono text-[13px]").children(branch.name),
+                        h.span
+                          .class("block font-mono text-[13px] wrap-anywhere")
+                          .children(branch.name),
                         !listed &&
                           h.span
                             .class("block text-xs")
@@ -206,7 +208,7 @@ export const SwitchBranchMenu = Html.component({
                       ),
                     h.span
                       .class(
-                        `max-w-24 shrink-0 truncate text-xs ${listed ? "text-accent-text" : "text-ink-muted"}`,
+                        `max-w-28 shrink-0 text-end text-xs wrap-anywhere ${listed ? "text-accent-text" : "text-ink-muted"}`,
                       )
                       .children(folderName(path)),
                   ),

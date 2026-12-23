@@ -192,11 +192,11 @@ export const ProjectRecords = Html.component({
           .attrs({ tabindex: "-1", "aria-current": open ? "true" : undefined })
           .class(
             chosenRow +
-              " grid items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)_auto] sm:px-5",
+              " grid items-center gap-x-4 gap-y-1 px-4 py-3 @lg:px-5 @3xl:grid-cols-[5rem_minmax(0,1fr)_auto]",
           )
           .children(
             h.span
-              .class("self-start text-ink-muted max-sm:col-start-1 max-sm:row-start-1")
+              .class("self-start text-ink-muted @max-3xl:col-start-1 @max-3xl:row-start-1")
               .children(kind === "result" ? "Result" : "Decision"),
             h.div.class("min-w-0 wrap-anywhere").children(
               says(record, "font-semibold"),
@@ -236,9 +236,9 @@ export const ProjectRecords = Html.component({
             ),
             h.div
               .class(
-                "flex min-h-9 items-center gap-2 self-start text-ink-muted max-sm:-me-2.5 max-sm:justify-between sm:-my-2" +
+                "flex min-h-9 items-center gap-2 self-start text-ink-muted @max-3xl:-me-2.5 @max-3xl:justify-between @3xl:-my-2" +
                   (kind === "decision"
-                    ? " max-sm:col-start-1 max-sm:row-start-1 max-sm:justify-self-end max-sm:-my-2"
+                    ? " @max-3xl:col-start-1 @max-3xl:row-start-1 @max-3xl:-my-2 @max-3xl:justify-self-end"
                     : ""),
               )
               .children(
@@ -270,13 +270,13 @@ export const ProjectRecords = Html.component({
 
       return h.section
         .attr("aria-busy", loading ? "true" : "false")
-        .class("space-y-2 text-sm [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20")
+        .class("@container space-y-2 text-sm [&_button]:scroll-mt-20")
         .children(
           h.div.class("flex min-h-9 items-center justify-between gap-2").children(
             h.h3
               .ref(heading)
               .attr("tabindex", "-1")
-              .class("scroll-mt-48 font-semibold lg:scroll-mt-20")
+              .class("scroll-mt-20 font-semibold")
               .children("Where it stands"),
             h.div.class("flex items-center gap-1").children(
               !loading &&

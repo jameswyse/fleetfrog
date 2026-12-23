@@ -6,7 +6,7 @@ import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 
 export type DemoMachineKey = "macbook" | "studio" | "workstation" | "homelab" | "devbox";
 
-export type DemoRoot = "repositories" | "work";
+type DemoRoot = "repositories" | "work";
 
 export interface DemoMachine {
   readonly key: DemoMachineKey;
@@ -36,7 +36,7 @@ export interface DemoMachine {
   readonly trash: ReadonlyArray<DemoTrashedCheckout>;
 }
 
-export interface DemoTrashedCheckout {
+interface DemoTrashedCheckout {
   readonly remote: DemoRemote;
   readonly folder: string;
   readonly branch: string;
@@ -60,7 +60,7 @@ export interface DemoBranch {
   readonly merged?: boolean;
 }
 
-export interface DemoWorktree {
+interface DemoWorktree {
   readonly folder: string;
   readonly branch: DemoBranch;
   readonly changes?: ReadonlyArray<string>;
@@ -82,7 +82,7 @@ export interface DemoCheckout {
   readonly droppedStashes?: ReadonlyArray<{ readonly message: string; readonly daysAgo: number }>;
 }
 
-export interface DemoPullRequest {
+interface DemoPullRequest {
   readonly number: number;
   readonly title: string;
   readonly branch: string;
@@ -103,7 +103,7 @@ export interface DemoRepository {
   readonly checkouts: Partial<Record<DemoMachineKey, DemoCheckout>>;
 }
 
-export interface DemoLayout {
+interface DemoLayout {
   readonly pinned: ReadonlyArray<string>;
   readonly groups: ReadonlyArray<{
     readonly id: string;

@@ -4,7 +4,7 @@ import { randomUUID } from "node:crypto";
 import { mkdirSync } from "node:fs";
 import path from "node:path";
 
-import { Effect, Stream } from "effect";
+import { Effect, Schedule, Stream } from "effect";
 
 import { makeClient, type Client } from "../../packages/protocol/src/dashboard/clientApi.ts";
 import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
@@ -34,7 +34,7 @@ async function post(url: string, route: string, body: unknown) {
   return response;
 }
 
-async function setUpOwner({ url }: Installation, code: string) {
+export async function setUpOwner({ url }: Installation, code: string) {
   const response = await post(url, "/auth/set-up", { ...owner, code });
   const [cookie] = response.headers.getSetCookie();
   assert(cookie);
@@ -42,11 +42,13 @@ async function setUpOwner({ url }: Installation, code: string) {
   return cookie.split(";", 1).join("");
 }
 
-export function recoverOwner(hub: Installation) {
-  const command = hub.compose(["exec", "-T", "hub", "fleetfrog-hub", "set-up-code"]);
+export function createSetUpCode({ compose }: Installation) {
+  const command = compose(["exec", "-T", "hub", "fleetfrog-hub", "set-up-code"]);
 
-  return setUpOwner(hub, command.toString().split("\n", 1).join(""));
+  return command.toString().split("\n", 1).join("");
 }
+
+export const recoverOwner = (hub: Installation) => setUpOwner(hub, createSetUpCode(hub));
 
 function asOwner<A, E>(
   { url }: Installation,
@@ -62,31 +64,38 @@ function asOwner<A, E>(
   );
 }
 
+async function saveMap(hub: Installation, cookie: string, title: string, project: string | null) {
+  const { address, item } = await asOwner(hub, cookie, (client) =>
+    Effect.gen(function* () {
+      const progress = yield* client("StartLibrarySave", {
+        save: randomUUID(),
+        to: { _tag: "New", title, project },
+        files: [{ path: "map.txt", size: map.length }],
+      });
+
+      assert(progress._tag === "Uploading");
+
+      return progress;
+    }),
+  );
+
+  const saved = await fetch(`${hub.url}${address}/map.txt`, { method: "PUT", body: map });
+  assert.equal(saved.status, 200, "The Library refused a file");
+
+  return item;
+}
+
 export async function plantOrchard(hub: Installation) {
   const log = hub.compose(["logs", "--no-color", "hub"]).toString();
   const [code] = /(?:[0-9A-Z]{4}-){3}[0-9A-Z]{4}/u.exec(log) ?? [];
   assert(code, "The hub's log has no set-up code");
   const cookie = await setUpOwner(hub, code);
   const creation = { projectId: randomUUID(), commandId: randomUUID(), name: "Orchard" };
+  await asOwner(hub, cookie, (client) => client("Create", creation));
+  await saveMap(hub, cookie, "Orchard map", creation.projectId);
 
-  const address = await asOwner(hub, cookie, (client) =>
-    Effect.gen(function* () {
-      yield* client("Create", creation);
-
-      const progress = yield* client("StartLibrarySave", {
-        save: randomUUID(),
-        to: { _tag: "New", title: "Orchard map", project: creation.projectId },
-        files: [{ path: "map.txt", size: map.length }],
-      });
-
-      assert(progress._tag === "Uploading");
-
-      return progress.address;
-    }),
-  );
-
-  const saved = await fetch(`${hub.url}${address}/map.txt`, { method: "PUT", body: map });
-  assert.equal(saved.status, 200, "The Library refused a file");
+  const item = await saveMap(hub, cookie, "Old map", null);
+  await asOwner(hub, cookie, (client) => client("TrashFromLibrary", { item, version: null }));
 
   return { cookie, creation };
 }
@@ -103,7 +112,14 @@ export async function checkOrchard(
 
   const item = await asOwner(hub, cookie, (client) =>
     Effect.gen(function* () {
-      const [project] = (yield* client("ReadProjects", {})).projects;
+      const { projects } = yield* client("ReadProjects", {}).pipe(
+        Effect.retry({
+          while: ({ _tag }) => _tag === "ProjectsUnavailable",
+          schedule: Schedule.spaced("1 second"),
+        }),
+      );
+
+      const [project] = projects;
       assert.deepEqual(
         [project?.projectId, project?.revision, project?.name],
         [projectId, revision, nameAt(revision)],
@@ -130,6 +146,11 @@ export async function checkOrchard(
   assert(file.ok, "The Library didn't serve a file");
   assert.equal(await file.text(), map, "The Library changed a file");
 }
+
+export const trashedTitles = (hub: Installation, { cookie }: Orchard) =>
+  asOwner(hub, cookie, (client) =>
+    client("LibraryTrash", {}).pipe(Effect.map((trash) => trash.map(({ title }) => title))),
+  );
 
 export async function pairMachine(
   { url, agentUrl }: Installation,

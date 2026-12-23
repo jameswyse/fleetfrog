@@ -16,8 +16,9 @@ import {
 import { receiptSource } from "../history/receiptSources.ts";
 import { runSearch } from "../history/searchText.ts";
 import { isoTime } from "../history/sessionHeader.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { resultsFor } from "../projects/projectRecords.ts";
-import { libraryReader, openItems, transaction } from "./libraryAccess.ts";
+import { libraryReader, openItems } from "./libraryAccess.ts";
 
 import type { Statement } from "effect/sql";
 

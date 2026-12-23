@@ -25,7 +25,7 @@ export function RepositoryLink<M>(
       title: `${identity.host}/${identity.path}`,
     })
     .class(
-      "inline-flex max-w-full items-center gap-1.5 text-accent-text underline-offset-2 hover:underline",
+      "inline-flex max-w-full items-center gap-1.5 text-accent-text underline-offset-2 pointer-coarse:-my-2 pointer-coarse:py-2 hover:underline",
     )
     .children(
       HostIcon(h, host),

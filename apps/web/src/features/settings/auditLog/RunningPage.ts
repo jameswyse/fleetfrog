@@ -1,24 +1,27 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
 import { Spinner } from "#/ui/Button.ts";
+import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { BatchId, type ActionBatch, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 
 import { describeActiveRun, describeBatch } from "../../actions/actionCopy.ts";
-import { BatchDetailPanel } from "./BatchDetailPanel.ts";
+import { BatchDetailPanel, showBatch } from "./BatchDetailPanel.ts";
 import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
 import { RunCountChips } from "./RunCountChips.ts";
 
-import type { ActionBatch, ActionRun } from "@fleetfrog/protocol/domain/activity";
+const Message = UiSchema.TaggedEnum({ OpenedBatch: { id: BatchId } });
 
-function runningBatch<M>(
-  h: Html.H<M>,
+function runningBatch(
+  h: Html.H<typeof Message.Type>,
   batch: ActionBatch,
   runs: readonly ActionRun[],
   labelFor: ReturnType<typeof runLabels>,
@@ -45,6 +48,14 @@ function runningBatch<M>(
             .children(
               h.a
                 .attr("href", href)
+                .on(
+                  "click",
+                  (event) =>
+                    isPlainClick(event) ? Message.OpenedBatch({ id: batch.id }) : undefined,
+                  {
+                    preventDefault: true,
+                  },
+                )
                 .class("underline-offset-2 hover:underline")
                 .children(describeBatch(batch)),
             ),
@@ -115,11 +126,11 @@ export const RunningPage = Html.component({
   name: "RunningPage",
   props: Schema.Struct({ route: AppRoute.subset(["Running"]) }),
   model: Schema.Null,
-  message: Schema.Never,
+  message: Message,
   queries: { fleet: fleetQuery, runs: { query: LiveRuns, args: () => ({}) } },
 }).make({
   init: () => null,
-  update: () => null,
+  update: { OpenedBatch: ($, { id }) => $.run(showBatch($.props.route, id)) },
   view: (h) => {
     const { route } = h.props;
     const { batch: _, ...filters } = route.search;

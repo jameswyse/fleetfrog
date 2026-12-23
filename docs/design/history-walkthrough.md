@@ -140,7 +140,7 @@ fleetfrog-cli history-session --session "$claude_session"
 fleetfrog-cli history-usage --project "$project" --by model --from 2026-12-19 --to 2026-12-21
 ```
 
-Both examples deliberately use the same original session ID. Open the Claude Code result in Sessions, then open Session options. Check that the Claude Code session ID matches the Codex example's ID and the FleetFrog session ID differs. Use the **FleetFrog session ID** for reads, moves, deletions and recovery. Using the original Claude Code ID here would select the Codex session.
+Both examples deliberately use the same original session ID. Open the Claude Code result in Sessions, then open Session options. Check that the Claude Code session ID matches the Codex example's ID and the FleetFrog session ID differs. Use the **FleetFrog session ID** for reads, moves and deletions. Using the original Claude Code ID here would select the Codex session.
 
 The Claude Code session adds 32 tokens. The `swift` model accounts for 27 of them and the `heron` advisor for the other 5. With both examples in Orchard, check for 152 tokens in Usage. Restart the agent. The total should stay the same.
 
@@ -152,40 +152,8 @@ Remove history access from the reader.
 session_access false
 ```
 
-To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session under Session options in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. `otherCopies` is the number of [other copies of the conversation](history.md#copies-of-a-conversation) to delete with it, and the hub refuses any other number. Older backups can still contain the text. Keep the returned owner and session IDs in a trusted deletion record outside the backup for recovery.
+To erase the Codex example, verify its FleetFrog session ID first. Choose Delete session under Session options in the dashboard or run the command below. Purging also erases the session's subagents, and the hub refuses to collect any of them again from any of this owner's machines. `otherCopies` is the number of [other copies of the conversation](history.md#copies-of-a-conversation) to delete with it, and the hub refuses any other number. A backup taken before that still contains the text, so [restoring it](../hosting.md#restore) brings the session back.
 
 ```sh
 jq -n --arg session "$session" '{_tag:"Purge",$session,otherCopies:0}' | history_request
 ```
-
-After deletion, open **Settings › Sessions** and download `purges.json` under **Deletion receipts**. If the connection drops, reload the dashboard first. The file includes all recorded deletions for the signed-in owner. Combine it with any earlier records and the other owners' receipts, keeping just one copy of each owner and session pair. Keep that file up to date outside the backup.
-
-## Restore a backup without reopening deleted sessions
-
-A backup doesn't know about sessions, clients and machines removed after it was taken. These two scripts from [`apps/hub/sql`](../../apps/hub/sql) remove them again before anyone can use the restored copy. They only list people, whom you remove in the dashboard at its last step. Run them at step 2 of [Restore](../hosting.md#restore), while only Postgres is running. Run the commands below in the installation's folder, with `checkout` set to a FleetFrog checkout of the same version.
-
-The first script clears dashboard sessions, client grants and any unused set-up code, and blocks history access and collection.
-
-```sh
-docker compose exec -T postgres psql -X -U fleetfrog fleetfrog < "$checkout/apps/hub/sql/quarantine.sql"
-```
-
-Compare the listed users and machines with a trusted record newer than the backup. Note which users to remove in the dashboard afterwards. Deleting a user also deletes their history.
-
-List the pairings to retain in `$trial/retained.json` as a JSON array of distinct lowercase machine UUIDs from this snapshot. The script deletes every other pairing. Use `[]` only if no machine should reconnect.
-
-Use the original purge receipts to build a JSON array in `$trial/purges.json`. Each entry has the form `{"owner":"<user ID>","session":"<session UUID>"}`. Check both IDs against the record. Keep the FleetFrog session ID from the receipt even when the original tool shows a different ID. Exclude a missing owner only after confirming the account was created after the snapshot. An unknown owner aborts reconciliation. Supply `[]` only after verifying there are no outstanding purges.
-
-If the trusted record is missing or incomplete, leave the hub stopped.
-
-```sh
-{
-  printf '\\set machines_base64 %s\n' "$(base64 < "$trial/retained.json" | tr -d '\n')"
-  printf '\\set purges_base64 %s\n' "$(base64 < "$trial/purges.json" | tr -d '\n')"
-  cat "$checkout/apps/hub/sql/reconcile.sql"
-} | docker compose exec -T postgres psql -X -U fleetfrog fleetfrog
-```
-
-Pairing removals and purges commit together. The script marks each ID as purged, including sessions imported and erased after the snapshot. Check any absent sessions against the receipts before starting the hub. If the records disagree, keep the hub stopped and start again from the backup.
-
-The restore also loses any session moves made after the backup. Before you let clients read sessions again, [move those sessions](#correct-a-sessions-project) once more in the same order.

@@ -1,0 +1,138 @@
+import path from "node:path";
+
+import { DateTime, Effect, FileSystem, Redacted, Schema } from "effect";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
+
+import { databaseLogin } from "../persistence/databaseLogin.ts";
+import { InstallationFailure } from "./installationFailure.ts";
+
+const DetailsFile = Schema.fromJsonString(
+  Schema.toCodecJson(
+    Schema.Struct({
+      takenAt: Schema.DateTimeUtc,
+      migration: Schema.Int,
+    }),
+  ),
+);
+export type BackupDetails = typeof DetailsFile.Type;
+
+const encodeDetails = Schema.encodeEffect(DetailsFile);
+const decodeDetails = Schema.decodeUnknownEffect(DetailsFile);
+
+export const detailsFile = "backup.json";
+export const dumpFile = "database.dump";
+
+const connection = Effect.gen(function* () {
+  const { url, password } = yield* databaseLogin;
+  const address = new URL(Redacted.value(url));
+  const inAddress = Redacted.make(decodeURIComponent(address.password));
+  address.password = "";
+
+  return { address: address.href, environment: { PGPASSWORD: password ?? inAddress } };
+});
+
+export const runTool = Effect.fnUntraced(function* (command: ChildProcess.Command) {
+  const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+
+  return yield* spawner.exitCode(command);
+});
+
+export const saveDatabase = Effect.fn("Installation.saveDatabase")(function* (
+  directory: string,
+  migration: number,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const { address, environment } = yield* connection;
+  const takenAt = yield* DateTime.now;
+
+  const dumped = yield* runTool(
+    ChildProcess.make(
+      "pg_dump",
+      [
+        "--format=custom",
+        "--compress=zstd",
+        "--schema=hub",
+        "--schema=runner",
+        `--file=${path.join(directory, dumpFile)}`,
+        `--dbname=${address}`,
+      ],
+      { env: environment, extendEnv: true, stdout: "ignore", stderr: "inherit" },
+    ),
+  );
+
+  if (dumped !== 0) {
+    return yield* new InstallationFailure({ message: "Couldn't save a copy of the database." });
+  }
+
+  return yield* fs.writeFileString(
+    path.join(directory, detailsFile),
+    yield* encodeDetails({ takenAt, migration }),
+  );
+});
+
+export const readDetails = Effect.fnUntraced(function* (directory: string) {
+  const fs = yield* FileSystem.FileSystem;
+
+  return yield* fs
+    .readFileString(path.join(directory, detailsFile))
+    .pipe(Effect.flatMap(decodeDetails));
+});
+
+const beforeRestoring = `begin;
+set local client_connection_check_interval = '10s';
+set local tcp_keepalives_idle = 10;
+set local tcp_keepalives_interval = 10;
+set local tcp_user_timeout = '30s';
+set local client_min_messages = warning;
+drop schema if exists hub, runner cascade;
+create extension if not exists pg_trgm with schema public;`;
+
+const beforeIndexes = String.raw`\warn Rebuilding the indexes. For a large database, this takes the longest…`;
+
+const afterRestoring = `delete from hub.dashboard_sessions;
+update hub.settings set auth_json = (auth_json::jsonb - 'setUpCode')::text;
+update hub.library_items set trashed_at = clock_timestamp() where trashed_at is not null;
+update hub.library_versions set trashed_at = clock_timestamp() where trashed_at is not null;
+analyze;
+commit;`;
+
+const restoreInOneTransaction = `restored() {
+  pg_restore --no-owner --no-privileges --file=- "$@" "$DUMP"
+}
+{
+  echo "$BEFORE" &&
+  restored --section=pre-data --section=data &&
+  printf '%s\\n' "$BEFORE_INDEXES" &&
+  restored --section=post-data &&
+  echo "$AFTER"
+} | psql --no-psqlrc --quiet --set=ON_ERROR_STOP=1 --dbname="$DATABASE" > /dev/null`;
+
+export const restoreDatabase = Effect.fn("Installation.restoreDatabase")(function* (
+  directory: string,
+) {
+  const { address, environment } = yield* connection;
+
+  return yield* runTool(
+    ChildProcess.make("bash", ["-o", "pipefail", "-c", restoreInOneTransaction], {
+      env: {
+        ...environment,
+        DATABASE: address,
+        DUMP: path.join(directory, dumpFile),
+        BEFORE: beforeRestoring,
+        BEFORE_INDEXES: beforeIndexes,
+        AFTER: afterRestoring,
+      },
+      extendEnv: true,
+      stderr: "inherit",
+    }),
+  ).pipe(
+    Effect.filterOrFail(
+      (exitCode) => exitCode === 0,
+      () =>
+        new InstallationFailure({
+          message: "Couldn't restore the database, so it stays as it was. The reason is above.",
+        }),
+    ),
+    Effect.asVoid,
+  );
+});

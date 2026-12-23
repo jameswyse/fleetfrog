@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
+import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -14,13 +15,14 @@ import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/r
 import {
   ActivityFilter,
   activityRetentionDays,
+  BatchId,
   type ActionBatch,
   type ActivityEntry,
 } from "@fleetfrog/protocol/domain/activity";
 
 import { describeBatch } from "../../actions/actionCopy.ts";
 import { chosenFilters, isFiltered, noFilters } from "./auditLogFilter.ts";
-import { BatchDetailPanel } from "./BatchDetailPanel.ts";
+import { BatchDetailPanel, showBatch } from "./BatchDetailPanel.ts";
 import { describeActor, describeEvent, eventMachine } from "./eventCopy.ts";
 import { LiveActivity } from "./liveActivity.ts";
 import { RunCountChips } from "./RunCountChips.ts";
@@ -28,10 +30,17 @@ import { RunCountChips } from "./RunCountChips.ts";
 const cellClass = "px-4 py-3 align-top @max-4xl:px-3";
 const actionClass = `${cellClass} text-start wrap-anywhere`;
 const hiddenWhenNarrow = "@max-4xl:hidden";
-const timeClass = `${cellClass} text-ink-muted @4xl:whitespace-nowrap`;
+const timeClass = `${cellClass} text-ink-muted whitespace-nowrap`;
 
-function batchRow<M>(
-  h: Html.H<M>,
+const Message = UiSchema.TaggedEnum({
+  OpenedBatch: { id: BatchId },
+  RequestedOlder: {},
+  ClearedFilters: {},
+});
+type Message = typeof Message.Type;
+
+function batchRow(
+  h: Html.H<Message>,
   batch: ActionBatch,
   route: Extract<AppRoute, { _tag: "AuditLog" }>,
 ) {
@@ -50,6 +59,13 @@ function batchRow<M>(
         .children(
           h.a
             .attr("href", AppRoute.AuditLog.href({ search: { ...route.search, batch: batch.id } }))
+            .on(
+              "click",
+              (event) => (isPlainClick(event) ? Message.OpenedBatch({ id: batch.id }) : undefined),
+              {
+                preventDefault: true,
+              },
+            )
             .class("underline-offset-2 after:absolute after:inset-0 hover:underline")
             .children(describeBatch(batch)),
           batch.requestedBy !== null &&
@@ -127,8 +143,6 @@ function olderHref(
   });
 }
 
-const Message = UiSchema.TaggedEnum({ RequestedOlder: {}, ClearedFilters: {} });
-
 export const AuditLogPage = Html.component({
   name: "AuditLogPage",
   props: Schema.Struct({ route: AppRoute.subset(["AuditLog"]) }),
@@ -153,6 +167,7 @@ export const AuditLogPage = Html.component({
   .make({
     init: () => activityPageSize,
     update: {
+      OpenedBatch: ($, { id }) => $.run(showBatch($.props.route, id)),
       RequestedOlder: ($) => Math.min($.model + activityPageSize, activityLimit),
       ClearedFilters: ($) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, noFilters).pipe(Command.asNoop)),

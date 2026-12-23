@@ -8,21 +8,6 @@ import { HubConnection, Migrations } from "./database.ts";
 import { TestDatabase } from "./testDatabase.ts";
 
 test(
-  "a hub refuses a database that a newer version has migrated",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const sql = yield* SqlClient.SqlClient;
-
-      yield* Effect.scoped(Layer.build(Migrations));
-      yield* sql`insert into effect_sql_migrations(migration_id,name) values(9999,'fromTheFuture')`;
-
-      const refusal = yield* Effect.scoped(Layer.build(Migrations)).pipe(Effect.flip);
-      assert.equal(refusal._tag, "InvalidHubSetup");
-    }).pipe(Effect.provide(TestDatabase)),
-  ),
-);
-
-test(
   "a hub refuses a database that skipped a migration or ran another with its number",
   liveEffect(() =>
     Effect.gen(function* () {

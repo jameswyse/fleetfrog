@@ -4,7 +4,8 @@ import { SqlClient } from "effect/sql";
 import { AuthSettings, defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
 
 import { HubConfig } from "../hubConfig.ts";
-import { InvalidHubSetup, JsonColumn } from "../persistence/database.ts";
+import { InvalidHubSetup } from "../invalidHubSetup.ts";
+import { JsonColumn } from "../persistence/database.ts";
 
 import type { AuthSettingsView, SignInSwitches } from "@fleetfrog/protocol/domain/user";
 

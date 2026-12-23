@@ -18,6 +18,7 @@ import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts
 import { TrashPage } from "#/features/trash/TrashPage.ts";
 import { UsagePage } from "#/features/usage/UsagePage.ts";
 
+import { startPage } from "./redirectFor.ts";
 import { AppRoute } from "./routes.ts";
 
 import type { Html } from "effect/ui/html";
@@ -86,7 +87,16 @@ export function page<M>(
     Usage: (route) =>
       owner === null ? null : UsagePage(h, { key: `${revision}:usage`, props: { owner, route } }),
     Home: () => null,
-    NotFound: () => h.h1("Page not found"),
+    NotFound: () =>
+      h.div
+        .class("flex flex-1 flex-col items-center justify-center gap-4 px-4 py-10 text-center")
+        .children(
+          h.h1.class("text-lg font-semibold").children("Page not found"),
+          h.a
+            .attr("href", startPage(user?.role ?? "Open"))
+            .class("text-sm font-medium text-accent-text hover:underline")
+            .children(user?.role === "user" ? "Go to Repos" : "Go to Fleet"),
+        ),
     Login: () => null,
     SetUp: () => null,
     ClientSignIn: () => null,

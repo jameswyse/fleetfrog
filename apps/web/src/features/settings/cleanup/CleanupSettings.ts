@@ -156,7 +156,7 @@ export const IgnoredBranches = Html.component({
                               .disabled(saving)
                               .on("click", BranchMessage.RemovedBranch({ branch }))
                               .class(
-                                "grid size-7 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-danger",
+                                "grid size-7 place-items-center rounded-md text-ink-muted pointer-coarse:size-9 hover:bg-surface-raised hover:text-danger",
                               )
                               .children(Icon(h, X, "size-3.5")),
                           ),
@@ -168,7 +168,7 @@ export const IgnoredBranches = Html.component({
                   id: "new-ignored-branch",
                   input: h.input.ref(input),
                   label: "Branch to ignore",
-                  placeholder: "Add a branch, such as release",
+                  placeholder: "release",
                   onInput: (value) => BranchMessage.ChangedDraft({ value }),
                   onSubmit: BranchMessage.SubmittedBranch(),
                 }),

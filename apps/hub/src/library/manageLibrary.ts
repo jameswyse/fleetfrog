@@ -18,13 +18,8 @@ import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
-import {
-  libraryEditor,
-  libraryOwner,
-  projectsReady,
-  requireProject,
-  transaction,
-} from "./libraryAccess.ts";
+import { transaction } from "../persistence/transaction.ts";
+import { libraryEditor, libraryOwner, projectsReady, requireProject } from "./libraryAccess.ts";
 
 import type { OwnerEvent } from "@fleetfrog/protocol/domain/hubEvent";
 import type { UserId } from "@fleetfrog/protocol/domain/user";

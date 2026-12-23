@@ -38,12 +38,6 @@ export class InspectionRequests extends Context.Service<
 
       return {
         inspect: Effect.fn("InspectionRequests.inspect")(function* ({ machineId, path, worktree }) {
-          const agent = (yield* sessions.online).get(machineId);
-
-          if (agent === undefined) {
-            return failed("The machine is offline.");
-          }
-
           const result = yield* queries.ask(machineId, (requestId) =>
             sessions.send(machineId, HubCommand.cases.Inspect.make({ requestId, path, worktree })),
           );

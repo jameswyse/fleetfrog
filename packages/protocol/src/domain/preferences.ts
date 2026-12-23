@@ -30,7 +30,7 @@ const standardView = {
   hiddenColumns: [],
 } as const;
 
-export const fleetColumns = ["status", "cpu", "memory", "disk", "repositories", "cost"] as const;
+const fleetColumns = ["status", "cpu", "memory", "disk", "repositories", "cost"] as const;
 export type FleetColumn = (typeof fleetColumns)[number];
 export const FleetView = overviewView(fleetColumns);
 export type FleetView = typeof FleetView.Type;

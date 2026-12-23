@@ -37,7 +37,7 @@ export function ThemePicker<M>(
             "aria-pressed": colorScheme === value ? "true" : "false",
           })
           .class(
-            "flex min-h-7 items-center justify-center gap-1.5 rounded px-2 text-xs text-ink-muted hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm",
+            "flex min-h-7 items-center justify-center gap-1.5 rounded px-2 text-xs pointer-coarse:min-h-9 text-ink-muted hover:text-ink aria-pressed:bg-surface aria-pressed:text-ink aria-pressed:shadow-sm",
           )
           .on("click", onPick(value))
           .children(Icon(h, icon, "size-3.5"), label),

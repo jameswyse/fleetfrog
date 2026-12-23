@@ -28,13 +28,13 @@ export const RedirectUri = Schema.String.check(
 
 const redirectUris = Schema.NonEmptyArray(RedirectUri).check(Schema.isMaxLength(20));
 
-export const RegisteredClient = Schema.Struct({
+const RegisteredClient = Schema.Struct({
   client_name: ClientLabel.check(
     Schema.makeFilter((name) => name.replace(hiddenCharacters, "") === name),
   ),
   redirect_uris: redirectUris,
 });
-export type RegisteredClient = typeof RegisteredClient.Type;
+type RegisteredClient = typeof RegisteredClient.Type;
 
 export const Registration = Schema.Struct({
   client_name: Schema.optionalKey(Schema.String),

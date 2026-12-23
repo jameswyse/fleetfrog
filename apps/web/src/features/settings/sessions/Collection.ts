@@ -104,7 +104,7 @@ export const Collection = Html.component({
       const counts = loadedValue(h.queries.counts);
 
       const cell =
-        "px-5 py-2 text-start align-top wrap-anywhere sm:px-3 sm:py-3 sm:first:ps-5 sm:last:pe-5";
+        "px-5 py-2 text-start align-top wrap-anywhere @2xl:px-3 @2xl:py-3 @2xl:first:ps-5 @2xl:last:pe-5";
 
       return SettingsSection(h, {
         title: "Collection",
@@ -130,56 +130,66 @@ export const Collection = Html.component({
                     .class("text-accent-text hover:underline")
                     .children("Add a machine"),
                 )
-            : h.table.class("w-full table-fixed text-sm max-sm:block").children(
-                h.caption.class("sr-only").children("Session collection by machine and agent"),
-                h.thead.class("max-sm:sr-only").children(
-                  h.tr.class("text-ink-muted").children(
-                    h.th
-                      .attr("scope", "col")
-                      .class(cell + " font-normal")
-                      .children("Machine"),
-                    HistoryTool.literals.map((tool) =>
+            : h.div.class("@container").children(
+                h.table.class("w-full table-fixed text-sm @max-2xl:block").children(
+                  h.caption.class("sr-only").children("Session collection by machine and agent"),
+                  h.thead.class("@max-2xl:sr-only").children(
+                    h.tr.class("text-ink-muted").children(
                       h.th
-                        .key(tool)
                         .attr("scope", "col")
                         .class(cell + " font-normal")
-                        .children(agentNames[tool]),
+                        .children("Machine"),
+                      HistoryTool.literals.map((tool) =>
+                        h.th
+                          .key(tool)
+                          .attr("scope", "col")
+                          .class(cell + " font-normal")
+                          .children(agentNames[tool]),
+                      ),
                     ),
                   ),
-                ),
-                h.tbody.class("divide-y divide-line border-t border-line max-sm:block").children(
-                  fleet.machines.map((machine) =>
-                    h.tr
-                      .key(machine.id)
-                      .class("max-sm:block max-sm:py-2")
-                      .children(
-                        h.th
-                          .attr("scope", "row")
-                          .class(cell + " font-medium max-sm:block")
-                          .children(machineLabel(machine), refusal(h, machine, fleet.hubVersion)),
-                        machine.sessionCollection.map(({ tool, enabled }) =>
-                          h.td
-                            .key(tool)
-                            .class(cell + " max-sm:grid max-sm:grid-cols-2 max-sm:gap-2")
-                            .children(
-                              h.label
-                                .class("cursor-pointer sm:hidden")
-                                .attr("for", collectionSwitchId(machine.id, tool))
-                                .children(agentNames[tool]),
-                              CollectionSwitch(h, {
-                                key: `${machine.id}:${tool}`,
-                                props: {
-                                  machineId: machine.id,
-                                  tool,
-                                  enabled,
-                                  label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
-                                  collected: collectedText(counts, { machine: machine.id, tool }),
-                                },
-                              }),
+                  h.tbody
+                    .class("divide-y divide-line border-t border-line @max-2xl:block")
+                    .children(
+                      fleet.machines.map((machine) =>
+                        h.tr
+                          .key(machine.id)
+                          .class("@max-2xl:block @max-2xl:py-2")
+                          .children(
+                            h.th
+                              .attr("scope", "row")
+                              .class(cell + " font-medium @max-2xl:block")
+                              .children(
+                                machineLabel(machine),
+                                refusal(h, machine, fleet.hubVersion),
+                              ),
+                            machine.sessionCollection.map(({ tool, enabled }) =>
+                              h.td
+                                .key(tool)
+                                .class(cell + " @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-2")
+                                .children(
+                                  h.label
+                                    .class("cursor-pointer @2xl:hidden")
+                                    .attr("for", collectionSwitchId(machine.id, tool))
+                                    .children(agentNames[tool]),
+                                  CollectionSwitch(h, {
+                                    key: `${machine.id}:${tool}`,
+                                    props: {
+                                      machineId: machine.id,
+                                      tool,
+                                      enabled,
+                                      label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
+                                      collected: collectedText(counts, {
+                                        machine: machine.id,
+                                        tool,
+                                      }),
+                                    },
+                                  }),
+                                ),
                             ),
-                        ),
+                          ),
                       ),
-                  ),
+                    ),
                 ),
               ),
         ],

@@ -78,7 +78,7 @@ export const RemoveMachineDialog = Html.component({
               ),
               error !== "" && h.p.attr("role", "alert").class("text-danger").children(error),
               h.div
-                .class("flex justify-end gap-3")
+                .class("flex flex-wrap justify-end gap-3")
                 .children(
                   Button(h, { onPress: Message.Cancelled(), disabled: removing }).children(
                     "Cancel",

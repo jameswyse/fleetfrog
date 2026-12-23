@@ -3,41 +3,55 @@ import { Mount } from "effect/ui";
 
 export const previewFrame = "data-preview-frame";
 
-export interface ScreenState {
-  readonly supported: boolean;
-  readonly filled: boolean;
-}
-
 export const fillScreen = Mount.makeStream("FillScreen", { args: {} }, (button: HTMLElement) =>
-  Stream.callback<ScreenState>(
+  Stream.callback<boolean>(
     Effect.fnUntraced(function* (queue) {
       const page = button.ownerDocument;
-      const frame = button.closest(`[${previewFrame}]`);
+      const frame = button.closest<HTMLElement>(`[${previewFrame}]`);
+
+      if (frame === null) {
+        return;
+      }
 
       const report = () =>
-        Queue.offerUnsafe(queue, {
-          supported: page.fullscreenEnabled,
-          filled: page.fullscreenElement !== null && page.fullscreenElement === frame,
-        });
+        Queue.offerUnsafe(
+          queue,
+          page.fullscreenElement === frame || frame.matches(":popover-open"),
+        );
 
-      const toggle = () => {
+      const toggleFullscreen = () => {
         const change =
-          page.fullscreenElement === null ? frame?.requestFullscreen() : page.exitFullscreen();
+          page.fullscreenElement === null ? frame.requestFullscreen() : page.exitFullscreen();
 
-        change?.catch(report);
+        change.catch(report);
+      };
+
+      const togglePopover = () => {
+        if (frame.popover === null) {
+          frame.popover = "manual";
+          frame.showPopover();
+        } else {
+          frame.popover = null;
+        }
+
+        report();
       };
 
       yield* Effect.acquireRelease(
         Effect.sync(() => {
-          button.addEventListener("click", toggle);
-          page.addEventListener("fullscreenchange", report);
-          report();
+          const listeners = new AbortController();
+          const { signal } = listeners;
+
+          button.addEventListener(
+            "click",
+            page.fullscreenEnabled ? toggleFullscreen : togglePopover,
+            { signal },
+          );
+          page.addEventListener("fullscreenchange", report, { signal });
+
+          return listeners;
         }),
-        () =>
-          Effect.sync(() => {
-            button.removeEventListener("click", toggle);
-            page.removeEventListener("fullscreenchange", report);
-          }),
+        (listeners) => Effect.sync(() => listeners.abort()),
       );
     }),
   ),

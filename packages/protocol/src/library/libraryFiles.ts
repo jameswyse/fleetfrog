@@ -27,12 +27,12 @@ const Checksum = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "a lowercase SHA-256 checksum" }),
 );
 
-export const FileToSave = Schema.Struct({
+const FileToSave = Schema.Struct({
   path: FilePath,
   size: Count,
   sha256: Schema.optionalKey(Checksum),
 });
-export type FileToSave = typeof FileToSave.Type;
+type FileToSave = typeof FileToSave.Type;
 
 const sameOnEveryDisk = (path: string) => path.normalize("NFC").toLowerCase();
 

@@ -1,9 +1,10 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html, HtmlCommand, HtmlFiles } from "effect/ui/html";
+import { Html, HtmlFiles } from "effect/ui/html";
 
 import { Hub, WriteRejected } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { FileButton } from "#/ui/FileButton.ts";
 import { ProviderIcon } from "@fleetfrog/protocol/domain/user";
 
 import { providerClass, ProviderButtonContent } from "../../account/ProviderButton.ts";
@@ -12,10 +13,8 @@ import { SettingsSection } from "../SettingsSection.ts";
 
 const maximumIconBytes = 256 * 1024;
 const IconFile = Schema.NullOr(Schema.instanceOf(File));
-const picker = Html.ref("ProviderIcon", "input");
 
 const Message = UiSchema.TaggedEnum({
-  RequestedUpload: {},
   SelectedIcon: { file: IconFile },
   FinishedSave: { state: SaveState },
 });
@@ -67,7 +66,6 @@ export const ButtonSection = Html.component({
   .make({
     init: () => SaveState.Idle(),
     update: {
-      RequestedUpload: ($) => $.run(HtmlCommand.showPicker(picker, () => Component.noop)),
       SelectedIcon: ($, { file }) =>
         $.set(SaveState.Saving()).run(
           Command.map(SaveIcon.make({ file }), (state) => Message.FinishedSave({ state })),
@@ -97,23 +95,12 @@ export const ButtonSection = Html.component({
                     : "FleetFrog fetches your provider's icon when you save.",
                 ),
               h.div.class("flex flex-wrap gap-3").children(
-                h.input
-                  .ref(picker)
-                  .attrs({
-                    type: "file",
-                    accept: "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/x-icon",
-                    tabindex: "-1",
-                    "aria-hidden": "true",
-                  })
-                  .class("sr-only")
-                  .value("")
-                  .on(
-                    "change",
-                    ({ files }) => files[0] && Message.SelectedIcon({ file: files[0] }),
-                  ),
-                Button(h, { disabled: saving, onPress: Message.RequestedUpload() }).children(
-                  "Upload an icon…",
-                ),
+                FileButton(h, {
+                  label: "Upload an icon…",
+                  accept: "image/png,image/jpeg,image/webp,image/gif,image/svg+xml,image/x-icon",
+                  disabled: saving,
+                  onChoose: ([file]) => file && Message.SelectedIcon({ file }),
+                }),
                 uploaded &&
                   Button(h, {
                     tone: "quiet",

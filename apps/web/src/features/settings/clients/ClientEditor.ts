@@ -119,7 +119,7 @@ function start(task: ClientTask): Model {
 }
 
 const field =
-  "mt-1 block min-h-11 w-full rounded-md border border-ink-muted bg-surface px-3 text-base sm:text-sm";
+  "mt-1 block min-h-11 w-full rounded-md border border-ink-muted bg-surface px-3 text-sm";
 
 const cancelled = ClientMessage.Closed();
 
@@ -461,7 +461,7 @@ export const ClientEditor = Html.component({
       const title = h.h2
         .ref(heading)
         .attr("tabindex", "-1")
-        .class("scroll-mt-56 text-lg font-semibold lg:scroll-mt-20");
+        .class("scroll-mt-20 text-lg font-semibold");
 
       const box = h.section.class(
         "mx-auto max-w-xl space-y-4 rounded-xl border border-line bg-surface p-4 sm:p-5",
