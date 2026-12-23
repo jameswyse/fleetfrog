@@ -1,6 +1,6 @@
 import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
 
-import { DateTime, Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Option, Schema, type Duration } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
@@ -50,10 +50,10 @@ function isSigned(download: Download & { readonly signature: string }) {
   return actual.length === expected.length && timingSafeEqual(actual, expected);
 }
 
-export const startDownload = Effect.fn("Library.startDownload")(function* ({
-  item,
-  version,
-}: LibraryVersion) {
+export const startDownload = Effect.fn("Library.startDownload")(function* (
+  { item, version }: LibraryVersion,
+  lifetime: Duration.Input,
+) {
   const caller = yield* CurrentCaller;
 
   if (caller._tag !== "Grant") {
@@ -68,7 +68,7 @@ export const startDownload = Effect.fn("Library.startDownload")(function* ({
     return yield* new LibraryVersionMissing();
   }
 
-  const expiresAt = DateTime.add(yield* DateTime.now, { hours: 1 });
+  const expiresAt = DateTime.addDuration(yield* DateTime.now, lifetime);
 
   const download = {
     item,

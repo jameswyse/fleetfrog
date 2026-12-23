@@ -391,6 +391,11 @@ export const LibraryRpcs = RpcGroup.make(
     success: LibraryDownload,
     error: LibraryVersionMissing,
   }),
+  Rpc.make("ShowFromLibrary", {
+    payload: LibraryVersion,
+    success: LibraryDownload,
+    error: LibraryVersionMissing,
+  }),
   Rpc.make("LibraryNeighbours", {
     payload: LibraryRead.Neighbours,
     success: LibraryNeighbours,

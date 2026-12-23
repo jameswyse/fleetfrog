@@ -33,7 +33,7 @@ const openItem = Effect.fnUntraced(function* (
   const lead = files.find(({ path }) => path === shown.lead.path) ?? files[0];
   const { kind } = versions.find((saved) => saved.version === version) ?? versions[0];
 
-  const { address } = yield* client("DownloadFromLibrary", { item, version }).pipe(requestResult);
+  const { address } = yield* client("ShowFromLibrary", { item, version }).pipe(requestResult);
 
   return {
     visible: {

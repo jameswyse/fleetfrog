@@ -65,7 +65,7 @@ test(
 );
 
 test(
-  "a download address opens one version, and stops working with its client or after an hour",
+  "a download address opens one version, and stops working with its client or when it expires",
   liveEffect(() =>
     Effect.gen(function* () {
       const { editor, reader, grant, owner, project, dashboard, save, request, sql } =
@@ -117,17 +117,17 @@ test(
         assert.equal((yield* get(`/library-downloads/${altered.join("/")}`)).status, 404);
       }
 
-      const openAfter = (minutes: number) =>
+      const openAtExpiry = (offsetMinutes: number) =>
         Effect.gen(function* () {
           yield* TestClock.setTime(
-            DateTime.toEpochMillis(DateTime.makeUnsafe(expiresAt)) + (minutes - 60) * 60_000,
+            DateTime.toEpochMillis(DateTime.makeUnsafe(expiresAt)) + offsetMinutes * 60_000,
           );
 
           return yield* openDownload({ item, version, grant: client, expires, signature });
         }).pipe(Effect.provide(TestClock.layer()), Effect.provideService(SqlClient.SqlClient, sql));
 
-      assert(yield* openAfter(59));
-      assert.equal(yield* openAfter(60), null);
+      assert(yield* openAtExpiry(-1));
+      assert.equal(yield* openAtExpiry(0), null);
 
       yield* dashboard("TrashFromLibrary", first);
       assert.equal((yield* get(address)).status, 404);
