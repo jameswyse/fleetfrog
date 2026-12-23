@@ -42,7 +42,7 @@ const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly 
 
 export interface PromptTotal extends RunTotal {
   readonly tokens: TokenCounts | null;
-  readonly reported: boolean;
+  readonly usageIncluded: boolean;
 }
 
 export function timeTaken(from: number | null, until: number | null) {
@@ -65,8 +65,11 @@ export const measurePrompts = Effect.fnUntraced(function* (
   const costs = yield* responseCosts([...counted], ({ run }) => position.get(run) ?? 0);
   const responsesOf = Map.groupBy(counted, ({ run }) => run);
 
-  const reportedDuring = new Set(
-    responses.flatMap(({ run, ordinal }) => (ordinal >= run.from ? [run] : [])),
+  const countedKeys = new Set([...counted].map(({ key }) => key));
+
+  const responsesDuring = Map.groupBy(
+    responses.filter(({ run, ordinal }) => ordinal >= run.from),
+    ({ run }) => run,
   );
 
   const totals = totalsWithSubagents(
@@ -79,13 +82,15 @@ export const measurePrompts = Effect.fnUntraced(function* (
         known: cost?.known ?? null,
         complete: isSettled(run) && cost?.complete !== false,
         tokens: (responsesOf.get(run) ?? []).reduce(addTokens, null),
-        reported: reportedDuring.has(run) || activity.get(run)?.worked !== true,
+        usageIncluded:
+          responsesDuring.get(run)?.every(({ key }) => countedKeys.has(key)) ??
+          activity.get(run)?.worked !== true,
       };
     },
     (host, run) => ({
       ...addRuns(host, run),
       tokens: addTokens(host.tokens, run.tokens),
-      reported: host.reported && run.reported,
+      usageIncluded: host.usageIncluded && run.usageIncluded,
     }),
   );
 

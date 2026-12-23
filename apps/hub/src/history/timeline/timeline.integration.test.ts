@@ -572,6 +572,49 @@ test(
 );
 
 test(
+  "a parent's prompt is complete when its usage counts in the subagent that copied it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [parent] = yield* hub.record([
+        {
+          tool: "claude-code",
+          at: time("10:00:00"),
+          events: [
+            ask("10:00:00", "Fix the pump"),
+            block("10:00:09", "first", 100),
+            say("10:00:09", "Looking."),
+          ],
+        },
+      ]);
+
+      yield* hub.record([
+        {
+          tool: "claude-code",
+          at: time("10:00:20"),
+          parent,
+          events: [
+            ask("10:00:00", "Fix the pump"),
+            block("10:00:09", "first", 150),
+            say("10:00:40", "Sealed."),
+            block("10:00:40", "own", 50),
+          ],
+        },
+      ]);
+
+      yield* hub.usageCounter.countStale;
+
+      const whole = { tokens: { input: 200, output: 200 }, complete: true };
+      assert.match(yield* hub.reader.client("Timeline", { session: parent, order: "time" }), {
+        total: whole,
+        prompts: [whole],
+      });
+    }),
+  ),
+);
+
+test(
   "a subagent that starts with a copy of its parent's history shows only its own work",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -621,6 +664,17 @@ test(
           [fork, 4, 20_000, 40_000, 1],
         ],
       );
+
+      assert.match(yield* client("Timeline", { session: parent, order: "time" }), {
+        total: { tokens: tokensOf(4500, 450), complete: true },
+        prompts: [{ complete: true, started: [{ session: fork, complete: true }] }],
+      });
+
+      const partial = { tokens: tokensOf(1500, 150), complete: false };
+      assert.match(yield* client("Timeline", { session: fork, order: "time" }), {
+        total: partial,
+        prompts: [partial],
+      });
 
       const alone = yield* client("PromptSteps", { session: fork, at: 1 });
 
