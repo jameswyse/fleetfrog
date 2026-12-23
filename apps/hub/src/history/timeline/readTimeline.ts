@@ -41,7 +41,7 @@ function describeSpent({ known, complete, tokens }: Spent) {
 function spentDuring(total: PromptTotal | undefined): Spent {
   return total === undefined
     ? nothingSpent
-    : { ...total, complete: total.complete && total.reported };
+    : { ...total, complete: total.complete && total.usageIncluded };
 }
 
 function allTokens({ tokens }: Pick<Prompt, "tokens">) {

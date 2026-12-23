@@ -42,7 +42,7 @@ const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly 
 
 export interface PromptTotal extends RunTotal {
   readonly tokens: TokenCounts | null;
-  readonly reported: boolean;
+  readonly usageIncluded: boolean;
 }
 
 export function timeTaken(from: number | null, until: number | null) {
@@ -82,7 +82,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
         known: cost?.known ?? null,
         complete: isSettled(run) && cost?.complete !== false,
         tokens: (responsesOf.get(run) ?? []).reduce(addTokens, null),
-        reported:
+        usageIncluded:
           responsesDuring.get(run)?.every(({ key }) => countedKeys.has(key)) ??
           activity.get(run)?.worked !== true,
       };
@@ -90,7 +90,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
     (host, run) => ({
       ...addRuns(host, run),
       tokens: addTokens(host.tokens, run.tokens),
-      reported: host.reported && run.reported,
+      usageIncluded: host.usageIncluded && run.usageIncluded,
     }),
   );
 
