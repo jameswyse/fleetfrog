@@ -39,7 +39,7 @@ import type { SessionPlaces, SessionProject } from "./sessionsView.ts";
 export const sessionTableColumns = [
   { column: "project", label: "Project" },
   { column: "machine", label: "Machine" },
-  { column: "agent", label: "Agent" },
+  { column: "agent", label: "Provider" },
   { column: "prompts", label: "Prompts" },
   { column: "active", label: "Last activity" },
   { column: "started", label: "Started" },
