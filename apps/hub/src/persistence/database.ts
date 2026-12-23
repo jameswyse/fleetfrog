@@ -101,6 +101,8 @@ const unusableDatabase = explain(
   "The hub couldn't prepare its database. Check that the database in FLEETFROG_DATABASE_URL exists, and that the hub's user owns it and any schema named hub or runner in it.",
 );
 
+const connected = Layer.effectDiscard(SqlClient.SqlClient.use((sql) => sql`select 1`));
+
 export const HubConnection = Layer.unwrap(
   databaseLogin.pipe(
     Effect.map((login) =>
@@ -117,6 +119,7 @@ export const HubConnection = Layer.unwrap(
     ),
   ),
 ).pipe(
+  (client) => Layer.provideMerge(connected, client),
   Layer.build,
   Effect.catchReasons("SqlError", {
     ConnectionError: explain(
