@@ -86,19 +86,19 @@ export function shortMoney(cost: number) {
   return Math.abs(cost) >= shortensFrom ? wholeDollars.format(cost) : money(cost);
 }
 
-export function minimumMoney(cost: number) {
+export function leastMoney(cost: number) {
   return fullDollars.format(cost);
 }
 
-function shortMinimumMoney(cost: number) {
-  return cost >= shortensFrom ? fullWholeDollars.format(cost) : minimumMoney(cost);
+function shortLeastMoney(cost: number) {
+  return cost >= shortensFrom ? fullWholeDollars.format(cost) : leastMoney(cost);
 }
 
 export function describeCost(
   { known, complete }: SessionCost,
   { withSubagents }: { readonly withSubagents: boolean },
 ) {
-  const cost = complete ? `About ${dollars.format(known)}` : `At least ${minimumMoney(known)}`;
+  const cost = complete ? `About ${dollars.format(known)}` : `At least ${leastMoney(known)}`;
 
   return withSubagents ? `${cost} with subagents` : cost;
 }
@@ -133,7 +133,7 @@ export function amountFigure(measure: UsageMeasure, amount: Amount, size: "compa
   }
 
   if (isMinimum(amount)) {
-    return (size === "compact" ? shortMinimumMoney : minimumMoney)(value);
+    return (size === "compact" ? shortLeastMoney : leastMoney)(value);
   }
 
   return (size === "compact" ? shortMoney : money)(value);

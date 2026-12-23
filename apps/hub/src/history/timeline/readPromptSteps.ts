@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { responseCosts } from "../../usage/responseCosts.ts";
@@ -6,7 +6,7 @@ import { callSummary } from "../callSummary.ts";
 import { excerptLength } from "../sessionSummary.ts";
 import { promptEvents } from "../usageFormats.ts";
 import { buildSteps } from "./buildSteps.ts";
-import { eventTime, later, offsetFrom } from "./eventTime.ts";
+import { eventTime, formatTime, later, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { promptOf, runsWithWork } from "./placeRuns.ts";
 import { addCosts, costOf, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
@@ -202,7 +202,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
   };
 
   return {
-    startedAt: prompt.at === null ? null : DateTime.formatIso(DateTime.makeUnsafe(prompt.at)),
+    startedAt: formatTime(prompt.at),
     runs: [timelineRun(prompt), ...working.filter((run) => run !== prompt).map(timelineRun)],
   } satisfies PromptSteps;
 });

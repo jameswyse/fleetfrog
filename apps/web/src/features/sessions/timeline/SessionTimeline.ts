@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
+import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { describeCost } from "../../usage/usageLabels.ts";
@@ -357,7 +358,7 @@ export const SessionTimeline = Html.component({
           shown.length < rows.length &&
             Button(h, { onPress: Message.RequestedMore() })
               .key("more")
-              .children(`Show more, ${(rows.length - shown.length).toLocaleString()} steps left`),
+              .children(`Show more, ${plural(rows.length - shown.length, "step")} left`),
           selected !== undefined &&
             StepDetails(h, {
               row: selected,

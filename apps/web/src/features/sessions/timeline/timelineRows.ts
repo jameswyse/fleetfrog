@@ -53,17 +53,23 @@ function byStart(left: TimelineRun, right: TimelineRun) {
   return (left.start ?? Infinity) - (right.start ?? Infinity) || left.ordinal - right.ordinal;
 }
 
+function hasLength({ start, end }: Pick<TimelineRow, "start" | "end">) {
+  return start !== end;
+}
+
 const timelineRows = Function.memoize(({ runs }: PromptSteps) => {
   const subagents = Map.groupBy(runs, ({ parent }) => parent);
   const rows: TimelineRow[] = [];
 
   const add = (run: TimelineRun, within: TimelineRow | null) => {
     const level = (within?.level ?? 0) + 1;
+    const timed = hasLength(run);
     const waiting = (subagents.get(runs.indexOf(run)) ?? []).toSorted(byStart);
 
     const addSubagent = (subagent: TimelineRun) => {
       const place = subagentPlace(subagent);
-      const { start, end } = subagent;
+      const { start } = subagent;
+      const end = hasLength(subagent) ? subagent.end : null;
 
       const row = {
         key: rowKey(place),
@@ -80,7 +86,8 @@ const timelineRows = Function.memoize(({ runs }: PromptSteps) => {
     };
 
     for (const step of run.steps) {
-      const { start, end } = step;
+      const { start } = step;
+      const end = timed ? step.end : null;
 
       const later = waiting.findIndex(
         (subagent) => (subagent.start ?? Infinity) >= (start ?? -Infinity),

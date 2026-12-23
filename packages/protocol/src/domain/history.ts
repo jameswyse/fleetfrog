@@ -165,6 +165,7 @@ export const HistoryRead = {
   Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
   Event: Schema.Struct({ session: SessionId, ordinal, offset }),
   PromptTotals: Schema.Struct({ session: SessionId }),
+  StartedTotals: Schema.Struct({ session: SessionId }),
   PromptSteps: Schema.Struct({ session: SessionId, at: ordinal }),
   Search: Schema.Struct({
     text: phrase,
@@ -358,11 +359,28 @@ export type EventBody = typeof EventBody.Type;
 export const PromptTotals = Schema.Array(
   Schema.Struct({
     ordinal,
+    startedAt: common.at,
     duration: Schema.NullOr(Count),
+    ownDuration: Schema.NullOr(Count),
     cost: Schema.NullOr(SessionCost),
   }),
 );
 export type PromptTotals = typeof PromptTotals.Type;
+
+export const StartedTotals = Schema.Array(
+  Schema.Struct({
+    session: SessionId,
+    kind: StartedBy.fields.kind,
+    title,
+    tool: HistoryTool,
+    machine: Schema.String,
+    startedAt: common.at,
+    activeAt: common.at,
+    started: Count,
+    cost: Schema.NullOr(SessionCost),
+  }),
+);
+export type StartedTotals = typeof StartedTotals.Type;
 
 const span = {
   start: Schema.NullOr(Count),

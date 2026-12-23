@@ -1,6 +1,6 @@
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 
-import { compactNumber, describeCost, minimumMoney, money } from "../../usage/usageLabels.ts";
+import { compactNumber, describeCost, leastMoney, money } from "../../usage/usageLabels.ts";
 
 import type { PromptTotals, ReplyStep } from "@fleetfrog/protocol/domain/history";
 
@@ -74,24 +74,24 @@ export function describeStart({ start }: Pick<TimelineRow, "start">) {
   return start === null ? "Start time unknown" : `Starts ${formatShortDuration(start)} in`;
 }
 
-function briefCost(cost: ReplyStep["cost"]) {
+export function briefCost(cost: ReplyStep["cost"]) {
   if (cost === null || cost === "elsewhere") {
     return { figure: cost === null ? "Unknown" : "Elsewhere", minimum: false };
   }
 
   const { known, complete } = cost;
 
-  return { figure: (complete ? money : minimumMoney)(known), minimum: !complete };
+  return { figure: (complete ? money : leastMoney)(known), minimum: !complete };
 }
 
-export function shortCost({ item }: TimelineRow) {
+export function costOf({ item }: TimelineRow) {
   switch (item.kind) {
     case "reply":
-      return briefCost(item.cost);
+      return item.cost;
     case "tool":
-      return null;
+      return undefined;
     case "subagent":
-      return briefCost(item.run.cost);
+      return item.run.cost;
 
     default: {
       const _exhaustive: never = item;

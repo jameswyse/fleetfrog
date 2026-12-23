@@ -2,20 +2,21 @@ import { Function, Schema } from "effect";
 import { Html } from "effect/ui/html";
 import { ChevronRight, CircleX } from "lucide";
 
-import { formatDuration, formatShortDuration } from "#/ui/formatDuration.ts";
+import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 
-import { MinimumFigure } from "../../usage/AmountFigure.ts";
-import { axisTicks } from "./axisTicks.ts";
+import { elapsedTicks } from "./axisTicks.ts";
+import { BriefCost } from "./BriefCost.ts";
 import { revealSelected } from "./revealSelected.ts";
 import {
+  costOf,
   describeStart,
   durationOf,
   rowColors,
   rowName,
   rowSummary,
-  shortCost,
 } from "./timelineLabels.ts";
+import { columns, lane, timeAxis } from "./timelineLanes.ts";
 
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
 
@@ -35,50 +36,8 @@ export const RowKeyName = Schema.Literals([
 
 const isRowKeyName = Schema.is(RowKeyName);
 
-const columns =
-  "grid grid-cols-[minmax(0,1fr)_6.5rem_3.75rem] items-center gap-x-2 px-2 @timeline:gap-x-3 @timeline:grid-cols-[minmax(0,24rem)_minmax(0,1fr)_6.75rem_4.75rem] @timeline:px-3 ";
-
 const indents = ["", "ps-3 @timeline:ps-5", "ps-6 @timeline:ps-10", "ps-9 @timeline:ps-15"];
 const deepest = "ps-12 @timeline:ps-20";
-const narrowestBar = 0.0025;
-
-const percentage = (part: number) => `${(part * 100).toFixed(3)}%`;
-
-function timeAxis<M>(h: Html.H<M>, length: number) {
-  return h.svg
-    .attr("aria-hidden", "true")
-    .class("h-4 w-full overflow-visible")
-    .children(
-      axisTicks(length).map((tick) =>
-        h.svgText
-          .key(String(tick))
-          .attrs({
-            x: percentage(tick / length),
-            y: "12",
-            "text-anchor": tick === 0 ? "start" : tick > length * 0.9 ? "end" : "middle",
-          })
-          .class("fill-ink-muted tabular-nums")
-          .children(tick === 0 ? "0" : formatDuration(tick)),
-      ),
-    );
-}
-
-function bar<M>(h: Html.H<M>, { start, end, item }: TimelineRow, length: number | null) {
-  if (start === null || length === null) {
-    return null;
-  }
-
-  const width = Math.max(narrowestBar, ((end ?? start) - start) / length);
-
-  return h.rect
-    .attrs({
-      x: percentage(Math.min(start / length, 1 - width)),
-      y: "5",
-      width: percentage(width),
-      height: "10",
-    })
-    .class(`stroke-2 [stroke-linejoin:round] ${rowColors[item.kind].bar}`);
-}
 
 export function promptLength([{ end }]: PromptSteps["runs"]) {
   return end === 0 ? null : end;
@@ -107,7 +66,7 @@ export function timelineTable<M>({
   ) => {
     const { key, level, item } = row;
     const duration = durationOf(row);
-    const cost = shortCost(row);
+    const cost = costOf(row);
     const summary = rowSummary(row);
 
     const button = h.button
@@ -190,18 +149,12 @@ export function timelineTable<M>({
                   .children(summary),
             ),
           ),
-        h.td.attrs({ role: "cell", title: describeStart(row) }).children(
-          h.span.class("sr-only").children(describeStart(row)),
-          h.svg
-            .attr("aria-hidden", "true")
-            .class("block h-5 w-full overflow-visible")
-            .children(
-              h.line
-                .attrs({ x1: "0", x2: "100%", y1: "10", y2: "10" })
-                .class("stroke-line stroke-1"),
-              bar(h, row, promptLength(runs)),
-            ),
-        ),
+        h.td
+          .attrs({ role: "cell", title: describeStart(row) })
+          .children(
+            h.span.class("sr-only").children(describeStart(row)),
+            lane(h, [row], { length: promptLength(runs), color: rowColors[item.kind].bar }),
+          ),
         h.td
           .attr("role", "cell")
           .class("text-end whitespace-nowrap tabular-nums")
@@ -213,7 +166,7 @@ export function timelineTable<M>({
         h.td
           .attr("role", "cell")
           .class("text-end whitespace-nowrap text-ink-muted tabular-nums")
-          .children(cost?.minimum ? MinimumFigure(h, cost.figure) : cost?.figure),
+          .children(cost === undefined ? null : BriefCost(h, cost)),
       );
   };
 
@@ -264,7 +217,7 @@ export function timelineTable<M>({
                   .attrs({ role: "columnheader", scope: "col" })
                   .children(
                     h.span.class("sr-only").children("Start"),
-                    length !== null && timeAxis(h, length),
+                    length !== null && timeAxis(h, elapsedTicks(length), length),
                   ),
                 heading(h, "Time", "text-end"),
                 heading(h, "Cost", "text-end"),

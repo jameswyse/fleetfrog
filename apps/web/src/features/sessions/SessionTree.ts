@@ -48,7 +48,7 @@ export function toggleOpened(opened: typeof OpenedSessions.Type, session: typeof
   return opened.includes(session) ? opened.filter((id) => id !== session) : [...opened, session];
 }
 
-export const StartedSessions = Html.component({
+const StartedSessions = Html.component({
   name: "StartedSessions",
   props: Schema.Struct({
     owner: Schema.String,
