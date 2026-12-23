@@ -7,6 +7,7 @@ import { ClientRpcs } from "./clientRpcs.ts";
 import type { Headers } from "effect/http";
 
 export const clientPath = "/client";
+export const mcpPath = "/mcp";
 
 export function makeClient({
   url,

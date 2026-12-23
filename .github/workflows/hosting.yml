@@ -8,6 +8,7 @@ on:
       - "tools/projects-cluster/**"
       - "apps/hub/**"
       - "apps/agent/**"
+      - "packages/client-tools/**"
       - "packages/domain/**"
       - "packages/protocol/**"
       - "pnpm-lock.yaml"

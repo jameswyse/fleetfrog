@@ -1,6 +1,8 @@
 import { Redacted } from "effect";
 import { SecureRandom } from "effect/crypto";
 
+import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
+
 import { projectName } from "../../projects/projectLabels.ts";
 import { action, panel, primary, row } from "./accessStyles.ts";
 
@@ -34,6 +36,7 @@ export function clientAccess<M>(
   h: Html.H<M>,
   grants: readonly ClientGrant[],
   data: ProjectSnapshot | null,
+  origin: string,
   onOpen: (task: Redacted.Redacted<ClientTask>) => M,
 ) {
   const open = (task: ClientTask) => onOpen(Redacted.make(task));
@@ -51,6 +54,14 @@ export function clientAccess<M>(
       .children(
         "Use a separate token for each CLI or MCP client. Every agent using that token shares the same access, even after you sign out or change your password.",
       ),
+    h.p.class("mt-2 max-w-prose text-ink-muted").children(
+      "MCP clients connect to ",
+      h.code
+        .attrs({ dir: "ltr", translate: "no" })
+        .class("font-mono text-xs text-ink select-all")
+        .children(origin + mcpPath),
+      " with a bearer token.",
+    ),
     grants.length === 0
       ? h.p
           .class("mt-4")

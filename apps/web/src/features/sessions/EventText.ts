@@ -8,7 +8,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { FormattedReply } from "./FormattedReply.ts";
-import { highlighted } from "./highlighted.ts";
+import { highlighted, markedAt } from "./highlighted.ts";
 import { revealMatch } from "./revealMatch.ts";
 import { ReadEvent, SearchText } from "./sessionQueries.ts";
 
@@ -65,6 +65,7 @@ const EventWindows = Html.component({
   props: Schema.Struct({
     ...Struct.omit(eventProps, ["target"]),
     ordinal: Count,
+    match: Schema.NullOr(Count),
     from: Schema.NullOr(Count),
     label: Schema.String,
     kind: TextKind,
@@ -94,7 +95,7 @@ const EventWindows = Html.component({
       Targeted: (_$, { from }) => ({ start: from }),
     },
     view: (h) => {
-      const { from, label, kind, text } = h.props;
+      const { match, from, label, kind, text } = h.props;
       const { event } = h.queries;
 
       if (AsyncResult.isFailure(event)) {
@@ -115,6 +116,11 @@ const EventWindows = Html.component({
       const body = pages.map((page) => page.body).join("");
       const ids = [...new Set(pages.flatMap(({ executorCalls = [] }) => executorCalls))];
       const wanted = start === from;
+      const phrase = Redacted.value(text).trim();
+
+      const content =
+        phrase === "" && match ? markedAt(h, body, match - start) : highlighted(h, body, phrase);
+
       const left = length - start - pages.length * windowSize;
 
       return h.div.class("space-y-2").children(
@@ -136,7 +142,7 @@ const EventWindows = Html.component({
                   ? "max-h-96 overflow-auto overscroll-contain rounded-md bg-fill p-3 font-mono text-[0.8125rem] leading-relaxed whitespace-pre-wrap"
                   : "whitespace-pre-wrap",
               )
-              .children(body === "" ? "Empty" : highlighted(h, body, Redacted.value(text).trim())),
+              .children(body === "" ? "Empty" : content),
         more._tag !== "End" &&
           Button(h, {
             size: "compact",
@@ -166,12 +172,8 @@ export function EventText<M>(
     readonly kind: typeof TextKind.Type;
   },
 ) {
-  const from =
-    target?.ordinal === options.ordinal
-      ? target.offset > windowSize / 2
-        ? target.offset - matchLeadIn
-        : 0
-      : null;
+  const match = target?.ordinal === options.ordinal ? target.offset : null;
+  const from = match === null ? null : match > windowSize / 2 ? match - matchLeadIn : 0;
 
-  return EventWindows(h, { key: String(options.ordinal), props: { ...options, from } });
+  return EventWindows(h, { key: String(options.ordinal), props: { ...options, match, from } });
 }

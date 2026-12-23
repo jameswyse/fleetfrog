@@ -11,10 +11,8 @@ export function showsTimeline({ search }: SessionRoute) {
   return search.view === "timeline";
 }
 
-function inConversation({ at, step, subagent }: SessionPlace): SessionPlace {
-  const ordinal = step === undefined || subagent !== undefined ? at : ordinalOf(step);
-
-  return ordinal === undefined ? {} : { at: ordinal };
+function inConversation({ step, subagent, view: _, ...place }: SessionPlace): SessionPlace {
+  return step === undefined || subagent !== undefined ? place : { at: ordinalOf(step) };
 }
 
 export function SessionViewSwitch<M>(h: Html.H<M>, route: SessionRoute) {

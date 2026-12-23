@@ -104,6 +104,7 @@ export const AppRoute = Route.union({
     params: { session: SessionId },
     search: {
       at: Schema.optionalKey(BodyWindow.fields.ordinal),
+      offset: Schema.optionalKey(BodyWindow.fields.offset),
       view: Schema.optionalKey(Schema.Literal("timeline")),
       step: Schema.optionalKey(StepName),
       subagent: Schema.optionalKey(SessionId),
