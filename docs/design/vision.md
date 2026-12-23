@@ -62,7 +62,7 @@ One model call can appear in a client, a gateway and a provider report. Count it
 
 Start with a subscription close to its limit and see which projects, tools and background jobs used it. Compare models on similar work, including retries, cache use and confirmed outcomes. A project can state which providers it permits and which models it prefers. The client or gateway applies those choices where supported. FleetFrog shows what actually ran.
 
-Native clients, local histories, provider reports and an optional gateway contribute different evidence. A proxy can see an inference request and still miss the local command that failed or the part you tested later. A disconnected machine can keep working. Its last report remains clearly dated until it reconnects. The [history architecture proposal](architecture.md) covers collection, storage and search.
+Native clients, local histories, provider reports and an optional gateway contribute different evidence. A proxy can see an inference request and still miss the local command that failed or the part you tested later. A disconnected machine can keep working. Its last report remains clearly dated until it reconnects. The [history architecture proposal](history.md) covers collection, storage and search.
 
 ## Improving skills
 

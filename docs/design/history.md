@@ -19,7 +19,7 @@ Use a signed-in FleetFrog account for history. The [open dashboard](https://gith
 
 Check the owner and client grant on the hub before returning search hits, snippets, usage, exports or evaluation examples. Keep private data out of the shared fleet feed. Moving a session must never silently expand who can read it. A hub operator with access to the underlying database or its backups can still read the stored content.
 
-[Migration 0005](../../apps/hub/src/persistence/migrations/0005_session_projects.ts) keeps the matched project on the session and records a separate assignment when the [owner moves it](codex-history.md#correct-a-sessions-project). A session and its subagents always share a project, so moving one moves them all. Lists, search, the session reader and token totals use the current project. Moving back clears the assignment. A purge clears both project IDs.
+[Migration 0005](../../apps/hub/src/persistence/migrations/0005_session_projects.ts) keeps the matched project on the session and records a separate assignment when the [owner moves it](history-walkthrough.md#correct-a-sessions-project). A session and its subagents always share a project, so moving one moves them all. Lists, search, the session reader and token totals use the current project. Moving back clears the assignment. A purge clears both project IDs.
 
 The hub checks the destination against the owner's projects and applies the move only if the current project still matches the one the owner saw. A repeat request for the current destination succeeds. A different assignment returns a conflict. The check compares project IDs, so it cannot tell whether another tab moved the session away and back.
 
@@ -202,7 +202,7 @@ Limits never mix with cost. A percentage of a plan says nothing about dollars, a
 
 ## What to prove before expanding
 
-Test the Rust agent and hub together against the [Codex and Claude Code examples](codex-history.md). Test archived and compressed logs, retries, revocation, private search, project reassignment, deletion and restoring a backup. Compare token totals against known examples.
+Test the Rust agent and hub together against the [Codex and Claude Code examples](history-walkthrough.md). Test archived and compressed logs, retries, revocation, private search, project reassignment, deletion and restoring a backup. Compare token totals against known examples.
 
 Measure disk use, search time, the [agent authentication lookup](../../apps/hub/src/agents/agentAuthenticationLive.ts), heartbeat gaps and dashboard latency while importing over an actual agent connection. The database trial tested a synthetic lookup separately. It did not exercise message decoding, the socket or competition for hub connections. One Mac held about 7.7 GB of candidate files including archives. This was before project filtering and deduplication. It does not predict database size.
 
