@@ -155,27 +155,31 @@ export function menuChoice<M, Value extends string>(
   },
 ) {
   const { legend, choices, value: current, onChange } = options;
+  const name = legend.toLowerCase().replaceAll(" ", "-");
 
-  return h.fieldset.class(menuRow).children(
-    h.legend.class("float-start").children(legend),
-    h.span.class("ms-auto flex rounded-md border border-line bg-canvas p-0.5").children(
-      choices.map(({ value, label }) =>
-        h.label
-          .key(value)
-          .class(
-            "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] font-medium text-ink-muted hover:text-ink has-checked:bg-chip has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent",
-          )
-          .children(
-            h.input
-              .attrs({ type: "radio", name: legend.toLowerCase().replaceAll(" ", "-") })
-              .checked(current === value)
-              .on("change", () => onChange(value))
-              .class("sr-only"),
-            label,
-          ),
+  return h.div
+    .attrs({ role: "radiogroup", "aria-labelledby": name })
+    .class(menuRow)
+    .children(
+      h.span.attr("id", name).children(legend),
+      h.span.class("ms-auto flex rounded-md border border-line bg-canvas p-0.5").children(
+        choices.map(({ value, label }) =>
+          h.label
+            .key(value)
+            .class(
+              "cursor-pointer rounded px-2.5 py-1 text-[0.8125rem] pointer-coarse:py-1.5 font-medium text-ink-muted hover:text-ink has-checked:bg-chip has-checked:text-ink has-focus-visible:outline-2 has-focus-visible:outline-accent",
+            )
+            .children(
+              h.input
+                .attrs({ type: "radio", name })
+                .checked(current === value)
+                .on("change", () => onChange(value))
+                .class("sr-only"),
+              label,
+            ),
+        ),
       ),
-    ),
-  );
+    );
 }
 
 export interface Sort<By extends string> {
@@ -266,16 +270,18 @@ export function ViewMenu<M, Column extends string, V extends ViewBasics<Column>,
         }),
       ...grouping,
       rows !== null &&
-        h.fieldset.class(menuDivider + " grid grid-cols-2").children(
-          h.legend.class("float-start col-span-2 " + menuLegend).children("Columns"),
-          rows.map(({ column, label }) =>
-            menuCheck(h, {
-              id: column,
-              label,
-              checked: !hiddenColumns.includes(column),
-              onChange: (checked) =>
-                onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !checked) }),
-            }),
+        h.fieldset.class(menuDivider).children(
+          h.legend.class("float-start w-full " + menuLegend).children("Columns"),
+          h.div.class("clear-both grid grid-cols-2").children(
+            rows.map(({ column, label }) =>
+              menuCheck(h, {
+                id: column,
+                label,
+                checked: !hiddenColumns.includes(column),
+                onChange: (checked) =>
+                  onChange({ ...view, hiddenColumns: toggled(hiddenColumns, column, !checked) }),
+              }),
+            ),
           ),
         ),
       !Equal.equals(view, defaultView) &&

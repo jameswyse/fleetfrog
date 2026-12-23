@@ -73,7 +73,11 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const filterRef = Html.ref("Filter usage", "button");
-const focusFilter = HtmlCommand.focus(filterRef, () => Component.noop);
+const focusFilter = HtmlCommand.focus(filterRef, () => Component.noop, { preventScroll: true });
+
+const showFilter = HtmlCommand.scrollIntoView(filterRef, () => Component.noop, {
+  block: "nearest",
+});
 
 const nothingFiltered = {
   project: undefined,
@@ -205,9 +209,9 @@ export const UsageView = Html.component({
     },
     Filtered: ($, { name, id }) =>
       $.model.menu === null
-        ? $.run(patch($.props.route, filterPatch(name, id)), focusFilter)
+        ? $.run(patch($.props.route, filterPatch(name, id)), focusFilter, showFilter)
         : $.run(patch($.props.route, filterPatch(name, id))),
-    ClearedFilters: ($) => $.run(patch($.props.route, nothingFiltered), focusFilter),
+    ClearedFilters: ($) => $.run(patch($.props.route, nothingFiltered), focusFilter, showFilter),
     Drilled: ($, { by, id }) => {
       const { route } = $.props;
       const next = groupingAfter(by, filtersOf(route));
@@ -226,6 +230,7 @@ export const UsageView = Html.component({
           "push",
         ),
         focusFilter,
+        showFilter,
       );
     },
     Sorted: ($, { sort, ascending }) =>

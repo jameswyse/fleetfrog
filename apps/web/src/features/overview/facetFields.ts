@@ -54,8 +54,9 @@ export const periodNames = {
 
 const searchableProjects = 8;
 
-const fieldInput =
-  "mt-1 block min-h-9 w-full rounded-md border border-line bg-surface px-2 text-sm";
+const field = "mt-1 min-h-9 w-full rounded-md border border-line bg-surface px-2 text-sm";
+const fieldInput = field + " block";
+const dateInput = field + " flex items-center text-ink";
 
 export function listOrNothing<Item>(items: ReadonlyArray<Item>) {
   return items.length > 0 ? items : undefined;
@@ -164,7 +165,7 @@ export function dateFacet<M>(
         label,
         h.input
           .attrs({ type: "date", min: limits.min, max: limits.max ?? "9999-12-31" })
-          .class(fieldInput + " text-ink")
+          .class(dateInput)
           .value(period === undefined ? (value ?? "") : "")
           .on("change", (event) =>
             onChange({ ...change(event.value || undefined), period: undefined }),

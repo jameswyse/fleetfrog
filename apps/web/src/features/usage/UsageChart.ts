@@ -113,7 +113,7 @@ function timeAxis<M>(h: Html.H<M>, slots: ReadonlyArray<ChartSlot>) {
             y: "12",
             "text-anchor": "middle",
           })
-          .class("fill-ink-muted")
+          .class("fill-ink-muted max-[22.5rem]:nth-[2n]:hidden")
           .children(shortStart(slots[index]?.start ?? "")),
       ),
     );
@@ -249,7 +249,7 @@ export function UsageChart<M>(
             `${measureLabels[measure]}, ${slot ? describeStart(slot.start) : describeDays(period)}`,
           )
           .class(
-            "grid grid-cols-2 gap-x-4 gap-y-1 text-[0.8125rem] sm:grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] sm:gap-x-6",
+            "grid grid-cols-[repeat(auto-fill,minmax(12rem,1fr))] gap-x-6 gap-y-1 text-[0.8125rem]",
           )
           .children(
             series.map((item, index) =>
