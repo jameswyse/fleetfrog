@@ -101,6 +101,13 @@ function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
     );
 }
 
+export function showBatch(
+  route: Extract<AppRoute, { _tag: "AuditLog" | "Running" }>,
+  batch: BatchId | undefined,
+) {
+  return Router.patchSearch(AppRoute, route, { batch }, { history: "push" }).pipe(Command.asNoop);
+}
+
 const Message = UiSchema.TaggedEnum({ Closed: {} });
 
 const Panel = Html.component({
@@ -113,15 +120,7 @@ const Panel = Html.component({
   .make({
     init: () => null,
     update: {
-      Closed: ($) =>
-        $.run(
-          Router.patchSearch(
-            AppRoute,
-            $.props.route,
-            { batch: undefined },
-            { history: "push" },
-          ).pipe(Command.asNoop),
-        ),
+      Closed: ($) => $.run(showBatch($.props.route, undefined)),
     },
     view: (h) => {
       const { detail } = h.queries;
