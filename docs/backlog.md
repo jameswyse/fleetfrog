@@ -93,7 +93,6 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Sessions
 
 - **Patterns across sessions.** Which tools fail most, which skills are used and what a merged pull request cost. Sessions don't record their branch, so linking them to pull requests needs that first.
-- **The timeline for clients.** Let the CLI and MCP tools read a prompt's steps with their times and costs, so an agent can find what was slow or expensive in a session.
 - **Long waits in a timeline.** A prompt with an hour-long command, or a subagent that outlives it, leaves every other bar too thin to compare. Shorten long stretches where only one step runs, or let someone zoom in on part of the prompt.
 - **Nesting in the Sessions view.** The view lists the sessions a session started directly, and a count links to the ones each of those started. Open them in place instead, on the same time scale, so someone can see a whole family at once.
 - **Waits inside a started session.** In the Sessions view, a started session's bar runs from its start to its last activity, so one that was continued the next day looks busy all night. Show when each one was working, as the session's own row does.
@@ -105,6 +104,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Titles the agents save themselves.** Codex, Claude Code and DeepSeek Harness save a title for some of their sessions, but FleetFrog's agent doesn't collect it. The hub could prefer it to the opening of the first request.
 - **Copies of one conversation.** Forking or resuming can leave several sessions that share a thread and most of their messages. Show them as one row. This could also settle some of the starters FleetFrog leaves unknown because more than one copy fits.
+- **Steps inside a prompt for agents.** `history-timeline` stops at each prompt, while a session's Timeline also shows the calls inside one. Let an agent ask for one prompt's steps, with their names, durations and usage, if finding the costly prompt isn't enough to explain it.
 - **Prompts an agent wrote.** A session's page labels every prompt You, including one another agent sent through an app. Name the agent or app instead.
 - **Claude's limit resets.** Usage shows the limit resets available on a Codex account, but not those on a Claude account. Claude Code 2.1.356 leaves them out of its `get_usage` reply and of `/usage`, and Agent SDK 0.3.356 has no type for them. Add them once either reports how many are available and when each expires. FleetFrog shouldn't ask Anthropic's servers itself, because the agent never uses a program's sign-in.
 - **Setting a missing price.** Usage prices only the models listed in the hub's `prices.ts`. Let an admin add a price for another model, such as one from a private deployment.

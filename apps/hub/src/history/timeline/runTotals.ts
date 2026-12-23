@@ -14,7 +14,7 @@ export interface PartialCost {
   readonly complete: boolean;
 }
 
-interface RunTotal extends PartialCost {
+export interface RunTotal extends PartialCost {
   readonly end: number | null;
 }
 
@@ -40,7 +40,15 @@ export function addCosts(costs: readonly PartialCost[]) {
   );
 }
 
-export function totalsWithSubagents(runs: readonly Run[], ownTotal: (run: Run) => RunTotal) {
+export function addRuns(host: RunTotal, run: RunTotal): RunTotal {
+  return { ...addCosts([host, run]), end: later(host.end, run.end) };
+}
+
+export function totalsWithSubagents<Total>(
+  runs: readonly Run[],
+  ownTotal: (run: Run) => Total,
+  add: (host: Total, run: Total) => Total,
+) {
   const totals = new Map(runs.map((run) => [run, ownTotal(run)]));
 
   for (const run of runs.toReversed()) {
@@ -48,7 +56,7 @@ export function totalsWithSubagents(runs: readonly Run[], ownTotal: (run: Run) =
     const host = run.host && totals.get(run.host);
 
     if (run.host && own && host) {
-      totals.set(run.host, { ...addCosts([host, own]), end: later(host.end, own.end) });
+      totals.set(run.host, add(host, own));
     }
   }
 
