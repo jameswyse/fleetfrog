@@ -1,0 +1,109 @@
+import { Schema, Struct } from "effect";
+
+import { Count } from "@fleetfrog/protocol/domain/count";
+import {
+  SearchResults,
+  SessionList,
+  SessionPage,
+  SessionTimeline,
+  ToolCall,
+} from "@fleetfrog/protocol/domain/history";
+import { Project, ProjectRecord, ProjectSnapshot } from "@fleetfrog/protocol/projects";
+
+export const ProjectsAnswer = Schema.Struct({
+  projects: Schema.Array(Project.mapFields(Struct.omit(["links", "references"]))),
+  machines: Schema.optionalKey(ProjectSnapshot.fields.machines),
+  repositories: Schema.optionalKey(ProjectSnapshot.fields.repositories),
+});
+
+export const LocateAnswer = Schema.Struct({
+  matches: Schema.Array(
+    Schema.Struct({
+      ...Struct.pick(Project.fields, ["projectId", "name"]),
+      links: Schema.optionalKey(Project.fields.links),
+      references: Schema.optionalKey(Project.fields.references),
+      records: Schema.optionalKey(Schema.Array(ProjectRecord)),
+      libraryItems: Schema.optionalKey(Count),
+    }),
+  ),
+});
+
+const place = {
+  projectName: Schema.NullOr(Schema.String),
+  machineName: Schema.NullOr(Schema.String),
+  link: Schema.String,
+};
+
+export const listedSession = [
+  "session",
+  "title",
+  "startedBy",
+  "started",
+  "tool",
+  "project",
+  "machine",
+  "startedAt",
+  "activeAt",
+  "folder",
+  "events",
+  "incomplete",
+  "match",
+] as const;
+
+export const SessionsAnswer = Schema.Struct({
+  sessions: Schema.Array(
+    Schema.Struct({
+      ...Struct.pick(SessionList.fields.sessions.value.fields, listedSession),
+      ...place,
+    }),
+  ),
+  before: SessionList.fields.before,
+});
+
+export const SearchAnswer = Schema.Struct({
+  hits: Schema.Array(Schema.Struct({ ...SearchResults.fields.hits.value.fields, ...place })),
+  before: SearchResults.fields.before,
+});
+
+const { at, model, turn, call, name, body } = ToolCall.fields;
+
+const SessionEvent = Schema.Struct({
+  kind: Schema.Literals([
+    "session",
+    "context",
+    "user",
+    "assistant",
+    "developer",
+    "system",
+    "call",
+    "result",
+    "gap",
+    "notice",
+    "usage",
+  ]),
+  at,
+  model,
+  turn,
+  body: Schema.optionalKey(body),
+  call: Schema.optionalKey(call),
+  name: Schema.optionalKey(name),
+});
+
+export const SessionAnswer = Schema.Struct({
+  ...SessionPage.fields,
+  events: Schema.Array(
+    Schema.Struct({
+      ...SessionPage.fields.events.value.fields,
+      event: SessionEvent,
+      next: Schema.optionalKey(Count),
+    }),
+  ),
+  link: Schema.String,
+});
+
+const { duration, ...prompt } = SessionTimeline.fields.prompts.value.fields;
+
+export const TimelineAnswer = Schema.Struct({
+  ...SessionTimeline.fields,
+  prompts: Schema.Array(Schema.Struct({ ...prompt, durationMs: duration, link: Schema.String })),
+});

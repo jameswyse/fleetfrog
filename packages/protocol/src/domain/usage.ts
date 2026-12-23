@@ -5,20 +5,24 @@ import { Amount, Count } from "./count.ts";
 import { HistoryTool, ProjectId, SessionId, TokenCounts, Usage } from "./history.ts";
 import { MachineId } from "./machine.ts";
 
-export const UsageGrouping = Schema.Literals(["project", "machine", "model", "agent", "day"]);
+export const UsageGrouping = Schema.Literals(["agent", "model", "project", "machine", "day"]);
 export type UsageGrouping = typeof UsageGrouping.Type;
 
-export const UsageDay = CalendarDay.check(Schema.isPattern(/^2/u));
+export const UsageDay = CalendarDay.check(
+  Schema.isPattern(/^2/u, { expected: "a day in the year 2000 or later" }),
+);
+
+const expectedTimeZone = { expected: "a time zone name such as Australia/Brisbane" };
 
 export const TimeZoneName = Schema.String.check(
-  Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+/-]*$/),
+  Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+/-]*$/, expectedTimeZone),
   Schema.makeFilter((name) => {
     try {
       return Boolean(new Intl.DateTimeFormat("en", { timeZone: name }));
     } catch {
       return false;
     }
-  }),
+  }, expectedTimeZone),
 );
 
 export const UsageFilters = Schema.Struct({

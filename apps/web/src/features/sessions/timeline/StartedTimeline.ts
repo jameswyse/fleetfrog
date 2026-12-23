@@ -11,12 +11,14 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { LiveProjects } from "../../projects/projectCommands.ts";
+import { plusMeaning } from "../../usage/usageLabels.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
 import { loadedPlaces, noPlaces } from "../sessionList.ts";
 import { ReadPromptTotals, ReadStartedTotals, refreshReader } from "../sessionQueries.ts";
 import { machineName } from "../sessionsView.ts";
 import { sessionGroups } from "./sessionGroups.ts";
 import { sessionName, startedTable } from "./StartedTable.ts";
+import { briefCost } from "./timelineLabels.ts";
 
 const Message = UiSchema.TaggedEnum({ RequestedMore: {}, Retried: {} });
 type Message = typeof Message.Type;
@@ -96,6 +98,7 @@ export const StartedTimeline = Html.component({
           .class("max-w-prose text-xs text-pretty text-ink-muted")
           .children(
             "Each group has its own scale, and a new one starts after 5 minutes with no started session running. A started session’s time includes any wait between its prompts. This session’s row leaves out its work between groups. Its cost, if known, is at the top of the page.",
+            started.value.some(({ cost }) => briefCost(cost).minimum) && ` ${plusMeaning}`,
           ),
         isOutdated([h.queries.started]) &&
           h.p

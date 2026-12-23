@@ -94,7 +94,7 @@ A session that started others shows how many. Open its row to list its subagents
 
 The dashboard shows a session's total tokens in its header. The example contributes 120.
 
-Open Usage and add `?from=2026-12-19&to=2026-12-21` to the address, because the example session has fixed dates. Orchard should show 120 tokens. Choose Orchard to see its models, then use Back to return to every project. Hover over the chart to read one day, or select it and use the arrow keys. View adds columns for input, cache reads, cache writes, output and reasoning.
+Open Usage and add `?from=2026-12-19&to=2026-12-21` to the address, because the example session has fixed dates. Orchard should show 120 tokens. Choose Orchard to see its models, then use Back to return to every project. Hover over the chart to read one day, or select it and use the arrow keys. The table shows input, cache reads and output, and View adds cache writes, reasoning and cache savings.
 
 ## Correct a session's project
 

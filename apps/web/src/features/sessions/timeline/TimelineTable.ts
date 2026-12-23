@@ -6,14 +6,15 @@ import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import { elapsedTicks } from "./axisTicks.ts";
+import { BriefCost } from "./BriefCost.ts";
 import { revealSelected } from "./revealSelected.ts";
 import {
+  costOf,
   describeStart,
   durationOf,
   rowColors,
   rowName,
   rowSummary,
-  shortCost,
 } from "./timelineLabels.ts";
 import { columns, lane, timeAxis } from "./timelineLanes.ts";
 
@@ -65,7 +66,7 @@ export function timelineTable<M>({
   ) => {
     const { key, level, item } = row;
     const duration = durationOf(row);
-    const cost = shortCost(row);
+    const cost = costOf(row);
     const summary = rowSummary(row);
 
     const button = h.button
@@ -165,7 +166,7 @@ export function timelineTable<M>({
         h.td
           .attr("role", "cell")
           .class("text-end whitespace-nowrap text-ink-muted tabular-nums")
-          .children(cost),
+          .children(cost === undefined ? null : BriefCost(h, cost)),
       );
   };
 

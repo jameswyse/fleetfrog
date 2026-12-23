@@ -95,9 +95,13 @@ export const usageColumns = [
   "cacheSaving",
 ] as const;
 export type UsageColumn = (typeof usageColumns)[number];
-export const UsageView = Schema.Struct({ columns: Schema.Array(Schema.Literals(usageColumns)) });
+
+export const UsageView = Schema.Struct({
+  columns: Schema.optionalKey(Schema.Array(Schema.Literals(usageColumns))),
+});
 export type UsageView = typeof UsageView.Type;
-export const defaultUsageView: UsageView = { columns: [] };
+export const defaultUsageView: UsageView = {};
+export const defaultUsageColumns: ReadonlyArray<UsageColumn> = ["input", "cacheRead", "output"];
 
 const preferences = {
   colorScheme: ColorScheme,

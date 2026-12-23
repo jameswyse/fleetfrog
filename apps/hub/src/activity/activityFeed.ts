@@ -40,6 +40,7 @@ export class ActivityFeed extends Context.Service<
       readonly reader: ActivityReader;
       readonly filter: ActivityFilter;
       readonly limit: number;
+      readonly before?: DateTime.Utc;
     }) => Stream.Stream<ActivityPage, StorageError>;
     readonly watchBatch: (
       batchId: BatchId,

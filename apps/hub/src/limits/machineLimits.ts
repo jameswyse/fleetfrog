@@ -21,8 +21,15 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
 
-const readEvery = Duration.minutes(10);
-const longestRest = 6;
+const askAgainAfter = Duration.minutes(10);
+const longestRest = Duration.hours(1);
+
+const readEvery = {
+  codex: Duration.minutes(10),
+  "claude-code": Duration.minutes(10),
+  "grok-build": Duration.hours(1),
+} satisfies Record<typeof LimitTool.Type, Duration.Duration>;
+
 const keptFor = Duration.weeks(1);
 
 const LimitsColumn = JsonColumn(Schema.Array(HeldLimits));
@@ -77,10 +84,10 @@ function settle(limits: HomeLimits, prior: HeldLimits | null, now: DateTime.Utc)
   });
 }
 
-function restsUntil({ triedAt, failures }: HeldLimits) {
+function restsUntil({ tool, triedAt, failures }: HeldLimits) {
   return DateTime.addDuration(
     triedAt,
-    Duration.times(readEvery, Math.min(2 ** failures, longestRest)),
+    Duration.min(Duration.times(readEvery[tool], 2 ** failures), longestRest),
   );
 }
 
@@ -102,7 +109,7 @@ function nextTurn(
 
   return DateTime.max(
     restsUntil(limits),
-    DateTime.addDuration(lastTried, Duration.times(readEvery, ahead.length + 1)),
+    DateTime.addDuration(lastTried, Duration.times(readEvery[limits.tool], ahead.length + 1)),
   );
 }
 
@@ -167,10 +174,10 @@ export const recordLimits = Effect.fnUntraced(
     if (next === undefined || DateTime.isGreaterThan(next.due, now)) {
       yield* save(held);
 
-      const wait = next === undefined ? readEvery : DateTime.distance(now, next.due);
+      const wait = next === undefined ? askAgainAfter : DateTime.distance(now, next.due);
 
       return LimitsTurn.cases.Wait.make({
-        seconds: Math.ceil(Duration.toSeconds(Duration.min(wait, readEvery))),
+        seconds: Math.ceil(Duration.toSeconds(Duration.min(wait, askAgainAfter))),
       });
     }
 

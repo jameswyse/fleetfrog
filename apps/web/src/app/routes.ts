@@ -14,17 +14,22 @@ import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { BodyWindow, HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { ActivityKind } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { FilePath } from "@fleetfrog/protocol/library/libraryFiles";
 import { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 
-const activity = {
+const auditLog = {
+  kinds: Schema.optionalKey(Schema.fromJsonString(Schema.Array(ActivityKind))),
+  people: Schema.optionalKey(Schema.fromJsonString(Schema.Array(UserId))),
   machines: Schema.optionalKey(Schema.fromJsonString(Schema.Array(MachineId))),
   repositories: Schema.optionalKey(Schema.fromJsonString(Schema.Array(RepositoryKey))),
   outcomes: Schema.optionalKey(Schema.fromJsonString(Schema.Array(OutcomeKind))),
+  before: Schema.optionalKey(Schema.DateTimeUtcFromString),
   batch: Schema.optionalKey(BatchId),
 };
 
@@ -160,8 +165,8 @@ export const AppRoute = Route.union({
     },
   }),
   Account: Route.make("/account"),
-  Activity: Route.make("/activity", { search: activity }),
-  Running: Route.make("/activity/running", { search: activity }),
+  RetiredActivity: Route.make("/activity", { search: auditLog }),
+  RetiredRunning: Route.make("/activity/running", { search: auditLog }),
   Trash: Route.make("/trash"),
   Cleanup: Route.make("/cleanup"),
   CleanupArchive: Route.make("/cleanup/archive"),
@@ -172,6 +177,8 @@ export const AppRoute = Route.union({
   ClientSettings: Route.make("/settings/clients"),
   LibrarySettings: Route.make("/settings/library"),
   CleanupSettings: Route.make("/settings/cleanup"),
+  AuditLog: Route.make("/settings/audit-log", { search: auditLog }),
+  Running: Route.make("/settings/audit-log/running", { search: auditLog }),
   Authentication: Route.make("/settings/authentication", { search: { failure } }),
   Users: Route.make("/settings/authentication/users"),
   Oidc: Route.make("/settings/authentication/oidc", {
@@ -204,7 +211,9 @@ export const titles = {
   Home: "Home",
   Repositories: "Repos",
   Account: "Appearance",
-  Activity: "History",
+  RetiredActivity: "Audit log",
+  RetiredRunning: "Running",
+  AuditLog: "Audit log",
   Running: "Running",
   Archive: "Archive",
   Trash: "Trash",

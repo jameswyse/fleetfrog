@@ -134,13 +134,15 @@ test(
         }),
       );
 
-      const notice = Locator.text(`Claude Code usage before ${formatDate("2026-04-01")}`);
+      const warning = button("Usage may be incomplete");
+      yield* play.click(warning);
       yield* play
-        .expect(notice.pipe(Locator.inside(Locator.attr("aria-label", "Overview"))))
+        .expect(Locator.text(`Claude Code usage before ${formatDate("2026-04-01")}`))
         .toExist();
       yield* play.click(button("Show only Orchard"));
       yield* play.expect(button("Show only swift")).toExist();
-      assert.equal(play.root.query(notice), undefined);
+      assert.equal(play.root.query(warning), undefined);
+      assert(play.root.query(button("How cost is estimated")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -270,18 +272,33 @@ for (const { reason, error, tables, notices } of [
 }
 
 test(
-  "extra token columns start hidden, and a chosen one is saved and shows what wasn't reported",
+  "a few token columns start shown, and changing them saves the whole choice, even an empty one",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, saves } = yield* openPage(({ by }) => Effect.succeed(report(by)));
 
-      yield* play.expect(column("Tokens")).toExist();
+      const checkbox = (name: string) => HtmlLocator.role("checkbox", { name });
+      const starting = ["Input", "Cache read", "Output"];
+
+      for (const name of starting) {
+        yield* play.expect(column(name)).toExist();
+      }
+
       yield* play.expect(column("Reasoning")).toBeAbsent();
       yield* play.click(button("View options"));
-      yield* play.click(HtmlLocator.role("checkbox", { name: "Reasoning" }));
+      yield* play.click(checkbox("Reasoning"));
       yield* play.expect(column("Reasoning")).toExist();
       yield* play.expect(Locator.text("Not reported")).toExist();
-      assert.deepEqual(yield* Queue.take(saves), { usage: { columns: ["reasoning"] } });
+      assert.deepEqual(yield* Queue.take(saves), {
+        usage: { columns: ["input", "cacheRead", "output", "reasoning"] },
+      });
+
+      for (const name of [...starting, "Reasoning"]) {
+        yield* play.click(checkbox(name));
+        yield* play.expect(column(name)).toBeAbsent();
+      }
+
+      assert.deepEqual((yield* Queue.takeAll(saves)).at(-1), { usage: { columns: [] } });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -342,6 +359,7 @@ test(
       const outdated = Locator.attr("aria-busy", "true");
 
       yield* play.expect(Locator.text("No usage matches these filters")).toExist();
+      assert(play.root.query(button("Remove provider filter, Codex")));
       assert.equal(play.root.query(outdated), undefined);
 
       const { release } = yield* hub.hold("Usage");
@@ -396,21 +414,23 @@ test(
             { ...counts, id: "codex", cost: null, cacheSaving: null, unpriced: 30 },
           ],
           groups: [
-            { ...counts, id: projectId },
+            { ...counts, id: projectId, cost: 3.556, unpriced: 20 },
             { ...counts, id: null, cost: null, cacheSaving: null, unpriced: 30 },
           ],
         }),
       );
 
+      yield* play.expect(HtmlLocator.role("cell", { name: `At least ${money(3.55)}` })).toExist();
       yield* play.expect(HtmlLocator.role("cell", { name: "Unpriced" })).toExist();
-      yield* play.expect(Locator.text("0.0%", { exact: true })).toBeAbsent();
-      assert(
-        play.root.query(
-          Locator.text(
-            "Cost is in US dollars at API list prices. Leaves out 30 tokens with no known price.",
+      assert.equal(play.root.query(Locator.text("0.0%", { exact: true })), undefined);
+      yield* play.click(button("Some tokens have no price"));
+      yield* play
+        .expect(
+          Locator.text("Cost leaves out 30 tokens with no known price.").pipe(
+            Locator.inside(HtmlLocator.role("dialog")),
           ),
-        ),
-      );
+        )
+        .toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -438,6 +458,35 @@ test(
         "Orchard",
         "No project",
       ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Usage opens on projects and offers groups and filters in the same order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+
+      const groups = button(/./).pipe(
+        Locator.inside(HtmlLocator.role("group", { name: "Group by" })),
+      );
+
+      yield* play.expect(button("Show only Orchard")).toExist();
+      assert.deepEqual(play.root.all(groups).map(Locator.textOf), [
+        "Provider",
+        "Model",
+        "Project",
+        "Machine",
+        "Day",
+      ]);
+
+      yield* play.click(button("Filter"));
+      yield* play.expect(HtmlLocator.role("option", { name: "All providers" })).toExist();
+      assert.deepEqual(
+        play.root.all(HtmlLocator.role("option", { name: /^All / })).map(Locator.textOf),
+        ["All providers", "All models", "All projects", "All machines"],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -8,8 +8,8 @@ import { plural } from "#/ui/plural.ts";
 import { startedCount } from "../sessionRow.ts";
 import { machineName, sessionTitle } from "../sessionsView.ts";
 import { clockTicks } from "./axisTicks.ts";
+import { BriefCost } from "./BriefCost.ts";
 import { lengthOf } from "./sessionGroups.ts";
-import { briefCost } from "./timelineLabels.ts";
 import { columns, lane, timeAxis } from "./timelineLanes.ts";
 
 import type { SessionPlaces } from "../sessionsView.ts";
@@ -193,7 +193,7 @@ function startedRow<M>(
       h.td
         .attr("role", "cell")
         .class(numberCell + "text-ink-muted")
-        .children(briefCost(cost)),
+        .children(BriefCost(h, cost)),
     );
 }
 

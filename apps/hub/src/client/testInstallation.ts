@@ -119,10 +119,17 @@ function* serveInstallation(store: typeof configuredStore) {
 
   const readActivity = (
     cookie: string,
-    { filter, limit = activityPageSize }: { filter?: Partial<ActivityFilter>; limit?: number } = {},
+    {
+      filter,
+      limit = activityPageSize,
+      before,
+    }: { filter?: Partial<ActivityFilter>; limit?: number; before?: DateTime.Utc } = {},
   ) =>
     dashboard
-      .WatchActivity({ filter: { ...everyActivity, ...filter }, limit }, { headers: { cookie } })
+      .WatchActivity(
+        { filter: { ...everyActivity, ...filter }, limit, ...(before && { before }) },
+        { headers: { cookie } },
+      )
       .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
 
   const post = (route: string, cookie: string, body: unknown, owner?: string) =>

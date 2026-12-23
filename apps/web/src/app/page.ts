@@ -1,8 +1,6 @@
 import { Component } from "effect/ui";
 
 import { AccountPage } from "#/features/account/AccountPage.ts";
-import { HistoryPage } from "#/features/activity/HistoryPage.ts";
-import { RunningPage } from "#/features/activity/RunningPage.ts";
 import { ArchivePage } from "#/features/archive/ArchivePage.ts";
 import { FleetPage, type FleetRoute } from "#/features/fleet/FleetPage.ts";
 import { RepositoriesPage } from "#/features/repositories/RepositoriesPage.ts";
@@ -10,6 +8,8 @@ import { SessionsPage, type SessionsPageRoute } from "#/features/sessions/Sessio
 import { AuthenticationSettings } from "#/features/settings/access/AuthenticationSettings.ts";
 import { OidcSettings } from "#/features/settings/access/OidcSettings.ts";
 import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
+import { AuditLogPage } from "#/features/settings/auditLog/AuditLogPage.ts";
+import { RunningPage } from "#/features/settings/auditLog/RunningPage.ts";
 import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts";
 import { ClientSettings } from "#/features/settings/clients/ClientSettings.ts";
 import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts";
@@ -93,7 +93,7 @@ export function page<M>(
   return AppRoute.match(current, {
     Repositories: (route) => RepositoriesPage(h, { key, props: { route } }),
     Account: (route) => AccountPage(h, { key, props: { route } }),
-    Activity: (route) => HistoryPage(h, { key, props: { route } }),
+    AuditLog: (route) => AuditLogPage(h, { key, props: { route } }),
     Running: (route) => RunningPage(h, { key, props: { route } }),
     Archive: (route) => ArchivePage(h, { key, props: { route } }),
     Trash: () => TrashPage(h, { key, props: { owner, admin: user?.role !== "user" } }),
@@ -119,6 +119,8 @@ export function page<M>(
     LibraryItem: library,
     LibraryVersion: library,
     History: () => null,
+    RetiredActivity: () => null,
+    RetiredRunning: () => null,
     Usage: (route) =>
       owner === null
         ? null

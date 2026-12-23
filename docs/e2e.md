@@ -56,7 +56,7 @@ Agents use sandbox configuration, discovery roots, session folders, archives, an
 
 Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. Sessions tests grant a reader access, then search, filter and delete a [synthetic Codex session](../apps/agent/tests/fixtures/codex.jsonl) that the paired agent collects on its own.
 
-The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, Activity and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, and local OIDC. Assertions check real Git state, files, and persisted settings.
+The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, the audit log and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, and local OIDC. Assertions check real Git state, files, and persisted settings.
 
 Live GitHub data, Tailscale, external identity providers, and release downloads and agent self-updates are outside this suite. Keep unit tests for algorithms, schemas, migrations, policy rules, and platform-specific behaviour.
 

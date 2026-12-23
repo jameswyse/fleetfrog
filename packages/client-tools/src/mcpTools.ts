@@ -1,9 +1,10 @@
-import { Cause, Effect, Predicate, Schema } from "effect";
+import { Cause, Effect, Predicate } from "effect";
 import { McpSchema, McpServer } from "effect/ai";
 
 import { clientFailure, internalError, type ClientFailure } from "./clientFailure.ts";
 import { fileOperations } from "./libraryOperations.ts";
 import { operations } from "./operations.ts";
+import { inputJsonSchema, outputJsonSchema } from "./toolJsonSchemas.ts";
 
 import type { Connection } from "./operation.ts";
 
@@ -16,7 +17,8 @@ export const mcpServer = {
 const everyOperation = [...operations, ...fileOperations];
 const additions = new Set<string>(["record", "library-save"]);
 
-const tools = everyOperation.map(({ name, newIds, description, schema }) => {
+const tools = everyOperation.map((operation) => {
+  const { name, newIds, description, schema } = operation;
   const readOnlyHint = newIds.length === 0;
 
   const help = [];
@@ -31,19 +33,11 @@ const tools = everyOperation.map(({ name, newIds, description, schema }) => {
     help.push("Use a hostname for a Jira site and a slug for a Sentry organization.");
   }
 
-  if (name === "history-session") {
-    help.push(
-      "Pass from for the next page. For a long event, use its zero-based ordinal as from and a character offset. Length is the full character count.",
-    );
-  }
-
   return new McpSchema.Tool({
     name,
     description: [description, ...help].join(" "),
-    inputSchema: Schema.decodeUnknownSync(McpSchema.ToolJson)({
-      ...Schema.toJsonSchemaDocument(schema).schema,
-      additionalProperties: false,
-    }),
+    inputSchema: inputJsonSchema(schema),
+    ...("output" in operation && { outputSchema: outputJsonSchema(operation.output) }),
     annotations: McpSchema.ToolAnnotations.make({
       readOnlyHint,
       destructiveHint: !readOnlyHint && !additions.has(name),
