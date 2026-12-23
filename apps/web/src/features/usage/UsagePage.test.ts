@@ -246,6 +246,27 @@ test(
   ),
 );
 
+test(
+  "choosing another range after a failed read keeps the toolbar in use while usage loads",
+  testEffect(() =>
+    Effect.gen(function* () {
+      let reads = 0;
+
+      const { play } = yield* openPage(() =>
+        Effect.suspend(() =>
+          reads++ === 0 ? Effect.fail(new ProjectsUnavailable()) : Effect.never,
+        ),
+      );
+
+      yield* play.expect(HtmlLocator.role("alert")).toExist();
+      yield* play.change(HtmlLocator.role("combobox", { name: "Time range" }), "week");
+      yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+      yield* play.expect(Locator.text("Loading usage…")).toExist();
+      assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 for (const { reason, error, tables, notices } of [
   { reason: "fails keeps the figures", error: new ProjectsUnavailable(), tables: 1, notices: 1 },
   { reason: "the hub refuses removes them", error: new Denied(), tables: 0, notices: 0 },

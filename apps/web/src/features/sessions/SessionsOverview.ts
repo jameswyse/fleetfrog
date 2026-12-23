@@ -1,4 +1,4 @@
-import { Redacted, Schema } from "effect";
+import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -8,7 +8,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { pageLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -80,6 +80,7 @@ const Message = UiSchema.TaggedEnum({
   ToggledSession: { session: SessionId },
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
+  Refined: {},
   Retried: {},
 });
 type Message = typeof Message.Type;
@@ -168,6 +169,7 @@ export const SessionsOverview = Html.component({
     saved: SaveState,
     find: Schema.String,
     refused: Schema.Boolean,
+    refined: Schema.Boolean,
   }),
   message: Message,
   events: Events,
@@ -198,7 +200,12 @@ export const SessionsOverview = Html.component({
       saved: SaveState.Idle(),
       find: "",
       refused: false,
+      refined: false,
     }),
+    onPropsChange: ({ shown, route, text }, previous) =>
+      shown && previous.shown && !Equal.equals([route, text], [previous.route, previous.text])
+        ? Message.Refined()
+        : undefined,
     update: {
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
@@ -234,12 +241,13 @@ export const SessionsOverview = Html.component({
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       RequestedMore: ($) => $.loadMore("sessions"),
       Read: ($, { refused }) => $.evolve({ refused }),
+      Refined: ($) => $.evolve({ refined: true }),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, opened, saved, find, refused }) => {
+    view: (h, { menu, folded, opened, saved, find, refused, refined }) => {
       const { owner, purges, route, text } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -363,7 +371,10 @@ export const SessionsOverview = Html.component({
               h.p.attr("role", "alert").children(describeFailure(failure, "load sessions")),
               Button(h, { onPress: Message.Retried() }).children("Try again"),
             ),
-        failure === undefined && list === null && !nothing && pageLoading(h),
+        failure === undefined &&
+          list === null &&
+          !nothing &&
+          (refined ? PanelLoading(h, "Loading sessions…") : pageLoadingMark(h)),
         list !== null &&
           day !== null &&
           filter !== null &&

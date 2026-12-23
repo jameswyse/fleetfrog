@@ -8,7 +8,7 @@ import { ClientSignInPage } from "#/features/clientSignIn/ClientSignInPage.ts";
 import { AppShell, Reload } from "#/features/shell/AppShell.ts";
 import { CurrentSession, viewer } from "#/rpc/SessionService.ts";
 import { Button } from "#/ui/Button.ts";
-import { pageLoading, settingsLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark, settingsLoadingMark } from "#/ui/Loading.ts";
 
 import { redirectFor } from "./redirectFor.ts";
 import { AppRoute, besideSettingsMenu, titles } from "./routes.ts";
@@ -26,22 +26,22 @@ class ReplaceLocation extends Command.Service<ReplaceLocation>()("web/ReplaceLoc
   );
 }
 
+function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
+  return besideSettingsMenu(route) ? settingsLoadingMark(h) : pageLoadingMark(h);
+}
+
 const Redirect = Html.component({
   name: "Redirect",
-  props: Schema.Struct({ href: Schema.String }),
+  props: Schema.Struct({ href: Schema.String, route: AppRoute }),
   model: Schema.Null,
   message: Schema.Never,
 })
   .make({
-    init: ($) => $.set(null).run(ReplaceLocation.make($.props).pipe(Command.asNoop)),
+    init: ($) => $.set(null).run(ReplaceLocation.make({ href: $.props.href }).pipe(Command.asNoop)),
     update: () => null,
-    view: (h) => pageLoading(h),
+    view: (h) => firstLoading(h, h.props.route),
   })
   .pipe(Component.provide(ReplaceLocation.layer));
-
-function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
-  return besideSettingsMenu(route) ? settingsLoading(h) : pageLoading(h);
-}
 
 function shellKey(route: AppRoute, owner: ReturnType<typeof viewer>) {
   return route._tag === "Authentication" ? "authentication" : (owner ?? "open");
@@ -112,13 +112,13 @@ export const App = Html.component({
     const href = redirectFor(route, state._tag === "SignedIn" ? state.user.role : state._tag, hash);
 
     if (href !== null) {
-      return Redirect(h, { key: href, props: { href } });
+      return Redirect(h, { key: href, props: { href, route } });
     }
 
     if (state._tag === "SignedOut") {
       return route._tag === "Login"
         ? LoginPage(h, { props: { route, methods: state.methods } })
-        : pageLoading(h);
+        : firstLoading(h, route);
     }
 
     if (route._tag === "ClientSignIn" && state._tag !== "Unreachable") {

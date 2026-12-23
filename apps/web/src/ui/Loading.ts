@@ -8,21 +8,23 @@ function loadingMark<M>(h: Html.H<M>, place: LoadingPlace, className: string) {
   return h.div.key("loading").attr("data-loading", place).class(className);
 }
 
-export const pageLoading = <M>(h: Html.H<M>) => loadingMark(h, "page", "");
+export const pageLoadingMark = <M>(h: Html.H<M>) => loadingMark(h, "page", "");
 
-export const settingsLoading = <M>(h: Html.H<M>) => loadingMark(h, "settings", "min-h-32");
+export const settingsLoadingMark = <M>(h: Html.H<M>) => loadingMark(h, "settings", "min-h-32");
 
-export const paneLoading = <M>(h: Html.H<M>, className = "min-h-[50dvh]") =>
+export const paneLoadingMark = <M>(h: Html.H<M>, className = "min-h-[50dvh]") =>
   loadingMark(h, "pane", className);
 
 export function PanelLoading<M>(h: Html.H<M>, label: string, className = "py-10") {
   return h.div
     .key("loading")
     .attr("role", "status")
-    .class("grid place-items-center text-center text-sm text-ink-muted " + className)
     .children(
-      h.p
-        .class("appears-late flex flex-col items-center gap-2.5")
+      h.div
+        .class(
+          "appears-late flex flex-col items-center justify-center gap-2.5 text-center text-sm text-ink-muted " +
+            className,
+        )
         .children(Spinner(h, "", "size-5"), label),
     );
 }
@@ -30,6 +32,6 @@ export function PanelLoading<M>(h: Html.H<M>, label: string, className = "py-10"
 export function LineLoading<M>(h: Html.H<M>, label: string) {
   return h.span
     .key("loading")
-    .attr("role", "status")
-    .children(h.span.class("appears-late flex items-center gap-2").children(Spinner(h), label));
+    .class("appears-late flex items-center gap-2")
+    .children(Spinner(h), label);
 }

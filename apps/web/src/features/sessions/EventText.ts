@@ -107,7 +107,10 @@ const EventWindows = Html.component({
       }
 
       if (!AsyncResult.isSuccess(event)) {
-        return h.p.class("text-sm text-ink-muted").children(LineLoading(h, "Loading…"));
+        return h.p
+          .attr("role", "status")
+          .class("text-sm text-ink-muted")
+          .children(LineLoading(h, "Loading…"));
       }
 
       const { pages, more } = event.value;

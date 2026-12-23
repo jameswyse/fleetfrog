@@ -3,10 +3,12 @@ import { AsyncResult } from "effect/reactivity";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
 import { Spinner } from "#/ui/Button.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 
 import { describeActiveRun, describeBatch } from "../../actions/actionCopy.ts";
 import { BatchDetailPanel } from "./BatchDetailPanel.ts";
@@ -114,18 +116,16 @@ export const RunningPage = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Running"]) }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { runs: { query: LiveRuns, args: () => ({}) } },
+  queries: { fleet: fleetQuery, runs: { query: LiveRuns, args: () => ({}) } },
 }).make({
   init: () => null,
   update: () => null,
   view: (h) => {
     const { route } = h.props;
     const { batch: _, ...filters } = route.search;
-    const { runs } = h.queries;
-
-    const { activeBatches, active } = AsyncResult.isSuccess(runs)
-      ? runs.value
-      : { activeBatches: [], active: [] };
+    const { fleet, runs } = h.queries;
+    const loaded = AsyncResult.isSuccess(runs);
+    const { activeBatches, active } = loaded ? runs.value : { activeBatches: [], active: [] };
 
     const labelFor = runLabels(active);
 
@@ -133,7 +133,9 @@ export const RunningPage = Html.component({
       title: "Running",
       parents: [{ label: "Audit log", href: AppRoute.AuditLog.href({ search: filters }) }],
       content: [
-        activeBatches.length === 0 &&
+        !loaded && waitingForHub(h, fleet, "settings"),
+        loaded &&
+          activeBatches.length === 0 &&
           h.div
             .class("rounded-xl border border-dashed border-line px-5 py-12 text-center text-sm")
             .children(

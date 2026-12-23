@@ -140,7 +140,7 @@ export const RecentSessions = Html.component({
             PanelLoading(
               h,
               "Loading sessions…",
-              "appears-late min-h-108 rounded-xl border border-line bg-surface sm:min-h-83",
+              "min-h-108 rounded-xl border border-line bg-surface sm:min-h-83",
             ),
           sessions !== null &&
             sessions.length > 0 &&

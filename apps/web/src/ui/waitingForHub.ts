@@ -1,6 +1,6 @@
 import { AsyncResult } from "effect/reactivity";
 
-import { pageLoading, settingsLoading } from "./Loading.ts";
+import { pageLoadingMark, settingsLoadingMark } from "./Loading.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -25,7 +25,7 @@ export function waitingForHub<M>(
   switch (status) {
     case "Connecting":
     case "Live":
-      return place === "page" ? pageLoading(h) : settingsLoading(h);
+      return place === "page" ? pageLoadingMark(h) : settingsLoadingMark(h);
     case "Reconnecting":
       return hubNotice(
         h,

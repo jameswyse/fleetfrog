@@ -1,5 +1,5 @@
 import { Icon } from "#/ui/Icon.ts";
-import { paneLoading } from "#/ui/Loading.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -24,4 +24,4 @@ export const previewNotice = <M>(
       action,
     );
 
-export const previewLoading = <M>(h: Html.H<M>) => paneLoading(h, "size-full");
+export const previewLoading = <M>(h: Html.H<M>) => paneLoadingMark(h, "size-full");

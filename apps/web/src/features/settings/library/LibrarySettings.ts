@@ -8,7 +8,7 @@ import { Hub } from "#/rpc/Hub.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
-import { settingsLoading } from "#/ui/Loading.ts";
+import { settingsLoadingMark } from "#/ui/Loading.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import {
   LibrarySettings as Settings,
@@ -167,7 +167,7 @@ export const LibrarySettings = Html.component({
                       .children(
                         "Couldn’t load these settings. FleetFrog tries again every 30 seconds.",
                       )
-                  : settingsLoading(h),
+                  : settingsLoadingMark(h),
               ]
             : [
                 usage.unavailable !== null && unavailableNotice(h, usage.unavailable),

@@ -45,6 +45,13 @@ function reviewList(
     h.p(
       `Each worktree's folder is removed from ${machine}, and its branch moves to the Trash, where you can restore it until you empty it.`,
     ),
+    h.p
+      .attr("role", "status")
+      .class("sr-only")
+      .children(
+        checks.some(({ check }) => check._tag === "Checking") &&
+          h.span.class("appears-late").children("Checking worktrees…"),
+      ),
     h.ul.class("max-h-[50vh] space-y-3 overflow-y-auto overscroll-contain").children(
       checks.map(({ worktree, check }) =>
         h.li

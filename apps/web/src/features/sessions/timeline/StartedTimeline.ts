@@ -6,7 +6,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { Button } from "#/ui/Button.ts";
-import { paneLoading } from "#/ui/Loading.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
@@ -82,7 +82,7 @@ export const StartedTimeline = Html.component({
       }
 
       if (!AsyncResult.isSuccess(started) || !AsyncResult.isSuccess(prompts)) {
-        return paneLoading(h);
+        return paneLoadingMark(h);
       }
 
       if (started.value.length === 0) {

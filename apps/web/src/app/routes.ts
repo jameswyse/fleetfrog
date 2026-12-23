@@ -250,7 +250,7 @@ export const titles = {
 } satisfies Record<AppRoute["_tag"], string>;
 
 export function besideSettingsMenu(route: AppRoute) {
-  return AppRoute.printPath(route).startsWith("/settings/");
+  return /^\/settings(\/|$)/u.test(AppRoute.printPath(route));
 }
 
 export const routing = { routes: AppRoute, restore: false } as const;

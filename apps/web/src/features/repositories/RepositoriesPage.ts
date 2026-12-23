@@ -6,7 +6,7 @@ import { Html, HtmlSubscription } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
-import { pageLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark } from "#/ui/Loading.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 
@@ -189,9 +189,10 @@ export const RepositoriesPage = Html.component({
     view: (h, { narrow }) => {
       const { hub, session, layout } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
+      const heading = h.h1.class("sr-only").children("Repos");
 
       if (!state?.snapshot) {
-        return waitingForHub(h, hub, "page");
+        return h.div(heading, waitingForHub(h, hub, "page"));
       }
 
       const { fleet, receivedAt } = state.snapshot;
@@ -219,7 +220,7 @@ export const RepositoriesPage = Html.component({
       }
 
       if (!AsyncResult.isSuccess(layout)) {
-        return pageLoading(h);
+        return h.div(heading, pageLoadingMark(h));
       }
 
       const { search } = h.props.route;
@@ -246,7 +247,7 @@ export const RepositoriesPage = Html.component({
         .class("flex min-h-0 flex-1 flex-col lg:flex-row")
         .children(
           h.div.class("flex min-h-0 min-w-0 flex-1 flex-col gap-3 px-4 pt-3 pb-4 sm:px-6").children(
-            h.h1.class("sr-only").children("Repos"),
+            heading,
             RepositoryToolbar(h, {
               key: "toolbar",
               props: {

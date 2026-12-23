@@ -8,7 +8,7 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
-import { LineLoading } from "#/ui/Loading.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
@@ -252,16 +252,17 @@ export const ProjectRecords = Html.component({
                   (earlier ? current : current.slice(0, previewSize)).map(row),
                   earlier && previous.map(row),
                 )
-            : !AsyncResult.isFailure(query) &&
-                h.div
-                  .class(
-                    "rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted" +
-                      (loading ? " appears-late" : ""),
-                  )
+            : loading
+              ? PanelLoading(
+                  h,
+                  "Loading records…",
+                  "rounded-xl border border-dashed border-line px-5 py-4",
+                )
+              : !AsyncResult.isFailure(query) &&
+                h.p
+                  .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
                   .children(
-                    loading
-                      ? LineLoading(h, "Loading records…")
-                      : "No records yet. Use record in the CLI or an MCP client to save a decision or result.",
+                    "No records yet. Use record in the CLI or an MCP client to save a decision or result.",
                   ),
           h.p
             .attr("role", "status")

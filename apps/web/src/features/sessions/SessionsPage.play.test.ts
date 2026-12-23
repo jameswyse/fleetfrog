@@ -508,6 +508,28 @@ test(
   ),
 );
 
+test(
+  "searching after a failed load keeps the page in use while sessions load",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list, (opening) =>
+        opening.interruptOnly("Sessions"),
+      );
+
+      yield* play.expect(HtmlLocator.role("alert")).toExist();
+      yield* hub.recover;
+      const answers = yield* hub.hold("Sessions");
+      yield* play.type(searchBox, "pump");
+      yield* pass("300 millis");
+      yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
+      yield* play.expect(Locator.text("Loading sessions…")).toExist();
+      assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
+      yield* answers.release;
+      yield* play.expect(link(/Which pump/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 const startedByPump = button("1 session started by Which pump suits the orchard?");
 const startedByValves = button("1 session started by Compare the valves");
 

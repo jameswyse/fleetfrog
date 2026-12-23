@@ -353,7 +353,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   content: "Loading…";
 }
 
-[data-loading="settings"] ~ * {
+[data-loading="settings"] ~ section {
   visibility: hidden;
 }
 

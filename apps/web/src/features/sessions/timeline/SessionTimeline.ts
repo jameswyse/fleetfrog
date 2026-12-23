@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
-import { paneLoading } from "#/ui/Loading.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
@@ -326,7 +326,7 @@ export const SessionTimeline = Html.component({
                   .children(describeFailure(failureOf(result) ?? null, "load this timeline")),
                 Button(h, { onPress: Message.Retried() }).children("Try again"),
               ),
-          AsyncResult.isInitial(result) && paneLoading(h),
+          AsyncResult.isInitial(result) && paneLoadingMark(h),
           isOutdated([h.queries.steps]) &&
             h.p
               .key("outdated")

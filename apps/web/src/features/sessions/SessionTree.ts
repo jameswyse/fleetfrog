@@ -124,7 +124,7 @@ const StartedSessions = Html.component({
                     .class(row + nestingAt(depth).row)
                     .children(
                       failure === undefined
-                        ? LineLoading(h, "Loading sessions…")
+                        ? h.p.attr("role", "status").children(LineLoading(h, "Loading sessions…"))
                         : [
                             h.p.attr("role", "alert").children("Couldn’t load sessions."),
                             Button(h, { size: "compact", onPress: Message.Retried() }).children(

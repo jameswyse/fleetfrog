@@ -11,7 +11,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
-import { pageLoading, paneLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
@@ -416,7 +416,7 @@ export const SessionReader = Html.component({
           panel: [
             backLink,
             failure === undefined
-              ? pageLoading(h)
+              ? pageLoadingMark(h)
               : h.div
                   .key("failure")
                   .class("space-y-3")
@@ -785,7 +785,7 @@ export const SessionReader = Html.component({
                 earlier ? "Show the previous prompt" : "Show the start of the session",
               ),
           loaded === null
-            ? !timed && (opened ? paneLoading(h) : pageLoading(h))
+            ? !timed && (opened ? paneLoadingMark(h) : pageLoadingMark(h))
             : loaded.items.length === 0
               ? h.p
                   .key("empty")

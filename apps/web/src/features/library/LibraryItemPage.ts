@@ -8,7 +8,7 @@ import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { pageLoading, paneLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
@@ -410,7 +410,7 @@ export const LibraryItemPage = Html.component({
             .children(
               h.div
                 .class(frameClass + frameSize)
-                .children(opened ? paneLoading(h, "size-full") : pageLoading(h)),
+                .children(opened ? paneLoadingMark(h, "size-full") : pageLoadingMark(h)),
             ),
         );
       }

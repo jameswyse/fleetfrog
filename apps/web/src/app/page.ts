@@ -16,7 +16,7 @@ import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts"
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
 import { TrashPage } from "#/features/trash/TrashPage.ts";
-import { pageLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark } from "#/ui/Loading.ts";
 
 import { AppRoute } from "./routes.ts";
 
@@ -44,7 +44,7 @@ function opening<M>(h: Html.H<M>, name: string, { _tag }: Component.Lazy.Result)
         .attr("role", "alert")
         .class("flex-1 content-center p-4 text-center text-sm")
         .children(`Couldn't load ${name}. Reload the page to try again.`)
-    : pageLoading(h);
+    : pageLoadingMark(h);
 }
 
 export function page<M>(

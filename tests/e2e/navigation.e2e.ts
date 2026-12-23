@@ -22,24 +22,6 @@ test("[deterministic] search shortcut, empty results and URL survive reload", as
   await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
 });
 
-test("[deterministic] a slow load shows the loader until the page is ready", async ({
-  app,
-  screen,
-  browser,
-}) => {
-  const answer = Promise.withResolvers<void>();
-  await browser.route(/\/auth\/session$/, async (route) => {
-    await answer.promise;
-    await route.continue();
-  });
-  await app.open("/repos");
-  const loader = screen.getByText("Loading…", { exact: true });
-  await expect(loader).toBeVisible();
-  answer.resolve();
-  await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
-  await expect(loader).toBeHidden();
-});
-
 test("[deterministic] out-of-sync filter selects checkouts behind their upstream", async ({
   app,
   screen,

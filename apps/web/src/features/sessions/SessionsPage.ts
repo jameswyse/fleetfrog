@@ -64,14 +64,6 @@ export const SessionsPage = Html.component({
 
       const failure = count === null ? failureOf(purges) : undefined;
 
-      const alert =
-        failure !== undefined &&
-        h.p
-          .key("failure")
-          .attr("role", "alert")
-          .class("px-4 pt-4 text-sm text-danger sm:px-8")
-          .children(describeFailure(failure, "load sessions"));
-
       const page = h.div.class("flex flex-1 flex-col");
 
       const heading = h.h1
@@ -80,7 +72,14 @@ export const SessionsPage = Html.component({
         .children("Sessions");
 
       if (failure !== undefined) {
-        return page.children(alert, heading);
+        return page.children(
+          h.p
+            .key("failure")
+            .attr("role", "alert")
+            .class("px-4 pt-4 text-sm text-danger sm:px-8")
+            .children(describeFailure(failure, "load sessions")),
+          heading,
+        );
       }
 
       return route._tag === "Session"

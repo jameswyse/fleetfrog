@@ -7,7 +7,7 @@ import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { AgentIcon } from "#/ui/AgentIcon.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
-import { pageLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark } from "#/ui/Loading.ts";
 import { Now } from "#/ui/RelativeTime.ts";
 import { creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
 
@@ -131,7 +131,7 @@ export const LimitsStrip = Html.component({
         h.props.holdsPage &&
         (AsyncResult.isInitial(h.queries.limits) || AsyncResult.isInitial(now))
       ) {
-        return pageLoading(h);
+        return pageLoadingMark(h);
       }
 
       if (!limits?.length || !AsyncResult.isSuccess(now)) {

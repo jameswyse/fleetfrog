@@ -1,4 +1,4 @@
-import { Redacted, Schema } from "effect";
+import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
@@ -8,7 +8,7 @@ import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { pageLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -58,6 +58,7 @@ const Message = UiSchema.TaggedEnum({
   Folded: { folded: Schema.Boolean },
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
+  Refined: {},
   Retried: {},
   OpenedAdd: {},
   ClosedAdd: {},
@@ -91,6 +92,7 @@ export const LibraryOverview = Html.component({
     saved: SaveState,
     find: Schema.String,
     refused: Schema.Boolean,
+    refined: Schema.Boolean,
     adding: Schema.Boolean,
   }),
   message: Message,
@@ -122,10 +124,22 @@ export const LibraryOverview = Html.component({
       saved: SaveState.Idle(),
       find: "",
       refused: false,
+      refined: false,
       adding: false,
     }),
-    onPropsChange: ({ shown }, previous) =>
-      previous.shown && !shown ? Message.ClosedAdd() : undefined,
+    onPropsChange: ({ shown, overview, text }, previous) => {
+      if (!previous.shown) {
+        return undefined;
+      }
+
+      if (!shown) {
+        return Message.ClosedAdd();
+      }
+
+      return Equal.equals([overview, text], [previous.overview, previous.text])
+        ? undefined
+        : Message.Refined();
+    },
     update: {
       ChoseType: ($, { selection }) =>
         $.run(narrow($.props.overview, { type: selection ?? undefined })),
@@ -159,6 +173,7 @@ export const LibraryOverview = Html.component({
       Folded: ($, { folded }) => $.evolve({ folded }),
       RequestedMore: ($) => $.loadMore("items"),
       Read: ($, { refused }) => $.evolve({ refused }),
+      Refined: ($) => $.evolve({ refined: true }),
       Retried: ($) => $.run(refreshLibrary.make({})),
       OpenedAdd: ($) => $.evolve({ adding: true, menu: null }),
       ClosedAdd: ($) => $.evolve({ adding: false }),
@@ -170,7 +185,7 @@ export const LibraryOverview = Html.component({
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, saved, find, refused, adding }) => {
+    view: (h, { menu, folded, saved, find, refused, refined, adding }) => {
       const { overview, text } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
@@ -310,7 +325,9 @@ export const LibraryOverview = Html.component({
           onRetry: Message.Retried(),
         }),
         failed,
-        failure === undefined && list === null && pageLoading(h),
+        failure === undefined &&
+          list === null &&
+          (refined ? PanelLoading(h, "Loading the Library…") : pageLoadingMark(h)),
         list !== null &&
           list.items.length > 0 &&
           (view.layout === "grid"

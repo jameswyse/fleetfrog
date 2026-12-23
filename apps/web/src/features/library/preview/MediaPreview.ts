@@ -5,10 +5,10 @@ import { Html } from "effect/ui/html";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { kinds } from "../libraryTypes.ts";
-import { previewNotice } from "./previewNotice.ts";
+import { previewLoading, previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 
-const Message = UiSchema.TaggedEnum({ Failed: {} });
+const Message = UiSchema.TaggedEnum({ Loaded: {}, Failed: {} });
 const Events = UiSchema.TaggedEnum({ Failed: {} });
 
 export const MediaPreview = Html.component({
@@ -21,16 +21,19 @@ export const MediaPreview = Html.component({
     kind: LibraryKind,
     place: PreviewPlace,
   }),
-  model: Schema.Struct({ failed: Schema.Boolean }),
+  model: Schema.Struct({ state: Schema.Literals(["Loading", "Loaded", "Failed"]) }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ failed: false }),
-  update: { Failed: ($) => $.evolve({ failed: true }).emit(Events.Failed()) },
-  view: (h, { failed }) => {
+  init: () => ({ state: "Loading" }),
+  update: {
+    Loaded: ($) => $.evolve({ state: "Loaded" }),
+    Failed: ($) => $.evolve({ state: "Failed" }).emit(Events.Failed()),
+  },
+  view: (h, { state }) => {
     const { source, format, label, fileName, kind, place } = h.props;
 
-    if (failed) {
+    if (state === "Failed") {
       return previewNotice(
         h,
         kinds[kind].icon,
@@ -40,14 +43,15 @@ export const MediaPreview = Html.component({
     }
 
     return format === "image"
-      ? h.div
-          .class("size-full p-3")
-          .children(
-            h.img
-              .attrs({ src: source, alt: label, decoding: "async" })
-              .on("error", Message.Failed())
-              .class("size-full object-contain"),
-          )
+      ? h.div.class("relative size-full p-3").children(
+          state === "Loading" &&
+            h.div.key("opening").class("absolute inset-0").children(previewLoading(h)),
+          h.img
+            .attrs({ src: source, alt: label, decoding: "async" })
+            .on("load", Message.Loaded())
+            .on("error", Message.Failed())
+            .class("size-full object-contain" + (state === "Loading" ? " invisible" : "")),
+        )
       : h.video
           .attrs({
             src: source,

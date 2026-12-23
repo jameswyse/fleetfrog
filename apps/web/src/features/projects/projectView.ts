@@ -4,7 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Dialog } from "#/ui/Dialog.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
-import { pageLoading } from "#/ui/Loading.ts";
+import { pageLoadingMark } from "#/ui/Loading.ts";
 
 import {
   Message,
@@ -153,7 +153,7 @@ export function projectView<OverviewServices, SidebarServices, UsageServices, Ed
   if (snapshot === null) {
     return h.div
       .class("flex flex-1 flex-col items-center justify-center px-4 py-16 text-center text-sm")
-      .children(title, feedback, loading && pageLoading(h));
+      .children(title, feedback, loading && pageLoadingMark(h));
   }
 
   const deleting = page._tag === "Delete" && projectId !== null;
