@@ -70,6 +70,19 @@ impl Program {
         }
     }
 
+    pub async fn output(mut self) -> io::Result<String> {
+        self.input.take();
+
+        let mut output = String::new();
+
+        while let Some(line) = self.output.next_line().await? {
+            output.push_str(&line);
+            output.push('\n');
+        }
+
+        Ok(output)
+    }
+
     pub async fn finish(mut self) {
         self.input.take();
         let output = async { while let Ok(Some(_)) = self.output.next_line().await {} };

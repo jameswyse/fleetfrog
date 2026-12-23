@@ -26,7 +26,14 @@ const LimitReset = Schema.Struct({
 });
 export type LimitReset = typeof LimitReset.Type;
 
-export const LimitTool = Schema.Literals(["codex", "claude-code"]);
+const LimitSpending = Schema.Struct({
+  used: Amount,
+  limit: Schema.NullOr(Amount),
+  currency: Schema.String.check(Schema.isPattern(/^[A-Z]{3}$/)),
+});
+export type LimitSpending = typeof LimitSpending.Type;
+
+export const LimitTool = Schema.Literals(["codex", "claude-code", "grok-build"]);
 
 const home = { tool: LimitTool, home: Schema.String };
 
@@ -35,6 +42,7 @@ const reading = {
   windows: ReportedList(LimitWindow),
   credits: Schema.optionalKey(LimitCredits),
   resets: Schema.optionalKey(ReportedList(LimitReset)),
+  payAsYouGo: Schema.optionalKey(LimitSpending),
 };
 
 export const HomeLimits = Schema.TaggedUnion({

@@ -268,7 +268,7 @@ function form(h: H, model: Model, data: ProjectSnapshot | null, client: ClientGr
             h.p
               .class("text-ink-muted")
               .children(
-                "Includes prompts, tool results and usage. Access to sessions in all projects also shares your Claude Code and Codex plan limits and credits. Readers need access to every project the hub recorded for a session. Older hubs kept only the original and current projects.",
+                "Includes prompts, tool results and usage. Access to sessions in all projects also shares your Claude Code, Codex and Grok Build plan limits, credits and spending. Readers need access to every project the hub recorded for a session. Older hubs kept only the original and current projects.",
               ),
           )
         : h.p
