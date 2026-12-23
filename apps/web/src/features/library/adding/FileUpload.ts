@@ -1,0 +1,44 @@
+import { Context, Effect, Layer, Schema } from "effect";
+
+import { LibraryUploadError } from "@fleetfrog/protocol/library/libraryItem";
+
+export class UploadInterrupted extends Schema.TaggedError<
+  UploadInterrupted,
+  { readonly brand: unique symbol }
+>()("UploadInterrupted", { cause: Schema.Defect() }) {}
+
+const decodeRefusal = Schema.decodeUnknownEffect(Schema.fromJsonString(LibraryUploadError));
+
+const refusal = (request: XMLHttpRequest) =>
+  decodeRefusal(request.responseText).pipe(
+    Effect.mapError((cause) => new UploadInterrupted({ cause })),
+    Effect.flatMap(Effect.fail),
+  );
+
+export interface FileToSend {
+  readonly address: string;
+  readonly file: File;
+  readonly onProgress: (sentBytes: number) => void;
+}
+
+const send = ({ address, file, onProgress }: FileToSend) =>
+  Effect.callback<void, LibraryUploadError | UploadInterrupted>((resume) => {
+    const request = new XMLHttpRequest();
+    request.open("PUT", address);
+    request.upload.addEventListener("progress", ({ loaded }) => onProgress(loaded));
+    request.addEventListener("load", () => {
+      resume(request.status === 200 ? Effect.void : refusal(request));
+    });
+    request.addEventListener("error", () => {
+      resume(Effect.fail(new UploadInterrupted({ cause: "The connection was lost." })));
+    });
+    request.send(file);
+
+    return Effect.sync(() => request.abort());
+  });
+
+export class FileUpload extends Context.Service<FileUpload, { readonly send: typeof send }>()(
+  "web/FileUpload",
+) {
+  static readonly layer = Layer.succeed(this, { send: Effect.fn("FileUpload.send")(send) });
+}

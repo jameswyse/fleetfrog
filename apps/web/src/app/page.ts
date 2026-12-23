@@ -13,6 +13,7 @@ import { OidcSettings } from "#/features/settings/access/OidcSettings.ts";
 import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
 import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts";
 import { ClientSettings } from "#/features/settings/clients/ClientSettings.ts";
+import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts";
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
 
@@ -101,6 +102,7 @@ export function page<M>(
     SessionSettings: () =>
       user &&
       h.div.key(key).children(SessionSettings(h, { owner: user.id, admin: user.role === "admin" })),
+    LibrarySettings: () => owner && LibrarySettings(h, { key, props: { owner } }),
     ClientSettings: () => owner && h.div(ClientSettings(h, { key, props: { owner } })),
     Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
     Users: (route) => UsersSettings(h, { key, props: { route } }),
@@ -114,6 +116,7 @@ export function page<M>(
     Sessions: sessions,
     Session: sessions,
     Library: library,
+    LibraryTrash: library,
     LibraryItem: library,
     LibraryVersion: library,
     History: () => null,
