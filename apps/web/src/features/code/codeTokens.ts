@@ -29,7 +29,12 @@ const colours: { readonly [Token in ShjToken]?: CodeColour } = {
 const isGrammar = (value: unknown): value is ShjLanguageData =>
   Array.isArray(value) || (Predicate.hasProperty(value, "sub") && Array.isArray(value.sub));
 
-const languages = Record.filter({ ...grammars, "leanpub-md": grammars.leanpubMd }, isGrammar);
+const readsQuickly = Struct.omit({ ...grammars, "leanpub-md": grammars.leanpubMd }, [
+  "html",
+  "xml",
+]);
+
+const languages = Record.filter(readsQuickly, isGrammar);
 const grammarNames = new Map(Object.entries(languages));
 
 const otherNames = new Map(
@@ -42,7 +47,6 @@ const otherNames = new Map(
     dockerfile: "docker",
     golang: "go",
     h: "c",
-    htm: "html",
     javascript: "js",
     json5: "json",
     jsonc: "json",
@@ -58,13 +62,10 @@ const otherNames = new Map(
     rust: "rs",
     sh: "bash",
     shell: "bash",
-    svelte: "html",
-    svg: "xml",
     swift: "java",
     trace: "plain",
     tsx: "ts",
     typescript: "ts",
-    vue: "html",
     yml: "yaml",
     zsh: "bash",
   }),

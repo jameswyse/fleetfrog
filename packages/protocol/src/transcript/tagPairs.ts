@@ -75,7 +75,7 @@ function tagsOn({ from, text }: SourceLine, line: number): ReadonlyArray<Tag> {
 export function findTagPairs(
   lines: ReadonlyArray<SourceLine>,
   fences: ReadonlyMap<number, Fence>,
-  { cut }: { readonly cut: boolean },
+  { cut, nextWord }: { readonly cut: boolean; readonly nextWord: (at: number) => number },
 ): ReadonlyArray<TagPair> {
   const pairs: Array<TagPair> = [];
   const waiting: Array<Tag> = [];
@@ -141,8 +141,7 @@ export function findTagPairs(
     const end = { from: last.to, to: last.to, line: lines.length };
 
     for (const open of waiting) {
-      const opening = lines[open.line];
-      const startsLine = opening?.text.slice(0, open.from - opening.from).trim() === "";
+      const startsLine = nextWord(lines[open.line]?.from ?? 0) === open.from;
 
       if (startsLine && !isMarkup(open.name, open.attributes)) {
         pair(open, end);

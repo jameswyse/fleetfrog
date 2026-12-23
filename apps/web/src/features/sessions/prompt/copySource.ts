@@ -17,6 +17,25 @@ function positionIn(element: HTMLElement, node: Node, offset: number) {
   return Math.min(Number(from) + before.toString().length, Number(to));
 }
 
+function holdsSelection(element: HTMLElement, range: Range) {
+  if (!range.intersectsNode(element)) {
+    return false;
+  }
+
+  const held = document.createRange();
+  held.selectNodeContents(element);
+
+  if (element.contains(range.startContainer)) {
+    held.setStart(range.startContainer, range.startOffset);
+  }
+
+  if (element.contains(range.endContainer)) {
+    held.setEnd(range.endContainer, range.endOffset);
+  }
+
+  return held.toString() !== "";
+}
+
 function reachesPast(body: HTMLElement, { endContainer, endOffset }: Range) {
   if (body.contains(endContainer)) {
     return false;
@@ -43,7 +62,7 @@ function selectedSource(body: HTMLElement, source: string) {
   }
 
   const leaves = Array.from(body.querySelectorAll<HTMLElement>(leaf));
-  const selected = leaves.filter((element) => range.intersectsNode(element));
+  const selected = leaves.filter((element) => holdsSelection(element, range));
 
   const [first] = selected;
   const last = selected.at(-1);

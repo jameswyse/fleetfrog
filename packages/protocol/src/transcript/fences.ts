@@ -13,10 +13,24 @@ export function findFences(lines: ReadonlyArray<SourceLine>): ReadonlyMap<number
   const fences = new Map<number, Fence>();
   const neverClosed = new Map<string, number>();
 
+  const closers = lines.flatMap(({ text }, index) => {
+    const marker = closing.exec(text)?.[1];
+
+    return marker === undefined ? [] : [{ index, marker }];
+  });
+
+  let nextCloser = 0;
+
   const closedBy = (first: number, marker: string) => {
-    for (let index = first + 1; index < lines.length; index++) {
-      if (closing.exec(lines[index]?.text ?? "")?.[1]?.startsWith(marker)) {
-        return index;
+    while ((closers[nextCloser]?.index ?? Number.POSITIVE_INFINITY) <= first) {
+      nextCloser++;
+    }
+
+    for (let at = nextCloser; at < closers.length; at++) {
+      const closer = closers[at];
+
+      if (closer?.marker.startsWith(marker)) {
+        return closer.index;
       }
     }
 

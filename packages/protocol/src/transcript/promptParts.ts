@@ -1,6 +1,12 @@
 import { findFences, type Fence } from "./fences.ts";
 import { pastedCodeFinder } from "./pastedCode.ts";
-import { isBlank, sourceLines, type SourceLine, type SourceRange } from "./sourceLines.ts";
+import {
+  isBlank,
+  sourceLines,
+  wordFinder,
+  type SourceLine,
+  type SourceRange,
+} from "./sourceLines.ts";
 import { findTagPairs, mayBeField, type TagPair } from "./tagPairs.ts";
 
 export type PromptPart =
@@ -46,7 +52,8 @@ export function promptParts(
 ): ReadonlyArray<PromptPart> {
   const lines = sourceLines(source);
   const fences = findFences(lines);
-  const pairs = findTagPairs(lines, fences, { cut });
+  const nextWord = wordFinder(source);
+  const pairs = findTagPairs(lines, fences, { cut, nextWord });
   let nextPair = 0;
 
   const linesWithin = ({ from, to }: SourceRange) => {
@@ -143,15 +150,18 @@ export function promptParts(
     const { open, close, firstLine, lastLine, markup } = pair;
     const line = lines[firstLine];
     const lineStart = Math.max(line?.from ?? 0, cursor);
-    const startsLine = source.slice(lineStart, open.from).trim() === "";
+    const lineEnd = line?.to ?? end;
+    const startsLine = nextWord(lineStart) >= open.from;
 
     if (firstLine !== lastLine) {
-      const endsLine = source.slice(open.to, line?.to).trim() === "";
+      const endsLine = nextWord(open.to) >= lineEnd;
 
       return startsLine || (endsLine && !markup);
     }
 
-    return startsLine && /^\s*(?:<|$)/.test(source.slice(close.to, Math.min(line?.to ?? end, end)));
+    const after = nextWord(close.to);
+
+    return startsLine && (after >= Math.min(lineEnd, end) || source[after] === "<");
   };
 
   const partsOf = (range: SourceRange, depth: number): ReadonlyArray<PromptPart> => {

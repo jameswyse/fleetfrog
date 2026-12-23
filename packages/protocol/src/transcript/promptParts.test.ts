@@ -258,7 +258,17 @@ test("a long prompt written to be slow is still read within the time limit", () 
     (piece) => `${piece.repeat(many * 5)}x\``,
   );
 
-  for (const source of [...lines, ...unbroken]) {
+  const spaces = "\t".repeat(many * 20);
+
+  const shorterFences = Array.from({ length: 400 }, (_, index) => `${"`".repeat(403 - index)}x\n`);
+
+  const repeated = [
+    spaces + "<a-b>".repeat(many * 4),
+    `${spaces}x${"<a-b/>".repeat(many * 4)}`,
+    shorterFences.join("") + "\n".repeat(many * 20),
+  ];
+
+  for (const source of [...lines, ...unbroken, ...repeated]) {
     const parts = promptParts(source, { cut: true });
     assert.notEqual(parts.length, 0, source.slice(0, 10));
   }
