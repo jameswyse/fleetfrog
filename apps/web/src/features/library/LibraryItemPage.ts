@@ -212,7 +212,7 @@ export const LibraryItemPage = Html.component({
                     }),
                     h.span
                       .class(
-                        "w-28 text-center text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
+                        "w-24 text-center text-[0.8125rem] leading-tight text-ink-muted tabular-nums",
                       )
                       .children(position),
                     step(h, { label: "Next item", item: around?.next ?? null, forward: true }),

@@ -188,6 +188,7 @@
  */
 @layer base {
   html {
+    scrollbar-gutter: stable;
     background: var(--canvas);
     color: var(--ink);
     font-family: ui-sans-serif, system-ui, sans-serif;
