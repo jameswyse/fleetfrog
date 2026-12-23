@@ -128,7 +128,7 @@ export function SuggestedActions<M>(
 
   return h.section
     .attr("aria-label", "Suggested actions")
-    .class("rounded-xl border border-line")
+    .class("overflow-hidden rounded-xl border border-line bg-surface")
     .children(
       h.ul.class("divide-y divide-line").children(
         problems.map(({ tree, problem }) =>

@@ -120,15 +120,12 @@ test(
       });
 
       const unlisted = HtmlLocator.role("button", {
-        name: "Show the worktree at /home/dev/Projects/shop-orphan, which has orphan checked out",
+        name: "orphan is checked out at /home/dev/Projects/shop-orphan, which FleetFrog doesn't list",
       });
 
       yield* play.expect(listed).toBeDisabled(false);
       yield* play.expect(unlisted).toBeDisabled();
-      assert.equal(
-        play.root.get(unlisted).attrs?.title,
-        "FleetFrog doesn't list the worktree at /home/dev/Projects/shop-orphan.",
-      );
+      assert(play.root.query(Locator.text("FleetFrog doesn't list this worktree.")));
       assert(play.root.query(Locator.text("shop-feature", { exact: true })));
       assert(play.root.query(Locator.text("shop-orphan", { exact: true })));
 
@@ -162,10 +159,6 @@ test(
       const blocked = yield* HtmlPlay.make(SwitchBranchMenu, mergeProps);
       yield* blocked.click(trigger);
       yield* blocked.expect(localBranch).toBeDisabled();
-      assert.equal(
-        blocked.root.get(localBranch).attrs?.title,
-        "A merge is in progress. Finish or abort it first",
-      );
       assert(
         blocked.root.query(
           Locator.text(

@@ -1,10 +1,4 @@
-import { randomBytes } from "node:crypto";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import path from "node:path";
-import { fileURLToPath } from "node:url";
-
-import { installation, unusedPorts } from "./installation.ts";
+import { step, temporaryInstallations } from "./installation.ts";
 import {
   checkOrchard,
   machineConnects,
@@ -20,37 +14,8 @@ if (image === undefined) {
   throw new Error("Name the hub image to test, such as pnpm test:compose fleetfrog-hub:test.");
 }
 
-const id = `fleetfrog-test-${process.pid}`;
-const directory = mkdtempSync(path.join(tmpdir(), `${id}-`));
-
-const settings = {
-  image,
-  composeFile: fileURLToPath(new URL("../../compose.yaml", import.meta.url)),
-  directory,
-  ports: await unusedPorts(),
-  databasePassword: `${randomBytes(16).toString("hex")} #$'/@:%`,
-};
-
-async function step<A>(description: string, run: () => A | Promise<A>) {
-  const started = performance.now();
-  const result = await run();
-  process.stdout.write(`${description} (${Math.round(performance.now() - started)} ms)\n`);
-
-  return result;
-}
-
-const hub = installation({ ...settings, name: id });
-const restored = installation({ ...settings, name: `${id}-restored` });
-
-process.once("exit", () => {
-  hub.remove();
-  restored.remove();
-  rmSync(directory, { recursive: true });
-});
-
-for (const signal of ["SIGINT", "SIGTERM"] as const) {
-  process.once(signal, () => process.exit(1));
-}
+const { directory, install } = await temporaryInstallations();
+const hub = install("fresh", image);
 
 await step("The hub started on an empty database", hub.start);
 
@@ -61,16 +26,20 @@ const orchard = await step("Its owner set up an account and saved a project and 
 await using _machine = await pairMachine(hub, orchard, directory);
 await step("A machine paired and connected", () => machineConnects(hub, orchard));
 
-for (const service of ["hub", "postgres"]) {
+for (const [service, revision] of [
+  ["hub", 1],
+  ["postgres", 2],
+] as const) {
   hub.compose(["kill", service]);
   await step(`The installation recovered from a killed ${service}`, async () => {
-    hub.start();
-    await checkOrchard(hub, orchard);
+    await hub.start();
+    await checkOrchard(hub, orchard, revision);
     await machineConnects(hub, orchard);
   });
 }
 
 const backup = await step("The installation was backed up", () => {
+  hub.compose(["exec", "-T", "hub", "fleetfrog-hub", "set-up-code"]);
   hub.compose(["stop", "hub"]);
 
   return {
@@ -89,6 +58,8 @@ const backup = await step("The installation was backed up", () => {
 });
 
 hub.compose(["down"]);
+
+const restored = install("restored", image);
 
 await step("A second installation restored the backup", async () => {
   restored.compose(["up", "--detach", "--wait", "postgres"]);
@@ -111,8 +82,8 @@ await step("A second installation restored the backup", async () => {
     backup.files,
   );
   reviewRestoredAccess(restored);
-  restored.start();
+  await restored.start();
   const signedInAgain = { ...orchard, cookie: await recoverOwner(restored) };
-  await checkOrchard(restored, signedInAgain);
+  await checkOrchard(restored, signedInAgain, 3);
   await machineConnects(restored, signedInAgain);
 });

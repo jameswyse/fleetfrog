@@ -74,7 +74,7 @@ function uploads(ingest: HistoryIngest["Service"]) {
 
 export const setup = Effect.gen(function* () {
   const hub = yield* installationWithMachine;
-  const { rpc, signIn, grant, scan } = hub;
+  const { signIn, grant, scan, setSessionAccess } = hub;
   const owner = yield* signIn("owner");
   const editor = yield* grant(owner, "edit");
   const reader = yield* grant(owner, "read");
@@ -107,8 +107,7 @@ export const setup = Effect.gen(function* () {
   const session = SessionId.make(randomUUID());
   const key = { version: 4, tool: "codex", session, subagent: null } as const;
   const position = { pieces: 0, chain: "" };
-  const permit = { _tag: "Permit", grant: reader.id, read: true };
-  assert.equal((yield* rpc(owner, permit)).outcome, "Success");
+  yield* setSessionAccess(owner, reader.id, true);
 
   return {
     ...hub,
@@ -126,7 +125,6 @@ export const setup = Effect.gen(function* () {
     key,
     claude: { ...key, tool: "claude-code" } as const,
     position,
-    permit,
   };
 });
 

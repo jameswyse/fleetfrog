@@ -95,7 +95,7 @@ export const colourCode = Mount.make(
                 );
 
                 return yield* Effect.never;
-              }).pipe(Effect.scoped),
+              }).pipe(Effect.scoped, Effect.ignoreCause({ log: true })),
             )
           : Stream.empty,
       ),

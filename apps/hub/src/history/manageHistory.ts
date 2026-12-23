@@ -5,7 +5,7 @@ import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineCollection, PurgeReceipt } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
-import { AuditLog, nameOf } from "../activity/auditLog.ts";
+import { AuditLog } from "../activity/auditLog.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
 import { recordingsOfConversation } from "./copies/conversationCopies.ts";
@@ -21,45 +21,6 @@ export const checkHistoryAccess = Effect.fnUntraced(function* () {
   const [enabled] = yield* sql`select 1 from history_access where not quarantined for share`;
 
   return yield* enabled ? Effect.void : Effect.fail(denied);
-});
-
-const decodePermitted = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ label: Schema.NullOr(Schema.String), changed: Schema.Boolean })),
-);
-
-export const permitHistory = Effect.fnUntraced(function* (
-  owner: UserId,
-  input: HistoryChange["Permit"],
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const audit = yield* AuditLog;
-
-  const [updated] = yield* sql`with before as (
-      select id,history_read from project_grants where id=${input.grant} and owner=${owner} for update
-    )
-    update project_grants g set history_read=${input.read}, revision=revision+1
-      from before where g.id=before.id and g.owner=${owner} and (label is null or not ${input.read})
-      returning g.label,before.history_read<>${input.read} as changed`.pipe(
-    Effect.flatMap(decodePermitted),
-  );
-
-  if (!updated) {
-    return yield* denied;
-  }
-
-  if (updated.changed) {
-    yield* audit.recordForOwner({
-      owner,
-      by: { grant: null },
-      event: { _tag: "ClientChanged" },
-      detail: {
-        ...nameOf(updated.label),
-        sessionAccess: input.read,
-      },
-    });
-  }
-
-  return { grant: input.grant, read: input.read };
 });
 
 export const moveSession = Effect.fnUntraced(function* (
