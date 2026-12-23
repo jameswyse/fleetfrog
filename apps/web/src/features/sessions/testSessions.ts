@@ -726,7 +726,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       makeOwnerClient(() =>
         Effect.succeed({
           request,
-          watch: () => client("WatchProjects", {}).pipe(Stream.orDie),
+          watch: () => client("WatchProjects", {}),
           save: () => Effect.die("Unexpected project change"),
           arrange: () => Effect.die("Unexpected directory change"),
         }),

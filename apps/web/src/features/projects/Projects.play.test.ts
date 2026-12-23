@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Ref, Schema, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Latch, Layer, Ref, Schema, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -222,6 +222,7 @@ test(
       yield* play.click(button("Edit Garden"));
       yield* play.type(name, "Allotment");
       yield* SubscriptionRef.set(state, null);
+      yield* TestHost.settle;
       yield* SubscriptionRef.set(state, holding([other, projectId]));
       yield* TestClock.adjust("3 seconds");
       yield* play.submit(Locator.tag("form"));
@@ -897,6 +898,116 @@ test(
       history.go(-1);
       yield* TestHost.settle;
       assert.deepEqual(opened(), ["Overview"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const renamed = (name: string, revision: number): Snapshot => ({
+  ...snapshot,
+  projects: snapshot.projects.map((project) =>
+    project.projectId === other ? { ...project, name, revision } : project,
+  ),
+});
+
+const countedProjects = Effect.gen(function* () {
+  const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
+  const reachable = yield* Latch.make(true);
+  const open = yield* Ref.make(0);
+
+  const watch = () =>
+    Stream.unwrap(
+      Effect.acquireRelease(
+        Ref.update(open, (count) => count + 1),
+        () => Ref.update(open, (count) => count - 1),
+      ).pipe(Effect.andThen(Latch.await(reachable)), Effect.as(SubscriptionRef.changes(state))),
+    );
+
+  return { state, reachable, open, watch };
+});
+
+test(
+  "a background tab gives its connection back, and keeps its page until it has caught up",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { state, reachable, open, watch } = yield* countedProjects;
+
+      const { play } = yield* openPage(
+        projectLayer({ watch, save: () => Effect.die("Unexpected project change") }),
+      );
+
+      yield* TestHost.settle;
+      const before = play.root.text();
+      assert.equal(yield* Ref.get(open), 1);
+
+      yield* TestHost.setVisible(false);
+      yield* TestHost.settle;
+      assert.equal(yield* Ref.get(open), 0);
+      assert.equal(play.root.text(), before);
+
+      yield* SubscriptionRef.set(state, renamed("Garden", 2));
+      yield* Latch.close(reachable);
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert.equal(yield* Ref.get(open), 1);
+      assert.equal(play.root.text(), before);
+
+      yield* Latch.open(reachable);
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("heading", { name: "Garden" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a tab opened in the background loads its page and gives its connection back",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, watch } = yield* countedProjects;
+      yield* TestHost.setVisible(false);
+
+      const { play } = yield* openPage(
+        projectLayer({ watch, save: () => Effect.die("Unexpected project change") }),
+      );
+
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("heading", { name: "Orchard" })).toExist();
+      assert.equal(yield* Ref.get(open), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a change the hub confirms after you leave the tab shows as saved when you return",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { state, watch } = yield* countedProjects;
+      const confirmed = yield* Deferred.make<void>();
+
+      const { play } = yield* openPage(
+        projectLayer({
+          watch,
+          save: ({ commandId, projectId: id }) =>
+            Deferred.await(confirmed).pipe(
+              Effect.as({ projectId: id, commandId, revision: 2, status: "Saved" as const }),
+            ),
+        }),
+      );
+
+      yield* play.click("Edit project");
+      yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
+      yield* play.click("Save changes");
+      yield* TestHost.setVisible(false);
+      yield* TestHost.settle;
+      yield* SubscriptionRef.set(state, renamed("Garden", 2));
+      yield* Deferred.succeed(confirmed, undefined);
+      yield* TestHost.settle;
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      yield* play.expect(HtmlLocator.role("heading", { name: "Garden" })).toExist();
+      yield* play.click(button("Edit project"));
+      assert(play.root.query(HtmlLocator.role("dialog", { name: "Edit project" })));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
