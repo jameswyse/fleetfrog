@@ -2,13 +2,17 @@ import { createHash } from "node:crypto";
 
 import { chatPath, chatViewerPath } from "@fleetfrog/protocol/library/shownItem";
 
+import { frogArt } from "./frog.ts";
+
 const styles = `
       .page { position: fixed; inset: 0; overflow: auto; background: light-dark(#f4f6f4, #111311); color: light-dark(#1b1c1b, #e5e9e5); font: 14px/1.43 ui-sans-serif, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
       .page > div { min-height: 100%; display: grid; }
       .page p, .page h1 { margin: 0; }
       .page .muted { color: light-dark(#5c605c, #9fa89f); }
-      .page .loading { display: flex; align-items: center; justify-content: center; gap: 8px; animation: appear 0s 0.5s both; }
-      .page .spinner { box-sizing: border-box; width: 12px; height: 12px; border: 2px solid; border-inline-end-color: transparent; border-radius: 50%; opacity: 0.7; }
+      .page .loading { display: grid; place-content: center; justify-items: center; gap: 14px; padding-top: 44px; animation: appear 300ms ease-out 1s both, reveal 1ms linear 1s both; }
+      .page .spinner, .page .frog { grid-area: 1 / 1; }
+      .page .spinner { box-sizing: border-box; width: 64px; height: 64px; border: 3px solid light-dark(#1f68bc2e, #6ea0e12e); border-top-color: light-dark(#1f68bc, #6ea0e1); border-radius: 50%; }
+      .page .frog { place-self: center; width: 34px; }
       .page .notice { box-sizing: border-box; display: grid; place-content: center; justify-items: center; gap: 12px; padding: 24px; text-align: center; }
       .page h1 { font-size: 16px; line-height: 1.5; font-weight: 600; }
       .page .notice p { max-width: 384px; overflow-wrap: anywhere; }
@@ -17,7 +21,8 @@ const styles = `
       .page [hidden] { display: none; }
       @media (hover: hover) { .page button:hover { background: light-dark(#fafcfa, #1e221e); } }
       @media (prefers-reduced-motion: no-preference) { .page .spinner { animation: spin 1s linear infinite; } }
-      @keyframes appear { from { visibility: hidden; } }
+      @keyframes appear { from { opacity: 0; } }
+      @keyframes reveal { from { visibility: hidden; } }
       @keyframes spin { to { rotate: 1turn; } }
     `;
 
@@ -77,7 +82,7 @@ export const itemPageHtml = (origin: string) => `<!doctype html>
   <body>
     <main class="page">
       <div role="status">
-        <p class="loading muted"><span class="spinner" aria-hidden="true"></span>Loading…</p>
+        <p class="loading muted"><span class="spinner" aria-hidden="true"></span><svg class="frog" viewBox="0 3 158 119" aria-hidden="true">${frogArt}</svg>Loading…</p>
         <div class="notice" hidden>
           <svg class="muted" width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <path d="M10.94 5.274A7 7 0 0 1 15.71 10h1.79a4.5 4.5 0 0 1 4.222 6.057" />
