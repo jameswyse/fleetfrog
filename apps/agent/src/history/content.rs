@@ -24,33 +24,71 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     .unwrap()
 });
 
+const PASSWORD: &str = "password|passwd|passphrase|\
+    (?:db|database|sql|smtp|mail|ftp|ldap|admin|root|user)_(?:pwd|pass)";
+
+/// A character a value can hold after its first.
+const VALUE: &str = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b]"#;
+
+/// The first character of a value that isn't a path or another option.
+const VALUE_START: &str = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b/.~|-]"#;
+
+/// A password in quotes, which can hold spaces and needs no digit.
+static QUOTED_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(&format!(
+        r#"(?x)
+        (?P<before>
+            (?:
+                (?i:{PASSWORD})\\*["'`]?[\ \t]*(?:=>|:?=|:)|
+                --(?:password|passphrase)[\ \t]
+            )
+            [\ \t]*\\*["']
+        )
+        {VALUE_START}(?:{VALUE}|\ ){{5,}}
+        (?P<after>\\*["'])"#
+    ))
+    .unwrap()
+});
+
+/// The value of `PASSWORD=value` or `--password value`, which a shell takes as it's written, so it
+/// needs no digit. A call such as `PASSWORD=read()` isn't one.
+static PLAIN_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
+    let environment = PASSWORD.to_uppercase();
+
+    Regex::new(&format!(
+        r#"(?x)
+        (?P<before>(?:{environment})=|--(?:password|passphrase)[\ \t=]+)
+        {VALUE_START}{VALUE}{{5,}}
+        (?P<after>[\s"'`\\;&|)]|$)"#
+    ))
+    .unwrap()
+});
+
 /// A word with a letter and a digit that follows `before` and doesn't start as a path does.
 fn credential_after(before: &str) -> String {
     let first = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b/.~]"#;
-    let other = r#"[^\s"'`\\(){}\[\]<>,;$&\x1b]"#;
     format!(
         "(?x)(?P<before>{before})
-        (?:{first}{other}*)?(?:[A-Za-z]{other}*[0-9]|[0-9]{other}*[A-Za-z]){other}*"
+        (?:{first}{VALUE}*)?(?:[A-Za-z]{VALUE}*[0-9]|[0-9]{VALUE}*[A-Za-z]){VALUE}*"
     )
 }
 
 static NAMED: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&credential_after(
+    Regex::new(&credential_after(&format!(
         r#"(?i:
             (?:
                 (?:api|auth|access|private|encryption)[_-]?key|client-key-data|
-                secret(?:[_-]?key(?:[_-]base)?)?|token|password|passwd|passphrase|
-                (?:db|database|sql|smtp|mail|ftp|ldap|admin|root|user)_(?:pwd|pass)|
+                secret(?:[_-]?key(?:[_-]base)?)?|token|{PASSWORD}|
                 authorization|["']auth
             )
             \\*["'`]?[\ \t]*(?:=>|:?=|:)[\ \t]*|
             --(?:[a-z-]+[_-])?(?:password|passphrase|token|(?:api|auth)[_-]?key|secret)[\ \t]+|
             aws_secret_access_key[\ \t]+|
-            authorization[^a-z0-9]{1,8}basic[\ \t]+|
+            authorization[^a-z0-9]{{1,8}}basic[\ \t]+|
             bearer[\ \t]+|
             (?-i:-u|--user)[\ \t]+["']?[^\s:]+:
-        )(?:\\*["'`])?"#,
-    ))
+        )(?:\\*["'`])?"#
+    )))
     .unwrap()
 });
 
@@ -87,6 +125,8 @@ pub(super) fn clean(text: &str) -> String {
     let mut cleaned = text.replace('\0', "�");
     for credential in [
         &KNOWN_TOKEN,
+        &QUOTED_PASSWORD,
+        &PLAIN_PASSWORD,
         &NAMED,
         &PASSWORD_FLAG,
         &URL_PASSWORD,
@@ -176,6 +216,17 @@ mod tests {
             r#"const token = Headers.get(headers, "authorization").pipe("#,
             "password = getpass()\nconnect(password=password)",
             r#"<input type="password" name="token" placeholder="Password">"#,
+            "connect({ password: options.password, user })",
+            "password: databasePassword",
+            r#"getpass("Password: ") or fail("No password given")"#,
+            "PASSWORD=getPassword()",
+            "PGPASSWORD=$DB_PASSWORD psql",
+            "DB_PASSWORD=<your password>",
+            "MYSQL_ALLOW_EMPTY_PASSWORD=yes",
+            r#"{ first_pass: "optimise", second_pass: "inline calls" }"#,
+            "options='--username --password --no-auth-cache'",
+            "psql --no-password orchard",
+            "Use --password or sign in first.",
             "if token != current_token:\n    retry()",
             "cookie: string;",
             "request(path, { headers: { cookie: owner } })",
@@ -262,6 +313,13 @@ mod tests {
                 "",
             ),
             ("db --password ", "hunter2", " --verbose"),
+            ("db --password ", "correct-horse", " --verbose"),
+            ("db --password '", "correct horse", "' --verbose"),
+            ("PGPASSWORD=", "correct-horse", " psql -h db.test"),
+            ("POSTGRES_PASSWORD=", "orchard!", "\nWORKERS=4"),
+            ("  password: '", "correct horse battery", "' # main"),
+            (r#"{"password":""#, "correct horse 1", r#"","status":200}"#),
+            (r#"{\"dbPassword\": \""#, "correct-horse", r#"\"}"#),
             ("sentry-cli --auth-token ", "hunter2", " releases list"),
             ("aws configure set aws_secret_access_key ", "hunter2", ""),
             ("export AWS_SECRET_ACCESS_KEY=", "hunter2", ""),
@@ -335,6 +393,9 @@ mod tests {
             "docker login --token a1 ",
             "cookie: a; token=a1 ",
             r#"{"login":"robin","email":"robin@example.test","api_key":"k3y4abc9"},"#,
+            r#"password: "correct horse "#,
+            "PASSWORD=orchards,",
+            "--password 'orchard ",
         ] {
             let started = Instant::now();
             clean(&repeated.repeat(200_000 / repeated.len()));
