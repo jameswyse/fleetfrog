@@ -36,10 +36,12 @@ const capabilities: AgentCapabilities = {
   allowedTiers: ["git", "cleanup", "sessions"],
   policyReadable: true,
   updatesItself: false,
+  refreshesLimits: true,
 };
 
 const usageInterval = Duration.minutes(1);
 const limitsInterval = Duration.minutes(10);
+const limitsReadTime = Duration.seconds(2);
 const inspectionTime = Duration.millis(700);
 const concurrentActions = 3;
 
@@ -120,6 +122,10 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
       ),
   );
 
+  const reportLimits = DateTime.now.pipe(
+    Effect.flatMap((now) => send(client.ReportLimits({ homes: sampleLimits(machine.spec, now) }))),
+  );
+
   const handle = (command: HubCommand) =>
     HubCommand.match(command, {
       Configure: (next) => {
@@ -130,6 +136,8 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
         return publish;
       },
       Refresh: () => publish,
+      RefreshLimits: () =>
+        reportLimits.pipe(Effect.delay(limitsReadTime), Effect.forkScoped, Effect.asVoid),
       RunAction: ({ runId, request }) =>
         FiberMap.run(runs, runId, runAction(runId, request)).pipe(Effect.asVoid),
       CancelAction: ({ runId }) => FiberMap.remove(runs, runId),
@@ -157,10 +165,6 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
   yield* sendHeartbeat.pipe(
     Effect.repeat(Schedule.spaced(Duration.seconds(heartbeatSeconds))),
     Effect.forkScoped,
-  );
-
-  const reportLimits = DateTime.now.pipe(
-    Effect.flatMap((now) => send(client.ReportLimits({ homes: sampleLimits(machine.spec, now) }))),
   );
 
   yield* reportLimits.pipe(Effect.repeat(Schedule.spaced(limitsInterval)), Effect.forkScoped);

@@ -173,16 +173,17 @@ impl State {
     }
 }
 
-enum Configuring {
-    Once,
-    AfterTurningCollectionOff,
+enum Sending {
+    Configuration,
+    ConfigurationAfterTurningCollectionOff,
+    LimitsRefresh,
 }
 
 pub struct World {
     home: PathBuf,
     state: Arc<Mutex<State>>,
     changed: watch::Sender<()>,
-    configured: watch::Sender<Configuring>,
+    sending: watch::Sender<Sending>,
     agent: Option<Child>,
 }
 
@@ -211,16 +212,16 @@ impl World {
             home,
             state: Arc::default(),
             changed: watch::channel(()).0,
-            configured: watch::channel(Configuring::Once).0,
+            sending: watch::channel(Sending::Configuration).0,
             agent: None,
         };
         world.collect(&["codex", "claude-code"]);
         let state = world.state.clone();
         let changed = world.changed.clone();
-        let configured = world.configured.clone();
+        let sending = world.sending.clone();
         tokio::spawn(async move {
             while let Ok((socket, _)) = listener.accept().await {
-                serve(socket, &state, &changed, configured.subscribe()).await;
+                serve(socket, &state, &changed, sending.subscribe()).await;
             }
         });
         world
@@ -263,12 +264,16 @@ impl World {
     }
 
     pub fn configure(&self) {
-        self.configured.send_replace(Configuring::Once);
+        self.sending.send_replace(Sending::Configuration);
     }
 
     pub fn check_again(&self) {
-        self.configured
-            .send_replace(Configuring::AfterTurningCollectionOff);
+        self.sending
+            .send_replace(Sending::ConfigurationAfterTurningCollectionOff);
+    }
+
+    pub fn refresh_limits(&self) {
+        self.sending.send_replace(Sending::LimitsRefresh);
     }
 
     pub fn command(&self, arguments: &[&str]) -> Command {
@@ -387,7 +392,7 @@ async fn serve(
     socket: TcpStream,
     state: &Mutex<State>,
     changed: &watch::Sender<()>,
-    mut configured: watch::Receiver<Configuring>,
+    mut sending: watch::Receiver<Sending>,
 ) {
     let mut socket = accept_async(socket).await.unwrap();
     let mut commands = None;
@@ -395,15 +400,16 @@ async fn serve(
     loop {
         let frame = tokio::select! {
             frame = socket.next() => frame,
-            Ok(()) = configured.changed(), if commands.is_some() => {
+            Ok(()) = sending.changed(), if commands.is_some() => {
                 let configuration = state.lock().unwrap().configuration.clone();
-                let values = match *configured.borrow_and_update() {
-                    Configuring::Once => vec![configuration],
-                    Configuring::AfterTurningCollectionOff => {
+                let values = match *sending.borrow_and_update() {
+                    Sending::Configuration => vec![configuration],
+                    Sending::ConfigurationAfterTurningCollectionOff => {
                         let mut off = configuration.clone();
                         off["collectSessions"] = json!([]);
                         vec![off, configuration]
                     }
+                    Sending::LimitsRefresh => vec![json!({"_tag": "RefreshLimits"})],
                 };
                 let chunk = json!({"_tag":"Chunk","requestId":commands,"values":values});
                 if socket.send(Message::text(chunk.to_string())).await.is_err() {
@@ -420,7 +426,7 @@ async fn serve(
             "Ping" => json!({"_tag":"Pong"}),
             "Request" if request["tag"] == "Connect" => {
                 commands = Some(request["id"].clone());
-                configured.mark_changed();
+                sending.mark_changed();
                 continue;
             }
             "Request" => {

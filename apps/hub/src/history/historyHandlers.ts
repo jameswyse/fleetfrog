@@ -1,10 +1,12 @@
 import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
+import { AgentSessions } from "../agents/agentSessions.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
-import { readLimits, readPlanLimits } from "../limits/machineLimits.ts";
+import { askForLimits, readLimits, readPlanLimits } from "../limits/machineLimits.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
@@ -39,6 +41,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
   Effect.gen(function* () {
     const store = yield* ProjectStore;
     const sql = yield* SqlClient.SqlClient;
+    const agents = yield* AgentSessions;
 
     const read = <A, E>(run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>) =>
       sql
@@ -93,7 +96,21 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       CollectionCounts: () => manage(collectionCounts, "read"),
       RepositoriesWithoutProject: () => manage(repositoriesWithoutProject, "read"),
       PlanLimits: () => read(readPlanLimits),
-      Limits: () => manage(readLimits, "read"),
+      Limits: () =>
+        agents.online.pipe(
+          Effect.flatMap((online) => manage((owner) => readLimits(owner, online), "read")),
+        ),
+      RefreshLimits: () =>
+        Effect.gen(function* () {
+          const online = yield* agents.online;
+          const machines = yield* manage((owner) => askForLimits(owner, online));
+
+          yield* Effect.forEach(
+            machines,
+            (machine) => agents.send(machine, HubCommand.cases.RefreshLimits.make({})),
+            { discard: true },
+          );
+        }),
       Purge: (input) => manage((owner) => purgeSession(owner, input)),
       Permit: (input) => manage((owner) => permitHistory(owner, input)),
       Move: (input) =>

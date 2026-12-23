@@ -8,6 +8,7 @@ import type {
   LimitCredits,
   LimitReset,
   LimitSpending,
+  LimitsCheck,
   LimitWindow,
 } from "@fleetfrog/protocol/domain/limits";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -121,6 +122,33 @@ export function describeAvailableResets(resets: readonly LimitReset[], now: numb
       },
     })),
   };
+}
+
+export function describeCheck(check: LimitsCheck, agent: string) {
+  switch (check) {
+    case "ready":
+      return null;
+    case "reading":
+      return { short: "Checking…", full: `Checking ${agent}.` };
+    case "failed":
+      return { short: "Couldn’t check", full: `Couldn’t check ${agent}.` };
+    case "machine-offline":
+      return {
+        short: "Machine offline",
+        full: `Couldn’t check ${agent} because its machine is offline.`,
+      };
+    case "agent-outdated":
+      return {
+        short: "Agent out of date",
+        full: `Update the FleetFrog agent to refresh ${agent}.`,
+      };
+
+    default: {
+      const _exhaustive: never = check;
+
+      return _exhaustive;
+    }
+  }
 }
 
 function describePlaces(

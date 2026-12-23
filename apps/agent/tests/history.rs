@@ -1567,6 +1567,9 @@ fn read_grok() -> Answer {
     Answer::Reply(json!({"_tag": "Read", "home": 0}))
 }
 
+const GROK_SIGNED_IN: &str =
+    r#"{"isAuthenticated": true, "userInfo": {"userId": 7, "email": "robin@example.test"}}"#;
+
 const GROK_USAGE: &str = r#"{
   "status": "ok",
   "plan": "Heron",
@@ -1586,11 +1589,7 @@ async fn a_signed_in_grok_reports_its_limit_without_the_email_address() {
             .is_some_and(|limits| limits["homes"][0]["_tag"] == "Read")
     };
 
-    world.write(
-        "answers/whoami.json",
-        r#"{"isAuthenticated": true, "userInfo": {"userId": 7, "email": "robin@example.test"}}"#,
-        0,
-    );
+    world.write("answers/whoami.json", GROK_SIGNED_IN, 0);
     world.write("answers/usage.json", GROK_USAGE, 0);
     world.state().limits_answers.push_back(read_grok());
     world.start();
@@ -1621,6 +1620,37 @@ async fn a_signed_out_grok_has_no_limit_and_is_not_asked_for_one() {
                 .is_some_and(|limits| limits["homes"][0]["_tag"] == "NoLimits")
         })
         .await;
+}
+
+#[tokio::test]
+async fn a_refresh_reads_the_limit_without_waiting_for_the_next_check() {
+    let mut world = world_with_grok_session().await;
+    let reports = |state: &support::State| {
+        let tags = state.requests.iter();
+
+        tags.filter(|tag| *tag == "ReportLimits").count()
+    };
+
+    world.write("answers/whoami.json", GROK_SIGNED_IN, 0);
+    world.write("answers/usage.json", GROK_USAGE, 0);
+    world.state().limits_answers.extend([
+        Answer::Reply(json!({"_tag": "Wait", "seconds": 600})),
+        read_grok(),
+    ]);
+    world.start();
+    world
+        .until("the agent is told to wait", |state| reports(state) == 1)
+        .await;
+
+    world.refresh_limits();
+    world
+        .until("the limit is reported", |state| reports(state) == 3)
+        .await;
+
+    assert_eq!(
+        world.state().limits.as_ref().unwrap()["homes"][0]["_tag"],
+        "Read"
+    );
 }
 
 #[tokio::test]

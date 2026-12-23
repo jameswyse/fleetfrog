@@ -1,6 +1,6 @@
 import { DateTime, Effect, Layer, Stream } from "effect";
 import { TestClock } from "effect/testing";
-import { HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -13,7 +13,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { snapshot } from "../projects/testProjects.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { describeSpending } from "./limitsView.ts";
-import { ReadLimits } from "./readLimits.ts";
+import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 
 import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
 
@@ -21,6 +21,7 @@ const account: AccountLimits = {
   tool: "claude-code",
   plan: "Ultra",
   readAt: DateTime.makeUnsafe(0),
+  check: "ready",
   homes: [
     { machine: MachineId.make("00000000-0000-4000-8000-000000000001"), home: "/pond/.claude" },
   ],
@@ -30,10 +31,14 @@ const account: AccountLimits = {
   ],
 };
 
-const showing = (limits: Effect.Effect<readonly AccountLimits[], ProjectsUnavailable>) =>
+const showing = (
+  limits: Effect.Effect<readonly AccountLimits[], ProjectsUnavailable>,
+  refresh: Effect.Effect<{ readonly asked: boolean }> = Effect.succeed({ asked: true }),
+) =>
   Layer.build(
     Layer.mergeAll(
       ReadLimits.toLayer(() => limits),
+      RefreshLimits.toLayer(() => refresh),
       LiveProjects.toLayer(() => Stream.make(snapshot).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
     ),
@@ -159,6 +164,84 @@ test(
       yield* play.expect(Locator.text("42% used")).toExist();
       assert(!play.root.query(Locator.text("Credits")));
       assert(!play.root.query(Locator.text("available")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const refreshButton = HtmlLocator.role("button", { name: "Refresh" });
+
+test(
+  "a refresh shows each new reading as it arrives, and says why an account couldn't be read",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const grok: AccountLimits = { ...account, tool: "grok-build", plan: "Heron" };
+      const codex: AccountLimits = { ...account, tool: "codex", plan: "Pro" };
+
+      let limits: readonly AccountLimits[] = [
+        account,
+        codex,
+        { ...grok, check: "machine-offline" },
+      ];
+
+      const context = yield* showing(
+        Effect.sync(() => limits),
+        Effect.sync(() => {
+          limits = [
+            { ...account, check: "reading" },
+            { ...codex, check: "reading" },
+            { ...grok, check: "machine-offline" },
+          ];
+
+          return { asked: true };
+        }),
+      );
+
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.expect(Locator.text("Grok Build")).toExist();
+      yield* play.expect(Locator.text("Machine offline")).toBeAbsent();
+
+      yield* play.click(refreshButton);
+      yield* play.expect(Locator.text("Machine offline")).toExist();
+      yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", "true");
+
+      limits = [
+        { ...account, windows: [{ minutes: 300, name: null, usedPercent: 88, resetsAt: null }] },
+        { ...codex, check: "failed" },
+        { ...grok, check: "machine-offline" },
+      ];
+      yield* TestClock.adjust("2 seconds");
+
+      yield* play.expect(Locator.text("88% used")).toExist();
+      yield* play.expect(Locator.text("Couldn’t check", { exact: true })).toExist();
+      yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
+      assert(
+        play.root.query(
+          Locator.text(
+            "Couldn’t check Codex. Couldn’t check Grok Build because its machine is offline.",
+          ),
+        ),
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a refresh the hub never received says so and keeps the last reading",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const context = yield* showing(Effect.succeed([account]), Effect.succeed({ asked: false }));
+
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.click(refreshButton);
+      yield* play.expect(Locator.text("Couldn’t refresh")).toExist();
+      yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
+      assert(play.root.query(Locator.text("42% used")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
