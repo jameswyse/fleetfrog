@@ -72,6 +72,7 @@ Decided on 23/12/2026. Each has its own pull request.
 - **One Trash.** It opens from the account menu and holds the repositories that admins moved to the trash and the Library items you deleted. Archive stays a link from Repos.
 - **Audit log.** Activity becomes a page in Settings that also records changes to projects, Library items, clients, accounts, sign-in and collection, and keeps them for a year. Admins see that someone changed a project or a Library item, but not its name. The header still shows actions that are running.
 - **Plan limits in full.** The Usage page shows each plan's current name, any credits left and the limit resets available with their expiry dates, wherever the agent's own tools report them.
+- **An easier Usage page.** Costs line up in the table when some prices are missing, the filters run from provider to day, the notes beside the chart move out of its way and the table opens with more columns.
 - **Library items in a chat.** Try one image, one video and one 3D model in T3 Code on a computer and a phone before building the rest. See [showing an item in a chat](library.md#showing-an-item-in-a-chat).
 
 ## Decisions to make first

@@ -93,7 +93,7 @@ Public links need a separate address, so that a public page never shares one wit
 
 ## Who can do what
 
-Every account has its own private Library, including people who aren't admins. Nobody else can open its items, and an admin sees only that someone changed one.
+Every account has its own private Library, including people who aren't admins. Nobody else can open its items.
 
 | Action                     | You in the dashboard | Client that can edit | Client that can only read |
 | -------------------------- | -------------------- | -------------------- | ------------------------- |
