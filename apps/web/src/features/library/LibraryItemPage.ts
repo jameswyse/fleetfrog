@@ -10,6 +10,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { LibraryPreview } from "@fleetfrog/protocol/library/libraryItem";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -31,6 +32,7 @@ import { listArgs } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
 import { kinds } from "./libraryTypes.ts";
 import { FilePreview, frameClass, frameSize } from "./preview/FilePreview.ts";
+import { SaveItemPicture } from "./SaveItemPicture.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 import type { View } from "effect/ui";
@@ -41,7 +43,11 @@ import type { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 export const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
 export type ItemRoute = typeof ItemRoute.Type;
 
-const Message = UiSchema.TaggedEnum({ ChoseFile: { path: Schema.String }, Retried: {} });
+const Message = UiSchema.TaggedEnum({
+  ChoseFile: { path: Schema.String },
+  Pictured: { item: LibraryPreview },
+  Retried: {},
+});
 type Message = typeof Message.Type;
 
 const iconButton =
@@ -137,6 +143,8 @@ export const LibraryItemPage = Html.component({
     update: {
       ChoseFile: ($, { path }) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, { file: path }).pipe(Command.asNoop)),
+      Pictured: ($, { item }) =>
+        $.run(SaveItemPicture.make({ owner: $.props.owner, ...item }).pipe(Command.asNoop)),
       Retried: ($) => $.run(refreshItem.make({})),
     },
     head: ({ queries }) => {
@@ -333,8 +341,16 @@ export const LibraryItemPage = Html.component({
                 path,
                 files: item.shown.files,
                 available,
+                wantsPicture:
+                  !item.shown.preview && item.trashedAt === null && path === item.shown.lead.path,
               },
-              onEmit: { ChoseFile: (chosen) => Message.ChoseFile({ path: chosen.path }) },
+              onEmit: {
+                ChoseFile: (chosen) => Message.ChoseFile({ path: chosen.path }),
+                Pictured: ({ image }) =>
+                  Message.Pictured({
+                    item: { item: item.item, version: item.shown.version, image },
+                  }),
+              },
             }),
             h.aside
               .key("details")
@@ -364,5 +380,6 @@ export const LibraryItemPage = Html.component({
       ReadItem.layer,
       ReadNeighbours.layer,
       ReadStatus.layer,
+      SaveItemPicture.layer,
     ]),
   );

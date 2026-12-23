@@ -6,6 +6,8 @@ import {
   version,
 } from "pdfjs-dist";
 
+import { pictureHeight, pictureWidth, takePicture } from "../takePicture.ts";
+
 const files = `/assets/pdfjs-${version}/`;
 
 GlobalWorkerOptions.workerSrc = `${files}build/pdf.worker.min.mjs`;
@@ -13,6 +15,7 @@ GlobalWorkerOptions.workerSrc = `${files}build/pdf.worker.min.mjs`;
 const largestCanvas = 16_000_000;
 const largestImage = 64_000_000;
 const nearby = "150% 0px";
+const paper = { width: 320, top: 19 };
 
 const pageClass =
   "relative mx-auto w-full max-w-4xl overflow-hidden rounded-sm bg-[white] shadow-sm outline-1 outline-line";
@@ -83,6 +86,22 @@ function drawPage(pdf: PDFDocumentProxy, number: number, box: HTMLElement) {
     },
     clear,
   };
+}
+
+async function pictureFirstPage(pdf: PDFDocumentProxy, page: Document) {
+  const first = await pdf.getPage(1);
+  const { width: pageWidth } = first.getViewport({ scale: 1 });
+  const viewport = first.getViewport({ scale: paper.width / pageWidth });
+  const sheet = page.createElement("canvas");
+  sheet.width = paper.width;
+  sheet.height = Math.max(1, Math.min(pictureHeight - paper.top, Math.floor(viewport.height)));
+  await first.render({ canvas: sheet, viewport }).promise;
+  const picture = page.createElement("canvas");
+  picture.width = pictureWidth;
+  picture.height = pictureHeight;
+  picture.getContext("2d")?.drawImage(sheet, (pictureWidth - paper.width) / 2, paper.top);
+
+  return takePicture(picture);
 }
 
 export async function drawPdf(address: string, container: HTMLElement, signal: AbortSignal) {
@@ -160,5 +179,5 @@ export async function drawPdf(address: string, container: HTMLElement, signal: A
     { once: true },
   );
 
-  return pdf.numPages;
+  return { picture: () => pictureFirstPage(pdf, page) };
 }

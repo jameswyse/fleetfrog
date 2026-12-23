@@ -10,6 +10,7 @@ import {
 } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
+import { pictureHeight, pictureWidth, takePicture } from "../takePicture.ts";
 import { readModel, type ModelFormat } from "./readModel.ts";
 
 export const modelViews = {
@@ -81,16 +82,30 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
     render();
   };
 
+  const resize = (width: number, height: number, pixelRatio: number) => {
+    renderer.setPixelRatio(pixelRatio);
+    renderer.setSize(width, height, false);
+    camera.aspect = width / height;
+    camera.updateProjectionMatrix();
+    render();
+  };
+
   const fit = () => {
     const { clientWidth, clientHeight } = container;
 
     if (clientWidth > 0 && clientHeight > 0) {
-      renderer.setPixelRatio(Math.min(globalThis.devicePixelRatio, 2));
-      renderer.setSize(clientWidth, clientHeight, false);
-      camera.aspect = clientWidth / clientHeight;
-      camera.updateProjectionMatrix();
-      render();
+      resize(clientWidth, clientHeight, Math.min(globalThis.devicePixelRatio, 2));
     }
+  };
+
+  const picture = () => {
+    resize(pictureWidth, pictureHeight, 1);
+    look("corner");
+    const taken = takePicture(canvas);
+    fit();
+    look("corner");
+
+    return taken;
   };
 
   fit();
@@ -103,6 +118,7 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
     size: [size.x, size.y, size.z] as const,
     look,
     zoom,
+    picture,
     close: () => {
       resized.disconnect();
       controls.dispose();

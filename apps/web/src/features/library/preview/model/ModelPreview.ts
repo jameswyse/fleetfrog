@@ -4,10 +4,12 @@ import { Html } from "effect/ui/html";
 import { Minus, Plus } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { kinds } from "../../libraryTypes.ts";
 import { previewLoading, previewNotice } from "../previewNotice.ts";
+import { optionalPicture } from "../takePicture.ts";
 import { drawModel, modelViews } from "./drawModel.ts";
 import { largestModel } from "./readModel.ts";
 
@@ -22,11 +24,18 @@ const Drawing = UiSchema.TaggedEnum({
 });
 type Drawing = typeof Drawing.Type;
 
+const Pictured = { Pictured: { image: UploadedImage } };
+
 const Message = UiSchema.TaggedEnum({
+  ...Pictured,
   Changed: { drawing: Drawing },
   Turned: { view: View },
   Zoomed: { by: Schema.Literals([1, -1]) },
 });
+
+type Message = typeof Message.Type;
+
+const Events = UiSchema.TaggedEnum(Pictured);
 
 const zoomStep = 1.35;
 
@@ -39,10 +48,11 @@ const showModel = Mount.makeStream(
       view: View,
       turns: Schema.Int,
       zoom: Schema.Int,
+      wantsPicture: Schema.Boolean,
     },
   },
-  (container: HTMLElement, { address, format, turns, zoom }, changes) =>
-    Stream.callback<Drawing>(
+  (container: HTMLElement, { address, format, turns, zoom, wantsPicture }, changes) =>
+    Stream.callback<Message>(
       Effect.fnUntraced(
         function* (queue) {
           const drawn = yield* Effect.acquireRelease(
@@ -62,7 +72,11 @@ const showModel = Mount.makeStream(
             { interruptible: true },
           );
 
-          Queue.offerUnsafe(queue, Drawing.Shown({ size: drawn.size }));
+          Queue.offerUnsafe(
+            queue,
+            Message.Changed({ drawing: Drawing.Shown({ size: drawn.size }) }),
+          );
+
           let applied = { turns, zoom };
 
           yield* Stream.runForEach(changes, (next) =>
@@ -78,10 +92,18 @@ const showModel = Mount.makeStream(
               applied = next;
             }),
           ).pipe(Effect.forkScoped);
+
+          const image = wantsPicture ? yield* optionalPicture(drawn.picture) : null;
+
+          if (image !== null) {
+            Queue.offerUnsafe(queue, Message.Pictured({ image }));
+          }
         },
         (drawing, queue) =>
           drawing.pipe(
-            Effect.catch((failed) => Effect.sync(() => Queue.offerUnsafe(queue, failed))),
+            Effect.catch((failed) =>
+              Effect.sync(() => Queue.offerUnsafe(queue, Message.Changed({ drawing: failed }))),
+            ),
           ),
       ),
     ),
@@ -107,9 +129,11 @@ export const ModelPreview = Html.component({
     fileName: Schema.String,
     kind: LibraryKind,
     size: Schema.Int,
+    wantsPicture: Schema.Boolean,
   }),
   model: Schema.Struct({ drawing: Drawing, view: View, turns: Schema.Int, zoom: Schema.Int }),
   message: Message,
+  events: Events,
 }).make({
   init: ({ props: { size } }) => ({
     drawing: size > largestModel ? Drawing.TooLarge() : Drawing.Loading(),
@@ -119,11 +143,12 @@ export const ModelPreview = Html.component({
   }),
   update: {
     Changed: ($, { drawing }) => $.evolve({ drawing }),
+    Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
     Turned: ($, { view }) => $.evolve({ view, turns: (turns) => turns + 1 }),
     Zoomed: ($, { by }) => $.evolve({ zoom: (zoom) => zoom + by }),
   },
   view: (h, { drawing, view, turns, zoom }) => {
-    const { address, format, title, fileName, kind } = h.props;
+    const { address, format, title, fileName, kind, wantsPicture } = h.props;
     const dimensions = drawing._tag === "Shown" ? drawing.size.map(length).join(" × ") : "";
 
     return h.div.class("relative size-full").children(
@@ -144,11 +169,7 @@ export const ModelPreview = Html.component({
             "aria-label": dimensions === "" ? title : `${title}, ${dimensions}`,
           })
           .class("absolute inset-0 overflow-hidden")
-          .onMount(
-            showModel({ address, format, view, turns, zoom }).pipe(
-              Mount.map((next) => Message.Changed({ drawing: next })),
-            ),
-          ),
+          .onMount(showModel({ address, format, view, turns, zoom, wantsPicture })),
       drawing._tag === "Shown" && [
         h.p
           .key("size")
