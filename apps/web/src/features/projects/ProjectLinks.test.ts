@@ -68,7 +68,6 @@ test("the directory uses custom titles and opens resources in a new tab", () => 
   const scene = HtmlScene.start(ProjectLinks, {
     snapshot: data,
     projectId,
-    managing: true,
     blocked: false,
   });
 

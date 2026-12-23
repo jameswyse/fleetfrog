@@ -17,7 +17,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { runWrite } from "./runWrite.ts";
 
-import type { MethodChange } from "@fleetfrog/protocol/dashboard/auth";
+import type { MethodChange, SetUpRequest } from "@fleetfrog/protocol/dashboard/auth";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
 const Owner = Schema.NullOr(Schema.Union([UserId, Schema.Literal("open")]));
@@ -41,6 +41,7 @@ export function viewer(state: SessionState) {
       return state.checking === undefined ? "unreachable" : null;
     case "Loading":
     case "AccountChanged":
+    case "NotSetUp":
     case "SignedOut":
       return null;
 
@@ -90,11 +91,13 @@ export type SessionError = SessionFailure | SessionConflict | LoginFailure;
 
 const decode = HttpClientResponse.schemaBodyJson(Schema.toCodecJson(Session));
 
+type Hidden<Account extends { readonly password: string }> = Omit<Account, "password"> & {
+  password: Redacted.Redacted;
+};
+
 type SessionChange =
   | Exclude<MethodChange, { _tag: "EnablePasswords" }>
-  | (Omit<Extract<MethodChange, { _tag: "EnablePasswords" }>, "password"> & {
-      password: Redacted.Redacted;
-    });
+  | Hidden<Extract<MethodChange, { _tag: "EnablePasswords" }>>;
 
 interface Snapshot {
   readonly session: SessionState;
@@ -263,7 +266,7 @@ const makeSession = Effect.gen(function* () {
 
   const post = Effect.fnUntraced(function* (
     path: string,
-    body?: MethodChange | { email: string; password: string },
+    body?: MethodChange | SetUpRequest | { email: string; password: string },
   ) {
     const previous = yield* SubscriptionRef.get(state);
     const request = HttpClientRequest.post(path);
@@ -353,6 +356,21 @@ const makeSession = Effect.gen(function* () {
     write,
   );
 
+  const setUp = Effect.fn("Session.setUp")(function* (request: Hidden<SetUpRequest>) {
+    const { response, previous } = yield* post("/auth/set-up", {
+      ...request,
+      password: Redacted.value(request.password),
+    });
+
+    if (response.status >= 200 && response.status < 300) {
+      return yield* applySubmission(previous, response, "Rejected");
+    }
+
+    yield* refresh();
+
+    return yield* providerError(response);
+  }, write);
+
   const changeMethods = Effect.fn("Session.changeMethods")(function* (change: SessionChange) {
     const unconfirmed = (cause: unknown) =>
       new SessionFailure({ reason: "Unconfirmed", cause: Redacted.make(cause) });
@@ -395,6 +413,7 @@ const makeSession = Effect.gen(function* () {
     refresh,
     signIn,
     signInWithTailscale,
+    setUp,
     signOut,
     changeMethods,
     replaceUser: Effect.fn("Session.replaceUser")((user: User) =>

@@ -13,7 +13,6 @@ import {
   DisplayName,
   Email,
   minimumPasswordLength,
-  Password,
   Role,
   User,
   UserId,
@@ -22,7 +21,7 @@ import {
 import { decodeEmail, FieldError, messageFor, validateFields, type Field } from "./userForm.ts";
 
 export const UserAction = Schema.TaggedUnion({
-  Setup: { user: Schema.NullOr(User), signInOn: Schema.Boolean },
+  Setup: { user: User },
   Add: { passwordsOn: Schema.Boolean },
   Edit: { user: User, isMe: Schema.Boolean, roleFromGroup: Schema.NullOr(Schema.String) },
   Password: { user: User },
@@ -141,15 +140,10 @@ function submit(action: Action, { entries, fields }: Html.SubmitPayload) {
   }
 
   const invalid = Message.Failed({
-    message: "Use up to 80 characters for the name and 256 for the password.",
+    message: "Use up to 80 characters for the name.",
   });
 
   const raw = fields.password ?? "";
-
-  if (raw !== "" && !Schema.is(Password)(raw)) {
-    return invalid;
-  }
-
   const password = Redacted.make(raw);
 
   if (action._tag === "Password") {
@@ -237,7 +231,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
         .attr("id", "delete-warning")
         .class("text-sm")
         .children(
-          "This permanently deletes their projects and imported history from the hub and signs them out. The audit log keeps their name, Git actions and changes to accounts and shared settings for up to a year. Older backups keep their records. New backups can include project data until erasure finishes. To exclude it, have the user delete each project and confirm erasure before you delete the account.",
+          "This permanently deletes their projects and imported history from the hub and signs them out. Machines that collect sessions for this account stay in Fleet but stop collecting until you remove them and pair them again. The audit log keeps their name, Git actions and changes to accounts and shared settings for up to a year. Older backups keep their records. New backups can include project data until erasure finishes. To exclude it, have the user delete each project and confirm erasure before you delete the account.",
           action.user.linkedToProvider &&
             " If they can still sign in through the provider, that creates a new account for them.",
           action.user.linkedToTailscale &&
@@ -267,9 +261,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
       h.p
         .class("text-sm")
         .children(
-          action.signInOn
-            ? "People can also sign in with an email address and password. Set yours now, and add accounts for others under Users."
-            : "People will sign in with an email address and password. Set yours now, so you stay signed in as an admin. Everyone else is signed out, and you can add accounts for them under Users.",
+          "People can also sign in with an email address and password. Set yours now, and add accounts for others under Users.",
         ),
     TextField(h, {
       label: setup ? "Your name" : "Name",

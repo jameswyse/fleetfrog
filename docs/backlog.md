@@ -21,6 +21,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Repository list view.** An alternative to the grid: one row per repository with a status dot for each machine, beside a detail pane. It was prototyped against the grid on 26/09/2026 and set aside while fleets are small.
 - **Working tree outline, next steps.** The repository panel's outline leaves these for later: selecting several working trees or branches with a sticky bar of bulk actions, keyboard shortcuts for moving through rows and acting on them, the most common actions on each row on hover, undo toasts instead of confirmations for actions the Trash can reverse, pulling every working tree of a repository on a machine (it needs a new action scope), a full-width view for repositories with many worktrees, and one section heading style across the side panels, since the repository and fleet panels still use the older card headings.
 
+## Projects
+
+- **Choosing which services show first.** A project's overview shows up to five services, or the first four and a link to the rest, in the order they were added. If the four aren't the ones people open, let them reorder services in **Links**.
+
 ## Git actions
 
 - **Worktree refs.** Before removing a worktree, preserve commits reachable only through its `refs/worktree/*` refs so the owner can recover them from Trash.
@@ -43,6 +47,10 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 ## Settings
 
 - **Navigation on phones.** The full list of Settings pages pushes the selected form below the first screen. Collapse the list on phones and keep the current page name visible.
+
+## Shared dashboard parts
+
+- **One searchable checklist.** `GroupEditor`, the repository `GroupDialog`, `RepositoryPicker` and `ProjectsFromRepositories` each have their own search box, Enter handling, scrolling list and "nothing matches" text. Move them to one view in `ui/`. Keep the two group editors' saves apart, because repository groups merge into a layout with a revision.
 
 ## Dashboard writes
 
@@ -88,7 +96,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Security
 
 - **Provider access after reactivation.** If one admin changes the OpenID Connect provider or its groups and reactivates it, another admin's old provider link still counts as a way to sign in. That admin can turn off passwords and lose access. The admin who reactivated the provider can restore password sign-in. Check that the acting admin has signed in through the provider since the change before relying on that link.
-- **DNS rebinding.** With sign-in off, the dashboard socket's `Origin` check doesn't stop DNS rebinding. A `Host` allowlist would.
+- **DNS rebinding.** With `FLEETFROG_AUTH_MODE=none`, the dashboard socket's `Origin` check doesn't stop DNS rebinding. A `Host` allowlist would.
 - **Trusted-header sign-in.** Behind a proxy that signs people in, such as Pangolin or Authentik's proxy outpost, the hub could read the user from a header such as `Remote-User`, giving roles and audit log attribution without a second sign-in. It's safe only when the hub can't be reached except through the proxy. Tailscale sign-in does this for Tailscale Serve, trusting its headers only on the hub's dashboard socket.
 - **Clones checked locally.** Discovery folders and clone URLs come from the hub, so a compromised hub could clone any HTTPS or SSH repository into any non-hidden folder. Writable folders and allowed hosts kept in the agent's local policy would close that.
 - **Turning on a saved provider as one operation.** The "Save and sign in with" button saves the OpenID Connect provider over the dashboard socket, then starts sign-in with `POST /auth/oidc/activate`. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
@@ -112,7 +120,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 - **Standalone Grok Build sessions.** Read standalone Grok Build sessions under `~/.grok/sessions`, which aren't collected now. There were no real standalone sessions to check the layout against. The agent reads Grok's plan limit only on a machine with a collected Grok Build session from the last week, so this would also show the limit for someone who uses Grok only in a terminal.
 - **Codex's record of each request.** Codex 0.178 and later writes a `token_usage_record` for each request, with its response ID and model. The agent sends only `token_count` events, so the hub recognises a copied response by its turn and running total. The response ID would identify one directly, and the model would name each response the running total skipped.
 - **Titles the agents save themselves.** Codex, Claude Code and DeepSeek Harness save a title for some of their sessions, but FleetFrog's agent doesn't collect it. The hub could prefer it to the opening of the first request.
-- **Copies of a Codex conversation.** FleetFrog shows [copies of a Claude conversation](design/architecture.md#copies-of-a-conversation) as one session, but Codex gives a fork new times, so its copies stay separate. They look rare: of about 9,500 main Codex sessions checked, one was a full copy of another. Matching them needs the responses they share, which the usage counter already identifies.
+- **Copies of a Codex conversation.** FleetFrog shows [copies of a Claude conversation](design/history.md#copies-of-a-conversation) as one session, but Codex gives a fork new times, so its copies stay separate. They look rare: of about 9,500 main Codex sessions checked, one was a full copy of another. Matching them needs the responses they share, which the usage counter already identifies.
 - **Steps inside a prompt for agents.** `history-timeline` stops at each prompt, while a session's Timeline also shows the calls inside one. Let an agent ask for one prompt's steps, with their names, durations and usage, if finding the costly prompt isn't enough to explain it.
 - **Prompts an agent wrote.** A session's page labels every prompt You, including one another agent sent through an app. Name the agent or app instead.
 - **Edits as a diff.** A session shows an edit's old and new text as two fields. Show them as one diff instead, with the lines that changed marked.

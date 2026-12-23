@@ -96,7 +96,7 @@ test(
 );
 
 test(
-  "a project without usage shows no summary",
+  "a project without usage says so and links to Usage",
   testEffect(() =>
     Effect.gen(function* () {
       yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
@@ -107,7 +107,8 @@ test(
       yield* TestHost.settle;
 
       assert.equal(requests.length, 1);
-      assert.equal(play.root.query(HtmlLocator.role("heading", { name: "Usage" })), undefined);
+      assert(play.root.query(Locator.text("No usage in the last 30 days.")));
+      yield* play.expect(HtmlLocator.role("link", { name: "Open Usage" })).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

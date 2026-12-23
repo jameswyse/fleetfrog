@@ -79,7 +79,7 @@ export function itemFacts<M>(
   },
 ) {
   const { item, shown, places } = options;
-  const project = projectLabel(h, projectOf(places, item.project));
+  const project = projectLabel(h, "project", projectOf(places, item.project));
 
   return h.section
     .key("facts")

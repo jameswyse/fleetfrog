@@ -120,7 +120,7 @@ export async function startIdentityProvider(email: string) {
             iat: now,
             exp: now + 300,
             email,
-            email_verified: true,
+            email_verified: false,
             name: "E2E provider user",
             groups: ["fleetfrog-users"],
           }),

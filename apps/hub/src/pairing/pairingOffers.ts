@@ -11,9 +11,15 @@ import { AgentCertificate } from "./agentCertificate.ts";
 import { readTailnetAgentUrl } from "./readTailnetAgentUrl.ts";
 
 import type { PairingOffer, TailscaleServeUnavailable } from "@fleetfrog/protocol/dashboard/rpcs";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const offerLifetime = Duration.minutes(pairingCodeLifetimeMinutes);
+
+export type PairingTarget = { readonly createdBy: UserId | null } & (
+  | { readonly kind: "NewMachine" }
+  | { readonly kind: "KnownMachine"; readonly machineId: MachineId }
+);
 
 function hashCode(code: string) {
   return createHash("sha256").update(code).digest("hex");
@@ -23,11 +29,9 @@ export class PairingOffers extends Context.Service<
   PairingOffers,
   {
     readonly create: (
-      owner: UserId | null,
+      target: PairingTarget,
     ) => Effect.Effect<PairingOffer, TailscaleServeUnavailable>;
-    readonly redeem: (
-      code: string,
-    ) => Effect.Effect<{ readonly owner: UserId | null }, InvalidPairingCode>;
+    readonly redeem: (code: string) => Effect.Effect<PairingTarget, InvalidPairingCode>;
   }
 >()("fleetfrog/PairingOffers") {
   static readonly layer = Layer.effect(this)(
@@ -37,7 +41,7 @@ export class PairingOffers extends Context.Service<
 
       const offers = new Map<
         string,
-        { readonly owner: UserId | null; readonly expiresAt: DateTime.Utc }
+        { readonly target: PairingTarget; readonly expiresAt: DateTime.Utc }
       >();
 
       const endpoint = Effect.gen(function* () {
@@ -58,7 +62,7 @@ export class PairingOffers extends Context.Service<
       });
 
       return {
-        create: Effect.fn("PairingOffers.create")(function* (owner) {
+        create: Effect.fn("PairingOffers.create")(function* (target) {
           const offerEndpoint: AgentEndpoint = yield* endpoint;
           const now = yield* DateTime.now;
           const code = randomBytes(16).toString("base64url");
@@ -70,7 +74,7 @@ export class PairingOffers extends Context.Service<
             }
           }
 
-          offers.set(hashCode(code), { owner, expiresAt });
+          offers.set(hashCode(code), { target, expiresAt });
 
           return {
             code,
@@ -90,7 +94,7 @@ export class PairingOffers extends Context.Service<
 
               return offer === undefined || DateTime.isLessThan(offer.expiresAt, now)
                 ? Effect.fail(new InvalidPairingCode())
-                : Effect.succeed({ owner: offer.owner });
+                : Effect.succeed(offer.target);
             }),
           ),
         ),

@@ -307,7 +307,8 @@ test(
   "a running MCP client loses history access on revocation but keeps project access",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { query, rpc, owner, permit, reader, project, key, text, question } = yield* mcpHistory;
+      const { query, setSessionAccess, owner, reader, project, key, text, question } =
+        yield* mcpHistory;
 
       const sessions = query("history-sessions", { project });
       const search = query("history-search", { text, project });
@@ -318,7 +319,7 @@ test(
         assert(!(yield* request).isError);
       }
 
-      assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
+      yield* setSessionAccess(owner, reader.id, false);
 
       for (const request of [sessions, search, read, totals]) {
         const denied = yield* request;
@@ -434,7 +435,7 @@ test(
   "MCP reports plan limits as JSON and explains when session access is missing",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, rpc, owner, permit, reportLimits } = yield* setup;
+      const { reader, setSessionAccess, owner, reportLimits } = yield* setup;
       const query = yield* readOnlyTools(reader.env);
       const resetsAt = "2026-06-03T10:00:00.000Z";
       const window = { minutes: 300, name: null, usedPercent: 25, resetsAt };
@@ -467,7 +468,7 @@ test(
       });
       assert((yield* query("plan-limits", { agent: "deepseek" })).isError);
 
-      assert.equal((yield* rpc(owner, { ...permit, read: false })).outcome, "Success");
+      yield* setSessionAccess(owner, reader.id, false);
       const denied = yield* plans;
       assert(denied.isError);
       assert.contains(JSON.stringify(denied.content), "sessions in all projects");

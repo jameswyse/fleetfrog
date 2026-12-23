@@ -4,4 +4,4 @@
 "@fleetfrog/protocol": minor
 ---
 
-Browse projects in a searchable directory, import repositories from inventory and open linked resources by title. Edit a project to manage repositories, services and working folders.
+Browse projects in a searchable directory, import repositories from inventory and open linked resources by title. Manage a project's repositories, services and working folders in its Links tab.

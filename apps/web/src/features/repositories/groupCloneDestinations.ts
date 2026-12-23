@@ -6,12 +6,7 @@ import {
 } from "@fleetfrog/protocol/domain/cloneDestination";
 
 import { checkoutPaths } from "../actions/actionAvailability.ts";
-import {
-  draftFromSuggestion,
-  draftPath,
-  draftProblem,
-  staleRootProblem,
-} from "../actions/cloneDestinationDraft.ts";
+import { draftFromSuggestion, draftPath, draftProblem } from "../actions/cloneDestinationDraft.ts";
 
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -109,7 +104,6 @@ export function problemsFor(options: {
           machine: options.machine,
           repositories: options.fleet.repositories,
         }) ??
-        staleRootProblem(options.machine, draft) ??
         (path !== null && claimed.has(path)
           ? "Another repository you chose uses this folder."
           : null);

@@ -49,7 +49,12 @@ function post(route: string, body: unknown, cookie = "") {
     HttpServerRequest.fromWeb(
       new Request("http://hub/auth/" + route, {
         method: "POST",
-        headers: { cookie, "content-type": "application/json" },
+        headers: {
+          cookie,
+          "content-type": "application/json",
+          host: "127.0.0.1:7420",
+          "x-forwarded-proto": "https",
+        },
         body: JSON.stringify(body),
       }),
     ),
@@ -69,6 +74,7 @@ const returnFromProvider = Effect.fnUntraced(function* (
   );
 
   assert(callback);
+  assert(callback.startsWith("https://127.0.0.1:7420/auth/oidc/callback?"));
 
   return (cookie?: string) =>
     Effect.provideService(
@@ -78,38 +84,6 @@ const returnFromProvider = Effect.fnUntraced(function* (
       ),
     );
 });
-
-test(
-  "rolls back the admin account if enabling password sign-in fails",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
-      const sql = yield* SqlClient.SqlClient;
-      const users = yield* UserStore;
-      const email = Email.make("admin@example.com");
-
-      const setup = () =>
-        handler.pipe(
-          post("methods", {
-            _tag: "EnablePasswords",
-            email,
-            displayName: "Test",
-            password: randomUUID(),
-          }),
-        );
-
-      yield* sql`alter table settings add constraint reject_auth check (auth_json is null)`;
-      assert.equal((yield* setup()).status, 503);
-      assert(Option.isNone(yield* users.findByEmail(email)));
-      yield* sql`alter table settings drop constraint reject_auth`;
-      assert.equal((yield* setup()).status, 200);
-      assert.equal(Option.getOrThrow(yield* users.findByEmail(email)).role, "admin");
-    }).pipe(
-      Effect.provide(services),
-      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
-    ),
-  ),
-);
 
 test(
   "keeps sign-in enabled when revoking sessions fails",
@@ -211,7 +185,6 @@ test(
           issuerUrl: "https://issuer.example.test",
           clientId: "dashboard",
           clientSecret: "secret",
-          dashboardUrl: "https://dashboard.example.test",
           adminGroup: "operators",
           requiredGroup: null,
         },
@@ -450,7 +423,6 @@ test(
           issuerUrl: provider.issuer,
           clientId: "fleetfrog-e2e",
           clientSecret: provider.clientSecret,
-          dashboardUrl: "http://127.0.0.1",
           adminGroup: "fleetfrog-users",
           requiredGroup: null,
         },
@@ -522,7 +494,6 @@ test(
             issuerUrl: provider.issuer,
             clientId: "fleetfrog-e2e",
             clientSecret: provider.clientSecret,
-            dashboardUrl: "http://127.0.0.1",
             adminGroup: null,
             requiredGroup,
           },
@@ -531,7 +502,11 @@ test(
         const returned = yield* handler.pipe(
           Effect.provideService(
             HttpServerRequest.HttpServerRequest,
-            HttpServerRequest.fromWeb(new Request("http://hub/auth/oidc/start")),
+            HttpServerRequest.fromWeb(
+              new Request("http://hub/auth/oidc/start", {
+                headers: { host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
+              }),
+            ),
           ),
           Effect.flatMap(returnFromProvider),
         );

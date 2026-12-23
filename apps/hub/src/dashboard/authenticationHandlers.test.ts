@@ -50,7 +50,6 @@ const setup = Effect.gen(function* () {
     issuerUrl: "https://issuer.example.test",
     clientId: "dashboard",
     clientSecret: randomUUID(),
-    dashboardUrl: "https://dashboard.example.test",
     requiredGroup: null,
     adminGroup: null,
   };
@@ -76,7 +75,6 @@ test(
       for (const settings of [
         { ...oidc, requiredGroup: "other", clientSecret: null },
         { ...oidc, clientSecret: randomUUID() },
-        { ...oidc, dashboardUrl: "https://other.example.test", clientSecret: null },
       ]) {
         const change = client.SetOidcSettings({ settings }, { headers });
         assert.equal((yield* Effect.flip(change))._tag, "ProviderRejected");
@@ -100,7 +98,7 @@ test(
       });
 
       const save = (settings: OidcInput) => client.SetOidcSettings({ settings }, { headers });
-      yield* save({ ...oidc, providerName: "New name", dashboardUrl: oidc.dashboardUrl + "/" });
+      yield* save({ ...oidc, providerName: "New name" });
       assert((yield* auth.methods).provider);
       yield* sessions.viewer(other);
       yield* save({ ...oidc, adminGroup: "ops" });
@@ -116,8 +114,8 @@ test(
       assert.deepEqual(
         entries.map(({ event }) => event),
         [
-          { _tag: "OidcSettingsChanged", fields: ["providerName", "dashboardUrl"] },
-          { _tag: "OidcSettingsChanged", fields: ["providerName", "dashboardUrl", "adminGroup"] },
+          { _tag: "OidcSettingsChanged", fields: ["providerName"] },
+          { _tag: "OidcSettingsChanged", fields: ["providerName", "adminGroup"] },
           { _tag: "SignInMethodChanged", method: "provider", enabled: false },
           { _tag: "OidcSettingsChanged", fields: ["clientSecret"] },
         ],
@@ -128,29 +126,16 @@ test(
 );
 
 test(
-  "an operator can repair the provider while the hub overrides sign-in",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { auth, client, oidc } = yield* setup;
-      yield* client.SetOidcSettings({ settings: { ...oidc, clientId: "repaired" } });
-      assert.equal((yield* auth.current).oidc?.clientId, "repaired");
-      assert((yield* auth.current).provider);
-      assert.equal((yield* auth.methods).provider, false);
-    }).pipe(
-      Effect.provide(services.pipe(Layer.provide(testHubConfig({ authModeOverride: "none" })))),
-    ),
-  ),
-);
-
-test(
   "revoking an admin session while a provider save waits prevents the write",
   testEffect(() =>
     Effect.gen(function* () {
-      const { auth, sessions, client, oidc, headers } = yield* setup;
+      const { auth, sessions, client, oidc, headers, admin } = yield* setup;
       const sql = yield* SqlClient.SqlClient;
 
       const [, error] = yield* overlapWrites(
-        sql`lock table settings in share row exclusive mode`.pipe(Effect.andThen(sessions.endAll)),
+        sql`lock table settings in share row exclusive mode`.pipe(
+          Effect.andThen(sessions.endForUser(admin.id)),
+        ),
         Effect.flip(
           client.SetOidcSettings({ settings: { ...oidc, providerName: "New name" } }, { headers }),
         ),

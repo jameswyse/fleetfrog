@@ -3,7 +3,7 @@
   <img alt="FleetFrog" src="docs/images/logo-light.svg" width="304" height="64">
 </picture>
 
-FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code and DeepSeek Harness sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
+FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code, DeepSeek Harness and Grok Build sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
 
 Run the hub with Docker Compose on a Linux machine on your own network, then pair each machine you work on. Version 1 starts with a new database, so a 0.x installation can't be upgraded.
 
@@ -40,7 +40,7 @@ FleetFrog collects Grok Build sessions saved under `~/.cursor/projects`, includi
 
 ### Usage
 
-An estimate of what the work cost by project, machine, model, agent or day, at API list prices, and how much of each Claude and Codex plan you've used.
+An estimate of what the work cost by project, machine, model, agent or day, at API list prices, and how much of each Claude, Codex and Grok Build plan you've used.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
@@ -69,11 +69,11 @@ curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compos
 docker compose up -d --wait
 ```
 
-Then open `http://<hub machine>:7420` in a browser. The [hosting guide](docs/hosting.md) covers signing in, HTTPS, backups and upgrades.
+Then open `http://<hub machine>:7420` in a browser. It asks for a set-up code, which `docker compose logs hub` shows, and then creates your account. The [hosting guide](docs/hosting.md) covers HTTPS, backups and upgrades.
 
 ## Sign in
 
-Turn on password sign-in under **Settings › Authentication** as soon as the hub starts. Until you do, anyone who can open the dashboard is an admin. Add accounts under **Settings › Authentication › Users**.
+The first account is an admin, and only someone with the [set-up code](docs/hosting.md#create-your-account) from the hub's log can create it. Add more under **Settings › Authentication › Users**.
 
 To use an OpenID Connect provider such as Authentik, create a confidential client and register the redirect URI shown under **Settings › Authentication › OpenID Connect**. Enter the issuer URL, client ID and client secret there and save.
 
@@ -83,7 +83,9 @@ Admins can use everything. Users can see everything and fetch, pull, clone, swit
 
 A session lasts 30 days from the last visit.
 
-Once the hub has held a private project, client grant, Library item or session, sign-in stays on for good, even after you delete them. It also stays on while the hub holds a machine's plan limits. You can't turn it off then, and the hub won't start with `FLEETFROG_AUTH_MODE=none`. If you use a provider, keep **Email and password** on too, so you can still sign in when the provider isn't working. While sign-in is off, anyone who can open the dashboard can use all of it, including Settings, where they can turn sign-in on and take over an account. The hub collects no sessions or plan limits until it's on.
+If you use a provider, keep **Email and password** on too, so you can still sign in when the provider isn't working. If nobody can sign in, [get a new set-up code](docs/hosting.md#if-nobody-can-sign-in) from the hub's container.
+
+To run a hub without sign-in, such as on a network only you use, add `FLEETFROG_AUTH_MODE: none` to its `environment` in `compose.yaml`. Anyone who can open the dashboard can then use it as an admin, but can't manage accounts or sign-in. Projects, sessions, the Library and plan limits need an account, so they stay off. The hub won't start this way once it has held a project, session or Library item, or while it holds plan limits.
 
 People without a picture get their Gravatar, which each viewer's browser fetches from Gravatar using a hash of the person's email. Admins can turn that off under **Settings › Authentication**.
 
@@ -164,7 +166,7 @@ pnpm dev
 
 `pnpm install` downloads the Node version pinned in `package.json`. Use `pnpm exec node` for scripts so they use that version. If `pnpm exec node --version` still shows an older version after an upgrade, run `pnpm install --force` once.
 
-Open the dashboard URL printed by Vite, normally `http://localhost:5173`. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its agent TLS certificate in `./data/v1` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
+Open the dashboard URL printed by Vite, normally `http://localhost:5173`. It asks for the set-up code from the hub's output. Vite proxies requests to the hub on port 7420. Agents connect on port 7421. The hub stores its agent TLS certificate in `./data/v1` and listens only on loopback. To pair an agent on another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`.
 
 To populate the dashboard, build the native agent in another terminal:
 

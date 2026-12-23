@@ -1,10 +1,10 @@
 # Try the Projects prototype
 
-Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. For an offline trial, use a browser profile that blocks requests outside loopback. The Gravatar setting can send a hash of the test user's email address to Gravatar. A fresh hub allows anonymous administration until you enable sign-in. Never point this experiment at an existing data directory or database.
+Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. For an offline trial, use a browser profile that blocks requests outside loopback. The Gravatar setting can send a hash of the test user's email address to Gravatar. Never point this experiment at an existing data directory or database.
 
 Give administrator access only to people you trust with every project. An administrator can reset another account's password and sign in as that owner. Changing a password does not revoke client grants. Review the grant list after recovering an account and revoke any access you cannot account for.
 
-The hub keeps projects in Postgres, so you can restart it at any point and carry on. Only signed-in owners can use Projects. Once an owner has private data, keep sign-in on.
+The hub keeps projects in Postgres, so you can restart it at any point and carry on. Only signed-in owners can use Projects.
 
 ## Start a private test hub
 
@@ -33,7 +33,7 @@ To trace project edits and imports, [start the local viewer](references.md#start
 pnpm exec node apps/hub/src/main.ts
 ```
 
-Keep the printed temporary path for the other shells. Open the dashboard at the configured origin. In Settings, open Authentication and turn on email and password. Set up a synthetic owner. Projects starts empty. Repos still opens the original grid.
+Keep the printed temporary path for the other shells. Open the dashboard at the configured origin. Set up a synthetic owner with the code the hub printed. Projects starts empty. Repos still opens the original grid.
 
 ## Pair a disposable machine
 
@@ -62,7 +62,7 @@ Open Fleet, choose Add machine and create a pairing code. Run the displayed `fle
 
 [Install fleetfrog-cli](../cli.md) from the same release or build it from this checkout.
 
-In Projects, select Create project, enter Orchard and press Enter. Choose Link repositories, select backend and save. In Manage links, edit the link and enter Membership API as its purpose. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
+In Projects, select Create project, enter Orchard and press Enter. Choose Link repositories, select backend and save. In **Links**, edit the link and enter Membership API as its purpose. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
 
 ### Limit a reader to Orchard
 
@@ -71,7 +71,7 @@ In Projects, select Create project, enter Orchard and press Enter. Choose Link r
 3. Check that only Orchard is ticked. The reader can see Orchard's references, linked folders and every reported copy of a linked repository, including archived copies. It can also see the hostname, operating system, hardware, online status and latest reading of each machine that has one of these.
 4. Choose **Create token**, then **Show token**. Save the token in the client's private environment as `FLEETFROG_PROJECTS_TOKEN`. Choose **Done**. The list should show **Can’t read sessions** for this reader. You cannot reveal the token again. If the reply goes missing, choose **Revoke** for the reader and match its client ID to the one in the notice. Revoke it before trying again. Names can repeat.
 5. Create another project. Run the CLI or MCP `list` command with the reader token. Only Orchard should appear. New projects stay private until you change the selection.
-6. To share conversations and token counts, choose **Edit** for this reader. Select **Allow reading sessions**, check the project list and choose **Save access**. The same token can now read eligible [history](codex-history.md) from both tools. Every agent using the token shares this access.
+6. To share conversations and token counts, choose **Edit** for this reader. Select **Allow reading sessions**, check the project list and choose **Save access**. The same token can now read eligible [history](history-walkthrough.md) from both tools. Every agent using the token shares this access.
 7. Choose **Revoke** for the reader. Check the name and ID, then choose **Revoke access**. Repeat `list` and expect `Denied`. The projects and recordings stay on the hub.
 
 ### Try a reader and an editor across all projects
@@ -174,7 +174,7 @@ To change or remove a reference, use `edit-reference` or `remove-reference` with
 
 ### Revoke access
 
-To [try the history dashboard](codex-history.md), keep the reader grant and both linked copies until the end of that walkthrough. When you finish, in the shell that owns the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
+To [try the history dashboard](history-walkthrough.md), keep the reader grant and both linked copies until the end of that walkthrough. When you finish, in the shell that owns the grant function, revoke both grants and call `read` again in the same MCP process. Expect `Denied`.
 
 ```sh
 for file in "$trial/reader" "$trial/editor"; do

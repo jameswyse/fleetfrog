@@ -89,7 +89,9 @@ export const UsageSummary = Html.component({
           ? countingText(loaded.uncounted)
           : null;
 
-      if (period === null && status === null) {
+      const unused = period === null && status === null;
+
+      if (unused && route._tag === "Machine") {
         return h.text("");
       }
 
@@ -126,10 +128,14 @@ export const UsageSummary = Html.component({
             },
             onEmit: (event) => event,
           }),
-        h.p
-          .attr("role", "status")
-          .class(period === null ? "text-ink-muted" : "sr-only")
-          .children(status),
+        unused
+          ? h.p
+              .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
+              .children("No usage in the last 30 days.")
+          : h.p
+              .attr("role", "status")
+              .class(period === null ? "text-ink-muted" : "sr-only")
+              .children(status),
       );
     },
   })

@@ -2,9 +2,10 @@ import { Duration, Effect, Layer, Option, Result } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { localPath } from "@fleetfrog/protocol/dashboard/auth";
-import { viewerRole } from "@fleetfrog/protocol/dashboard/rpcs";
+import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
 
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
+import { requestOrigin } from "../http/requestOrigin.ts";
 import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
 import { authResponse, cookieOptions, forbidden } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
@@ -29,8 +30,16 @@ function failed({ intent, kind }: Pick<OidcFailure, "intent" | "kind" | "detail"
 const toProvider = Effect.fnUntraced(function* (request: OidcStart) {
   const provider = yield* OidcSignIn;
   const incoming = yield* HttpServerRequest.HttpServerRequest;
+  const origin = requestOrigin(incoming);
 
-  return yield* provider.start(request).pipe(
+  if (Option.isNone(origin)) {
+    return HttpServerResponse.text(
+      "The request doesn't say which address you opened. Check that your proxy passes on the Host header.",
+      { status: 400 },
+    );
+  }
+
+  return yield* provider.start(request, origin.value).pipe(
     Effect.flatMap(({ url, state }) =>
       HttpServerResponse.setCookie(
         HttpServerResponse.redirect(url, { status: 303 }),
@@ -69,24 +78,18 @@ const activate = HttpRouter.add(
   "/auth/oidc/activate",
   Effect.gen(function* () {
     const request = yield* HttpServerRequest.HttpServerRequest;
-    const auth = yield* AuthSettingsStore;
 
     const viewer = yield* DashboardSessions.use((sessions) =>
       sessions.optionalViewer(request.headers),
     );
 
-    if (
-      isCrossOrigin(request) ||
-      Option.isNone(viewer) ||
-      viewerRole(viewer.value) !== "admin" ||
-      auth.overridden
-    ) {
+    if (isCrossOrigin(request) || Option.isNone(viewer) || !isSignedInAdmin(viewer.value)) {
       return forbidden;
     }
 
     return yield* toProvider({
       intent: "Activate",
-      sessionHash: viewer.value._tag === "SignedIn" ? viewer.value.sessionHash : null,
+      sessionHash: viewer.value.sessionHash,
       redirect: "/settings/authentication",
     });
   }).pipe(authResponse),

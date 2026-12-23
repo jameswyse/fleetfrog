@@ -2,12 +2,10 @@ import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { CalendarDays } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
-import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -23,13 +21,12 @@ import {
 import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
 import { ViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
-import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
 import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { SaveState } from "../settings/SaveState.ts";
-import { dayName } from "./sessionDates.ts";
+import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { activeFacets, noFacets, sessionFilterMenu, FacetPatch } from "./sessionFilterMenu.ts";
 import {
@@ -49,13 +46,10 @@ import {
   SearchText,
   Today,
   TypedText,
-  type Day,
 } from "./sessionQueries.ts";
-import { sessionColumnWidths, sessionNameWidth, sessionTableColumns } from "./sessionRow.ts";
+import { sessionTableColumns } from "./sessionRow.ts";
 import { describeCounts, sessionDays, sessionFilter, shownGroup } from "./sessionsView.ts";
-import { OpenedSessions, sessionBranch, toggleOpened } from "./SessionTree.ts";
-
-import type { ListedSession } from "@fleetfrog/protocol/domain/history";
+import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
 export const SessionsRoute = AppRoute.subset(["Sessions"]);
 export type SessionsRoute = typeof SessionsRoute.Type;
@@ -95,62 +89,6 @@ function narrow(route: SessionsRoute, search: Router.SearchPatch<SessionsRoute>)
 
 function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
   return AsyncResult.isSuccess(preferences) ? preferences.value.sessions : defaultSessionsView;
-}
-
-function daySection(
-  h: Html.H<Message>,
-  { date, items }: { readonly date: string | null; readonly items: ReadonlyArray<ListedSession> },
-  options: {
-    readonly day: Day;
-    readonly complete: boolean;
-    readonly branch: Omit<Parameters<typeof sessionBranch<Message>>[2], "depth" | "date" | "zone">;
-  },
-) {
-  const { day, complete, branch } = options;
-  const id = "sessions-" + (date ?? "undated");
-
-  return h.section
-    .key(id)
-    .attr("aria-labelledby", id)
-    .class("space-y-1.5")
-    .children(
-      h.div.class(overviewGrids.wideName + " items-center border-x border-transparent").children(
-        h.div
-          .class(overviewCell + sessionNameWidth + "col-span-6 flex min-h-9 items-center gap-2.5")
-          .children(
-            Icon(h, CalendarDays, "size-4.5 text-ink-muted"),
-            h.h2
-              .attr("id", id)
-              .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
-              .children(
-                date === null ? "Start time unknown" : dayName(date, day.today),
-                complete &&
-                  h.span
-                    .class("text-sm font-normal text-ink-muted tabular-nums")
-                    .children(String(items.length)),
-              ),
-          ),
-        sessionTableColumns
-          .filter(({ column }) => !branch.view.hiddenColumns.includes(column))
-          .map(({ column, label }) =>
-            h.span
-              .key(column)
-              .attr("aria-hidden", "true")
-              .class(
-                sessionColumnWidths[column] +
-                  "hidden text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted @machines:block",
-              )
-              .children(label),
-          ),
-      ),
-      h.ul
-        .class("overflow-hidden rounded-xl border border-line bg-surface")
-        .children(
-          items.map((item) =>
-            sessionBranch(h, item, { ...branch, depth: 0, date, zone: day.zone }),
-          ),
-        ),
-    );
 }
 
 export const SessionsOverview = Html.component({
@@ -385,8 +323,9 @@ export const SessionsOverview = Html.component({
             .class("@container space-y-5")
             .children(
               sections.map((section, index) =>
-                daySection(h, section, {
+                sessionDaySection(h, section, {
                   day,
+                  heading: "h2",
                   complete: index < sections.length - 1 || more._tag === "End",
                   branch: {
                     owner,

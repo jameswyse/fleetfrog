@@ -44,7 +44,7 @@ The hub bypasses environment proxies and sends batches directly to `http://127.0
 
 ## Trace a history upload
 
-Follow the [signed-in trial](projects-prototype.md) with the local viewer enabled. Keep the paired agent running and the reader grant active, then [collect the Codex example](codex-history.md#collect-a-codex-session). Under `fleetfrog-hub`, search for `HistoryBatch` to find the first upload. Search for `HistoryPositions` to include checks that found nothing to send.
+Follow the [signed-in trial](projects-prototype.md) with the local viewer enabled. Keep the paired agent running and the reader grant active, then [collect the Codex example](history-walkthrough.md#collect-a-codex-session). Under `fleetfrog-hub`, search for `HistoryBatch` to find the first upload. Search for `HistoryPositions` to include checks that found nothing to send.
 
 The agent sends no spans or trace IDs, so the hub starts a trace for each request.
 
@@ -56,11 +56,11 @@ The agent sends no spans or trace IDs, so the hub starts a trace for each reques
 
 Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. `History.append.Denied` means sign-in is off, the tool is turned off for that machine, the machine has no owner, history is quarantined or the batch was malformed. For `Unavailable`, check the hub and database.
 
-The hub groups moves, deletions, malformed input and requests refused before decoding under `History.request`. For reads, look for `History.Sessions`, `History.Search`, `History.Session` or `History.Usage`.
+Each request has its own name, such as `History.Search`, `History.Session` or `History.Move`. A request the hub can't decode is `Client.request.Invalid`.
 
 `.Interrupted` means the operation ended through interruption alone. If rollback also fails, the trace shows an error. A disconnected request may already have committed. Use the normal resume check to find out.
 
-Stop the viewer and leave the hub and agent running. [Collect the Claude Code example](codex-history.md#collect-a-claude-code-session-from-the-same-checkout) and search for its tool result. With just the two examples, check for 152 tokens. Restart the agent and check that the total stays the same.
+Stop the viewer and leave the hub and agent running. [Collect the Claude Code example](history-walkthrough.md#collect-a-claude-code-session-from-the-same-checkout) and search for its tool result. With just the two examples, check for 152 tokens. Restart the agent and check that the total stays the same.
 
 Export is optional and retries can deliver the same span more than once. Count each span ID once per trace. The hub never uses these IDs for access or to decide what to import.
 

@@ -2,7 +2,6 @@ import { Record, Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { Button } from "#/ui/Button.ts";
 import { suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
 import { Fleet, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -14,7 +13,6 @@ import {
   draftFromSuggestion,
   draftPath,
   draftProblem,
-  staleRootProblem,
 } from "./cloneDestinationDraft.ts";
 import { CloneDestinationField, destinationRef } from "./CloneDestinationField.ts";
 import { StartBatch, startBatch } from "./StartBatch.ts";
@@ -116,9 +114,7 @@ export const CloneDialog = Html.component({
         );
 
         const problems = targets.flatMap(({ machine, draft }) => {
-          const problem =
-            draftProblem({ machine, draft, repositories: fleet.repositories }) ??
-            staleRootProblem(machine, draft);
+          const problem = draftProblem({ machine, draft, repositories: fleet.repositories });
 
           return problem === null ? [] : [[machine.id, problem] as const];
         });
@@ -186,10 +182,6 @@ export const CloneDialog = Html.component({
                     const { id } = machine;
                     const checked = model.chosen.includes(id);
                     const value = model.drafts[id] ?? draft;
-
-                    const replaced =
-                      machine.discoveryRoots.length === 1 && value.root !== draft.root;
-
                     const problem = model.problems[id];
                     const inputId = `destination-${id}`;
 
@@ -220,18 +212,11 @@ export const CloneDialog = Html.component({
                               label: "Destination",
                               machine,
                               value,
+                              suggestedRoot: draft.root,
                               errorId: problem === undefined ? undefined : `${inputId}-error`,
                               onChange: (next) => Message.ChangedDestination({ id, draft: next }),
+                              onAcceptFolder: (next) => Message.AcceptedFolder({ id, draft: next }),
                             }),
-                            replaced &&
-                              Button(h, {
-                                size: "compact",
-                                className: "mt-2 max-w-full",
-                                onPress: Message.AcceptedFolder({
-                                  id,
-                                  draft: { ...value, root: draft.root },
-                                }),
-                              }).children(h.span.class("truncate").children(`Use ${draft.root}`)),
                             problem !== undefined &&
                               h.p
                                 .attr("id", `${inputId}-error`)

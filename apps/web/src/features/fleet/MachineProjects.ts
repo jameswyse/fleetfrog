@@ -71,6 +71,7 @@ export const MachineProjects = Html.component({
                     .class("grid size-9 shrink-0 place-items-center rounded-lg bg-fill-hover")
                     .children(
                       PickedIcon(h, {
+                        key: projectId,
                         icon: icons.get(projectId) ?? null,
                         fallback: "project",
                         className: "size-5",

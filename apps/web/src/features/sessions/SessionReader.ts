@@ -21,7 +21,7 @@ import { SessionCost } from "@fleetfrog/protocol/domain/history";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
-import { describeCost } from "../usage/usageLabels.ts";
+import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
@@ -80,7 +80,6 @@ const Message = UiSchema.TaggedEnum({
 });
 type Message = typeof Message.Type;
 
-const compact = new Intl.NumberFormat(undefined, { notation: "compact", maximumFractionDigits: 1 });
 const whole = new Intl.NumberFormat();
 const started = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });
 
@@ -605,7 +604,7 @@ export const SessionReader = Html.component({
       const more = loaded?.more ?? { _tag: "End" as const };
       const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));
 
-      const project = projectLabel(h, projectOf(places, session.project));
+      const project = projectLabel(h, "project", projectOf(places, session.project));
 
       const facts = [
         `${agent} on ${machineName(places, session.machine)}`,
@@ -615,7 +614,7 @@ export const SessionReader = Html.component({
         otherCopies === 0 ? null : describeCopies(otherCopies),
         tokens === null
           ? "Token count unknown"
-          : `${tokens.complete ? "" : "At least "}${compact.format(tokens.known)} tokens`,
+          : `${tokens.complete ? "" : "At least "}${compactNumber.format(tokens.known)} tokens`,
         cost === null
           ? null
           : describeCost(cost, {

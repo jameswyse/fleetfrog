@@ -7,14 +7,16 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
-import { LiveFleet } from "#/rpc/Hub.ts";
+import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
+import { CurrentLayout, RepositoryLayoutService } from "../repositories/RepositoryLayoutService.ts";
 import {
   orchard as orchardId,
   testSessionHub,
@@ -22,8 +24,8 @@ import {
 } from "../sessions/testSessions.ts";
 import { usageCosting } from "../usage/testUsage.ts";
 import { Projects } from "./Projects.ts";
-import { ProjectsRoute } from "./projectSelection.ts";
-import { other, projectId, snapshot } from "./testProjects.ts";
+import { type ProjectRoute, ProjectsRoute } from "./projectSelection.ts";
+import { other, projectId, snapshot, testProblem } from "./testProjects.ts";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
@@ -62,7 +64,8 @@ const ProjectsPage = Html.component({
   view: (h, route) => Projects(h, { props: { owner: "tester", route } }),
 });
 
-const projectRoute = (id: string) => AppRoute.Project({ params: { projectId: id } });
+const projectRoute = (id: string, search: ProjectRoute["search"] = {}) =>
+  AppRoute.Project({ params: { projectId: id }, search });
 
 function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = projectRoute(other)) {
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -75,6 +78,11 @@ function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = pro
         services,
         preferences.layer,
         LiveFleet.toLayer(() => Stream.never),
+        LiveRuns.toLayer(() => Stream.never),
+        CurrentSession.toLayer(() => Stream.never),
+        CurrentLayout.toLayer(() => Stream.never),
+        Layer.mock(Hub, {}),
+        Layer.mock(RepositoryLayoutService, {}),
         Router.memory({ ...routing, history }),
       ),
     );
@@ -326,14 +334,14 @@ test(
           ),
       });
 
-      const { play, visit } = yield* openPage(services, projectRoute(projectId));
+      const { play, visit } = yield* openPage(services, projectRoute(projectId, { tab: "links" }));
 
       yield* play.click(button("1 copy of tools"));
       yield* play.click("Add service");
       yield* play.click("Cancel");
       assert(play.root.query(button("Copy path /work/tools")));
       yield* visit(projectRoute(other));
-      yield* visit(projectRoute(projectId));
+      yield* visit(projectRoute(projectId, { tab: "links" }));
       assert(play.root.query(button("Copy path /work/tools")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -830,9 +838,94 @@ test(
       yield* play.click(button("Sort by Cost"));
       assert.deepEqual(listed(), ["Workshop", "Orchard"]);
 
-      yield* visit(projectRoute(orchardId));
+      yield* visit(projectRoute(orchardId, { tab: "usage" }));
       yield* play.expect(HtmlLocator.role("figure", { name: "Daily cost" })).toExist();
       assert.equal(reads().at(-1)?.project, orchardId);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Back returns to the tab you came from, and the tabs total only open problems and repositories",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* testSessionHub;
+
+      hub.problems.push(
+        testProblem("The seed fails"),
+        testProblem("The guide lies", { status: "fixed" }),
+      );
+
+      const { play, history, visit } = yield* openPage(hub.layer, projectRoute(orchardId));
+
+      const tabs = () =>
+        play.root
+          .all(
+            Locator.inside(
+              HtmlLocator.role("navigation", { name: "Project" }),
+              HtmlLocator.role("link"),
+            ),
+          )
+          .map((tab) => ({
+            text: Locator.textOf(tab),
+            open: tab.attrs?.["aria-current"] === "page",
+          }));
+
+      const opened = () => tabs().flatMap(({ text, open }) => (open ? [text] : []));
+
+      assert.deepEqual(
+        tabs().map(({ text }) => text),
+        [
+          "Overview",
+          "Where it stands",
+          "Problems1",
+          "Repositories",
+          "Sessions",
+          "Library",
+          "Usage",
+          "Links",
+        ],
+      );
+
+      yield* visit(projectRoute(orchardId, { tab: "problems" }));
+      yield* visit(projectRoute(orchardId, { tab: "links" }));
+      assert.deepEqual(opened(), ["Links"]);
+      history.go(-1);
+      yield* TestHost.settle;
+      assert.deepEqual(opened(), ["Problems1"]);
+      assert(play.root.query(button("Mark fixed: The seed fails")));
+      history.go(-1);
+      yield* TestHost.settle;
+      assert.deepEqual(opened(), ["Overview"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "opening any tab leaves an editor, and cancelling one returns to the tab it opened from",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* testSessionHub;
+
+      const { play, visit } = yield* openPage(hub.layer, projectRoute(orchardId, { tab: "links" }));
+
+      const editor = HtmlLocator.role("heading", { name: "Add service" });
+      yield* play.click(button("Add service"));
+      yield* play.expect(editor).toBeFocused();
+      yield* visit(projectRoute(orchardId, { tab: "problems" }));
+      assert.equal(play.root.query(editor), undefined);
+      assert(play.root.query(button("Add problem")));
+
+      yield* visit(projectRoute(orchardId, { tab: "links" }));
+      assert.equal(play.root.query(editor), undefined);
+      yield* play.click(button("Add service"));
+      yield* play.click("Cancel");
+      const links = HtmlLocator.role("region", { name: "Links" });
+      yield* play.expect(links).toBeFocused();
+      yield* play.click(button("Add service"));
+      yield* play.click(HtmlLocator.role("link", { name: "Links" }));
+      assert.equal(play.root.query(editor), undefined);
+      yield* play.expect(links).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

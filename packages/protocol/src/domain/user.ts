@@ -78,7 +78,6 @@ export const OidcSettings = Schema.Struct({
   issuerUrl: HttpUrl,
   clientId: Schema.Trim.check(Schema.isMinLength(1)),
   clientSecret: Schema.String.check(Schema.isMinLength(1)),
-  dashboardUrl: HttpUrl,
   adminGroup: Group,
   requiredGroup: Group,
 });
@@ -99,6 +98,9 @@ export const AuthSettings = Schema.Struct({
   tailscale: Schema.Boolean,
   gravatar: Schema.Boolean,
   oidc: Schema.NullOr(OidcSettings),
+  setUpCode: Schema.optionalKey(
+    Schema.Struct({ hash: Schema.String, expiresAt: Schema.DateTimeUtc }),
+  ),
 });
 export type AuthSettings = typeof AuthSettings.Type;
 
@@ -127,7 +129,6 @@ export const AuthSettingsView = Schema.Struct({
   provider: Schema.Boolean,
   tailscale: Schema.Boolean,
   tailscaleAvailable: Schema.Boolean,
-  overridden: Schema.Boolean,
   gravatar: Schema.Boolean,
   oidc: Schema.NullOr(OidcSummary),
   icon: Schema.NullOr(ProviderIcon),

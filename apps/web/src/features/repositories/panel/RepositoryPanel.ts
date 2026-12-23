@@ -1,13 +1,13 @@
 import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 
-import { AppRoute } from "#/app/routes.ts";
 import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 import { RepositorySelection, selectionKey } from "../RepositorySelection.ts";
 import { AcrossMachines } from "./AcrossMachines.ts";
 import { CellPanel, CellTab, PanelEvents } from "./CellPanel.ts";
 import { FleetOverview } from "./FleetOverview.ts";
+import { missingRepository } from "./missingRepository.ts";
 import { headingId, PanelHeader } from "./PanelHeader.ts";
 import { panelQueries, isAdmin, runsOf } from "./panelQueries.ts";
 
@@ -54,28 +54,15 @@ export const RepositoryPanel = Html.component({
     const onClose = PanelEvents.Closed();
 
     if (repository === undefined) {
-      const archived = fleet.archive.some((item) => item.key === selection.repository);
+      const { title, reason } = missingRepository(h, {
+        fleet,
+        repository: selection.repository,
+        admin,
+      });
 
       return panel.children(
-        PanelHeader(h, {
-          focusKey: key,
-          title: archived ? "Repository archived" : "Repository not found",
-          onClose,
-        }),
-        h.p
-          .class("px-5 text-sm text-ink-muted")
-          .children(
-            archived
-              ? [
-                  "Every checkout of it is in the Archive folder.",
-                  admin &&
-                    h.a
-                      .attr("href", AppRoute.Archive.href())
-                      .class("text-accent-text underline-offset-2 hover:underline")
-                      .children(" See the archive"),
-                ]
-              : "No machine has it any more, or it was matched with another repository.",
-          ),
+        PanelHeader(h, { focusKey: key, title, onClose }),
+        h.div.class("px-5").children(reason),
       );
     }
 

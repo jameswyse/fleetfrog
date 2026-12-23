@@ -166,18 +166,11 @@ const paired = Effect.gen(function* () {
 });
 
 test(
-  "a hub that holds collected sessions can't turn sign-in off",
+  "a hub that holds collected sessions won't start with sign-in off",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { owner, upload, post, database } = yield* paired;
-
-      const [reply, turnedOff] = yield* overlapWrites(
-        upload(),
-        post("/auth/methods", owner, { _tag: "TurnOff" }),
-      ).pipe(Effect.provide(database));
-
-      assert.equal(reply._tag, "Position");
-      assert.equal(turnedOff.status, 409);
+      const { upload, database } = yield* paired;
+      assert.equal((yield* upload())._tag, "Position");
 
       const restarted = yield* Layer.build(AuthSettingsStore.layer).pipe(
         Effect.provide(Layer.merge(database, testHubConfig({ authModeOverride: "none" }))),
@@ -191,7 +184,7 @@ test(
 );
 
 test(
-  "a hub collects nothing while sign-in is off in Settings or in its environment",
+  "a hub collects nothing until someone can sign in, or while its environment opens it",
   liveEffect(() =>
     Effect.gen(function* () {
       const { auth, upload, database } = yield* paired;
@@ -946,7 +939,7 @@ test(
         start,
         signIn,
         grant,
-        rpc,
+        setSessionAccess,
         reader,
         users,
         sessions,
@@ -964,7 +957,7 @@ test(
 
       const other = yield* signIn("other");
       const otherGrant = yield* grant(other, "read");
-      yield* rpc(other, { _tag: "Permit", grant: otherGrant.id, read: true });
+      yield* setSessionAccess(other, otherGrant.id, true);
       yield* sql`update machines set owner=(select id from users where email='other@example.test')`;
       const copy = { ...start, pieces: [header, correction] };
       assert.equal((yield* history.append(machineId, copy))._tag, "Position");

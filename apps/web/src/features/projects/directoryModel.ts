@@ -98,7 +98,6 @@ export const Model = Schema.Struct({
   target: Schema.NullOr(Schema.String),
   page: Page,
   edit: Edit,
-  managing: Schema.Boolean,
   pending: Schema.NullOr(
     Schema.Union([Submission.cases.Details, Submission.cases.Directory, Submission.cases.Links]),
   ),
@@ -109,7 +108,6 @@ export type Model = typeof Model.Type;
 export const Message = UiSchema.TaggedEnum({
   Received: {},
   ChangedRoute: { previous: ProjectsRoute },
-  ToggledManagement: {},
   Opened: { page: Page, projectId: Schema.optionalKey(Schema.String) },
   Cancelled: {},
   CreatingSeveral: {},
@@ -164,6 +162,12 @@ export function opensDialog(page: Page) {
     page._tag === "Details" ||
     page._tag === "Delete"
   );
+}
+
+export type EditorPage = Extract<Page, { readonly _tag: "LinkMany" | "Repository" | "Reference" }>;
+
+export function isEditorPage(page: Page): page is EditorPage {
+  return page._tag === "LinkMany" || page._tag === "Repository" || page._tag === "Reference";
 }
 
 export const action =

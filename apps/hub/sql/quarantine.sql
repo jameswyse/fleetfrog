@@ -6,6 +6,7 @@ update hub.history_access set quarantined = true;
 \endif
 delete from hub.dashboard_sessions;
 delete from hub.project_grants;
+update hub.settings set auth_json = (auth_json::jsonb - 'setUpCode')::text;
 select id, email, role, password_hash is not null as password_set,
        oidc_subject is not null as provider_linked,
        tailscale_login is not null as tailscale_linked

@@ -4,6 +4,13 @@ import { AppRoute, libraryTrashHref } from "./routes.ts";
 
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
+const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
+  "Authentication",
+  "Users",
+  "Oidc",
+  "LibrarySettings",
+];
+
 const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Projects",
   "Project",
@@ -47,6 +54,14 @@ function sessionsAddress(route: AppRoute) {
   return AppRoute.Sessions.href({ search: project === "all" ? {} : { projects: [project] } });
 }
 
+function usageTabAddress(route: AppRoute) {
+  return route._tag === "Project" &&
+    route.search.measure !== undefined &&
+    route.search.tab === undefined
+    ? AppRoute.Project.href({ ...route, search: { ...route.search, tab: "usage" } })
+    : null;
+}
+
 const movedPages: ReadonlyMap<AppRoute["_tag"], string> = new Map([
   ["Cleanup", AppRoute.Trash.href()],
   ["CleanupTrash", AppRoute.Trash.href()],
@@ -56,15 +71,19 @@ const movedPages: ReadonlyMap<AppRoute["_tag"], string> = new Map([
 
 export function redirectFor(
   route: AppRoute,
-  access: Role | "SignedOut" | "Open" | "Unreachable",
+  access: Role | "NotSetUp" | "SignedOut" | "Open" | "Unreachable",
   hash = "",
 ) {
   if (access === "Unreachable") {
     return null;
   }
 
+  if (access === "NotSetUp") {
+    return route._tag === "SetUp" ? null : AppRoute.SetUp.href();
+  }
+
   if (access === "SignedOut") {
-    return route._tag === "Login"
+    return route._tag === "Login" || route._tag === "SetUp"
       ? null
       : AppRoute.Login.href({ search: { redirect: AppRoute.print(route) + hash } });
   }
@@ -77,7 +96,7 @@ export function redirectFor(
 
   const start = startPage(access);
 
-  if (route._tag === "Home") {
+  if (route._tag === "Home" || route._tag === "SetUp") {
     return start;
   }
 
@@ -99,13 +118,13 @@ export function redirectFor(
     return AppRoute.Running.href({ search: route.search });
   }
 
-  const sessions = sessionsAddress(route);
+  const earlierAddress = sessionsAddress(route) ?? usageTabAddress(route);
 
-  if (sessions !== null || ownerPages.includes(route._tag)) {
-    return access === "admin" || access === "user" ? sessions : start;
+  if (earlierAddress !== null || ownerPages.includes(route._tag)) {
+    return access === "admin" || access === "user" ? earlierAddress : start;
   }
 
-  if (route._tag === "LibrarySettings" && access === "Open") {
+  if (access === "Open" && signedInAdminPages.includes(route._tag)) {
     return start;
   }
 

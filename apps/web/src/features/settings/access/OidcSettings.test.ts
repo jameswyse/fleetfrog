@@ -16,7 +16,7 @@ import { ClearSecret, ProviderForm, SaveProvider } from "./ProviderForm.ts";
 const origin = "https://dashboard.example.test";
 
 const props = {
-  settings: { ...defaultAuthSettings, overridden: false, tailscaleAvailable: false, icon: null },
+  settings: { ...defaultAuthSettings, tailscaleAvailable: false, icon: null },
   turningOn: true,
   origin,
 };
@@ -26,7 +26,6 @@ const provider = {
   issuerUrl: "https://issuer.example.test",
   clientId: "dashboard",
   clientSecret: null,
-  dashboardUrl: origin,
   adminGroup: null,
   requiredGroup: null,
 };
@@ -95,7 +94,6 @@ test(
         providerName: "SSO",
         issuerUrl: "https://issuer.example.test",
         clientId: "dashboard",
-        dashboardUrl: origin,
       };
 
       yield* play.fire(Locator.attr("novalidate"), "submit", {
@@ -119,23 +117,10 @@ test(
   ),
 );
 
-test("live provider changes update the callback before a user starts editing", () => {
-  const scene = HtmlScene.start(ProviderForm, props).props({
-    ...props,
-    settings: {
-      ...props.settings,
-      oidc: {
-        providerName: "SSO",
-        issuerUrl: "https://issuer.example.test",
-        clientId: "dashboard",
-        dashboardUrl: "https://public.example.test",
-        adminGroup: null,
-        requiredGroup: null,
-      },
-    },
-  });
+test("the redirect address to register follows the address the dashboard is open at", () => {
+  const scene = HtmlScene.start(ProviderForm, props);
 
-  assert(scene.query(Locator.text("https://public.example.test/auth/oidc/callback")));
+  assert(scene.query(Locator.text("https://dashboard.example.test/auth/oidc/callback")));
 });
 
 test("a saved provider draft no longer masks another administrator's changes", () => {
@@ -143,7 +128,6 @@ test("a saved provider draft no longer masks another administrator's changes", (
     providerName: "SSO",
     issuerUrl: "https://issuer.example.test",
     clientId: "dashboard",
-    dashboardUrl: origin,
     adminGroup: null,
     requiredGroup: null,
   };
@@ -151,7 +135,6 @@ test("a saved provider draft no longer masks another administrator's changes", (
   const updated = {
     ...oidc,
     providerName: "Updated",
-    dashboardUrl: "https://public.example.test",
     requiredGroup: "new-group",
   };
 
@@ -166,7 +149,6 @@ test("a saved provider draft no longer masks another administrator's changes", (
       .expectMount(ClearSecret({ issuerUrl: "", clientId: "", revision: 0 }))
       .type(name, oidc.providerName)
       .type(group, "old-group")
-      .type(HtmlLocator.role("textbox", { name: "Dashboard URL" }), origin)
       .fire(Locator.attr("novalidate"), "submit", {
         fields: { ...oidc, requiredGroup: "old-group" },
         entries: [],
@@ -175,7 +157,6 @@ test("a saved provider draft no longer masks another administrator's changes", (
       .props({ ...props, settings: { ...props.settings, oidc: updated } });
 
     assert.equal(HtmlLocator.value(scene.get(name)), "Updated");
-    assert(scene.query(Locator.text("https://public.example.test/auth/oidc/callback")));
     scene
       .type(name, "Renamed")
       .submit(Locator.attr("novalidate"))

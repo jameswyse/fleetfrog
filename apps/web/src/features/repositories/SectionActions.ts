@@ -16,19 +16,16 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
 import { plural } from "#/ui/plural.ts";
-import { maximumGroupNameLength } from "@fleetfrog/protocol/domain/activity";
-import { cloneSource } from "@fleetfrog/protocol/domain/cloneDestination";
 import { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroup, RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { canFetch, canPull, cloneBlocker } from "../actions/actionAvailability.ts";
+import { canFetch, canPull } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
-import { PullDialog } from "../actions/PullDialog.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { EditGrid, layoutFailure } from "./gridLayout.ts";
 import { GroupAction } from "./gridMessages.ts";
-import { GroupCloneDialog } from "./GroupCloneDialog.ts";
+import { batchDialog, BatchDialog, canCloneAny, repositoriesScope } from "./repositoryBatch.ts";
 
 const trigger = Html.ref("Section actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
@@ -44,14 +41,13 @@ const Props = Schema.Struct({
   layout: RepositoryLayout,
 });
 
-const Dialog = Schema.Literals(["Pull", "Clone"]);
 const MoveSide = Schema.Literals(["Before", "After"]);
 
 const Message = UiSchema.TaggedEnum({
   ...batchResults,
   ChangedOpen: { open: Schema.Boolean },
   RequestedFetch: {},
-  Opened: { dialog: Dialog, keys: Schema.Array(RepositoryKey) },
+  Opened: { dialog: BatchDialog, keys: Schema.Array(RepositoryKey) },
   Closed: {},
   OpenedGroup: { dialog: GroupAction },
   ChoseMove: { side: MoveSide },
@@ -62,22 +58,10 @@ const Message = UiSchema.TaggedEnum({
 const Model = Schema.Struct({
   ...submission,
   open: Schema.Boolean,
-  dialog: Schema.NullOr(Dialog),
+  dialog: Schema.NullOr(BatchDialog),
   chosen: Schema.Array(RepositoryKey),
   moveError: Schema.NullOr(Schema.String),
 });
-
-function sectionScope(title: string, keys: ReadonlyArray<RepositoryKey>) {
-  const [first, ...others] = keys;
-
-  return first === undefined
-    ? null
-    : {
-        _tag: "Repositories" as const,
-        groupName: title.slice(0, maximumGroupNameLength),
-        repositoryKeys: [first, ...others] as const,
-      };
-}
 
 export const SectionActions = Html.component({
   name: "SectionActions",
@@ -107,7 +91,7 @@ export const SectionActions = Html.component({
           return $.model;
         }
 
-        const scope = sectionScope(
+        const scope = repositoriesScope(
           $.props.title,
           $.props.repositories.map(({ key }) => key),
         );
@@ -152,28 +136,15 @@ export const SectionActions = Html.component({
     view: (h, { open, dialog, chosen, pending, error, moveError }) => {
       const { fleet, group, title, repositories, live, layout } = h.props;
       const keys = repositories.map(({ key }) => key);
-      const scope = sectionScope(title, keys);
+      const scope = repositoriesScope(title, keys);
       const count = plural(repositories.length, "repository", "repositories");
       const fetchLabel = pending ? "Starting…" : `Fetch ${count}`;
       const groupIndex = group === null ? -1 : layout.groups.findIndex(({ id }) => id === group.id);
       const above = groupIndex > 0 ? layout.groups[groupIndex - 1] : undefined;
       const below = groupIndex === -1 ? undefined : layout.groups[groupIndex + 1];
 
-      const canClone = fleet.machines.some(
-        (machine) =>
-          cloneBlocker(machine) === null &&
-          repositories.some(
-            (repository) =>
-              cloneSource(repository) !== undefined &&
-              !repository.checkouts.some(({ machineId }) => machineId === machine.id),
-          ),
-      );
-
       const busy = pending || h.isRunning(EditGrid);
-      const dialogScope = sectionScope(title, chosen);
       const separator = repositories.length > 0 ? [h.div.class("my-1 border-t border-line")] : [];
-      const close = () => Message.Closed();
-      const onEmit = { Closed: close, Started: close };
 
       return h.div.class("contents").children(
         Menu(h, {
@@ -206,7 +177,7 @@ export const SectionActions = Html.component({
                         FolderDown,
                         "Clone to a machine…",
                         Message.Opened({ dialog: "Clone", keys }),
-                        { busy, disabled: !live || !canClone },
+                        { busy, disabled: !live || !canCloneAny(fleet, repositories) },
                       ).key("clone"),
                     ]
                   : []),
@@ -245,22 +216,13 @@ export const SectionActions = Html.component({
                   .children(moveError ?? error?.message),
               ],
         }),
-        dialog === "Pull" &&
-          dialogScope !== null &&
-          PullDialog(h, {
-            key: "pull",
-            props: { fleet, scope: dialogScope },
-            onEmit,
-          }),
-        dialog === "Clone" &&
-          GroupCloneDialog(h, {
-            key: "clone",
-            props: {
-              fleet,
-              groupName: title.slice(0, maximumGroupNameLength),
-              repositories: fleet.repositories.filter(({ key }) => chosen.includes(key)),
-            },
-            onEmit,
+        dialog !== null &&
+          batchDialog(h, {
+            dialog,
+            fleet,
+            title,
+            keys: chosen,
+            close: () => Message.Closed(),
           }),
       );
     },
