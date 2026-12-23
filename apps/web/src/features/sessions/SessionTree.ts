@@ -110,7 +110,7 @@ export const StartedSessions = Html.component({
         : Array.from({ length: Math.min(expected, mostPerPage + 1) }, (_, index) =>
             h.li
               .key(`loading-${index}`)
-              .class(indent + "min-h-(--nested-row)")
+              .class(indent + "h-(--nested-row)")
               .children(
                 index === 0 &&
                   h.div
@@ -119,9 +119,7 @@ export const StartedSessions = Html.component({
                       failure === undefined
                         ? [Spinner(h), "Loading sessions…"]
                         : [
-                            h.p
-                              .attr("role", "alert")
-                              .children(describeFailure(failure, "load sessions")),
+                            h.p.attr("role", "alert").children("Couldn’t load sessions."),
                             Button(h, { size: "compact", onPress: Message.Retried() }).children(
                               "Try again",
                             ),
