@@ -7,7 +7,13 @@ import { mcpAppHost } from "./mcpAppHost.ts";
 
 import "../../styles.css";
 
+const loadingTime = Math.max(
+  0,
+  ...document.getAnimations().map(({ currentTime }) => Number(currentTime)),
+);
+
 const root = document.createElement("div");
+root.id = "root";
 root.className = "h-full";
 document.documentElement.classList.add("overflow-hidden");
 document.body.className = "h-dvh";
@@ -16,6 +22,10 @@ document.body.insertAdjacentHTML(
   "beforeend",
   '<div class="page-loader" role="status"><p>Loading…</p></div>',
 );
+
+for (const animation of document.getAnimations()) {
+  animation.currentTime = loadingTime;
+}
 
 BrowserHost.mount(ChatViewer, {}, root).pipe(
   Layer.provide([FetchHttpClient.layer, mcpAppHost]),

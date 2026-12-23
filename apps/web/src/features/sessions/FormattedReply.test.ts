@@ -87,3 +87,9 @@ test("directives an agent writes for its own app stay readable", () => {
 
   assert(Locator.textOf(scene.root).includes("::git-commit"));
 });
+
+test("a reply can hold several code blocks", () => {
+  const scene = open("```ts\nlift();\n```\n\nthen\n\n```ts\ndrain();\n```");
+
+  assert.equal(scene.all(Locator.tag("pre")).length, 2);
+});

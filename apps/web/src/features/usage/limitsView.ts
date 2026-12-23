@@ -17,8 +17,11 @@ const hour = 60;
 const day = 24 * hour;
 const week = 7 * day;
 
-const dayMillis = day * 60 * 1000;
+const minuteMillis = 60 * 1000;
+const hourMillis = hour * minuteMillis;
+const dayMillis = day * minuteMillis;
 const expiresSoonMillis = 2 * dayMillis;
+const passedBeforePredicting = 0.1;
 
 const weekdayFormat = new Intl.DateTimeFormat(undefined, {
   weekday: "short",
@@ -26,10 +29,19 @@ const weekdayFormat = new Intl.DateTimeFormat(undefined, {
   minute: "2-digit",
 });
 
+const weekdayHourFormat = new Intl.DateTimeFormat(undefined, {
+  weekday: "short",
+  hour: "numeric",
+  ...(!weekdayFormat.resolvedOptions().hour12 && { minute: "2-digit" }),
+});
+
 const dateFormat = new Intl.DateTimeFormat(undefined, { day: "numeric", month: "short" });
 
 const longUnit = (unit: "minute" | "hour" | "day") =>
   new Intl.NumberFormat(undefined, { style: "unit", unit, unitDisplay: "long" });
+
+const shortUnit = (unit: "minute" | "hour") =>
+  new Intl.NumberFormat(undefined, { style: "unit", unit, unitDisplay: "short" });
 
 const lengths = [
   { minutes: day, format: longUnit("day") },
@@ -53,10 +65,10 @@ export function describeWindow({ minutes, name }: LimitWindow) {
   return [length, name].filter((part) => part !== null).join(", ") || "Limit";
 }
 
-function describeDay(at: DateTime.Utc, now: number) {
+function describeDay(at: DateTime.Utc, now: number, nearFormat = weekdayFormat) {
   const left = DateTime.toEpochMillis(at) - now;
 
-  return (left < 6 * dayMillis ? weekdayFormat : dateFormat).format(DateTime.toDate(at));
+  return (left < 6 * dayMillis ? nearFormat : dateFormat).format(DateTime.toDate(at));
 }
 
 export function describeReset({ resetsAt }: LimitWindow, now: number) {
@@ -73,6 +85,68 @@ export function describeReset({ resetsAt }: LimitWindow, now: number) {
   const when = left < dayMillis ? `in ${formatDuration(left)}` : describeDay(resetsAt, now);
 
   return { over: false, text: `Resets ${when}` };
+}
+
+export function paceWhenRead(
+  { minutes, usedPercent, resetsAt }: LimitWindow,
+  readAt: DateTime.Utc,
+  now: number,
+) {
+  if (minutes === null || resetsAt === null || Math.round(usedPercent) >= 100) {
+    return null;
+  }
+
+  const endsAt = DateTime.toEpochMillis(resetsAt);
+  const length = minutes * minuteMillis;
+  const startedAt = endsAt - length;
+  const elapsed = DateTime.toEpochMillis(readAt) - startedAt;
+  const passed = elapsed / length;
+
+  if (endsAt <= now || !(passed > 0 && passed < 1)) {
+    return null;
+  }
+
+  const ahead =
+    passed >= passedBeforePredicting && Math.round(usedPercent) > Math.round(passed * 100);
+
+  return {
+    passed,
+    runsOutAt: ahead ? DateTime.makeUnsafe(startedAt + elapsed / (usedPercent / 100)) : null,
+  };
+}
+
+const estimates = [
+  { from: hourMillis, step: hourMillis / 2, unit: hourMillis, format: shortUnit("hour") },
+  {
+    from: 10 * minuteMillis,
+    step: 10 * minuteMillis,
+    unit: minuteMillis,
+    format: shortUnit("minute"),
+  },
+] as const;
+
+export function describeRunOut(runsOutAt: DateTime.Utc, now: number, about: "about " | "~") {
+  const left = DateTime.toEpochMillis(runsOutAt) - now;
+
+  if (left <= 0) {
+    return "May have run out";
+  }
+
+  if (left >= dayMillis) {
+    const startOfHour = DateTime.toDate(runsOutAt).setMinutes(0, 0, 0);
+
+    return `Runs out ${about}${describeDay(DateTime.makeUnsafe(startOfHour), now, weekdayHourFormat)}`;
+  }
+
+  const estimate = estimates.find(({ from }) => left >= from);
+
+  if (estimate === undefined) {
+    return "Runs out soon";
+  }
+
+  const { step, unit, format } = estimate;
+
+  return `Runs out in ${about}${format.format((Math.floor(left / step) * step) / unit)}`;
 }
 
 const wholeCredits = new Intl.NumberFormat(undefined, {

@@ -7,6 +7,15 @@ const nextFrame = Effect.callback<void>((resume) => {
   return Effect.sync(() => cancelAnimationFrame(frame));
 });
 
+function openAround(found: Element) {
+  let closed = found.closest("details:not([open])");
+
+  while (closed !== null) {
+    closed.setAttribute("open", "");
+    closed = closed.closest("details:not([open])");
+  }
+}
+
 export const revealMatch = Mount.make(
   "RevealMatch",
   { args: { wanted: Schema.Boolean } },
@@ -16,9 +25,11 @@ export const revealMatch = Mount.make(
       Stream.runForEach(() =>
         Effect.andThen(
           nextFrame,
-          Effect.sync(() =>
-            (body.querySelector("mark") ?? body).scrollIntoView({ block: "nearest" }),
-          ),
+          Effect.sync(() => {
+            const found = body.querySelector("mark") ?? body;
+            openAround(found);
+            found.scrollIntoView({ block: "nearest" });
+          }),
         ),
       ),
       Effect.as(Component.noop),

@@ -5,6 +5,7 @@ import { ChevronLeft, ChevronRight, CloudOff, Maximize, Minimize } from "lucide"
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { FrogMark } from "#/ui/Logo.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
 import { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 import { ShownFiles, ShownItem } from "@fleetfrog/protocol/library/shownItem";
@@ -229,6 +230,7 @@ export const ItemViewer = Html.component({
         .key("bar")
         .class("flex h-11 shrink-0 items-center gap-1 border-b border-line ps-3 pe-1.5")
         .children(
+          h.span.key("frog").class("me-1.5 shrink-0").children(FrogMark(h, "h-5")),
           h.div
             .key("title")
             .class("min-w-0 flex-1 pe-2 leading-tight")

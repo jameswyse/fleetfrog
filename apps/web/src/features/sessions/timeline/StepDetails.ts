@@ -23,7 +23,7 @@ function recordedText<M>(
   options: {
     readonly ordinal: number;
     readonly label: string;
-    readonly kind: "assistant" | "tool";
+    readonly kind: "assistant" | "input" | "output";
   },
 ) {
   return h.div
@@ -49,10 +49,10 @@ function recorded<M>(h: Html.H<M>, { item }: TimelineRow, event: EventProps) {
           );
     case "tool":
       return [
-        recordedText(h, event, { ordinal: item.ordinal, label: "Input", kind: "tool" }),
+        recordedText(h, event, { ordinal: item.ordinal, label: "Input", kind: "input" }),
         item.result === null
           ? missing(h, "No output recorded during this prompt.")
-          : recordedText(h, event, { ordinal: item.result, label: "Output", kind: "tool" }),
+          : recordedText(h, event, { ordinal: item.result, label: "Output", kind: "output" }),
       ];
     case "subagent":
       return [];

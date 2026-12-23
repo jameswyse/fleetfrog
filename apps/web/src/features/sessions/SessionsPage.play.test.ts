@@ -66,7 +66,7 @@ test(
 );
 
 test(
-  "choosing a prompt that hasn't loaded opens the conversation there",
+  "choosing a prompt that hasn't loaded opens the conversation there, with nothing marked as found",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, address } = yield* openPage(reader());
@@ -75,6 +75,7 @@ test(
       yield* play.expect(Locator.text("Ordered.")).toExist();
       yield* play.expect(Locator.text("The diaphragm pump.")).toBeAbsent();
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+      yield* play.expect(Locator.tag("mark")).toBeAbsent();
 
       yield* play.click(button("Show the previous prompt"));
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();

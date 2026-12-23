@@ -4,6 +4,7 @@ import { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/do
 
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { demoPastedSession } from "./demoPastedSession.ts";
 import { demoAgents, demoSessions } from "./demoSessionData.ts";
 import { demoTranscript } from "./demoTranscript.ts";
 import { uuidFrom } from "./demoWorld.ts";
@@ -75,7 +76,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
   const machines = yield* MachineStore;
   const now = yield* DateTime.now;
 
-  const uploads = demoSessions.flatMap((demo): ReadonlyArray<Upload> => {
+  const uploads = [...demoSessions, demoPastedSession].flatMap((demo): ReadonlyArray<Upload> => {
     const { machine, agent, hoursAgo, minutes, turns, helper, handovers = [] } = demo;
     const machineId = machineIds.get(machine);
 

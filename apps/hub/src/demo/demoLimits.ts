@@ -16,23 +16,23 @@ const plans = {
   "claude-code": {
     plan: "Claude Ultra",
     folder: ".claude",
-    usedByReset: { [session]: 62, [week]: 71 },
+    paceExponents: { [session]: 1.6, [week]: 0.6 },
   },
-  codex: { plan: "pro", folder: ".codex", usedByReset: { [session]: 38, [week]: 54 } },
-  "grok-build": { plan: "Premium", folder: ".grok", usedByReset: { [week]: 47 } },
+  codex: { plan: "pro", folder: ".codex", paceExponents: { [session]: 2.2, [week]: 1.8 } },
+  "grok-build": { plan: "Premium", folder: ".grok", paceExponents: { [week]: 1.9 } },
 } satisfies Record<
   typeof LimitTool.Type,
-  { readonly plan: string; readonly folder: string; readonly usedByReset: Record<number, number> }
+  { readonly plan: string; readonly folder: string; readonly paceExponents: Record<number, number> }
 >;
 
-function limitWindow(minutes: number, usedByReset: number, now: DateTime.Utc): LimitWindow {
+function limitWindow(minutes: number, paceExponent: number, now: DateTime.Utc): LimitWindow {
   const length = minutes * minute;
   const elapsed = DateTime.toEpochMillis(now) % length;
 
   return {
     minutes,
     name: null,
-    usedPercent: Math.round((usedByReset * elapsed) / length),
+    usedPercent: Math.round(100 * (elapsed / length) ** paceExponent),
     resetsAt: DateTime.add(now, { milliseconds: length - elapsed }),
   };
 }
@@ -58,7 +58,7 @@ export function sampleLimits({ key, home }: DemoMachine, now: DateTime.Utc) {
   return LimitTool.literals
     .filter((tool) => tools.has(tool))
     .map((tool) => {
-      const { plan, folder, usedByReset } = plans[tool];
+      const { plan, folder, paceExponents } = plans[tool];
 
       return HomeLimits.cases.Read.make({
         tool,
@@ -69,8 +69,8 @@ export function sampleLimits({ key, home }: DemoMachine, now: DateTime.Utc) {
         ...(tool === "grok-build" && {
           payAsYouGo: { used: 3.4, limit: 25, currency: "USD" },
         }),
-        windows: Object.entries(usedByReset).map(([minutes, used]) =>
-          limitWindow(Number(minutes), used, now),
+        windows: Object.entries(paceExponents).map(([minutes, exponent]) =>
+          limitWindow(Number(minutes), exponent, now),
         ),
       });
     });
