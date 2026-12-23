@@ -5,17 +5,27 @@ import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
+import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sessionColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import {
   detailNote,
   overviewCell,
-  OverviewRow,
+  OverviewLink,
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
-import { instant, machineName, projectOf, sessionTitle, startOf } from "./sessionsView.ts";
+import { shortDate } from "./sessionDates.ts";
+import {
+  instant,
+  machineName,
+  projectOf,
+  sessionTitle,
+  startDay,
+  starterText,
+  startOf,
+} from "./sessionsView.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -23,7 +33,7 @@ import type { Html } from "effect/ui/html";
 import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 import type { SessionColumn, SessionsView } from "@fleetfrog/protocol/domain/preferences";
 
-import type { SearchText } from "./sessionQueries.ts";
+import type { Day, SearchText } from "./sessionQueries.ts";
 import type { SessionPlaces, SessionProject } from "./sessionsView.ts";
 
 export const sessionTableColumns = [
@@ -67,64 +77,157 @@ export function incompleteNote<M>(h: Html.H<M>) {
     .children(Icon(h, TriangleAlert, "size-3.5"), "Incomplete");
 }
 
+const nestingSteps = [
+  { row: "ps-7", toggle: "start-0" },
+  { row: "ps-10 @machines:ps-12", toggle: "start-3 @machines:start-5" },
+  { row: "ps-13 @machines:ps-17", toggle: "start-6 @machines:start-10" },
+  { row: "ps-16 @machines:ps-22", toggle: "start-9 @machines:start-15" },
+  { row: "ps-19 @machines:ps-27", toggle: "start-12 @machines:start-20" },
+] as const;
+
+const deepestStep = {
+  row: "ps-22 @machines:ps-32",
+  toggle: "start-15 @machines:start-25",
+} as const;
+
+export function nestingAt(depth: number) {
+  return nestingSteps[depth] ?? deepestStep;
+}
+
+export const startedCount = (sessions: number) => `+${plural(sessions, "session")}`;
+
 const excerptId = (session: string) => `match-${session}`;
+const starterId = (session: string) => `starter-${session}`;
 
-function detail<M>(
+function excerpt<M>(
   h: Html.H<M>,
-  { session, match, reply, folder, incomplete, parent }: ListedSession,
-  { text: phrase, compact }: { readonly text: typeof SearchText.Type; readonly compact: boolean },
+  session: string,
+  { snippet }: NonNullable<ListedSession["match"]>,
+  text: typeof SearchText.Type,
 ) {
-  if (match !== undefined) {
-    const wanted = Redacted.value(phrase).trim();
-
-    return h.span
-      .attrs({ id: excerptId(session), dir: "auto" })
-      .class("block truncate text-[0.8125rem] leading-snug text-ink-muted")
-      .children(
-        parent !== null && "Subagent · ",
-        highlighted(h, nearMatch(match.snippet, wanted), wanted),
-      );
-  }
-
-  const summary = reply?.trim() || null;
-  const text = summary ?? folder;
+  const wanted = Redacted.value(text).trim();
 
   return h.span
-    .class(detailNote(compact))
+    .attrs({ id: excerptId(session), dir: "auto" })
+    .class("block truncate text-[0.8125rem] leading-snug text-ink-muted")
+    .children(highlighted(h, nearMatch(snippet, wanted), wanted));
+}
+
+function summary<M>(
+  h: Html.H<M>,
+  { session, startedBy, reply, folder, incomplete }: ListedSession,
+  compact: boolean,
+) {
+  const said = reply?.trim() || null;
+  const text = said ?? folder;
+
+  const notes = [
+    startedBy !== null &&
+      h.span
+        .key("starter")
+        .attrs({ id: starterId(session), dir: "auto" })
+        .children(starterText(startedBy)),
+    !compact && incomplete && incompleteNote(h).key("incomplete"),
+    !compact &&
+      text !== null &&
+      h.span
+        .key("summary")
+        .attr("dir", said === null ? "ltr" : "auto")
+        .children(text),
+  ].filter((note) => note !== false);
+
+  return (
+    notes.length > 0 &&
+    h.span
+      .class(detailNote(false))
+      .children(notes.flatMap((note, index) => (index === 0 ? [note] : [" · ", note])))
+  );
+}
+
+function identity<M>(
+  h: Html.H<M>,
+  item: ListedSession,
+  options: {
+    readonly text: typeof SearchText.Type;
+    readonly compact: boolean;
+    readonly depth: number;
+  },
+) {
+  const { text, compact, depth } = options;
+  const { session, match, started, startedBy } = item;
+  const nested = depth > 0;
+
+  const size = nested
+    ? "truncate font-medium"
+    : compact
+      ? "line-clamp-1 text-[0.9375rem] font-semibold"
+      : "line-clamp-2 text-base font-semibold @machines:line-clamp-1";
+
+  return h.span
+    .class(overviewCell + sessionNameWidth + "col-span-6 " + nestingAt(depth).row)
     .children(
-      incomplete && incompleteNote(h),
-      incomplete && text !== null && " · ",
-      text !== null && h.span.attr("dir", summary === null ? "ltr" : "auto").children(text),
+      h.span
+        .class("flex items-baseline gap-x-2 " + (nested ? "" : "flex-wrap @machines:flex-nowrap"))
+        .children(
+          h.span
+            .attr("dir", "auto")
+            .class("min-w-0 leading-snug text-ink group-hover:text-accent-text " + size)
+            .children(sessionTitle(item)),
+          match === undefined &&
+            started > 0 &&
+            h.span
+              .class(
+                "shrink-0 text-[0.8125rem] text-ink-muted tabular-nums " +
+                  (nested ? "@max-machines:hidden" : ""),
+              )
+              .children(startedCount(started)),
+        ),
+      match === undefined
+        ? !nested && summary(h, item, compact)
+        : [
+            startedBy !== null &&
+              h.span
+                .key("starter")
+                .attrs({ id: starterId(session), dir: "auto" })
+                .class(detailNote(false))
+                .children(starterText(startedBy)),
+            excerpt(h, session, match, text).key("match"),
+          ],
     );
 }
 
-export function sessionRow<M>(
+export function sessionLink<M>(
   h: Html.H<M>,
   item: ListedSession,
   options: {
     readonly places: SessionPlaces;
     readonly text: typeof SearchText.Type;
     readonly view: SessionsView;
+    readonly depth: number;
+    readonly date: string | null;
+    readonly zone: Day["zone"];
   },
 ) {
-  const { places, text, view } = options;
+  const { places, text, view, depth, date, zone } = options;
   const { compact, hiddenColumns } = view;
-  const { session, match } = item;
+  const { session, match, startedBy } = item;
+  const nested = depth > 0;
   const started = startOf(item);
+  const startedOn = startDay(item, zone);
   const active = instant(item.activeAt);
-  const name = sessionTitle(item);
   const cellClass = "min-w-0 truncate ";
+  const wideOnly = nested ? "@max-machines:hidden " : "";
 
   const cells = {
     project: () =>
       h.span
         .key("project")
-        .class(cellClass + sessionColumnWidths.project)
+        .class(cellClass + wideOnly + sessionColumnWidths.project)
         .children(projectLabel(h, projectOf(places, item.project))),
     machine: () =>
       h.span
         .key("machine")
-        .class(cellClass + sessionColumnWidths.machine + "text-ink-muted")
+        .class(cellClass + wideOnly + sessionColumnWidths.machine + "text-ink-muted")
         .children(machineName(places, item.machine)),
     agent: () =>
       h.span
@@ -134,7 +237,7 @@ export function sessionRow<M>(
     prompts: () =>
       h.span
         .key("prompts")
-        .class(cellClass + sessionColumnWidths.prompts + "text-ink-muted tabular-nums")
+        .class(cellClass + wideOnly + sessionColumnWidths.prompts + "text-ink-muted tabular-nums")
         .children(
           item.prompts.toLocaleString(),
           h.span.class("@machines:sr-only").children(item.prompts === 1 ? " prompt" : " prompts"),
@@ -163,34 +266,32 @@ export function sessionRow<M>(
                   datetime: DateTime.formatIso(started),
                   title: full.format(DateTime.toEpochMillis(started)),
                 })
-                .children(time.format(DateTime.toEpochMillis(started))),
+                .children(
+                  startedOn === null || startedOn === date
+                    ? time.format(DateTime.toEpochMillis(started))
+                    : shortDate(startedOn),
+                ),
         ),
   } satisfies Record<SessionColumn, () => View.Content<M>>;
 
   const shown = sessionColumns.filter((column) => !hiddenColumns.includes(column));
 
-  return OverviewRow(h, {
+  const describedBy = [
+    ...(startedBy !== null && !nested ? [starterId(session)] : []),
+    ...(match === undefined ? [] : [excerptId(session)]),
+  ].join(" ");
+
+  return OverviewLink(h, {
     id: session,
     href: AppRoute.Session.href({
       params: { session },
       search: match === undefined ? {} : { at: match.ordinal },
     }),
-    label: name,
-    ...(match !== undefined && { describedBy: excerptId(session) }),
-    compact,
+    label: sessionTitle(item),
+    ...(describedBy !== "" && { describedBy }),
+    density: nested ? "nested" : compact ? "compact" : "regular",
     grid: "wideName",
-    identity: h.span.class(overviewCell + sessionNameWidth + "col-span-6").children(
-      h.span
-        .attr("dir", "auto")
-        .class(
-          "leading-snug font-semibold text-ink group-hover:text-accent-text " +
-            (compact
-              ? "line-clamp-1 text-[0.9375rem]"
-              : "line-clamp-2 text-base @machines:line-clamp-1"),
-        )
-        .children(name),
-      detail(h, item, { text, compact }),
-    ),
+    identity: identity(h, item, { text, compact, depth }),
     cells:
       shown.length === 0
         ? []
@@ -198,9 +299,19 @@ export function sessionRow<M>(
             h.span
               .key("cells")
               .class(
-                "contents @max-machines:col-span-6 @max-machines:flex @max-machines:flex-wrap @max-machines:gap-x-3 @max-machines:text-[0.8125rem]",
+                "contents @max-machines:col-span-6 @max-machines:flex @max-machines:gap-x-3 @max-machines:text-[0.8125rem] " +
+                  (nested ? "@max-machines:whitespace-nowrap " : "@max-machines:flex-wrap ") +
+                  nestingAt(depth).row,
               )
-              .children(shown.map((column) => cells[column]())),
+              .children(
+                shown.map((column) => cells[column]()),
+                nested &&
+                  item.started > 0 &&
+                  h.span
+                    .key("started-count")
+                    .class(cellClass + "text-ink-muted tabular-nums @machines:hidden")
+                    .children(startedCount(item.started)),
+              ),
           ],
   });
 }

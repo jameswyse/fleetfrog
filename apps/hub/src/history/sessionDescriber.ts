@@ -1,0 +1,220 @@
+import { Context, Effect, Layer, Predicate, Schema, Semaphore } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { Count } from "@fleetfrog/protocol/domain/count";
+import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { UserId } from "@fleetfrog/protocol/domain/user";
+
+import { diagnostic } from "../hubTracing.ts";
+import { repeatInBackground } from "../persistence/repeatInBackground.ts";
+import { appToolNames, readAppCalls, scriptedAppCall, scriptTool } from "./apps/sessionApps.ts";
+import { lockHistory } from "./lockHistory.ts";
+import { promptBody } from "./sessionHeader.ts";
+import { readTime } from "./sessionSummary.ts";
+import { givenTitle, readOpening } from "./sessionTitle.ts";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
+
+const sessionsPerPass = 100;
+const openingPrompts = 3;
+const maxCallLength = 262_144;
+
+const text = Schema.NullOr(Schema.String);
+
+const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
+
+const decodeUnread = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      session: SessionId,
+      read: Count,
+      events: Count,
+      subagent: Schema.Boolean,
+      title: text,
+      prompts: Schema.Array(Schema.String),
+      respondedAt: text,
+    }),
+  ),
+);
+
+const decodeCalls = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      session: SessionId,
+      name: Schema.String,
+      input: Schema.String,
+      result: Schema.String,
+    }),
+  ),
+);
+
+const decodeThreads = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ thread: Schema.String })),
+);
+
+const readUnread = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`with unread as materialized (
+      select owner,session,read_events,events,parent,title,active_at from history_sessions
+      where owner=${owner} and read_events<events
+      order by active_at desc nulls last,session limit ${sessionsPerPass}
+    )
+    select s.session,s.read_events as read,s.events,s.parent is not null as subagent,s.title,
+      array(select ${promptBody(sql)} from history_events e
+        where e.owner=s.owner and e.session=s.session and e.prompt and e.ordinal<s.events
+        order by e.ordinal limit ${openingPrompts}) as prompts,
+      (select e.details::json->>'at' from history_events e
+        where e.owner=s.owner and e.session=s.session and e.kind='usage' and e.ordinal<s.events
+          and e.details::json->>'at' is not null
+        order by e.ordinal limit 1) as "respondedAt"
+    from unread s order by s.active_at desc nulls last,s.session`.pipe(
+    Effect.flatMap(decodeUnread),
+  );
+});
+
+type Unread = Effect.Success<ReturnType<typeof readUnread>>[number];
+
+const readCalls = Effect.fnUntraced(function* (owner: UserId, unread: readonly Unread[]) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const ranges = JSON.stringify(
+    unread.flatMap(({ session, read, events, subagent }) =>
+      subagent ? [] : [{ session, read, events }],
+    ),
+  );
+
+  return yield* sql`select s.session,c.details::json->>'name' as name,
+      left(c.body,${maxCallLength}::integer) as input,left(r.body,${maxCallLength}::integer) as result
+    from jsonb_to_recordset(${ranges}::jsonb) as s(session uuid,read integer,events integer)
+    cross join lateral (
+      select ordinal,body,details::json->>'call' as call from history_events
+      where owner=${owner} and session=s.session and kind='result'
+        and ordinal>=s.read and ordinal<s.events offset 0
+    ) r
+    cross join lateral (
+      select details,body from history_events
+      where owner=${owner} and session=s.session and kind='call'
+        and details::json->>'call'=r.call and ordinal<r.ordinal
+      order by ordinal desc limit 1
+    ) c
+    where c.details::json->>'name'=any(${appToolNames}::text[])
+      or c.details::json->>'name'=${scriptTool} and c.body ~ ${scriptedAppCall}
+    order by s.session,r.ordinal`.pipe(Effect.flatMap(decodeCalls));
+});
+
+const placeSessions = Effect.fnUntraced(function* (
+  owner: UserId,
+  sessions: readonly (typeof SessionId.Type)[],
+  threads: readonly string[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update history_sessions h set started_by=placed.starter
+    from (
+      select c.session,
+        case when count(s.session)=1 then min(s.session::text)::uuid end as starter
+      from history_sessions c
+      left join history_threads t on t.owner=c.owner and t.thread=c.sender
+      left join history_sessions s on s.owner=t.owner and s.session=t.session
+        and s.responded_at<c.started_at and s.active_at>=c.started_at
+      where c.owner=${owner}
+        and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
+      group by c.session
+    ) placed
+    where h.owner=${owner} and h.session=placed.session
+      and h.started_by is distinct from placed.starter`;
+});
+
+const describeSome = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* lockHistory(owner);
+  const unread = yield* readUnread(owner);
+  const calls = Map.groupBy(yield* readCalls(owner, unread), ({ session }) => session);
+
+  const described = unread.map(
+    ({ session, read, events, subagent, title, prompts, respondedAt }) => {
+      const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
+      const opening = readOpening(prompts);
+      const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
+
+      return {
+        session,
+        events,
+        title: given ?? (read > 0 ? title : null) ?? opening.title,
+        sender: subagent ? null : opening.sender,
+        responded: readTime(respondedAt),
+        threads: facts.flatMap(({ thread }) => thread ?? []),
+      };
+    },
+  );
+
+  const sessions = unread.map(({ session }) => session);
+  const reread = unread.flatMap(({ session, read }) => (read === 0 ? [session] : []));
+
+  const replaced = yield* sql`delete from history_threads
+    where owner=${owner} and session=any(${reread}::uuid[]) returning thread`.pipe(
+    Effect.flatMap(decodeThreads),
+  );
+
+  const held = described.flatMap(({ session, threads }) =>
+    threads.map((thread) => ({ session, thread })),
+  );
+
+  yield* sql`insert into history_threads(owner,thread,session)
+    select ${owner},thread,session
+    from jsonb_to_recordset(${JSON.stringify(held)}::jsonb) as t(thread text,session uuid)
+    on conflict do nothing`;
+
+  yield* sql`update history_sessions h set title=d.title,read_events=d.events,
+      responded_at=d.responded,sender=d.sender
+    from jsonb_to_recordset(${JSON.stringify(described)}::jsonb)
+      as d(session uuid,title text,events integer,responded timestamptz,sender text)
+    where h.owner=${owner} and h.session=d.session`;
+
+  const current = yield* sql`select distinct thread from history_threads
+    where owner=${owner} and session=any(${sessions}::uuid[])`.pipe(Effect.flatMap(decodeThreads));
+
+  yield* placeSessions(
+    owner,
+    sessions,
+    [...replaced, ...current].map(({ thread }) => thread),
+  );
+});
+
+export class SessionDescriber extends Context.Service<
+  SessionDescriber,
+  { readonly describeUnread: Effect.Effect<void, StorageError> }
+>()("fleetfrog/SessionDescriber") {
+  static readonly layer = Layer.effect(
+    SessionDescriber,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const oneAtATime = yield* Semaphore.make(1);
+
+      const describeNext = Effect.gen(function* () {
+        const [next] = yield* sql`select owner from history_sessions
+          where read_events<events limit 1`.pipe(Effect.flatMap(decodeOwners));
+
+        if (next) {
+          yield* sql.withTransaction(describeSome(next.owner));
+        }
+
+        return next === undefined;
+      });
+
+      const describeUnread = describeNext.pipe(
+        Effect.repeat({ until: (finished) => finished }),
+        Effect.asVoid,
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.withTracerEnabled(false),
+        oneAtATime.withPermits(1),
+        Effect.withSpan("SessionDescriber.describeUnread", diagnostic("history")),
+      );
+
+      yield* repeatInBackground(describeUnread, "Describing sessions");
+
+      return SessionDescriber.of({ describeUnread });
+    }),
+  );
+}

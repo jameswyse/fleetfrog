@@ -47,7 +47,7 @@ The hub refuses any request with an `Origin` header, so a web page can't connect
 
 Ask the agent about past work in your own words, such as "Which session fixed the webhook retries?" It can use these tools:
 
-- `history-sessions` finds sessions by phrase, project, machine, agent or day. Each result has the project, machine, date, first prompt and a link. With a phrase, it includes a short excerpt of the first match, and the link opens the dashboard at that message.
+- `history-sessions` finds sessions by phrase, project, machine, agent or day. Each result has the title, project, machine, date, what started the session and a link. With a phrase, it includes a short excerpt of the first match, and the link opens the dashboard at that message.
 - `history-search` lists each message, tool call and tool result that contains a phrase, in one session or across all of them.
 - `history-session` reads a session from a given message.
 - `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it.

@@ -69,6 +69,24 @@ The hub checks the complete cleaned result when reading a page, including when t
 
 The hub reads references from unsuccessful calls and the error's call log. It ignores the returned value, approval links and diagnostic trace IDs. Existing recordings need no new import. The agent can redact a whole line, including its references, before upload.
 
+## Titles and what started a session
+
+The hub works out each session's title and starter once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. [Migration 0033](../../apps/hub/src/persistence/migrations/0033_sessionLineage.ts) marks every existing session as unread, so they get titles and starters without another upload. A title can be missing or out of date until the describer reaches it. It reads the most recently active sessions first.
+
+A title is the opening of the first request, after removing the text an app or tool put in front of it. A title an agent gives its own session through an app replaces it.
+
+A session can start another in two ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
+
+A prompt can name any thread, so the hub treats the name as a claim to check. It saves the claimed thread as the session's `sender`. A session proves which thread it ran in when the result of an app's own tool names exactly one thread as the caller's. Codex can call tools from a script, and its result holds everything the script printed. The hub therefore ignores a tool named in a string or comment, and a script that calls the same tool twice proves nothing. The hub links the two only when all of these hold:
+
+- Both sessions belong to the same owner.
+- Exactly one of the thread's sessions had already responded before the new session started, and was still active then. Copies of a conversation can share a thread, so more than one can qualify.
+- The starter responded strictly earlier than the new session began, which rules out loops.
+
+Otherwise the session stays at the top level with `startedBy.session` set to null. A later upload can supply the missing evidence. Someone who can't read the starter sees the same null, so a link never reveals a session or its title.
+
+Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 so the hub reads every session again.
+
 ## Counting and deleting history
 
 The hub calculates usage from the usage events in collected sessions, and the agent keeps no separate count. A repeated delivery and a repeated charge are different problems. Codex reports a running total with each response. Claude repeats usage across content blocks. Both copy earlier responses into a session that you fork or resume. [`modelResponses`](../../apps/hub/src/usage/modelResponses.ts) turns one session's events into responses, and the [usage counter](../../apps/hub/src/usage/usageCounter.ts) counts each response once across all of the owner's sessions.
@@ -99,7 +117,7 @@ A session's timeline shows one prompt at a time. `PromptTotals` gives how long e
 
 - A reply starts when the step before it ends, because agents record only when a reply finishes. A tool's time runs from its call to its result, so it includes any wait for approval.
 - A time that is missing, or earlier than the one it follows, stays unknown. So does the start of a reply that follows a step with an unknown end. When the prompt itself has no time, none of its steps do.
-- A subagent belongs to the prompt that was running when it started. A prompt lasts until its last subagent finishes, even when that is after the next prompt.
+- A subagent belongs to the prompt that was running when it started. A prompt lasts until its last subagent finishes, even when that is after the next prompt. Sessions that an app started aren't included, because their cost isn't in the header either.
 - Costs come from the same responses and prices as [usage](#counting-and-deleting-history). A reply whose response was copied from another session shows that its cost is counted there, so the prompts add up to the cost in the session's header.
 - Codex and Claude Code report a reply's tokens after its tool calls. DeepSeek reports them before the calls. So once a prompt has a report with `response` counts, the calls after it belong to the reply it covers. A report that covers a whole run comes last, so it takes everything since the prompt as one reply.
 - A tool call counts as failed only when its output starts or ends with a non-zero exit code or a failure in the form the agent itself writes. A command that prints "error:" and exits with 0 hasn't failed.

@@ -76,7 +76,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
   const now = yield* DateTime.now;
 
   const uploads = demoSessions.flatMap((demo): ReadonlyArray<Upload> => {
-    const { machine, agent, hoursAgo, minutes, turns, helper } = demo;
+    const { machine, agent, hoursAgo, minutes, turns, helper, handovers = [] } = demo;
     const machineId = machineIds.get(machine);
 
     if (machineId === undefined) {
@@ -88,13 +88,22 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
     const place = placeOf(world, demo);
     const startedAt = DateTime.subtract(now, { minutes: Math.round(hoursAgo * 60) + minutes });
     const recording = { machineId, tool, session: NativeSessionId.make(id) };
+    const thread = handovers.length === 0 ? null : uuidFrom("thread", id);
 
     return [
       {
         ...recording,
         subagent: null,
         origin: { ...place, parent: null, forkedFrom: null },
-        events: demoTranscript({ id, agent, folder: place.folder, startedAt, minutes, turns }),
+        events: demoTranscript({
+          id,
+          agent,
+          folder: place.folder,
+          startedAt,
+          minutes,
+          turns,
+          thread,
+        }),
       },
       ...(helper === undefined
         ? []
@@ -113,6 +122,29 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
               }),
             },
           ]),
+      ...handovers.map(({ after, turn, ...handover }): Upload => {
+        const handedOver = uuidFrom("handover", id, String(after));
+
+        return {
+          machineId,
+          tool: demoAgents[handover.agent].tool,
+          session: NativeSessionId.make(handedOver),
+          subagent: null,
+          origin: { ...place, parent: null, forkedFrom: null },
+          events: demoTranscript({
+            ...handover,
+            id: handedOver,
+            folder: place.folder,
+            startedAt: DateTime.add(startedAt, { minutes: after }),
+            turns: [
+              {
+                ...turn,
+                prompt: `[T3 Code: the agent in T3 thread "${thread}" sent this message, not the user.]\n\n${turn.prompt}`,
+              },
+            ],
+          }),
+        };
+      }),
     ];
   });
 

@@ -14,6 +14,7 @@ interface Recording {
   readonly startedAt: DateTime.Utc;
   readonly minutes: number;
   readonly turns: ReadonlyArray<DemoTurn>;
+  readonly thread?: string | null;
 }
 
 interface Response {
@@ -122,10 +123,24 @@ interface Moment {
   readonly after: number;
 }
 
+function threadLookup(thread: string): DemoStep {
+  return {
+    name: "mcp__t3-code__orchestrator_capabilities",
+    input: {},
+    output: JSON.stringify({ parentThreadId: thread, inheritedProviderInstanceId: "claudeAgent" }),
+  };
+}
+
 export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
-  const { id, agent, folder, startedAt, minutes, turns } = recording;
+  const { id, agent, folder, startedAt, minutes, thread = null } = recording;
   const { tool, model } = demoAgents[agent];
   const responses = modelResponses(recording);
+
+  const turns = recording.turns.map((turn, index) =>
+    index === 0 && thread !== null
+      ? { ...turn, steps: [threadLookup(thread), ...(turn.steps ?? [])] }
+      : turn,
+  );
 
   const report = { codex: codexUsage, "claude-code": claudeUsage, deepseek: deepseekUsage }[tool];
 

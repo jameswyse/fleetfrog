@@ -5,7 +5,8 @@ import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 
 import { modelResponses } from "../../usage/modelResponses.ts";
 import { heldResponses } from "../../usage/usageCounter.ts";
-import { openSession, readableBy } from "../visibleHistory.ts";
+import { openSession } from "../openSession.ts";
+import { readableBy } from "../visibleHistory.ts";
 import { eventTime } from "./eventTime.ts";
 import { placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
 

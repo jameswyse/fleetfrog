@@ -24,6 +24,7 @@ import {
 import type { RpcClientError } from "effect/rpc";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
 export const SearchText = Schema.Redacted(Schema.String);
 
@@ -33,7 +34,7 @@ export const SessionFilter = Schema.Struct({
   projects: listed.projects,
   machines: listed.machines,
   tools: listed.tools,
-  subagents: listed.subagents,
+  startedBy: listed.startedBy,
   from: listed.from,
   to: listed.to,
 });
@@ -97,14 +98,30 @@ export class TypedText extends Query.Service<TypedText>()("Sessions/typedText", 
   static readonly layer = this.toLayer(({ text }) => Effect.succeed(text));
 }
 
+const sessionPages = {
+  page: SessionList,
+  items: (page: typeof SessionList.Type) => page.sessions,
+  key: ({ session: id }: ListedSession) => id,
+  cursor: Schema.String,
+  next: ({ before }: typeof SessionList.Type) => Option.fromNullishOr(before),
+};
+
+const readSessions = (
+  owner: string,
+  request: SessionFilter & { readonly text?: string },
+  cursor: Option.Option<string>,
+) =>
+  read(owner, (client) =>
+    client("Sessions", {
+      ...request,
+      ...(Option.isSome(cursor) && { before: cursor.value }),
+    }),
+  );
+
 export class ListSessions extends Query.InfiniteService<ListSessions>()("Sessions/list", {
   ...options,
+  ...sessionPages,
   args: { ...reader, text: SearchText, filter: SessionFilter },
-  page: SessionList,
-  items: (page) => page.sessions,
-  key: ({ session: id }) => id,
-  cursor: Schema.String,
-  next: ({ before }) => Option.fromNullishOr(before),
   refetchInterval: (result, { text }) =>
     AsyncResult.isSuccess(result) && (isSearchable(text) || result.value.length > 1)
       ? undefined
@@ -112,26 +129,29 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, filter }, cursor) =>
-      read(owner, (client) =>
-        client("Sessions", {
-          ...filter,
-          ...phrase(text),
-          ...(Option.isSome(cursor) && { before: cursor.value }),
-        }),
-      ),
+      readSessions(owner, { ...filter, ...phrase(text) }, cursor),
+    ),
+  );
+}
+
+export class ListStarted extends Query.InfiniteService<ListStarted>()("Sessions/started", {
+  ...options,
+  ...sessionPages,
+  idleTimeToLive: "1 hour",
+  args: { ...session, filter: SessionFilter },
+  refetchInterval: (result) =>
+    AsyncResult.isSuccess(result) && result.value.length > 1 ? undefined : "30 seconds",
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner, session: startedBy, filter }, cursor) =>
+      readSessions(owner, { ...filter, startedBy }, cursor),
     ),
   );
 }
 
 export class CountSessions extends Query.Service<CountSessions>()("Sessions/counts", {
   ...options,
-  args: {
-    ...reader,
-    text: SearchText,
-    from: listed.from,
-    to: listed.to,
-    subagents: listed.subagents,
-  },
+  args: { ...reader, text: SearchText, from: listed.from, to: listed.to },
   success: SessionCounts,
   refetchInterval: (result, { text }) =>
     isSearchable(text) && AsyncResult.isSuccess(result) ? undefined : "30 seconds",
@@ -240,9 +260,11 @@ export class ReadEvent extends Query.InfiniteService<ReadEvent>()("Sessions/even
 }
 
 export const refreshSessions = Command.make("Sessions/refresh", {}, () =>
-  Effect.all([ListSessions.invalidate(), CountSessions.invalidate()]).pipe(
-    Effect.as(Component.noop),
-  ),
+  Effect.all([
+    ListSessions.invalidate(),
+    ListStarted.invalidate(),
+    CountSessions.invalidate(),
+  ]).pipe(Effect.as(Component.noop)),
 );
 
 export const invalidateConversation = Effect.suspend(() =>

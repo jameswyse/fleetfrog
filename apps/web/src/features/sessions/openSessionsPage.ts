@@ -45,7 +45,7 @@ export const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageR
 
   const follow = (locator: Locator.Locator) => go(String(play.root.get(locator).attrs?.href));
 
-  const pass = (time: "300 millis" | "5 seconds" | "30 seconds") =>
+  const pass = (time: "300 millis" | "5 seconds" | "30 seconds" | "20 minutes") =>
     TestClock.adjust(time).pipe(Effect.andThen(TestHost.settle));
 
   const address = () => history.entries().at(-1);
