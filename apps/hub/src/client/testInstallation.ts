@@ -221,6 +221,7 @@ function* serveInstallation(store: typeof configuredStore) {
     post,
     dashboard,
     readActivity,
+    auth: Context.get(context, AuthSettingsStore),
     feed: Context.get(context, FleetFeed),
     signIn,
     users,
