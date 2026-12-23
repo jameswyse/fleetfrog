@@ -28,7 +28,6 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ActivityReader } from "./activityStore.ts";
 
 const samePage = Schema.toEquivalence(ActivityPage);
-const settleTime = Duration.millis(150);
 const pruneInterval = Duration.hours(6);
 
 export class ActivityFeed extends Context.Service<
@@ -59,7 +58,7 @@ export class ActivityFeed extends Context.Service<
 
       const onChange = <A, E>(changes: Stream.Stream<void>, read: Effect.Effect<A, E>) =>
         Stream.merge(Stream.succeed(undefined), changes).pipe(
-          Stream.debounce(settleTime),
+          Stream.throttle({ cost: () => 1, units: 1, duration: "500 millis", strategy: "shape" }),
           Stream.mapEffect(() => read),
         );
 

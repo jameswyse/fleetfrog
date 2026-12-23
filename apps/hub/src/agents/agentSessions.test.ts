@@ -1,12 +1,24 @@
-import { DateTime, Deferred, Effect, Exit, Fiber, Layer, Option, Scope, Stream } from "effect";
+import {
+  DateTime,
+  Deferred,
+  Effect,
+  Exit,
+  Fiber,
+  Layer,
+  Option,
+  Schedule,
+  Scope,
+  Stream,
+} from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
-import { testEffect } from "@fleetfrog/testing/effectTest";
+import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineStore } from "../machines/machineStore.ts";
+import { PollingStore } from "../settings/pollingStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
 import { TestAgentSessions } from "./testAgentSessions.ts";
@@ -160,6 +172,43 @@ test(
       assert((yield* onlineSession) !== undefined);
       yield* TestClock.adjust("61 seconds");
       assert.equal(yield* onlineSession, undefined);
+    }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+  ),
+);
+
+test(
+  "agents get settings that changed while the database was failing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const polling = yield* PollingStore;
+      const commands = yield* connectStudio;
+
+      yield* sql`create sequence refusals`;
+      yield* sql`create function refuse_read() returns boolean language plpgsql as
+        'begin perform nextval(''refusals''); raise exception ''disk full'' using errcode = ''53100''; end'`;
+      yield* sql`alter table machines rename to stored_machines`;
+      yield* sql`create view machines as select * from stored_machines where refuse_read()`;
+
+      yield* polling.update({ discoverySeconds: 777 });
+      yield* sql`select 1 from refusals where is_called`.pipe(
+        Effect.repeat({
+          until: (refused) => refused.length > 0,
+          schedule: Schedule.spaced("10 millis"),
+        }),
+      );
+      yield* sql`drop view machines`;
+      yield* sql`alter table stored_machines rename to machines`;
+
+      const configured = yield* commands.pipe(
+        Stream.filter((sent) => sent._tag === "Configure"),
+        Stream.map((sent) => sent.schedule.discoverySeconds),
+        Stream.filter((seconds) => seconds === 777),
+        Stream.runHead,
+        Effect.timeoutOption("10 seconds"),
+      );
+
+      assert.equal(Option.getOrNull(Option.flatten(configured)), 777);
     }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
   ),
 );

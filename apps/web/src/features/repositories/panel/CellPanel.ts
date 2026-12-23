@@ -106,7 +106,7 @@ export const CellPanel = Html.component({
       return h.div.children(
         header(),
         h.div
-          .class("space-y-3 px-4 pb-6")
+          .class("px-4 pb-6")
           .children(CloneSections(h, { key: machine.id, props: { fleet, repository, machine } })),
       );
     }

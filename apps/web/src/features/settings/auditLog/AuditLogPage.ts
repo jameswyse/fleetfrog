@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
-import { plainClick } from "#/ui/plainClick.ts";
+import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -59,9 +59,13 @@ function batchRow(
         .children(
           h.a
             .attr("href", AppRoute.AuditLog.href({ search: { ...route.search, batch: batch.id } }))
-            .on("click", plainClick(Message.OpenedBatch({ id: batch.id })), {
-              preventDefault: true,
-            })
+            .on(
+              "click",
+              (event) => (isPlainClick(event) ? Message.OpenedBatch({ id: batch.id }) : undefined),
+              {
+                preventDefault: true,
+              },
+            )
             .class("underline-offset-2 after:absolute after:inset-0 hover:underline")
             .children(describeBatch(batch)),
           batch.requestedBy !== null &&

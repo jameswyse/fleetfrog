@@ -23,6 +23,7 @@ import { activityPageSize, DashboardRpcs } from "@fleetfrog/protocol/dashboard/r
 import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
+import { PairingRpcs } from "@fleetfrog/protocol/pairing/rpcs";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AuthRoutes } from "../auth/authRoutes.ts";
@@ -41,6 +42,7 @@ import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { StoredServices } from "../hubServices.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
@@ -118,13 +120,12 @@ function* serveInstallation(
     return `${sessions.cookie}=${yield* sessions.start(user.id)}`;
   });
 
-  const dashboards = yield* Layer.build(
-    Layer.merge(DashboardHandlers, DashboardAuthenticationLive),
+  const handlers = yield* Layer.build(
+    Layer.mergeAll(DashboardHandlers, DashboardAuthenticationLive, PairingHandlers),
   ).pipe(Effect.provideContext(context));
 
-  const dashboard = yield* RpcTest.makeClient(DashboardRpcs).pipe(
-    Effect.provideContext(dashboards),
-  );
+  const dashboard = yield* RpcTest.makeClient(DashboardRpcs).pipe(Effect.provideContext(handlers));
+  const pairing = yield* RpcTest.makeClient(PairingRpcs).pipe(Effect.provideContext(handlers));
 
   const readActivity = (
     cookie: string,
@@ -242,6 +243,7 @@ function* serveInstallation(
     rpc,
     post,
     dashboard,
+    pairing,
     readActivity,
     auth: Context.get(context, AuthSettingsStore),
     feed: Context.get(context, FleetFeed),

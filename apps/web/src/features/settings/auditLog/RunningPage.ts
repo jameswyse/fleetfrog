@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
 import { Spinner } from "#/ui/Button.ts";
-import { plainClick } from "#/ui/plainClick.ts";
+import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -48,9 +48,14 @@ function runningBatch(
             .children(
               h.a
                 .attr("href", href)
-                .on("click", plainClick(Message.OpenedBatch({ id: batch.id })), {
-                  preventDefault: true,
-                })
+                .on(
+                  "click",
+                  (event) =>
+                    isPlainClick(event) ? Message.OpenedBatch({ id: batch.id }) : undefined,
+                  {
+                    preventDefault: true,
+                  },
+                )
                 .class("underline-offset-2 hover:underline")
                 .children(describeBatch(batch)),
             ),

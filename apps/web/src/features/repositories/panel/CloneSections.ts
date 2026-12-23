@@ -57,7 +57,7 @@ function Whereabouts<M>(
   }
 
   return h.p
-    .class("flex items-start gap-2.5 rounded-xl border border-line px-3 py-2.5 text-sm")
+    .class("flex items-start gap-2.5 rounded-xl border border-line bg-surface px-3 py-2.5 text-sm")
     .children(
       Icon(h, CircleDashed, "mt-0.5 text-ink-muted"),
       h.span.children(
@@ -290,7 +290,7 @@ export const CloneSections = Html.component({
         .children("No machine has a remote for it, so there's nothing to clone it from.");
     };
 
-    return h.div.class("contents").children(
+    return h.div.class("space-y-3").children(
       Whereabouts(h, { fleet, repository, machine }),
       PanelSection(h, {
         title: "Clone",
