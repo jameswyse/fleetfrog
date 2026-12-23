@@ -70,7 +70,6 @@ test(
       for (const read of [
         { _tag: "Sessions" },
         { _tag: "Usage", ...usageRead },
-        { _tag: "Receipts" },
         { _tag: "PurgeCount" },
       ]) {
         assert.equal((yield* rpc(cookie, read)).outcome, "Success");

@@ -1,8 +1,8 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { MachineCollection, PurgeReceipt } from "@fleetfrog/protocol/dashboard/history";
+import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { MachineCollection } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -13,15 +13,6 @@ import { lockHistory } from "./lockHistory.ts";
 
 import type { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
-
-const denied = new Denied();
-
-export const checkHistoryAccess = Effect.fnUntraced(function* () {
-  const sql = yield* SqlClient.SqlClient;
-  const [enabled] = yield* sql`select 1 from history_access where not quarantined for share`;
-
-  return yield* enabled ? Effect.void : Effect.fail(denied);
-});
 
 export const moveSession = Effect.fnUntraced(function* (
   owner: UserId,
@@ -111,13 +102,5 @@ export const collectionCounts = Effect.fnUntraced(function* (owner: UserId) {
   return yield* sql`select id as machine,session_counts_json as counts from machines
     where owner=${owner} and session_counts_json is not null order by id`.pipe(
     Effect.flatMap(decodeCounts),
-  );
-});
-
-export const listReceipts = Effect.fnUntraced(function* (owner: UserId) {
-  const sql = yield* SqlClient.SqlClient;
-
-  return yield* sql`select owner,session from history_sessions where owner=${owner} and purged order by session`.pipe(
-    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(PurgeReceipt))),
   );
 });

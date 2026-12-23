@@ -125,9 +125,7 @@ const token = Effect.gen(function* () {
     );
   }
 
-  const result = yield* redeemCode(request.value).pipe(
-    Effect.catchTag("Denied", () => Effect.succeed({ error: "invalid_grant" } as const)),
-  );
+  const result = yield* redeemCode(request.value);
 
   return "error" in result
     ? failure(result.error)

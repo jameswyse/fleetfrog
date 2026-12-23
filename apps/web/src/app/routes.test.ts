@@ -83,25 +83,22 @@ test("an open hub sends people away from settings that need an admin to sign in"
 });
 
 test("a signed-in owner can open projects, sessions and usage without administration access", () => {
-  for (const path of [
-    "/sessions",
-    "/usage",
-    "/settings/sessions",
-    "/settings/clients",
-    "/projects",
-  ]) {
+  for (const path of ["/sessions", "/usage", "/settings/clients", "/projects"]) {
     assert.equal(redirectFor(parse(path), "user"), null);
     assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }
 
-  assert.equal(redirectFor(parse("/settings"), "user"), "/settings/sessions");
+  assert.equal(redirectFor(parse("/settings"), "user"), "/settings/clients");
   assert.equal(redirectFor(parse("/settings"), "admin"), "/settings/scanning");
 
-  assert.equal(redirectFor(parse("/settings/library"), "admin"), null);
-  assert.equal(redirectFor(parse("/settings/library"), "Open"), "/fleet");
+  for (const path of ["/settings/library", "/settings/sessions"]) {
+    assert.equal(redirectFor(parse(path), "admin"), null);
+    assert.equal(redirectFor(parse(path), "Open"), "/fleet");
+  }
 
   for (const path of [
     "/settings/library",
+    "/settings/sessions",
     "/settings/scanning",
     "/settings/authentication/users",
     "/fleet",

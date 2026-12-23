@@ -120,7 +120,9 @@ export const SettingsSidebar = Html.component({
           .class("space-y-0.5 px-3 pb-4 md:block md:pt-4 " + (listed ? "" : "hidden"))
           .children(
             admin && link("top", AppRoute.Scanning.href(), "Scanning", RefreshCw),
-            signedIn && link("top", AppRoute.SessionSettings.href(), "Sessions", MessagesSquare),
+            admin &&
+              signedIn &&
+              link("top", AppRoute.SessionSettings.href(), "Sessions", MessagesSquare),
             signedIn && link("top", AppRoute.ClientSettings.href(), "Clients", Plug),
             admin &&
               signedIn &&

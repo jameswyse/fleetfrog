@@ -9,6 +9,7 @@ const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Users",
   "Oidc",
   "LibrarySettings",
+  "SessionSettings",
 ];
 
 const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
@@ -20,7 +21,6 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "LibraryItem",
   "LibraryVersion",
   "Usage",
-  "SessionSettings",
   "ClientSettings",
 ];
 
@@ -129,7 +129,7 @@ export function redirectFor(
   }
 
   if (route._tag === "Settings") {
-    return access === "user" ? AppRoute.SessionSettings.href() : AppRoute.Scanning.href();
+    return access === "user" ? AppRoute.ClientSettings.href() : AppRoute.Scanning.href();
   }
 
   const path = AppRoute.printPath(route);
