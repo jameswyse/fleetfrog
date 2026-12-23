@@ -161,6 +161,25 @@ test(
 );
 
 test(
+  "choosing the timeline while the conversation is still finding its place leaves the focus alone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, address } = yield* openPage(
+        AppRoute.Session({ params: { session: pumpSession }, search: { at: 500 } }),
+      );
+
+      const prompt = HtmlLocator.role("heading", { name: /^Which pump/, level: 2 });
+      yield* hub.hold("Conversation");
+      yield* play.click(HtmlLocator.role("button", { name: /Which pump/ }));
+      yield* follow(HtmlLocator.role("link", { name: "Timeline" }));
+      assert.equal(address(), `/sessions/${pumpSession}?at=0&view=timeline`);
+      yield* play.expect(prompt).toExist();
+      yield* play.expect(prompt).toBeFocused(false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a long prompt shows its steps in parts and continues from the first new one",
   testEffect(() =>
     Effect.gen(function* () {

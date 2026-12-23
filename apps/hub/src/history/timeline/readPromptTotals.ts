@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { responseCosts } from "../../usage/responseCosts.ts";
 import { promptEvents } from "../usageFormats.ts";
-import { eventTime, offsetFrom } from "./eventTime.ts";
+import { eventTime, formatTime, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { runsWithWork } from "./placeRuns.ts";
 import { costOf, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
@@ -38,6 +38,10 @@ const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly 
   );
 });
 
+function timeTaken(from: number | null, until: number | null) {
+  return from === until ? null : offsetFrom(from, until);
+}
+
 export const readPromptTotals = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session }: HistoryRead["PromptTotals"],
@@ -46,10 +50,8 @@ export const readPromptTotals = Effect.fnUntraced(function* (
   const { prompts, runs, responses, reported, isSettled } = yield* placeFamily(reader, session);
   const activity = yield* readActivity(owner, runs);
 
-  const working = runsWithWork(
-    runs,
-    (run) => reported.has(run) || activity.get(run)?.worked === true,
-  );
+  const workedItself = (run: Run) => reported.has(run) || activity.get(run)?.worked === true;
+  const working = runsWithWork(runs, workedItself);
 
   const position = new Map(runs.map((run, index) => [run, index]));
   const counted = yield* responsesCountedHere(owner, responses);
@@ -73,7 +75,11 @@ export const readPromptTotals = Effect.fnUntraced(function* (
 
     return {
       ordinal: prompt.from,
-      duration: offsetFrom(prompt.at, total?.end ?? null),
+      startedAt: formatTime(prompt.at),
+      duration: timeTaken(prompt.at, total?.end ?? null),
+      ownDuration: workedItself(prompt)
+        ? timeTaken(prompt.at, activity.get(prompt)?.at ?? null)
+        : 0,
       cost: costOf(total),
     };
   });

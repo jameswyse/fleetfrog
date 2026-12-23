@@ -25,6 +25,7 @@ import { readConversation, readEvent, readOutline } from "./readConversation.ts"
 import { findMatches, readSession, searchHistory } from "./readHistory.ts";
 import { readPromptSteps } from "./timeline/readPromptSteps.ts";
 import { readPromptTotals } from "./timeline/readPromptTotals.ts";
+import { readStartedTotals } from "./timeline/readStartedTotals.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -78,6 +79,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Conversation: (input) => read((reader) => readConversation(reader, input)),
       Event: (input) => read((reader) => readEvent(reader, input)),
       PromptTotals: (input) => read((reader) => readPromptTotals(reader, input)),
+      StartedTotals: (input) => read((reader) => readStartedTotals(reader, input)),
       PromptSteps: (input) => read((reader) => readPromptSteps(reader, input)),
       Usage: (input) => read((reader) => readUsage(reader, input)),
       Search: (input) => read((reader) => searchHistory(reader, input)),
