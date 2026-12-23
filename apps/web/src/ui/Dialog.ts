@@ -76,18 +76,22 @@ export function Dialog<M, R>(
                   p
                     .popup(
                       part.class(
-                        "overflow-y-auto overscroll-contain border-line bg-surface text-ink shadow-2xl " +
+                        "scroll-pt-17 overflow-y-auto overscroll-contain border-line bg-surface text-ink shadow-2xl " +
                           position,
                       ),
                     )
                     .children(
                       h.div
                         .class(
-                          "flex items-center justify-between gap-4 border-b border-line px-5 py-4",
+                          "sticky top-0 z-10 flex items-center justify-between gap-4 border-b border-line bg-surface px-5 py-4",
                         )
                         .children(
                           p
-                            .title(h.h2.class("min-w-0 text-base font-semibold wrap-anywhere"))
+                            .title(
+                              h.h2.class(
+                                "max-h-[40dvh] min-w-0 overflow-y-auto text-base font-semibold wrap-anywhere",
+                              ),
+                            )
                             .children(options.title),
                           options.dismissible !== false &&
                             p

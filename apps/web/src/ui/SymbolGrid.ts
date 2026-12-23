@@ -46,7 +46,7 @@ export const SymbolGrid = Html.component({
     return h.div.class("space-y-3").children(
       h.input
         .class(
-          "mt-1 block min-h-9 w-full rounded-md border border-ink-muted bg-surface px-2.5 text-base sm:text-sm",
+          "mt-1 block min-h-9 w-full rounded-md border border-ink-muted bg-surface px-2.5 text-sm",
         )
         .attrs({ type: "search", placeholder: "Search Lucide icons", "aria-label": "Search icons" })
         .value(filter)

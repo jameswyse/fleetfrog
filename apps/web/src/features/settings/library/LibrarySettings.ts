@@ -218,7 +218,7 @@ export const LibrarySettings = Html.component({
                     SettingsRow(h, {
                       title: "Storage used",
                       control: h.p
-                        .class("text-end text-sm tabular-nums")
+                        .class("text-sm tabular-nums sm:text-end")
                         .children(
                           formatBytes(usage.used),
                           usage.free !== null &&

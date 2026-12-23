@@ -13,7 +13,7 @@ const inFolder = (folder: string) =>
   readdirSync(path.join(directory, folder)).map((name) => `${folder}/${name}`);
 
 const names = [
-  "build/pdf.worker.min.mjs",
+  "legacy/build/pdf.worker.min.mjs",
   ...inFolder("cmaps"),
   ...inFolder("standard_fonts"),
   ...inFolder("wasm").filter((name) => name.endsWith("_nowasm_fallback.js")),

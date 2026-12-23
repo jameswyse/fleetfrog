@@ -15,7 +15,7 @@ import type { Message, Turn } from "./sessionTurns.ts";
 
 export const conversationEvent = Html.ref("Session event", "div");
 
-export const anchorClass = "scroll-mt-48 rounded-lg lg:scroll-mt-32 ";
+export const anchorClass = "scroll-mt-32 rounded-lg ";
 
 const time = new Intl.DateTimeFormat(undefined, { timeStyle: "short" });
 const full = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" });

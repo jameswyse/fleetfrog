@@ -12,6 +12,7 @@ import {
   setUpOwner,
   trashedTitles,
 } from "./orchard.ts";
+import { composeFileWithPostgres17 } from "./postgres17.ts";
 
 import type { Installation } from "./installation.ts";
 
@@ -37,6 +38,28 @@ const query = ({ compose }: Installation, statement: string) =>
   compose(["exec", "-T", "postgres", "psql", "-U", "fleetfrog", "-c", statement]);
 
 const { directory, install } = await temporaryInstallations();
+
+await step("PostgreSQL refused a volume from version 17 and kept its data", () => {
+  const startDatabase = ["up", "--detach", "--wait", "--wait-timeout", "60", "postgres"];
+  const psql = ["exec", "-T", "postgres", "psql", "-U", "fleetfrog", "-c"];
+  const earlier = install("earlier", image, { composeFile: composeFileWithPostgres17(directory) });
+  earlier.compose(startDatabase);
+  earlier.compose([...psql, "create table kept()"]);
+  earlier.compose(["down"]);
+
+  const current = install("earlier", image);
+  assert.throws(() => current.compose(startDatabase));
+  assert.match(
+    String(current.compose(["logs", "postgres"])),
+    /there appears to be PostgreSQL data/,
+  );
+  current.compose(["down"]);
+
+  earlier.compose(startDatabase);
+  earlier.compose([...psql, "table kept"]);
+  earlier.compose(["down", "--volumes"]);
+});
+
 const hub = install("fresh", image);
 
 await step("The hub started on an empty database", hub.start);

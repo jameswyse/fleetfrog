@@ -38,7 +38,7 @@ export const showProject = HtmlCommand.scrollIntoView(projectHeading, () => Comp
   block: "nearest",
 });
 
-const headingFocus = "scroll-mt-48 lg:scroll-mt-20";
+const headingFocus = "scroll-mt-20";
 
 export function missingProject(h: Html.H<Message>) {
   return h.div

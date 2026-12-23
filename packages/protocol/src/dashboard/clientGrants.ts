@@ -28,7 +28,12 @@ export const ClientGrant = Schema.Struct({
 export type ClientGrant = typeof ClientGrant.Type;
 
 export const GrantChange = Schema.TaggedUnion({
-  IssueReader: { id, label: ClientLabel, projects: ProjectSelection },
+  IssueGrant: {
+    id,
+    label: ClientLabel,
+    access: ClientGrant.fields.access,
+    projects: ProjectSelection,
+  },
   Update: {
     id,
     revision,

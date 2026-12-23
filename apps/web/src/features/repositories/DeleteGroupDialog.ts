@@ -68,7 +68,7 @@ export const DeleteGroupDialog = Html.component({
                 : `Its ${plural(group.repositories.length, "repository", "repositories")} move to ${destination}. Nothing changes on your machines.`,
             ),
             h.p.attr("role", "status").class("text-danger").children(error),
-            h.div.class("flex justify-end gap-3").children(
+            h.div.class("flex flex-wrap justify-end gap-3").children(
               Button(h, { onPress: Message.Closed() }).children("Cancel"),
               Button(h, {
                 tone: "danger",

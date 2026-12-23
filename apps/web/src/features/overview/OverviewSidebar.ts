@@ -2,6 +2,7 @@ import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 import { ArrowLeft, ChevronDown } from "lucide";
 
+import { backToList } from "#/ui/backToList.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
@@ -71,6 +72,7 @@ export function OverviewSidebar<M, R>(
       h.a
         .attrs({ href: overviewUrl, "aria-label": words.all, title: words.all })
         .class(toolClass)
+        .onMount(backToList())
         .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
       SearchBox(h, {
         inputRef: searchRef,
@@ -93,7 +95,7 @@ export function OverviewSidebar<M, R>(
     ),
     h.div
       .class(
-        "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-11.3rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
+        "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
           sidebarList.scroller +
           " " +
           (listed ? "" : "max-md:hidden"),

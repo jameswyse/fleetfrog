@@ -259,7 +259,7 @@ export const MachineClones = Html.component({
                 }),
               ),
           ),
-        h.div.class("flex justify-end gap-3").children(
+        h.div.class("flex flex-wrap justify-end gap-3").children(
           Button(h, { onPress: Message.Closed() }).children("Cancel"),
           Button(h, {
             tone: "primary",

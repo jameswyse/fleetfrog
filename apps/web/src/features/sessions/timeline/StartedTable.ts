@@ -167,7 +167,7 @@ function startedRow<M>(
                 dir: "auto",
               })
               .class(
-                "min-w-0 scroll-mt-48 scroll-mb-4 truncate font-medium after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink lg:scroll-mt-32",
+                "min-w-0 scroll-mt-32 scroll-mb-4 truncate font-medium after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-ink",
               )
               .children(title),
             " ",
@@ -178,7 +178,7 @@ function startedRow<M>(
                   "aria-label": `${startedCount(count)} started by ${title}`,
                 })
                 .class(
-                  "relative z-[1] -my-1 shrink-0 scroll-mt-48 scroll-mb-4 py-1 text-xs font-medium text-accent-text tabular-nums hover:underline lg:scroll-mt-32",
+                  "relative z-[1] -my-1 shrink-0 scroll-mt-32 scroll-mb-4 py-1 text-xs font-medium text-accent-text tabular-nums hover:underline",
                 )
                 .children(startedCount(count)),
           ),
