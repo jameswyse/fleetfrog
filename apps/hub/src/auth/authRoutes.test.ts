@@ -49,7 +49,12 @@ function post(route: string, body: unknown, cookie = "") {
     HttpServerRequest.fromWeb(
       new Request("http://hub/auth/" + route, {
         method: "POST",
-        headers: { cookie, "content-type": "application/json" },
+        headers: {
+          cookie,
+          "content-type": "application/json",
+          host: "127.0.0.1:7420",
+          "x-forwarded-proto": "https",
+        },
         body: JSON.stringify(body),
       }),
     ),
@@ -69,6 +74,7 @@ const returnFromProvider = Effect.fnUntraced(function* (
   );
 
   assert(callback);
+  assert(callback.startsWith("https://127.0.0.1:7420/auth/oidc/callback?"));
 
   return (cookie?: string) =>
     Effect.provideService(
@@ -211,7 +217,6 @@ test(
           issuerUrl: "https://issuer.example.test",
           clientId: "dashboard",
           clientSecret: "secret",
-          dashboardUrl: "https://dashboard.example.test",
           adminGroup: "operators",
           requiredGroup: null,
         },
@@ -450,7 +455,6 @@ test(
           issuerUrl: provider.issuer,
           clientId: "fleetfrog-e2e",
           clientSecret: provider.clientSecret,
-          dashboardUrl: "http://127.0.0.1",
           adminGroup: "fleetfrog-users",
           requiredGroup: null,
         },
@@ -522,7 +526,6 @@ test(
             issuerUrl: provider.issuer,
             clientId: "fleetfrog-e2e",
             clientSecret: provider.clientSecret,
-            dashboardUrl: "http://127.0.0.1",
             adminGroup: null,
             requiredGroup,
           },
@@ -531,7 +534,11 @@ test(
         const returned = yield* handler.pipe(
           Effect.provideService(
             HttpServerRequest.HttpServerRequest,
-            HttpServerRequest.fromWeb(new Request("http://hub/auth/oidc/start")),
+            HttpServerRequest.fromWeb(
+              new Request("http://hub/auth/oidc/start", {
+                headers: { host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
+              }),
+            ),
           ),
           Effect.flatMap(returnFromProvider),
         );
