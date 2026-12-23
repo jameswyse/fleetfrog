@@ -72,13 +72,23 @@ const latestVersions = (sql: SqlClient.SqlClient, reader: LibraryReader) => sql`
   ) v ${versionTotals(sql)}
   where ${openItems(sql, reader)} and i.trashed_at is null`;
 
-function containing(sql: SqlClient.SqlClient, text: string) {
+function containing(
+  sql: SqlClient.SqlClient,
+  text: string,
+  titles: ReadonlyArray<Statement.Fragment>,
+) {
   const pattern = `%${text.replace(/[\\%_]/gu, "\\$&")}%`;
+  const inTitles = titles.map((title) => sql`${title} ilike ${pattern}`);
 
-  return text.length < shortestIndexedText
-    ? sql`i.title ilike ${pattern}`
-    : sql`(i.title ilike ${pattern} or exists (select 1 from library_files f
-        where f.save_id=v.save_id and (f.path ilike ${pattern} or f.body ilike ${pattern})))`;
+  return sql.or(
+    text.length < shortestIndexedText
+      ? inTitles
+      : [
+          ...inTitles,
+          sql`exists (select 1 from library_files f
+            where f.save_id=v.save_id and (f.path ilike ${pattern} or f.body ilike ${pattern}))`,
+        ],
+  );
 }
 
 function oneOf(
@@ -90,19 +100,32 @@ function oneOf(
     ${choices.includes(null) ? sql`or ${column} is null` : sql``})`;
 }
 
+const resultsForItem = (sql: SqlClient.SqlClient, { projects }: LibraryReader) =>
+  resultsFor(sql, projects, sql`s.item_id=i.id and s.trashed_at is null`);
+
 const matching = Effect.fnUntraced(function* (reader: LibraryReader, filter: LibraryFilter) {
   const sql = yield* SqlClient.SqlClient;
-  const { text, from, to, projects, kinds, machines } = filter;
+  const { text, from, to, projects, kinds, machines, confirmed } = filter;
 
-  return sql`${latestVersions(sql, reader)} and ${sql.and([
+  const version = sql.and([
     sql`true`,
-    ...(text ? [containing(sql, text)] : []),
+    ...(text
+      ? [containing(sql, text, confirmed ? [sql`i.title`, sql`r.title`] : [sql`i.title`])]
+      : []),
     ...(from ? [sql`v.saved_at>=${from}::timestamptz`] : []),
     ...(to ? [sql`v.saved_at<${to}::timestamptz`] : []),
     ...(kinds ? [sql`v.kind=any(${kinds}::text[])`] : []),
-    ...(projects ? [oneOf(sql, sql`i.project_id`, projects)] : []),
     ...(machines ? [oneOf(sql, sql`(${yield* versionSource()})::json->>'machine'`, machines)] : []),
-  ])}`;
+  ]);
+
+  return sql`${latestVersions(sql, reader)}
+    ${projects ? sql`and ${oneOf(sql, sql`i.project_id`, projects)}` : sql``}
+    and ${
+      confirmed
+        ? sql`exists (select 1 from (${resultsForItem(sql, reader)}) r
+            join library_versions v using(save_id) where r.confirmed and ${version})`
+        : version
+    }`;
 });
 
 function sortKey(sql: SqlClient.SqlClient, { by }: LibrarySort) {
@@ -152,9 +175,12 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
       left(l.body,${excerptLength}) as excerpt,
       json_build_object('item',i.id,'title',i.title,'project',i.project_id,
         ${describeVersion(sql, yield* versionSource())},
-        'result',(select row_to_json(r) from (
-          ${resultsFor(sql, reader.projects, sql`s.item_id=i.id and s.trashed_at is null`)}
-          order by r.sequence desc limit 1) r),
+        'results',(select coalesce(json_agg(json_build_object('record',r.record,'title',r.title,
+            'confirmed',r.confirmed,'version',r.version,'filesMissing',exists (
+              select 1 from library_files f where f.save_id=r.save_id and f.missing))
+            order by r.sequence desc),'[]')
+          from (select *,row_number() over (order by sequence desc) as place
+            from (${resultsForItem(sql, reader)}) found) r where r.confirmed or r.place=1),
         'preview',exists (select 1 from library_previews where save_id=v.save_id)) as listing
     from page p join library_items i using(id) join library_versions v using(save_id)
     ${versionTotals(sql)} join library_files l on l.save_id=v.save_id and l.position=v.lead
