@@ -198,14 +198,7 @@ const restart = Effect.fnUntraced(function* (
       on conflict do nothing`;
   }
 
-  const place = {
-    machine,
-    target,
-    subagent,
-    parent,
-    folder: origin.folder,
-    repository: origin.repository && repositoryKey(origin.repository),
-  };
+  const place = { machine, target, subagent, parent, folder: origin.folder };
 
   const copiedFrom = tool === "claude-code" ? forkedFrom : null;
 
@@ -225,6 +218,7 @@ const restart = Effect.fnUntraced(function* (
     source_tool: sourceTool,
     source_session: sourceSession,
     ...place,
+    repository: origin.repository && repositoryKey(origin.repository),
   })} on conflict(owner,session) do update set ${sql.update({
     ...place,
     pieces: 0,
@@ -238,7 +232,10 @@ const restart = Effect.fnUntraced(function* (
     prompts: 0,
     title: null,
     reply: null,
-  })}`;
+  })},repository=case
+      when excluded.repository is null
+        and excluded.folder is not distinct from history_sessions.folder
+      then history_sessions.repository else excluded.repository end`;
 
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
 
