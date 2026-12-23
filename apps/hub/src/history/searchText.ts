@@ -29,6 +29,20 @@ function takeWorkers(sql: SqlClient.SqlClient) {
     else '0' end`;
 }
 
+function setWorkerCost(sql: SqlClient.SqlClient, cost: "0" | "1e9") {
+  return sql`set_config('parallel_setup_cost',${cost},true)`;
+}
+
+export const withoutWorkers = Effect.fnUntraced(function* <A, E, R>(read: Effect.Effect<A, E, R>) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`select ${setWorkerCost(sql, "1e9")}`;
+  const found = yield* read;
+  yield* sql`select ${setWorkerCost(sql, "0")}`;
+
+  return found;
+});
+
 export const runSearch = Effect.fnUntraced(function* <A>(
   search: Effect.Effect<A, StorageError, SqlClient.SqlClient>,
 ) {
@@ -37,7 +51,7 @@ export const runSearch = Effect.fnUntraced(function* <A>(
     set_config('plan_cache_mode','force_custom_plan',true),
     set_config('work_mem','2MB',true),
     set_config('min_parallel_table_scan_size','0',true),
-    set_config('parallel_setup_cost','0',true),
+    ${setWorkerCost(sql, "0")},
     set_config('parallel_tuple_cost','0',true),
     set_config('max_parallel_workers_per_gather',${takeWorkers(sql)},true)`;
 

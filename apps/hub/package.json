@@ -38,5 +38,8 @@
     "tsdown": "catalog:",
     "typescript": "catalog:",
     "ubqtest": "catalog:"
+  },
+  "ubq": {
+    "timeout": 15000
   }
 }

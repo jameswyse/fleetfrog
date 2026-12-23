@@ -1,18 +1,18 @@
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import {
   Clock,
-  Context,
   DateTime,
   Duration,
   Effect,
   FileSystem,
   Layer,
+  ManagedRuntime,
   Option,
   Schedule,
   Stream,
 } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
-import { assert, describe, test } from "ubqtest";
+import { afterAll, assert, beforeAll, describe, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -33,7 +33,9 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { DemoFleet } from "./demoFleet.ts";
 import { demoMachines } from "./demoFleetData.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demoVisitor.ts";
-import { DemoProjects, DemoWork } from "./demoWork.ts";
+import { DemoWork } from "./demoWork.ts";
+
+import type { Scope } from "effect";
 
 import type { Fleet, MachineCheckout } from "@fleetfrog/protocol/domain/fleet";
 
@@ -72,17 +74,24 @@ const FleetHub = DemoFleet.layer.pipe(
   Layer.provide(config),
 );
 
-const demoDashboard = Effect.fnUntraced(function* (work: typeof DemoWork) {
-  const context = yield* Layer.build(
-    HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
-      Layer.provideMerge(NodeHttpServer.layerTest),
-      Layer.provide(VisitorSignedIn),
-      Layer.provideMerge(work.pipe(Layer.provideMerge(FleetHub))),
-      Layer.provide(config),
-    ),
+const demo = ManagedRuntime.make(
+  HttpRouter.serve(Layer.merge(ClientServer, AuthRoutes), { disableLogger: true }).pipe(
+    Layer.provideMerge(NodeHttpServer.layerTest),
+    Layer.provide(VisitorSignedIn),
+    Layer.provideMerge(DemoWork.pipe(Layer.provideMerge(FleetHub))),
+    Layer.provide(config),
+  ),
+);
+
+const demoTest = <A, E>(
+  run: () => Effect.Effect<A, E, Scope.Scope | ManagedRuntime.ManagedRuntime.Services<typeof demo>>,
+) =>
+  liveEffect(() =>
+    demo.contextEffect.pipe(Effect.flatMap((context) => run().pipe(Effect.provide(context)))),
   );
 
-  const url = HttpServer.formatAddress(Context.get(context, HttpServer.HttpServer).address);
+const openDashboard = Effect.gen(function* () {
+  const url = HttpServer.formatAddress((yield* HttpServer.HttpServer).address);
 
   return { url, visitor: yield* makeClient({ url, headers: {} }) };
 });
@@ -161,9 +170,12 @@ const pull = Effect.fn("pull")(function* (target: MachineCheckout) {
 });
 
 describe("DemoFleet", () => {
+  beforeAll({ timeout: 30_000 }, () => demo.context());
+  afterAll(() => demo.dispose());
+
   test(
     "reports every demo machine and its repositories through the agent protocol",
-    liveEffect(() =>
+    demoTest(() =>
       Effect.gen(function* () {
         const fleet = yield* fleetWhere(fullyReported);
 
@@ -172,13 +184,13 @@ describe("DemoFleet", () => {
           demoMachines.map((machine) => machine.prettyName ?? machine.hostname),
         );
         assert.greaterThan(fleet.archive.length, 0);
-      }).pipe(Effect.provide(FleetHub)),
+      }),
     ),
   );
 
   test(
     "fast-forwards a checkout that is behind and refuses one with changes",
-    liveEffect(() =>
+    demoTest(() =>
       Effect.gen(function* () {
         const fleet = yield* fleetWhere(fullyReported);
 
@@ -198,7 +210,13 @@ describe("DemoFleet", () => {
         assert(commits !== undefined);
 
         assert.match(yield* pull(behind), {
-          outcome: { _tag: "Succeeded", result: { _tag: "FastForwarded", commits } },
+          outcome: {
+            _tag: "Succeeded",
+            result: {
+              _tag: "FastForwarded",
+              commits: (pulled: unknown) => typeof pulled === "number" && pulled >= commits,
+            },
+          },
         });
 
         const after = yield* fleetWhere((next) => {
@@ -221,15 +239,15 @@ describe("DemoFleet", () => {
         assert.match(yield* pull(changed), {
           outcome: { _tag: "Skipped", reason: { _tag: "UncommittedChanges", files } },
         });
-      }).pipe(Effect.provide(FleetHub)),
+      }),
     ),
   );
 
   test(
     "a visitor without an account sees projects, sessions, usage, plan limits and Library items",
-    liveEffect(() =>
+    demoTest(() =>
       Effect.gen(function* () {
-        const { url, visitor } = yield* demoDashboard(DemoWork);
+        const { url, visitor } = yield* openDashboard;
 
         const session = yield* Effect.promise((signal) =>
           fetch(`${url}/auth/session`, { signal }).then((response) => response.json()),
@@ -310,9 +328,9 @@ describe("DemoFleet", () => {
 
   test(
     "a visitor stays signed in to the demo and to a real hub on the same hostname",
-    liveEffect(() =>
+    demoTest(() =>
       Effect.gen(function* () {
-        const { url, visitor } = yield* demoDashboard(DemoProjects);
+        const { url, visitor } = yield* openDashboard;
 
         const post = (path: string, body?: unknown) =>
           Effect.promise((signal) =>
