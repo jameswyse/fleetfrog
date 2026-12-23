@@ -30,7 +30,7 @@ const oidcFields = {
   clientSecret: "client secret",
   dashboardUrl: "dashboard URL",
   adminGroup: "admin group",
-  requiredGroup: "required group",
+  requiredGroup: "sign-in group",
 } satisfies Record<OidcField, string>;
 
 const signInMethods = {
@@ -159,9 +159,9 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       roots.length === 0
         ? `Removed every repository folder on ${machineName}`
         : `Set the repository folders on ${machineName} to ${roots.join(", ")}`,
-    PollingChanged: () => "Changed the polling intervals",
+    PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
-    CleanupChanged: () => "Changed the branches to ignore when tidying",
+    CleanupChanged: () => "Changed the ignored branches",
     ArchiveFolderChanged: ({ machineName, folder }) =>
       folder === null
         ? `Turned off archiving on ${machineName}`

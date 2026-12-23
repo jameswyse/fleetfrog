@@ -268,13 +268,13 @@ test(
       yield* Ref.set(hub.items, orchardItems.slice(2));
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      yield* play.expect(Locator.text("This item may have been deleted")).toExist();
       assert.equal(play.root.all(link("Download")).length, 0);
 
       yield* Ref.set(hub.interrupted, true);
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      yield* play.expect(Locator.text("This item may have been deleted")).toExist();
       assert.equal(play.root.all(link("Download")).length, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -366,7 +366,7 @@ test(
       yield* play.expect(HtmlLocator.role("alert")).toExist();
       yield* Ref.set(hub.items, orchardItems.slice(1));
       yield* follow(link("Open the latest version"));
-      yield* play.expect(Locator.text("This item no longer exists")).toExist();
+      yield* play.expect(Locator.text("This item may have been deleted")).toExist();
       yield* follow(Locator.text("Back to the Library"));
       yield* play.expect(link("Pump report")).toExist();
       assert.equal(address(), "/library");
@@ -564,7 +564,7 @@ test(
 );
 
 const inDialog = (name: string) => Locator.inside(HtmlLocator.role("dialog", { name }));
-const adding = inDialog("Add item");
+const adding = inDialog("Save item");
 const addForm = Locator.tag("form").pipe(adding);
 const fileInput = Locator.attr("aria-label", "Choose files");
 
@@ -580,7 +580,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, address } = yield* openPage(AppRoute.Library());
-      yield* play.click(button("Add item"));
+      yield* play.click(button("Save item"));
 
       yield* play.change(fileInput, {
         files: [chosenFile("survey.mov", 2_000_000_001), chosenFile("notes.md", 2_000_000_000)],
@@ -612,7 +612,7 @@ test(
         AppRoute.Library({ search: { projects: [deleted] } }),
       );
 
-      yield* play.click(button("Add item"));
+      yield* play.click(button("Save item"));
       yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
       yield* play.submit(addForm);
       yield* TestHost.settle;
@@ -635,7 +635,7 @@ test(
         held: "WatchProjects",
       });
 
-      yield* play.click(button("Add item"));
+      yield* play.click(button("Save item"));
       yield* play.expect(Locator.text("Loading projects…").pipe(adding)).toExist();
       yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
       yield* play.submit(addForm);
@@ -650,7 +650,7 @@ test(
 
 const startInterruptedUpload = Effect.gen(function* () {
   const page = yield* openPage(AppRoute.Library());
-  yield* page.play.click(button("Add item"));
+  yield* page.play.click(button("Save item"));
   yield* page.play.change(fileInput, {
     files: [chosenFile("report.md", 2_000), chosenFile("flow.png", 4_000)],
   });
@@ -702,7 +702,7 @@ test(
       const { play, hub } = yield* startInterruptedUpload;
       yield* play.click(button("Cancel upload"));
       yield* TestHost.settle;
-      yield* play.expect(HtmlLocator.role("dialog", { name: "Add item" })).toHaveCount(0);
+      yield* play.expect(HtmlLocator.role("dialog", { name: "Save item" })).toHaveCount(0);
       assert.deepEqual(
         hub.cancelled,
         hub.saves.map(({ save }) => save),
@@ -735,7 +735,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, address } = yield* openPage(AppRoute.Library());
-      yield* play.click(button("Add item"));
+      yield* play.click(button("Save item"));
       yield* play.change(fileInput, { files: [chosenFile("survey.pdf", 2_000)] });
       yield* play.change(fileInput, { files: [chosenFile("SURVEY.pdf", 4_000)] });
       yield* play.expect(Locator.text("same name").pipe(adding)).toHaveCount(1);

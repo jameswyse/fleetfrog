@@ -174,9 +174,7 @@ export const FleetOverview = Html.component({
               h.h2.class("text-2xl font-semibold tracking-tight").children("No machines yet"),
               h.p
                 .class("text-ink-muted")
-                .children(
-                  "Add a machine to see its repositories and keep an eye on how it's doing.",
-                ),
+                .children("Add a machine to see its status and repositories."),
               addMachineLink(h),
             ),
         );

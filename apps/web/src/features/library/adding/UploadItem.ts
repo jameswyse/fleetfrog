@@ -53,7 +53,7 @@ function describeRefusal(refusal: Refusal) {
   }
 
   if (refusal._tag === "LibraryUnavailable") {
-    return `${unavailableReasons[refusal.reason]} to add files.`;
+    return `${unavailableReasons[refusal.reason]} to save files.`;
   }
 
   if (refusal._tag === "LibraryUploadDamaged") {
@@ -65,8 +65,8 @@ function describeRefusal(refusal: Refusal) {
   }
 
   return refusal._tag === "LibraryUploadClosed"
-    ? "The upload took too long, so the hub stopped waiting for it. Try again."
-    : describeFailure(refusal, "add this item");
+    ? "The upload timed out. Try again."
+    : describeFailure(refusal, "save this item");
 }
 
 export class UploadItem extends Command.Service<UploadItem>()("Library/upload", {

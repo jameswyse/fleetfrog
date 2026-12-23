@@ -49,11 +49,11 @@ async function addItem(
   });
 
   await browser.goto(`${fleet.url}/library`);
-  await button(screen, "Add item").first().click();
-  const dialog = screen.getByRole("dialog", { name: "Add item" });
+  await button(screen, "Save item").first().click();
+  const dialog = screen.getByRole("dialog", { name: "Save item" });
   await dialog.getByLabel("Choose files").setInputFiles(files);
   await dialog.getByRole("textbox", { name: "Title" }).fill(title);
-  await dialog.getByRole("button", { name: "Add item", exact: true }).click();
+  await dialog.getByRole("button", { name: "Save item", exact: true }).click();
   await expect(screen.getByRole("heading", { name: title })).toBeVisible();
 }
 
@@ -70,7 +70,7 @@ testOwner(
     await button(screen, "Delete item").click();
     await link(screen, "trash").click();
     await button(screen, "Restore Pump lid").click();
-    await expect(screen.getByText("Nothing from your Library is in the trash.")).toBeVisible();
+    await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
     await link(screen, "Library").click();
     await expect(screen.getByRole("link", { name: /^Pump lid/ })).toBeVisible();
   },
