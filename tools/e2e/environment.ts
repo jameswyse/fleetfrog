@@ -1,4 +1,5 @@
 import { spawn } from "node:child_process";
+import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import {
   appendFileSync,
@@ -33,22 +34,26 @@ import type { ChildProcess } from "node:child_process";
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 export const agentBinary = path.join(repository, "apps/agent/dist/fleetfrog");
 
+const belowOutgoingConnections = { first: 20_000, end: 32_768 };
+
 export async function freePort(): Promise<number> {
-  const server = createServer();
+  const port = randomInt(belowOutgoingConnections.first, belowOutgoingConnections.end);
+  const server = createServer().listen(port, "127.0.0.1");
 
-  server.listen(0, "127.0.0.1");
-  await once(server, "listening");
-  const address = server.address();
+  try {
+    await once(server, "listening");
+  } catch (error) {
+    if (Predicate.hasProperty(error, "code") && error.code === "EADDRINUSE") {
+      return freePort();
+    }
 
-  if (address === null || Predicate.isString(address)) {
-    throw new Error("Could not allocate an e2e port.");
+    throw error;
   }
 
-  await new Promise<void>((resolve, reject) => {
-    server.close((error) => (error === undefined ? resolve() : reject(error)));
-  });
+  server.close();
+  await once(server, "close");
 
-  return address.port;
+  return port;
 }
 
 export async function stop(child: ChildProcess): Promise<void> {
