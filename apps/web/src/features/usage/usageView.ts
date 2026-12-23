@@ -64,6 +64,13 @@ export const UsagePeriod = Schema.Struct({
 });
 export type UsagePeriod = typeof UsagePeriod.Type;
 
+export function shownMeasure(
+  { total }: Pick<UsagePeriod, "total">,
+  chosen: UsageMeasure = defaultMeasure,
+) {
+  return total.cost === null ? "tokens" : chosen;
+}
+
 type GroupId = UsageGroup["id"];
 
 export interface ChartSeries {
