@@ -23,7 +23,7 @@ export function describeProblems(files: readonly File[], largest: number | null)
     taken.add(name);
 
     if (repeated) {
-      return "Another file here has the same name. Remove one of them.";
+      return "Another file has the same name. Remove one of the duplicates.";
     }
 
     if (largest !== null && file.size > largest) {
@@ -48,6 +48,6 @@ export function whyNotReady(files: readonly File[], largest: number | null) {
   return refused === 0
     ? null
     : refused === 1
-      ? "Remove the file that can’t be added."
-      : `Remove the ${refused.toLocaleString()} files that can’t be added.`;
+      ? "Remove the file that can't be saved."
+      : `Remove the ${refused.toLocaleString()} files that can't be saved.`;
 }

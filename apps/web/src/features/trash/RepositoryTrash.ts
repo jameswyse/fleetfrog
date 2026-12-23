@@ -200,7 +200,7 @@ export const RepositoryTrash = Html.component({
     return trashSection(h, {
       id: "repos",
       title: "Repos",
-      note: "Deleted checkouts, branches and stashes stay here until you delete them permanently. Restoring one puts it back where it was.",
+      note: "Checkouts, branches and stashes stay here until you delete them permanently.",
       action:
         Array.isArrayNonEmpty(purgeable) &&
         Button(h, {
@@ -209,7 +209,7 @@ export const RepositoryTrash = Html.component({
         }).children("Empty the repos trash"),
       content: [
         rows.length === 0
-          ? emptyTrash(h, "Nothing from your repos is in the trash.")
+          ? emptyTrash(h, "No deleted checkouts, branches or stashes.")
           : h.ul
               .key("entries")
               .attr("aria-label", "Deleted checkouts, branches and stashes")

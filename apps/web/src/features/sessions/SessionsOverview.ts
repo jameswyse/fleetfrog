@@ -414,7 +414,7 @@ export const SessionsOverview = Html.component({
                   h.p
                     .class("max-w-md")
                     .children(
-                      "Sessions appear here once a machine collects them. An admin chooses what each machine collects in Settings › Sessions.",
+                      "Admins can check collection for each machine in Settings › Sessions.",
                     ),
                 )),
         showMore(h, {

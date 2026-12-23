@@ -95,7 +95,7 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await app.open("/settings/scanning");
   await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeVisible();
   await expect(
-    screen.getByRole("spinbutton", { name: "Status checks while watching" }),
+    screen.getByRole("spinbutton", { name: "Git status when a dashboard is open" }),
   ).toBeVisible();
 });
 
