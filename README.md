@@ -29,7 +29,9 @@ A project brings together its repositories, links and sessions, whichever machin
 
 ### Sessions
 
-Browse and search Codex, Claude Code and DeepSeek Harness sessions from all your machines, then read the conversation with its tool calls. You can also let your agents read them from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+Browse and search Codex, Claude Code, DeepSeek Harness and Grok Build sessions from all your machines. Read the conversation with its tool calls or switch to a timeline to see the time and cost of each prompt where available. You can also let your agents read sessions from [a terminal or an MCP client](#use-projects-and-sessions-from-a-terminal-or-an-mcp-client).
+
+FleetFrog collects Grok Build sessions saved under `~/.cursor/projects`, including those started through T3 Code. It skips standalone terminal sessions under `~/.grok/sessions`. It keeps prompts, tool inputs and final answers it can verify against the run index. Text between steps can include private reasoning, so FleetFrog skips it. Grok Build reports usage for the session as a whole.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/session-dark.webp">

@@ -4,6 +4,7 @@ mod content;
 mod deepseek;
 #[cfg(test)]
 mod event_examples;
+mod grok;
 mod origin;
 mod record;
 pub mod sources;
@@ -512,6 +513,10 @@ impl Collector {
             return Ok(());
         }
 
+        if !continues && position.pieces > 0 && !self.record.can_replace(file, &position) {
+            return Err(Interruption::FileChanged);
+        }
+
         let mut origin = if continues {
             None
         } else {
@@ -563,6 +568,8 @@ impl Collector {
             match self.request(AgentRequest::HistoryBatch(request)).await {
                 Some(HistoryReply::Position { position }) if position == batch.end => {
                     self.retry_delay = FIRST_RETRY_DELAY;
+                    self.record.acknowledge(file, &position);
+                    self.unsaved = true;
                     self.positions.insert(file.key.clone(), Some(position));
                 }
                 Some(HistoryReply::Position { .. } | HistoryReply::Held) => {

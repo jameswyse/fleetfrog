@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect } from "e2e";
 
@@ -152,6 +153,19 @@ testOwner(
       "failed Result_50%/end.ts",
     );
 
+    await link(screen, "Timeline").click();
+    const command = screen.getByRole("button", { name: /^exec_command/ });
+    await command.click();
+    await browser.setViewport({ width: 390, height: 500 });
+    await browser.reload();
+    const step = screen.getByRole("region", { name: "Step contents" });
+    await expect(step).toContainText("failed Result_50%/end.ts");
+    await expect(command).toBeInViewport();
+    await browser.setViewport({ width: 1440, height: 1000 });
+    await link(screen, "Open in conversation").click();
+    await expect(step).toBeHidden();
+    await expect(screen.getByText("Fixed by switching to revision two.")).toBeVisible();
+
     await link(screen, "All sessions").click();
     await button(screen, "Filter").click();
     await screen.getByRole("checkbox", { name: /Claude Code/ }).check();
@@ -217,5 +231,42 @@ testOwner(
     await browser.reload();
     await expect(deepseek).not.toBeChecked();
     await expect(machine.getByRole("checkbox", { name: /Codex/ })).toBeChecked();
+  },
+);
+
+testOwner(
+  "[deterministic] Grok Build shows the recorded title and reconciled usage in the session reader",
+  async ({ fleet, browser, screen }) => {
+    const project = path.join(fleet.directory, ".cursor/projects/orchard");
+    const id = "agent-11111111-1111-4111-8111-111111111111";
+    const store = path.join(project, "sdk-agent-store/local");
+    const folder = path.join(project, "agent-transcripts", id);
+    mkdirSync(store, { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    const index = new DatabaseSync(path.join(store, "index.db"));
+
+    try {
+      index.exec(readFileSync("apps/agent/tests/fixtures/grok-build.sql", "utf8"));
+      writeFileSync(
+        path.join(folder, `${id}.jsonl`),
+        readFileSync("apps/agent/tests/fixtures/grok-build.jsonl"),
+      );
+      await browser.goto(`${fleet.url}/sessions`);
+      await screen.getByRole("link", { name: /Lemon harvest/ }).click({ timeout: 60_000 });
+      await expect(screen.getByText(/200 tokens/)).toBeVisible();
+      await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
+      await link(screen, "Settings").click();
+      await link(screen, "Sessions").last().click();
+      const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
+      const grok = machine.getByRole("checkbox", { name: /Grok Build/ });
+      await expect(grok).toBeChecked();
+      await grok.uncheck();
+      await expect(screen.getByText("Saved")).toBeVisible();
+      await browser.reload();
+      await expect(grok).not.toBeChecked();
+      await expect(machine.getByRole("checkbox", { name: /DeepSeek Harness/ })).toBeChecked();
+    } finally {
+      index.close();
+    }
   },
 );

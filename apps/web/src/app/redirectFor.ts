@@ -10,6 +10,7 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Sessions",
   "Session",
   "Library",
+  "LibraryTrash",
   "LibraryItem",
   "LibraryVersion",
   "Usage",
@@ -80,6 +81,10 @@ export function redirectFor(
 
   if (sessions !== null || ownerPages.includes(route._tag)) {
     return access === "admin" || access === "user" ? sessions : start;
+  }
+
+  if (route._tag === "LibrarySettings" && access === "Open") {
+    return start;
   }
 
   if (route._tag === "Settings") {

@@ -2,7 +2,7 @@ import { Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { LibraryBig } from "lucide";
+import { LibraryBig, Plus, Trash2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
@@ -12,11 +12,11 @@ import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { defaultLibraryView, LibraryView } from "@fleetfrog/protocol/domain/preferences";
-import { longestTitle } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
 import { emptyPanel, facetChips, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, sortControl, ViewMenu } from "../overview/overviewMenus.ts";
-import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
+import { addButtonClass, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -24,6 +24,7 @@ import { failureOf } from "../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces, noText } from "../sessions/sessionList.ts";
 import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
 import { SaveState } from "../settings/SaveState.ts";
+import { AddItem } from "./adding/AddItem.ts";
 import { cardGrid, libraryCard } from "./libraryCard.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { libraryFilterMenu } from "./libraryFilterMenu.ts";
@@ -57,6 +58,9 @@ const Message = UiSchema.TaggedEnum({
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
   Retried: {},
+  OpenedAdd: {},
+  ClosedAdd: {},
+  Added: { item: LibraryTarget.fields.item },
 });
 
 const searchRef = Html.ref("Library search", "input");
@@ -86,6 +90,7 @@ export const LibraryOverview = Html.component({
     saved: SaveState,
     find: Schema.String,
     refused: Schema.Boolean,
+    adding: Schema.Boolean,
   }),
   message: Message,
   events: Events,
@@ -110,7 +115,16 @@ export const LibraryOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), find: "", refused: false }),
+    init: () => ({
+      menu: null,
+      folded: false,
+      saved: SaveState.Idle(),
+      find: "",
+      refused: false,
+      adding: false,
+    }),
+    onPropsChange: ({ shown }, previous) =>
+      previous.shown && !shown ? Message.ClosedAdd() : undefined,
     update: {
       ChoseType: ($, { selection }) =>
         $.run(narrow($.props.overview, { type: selection ?? undefined })),
@@ -145,11 +159,17 @@ export const LibraryOverview = Html.component({
       RequestedMore: ($) => $.loadMore("items"),
       Read: ($, { refused }) => $.evolve({ refused }),
       Retried: ($) => $.run(refreshLibrary.make({})),
+      OpenedAdd: ($) => $.evolve({ adding: true, menu: null }),
+      ClosedAdd: ($) => $.evolve({ adding: false }),
+      Added: ($, { item }) =>
+        $.evolve({ adding: false }).run(
+          Router.push(AppRoute, AppRoute.LibraryItem({ params: { item } })).pipe(Command.asNoop),
+        ),
     },
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, saved, find, refused }) => {
+    view: (h, { menu, folded, saved, find, refused, adding }) => {
       const { overview, text } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
@@ -192,13 +212,22 @@ export const LibraryOverview = Html.component({
       const found =
         counted.found === null || searching ? null : plural(counted.found, "item") + within;
 
-      const unavailable = loadedValue(checked)?.unavailable ?? null;
+      const status = loadedValue(checked);
+      const unavailable = status?.unavailable ?? null;
       const available = unavailable === null;
 
       const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
         Message.ToggledMenu({ menu: name, open });
 
       const changeView = (next: LibraryView) => Message.ChangedView({ view: next });
+
+      const addButton = h.button
+        .attr("type", "button")
+        .disabled(!available)
+        .class(addButtonClass)
+        .on("click", Message.OpenedAdd());
+
+      const chosenProject = search.projects?.length === 1 ? (search.projects[0] ?? null) : null;
 
       return page.children(
         OverviewToolbar(h, {
@@ -254,6 +283,9 @@ export const LibraryOverview = Html.component({
             onChange: changeView,
           }),
           several: true,
+          add: addButton
+            .key("add")
+            .children(Icon(h, Plus), h.span.class("max-md:sr-only").children("Add item")),
         }),
         h.p
           .attr("role", "status")
@@ -334,8 +366,9 @@ export const LibraryOverview = Html.component({
                   h.p
                     .class("max-w-md")
                     .children(
-                      "The Library keeps the documents, images, videos and 3D models your agents make. Ask an agent to save a file to the Library.",
+                      "The Library keeps the documents, images, videos and 3D models your agents make. Ask an agent to save a file to the Library, or add one yourself.",
                     ),
+                  addButton.children(Icon(h, Plus), "Add item"),
                 )),
         showMore(h, {
           more,
@@ -343,6 +376,32 @@ export const LibraryOverview = Html.component({
           describe: (error) => describeFailure(error, "load more items"),
           onPress: Message.RequestedMore(),
         }),
+        list !== null &&
+          h.p
+            .key("trash")
+            .class("text-center")
+            .children(
+              h.a
+                .attr("href", AppRoute.LibraryTrash.href())
+                .class(
+                  "inline-flex min-h-9 items-center gap-2 rounded-md px-2.5 text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
+                )
+                .children(Icon(h, Trash2), "Trash"),
+            ),
+        adding &&
+          AddItem(h, {
+            key: "add-item",
+            props: {
+              owner: h.props.owner,
+              largest: status?.maximumFileBytes ?? null,
+              project: chosenProject,
+              projects: [...places.projects].map(([id, { name }]) => ({ id, name })),
+            },
+            onEmit: {
+              Closed: () => Message.ClosedAdd(),
+              Added: ({ item }) => Message.Added({ item }),
+            },
+          }),
       );
     },
   })

@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { ArrowLeft, ChevronLeft, ChevronRight, Download } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -10,6 +10,11 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import {
+  LibraryPreview,
+  LibraryTarget,
+  type LibraryItem,
+} from "@fleetfrog/protocol/library/libraryItem";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -31,21 +36,34 @@ import { listArgs } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
 import { kinds } from "./libraryTypes.ts";
 import { FilePreview, frameClass, frameSize } from "./preview/FilePreview.ts";
+import { SaveItemPicture } from "./SaveItemPicture.ts";
+import { ChangeItem, ChangeOutcome } from "./trash/ChangeItem.ts";
+import { DeleteItem } from "./trash/DeleteItem.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 import type { View } from "effect/ui";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
-import type { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 export const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
 export type ItemRoute = typeof ItemRoute.Type;
 
-const Message = UiSchema.TaggedEnum({ ChoseFile: { path: Schema.String }, Retried: {} });
+const Message = UiSchema.TaggedEnum({
+  ChoseFile: { path: Schema.String },
+  Pictured: { item: LibraryPreview },
+  Retried: {},
+  Deleted: { target: LibraryTarget },
+  RequestedRestore: { target: LibraryTarget },
+  Restored: { outcome: ChangeOutcome },
+});
 type Message = typeof Message.Type;
 
 const iconButton =
   "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink aria-disabled:pointer-events-none aria-disabled:opacity-40";
+
+const heading = Html.ref("Library item title", "h1");
+
+const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 
 const body =
   "mx-auto grid w-full max-w-repositories gap-5 px-4 pt-5 pb-10 text-sm sm:px-8 lg:grid-cols-[minmax(0,1fr)_21rem]";
@@ -111,6 +129,36 @@ function step(
     .children(Icon(h, forward ? ChevronRight : ChevronLeft, "size-4.5 rtl:-scale-x-100"));
 }
 
+function trashNotice(h: Html.H<Message>, target: LibraryTarget, problem: string | null) {
+  return h.div
+    .key("trashed")
+    .class(
+      "flex flex-wrap items-center gap-x-4 gap-y-2 rounded-lg bg-changes-soft px-4 py-2 text-changes",
+    )
+    .children(
+      h.p
+        .attr("role", "status")
+        .class("min-w-0 flex-1 basis-56")
+        .children(
+          problem ?? [
+            target.version === null
+              ? "This item is in the "
+              : `Version ${target.version} is in the `,
+            h.a
+              .attr("href", AppRoute.LibraryTrash.href())
+              .class("font-medium underline underline-offset-2")
+              .children("trash"),
+            ", where it stays for 30 days.",
+          ],
+        ),
+      Button(h, {
+        disabled: h.isRunning(ChangeItem),
+        focusableWhenDisabled: true,
+        onPress: Message.RequestedRestore({ target }),
+      }).children(target.version === null ? "Restore" : "Undo"),
+    );
+}
+
 export const LibraryItemPage = Html.component({
   name: "LibraryItemPage",
   props: Schema.Struct({
@@ -119,7 +167,10 @@ export const LibraryItemPage = Html.component({
     overview: AppRoute.subset(["Library"]),
     text: SearchText,
   }),
-  model: Schema.Null,
+  model: Schema.Struct({
+    deleted: Schema.NullOr(LibraryTarget),
+    problem: Schema.NullOr(Schema.String),
+  }),
   message: Message,
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
@@ -143,19 +194,46 @@ export const LibraryItemPage = Html.component({
   },
 })
   .make({
-    init: () => null,
+    init: () => ({ deleted: null, problem: null }),
     update: {
       ChoseFile: ($, { path }) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, { file: path }).pipe(Command.asNoop)),
+      Pictured: ($, { item }) =>
+        $.run(SaveItemPicture.make({ owner: $.props.owner, ...item }).pipe(Command.asNoop)),
       Retried: ($) => $.run(refreshItem.make({})),
+      Deleted: ($, { target }) => {
+        const { route } = $.props;
+        const change = $.evolve({ deleted: target, problem: null }).run(focusHeading);
+
+        return route._tag === "LibraryVersion" && route.params.version === target.version
+          ? change.run(
+              Router.replace(
+                AppRoute,
+                AppRoute.LibraryItem({ params: { item: target.item } }),
+              ).pipe(Command.asNoop),
+            )
+          : change;
+      },
+      RequestedRestore: ($, { target }) =>
+        $.evolve({ problem: null }).run(
+          Command.map(
+            ChangeItem.make({ owner: $.props.owner, change: "RestoreToLibrary", target }),
+            (outcome) => Message.Restored({ outcome }),
+          ),
+        ),
+      Restored: ($, { outcome }) =>
+        ChangeOutcome.match(outcome, {
+          Changed: () => $.evolve({ deleted: null }).run(focusHeading),
+          Refused: ({ message }) => $.evolve({ problem: message }),
+        }),
     },
     head: ({ queries }) => {
       const item = loadedValue(queries.item);
 
       return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
     },
-    view: (h) => {
-      const { route, overview } = h.props;
+    view: (h, { deleted, problem }) => {
+      const { owner, route, overview } = h.props;
       const loaded = keepLoaded(h.queries.item);
       const around = loadedValue(h.queries.neighbours);
       const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
@@ -198,6 +276,7 @@ export const LibraryItemPage = Html.component({
                   .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
                 h.div.class("min-w-0").children(
                   h.h1
+                    .ref(heading)
                     .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
                     .class("truncate text-lg leading-snug font-semibold")
                     .children(
@@ -313,6 +392,15 @@ export const LibraryItemPage = Html.component({
         );
       }
 
+      const trashed =
+        item.trashedAt !== null
+          ? { item: item.item, version: null }
+          : deleted !== null &&
+              deleted.item === item.item &&
+              !item.versions.some(({ version }) => version === deleted.version)
+            ? deleted
+            : null;
+
       return h.div(
         header,
         status,
@@ -325,17 +413,13 @@ export const LibraryItemPage = Html.component({
           .key("body")
           .class(body)
           .children(
-            (unavailable !== null || item.trashedAt !== null) &&
+            (unavailable !== null || trashed !== null) &&
               h.div
                 .key("notices")
                 .class("space-y-3 lg:col-span-2")
                 .children(
                   unavailable !== null && unavailableNotice(h, unavailable),
-                  item.trashedAt !== null &&
-                    h.p
-                      .key("trashed")
-                      .class("rounded-lg bg-changes-soft px-4 py-2.5 text-changes")
-                      .children("This item is in the trash."),
+                  trashed !== null && trashNotice(h, trashed, problem),
                 ),
             FilePreview(h, {
               key: `${item.item}-${item.shown.version}`,
@@ -347,8 +431,16 @@ export const LibraryItemPage = Html.component({
                 path,
                 files: item.shown.files,
                 available,
+                wantsPicture:
+                  !item.shown.preview && item.trashedAt === null && path === item.shown.lead.path,
               },
-              onEmit: { ChoseFile: (chosen) => Message.ChoseFile({ path: chosen.path }) },
+              onEmit: {
+                ChoseFile: (chosen) => Message.ChoseFile({ path: chosen.path }),
+                Pictured: ({ image }) =>
+                  Message.Pictured({
+                    item: { item: item.item, version: item.shown.version, image },
+                  }),
+              },
             }),
             h.aside
               .key("details")
@@ -366,6 +458,20 @@ export const LibraryItemPage = Html.component({
                 }),
                 itemVersions(h, item),
                 privateNote(h),
+                item.trashedAt === null &&
+                  DeleteItem(h, {
+                    key: "delete",
+                    props: {
+                      owner,
+                      item: item.item,
+                      version: item.versions.length > 1 ? shown.version : null,
+                      versionResults: shown.results.map(({ title }) => title),
+                      itemResults: item.versions.flatMap(({ results }) =>
+                        results.map(({ title }) => title),
+                      ),
+                    },
+                    onEmit: { Deleted: ({ target }) => Message.Deleted({ target }) },
+                  }),
               ),
           ),
       );
@@ -378,5 +484,7 @@ export const LibraryItemPage = Html.component({
       ReadItem.layer,
       ReadNeighbours.layer,
       ReadStatus.layer,
+      ChangeItem.layer,
+      SaveItemPicture.layer,
     ]),
   );

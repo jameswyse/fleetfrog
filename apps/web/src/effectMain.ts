@@ -7,6 +7,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 
 import { App } from "./app/App.ts";
 import { AppRoute, routing } from "./app/routes.ts";
+import { FileUpload } from "./features/library/adding/FileUpload.ts";
 import {
   CurrentPreferences,
   PreferencesService,
@@ -30,6 +31,7 @@ const services = Layer.merge(PreferencesService.layer, RepositoryLayoutService.l
 
 const dashboard = Layer.mergeAll(
   FetchHttpClient.layer,
+  FileUpload.layer,
   OwnerClient.layer,
   pollingLayer,
   CurrentSession.layer,

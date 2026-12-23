@@ -7,6 +7,7 @@ import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
 import { SessionPeriod } from "#/features/sessions/sessionDates.ts";
+import { StepName } from "#/features/sessions/timeline/timelineRows.ts";
 import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.ts";
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
@@ -112,6 +113,9 @@ export const AppRoute = Route.union({
     search: {
       at: Schema.optionalKey(BodyWindow.fields.ordinal),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
+      view: Schema.optionalKey(Schema.Literal("timeline")),
+      step: Schema.optionalKey(StepName),
+      subagent: Schema.optionalKey(SessionId),
     },
   }),
   Library: Route.make("/library", {
@@ -124,6 +128,7 @@ export const AppRoute = Route.union({
       to: Schema.optionalKey(CalendarDay),
     },
   }),
+  LibraryTrash: Route.make("/library/trash"),
   LibraryItem: Route.make("/library/:item", { params: { item }, search: shownFile }),
   LibraryVersion: Route.make("/library/:item/versions/:version", {
     params: { item, version: Schema.requiredKey(version) },
@@ -154,6 +159,7 @@ export const AppRoute = Route.union({
   Scanning: Route.make("/settings/scanning"),
   SessionSettings: Route.make("/settings/sessions"),
   ClientSettings: Route.make("/settings/clients"),
+  LibrarySettings: Route.make("/settings/library"),
   CleanupSettings: Route.make("/settings/cleanup"),
   Authentication: Route.make("/settings/authentication", { search: { failure } }),
   Users: Route.make("/settings/authentication/users"),
@@ -191,6 +197,7 @@ export const titles = {
   Scanning: "Scanning",
   CleanupSettings: "Cleanup",
   SessionSettings: "Sessions",
+  LibrarySettings: "Library",
   ClientSettings: "Clients",
   Authentication: "Authentication",
   Users: "Users",
@@ -205,6 +212,7 @@ export const titles = {
   Sessions: "Sessions",
   Session: "Session",
   Library: "Library",
+  LibraryTrash: "Library trash",
   LibraryItem: "Library item",
   LibraryVersion: "Library item",
   Usage: "Usage",

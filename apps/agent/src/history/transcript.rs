@@ -9,7 +9,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::sources::SessionFile;
-use super::{claude, codex, deepseek};
+use super::{claude, codex, deepseek, grok};
 use crate::protocol::{HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
@@ -109,6 +109,7 @@ enum Transcript {
     Codex(codex::Transcript),
     ClaudeCode(claude::Transcript),
     Deepseek(deepseek::Transcript),
+    GrokBuild(String),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -127,6 +128,7 @@ impl Checkpoint {
             events: 0,
             position: HistoryPosition::default(),
             transcript: match tool {
+                HistoryTool::GrokBuild => Transcript::GrokBuild(Default::default()),
                 HistoryTool::Deepseek => Transcript::Deepseek(Default::default()),
                 HistoryTool::Codex => Transcript::Codex(Default::default()),
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
@@ -135,8 +137,19 @@ impl Checkpoint {
         }
     }
 
+    pub fn matches_index(&self, file: &SessionFile) -> bool {
+        match &self.transcript {
+            Transcript::GrokBuild(digest) => file
+                .grok
+                .as_ref()
+                .is_some_and(|session| session.fingerprint() == *digest),
+            _ => file.grok.is_none(),
+        }
+    }
+
     pub fn precedes(&self, file: &SessionFile) -> bool {
-        !file.is_compressed()
+        file.grok.is_none()
+            && !file.is_compressed()
             && file.size >= self.offset
             && read_tail(&file.path, self.offset).is_ok_and(|tail| tail == self.tail)
     }
@@ -198,6 +211,31 @@ pub fn read(
     let mut end = from.clone();
     let main = file.key.recording.subagent.is_none();
 
+    let (events, position) = (&mut end.events, &mut end.position);
+    let mut emit = |event: Value| {
+        let text = encode(&event);
+        let mut remaining = text.as_str();
+
+        *events += 1;
+
+        while !remaining.is_empty() {
+            let (piece, rest) =
+                remaining.split_at(remaining.floor_char_boundary(PIECE_BYTES.min(remaining.len())));
+            let before = position.clone();
+
+            position.advance(piece);
+            visit(Piece {
+                text: piece,
+                before: &before,
+                after: position,
+            })?;
+            remaining = rest;
+        }
+
+        Ok(())
+    };
+
+    let mut grok = file.grok.as_deref().map(grok::Transcript::new);
     while until.is_none_or(|until| end.offset < until) {
         if stopped() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -209,40 +247,19 @@ pub fn read(
 
         end.offset += line.length;
 
-        let (events, position) = (&mut end.events, &mut end.position);
-        let emit = |event: Value| {
-            let text = encode(&event);
-            let mut remaining = text.as_str();
-
-            *events += 1;
-
-            while !remaining.is_empty() {
-                let (piece, rest) = remaining
-                    .split_at(remaining.floor_char_boundary(PIECE_BYTES.min(remaining.len())));
-                let before = position.clone();
-
-                position.advance(piece);
-                visit(Piece {
-                    text: piece,
-                    before: &before,
-                    after: position,
-                })?;
-                remaining = rest;
-            }
-
-            Ok(())
-        };
-
         match &mut end.transcript {
+            Transcript::GrokBuild(_) => grok.as_mut().unwrap().visit(line.row, &mut emit)?,
             Transcript::Deepseek(transcript) => {
-                transcript.visit(line.row, &file.key.recording.session, &file.path, emit)?
+                transcript.visit(line.row, &file.key.recording.session, &file.path, &mut emit)?
             }
-            Transcript::Codex(transcript) => transcript.visit(line.row, emit)?,
-            Transcript::ClaudeCode(transcript) => transcript.visit(line.row, main, emit)?,
+            Transcript::Codex(transcript) => transcript.visit(line.row, &mut emit)?,
+            Transcript::ClaudeCode(transcript) => transcript.visit(line.row, main, &mut emit)?,
         }
     }
 
-    if !file.is_compressed() {
+    if let Some(grok) = grok {
+        end.transcript = Transcript::GrokBuild(grok.finish(emit)?);
+    } else if !file.is_compressed() {
         end.tail = read_tail(&file.path, end.offset)?;
     }
 

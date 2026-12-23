@@ -1,15 +1,18 @@
-import { Effect, Latch, Ref } from "effect";
+import { Array as Arr, Effect, Latch, Layer, Ref } from "effect";
 
 import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { leadOf, mediaTypeOf, type LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   LibraryItemMissing,
+  LibraryUploadClosed,
   LibraryVersionMissing,
   type FilesUnavailable,
   type LibraryItem,
   type LibraryListing,
   type LibraryRead,
+  type LibrarySave,
+  type LibraryTarget,
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import {
@@ -20,6 +23,7 @@ import {
   studio,
   workshop,
 } from "../sessions/testSessions.ts";
+import { FileUpload, UploadInterrupted, type FileToSend } from "./adding/FileUpload.ts";
 
 const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 
@@ -38,6 +42,9 @@ export interface TestItem {
 
 export const itemId = (index: number) =>
   `c1f9f1a2-51a5-4f0e-8f0c-${String(index).padStart(12, "0")}`;
+
+const addedIndex = 50;
+export const addedItem = itemId(addedIndex);
 
 export function savedFile(path: string, size = 2_400): Files[number] {
   return { path, size, mediaType: mediaTypeOf(path), sha256: "0".repeat(64), missing: false };
@@ -157,6 +164,15 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
   const interrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
+  const trashed = yield* Ref.make<ReadonlyArray<LibraryTarget>>([]);
+  const saves: LibrarySave[] = [];
+  const cancelled: string[] = [];
+  const received = new Map<string, Set<string>>();
+  const failing = yield* Ref.make<ReadonlyArray<string>>([]);
+  const publishedMeanwhile = yield* Ref.make(false);
+
+  const isTrashed = (targets: ReadonlyArray<LibraryTarget>, item: string) =>
+    targets.some((target) => target.item === item && target.version === null);
 
   const matching = (
     filter: Pick<
@@ -164,12 +180,13 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       "text" | "from" | "to" | "projects" | "machines" | "kinds" | "sort"
     >,
   ) =>
-    Effect.map(Ref.get(items), (all) => {
+    Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) => {
       const { text, from, to, projects, machines, kinds, sort } = filter;
       const machineOf = (item: LibraryListing) => item.source?.machine ?? null;
       const key = order[sort.by];
 
       return all
+        .filter(({ item }) => !isTrashed(targets, item))
         .map(listing)
         .filter(
           (item) =>
@@ -235,12 +252,17 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         return yield* new LibraryItemMissing();
       }
 
-      const shown =
-        version === undefined
-          ? found.versions[0]
-          : found.versions.find((other) => other.version === version);
+      const targets = yield* Ref.get(trashed);
 
-      if (shown === undefined) {
+      const versions = found.versions.filter(
+        (other) =>
+          !targets.some((target) => target.item === item && target.version === other.version),
+      );
+
+      const shown =
+        version === undefined ? versions[0] : versions.find((other) => other.version === version);
+
+      if (shown === undefined || !Arr.isReadonlyArrayNonEmpty(versions)) {
         return yield* new LibraryVersionMissing();
       }
 
@@ -250,8 +272,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         project: found.project,
         createdAt: found.versions.at(-1)?.savedAt ?? found.versions[0].savedAt,
         size: found.versions.reduce((total, { size }) => total + size, 0),
-        trashedAt: null,
-        versions: found.versions,
+        trashedAt: isTrashed(targets, item) ? "2026-09-01T07:00:00.000Z" : null,
+        versions,
         shown: {
           version: shown.version,
           lead: leadOf(found.kind, found.files),
@@ -277,9 +299,76 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         unavailable: reason,
         maximumFileBytes: 2_000_000_000,
       })),
+    StartLibrarySave: (input) =>
+      Effect.sync(() => {
+        saves.push(input);
+        const { save, files } = input;
+        const waiting = files.filter(({ path }) => !received.get(save)?.has(path));
+
+        return waiting.length === 0
+          ? { _tag: "Saved" as const, save, item: addedItem, version: 1 }
+          : {
+              _tag: "Uploading" as const,
+              save,
+              item: addedItem,
+              address: `/uploads/${save}`,
+              expiresAt: "2026-09-02T06:00:00.000Z",
+              waiting: waiting.map(({ path }) => path),
+            };
+      }),
+    CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
+    TrashFromLibrary: (target) => Ref.update(trashed, (targets) => [...targets, target]),
+    RestoreToLibrary: ({ item, version }) =>
+      Ref.update(trashed, (targets) =>
+        targets.filter((target) => target.item !== item || target.version !== version),
+      ),
+  });
+
+  const receive = Effect.fnUntraced(function* (save: string, name: string) {
+    const names = (received.get(save) ?? new Set()).add(name);
+    received.set(save, names);
+    const started = saves.find((start) => start.save === save);
+
+    if (started?.files.every(({ path }) => names.has(path))) {
+      yield* Ref.update(items, (all) => [
+        savedItem(addedIndex, {
+          title: started.to._tag === "New" ? started.to.title : "",
+          kind: "document",
+          files: Arr.map(started.files, ({ path, size }) => savedFile(path, size)),
+        }),
+        ...all,
+      ]);
+    }
+  });
+
+  const uploads = Layer.succeed(FileUpload, {
+    send: Effect.fnUntraced(function* ({ address, file }: FileToSend) {
+      if ((yield* Ref.get(failing)).includes(file.name)) {
+        return yield* new UploadInterrupted({ cause: "The connection was lost." });
+      }
+
+      yield* receive(address.split("/")[2] ?? "", file.name);
+
+      return yield* (yield* Ref.getAndSet(publishedMeanwhile, false))
+        ? new LibraryUploadClosed()
+        : Effect.void;
+    }),
   });
 
   const hub = yield* makeTestHub(handlers);
 
-  return { ...hub, listed: requests, items, unavailable, interrupted, answering };
+  return {
+    ...hub,
+    uploads,
+    saves,
+    cancelled,
+    failing,
+    publishedMeanwhile,
+    trashed,
+    listed: requests,
+    items,
+    unavailable,
+    interrupted,
+    answering,
+  };
 });

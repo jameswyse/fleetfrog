@@ -7,6 +7,7 @@ import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { fleet, machine } from "#/features/actions/testActionTargets.ts";
+import { FileUpload } from "#/features/library/adding/FileUpload.ts";
 import {
   CurrentPreferences,
   PreferencesService,
@@ -66,6 +67,7 @@ const dashboard = Effect.fnUntraced(function* (route: AppRoute) {
       }).pipe(Stream.concat(Stream.never)),
     ),
     LiveRuns.toLayer(() => Stream.never),
+    FileUpload.layer,
     CurrentLayout.toLayer(() =>
       Stream.make(unsavedRepositoryLayout.layout).pipe(Stream.concat(Stream.never)),
     ),

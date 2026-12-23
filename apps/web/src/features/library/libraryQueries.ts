@@ -16,6 +16,7 @@ import {
   LibraryRead,
   LibrarySort,
   LibraryStatus,
+  LibraryTrash,
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { SearchText } from "../sessions/sessionQueries.ts";
@@ -130,6 +131,17 @@ export class ReadNeighbours extends Query.Service<ReadNeighbours>()("Library/nei
   );
 }
 
+export class ReadTrash extends Query.Service<ReadTrash>()("Library/trash", {
+  ...options,
+  args: { owner: Schema.String },
+  success: LibraryTrash,
+  refetchInterval: "30 seconds",
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner }) => read(owner, (client) => client("LibraryTrash", {}))),
+  );
+}
+
 export const shownTextBytes = 512 * 1024;
 
 export class FileUnread extends Schema.TaggedError<FileUnread, { readonly brand: unique symbol }>()(
@@ -183,4 +195,8 @@ export const refreshItem = Command.make("Library/refreshItem", {}, () =>
     ReadStatus.invalidate(),
     ReadText.invalidate(),
   ]).pipe(Effect.as(Component.noop)),
+);
+
+export const refreshTrash = Command.make("Library/refreshTrash", {}, () =>
+  ReadTrash.invalidate().pipe(Effect.as(Component.noop)),
 );

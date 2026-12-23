@@ -1,6 +1,6 @@
 import { assert, describe, test } from "ubqtest";
 
-import { formatDuration } from "./formatDuration.ts";
+import { formatDuration, formatShortDuration } from "./formatDuration.ts";
 
 const unit = (name: string, value: number) =>
   new Intl.NumberFormat(undefined, { style: "unit", unit: name, unitDisplay: "short" }).format(
@@ -17,5 +17,14 @@ describe("formatDuration", () => {
       formatDuration((86_400 + 3 * 3600 + 59) * 1000),
       `${unit("day", 1)} ${unit("hour", 3)}`,
     );
+  });
+});
+
+describe("formatShortDuration", () => {
+  test("tells apart steps that take less than ten seconds", () => {
+    assert.equal(formatShortDuration(40), `<${unit("second", 0.1)}`);
+    assert.equal(formatShortDuration(2340), unit("second", 2.3));
+    assert.equal(formatShortDuration(10_000), unit("second", 10));
+    assert.equal(formatShortDuration(252_000), `${unit("minute", 4)} ${unit("second", 12)}`);
   });
 });
