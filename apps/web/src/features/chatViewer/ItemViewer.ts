@@ -24,6 +24,8 @@ const Trouble = UiSchema.TaggedEnum({
 });
 type Trouble = typeof Trouble.Type;
 
+const State = UiSchema.TaggedEnum({ Opening: {}, Showing: {}, Troubled: { trouble: Trouble } });
+
 const Message = UiSchema.TaggedEnum({
   OpenedFiles: { files: ShownFiles },
   FailedToOpen: { filesTool: Schema.String, trouble: Trouble },
@@ -104,42 +106,43 @@ export const ItemViewer = Html.component({
   model: Schema.Struct({
     files: Schema.NullOr(ShownFiles),
     path: Schema.NullOr(Schema.String),
-    opening: Schema.Boolean,
     reopened: Schema.Boolean,
-    trouble: Schema.NullOr(Trouble),
+    state: State,
   }),
   message: Message,
 }).make({
   init: ($) => {
     const { files } = $.props;
-    const model = { files, path: null, opening: files === null, reopened: false, trouble: null };
+    const model = { files, path: null, reopened: false };
 
-    return files === null ? $.set(model).run(openFiles($.props)) : $.set(model);
+    return files === null
+      ? $.set({ ...model, state: State.Opening() }).run(openFiles($.props))
+      : $.set({ ...model, state: State.Showing() });
   },
   onPropsChange: ({ tool }, previous) =>
     filesToolBeside(tool) === filesToolBeside(previous.tool) ? undefined : Message.FoundTool(),
   update: {
-    OpenedFiles: ($, { files }) => $.evolve({ files, opening: false, trouble: null }),
+    OpenedFiles: ($, { files }) => $.evolve({ files, state: State.Showing() }),
     FailedToOpen: ($, { filesTool, trouble }) =>
       filesTool === filesToolBeside($.props.tool)
-        ? $.evolve({ opening: false, trouble })
+        ? $.evolve({ state: State.Troubled({ trouble }) })
         : $.run(openFiles($.props)),
     FoundTool: ($) =>
-      $.model.trouble !== null
-        ? $.evolve({ opening: true, trouble: null }).run(openFiles($.props))
+      $.model.state._tag === "Troubled"
+        ? $.evolve({ state: State.Opening() }).run(openFiles($.props))
         : $.model,
     FailedFile: ($) =>
       $.model.reopened
-        ? $.evolve({ trouble: Trouble.Unshown() })
-        : $.evolve({ opening: true, reopened: true }).run(openFiles($.props)),
-    ChoseFile: ($, { path }) => $.evolve({ path, reopened: false, trouble: null }),
+        ? $.evolve({ state: State.Troubled({ trouble: Trouble.Unshown() }) })
+        : $.evolve({ reopened: true, state: State.Opening() }).run(openFiles($.props)),
+    ChoseFile: ($, { path }) => $.evolve({ path, reopened: false, state: State.Showing() }),
     Retried: ($) =>
       $.model.files === null
-        ? $.evolve({ opening: true, trouble: null }).run(openFiles($.props))
-        : $.evolve({ reopened: false, trouble: null }),
+        ? $.evolve({ state: State.Opening() }).run(openFiles($.props))
+        : $.evolve({ reopened: false, state: State.Showing() }),
     ChangedScreen: ($, { filled }) => $.run(FillScreen.make({ filled })),
   },
-  view: (h, { files, path, opening, trouble }) => {
+  view: (h, { files, path, state }) => {
     const { item, filled, canFill } = h.props;
     const listed = files?.files ?? [];
     const file = listed.find((other) => other.path === path) ?? files?.lead;
@@ -211,7 +214,7 @@ export const ItemViewer = Html.component({
                 .attrs({ role: "status", title: file?.path })
                 .class("truncate text-xs text-ink-muted tabular-nums")
                 .children(
-                  [count, file?.path, `Version ${item.version}`].filter(Boolean).join(" · "),
+                  [`Version ${item.version}`, count, file?.path].filter(Boolean).join(" · "),
                 ),
             ),
           count !== null && [step(-1), step(1)],
@@ -228,13 +231,13 @@ export const ItemViewer = Html.component({
               .class(barButton)
               .children(Icon(h, filled ? Minimize : Maximize)),
         ),
-      trouble !== null
+      state._tag === "Troubled"
         ? h.div
             .key("trouble")
             .attr("role", "status")
             .class("min-h-0 flex-1 overflow-auto bg-canvas")
-            .children(troubled(trouble))
-        : files === null || file === undefined || opening
+            .children(troubled(state.trouble))
+        : files === null || file === undefined || state._tag === "Opening"
           ? h.div.key("opening").class("min-h-0 flex-1 bg-canvas").children(previewLoading(h))
           : FileView(h, {
               key: files.address,
@@ -252,6 +255,7 @@ export const ItemViewer = Html.component({
                 ChoseFile: ({ path: chosen }) => Message.ChoseFile({ path: chosen }),
                 Pictured: () => undefined,
                 Failed: () => Message.FailedFile(),
+                Retried: () => undefined,
               },
             }),
     );

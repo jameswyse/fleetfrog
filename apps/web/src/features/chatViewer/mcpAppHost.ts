@@ -32,7 +32,14 @@ type HostContext = typeof HostContext.Type;
 
 const decodeContext = Schema.decodeUnknownOption(HostContext);
 
-const decodeStarted = Schema.decodeUnknownOption(Schema.Struct({ hostContext: HostContext }));
+const decodeStarted = Schema.decodeUnknownOption(
+  Schema.Struct({
+    hostContext: HostContext,
+    hostCapabilities: Schema.optional(
+      Schema.Struct({ openLinks: Schema.optional(Schema.Unknown) }),
+    ),
+  }),
+);
 
 const decodeMode = Schema.decodeUnknownOption(Schema.Struct({ mode: Schema.String }));
 
@@ -57,6 +64,7 @@ export const mcpAppHost = Layer.effect(
     const view = globalThis.window;
     const { document: page, parent } = view;
     let context: HostContext = {};
+    let opensLinks = false;
     let sent = 0;
 
     const post = (message: Posted) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
@@ -133,7 +141,7 @@ export const mcpAppHost = Layer.effect(
     const openLink = (event: MouseEvent) => {
       const link = event.target instanceof Element ? event.target.closest("a") : null;
 
-      if (link !== null && /^https?:$/u.test(link.protocol)) {
+      if (opensLinks && link !== null && /^https?:$/u.test(link.protocol)) {
         event.preventDefault();
         sent += 1;
         post({ id: sent, method: "ui/open-link", params: { url: link.href } });
@@ -159,12 +167,9 @@ export const mcpAppHost = Layer.effect(
         appCapabilities: { availableDisplayModes: ["inline", "fullscreen"] },
       });
 
-      follow(
-        decodeStarted(started).pipe(
-          Option.map(({ hostContext }) => hostContext),
-          Option.getOrElse(() => ({})),
-        ),
-      );
+      const host = Option.getOrUndefined(decodeStarted(started));
+      opensLinks = host?.hostCapabilities?.openLinks !== undefined;
+      follow(host?.hostContext ?? {});
       post({ method: "ui/notifications/initialized", params: {} });
       post({
         method: "ui/notifications/size-changed",

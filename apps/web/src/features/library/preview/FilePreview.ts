@@ -12,6 +12,7 @@ import {
   LibraryItem,
 } from "@fleetfrog/protocol/library/libraryItem";
 
+import { refreshItem } from "../libraryQueries.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
 import { previewKind } from "./previewKind.ts";
@@ -22,6 +23,7 @@ import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
   ChoseFile: { path: Schema.String },
+  Retried: {},
   ChangedScreen: { supported: Schema.Boolean, filled: Schema.Boolean },
 });
 type Message = typeof Message.Type;
@@ -102,6 +104,7 @@ export const FilePreview = Html.component({
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
+    Retried: ($) => $.run(refreshItem.make({})),
     ChangedScreen: ($, { supported, filled }) => $.evolve({ supported, filled }),
   },
   view: (h, { supported, filled }) => {
@@ -157,6 +160,7 @@ export const FilePreview = Html.component({
                 ChoseFile: ({ path: chosen }) => Message.ChoseFile({ path: chosen }),
                 Pictured: ({ image }) => Message.Pictured({ image }),
                 Failed: () => undefined,
+                Retried: () => Message.Retried(),
               },
             })
           : h.div

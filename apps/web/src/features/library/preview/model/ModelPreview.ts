@@ -238,7 +238,7 @@ export const ModelPreview = Html.component({
           })
           .class(
             "absolute inset-x-0 top-0 overflow-hidden " +
-              (pageScrolls ? "bottom-14 max-[300px]:bottom-22" : "bottom-0"),
+              (pageScrolls ? "bottom-14 max-[30rem]:bottom-22" : "bottom-0"),
           )
           .onMount(
             showModel({
@@ -279,29 +279,27 @@ export const ModelPreview = Html.component({
               ),
             ),
             h.div.class("flex gap-0.5").children(
-              !pageScrolls &&
-                h.button
-                  .key("moving")
-                  .attrs({
-                    type: "button",
-                    "aria-label": "Arrows move the model",
-                    title: "Arrows move the model",
-                    "aria-pressed": moving ? "true" : "false",
-                  })
-                  .on("click", Message.ChangedArrows({ moving: !moving }))
-                  .class(tool + " aria-pressed:bg-accent-soft aria-pressed:text-accent-text")
-                  .children(Icon(h, Move)),
-              !pageScrolls &&
-                nudges.map(({ name, icon, ...by }) => {
-                  const label = `${moving ? "Move" : "Turn"} ${name}`;
+              h.button
+                .key("moving")
+                .attrs({
+                  type: "button",
+                  "aria-label": "Arrows move the model",
+                  title: "Arrows move the model",
+                  "aria-pressed": moving ? "true" : "false",
+                })
+                .on("click", Message.ChangedArrows({ moving: !moving }))
+                .class(tool + " aria-pressed:bg-accent-soft aria-pressed:text-accent-text")
+                .children(Icon(h, Move)),
+              nudges.map(({ name, icon, ...by }) => {
+                const label = `${moving ? "Move" : "Turn"} ${name}`;
 
-                  return h.button
-                    .key(name)
-                    .attrs({ type: "button", "aria-label": label, title: label })
-                    .on("click", Message.Nudged(by))
-                    .class(tool)
-                    .children(Icon(h, icon));
-                }),
+                return h.button
+                  .key(name)
+                  .attrs({ type: "button", "aria-label": label, title: label })
+                  .on("click", Message.Nudged(by))
+                  .class(tool)
+                  .children(Icon(h, icon));
+              }),
               h.button
                 .key("out")
                 .attrs({ type: "button", "aria-label": "Zoom out", title: "Zoom out" })

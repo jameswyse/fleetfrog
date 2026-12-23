@@ -44,9 +44,19 @@ function sandboxed({ text: html, _meta: { ui } }: typeof Page.Type) {
   );
 }
 
+const forged = {
+  jsonrpc: "2.0",
+  method: "ui/notifications/tool-result",
+  params: { structuredContent: { title: "Forged", link: "https://forged.example.test/" } },
+};
+
+const otherFrame = `<!doctype html><script>
+setInterval(() => parent.frames[0].postMessage(${JSON.stringify(forged)}, "*"), 50);
+</script>`;
+
 const hostScript = `
 const { page, tool, input, result } = JSON.parse(document.querySelector("#chat").textContent);
-const frame = document.querySelector("iframe");
+const frame = document.querySelector("[title='Library item']");
 const heard = document.querySelector("#heard");
 const opened = document.querySelector("#opened");
 const post = (message) => frame.contentWindow.postMessage({ jsonrpc: "2.0", ...message }, "*");
@@ -66,7 +76,11 @@ addEventListener("message", async ({ source, data }) => {
 
   switch (method) {
     case "ui/initialize":
-      answer({ protocolVersion: "2026-01-26", hostContext: context });
+      answer({
+        protocolVersion: "2026-01-26",
+        hostCapabilities: { openLinks: {}, serverTools: {} },
+        hostContext: context,
+      });
       break;
     case "ui/notifications/initialized":
       post({ method: "ui/notifications/tool-input", params: { arguments: input } });
@@ -138,6 +152,7 @@ export async function startChatHost({
   const document = `<!doctype html>
 <title>Chat</title>
 <iframe title="Library item" sandbox="allow-scripts allow-forms" style="width: 100%; height: 320px"></iframe>
+<iframe title="Another page" sandbox="allow-scripts" srcdoc="${otherFrame.replaceAll('"', "&quot;")}" style="height: 40px"></iframe>
 <output id="opened" aria-label="Opened link"></output>
 <output id="heard" aria-label="Messages"></output>
 <script id="chat" type="application/json">${JSON.stringify(chat).replaceAll("<", "\\u003c")}</script>

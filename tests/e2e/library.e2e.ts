@@ -107,7 +107,7 @@ testOwner(
 
       try {
         await browser.goto(chat.url);
-        const shown = browser.frameLocator("iframe");
+        const shown = browser.frameLocator("iframe[title='Library item']");
         const next = shown.getByRole("button", { name: "Next file" });
         await expect(shown.getByRole("img", { name: "Pump report, 30 × 20 × 0" })).toBeVisible();
         await shown.getByRole("link", { name: "Open in FleetFrog" }).click();

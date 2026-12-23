@@ -26,7 +26,6 @@ export type ShownFile = typeof ShownFile.Type;
 
 export const ShownFiles = Schema.Struct({
   address: Link,
-  expiresAt: Schema.String,
   lead: ShownFile,
   files: Schema.Array(ShownFile),
   fileCount: Count,

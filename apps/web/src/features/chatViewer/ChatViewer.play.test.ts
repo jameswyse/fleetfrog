@@ -20,7 +20,6 @@ const textFile = (path: string) => ({ path, size: 24, mediaType: "text/plain", m
 
 const filesAt = (address: string) => ({
   address,
-  expiresAt: "2026-12-24T04:00:00.000Z",
   lead: textFile("costs.txt"),
   files: [textFile("costs.txt"), textFile("order.txt"), textFile("pumps.txt")],
   fileCount: 3,
@@ -104,14 +103,14 @@ test(
       yield* send(inline("library-show"), gave(directResult));
 
       yield* play.expect(Locator.text("Read from /library-downloads/first/costs.txt")).toExist();
-      yield* play.expect(Locator.text("1 of 3 · costs.txt · Version 2")).toExist();
+      yield* play.expect(Locator.text("Version 2 · 1 of 3 · costs.txt")).toExist();
       yield* play.expect(itemLink).toHaveAttribute("href", link);
 
       yield* play.click(button("Previous file"));
       yield* play.expect(Locator.text("Read from /library-downloads/first/pumps.txt")).toExist();
       yield* play.click(button("Next file"));
       yield* play.click(button("Next file"));
-      yield* play.expect(Locator.text("2 of 3 · order.txt · Version 2")).toExist();
+      yield* play.expect(Locator.text("Version 2 · 2 of 3 · order.txt")).toExist();
       assert.deepEqual(yield* calls, []);
     }).pipe(Effect.provide(TestHost.layer())),
   ),

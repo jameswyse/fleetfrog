@@ -28,6 +28,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseFile: { path: Schema.String },
   Pictured: { image: UploadedImage },
   Failed: {},
+  Retried: {},
 });
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
@@ -53,6 +54,7 @@ export const FileView = Html.component({
     ChoseFile: ($, chosen) => $.emit(chosen),
     Pictured: ($, pictured) => $.emit(pictured),
     Failed: ($, failed) => $.emit(failed),
+    Retried: ($, retried) => $.emit(retried),
   },
   view: (h) => {
     const { folder, title, kind, file, files, place, pageScrolls, wantsPicture } = h.props;
@@ -140,6 +142,7 @@ export const FileView = Html.component({
             onEmit: {
               OpenedFile: ({ path }) => Message.ChoseFile({ path }),
               Failed: () => Message.Failed(),
+              Retried: () => Message.Retried(),
             },
           });
 

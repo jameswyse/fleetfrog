@@ -37,8 +37,11 @@ export const ChatViewer = Html.component({
         case undefined:
           return h.main
             .key("waiting")
-            .class("h-full bg-canvas text-sm")
-            .children(previewLoading(h));
+            .class("flex h-full flex-col bg-surface text-sm")
+            .children(
+              h.div.key("bar").class("h-11 shrink-0 border-b border-line"),
+              h.div.key("opening").class("min-h-0 flex-1 bg-canvas").children(previewLoading(h)),
+            );
         case "Item":
           return ItemViewer(h, {
             props: { item: shown.item, files: shown.files, tool, filled, canFill },

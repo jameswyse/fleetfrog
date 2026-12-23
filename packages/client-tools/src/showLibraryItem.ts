@@ -33,9 +33,7 @@ const openItem = Effect.fnUntraced(function* (
   const lead = files.find(({ path }) => path === shown.lead.path) ?? files[0];
   const { kind } = versions.find((saved) => saved.version === version) ?? versions[0];
 
-  const { address, expiresAt } = yield* client("DownloadFromLibrary", { item, version }).pipe(
-    requestResult,
-  );
+  const { address } = yield* client("DownloadFromLibrary", { item, version }).pipe(requestResult);
 
   return {
     visible: {
@@ -47,7 +45,6 @@ const openItem = Effect.fnUntraced(function* (
     } satisfies ShownItem,
     opened: {
       address: origin + address,
-      expiresAt,
       lead: Struct.pick(lead, fileFields),
       files: files
         .filter((file, index) => index < mostFilesListed || file === lead)

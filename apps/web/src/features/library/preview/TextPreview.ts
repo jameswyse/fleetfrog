@@ -12,7 +12,7 @@ import { markdownViews } from "../../markdown/markdownViews.ts";
 import { fileBeside } from "./fileBeside.ts";
 import { previewLoading } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
-import { ReadText, refreshText, shownTextBytes } from "./ReadText.ts";
+import { ReadText, shownTextBytes } from "./ReadText.ts";
 
 const headingTags = { 1: "h2", 2: "h3", 3: "h4", 4: "h5", 5: "h6", 6: "h6" } as const;
 
@@ -31,8 +31,6 @@ const Message = UiSchema.TaggedEnum({
   OpenedFile: { path: Schema.String },
 });
 type Message = typeof Message.Type;
-
-const Events = UiSchema.TaggedEnum({ Failed: {}, OpenedFile: { path: Schema.String } });
 
 function documentViews(
   folder: string,
@@ -87,7 +85,7 @@ export const TextPreview = Html.component({
   }),
   model: Schema.Null,
   message: Message,
-  events: Events,
+  events: Message,
   queries: {
     text: {
       query: ReadText,
@@ -99,9 +97,9 @@ export const TextPreview = Html.component({
   .make({
     init: () => null,
     update: {
-      Failed: ($) => $.emit(Events.Failed()),
-      Retried: ($) => $.run(refreshText.make({})),
-      OpenedFile: ($, { path }) => $.emit(Events.OpenedFile({ path })),
+      Failed: ($, failed) => $.emit(failed),
+      Retried: ($, retried) => $.emit(retried),
+      OpenedFile: ($, opened) => $.emit(opened),
     },
     view: (h) => {
       const { folder, path, size, format, files, place } = h.props;

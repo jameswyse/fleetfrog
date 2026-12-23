@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { HttpClient, HttpClientRequest } from "effect/http";
-import { Command, Component, Query } from "effect/ui";
+import { Query } from "effect/ui";
 
 export const shownTextBytes = 512 * 1024;
 
@@ -41,7 +41,3 @@ export class ReadText extends Query.Service<ReadText>()("Library/text", {
     }),
   );
 }
-
-export const refreshText = Command.make("Library/refreshText", {}, () =>
-  ReadText.invalidate().pipe(Effect.as(Component.noop)),
-);
