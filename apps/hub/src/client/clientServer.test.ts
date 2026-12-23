@@ -351,7 +351,7 @@ test(
       ).pipe(Effect.exit);
 
       assert(switched._tag === "Failure");
-      assert(Cause.pretty(switched.cause).includes("different Projects store"));
+      assert(Cause.pretty(switched.cause).includes("kept projects in memory"));
     }),
   ),
 );

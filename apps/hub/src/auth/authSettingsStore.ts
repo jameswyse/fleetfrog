@@ -74,7 +74,8 @@ export class AuthSettingsStore extends Context.Service<
 
       if (installation !== undefined && installation.storage !== projects) {
         return yield* new InvalidHubSetup({
-          message: "This hub already uses a different Projects store.",
+          message:
+            "This database comes from a development hub that kept projects in memory. Start the hub with a new database.",
         });
       }
 

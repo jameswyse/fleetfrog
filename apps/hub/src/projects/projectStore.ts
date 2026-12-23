@@ -298,10 +298,6 @@ export const domainStore = Layer.effect(ProjectStore)(
       return undefined;
     }).pipe(Effect.catchDefect(runnerFailure));
 
-    if (installation?.storage === "memory" && config.projects === "memory") {
-      yield* sql`delete from projects`;
-    }
-
     const requireReady = Effect.suspend(() => (ready ? Effect.void : Effect.fail(unavailable)));
 
     const available = requireReady.pipe(
