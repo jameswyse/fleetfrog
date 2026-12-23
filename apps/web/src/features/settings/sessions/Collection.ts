@@ -119,7 +119,7 @@ export const Collection = Html.component({
           SettingsRow(h, {
             title: "Machines and agents",
             description:
-              "FleetFrog collects every session from the agents ticked here. Untick one to stop at once. Sessions already collected stay until you delete them.",
+              "Untick an agent to stop collection on that machine. Collected sessions stay until you delete them. For Grok Build, FleetFrog reads sessions in ~/.cursor/projects, including those started through T3 Code. It skips terminal sessions in ~/.grok/sessions.",
           }),
           fleet.machines.length === 0
             ? h.p

@@ -1,0 +1,386 @@
+use std::cmp::Reverse;
+use std::collections::{BTreeSet, HashMap};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rusqlite::{Connection, OpenFlags};
+use serde::Serialize;
+use serde_json::{Value, json};
+
+use super::content::{clean, identifier, tokens};
+use super::origin::folder;
+use super::sources::{SessionFile, session_file};
+use crate::config::is_uuid;
+use crate::protocol::{HistoryTool, Recording};
+use crate::sha256_hex;
+use crate::time::Utc;
+
+#[derive(Debug, Default, Serialize)]
+pub(super) struct Session {
+    pub folder: Option<String>,
+    title: Option<String>,
+    created: Option<Utc>,
+    updated: Option<Utc>,
+    runs: Vec<Run>,
+    pub stores: BTreeSet<String>,
+    #[serde(skip)]
+    pub incomplete: bool,
+}
+
+#[derive(Debug, Serialize)]
+struct Run {
+    turn: u32,
+    id: Option<String>,
+    model: Option<String>,
+    started: Option<Utc>,
+    finished: Option<Utc>,
+    counts: Option<Counts>,
+}
+
+#[derive(Debug, Serialize)]
+struct Counts {
+    uncached: u64,
+    cached: u64,
+    write: u64,
+    output: u64,
+    reasoning: Option<u64>,
+}
+
+fn counts(usage: &Value) -> Option<Counts> {
+    let input = tokens(usage, "inputTokens")?;
+    let cached = tokens(usage, "cacheReadTokens")?;
+    let write = tokens(usage, "cacheWriteTokens")?;
+    let output = tokens(usage, "outputTokens")?;
+    let total = tokens(usage, "totalTokens")?;
+    let reasoning = tokens(usage, "reasoningTokens");
+    let uncached = if total == input + output {
+        input.checked_sub(cached + write)?
+    } else if total == input + cached + write + output {
+        input
+    } else {
+        return None;
+    };
+
+    Some(Counts {
+        uncached,
+        cached,
+        write,
+        output,
+        reasoning: reasoning.filter(|n| *n <= output),
+    })
+}
+
+impl Session {
+    fn merge(&mut self, other: Self) {
+        if self.folder.is_none() || other.folder.is_some() && other.updated > self.updated {
+            self.folder = other.folder;
+        }
+        if self.title.is_none() || other.title.is_some() && other.updated > self.updated {
+            self.title = other.title;
+        }
+        self.created = self.created.into_iter().chain(other.created).min();
+        self.updated = self.updated.max(other.updated);
+        self.runs.extend(other.runs);
+    }
+
+    fn reconcile(&mut self) {
+        self.runs.sort_by(|a, b| {
+            let quality = |r: &Run| Reverse((r.counts.is_some(), r.finished, r.started));
+            a.id.cmp(&b.id).then_with(|| quality(a).cmp(&quality(b)))
+        });
+        self.runs.dedup_by(|a, b| a.id.is_some() && a.id == b.id);
+        self.runs.sort_by_key(|run| (run.turn, run.started));
+        if !self.runs.is_empty() {
+            self.updated = None;
+        }
+    }
+
+    pub(super) fn fingerprint(&self) -> String {
+        sha256_hex(&serde_json::to_vec(self).unwrap())
+    }
+}
+
+fn index(path: &Path) -> rusqlite::Result<HashMap<String, Session>> {
+    let mut sessions = HashMap::new();
+    let db = Connection::open_with_flags(
+        path,
+        OpenFlags::SQLITE_OPEN_READ_ONLY
+            | OpenFlags::SQLITE_OPEN_NO_MUTEX
+            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
+    )?;
+    db.busy_timeout(Duration::ZERO)?;
+    db.pragma_update(None, "trusted_schema", false)?;
+    db.pragma_update(None, "query_only", true)?;
+    let mut query = db.prepare(
+        "select a.agent_id,a.workspace_ref,a.name,a.created_at,a.updated_at,
+                r.run_id,r.turn_number,r.started_at,r.finished_at,r.model,r.usage_json
+           from agents a left join runs r on a.agent_id=r.agent_id",
+    )?;
+    let mut rows = query.query([])?;
+    while let Some(row) = rows.next()? {
+        let text = |column: usize| row.get_ref(column).ok()?.as_str().ok();
+        let time = |column| Utc::parse(text(column)?);
+        let name = |column| identifier(&Value::from(text(column)?)).map(str::to_owned);
+        let Some(id) = text(0) else { continue };
+        let session = sessions.entry(id.to_owned()).or_insert_with(|| Session {
+            folder: folder(&Value::from(text(1))).filter(|path| clean(path) == *path),
+            title: text(2).map(clean),
+            created: time(3),
+            updated: time(4),
+            ..Session::default()
+        });
+        if let Ok(turn) = row.get::<_, u32>(6) {
+            session.runs.push(Run {
+                turn,
+                id: name(5),
+                model: name(9),
+                started: time(7),
+                finished: time(8),
+                counts: text(10)
+                    .and_then(|raw| serde_json::from_str(raw).ok())
+                    .as_ref()
+                    .and_then(counts),
+            });
+        }
+    }
+    Ok(sessions)
+}
+
+fn entries(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    match dir.symlink_metadata() {
+        Ok(m) if m.is_dir() => dir
+            .read_dir()?
+            .map(|entry| entry.map(|e| e.path()))
+            .collect(),
+        Ok(_) => Ok(Vec::new()),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
+        Err(e) => Err(e),
+    }
+}
+
+fn directories(dir: &Path) -> io::Result<Vec<PathBuf>> {
+    let mut dirs = Vec::new();
+    for path in entries(dir)? {
+        if path.symlink_metadata()?.is_dir() {
+            dirs.push(path);
+        }
+    }
+    dirs.sort();
+    Ok(dirs)
+}
+
+#[derive(Default)]
+struct Copies {
+    session: Session,
+    directories: Vec<PathBuf>,
+}
+
+pub(super) fn list(root: &Path) -> Vec<SessionFile> {
+    let mut copies = HashMap::<String, Copies>::new();
+    let mut missing_project = false;
+    for project in directories(root).unwrap_or_default() {
+        let Ok(dirs) = directories(&project.join("agent-transcripts")) else {
+            missing_project = true;
+            continue;
+        };
+        if dirs.is_empty() {
+            continue;
+        }
+        let mut stores = Vec::new();
+        let paths = directories(&project.join("sdk-agent-store"));
+        let mut incomplete = paths.is_err();
+        for store in paths.unwrap_or_default() {
+            let path = store.join("index.db");
+            match path.symlink_metadata() {
+                Ok(m) if m.is_file() => match index(&path) {
+                    Ok(records) => {
+                        stores.push((sha256_hex(path.as_os_str().as_encoded_bytes()), records))
+                    }
+                    Err(_) => incomplete = true,
+                },
+                Ok(_) => (),
+                Err(e) if e.kind() == io::ErrorKind::NotFound => (),
+                Err(_) => incomplete = true,
+            }
+        }
+        for dir in dirs {
+            let Some(id) = dir.file_name().and_then(|name| name.to_str()) else {
+                continue;
+            };
+            if !id.strip_prefix("agent-").is_some_and(is_uuid) {
+                continue;
+            }
+            let found = copies.entry(id.to_owned()).or_default();
+            for (store, records) in &mut stores {
+                if let Some(session) = records.remove(id) {
+                    found.session.stores.insert(store.clone());
+                    found.session.merge(session);
+                }
+            }
+            found.session.incomplete |= incomplete;
+            found.directories.push(dir);
+        }
+    }
+
+    let mut files = Vec::new();
+    for (id, found) in copies {
+        let mut session = found.session;
+        session.incomplete |= missing_project;
+        let uuid = id.trim_start_matches("agent-").to_ascii_lowercase();
+        session.reconcile();
+        let session = Arc::new(session);
+        for dir in found.directories {
+            let mut add = |path, subagent| {
+                let recording = Recording {
+                    session: uuid.clone(),
+                    subagent,
+                };
+                files.extend(session_file(
+                    path,
+                    HistoryTool::GrokBuild,
+                    recording,
+                    Some(session.clone()),
+                ));
+            };
+            add(dir.join(format!("{id}.jsonl")), None);
+            for path in entries(&dir.join("subagents")).unwrap_or_default() {
+                if let Some(child) = path
+                    .file_name()
+                    .and_then(|s| s.to_str())
+                    .and_then(|s| s.strip_suffix(".jsonl"))
+                    && let Some(child) = identifier(&Value::from(child)).map(str::to_owned)
+                {
+                    add(path, Some(child));
+                }
+            }
+        }
+    }
+    files
+}
+
+pub(super) struct Transcript<'a> {
+    session: &'a Session,
+    main: bool,
+    started: bool,
+    turn: u32,
+    calls: u64,
+    runs: std::iter::Peekable<std::slice::Iter<'a, Run>>,
+}
+
+impl<'a> Transcript<'a> {
+    pub(super) fn new(session: &'a Session, main: bool) -> Self {
+        let runs = if main { session.runs.as_slice() } else { &[] };
+        Self {
+            session,
+            main,
+            started: false,
+            turn: 0,
+            calls: 0,
+            runs: runs.iter().peekable(),
+        }
+    }
+
+    fn usage(
+        &mut self,
+        through: u32,
+        mut emit: impl FnMut(Value) -> io::Result<()>,
+    ) -> io::Result<()> {
+        while let Some(run) = self.runs.next_if(|r| r.turn <= through) {
+            let counts = run.counts.as_ref();
+            emit(json!({
+                "kind":"usage","at":run.finished.or(run.started),"turn":run.turn.to_string(),"model":run.model,
+                "request":null,"last":null,"total":null,
+                "response":{"message":run.id,"uncached":counts.map(|c|c.uncached),
+                    "cached":counts.map(|c|c.cached),"cacheWrite":counts.map(|c|c.write),
+                    "output":counts.map(|c|c.output),"reasoning":counts.and_then(|c|c.reasoning)}
+            }))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn visit(
+        &mut self,
+        row: Option<Value>,
+        mut emit: impl FnMut(Value) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let Some(row) = row else {
+            if self.started {
+                emit(json!({"kind":"gap","at":null,"model":null,"turn":null}))?;
+            }
+            return Ok(());
+        };
+        let (Some(role @ ("user" | "assistant")), Some(blocks)) =
+            (row["role"].as_str(), row["message"]["content"].as_array())
+        else {
+            return Ok(());
+        };
+        if !self.started {
+            let mut header = json!({"kind":"session","body":self.session.folder.as_deref().unwrap_or_default(),
+                "at":self.session.created.filter(|_| self.main),"model":null,"turn":null});
+            if self.main
+                && let Some(title) = &self.session.title
+            {
+                header["sourceTitle"] = json!(title);
+            }
+            emit(header)?;
+            self.started = true;
+        }
+        if role == "user" {
+            self.usage(self.turn, &mut emit)?;
+            self.turn += 1;
+        }
+        let turn = (self.turn > 0).then(|| self.turn.to_string());
+        let mut send = |mut event: Value| {
+            event["turn"] = json!(turn);
+            event["at"] = Value::Null;
+            event["model"] = Value::Null;
+            emit(event)
+        };
+        let mut text = String::new();
+        for block in blocks {
+            if block["type"] == "text"
+                && let Some(body) = block["text"].as_str()
+            {
+                text.push_str(body);
+                continue;
+            }
+            if !text.is_empty() {
+                send(json!({"kind":role,"body":clean(&text)}))?;
+                text.clear();
+            }
+            if block["type"] == "tool_use"
+                && role == "assistant"
+                && let Some(name) = identifier(&block["name"])
+                && block["input"].is_object()
+            {
+                self.calls += 1;
+                send(
+                    json!({"kind":"call","name":name,"call":format!("grok:{}",self.calls),"body":clean(&block["input"].to_string())}),
+                )?;
+            } else {
+                send(json!({"kind":"gap"}))?;
+            }
+        }
+        if !text.is_empty() {
+            send(json!({"kind":role,"body":clean(&text)}))?;
+        }
+        Ok(())
+    }
+
+    pub(super) fn finish(
+        mut self,
+        mut emit: impl FnMut(Value) -> io::Result<()>,
+    ) -> io::Result<String> {
+        if self.started {
+            self.usage(u32::MAX, &mut emit)?;
+            if self.main
+                && let Some(at) = self.session.updated
+            {
+                emit(json!({"kind":"notice","at":at,"model":null,"turn":null}))?;
+            }
+        }
+        Ok(self.session.fingerprint())
+    }
+}

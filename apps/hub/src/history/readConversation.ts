@@ -5,7 +5,7 @@ import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   ConversationEntry,
   ConversationPage,
-  Event,
+  ToolCall,
   EventBody,
   SessionOutline,
   windowSize,
@@ -60,7 +60,7 @@ const decodeCount = Schema.decodeUnknownEffect(
 
 const [Message, Call, Step] = ConversationEntry.members;
 const next = ConversationPage.fields.next;
-const { call } = Event.members[1].fields;
+const { call } = ToolCall.fields;
 
 const decodeEntries = Schema.decodeUnknownEffect(
   Schema.Array(

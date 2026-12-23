@@ -1,5 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
+import { DatabaseSync } from "node:sqlite";
 
 import { expect } from "e2e";
 
@@ -217,5 +218,42 @@ testOwner(
     await browser.reload();
     await expect(deepseek).not.toBeChecked();
     await expect(machine.getByRole("checkbox", { name: /Codex/ })).toBeChecked();
+  },
+);
+
+testOwner(
+  "[deterministic] Grok Build shows the recorded title and reconciled usage in the session reader",
+  async ({ fleet, browser, screen }) => {
+    const project = path.join(fleet.directory, ".cursor/projects/orchard");
+    const id = "agent-11111111-1111-4111-8111-111111111111";
+    const store = path.join(project, "sdk-agent-store/local");
+    const folder = path.join(project, "agent-transcripts", id);
+    mkdirSync(store, { recursive: true });
+    mkdirSync(folder, { recursive: true });
+    const index = new DatabaseSync(path.join(store, "index.db"));
+
+    try {
+      index.exec(readFileSync("apps/agent/tests/fixtures/grok-build.sql", "utf8"));
+      writeFileSync(
+        path.join(folder, `${id}.jsonl`),
+        readFileSync("apps/agent/tests/fixtures/grok-build.jsonl"),
+      );
+      await browser.goto(`${fleet.url}/sessions`);
+      await screen.getByRole("link", { name: /Lemon harvest/ }).click({ timeout: 60_000 });
+      await expect(screen.getByText(/200 tokens/)).toBeVisible();
+      await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
+      await link(screen, "Settings").click();
+      await link(screen, "Sessions").last().click();
+      const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
+      const grok = machine.getByRole("checkbox", { name: /Grok Build/ });
+      await expect(grok).toBeChecked();
+      await grok.uncheck();
+      await expect(screen.getByText("Saved")).toBeVisible();
+      await browser.reload();
+      await expect(grok).not.toBeChecked();
+      await expect(machine.getByRole("checkbox", { name: /DeepSeek Harness/ })).toBeChecked();
+    } finally {
+      index.close();
+    }
   },
 );

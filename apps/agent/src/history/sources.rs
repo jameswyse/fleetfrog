@@ -1,8 +1,9 @@
 use std::collections::{BTreeSet, HashSet};
-use std::fs::DirEntry;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
+use super::grok;
 use crate::config::is_uuid;
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
@@ -24,6 +25,7 @@ pub struct SessionFile {
     pub size: u64,
     pub modified: i64,
     pub inode: u64,
+    pub(super) grok: Option<Arc<grok::Session>>,
 }
 
 impl SessionFile {
@@ -33,7 +35,7 @@ impl SessionFile {
 }
 
 struct Layout {
-    variable: &'static str,
+    variable: Option<&'static str>,
     home: &'static str,
     folders: &'static [&'static str],
 }
@@ -41,17 +43,22 @@ struct Layout {
 fn layout(tool: HistoryTool) -> Layout {
     match tool {
         HistoryTool::Codex => Layout {
-            variable: "CODEX_HOME",
+            variable: Some("CODEX_HOME"),
             home: ".codex",
             folders: &["sessions", "archived_sessions"],
         },
+        HistoryTool::GrokBuild => Layout {
+            variable: None,
+            home: ".cursor",
+            folders: &["projects"],
+        },
         HistoryTool::Deepseek => Layout {
-            variable: "DSH_HOME",
+            variable: Some("DSH_HOME"),
             home: ".dsh",
             folders: &["sessions"],
         },
         HistoryTool::ClaudeCode => Layout {
-            variable: "CLAUDE_CONFIG_DIR",
+            variable: Some("CLAUDE_CONFIG_DIR"),
             home: ".claude",
             folders: &["projects"],
         },
@@ -65,7 +72,7 @@ pub struct ToolHome {
 }
 
 impl ToolHome {
-    pub fn variable(&self) -> &'static str {
+    pub fn variable(&self) -> Option<&'static str> {
         layout(self.tool).variable
     }
 
@@ -91,14 +98,16 @@ fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
         .flatten()
         .flatten()
         .filter(move |entry| {
-            entry
-                .file_name()
-                .to_str()
-                .and_then(|name| name.strip_prefix(home))
-                .is_some_and(|rest| rest.starts_with(['-', '_']))
+            variable.is_some()
+                && entry
+                    .file_name()
+                    .to_str()
+                    .and_then(|name| name.strip_prefix(home))
+                    .is_some_and(|rest| rest.starts_with(['-', '_']))
         });
 
-    std::env::var_os(variable)
+    variable
+        .and_then(std::env::var_os)
         .filter(|path| !path.is_empty())
         .map(PathBuf::from)
         .into_iter()
@@ -152,15 +161,16 @@ fn claude_recording(relative: &Path) -> Option<Recording> {
     })
 }
 
-fn read_file(root: &Path, entry: &DirEntry, tool: HistoryTool) -> Option<SessionFile> {
-    let path = entry.path();
-    let relative = path.strip_prefix(root).ok()?;
-    let recording = match tool {
-        HistoryTool::Codex => codex_recording(relative),
-        HistoryTool::ClaudeCode => claude_recording(relative),
-        HistoryTool::Deepseek => super::deepseek::recording(relative),
-    }?;
-    let metadata = entry.metadata().ok()?;
+pub(super) fn session_file(
+    path: PathBuf,
+    tool: HistoryTool,
+    recording: Recording,
+    grok: Option<Arc<grok::Session>>,
+) -> Option<SessionFile> {
+    let metadata = path.symlink_metadata().ok()?;
+    if !metadata.is_file() {
+        return None;
+    }
 
     Some(SessionFile {
         path: path.into_os_string().into_string().ok()?,
@@ -168,10 +178,17 @@ fn read_file(root: &Path, entry: &DirEntry, tool: HistoryTool) -> Option<Session
         size: metadata.size(),
         modified: metadata.mtime() * 1_000_000_000 + metadata.mtime_nsec(),
         inode: metadata.ino(),
+        grok,
     })
 }
 
 fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
+    let recording = match tool {
+        HistoryTool::Codex => codex_recording,
+        HistoryTool::ClaudeCode => claude_recording,
+        HistoryTool::Deepseek => super::deepseek::recording,
+        HistoryTool::GrokBuild => return grok::list(root),
+    };
     let mut files = Vec::new();
     let mut folders = vec![root.to_path_buf()];
 
@@ -179,7 +196,14 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
         for entry in folder.read_dir().into_iter().flatten().flatten() {
             match entry.file_type() {
                 Ok(kind) if kind.is_dir() => folders.push(entry.path()),
-                Ok(kind) if kind.is_file() => files.extend(read_file(root, &entry, tool)),
+                Ok(kind) if kind.is_file() => {
+                    let path = entry.path();
+                    if let Ok(relative) = path.strip_prefix(root)
+                        && let Some(id) = recording(relative)
+                    {
+                        files.extend(session_file(path, tool, id, None));
+                    }
+                }
                 _ => (),
             }
         }

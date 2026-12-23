@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { NativeSessionId, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
@@ -974,6 +975,21 @@ test(
         tokens: { known: 1_000_000, complete: true },
         cost: { known: 0.15, complete: false },
       });
+    }),
+  ),
+);
+
+test(
+  "Grok Build counts a copied run once and includes reasoning in the output price",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const reports = recorded["grok-build"].filter(({ kind }) => kind === "usage").map(line);
+      const { groups } = yield* costs([...reports, ...reports], "grok-build");
+
+      assert.match(groups, [
+        { id: "grok-4.7", input: 100, cacheRead: 80, output: 20, reasoning: 7, unpriced: 0 },
+      ]);
+      assert.equal(cents(groups[0]?.cost), 0.00036);
     }),
   ),
 );

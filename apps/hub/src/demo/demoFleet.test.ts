@@ -244,6 +244,7 @@ describe("DemoFleet", () => {
 
         assert.deepEqual(starters, new Set([undefined, "subagent", "app"]));
         assert(sessions.some(({ tool }) => tool === "deepseek"));
+        assert(sessions.some(({ tool }) => tool === "grok-build"));
 
         const now = yield* DateTime.now;
 

@@ -67,6 +67,7 @@ const usageFormats = {
   codex: "cumulative",
   "claude-code": "claude",
   deepseek: "response",
+  "grok-build": "response",
 } as const satisfies Record<HistoryTool, "cumulative" | "claude" | "response">;
 
 const maxEventBytes = 64 * 1024 * 1024;

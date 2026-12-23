@@ -39,13 +39,16 @@ fn decode<T: DeserializeOwned>(reply: Value) -> io::Result<T> {
 }
 
 async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
+    let Some(variable) = home.variable() else {
+        return Ok(None);
+    };
     let selected = Home {
-        variable: home.variable(),
+        variable,
         path: (!home.is_default()).then_some(home.path.as_path()),
     };
     let reading = async {
         match home.tool {
-            HistoryTool::Deepseek => Ok(None),
+            HistoryTool::Deepseek | HistoryTool::GrokBuild => Ok(None),
             HistoryTool::ClaudeCode => claude::read(&selected).await,
             HistoryTool::Codex => codex::read(&selected).await,
         }

@@ -33,8 +33,12 @@ function between(low: number, high: number, ...seed: ReadonlyArray<string>) {
   return Math.round(low + share * (high - low));
 }
 
-function modelResponses({ id, minutes, turns }: Recording) {
-  const count = Math.max(turns.length * 2, Math.round(minutes * 0.7));
+function modelResponses({ id, agent, minutes, turns }: Recording) {
+  const count =
+    demoAgents[agent].tool === "grok-build"
+      ? turns.length
+      : Math.max(turns.length * 2, Math.round(minutes * 0.7));
+
   let context = openingContext;
 
   return Array.from({ length: count }, (_, index): Response => {
@@ -64,7 +68,7 @@ function claudeUsage(responses: ReadonlyArray<Response>) {
   }));
 }
 
-function deepseekUsage(responses: ReadonlyArray<Response>) {
+function responseUsage(responses: ReadonlyArray<Response>) {
   return responses.map(({ id, cached, added, output }) => ({
     request: null,
     response: { message: id, uncached: added, cached, cacheWrite: null, output, reasoning: null },
@@ -114,9 +118,12 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
   const { tool, model } = demoAgents[agent];
   const responses = modelResponses(recording);
 
-  const usages = { codex: codexUsage, "claude-code": claudeUsage, deepseek: deepseekUsage }[tool](
-    responses,
-  );
+  const usages = {
+    codex: codexUsage,
+    "claude-code": claudeUsage,
+    deepseek: responseUsage,
+    "grok-build": responseUsage,
+  }[tool](responses);
 
   const perTurn = Math.ceil(usages.length / turns.length);
 
@@ -141,23 +148,26 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
     const lookup = index === 0 && thread !== null ? threadLookup(thread) : [];
     const looked = lookup.map((event) => ({ ...about, ...event }));
 
-    events.push(
-      { ...about, model: null, kind: "user", body: prompt },
-      ...looked,
-      ...worked,
-      ...reported,
-      {
-        ...about,
-        kind: "assistant",
-        body: reply,
-      },
-    );
+    events.push({ ...about, model: null, kind: "user", body: prompt });
+    const answer = { ...about, kind: "assistant", body: reply } as const;
+
+    if (tool === "grok-build") {
+      events.push(...worked.filter(({ kind }) => kind === "call"), answer, ...reported);
+    } else {
+      events.push(...looked, ...worked, ...reported, answer);
+    }
   }
 
   const step = (minutes * 60_000) / events.length;
 
-  return Arr.map(events, (event, index) => ({
-    ...event,
-    at: DateTime.formatIso(DateTime.add(startedAt, { milliseconds: Math.round(index * step) })),
-  }));
+  return Arr.map(events, (event, index) => {
+    if (tool === "grok-build" && event.kind !== "session" && event.kind !== "usage") {
+      return { ...event, model: null };
+    }
+
+    return {
+      ...event,
+      at: DateTime.formatIso(DateTime.add(startedAt, { milliseconds: Math.round(index * step) })),
+    };
+  });
 }

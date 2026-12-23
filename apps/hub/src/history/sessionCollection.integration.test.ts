@@ -100,6 +100,7 @@ test(
         { tool: "codex", enabled: false },
         { tool: "claude-code", enabled: true },
         { tool: "deepseek", enabled: true },
+        { tool: "grok-build", enabled: true },
       ]);
 
       yield* machines.setSessionCollection({ ...codex, enabled: true });

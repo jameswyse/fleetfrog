@@ -108,7 +108,7 @@ Stop client writes first. Use the same checkout and lockfile as the installation
 pnpm exec bash tools/hosting/host.sh backup "$PRIVATE/backup"
 ```
 
-Wait for the application backup to finish. Keep the directory together. It contains the database dump, agent TLS identity, passwords, Alchemy state, images, backup time, versions and checksums. The dump includes Projects and private Codex, Claude Code and DeepSeek Harness history. Older backups can still contain conversations you purge later.
+Wait for the application backup to finish. Keep the directory together. It contains the database dump, agent TLS identity, passwords, Alchemy state, images, backup time, versions and checksums. The dump includes Projects and private Codex, Claude Code, DeepSeek Harness and Grok Build history. Older backups can still contain conversations you purge later.
 
 Keep a trusted record of account, access and pairing changes outside the backup. Save the owner and FleetFrog session IDs from each [purge receipt](design/codex-history.md#restore-a-backup-without-reopening-deleted-sessions). For each session move, record the same IDs and both project IDs in move order, including any moves back. Keep these records private.
 
@@ -140,7 +140,7 @@ Expect three services at `1/1` with no published ports. Verify the project and a
 
 If you are recovering a backup, leave both ports blocked and return to the recovery procedure after the private checks. For a normal upgrade, [publish on the private network](#publish-only-on-the-private-network), reload the dashboard and update clients.
 
-An updated agent collects every Codex, Claude Code and DeepSeek Harness session on its machine as soon as it connects, without an approval for each repository. The upgrade gives existing machines to the first admin, who owns the sessions they collect. It also asks the `claude` and `codex` programs on the machine how much of their plan limits are used. Before you update any agent:
+An updated agent collects every Codex, Claude Code and DeepSeek Harness session on its machine, and the Grok Build sessions saved under `~/.cursor/projects`, including through T3 Code, as soon as it connects, without an approval for each repository. It doesn't collect standalone terminal Grok Build sessions under `~/.grok/sessions`. The upgrade gives existing machines to the first admin, who owns the sessions they collect. It also asks the `claude` and `codex` programs on the machine how much of their plan limits are used. Before you update any agent:
 
 - Check who can read your history. Existing clients keep their project and history permissions. Review them in **Settings › Clients**. Scripts can call [ListGrants](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects) with the owner's session.
 - Choose the machines whose sessions should stay off the hub. The next section explains how to turn collection off before their agents connect.
