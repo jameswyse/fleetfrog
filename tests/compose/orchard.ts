@@ -13,8 +13,8 @@ import { withDashboard } from "../../tools/e2e/dashboard.ts";
 import {
   agentBinary,
   inheritedEnvironment,
-  owner,
   runCommand,
+  setUpOwner,
   stop,
 } from "../../tools/e2e/environment.ts";
 
@@ -22,33 +22,13 @@ import type { Installation } from "./installation.ts";
 
 const map = "Row 3: apples\n";
 
-async function post(url: string, route: string, body: unknown) {
-  const response = await fetch(url + route, {
-    method: "POST",
-    headers: { "content-type": "application/json", origin: url },
-    body: JSON.stringify(body),
-  });
-
-  assert(response.ok, `${route} answered ${response.status}`);
-
-  return response;
-}
-
-export async function setUpOwner({ url }: Installation, code: string) {
-  const response = await post(url, "/auth/set-up", { ...owner, code });
-  const [cookie] = response.headers.getSetCookie();
-  assert(cookie);
-
-  return cookie.split(";", 1).join("");
-}
-
 export function createSetUpCode({ compose }: Installation) {
   const command = compose(["exec", "-T", "hub", "fleetfrog-hub", "set-up-code"]);
 
   return command.toString().split("\n", 1).join("");
 }
 
-export const recoverOwner = (hub: Installation) => setUpOwner(hub, createSetUpCode(hub));
+export const recoverOwner = (hub: Installation) => setUpOwner(hub.url, createSetUpCode(hub));
 
 function asOwner<A, E>(
   { url }: Installation,
@@ -89,7 +69,7 @@ export async function plantOrchard(hub: Installation) {
   const log = hub.compose(["logs", "--no-color", "hub"]).toString();
   const [code] = /(?:[0-9A-Z]{4}-){3}[0-9A-Z]{4}/u.exec(log) ?? [];
   assert(code, "The hub's log has no set-up code");
-  const cookie = await setUpOwner(hub, code);
+  const cookie = await setUpOwner(hub.url, code);
   const creation = { projectId: randomUUID(), commandId: randomUUID(), name: "Orchard" };
   await asOwner(hub, cookie, (client) => client("Create", creation));
   await saveMap(hub, cookie, "Orchard map", creation.projectId);

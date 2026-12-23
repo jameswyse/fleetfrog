@@ -125,6 +125,22 @@ export const owner = {
   displayName: "E2E owner",
 };
 
+export async function setUpOwner(url: string, code: string) {
+  const response = await fetch(`${url}/auth/set-up`, {
+    method: "POST",
+    headers: { "content-type": "application/json", origin: url },
+    body: JSON.stringify({ ...owner, code }),
+  });
+
+  const [cookie] = response.headers.getSetCookie();
+
+  if (!response.ok || cookie === undefined) {
+    throw new Error(`Could not set up the hub's owner: ${response.status}`);
+  }
+
+  return cookie.split(";", 1).join("");
+}
+
 async function flushPendingSignals() {
   await setImmediate();
   await setImmediate();
