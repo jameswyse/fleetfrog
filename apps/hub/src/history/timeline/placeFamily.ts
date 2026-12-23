@@ -1,0 +1,226 @@
+import { Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
+
+import { modelResponses } from "../../usage/modelResponses.ts";
+import { heldResponses } from "../../usage/usageCounter.ts";
+import { openSession } from "../openSession.ts";
+import { readableBy } from "../visibleHistory.ts";
+import { eventTime } from "./eventTime.ts";
+import { placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
+
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { HeldResponse } from "../../usage/usageCounter.ts";
+import type { HistoryReader } from "../visibleHistory.ts";
+import type { FamilySession, PromptEvent, Run } from "./placeRuns.ts";
+
+const decodeFamily = Schema.decodeUnknownEffect(
+  Schema.NonEmptyArray(
+    Schema.Struct({
+      session: SessionId,
+      parent: Schema.NullOr(SessionId),
+      title: Schema.NullOr(Schema.String),
+      events: Schema.Int,
+      counted: Schema.Boolean,
+      startedAt: Schema.NullOr(Schema.Finite),
+      activeAt: Schema.NullOr(Schema.Finite),
+    }),
+  ),
+);
+
+const decodePrompts = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({ session: SessionId, ordinal: Schema.Int, at: Schema.NullOr(Schema.String) }),
+  ),
+);
+
+const decodeReports = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      session: SessionId,
+      ordinal: Schema.Int,
+      details: Schema.fromJsonString(Usage),
+    }),
+  ),
+);
+
+const decodeShared = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId, key: Schema.String })),
+);
+
+interface RecordedAt {
+  readonly session: typeof SessionId.Type;
+  readonly ordinal: number;
+}
+
+interface RecordedResponse extends HeldResponse, RecordedAt {
+  readonly ordinals: readonly number[];
+  readonly reply: string;
+}
+
+export interface PlacedResponse extends RecordedResponse {
+  readonly run: Run;
+}
+
+const readFamily = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  session: typeof SessionId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  yield* openSession(reader, session);
+
+  const milliseconds = (time: string) =>
+    sql`(extract(epoch from ${sql(time)})*1000)::double precision`;
+
+  return yield* sql`with recursive family as (
+      select ${session}::uuid as session
+      union
+      select s.session from retained_history_sessions s join family f on s.parent=f.session
+      where ${readableBy(sql, reader, "s")}
+    )
+    select s.session,s.parent,s.title,s.events,s.counted,
+      ${milliseconds("started_at")} as "startedAt",${milliseconds("active_at")} as "activeAt"
+    from family f join retained_history_sessions s on s.owner=${reader.owner} and s.session=f.session
+    order by s.session<>${session},s.started_at nulls last,s.session`.pipe(
+    Effect.flatMap(decodeFamily),
+  );
+});
+
+const readPrompts = Effect.fnUntraced(function* (owner: UserId, family: readonly FamilySession[]) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const prompts = yield* sql`select e.session,e.ordinal,e.details::json->>'at' as at
+    from history_events e where e.owner=${owner} and e.prompt
+      and e.session=any(${family.map(({ session }) => session)}::uuid[])
+    order by e.session,e.ordinal`.pipe(Effect.flatMap(decodePrompts));
+
+  return prompts.map((prompt): PromptEvent => ({ ...prompt, at: eventTime(prompt.at) }));
+});
+
+function replyName({ claude, response = claude, request }: Usage, ordinal: number) {
+  return response ? JSON.stringify([response.message, request]) : String(ordinal);
+}
+
+const readResponses = Effect.fnUntraced(function* (
+  owner: UserId,
+  family: readonly FamilySession[],
+  within: ReturnType<typeof runDuring> | null,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const claude = sql`e.details::json->'claude'`;
+  const message = sql`coalesce(${claude}->>'message',e.details::json->>'request')`;
+  const inside = within && sql`e.ordinal>=${within.from} and e.ordinal<${within.to}`;
+
+  const needed = within
+    ? sql`and (e.session<>${within.session} or ${claude} is null or ${inside}
+        or ${message} in (
+          select ${message} from history_events e
+          where e.owner=${owner} and e.session=${within.session} and e.kind='usage' and ${inside}
+        ))`
+    : sql``;
+
+  const reports = yield* sql`select e.session,e.ordinal,e.details
+    from history_events e join history_sessions s using(owner,session)
+    where e.owner=${owner} and e.session=any(${family.map(({ session }) => session)}::uuid[])
+      and e.kind='usage' and e.ordinal<s.events ${needed}
+    order by e.session,e.ordinal`.pipe(Effect.flatMap(decodeReports));
+
+  const responses: RecordedResponse[] = [];
+  const unusable: RecordedAt[] = [];
+
+  for (const [session, recorded] of Map.groupBy(reports, (report) => report.session)) {
+    const reported = heldResponses(session, modelResponses(recorded.map(({ details }) => details)));
+
+    const at = (indexes: readonly number[]) => indexes.flatMap((index) => recorded[index] ?? []);
+
+    for (const response of reported.held) {
+      const [first, ...rest] = at(response.reports);
+
+      if (first) {
+        responses.push({
+          ...response,
+          session,
+          ordinal: first.ordinal,
+          ordinals: [first, ...rest].map(({ ordinal }) => ordinal),
+          reply: replyName(first.details, first.ordinal),
+        });
+      }
+    }
+
+    unusable.push(...at(reported.unusable));
+  }
+
+  return { responses, unusable };
+});
+
+const readCopiedParts = Effect.fnUntraced(function* (
+  owner: UserId,
+  subagents: readonly FamilySession[],
+  responses: readonly RecordedResponse[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const shared = yield* sql`select r.session,r.key
+    from history_sessions s join history_responses r using(owner,session)
+    join history_responses p on p.owner=r.owner and p.key=r.key and p.session=s.parent
+    where s.owner=${owner}
+      and s.session=any(${subagents.map(({ session }) => session)}::uuid[])`.pipe(
+    Effect.flatMap(decodeShared),
+  );
+
+  const copied = new Set(shared.map(({ session, key }) => session + key));
+
+  return new Map(
+    responses.flatMap(({ session, key, ordinals, at }) =>
+      copied.has(session + key)
+        ? [[session, { session, ordinal: Math.max(...ordinals), at: eventTime(at) }] as const]
+        : [],
+    ),
+  );
+});
+
+export const placeFamily = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  session: typeof SessionId.Type,
+  during?: number,
+) {
+  const [root, ...descendants] = yield* readFamily(reader, session);
+  const prompts = yield* readPrompts(reader.owner, [root, ...descendants]);
+
+  const chosen = during === undefined ? null : runDuring(root, prompts, during);
+  const subagents = chosen ? startedDuring(chosen, descendants) : descendants;
+  const family = [root, ...subagents];
+  const { responses, unusable } = yield* readResponses(reader.owner, family, chosen);
+
+  const { prompts: promptRuns, started } = placeRuns(
+    root,
+    subagents,
+    prompts,
+    yield* readCopiedParts(reader.owner, subagents, responses),
+  );
+
+  const runs = [...promptRuns, ...started];
+  const runsOf = Map.groupBy(runs, (run) => run.session);
+
+  const placed = <Recorded extends RecordedAt>(recorded: Recorded) => {
+    const own = runsOf.get(recorded.session);
+    const run = own?.findLast(({ from }) => from <= recorded.ordinal) ?? own?.[0];
+
+    return run ? [{ ...recorded, run }] : [];
+  };
+
+  const placedResponses = responses.flatMap(placed);
+  const uncounted = new Set(family.flatMap((member) => (member.counted ? [] : [member.session])));
+  const unreadable = new Set(unusable.flatMap(placed).map(({ run }) => run));
+
+  return {
+    prompts: promptRuns,
+    runs,
+    responses: placedResponses,
+    reported: new Set([...placedResponses.map(({ run }) => run), ...unreadable]),
+    titles: new Map(family.map((member) => [member.session, member.title])),
+    isSettled: (run: Run) => !uncounted.has(run.session) && !unreadable.has(run),
+  };
+});

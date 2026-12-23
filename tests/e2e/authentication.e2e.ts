@@ -3,6 +3,7 @@ import { expect } from "e2e";
 
 import { dashboardUrl } from "../../tools/e2e/dashboard.ts";
 import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
+import { startSignInClient } from "../../tools/e2e/signInClient.ts";
 
 import type { App, Screen } from "e2e";
 
@@ -289,6 +290,7 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
   browser,
 }) => {
   const provider = await startIdentityProvider(adminEmail);
+  let client: Awaited<ReturnType<typeof startSignInClient>> | undefined;
 
   try {
     await app.open("/settings/authentication/oidc");
@@ -342,7 +344,17 @@ test("[deterministic] OpenID Connect saves discovery settings and signs in throu
     await app.open("/account");
     await expect(screen.getByRole("main").getByText(adminEmail, { exact: true })).toBeVisible();
     expect(new URL(await browser.url()).pathname).toBe("/account");
+
+    client = await startSignInClient(new URL("/mcp", app.baseUrl).href, "Orchard notebook");
+    const request = await client.requestSignIn();
+    await app.clearState();
+    await browser.goto(request);
+    await screen.getByRole("link", { name: /E2E provider/ }).click();
+    await expect(
+      screen.getByRole("heading", { name: "A client wants to connect to FleetFrog" }),
+    ).toBeVisible();
   } finally {
+    await client?.close();
     await provider.close();
   }
 });

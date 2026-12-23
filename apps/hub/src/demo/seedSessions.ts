@@ -116,7 +116,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
                 id: `${id}-helper`,
                 agent,
                 folder: place.folder,
-                startedAt: DateTime.add(startedAt, { minutes: 2 }),
+                startedAt: DateTime.add(startedAt, { seconds: 65 }),
                 minutes: 6,
                 turns: [helper],
               }),
