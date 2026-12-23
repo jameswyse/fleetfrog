@@ -400,7 +400,7 @@ test(
             prompt("Explain the tools"),
             ...toolCall(
               "exec",
-              "text(await tools.apply_patch(`+ tools.mcp__t3_code__t3_thread_update({ title: 'Wrong' })`))",
+              "text(await tools.apply_patch(`*** Update File: ${file}\n+ tools.mcp__t3_code__t3_thread_update({ title: 'Wrong' })`))",
               "Done",
             ),
           ],
@@ -464,7 +464,7 @@ test(
         ],
         [
           "template",
-          `${update('{ title: "Plan" }')}text(\`\${${update('{ threadId: "template", title: "Else" }').slice(0, -1)}}\`)`,
+          `${update('{ title: "Plan" }')}text(\`\${"\`"}\${${update('{ threadId: "template", title: "Else" }').slice(0, -1)}}\`)`,
           updated("template"),
         ],
         ["comment", `// Don't call ${list}\ntext(read("log"))`, listed("comment")],
