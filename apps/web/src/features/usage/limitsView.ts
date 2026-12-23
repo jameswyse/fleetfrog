@@ -92,7 +92,7 @@ export function paceWhenRead(
   readAt: DateTime.Utc,
   now: number,
 ) {
-  if (minutes === null || resetsAt === null || usedPercent >= 100) {
+  if (minutes === null || resetsAt === null || Math.round(usedPercent) >= 100) {
     return null;
   }
 

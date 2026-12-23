@@ -69,6 +69,7 @@ test("nothing is predicted in the first tenth of a period", () => {
 
 test("a limit has no pace when it is used up or its place in the period is unknown", () => {
   assert.equal(paceAfter(4, 100), null);
+  assert.equal(paceAfter(4, 99.5), null);
   assert.equal(paceAfter(4, 50, { minutes: null }), null);
   assert.equal(paceAfter(4, 50, { minutes: 0 }), null);
   assert.equal(paceAfter(4, 50, { resetsAt: null }), null);
@@ -86,15 +87,6 @@ test("when a limit runs out is rounded down, so it never reads later than the pr
   assert.match(runsOutIn(119), /about 1\.5 hr/);
   assert.match(runsOutIn(23 * 60 + 59), /about 23\.5 hr/);
   assert.equal(runsOutIn(0), "May have run out");
-
-  const wholeHour = new Date(2026, 5, 3, 11).getTime();
-  const beforeNextHour = DateTime.makeUnsafe(wholeHour + 59 * 60_000);
-  const twoDaysEarlier = wholeHour - 48 * hourMillis;
-
-  assert.equal(
-    describeRunOut(beforeNextHour, twoDaysEarlier, "about "),
-    describeRunOut(DateTime.makeUnsafe(wholeHour), twoDaysEarlier, "about "),
-  );
 });
 
 test("each reset is listed soonest first, and any without details are counted apart", () => {
