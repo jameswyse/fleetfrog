@@ -76,19 +76,37 @@ testOwner(
   },
 );
 
+async function connectReader({
+  fleet,
+  browser,
+  screen,
+}: {
+  fleet: { url: string };
+  browser: Browser;
+  screen: Screen;
+}) {
+  await browser.goto(`${fleet.url}/settings/clients`);
+  await button(screen, "Create token").click();
+  await screen.getByRole("textbox", { name: "Client name" }).fill("Chat");
+  await screen.getByRole("radio", { name: "All projects" }).check();
+  await button(screen, "Create token").click();
+  const address = await screen.getByRole("textbox", { name: "MCP address" }).inputValue();
+  await button(screen, "Show token").click();
+  const token = await screen.getByRole("textbox", { name: "Token" }).inputValue();
+
+  return { address, token };
+}
+
+async function itemIdFromAddress(browser: Browser) {
+  return /\/library\/([\da-f-]+)/u.exec(await browser.url())?.[1] ?? "";
+}
+
 const attack = "parent.postMessage('attack', '*')";
 
 testOwner(
   "[deterministic] an agent shows a Library item in a chat, where its files open without running their code",
   async ({ fleet, browser, screen }) => {
-    await browser.goto(`${fleet.url}/settings/clients`);
-    await button(screen, "Create token").click();
-    await screen.getByRole("textbox", { name: "Client name" }).fill("Chat");
-    await screen.getByRole("radio", { name: "All projects" }).check();
-    await button(screen, "Create token").click();
-    const address = await screen.getByRole("textbox", { name: "MCP address" }).inputValue();
-    await button(screen, "Show token").click();
-    const token = await screen.getByRole("textbox", { name: "Token" }).inputValue();
+    const reader = await connectReader({ fleet, browser, screen });
 
     await addItem({ fleet, browser, screen }, "Pump report", {
       "a-report.md": `# Which pump?\n\n<script>${attack}</script>\n\nSee [the maker](https://pumps.example.test/).`,
@@ -98,11 +116,10 @@ testOwner(
       "e-lid.stl": stl,
     });
 
-    const page = await browser.url();
-    const item = /\/library\/([\da-f-]+)/u.exec(page)?.[1] ?? "";
+    const item = await itemIdFromAddress(browser);
 
     for (const route of ["direct", "executor"] as const) {
-      const chat = await startChatHost({ address, token, item, route });
+      const chat = await startChatHost({ ...reader, item, route });
 
       try {
         await browser.goto(chat.url);
@@ -156,6 +173,76 @@ testOwner(
       } finally {
         await chat.close();
       }
+    }
+  },
+);
+
+testOwner(
+  "[deterministic] an item in a chat opens once the device can reach the hub, and fits its document",
+  async ({ fleet, browser, screen }) => {
+    const reader = await connectReader({ fleet, browser, screen });
+    const viewer = `${fleet.url}/chat/viewer.js*`;
+
+    const chatHeight = () =>
+      browser.evaluate<number>("document.querySelector('iframe').clientHeight");
+
+    await addItem({ fleet, browser, screen }, "Pump report", {
+      "report.md": `# Which pump?\n\n${"The spare pump is in the shed.\n\n".repeat(40)}`,
+    });
+    const report = await itemIdFromAddress(browser);
+
+    await addItem({ fleet, browser, screen }, "Pump note", { "note.md": "The spare pump." });
+    const note = await itemIdFromAddress(browser);
+
+    await addItem({ fleet, browser, screen }, "Pump notes", {
+      "a-note.md": "The spare pump.",
+      "b-report.md": `# Which pump?\n\n${"The spare pump is in the shed.\n\n".repeat(40)}`,
+    });
+    const notes = await itemIdFromAddress(browser);
+
+    const chat = await startChatHost({ ...reader, item: report, route: "direct" });
+    const shortChat = await startChatHost({ ...reader, item: note, route: "direct" });
+    const severalChat = await startChatHost({ ...reader, item: notes, route: "direct" });
+
+    try {
+      await browser.route(viewer, (route) => route.abort());
+      await browser.goto(chat.url);
+      const shown = browser.frameLocator("iframe[title='Library item']");
+      const again = shown.getByRole("button", { name: "Try again" });
+      await expect(
+        shown.getByRole("heading", { name: "This device can’t reach FleetFrog" }),
+      ).toBeVisible();
+      await again.click();
+      await expect(again).toBeVisible();
+      assert.equal(await chatHeight(), 420);
+
+      await browser.unroute(viewer);
+      await again.click();
+      await expect(shown.getByRole("heading", { name: "Which pump?" })).toBeVisible();
+      await expect.poll(chatHeight).toBe(480);
+
+      await browser.route(viewer, (route) => route.abort());
+      await browser.goto(severalChat.url);
+      await expect(again).toBeVisible();
+      await browser.setNetwork("offline");
+      await browser.unroute(viewer);
+      await browser.setNetwork("online");
+      const nextFile = shown.getByRole("button", { name: "Next file" });
+      await expect(shown.getByText("The spare pump.")).toBeVisible();
+      assert.equal(await chatHeight(), 420);
+      await nextFile.click();
+      await expect.poll(chatHeight).toBe(480);
+      await nextFile.click();
+      await expect(shown.getByText("The spare pump.")).toBeVisible();
+      assert.equal(await chatHeight(), 480);
+
+      await browser.goto(shortChat.url);
+      await expect(shown.getByText("The spare pump.")).toBeVisible();
+      await expect.poll(async () => (await chatHeight()) < 200).toBe(true);
+    } finally {
+      await chat.close();
+      await shortChat.close();
+      await severalChat.close();
     }
   },
 );

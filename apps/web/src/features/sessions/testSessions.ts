@@ -401,6 +401,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       PlanLimits: unexpected,
       Limits: unexpected,
+      RefreshLimits: unexpected,
       Session: unexpected,
       Permit: unexpected,
       Receipts: unexpected,

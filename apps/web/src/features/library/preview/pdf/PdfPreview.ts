@@ -19,11 +19,15 @@ const Drawing = UiSchema.TaggedEnum({
 });
 type Drawing = typeof Drawing.Type;
 
-const Pictured = { Pictured: { image: UploadedImage } };
-const Message = UiSchema.TaggedEnum({ Changed: { drawing: Drawing }, ...Pictured });
+const Reports = {
+  Pictured: { image: UploadedImage },
+  Measured: { height: Schema.Finite },
+};
+
+const Message = UiSchema.TaggedEnum({ Changed: { drawing: Drawing }, ...Reports });
 type Message = typeof Message.Type;
 
-const Events = UiSchema.TaggedEnum({ ...Pictured, Failed: {} });
+const Events = UiSchema.TaggedEnum({ ...Reports, Failed: {} });
 
 const showPdf = Mount.makeStream(
   "ShowPdf",
@@ -46,6 +50,7 @@ const showPdf = Mount.makeStream(
           });
 
           Queue.offerUnsafe(queue, Message.Changed({ drawing: Drawing.Shown() }));
+          Queue.offerUnsafe(queue, Message.Measured({ height: container.offsetHeight }));
 
           const image = wantsPicture ? yield* optionalPicture(pdf.picture) : null;
 
@@ -86,6 +91,7 @@ export const PdfPreview = Html.component({
     Changed: ($, { drawing }) =>
       drawing._tag === "Failed" ? $.set(drawing).emit(Events.Failed()) : $.set(drawing),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
+    Measured: ($, { height }) => $.emit(Events.Measured({ height })),
   },
   view: (h, drawing) => {
     const { address, fileName, kind, place, wantsPicture } = h.props;

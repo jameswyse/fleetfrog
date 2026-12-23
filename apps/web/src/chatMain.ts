@@ -1,1 +1,1 @@
-void import("./features/chatViewer/startChatViewer.ts");
+await import("./features/chatViewer/startChatViewer.ts");

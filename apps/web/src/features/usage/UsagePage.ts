@@ -23,7 +23,7 @@ import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { SaveState } from "../settings/SaveState.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
-import { ReadLimits } from "./readLimits.ts";
+import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
 import { countingText, describeCoverage, describeDays } from "./usageLabels.ts";
@@ -402,5 +402,11 @@ export const UsageView = Html.component({
 });
 
 export const UsagePage = UsageView.pipe(
-  Component.provide([ReadUsage.layer, ReadLimits.layer, LiveProjects.layer, SavePreference.layer]),
+  Component.provide([
+    ReadUsage.layer,
+    ReadLimits.layer,
+    RefreshLimits.layer,
+    LiveProjects.layer,
+    SavePreference.layer,
+  ]),
 );

@@ -120,6 +120,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 ## Library
 
 - **A storage limit for each person.** Every account can save to the Library, and only free disk space limits how much. Let an admin set how much each person can use.
+- **Try again after half a load in Safari.** The page a chat keeps can load the viewer again, but Safari remembers a failed file that the viewer imports. If the connection drops partway through the first load, Try again does nothing until the conversation is opened again. Building the chat viewer separately from the dashboard, so its start-up code is one file, would fix it, including in chats that already exist.
 - **Download a version as one file.** Zip every file in a version, for someone who wants a gallery or a website without opening each file.
 
 ## Integrations
