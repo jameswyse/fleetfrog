@@ -12,7 +12,14 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { LibraryPage, LibraryPageRoute } from "./LibraryPage.ts";
-import { itemId, orchardItems, savedFile, savedItem, testLibraryHub } from "./testLibrary.ts";
+import {
+  addedItem,
+  itemId,
+  orchardItems,
+  savedFile,
+  savedItem,
+  testLibraryHub,
+} from "./testLibrary.ts";
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: LibraryPageRoute } });
 
@@ -52,6 +59,7 @@ const openPage = Effect.fnUntraced(function* (
   const context = yield* Layer.build(
     Layer.mergeAll(
       hub.layer,
+      hub.uploads,
       preferences.layer,
       Layer.succeed(HttpClient.HttpClient, files),
       Router.memory({ ...routing, history }),
@@ -410,6 +418,108 @@ test(
       yield* TestHost.settle;
       assert.equal((yield* SubscriptionRef.get(preferences.state)).library.layout, "grid");
       yield* play.expect(HtmlLocator.role("list", { name: "Items" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const inDialog = (name: string) => Locator.inside(HtmlLocator.role("dialog", { name }));
+const adding = inDialog("Add item");
+const addForm = Locator.tag("form").pipe(adding);
+const fileInput = Locator.attr("aria-label", "Choose files");
+
+function chosenFile(name: string, size: number) {
+  const file = new File([], name);
+  Object.defineProperty(file, "size", { value: size });
+
+  return file;
+}
+
+test(
+  "a file over the limit is refused by name before anything uploads",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, address } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("Add item"));
+
+      yield* play.change(fileInput, {
+        files: [chosenFile("survey.mov", 2_000_000_001), chosenFile("notes.md", 2_000_000_000)],
+      });
+
+      yield* play.expect(Locator.text("Too large. The limit is 2 GB.").pipe(adding)).toHaveCount(1);
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(hub.saves, []);
+
+      yield* play.click(button("Remove survey.mov"));
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.equal(address(), `/library/${addedItem}`);
+      yield* play.expect(HtmlLocator.role("heading", { name: "notes" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "trying again after a lost connection finishes the same save instead of starting another",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, address } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("Add item"));
+      yield* play.change(fileInput, {
+        files: [chosenFile("report.md", 2_000), chosenFile("flow.png", 4_000)],
+      });
+      yield* Ref.set(hub.failing, ["flow.png"]);
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("alert").pipe(adding)).toExist();
+      assert.equal(address(), "/library");
+
+      yield* Ref.set(hub.failing, []);
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.equal(address(), `/library/${addedItem}`);
+      assert.equal(new Set(hub.saves.map(({ save }) => save)).size, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "deleting an item that a result points to asks first and names the result",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(1));
+      yield* play.click(button("Delete item"));
+      yield* TestHost.settle;
+      const confirming = inDialog("Delete item?");
+      yield* play.expect(Locator.text("Fits the connector").pipe(confirming)).toExist();
+      assert.deepEqual(yield* Ref.get(hub.trashed), []);
+
+      yield* play.click(button("Delete item").pipe(confirming));
+      yield* TestHost.settle;
+      yield* play.expect(button("Restore")).toExist();
+      assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: null }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "deleting the version you opened shows the latest, and Undo brings it back",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, address } = yield* openPage(
+        AppRoute.LibraryVersion({ params: { item: itemId(1), version: 3 } }),
+      );
+
+      yield* play.click(button("Delete version 3"));
+      yield* TestHost.settle;
+      assert.equal(address(), `/library/${itemId(1)}`);
+      yield* play.expect(link("Download")).toExist();
+      assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: 3 }]);
+
+      yield* play.click(button("Undo"));
+      yield* TestHost.settle;
+      yield* play.expect(button("Undo")).toHaveCount(0);
+      assert.deepEqual(yield* Ref.get(hub.trashed), []);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -1,4 +1,4 @@
-import { Effect, Latch, Ref } from "effect";
+import { Array as Arr, Effect, Latch, Layer, Ref } from "effect";
 
 import { LibraryRpcs } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
@@ -10,6 +10,8 @@ import {
   type LibraryItem,
   type LibraryListing,
   type LibraryRead,
+  type LibrarySave,
+  type LibraryTarget,
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import {
@@ -20,6 +22,7 @@ import {
   studio,
   workshop,
 } from "../sessions/testSessions.ts";
+import { FileUpload, UploadInterrupted } from "./adding/FileUpload.ts";
 
 const client = "0f0f7f8e-3f0a-4a53-9d5e-2d8f4b7f1c22";
 
@@ -38,6 +41,9 @@ export interface TestItem {
 
 export const itemId = (index: number) =>
   `c1f9f1a2-51a5-4f0e-8f0c-${String(index).padStart(12, "0")}`;
+
+const addedIndex = 50;
+export const addedItem = itemId(addedIndex);
 
 export function savedFile(path: string, size = 2_400): Files[number] {
   return { path, size, mediaType: mediaTypeOf(path), sha256: "0".repeat(64), missing: false };
@@ -153,6 +159,13 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const unavailable = yield* Ref.make<FilesUnavailable | null>(null);
   const interrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
+  const trashed = yield* Ref.make<ReadonlyArray<LibraryTarget>>([]);
+  const saves: LibrarySave[] = [];
+  const received = new Map<string, Set<string>>();
+  const failing = yield* Ref.make<ReadonlyArray<string>>([]);
+
+  const isTrashed = (targets: ReadonlyArray<LibraryTarget>, item: string) =>
+    targets.some((target) => target.item === item && target.version === null);
 
   const matching = (
     filter: Pick<
@@ -160,12 +173,13 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       "text" | "from" | "to" | "projects" | "machines" | "kinds" | "sort"
     >,
   ) =>
-    Effect.map(Ref.get(items), (all) => {
+    Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) => {
       const { text, from, to, projects, machines, kinds, sort } = filter;
       const machineOf = (item: LibraryListing) => item.source?.machine ?? null;
       const key = order[sort.by];
 
       return all
+        .filter(({ item }) => !isTrashed(targets, item))
         .map(listing)
         .filter(
           (item) =>
@@ -231,12 +245,17 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         return yield* new LibraryItemMissing();
       }
 
-      const shown =
-        version === undefined
-          ? found.versions[0]
-          : found.versions.find((other) => other.version === version);
+      const targets = yield* Ref.get(trashed);
 
-      if (shown === undefined) {
+      const versions = found.versions.filter(
+        (other) =>
+          !targets.some((target) => target.item === item && target.version === other.version),
+      );
+
+      const shown =
+        version === undefined ? versions[0] : versions.find((other) => other.version === version);
+
+      if (shown === undefined || !Arr.isReadonlyArrayNonEmpty(versions)) {
         return yield* new LibraryVersionMissing();
       }
 
@@ -246,8 +265,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         project: found.project,
         createdAt: found.versions.at(-1)?.savedAt ?? found.versions[0].savedAt,
         size: found.versions.reduce((total, { size }) => total + size, 0),
-        trashedAt: null,
-        versions: found.versions,
+        trashedAt: isTrashed(targets, item) ? "2026-09-01T07:00:00.000Z" : null,
+        versions,
         shown: {
           version: shown.version,
           lead: leadOf(found.kind, found.files),
@@ -273,9 +292,65 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         unavailable: reason,
         maximumFileBytes: 2_000_000_000,
       })),
+    StartLibrarySave: Effect.fnUntraced(function* (input) {
+      saves.push(input);
+      const { save, to, files } = input;
+      const waiting = files.filter(({ path }) => !received.get(save)?.has(path));
+      const item = addedItem;
+
+      if (waiting.length > 0) {
+        return {
+          _tag: "Uploading" as const,
+          save,
+          item,
+          address: `/uploads/${save}`,
+          expiresAt: "2026-09-02T06:00:00.000Z",
+          waiting: waiting.map(({ path }) => path),
+        };
+      }
+
+      yield* Ref.update(items, (all) => [
+        savedItem(addedIndex, {
+          title: to._tag === "New" ? to.title : "",
+          kind: "document",
+          files: Arr.map(files, ({ path, size }) => savedFile(path, size)),
+        }),
+        ...all,
+      ]);
+
+      return { _tag: "Saved" as const, save, item, version: 1 };
+    }),
+    TrashFromLibrary: (target) => Ref.update(trashed, (targets) => [...targets, target]),
+    RestoreToLibrary: ({ item, version }) =>
+      Ref.update(trashed, (targets) =>
+        targets.filter((target) => target.item !== item || target.version !== version),
+      ),
+  });
+
+  const uploads = Layer.succeed(FileUpload, {
+    send: ({ address, file }) =>
+      Effect.flatMap(Ref.get(failing), (names) =>
+        names.includes(file.name)
+          ? Effect.fail(new UploadInterrupted({ cause: "The connection was lost." }))
+          : Effect.sync(() => {
+              const save = address.split("/")[2] ?? "";
+              received.set(save, (received.get(save) ?? new Set()).add(file.name));
+            }),
+      ),
   });
 
   const hub = yield* makeTestHub(handlers);
 
-  return { ...hub, listed: requests, items, unavailable, interrupted, answering };
+  return {
+    ...hub,
+    uploads,
+    saves,
+    failing,
+    trashed,
+    listed: requests,
+    items,
+    unavailable,
+    interrupted,
+    answering,
+  };
 });
