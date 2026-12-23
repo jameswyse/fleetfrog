@@ -4,7 +4,8 @@ use serde_json::{Value, json};
 use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
-use support::{Answer, World, key};
+use std::path::PathBuf;
+use support::{Answer, Stored, World, key};
 
 const CODEX: &str = include_str!("fixtures/codex.jsonl");
 const CLAUDE: &str = include_str!("fixtures/claude-code.jsonl");
@@ -55,6 +56,22 @@ fn bodies(events: &[Value]) -> Vec<&str> {
         .iter()
         .filter_map(|event| event["body"].as_str())
         .collect()
+}
+
+async fn saved_record(world: &World, session: &str) -> PathBuf {
+    let record = world.path(if cfg!(target_os = "macos") {
+        "Library/Application Support/FleetFrog-dev/collected-sessions.json"
+    } else {
+        ".local/state/fleetfrog-dev/collected-sessions.json"
+    });
+    tokio::time::timeout(std::time::Duration::from_secs(20), async {
+        while !fs::read_to_string(&record).is_ok_and(|text| text.contains(session)) {
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .unwrap();
+    record
 }
 
 #[tokio::test]
@@ -302,18 +319,7 @@ async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
     world
         .until_collected(&[kept_key.clone(), lost_key.clone()])
         .await;
-    let record = world.path(if cfg!(target_os = "macos") {
-        "Library/Application Support/FleetFrog-dev/collected-sessions.json"
-    } else {
-        ".local/state/fleetfrog-dev/collected-sessions.json"
-    });
-    tokio::time::timeout(std::time::Duration::from_secs(20), async {
-        while !fs::read_to_string(&record).is_ok_and(|text| text.contains(TWO)) {
-            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
-        }
-    })
-    .await
-    .unwrap();
+    let record = saved_record(&world, TWO).await;
     assert_eq!(
         fs::metadata(&record).unwrap().permissions().mode() & 0o777,
         0o600
@@ -357,6 +363,62 @@ async fn a_restart_trusts_its_record_only_where_the_hub_agrees() {
         .until("the sessions are found again", |state| state.counts == all)
         .await;
     assert!(world.state().batches.is_empty());
+}
+
+#[tokio::test]
+async fn an_updated_agent_replaces_only_the_sessions_its_filter_reads_differently() {
+    const ORDINARY: &str = "This is a basic implementation of the parser";
+    let mut world = World::new().await;
+    let [changed, same, deleted] =
+        [ONE, TWO, THREE].map(|id| format!(".codex/sessions/{}", codex_name(id)));
+    let [changed_key, same_key, deleted_key] = [ONE, TWO, THREE].map(|id| key("codex", id, None));
+    world.write(&changed, codex(ONE) + &codex_message(ORDINARY), 3);
+    world.write(&same, codex(TWO), 2);
+    world.write(&deleted, codex(THREE) + &codex_message(ORDINARY), 1);
+    world.start();
+    world
+        .until_collected(&[changed_key.clone(), same_key.clone(), deleted_key.clone()])
+        .await;
+    let record = saved_record(&world, ONE).await;
+    world.stop().await;
+
+    let mut earlier: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    earlier["pairing"]["parser"] = json!(1);
+    for (id, path) in [(&changed_key, &changed), (&deleted_key, &deleted)] {
+        let collected = world.stored(id);
+        let mut filtered = Stored {
+            origin: collected.origin.clone(),
+            target: collected.target,
+            ..Stored::default()
+        };
+        for line in collected.text.replace(ORDINARY, "[redacted]").lines() {
+            filtered.push(&format!("{line}\n"));
+        }
+        assert_ne!(filtered.position(), collected.position());
+        earlier["files"][world.text_path(path)]["end"]["position"] = filtered.position();
+        world.state().stored.insert(id.clone(), filtered);
+    }
+    for entry in earlier["files"].as_object_mut().unwrap().values_mut() {
+        entry.as_object_mut().unwrap().remove("parser");
+    }
+    fs::write(&record, earlier.to_string()).unwrap();
+    fs::remove_file(world.path(&deleted)).unwrap();
+    world.state().batches.clear();
+    let kept = world.stored(&deleted_key);
+
+    world.start();
+    world
+        .until("the changed session is replaced", |state| {
+            state.stored[&changed_key].text.contains(ORDINARY)
+        })
+        .await;
+
+    assert!(world.stored(&changed_key).is_complete());
+    assert_eq!(world.stored(&deleted_key).position(), kept.position());
+    let state = world.state();
+    assert_eq!(state.batches.len(), 1);
+    assert_eq!(state.batches[0]["_tag"], "Start");
+    assert_eq!(state.batches[0]["session"], ONE);
 }
 
 #[tokio::test]
@@ -751,7 +813,7 @@ async fn links_children_and_forks_to_the_sessions_they_came_from() {
         json!({
             "forked_from_id":ONE,
             "parent_thread_id":ONE,
-            "git":{"repository_url":"https://user:synthetic_marker@example.test/Fruit/Mango.git"}
+            "git":{"repository_url":"https://user:synthetic_marker_1@example.test/Fruit/Mango.git"}
         }),
     );
     let spawned = json!({"source":{"subagent":{"thread_spawn":{"parent_thread_id":ONE}}}});
@@ -932,7 +994,7 @@ async fn filters_secrets_and_private_content_and_keeps_calls_and_usage() {
     assert_eq!(events[4]["call"], "call_one");
     assert_eq!(
         events[4]["body"],
-        "failed Result_50%/end.ts\n[redacted]\nhttps://example.test/log"
+        "failed Result_50%/end.ts\nAuthorization: Bearer [redacted]\nhttps://user:[redacted]@example.test/log"
     );
     assert_eq!(events[6]["kind"], "gap");
     assert_eq!(events[7]["body"], "Fixed by switching to revision two.");
@@ -1006,14 +1068,14 @@ async fn deepseek_filters_the_whole_reply_and_keeps_only_original_tool_results()
         json!({"type":"user/message","data":{"source":{"kind":"runtime-context"},"content":"Setup"}}),
         json!({"type":"user/message","data":{"source":{"kind":"user"},"content":"Read the file"}}),
         json!({"type":"assistant/message","data":{"message":{"id":"a","content":[
-            {"type":"text","text":"password:"},{"type":"text","text":"invented-marker"}
+            {"type":"text","text":"password:"},{"type":"text","text":"invented-marker-1"}
         ]}}}),
         json!({"type":"assistant/message","data":{"message":{"id":"b","content":[
-            {"type":"text","text":"Authorization: Bearer "},{"type":"text","text":"invented-marker"}
+            {"type":"text","text":"Authorization: Bearer "},{"type":"text","text":"invented-marker-1"}
         ]}}}),
         json!({"type":"tool/call","data":{"name":"read","callId":"call_ab|fc_cd","arguments":"fruit.txt"}}),
         json!({"type":"tool/result","data":{"message":{"toolCallId":"call_ab|fc_cd","content":[
-            {"type":"text","text":"First\nAuthorization: Bearer "},{"type":"text","text":"invented-marker"}
+            {"type":"text","text":"First\nAuthorization: Bearer "},{"type":"text","text":"invented-marker-1"}
         ]}}}),
         json!({"type":"tool/result","surfaceOp":{"op":"replace","startSeq":3,"endSeq":3},"data":{"message":{"toolCallId":"call_ab|fc_cd","content":"Shorter"}}}),
     ];
@@ -1032,10 +1094,10 @@ async fn deepseek_filters_the_whole_reply_and_keeps_only_original_tool_results()
         [
             "",
             "Read the file",
-            "[redacted]",
-            "[redacted]",
+            "password:[redacted]",
+            "Authorization: Bearer [redacted]",
             "fruit.txt",
-            "First\n[redacted]"
+            "First\nAuthorization: Bearer [redacted]"
         ]
     );
     let call = events.iter().find(|event| event["kind"] == "call").unwrap();
@@ -1211,7 +1273,7 @@ async fn grok_keeps_turns_in_order_and_leaves_missing_or_inconsistent_usage_unkn
     let dir = format!("{root}/agent-transcripts/agent-{ONE}");
     let db = grok_database(&world, root);
     db.execute_batch(&format!(r#"
-        update agents set name='password=private-title', workspace_ref='/orchard/token=private-folder';
+        update agents set name='password=private-title-1', workspace_ref='/orchard/token=private-folder-1';
         insert into runs values('agent-{ONE}','run-3',3,'unknown','2026-06-03T11:00:00.000Z',null,
         '{{"inputTokens":20,"cacheReadTokens":80,"cacheWriteTokens":0,"outputTokens":2,"totalTokens":22}}',null);
         insert into runs values('agent-{ONE}','run-2',2,'grok-4.7','2026-06-03T10:30:00.000Z',null,

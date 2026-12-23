@@ -40,6 +40,16 @@ impl Stored {
     pub fn position(&self) -> Value {
         json!({"pieces": self.pieces, "chain": self.chain})
     }
+
+    pub fn push(&mut self, piece: &str) {
+        self.text.push_str(piece);
+        self.pieces += 1;
+        self.chain = digest(&SHA256, format!("{}{piece}", self.chain).as_bytes())
+            .as_ref()
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+    }
 }
 
 pub enum Answer {
@@ -129,13 +139,7 @@ impl State {
             let piece = piece.as_str().unwrap();
             assert!((1..=4096).contains(&piece.len()));
             assert!(!piece[..piece.len() - 1].contains('\n'));
-            stored.text.push_str(piece);
-            stored.pieces += 1;
-            stored.chain = digest(&SHA256, format!("{}{piece}", stored.chain).as_bytes())
-                .as_ref()
-                .iter()
-                .map(|byte| format!("{byte:02x}"))
-                .collect();
+            stored.push(piece);
         }
         stored.target = target;
         let complete = &stored.text[..stored.text.rfind('\n').map_or(0, |end| end + 1)];
