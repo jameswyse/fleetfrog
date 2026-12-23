@@ -50,6 +50,7 @@ import {
   MissingLibraryFiles,
 } from "../library/libraryItem.ts";
 import { ProjectCommand, ProjectReceipt } from "../projects/projectCommand.ts";
+import { ProblemClosing, ProblemReport, ProjectProblem } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
   RecordInput,
@@ -163,6 +164,13 @@ export const ProjectRpcs = RpcGroup.make(
     payload: RecordTarget.fields,
     success: RecordTarget,
     error: changeError,
+  }),
+  Rpc.make("ReportProblem", { payload: ProblemReport, success: RecordReceipt, error: changeError }),
+  Rpc.make("CloseProblem", { payload: ProblemClosing, success: RecordReceipt, error: changeError }),
+  Rpc.make("ReadProblems", {
+    payload: { projectId: RecordTarget.fields.projectId },
+    success: Schema.Array(ProjectProblem),
+    error: ProjectsUnavailable,
   }),
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
   Rpc.make("ReadMachines", {

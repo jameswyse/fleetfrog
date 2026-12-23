@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { claimLibrary } from "../library/installedLibrary.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "../library/saveContents.ts";
+import { demoClientId } from "./demoClient.ts";
 import { demoLibraryItems, libraryItemId, librarySaveId } from "./demoLibrary.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
 import { uuidFrom } from "./demoWorld.ts";
@@ -61,7 +62,7 @@ const seedVersion = Effect.fnUntraced(function* (
       null,
       (position) => Effect.succeed(stored[position]?.body ?? null),
     )),
-    saved_by: uuidFrom("demo client"),
+    saved_by: demoClientId,
     saved_at: yield* ago(hoursAgo),
   })}`;
 

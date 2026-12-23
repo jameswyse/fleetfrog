@@ -1,13 +1,7 @@
-import { Effect, Schema } from "effect";
+import { Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
-import {
-  Conflict,
-  CurrentCaller,
-  Denied,
-  ProjectsUnavailable,
-} from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
   LibraryVersionMissing,
   type LibraryVersion,
@@ -19,67 +13,19 @@ import {
   type RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
-import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
-import { JsonColumn } from "../persistence/database.ts";
-import { rpcStorage } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "./projectStore.ts";
+import { projectAccess, recordChange, transaction, write } from "./recordAccess.ts";
 
 import type { Statement } from "effect/sql";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
-import type { ProjectChange } from "@fleetfrog/protocol/domain/hubEvent";
+import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 type Target = typeof RecordTarget.Type;
-
-const projectAccess = Effect.fnUntraced(function* (projectId: string, intent: "read" | "write") {
-  const caller = yield* CurrentCaller;
-  const { owner } = caller;
-  const sql = yield* SqlClient.SqlClient;
-  const store = yield* ProjectStore;
-
-  if (intent === "write") {
-    if (caller._tag === "Owner") {
-      yield* caller.write;
-    } else if (caller.access !== "edit") {
-      return yield* new Denied();
-    }
-  }
-
-  const projects = yield* caller.projects;
-
-  if (projects !== "all" && !projects.includes(projectId)) {
-    return yield* new Denied();
-  }
-
-  const [row] = yield* sql`select pending is not null as blocked from projects
-    where owner=${owner} and project_id=${projectId} and saved is not null
-    ${intent === "write" ? sql`for update` : sql`for share`}`;
-
-  if (!row) {
-    return yield* new Denied();
-  }
-
-  if ((intent === "write" && row.blocked) || store.removing.has(owner)) {
-    return yield* new ProjectsUnavailable();
-  }
-
-  return caller;
-});
-
-function transaction<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return SqlClient.SqlClient.use((sql) => sql.withTransaction(effect)).pipe(
-    Effect.withTracerEnabled(false),
-    rpcStorage,
-  );
-}
-
-function write<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return ProjectStore.use((store) => store.available).pipe(Effect.andThen(transaction(effect)));
-}
 
 export const readRecords = Effect.fn("Records.read")(function* ({
   projectId,
@@ -102,6 +48,7 @@ export const readRecords = Effect.fn("Records.read")(function* ({
   return yield* sql`with records as (
     select *,lag(record_id) over(partition by series order by sequence desc) as successor
     from project_records where owner=${caller.owner} and project_id=${projectId} and title is not null
+      and kind in ('decision','result')
   )
   select project_id as "projectId", record_id as "recordId", kind,title,explanation,
     recorded_by as "recordedBy",${isoTime(sql, sql`recorded_at`)} as "recordedAt",
@@ -144,32 +91,6 @@ const requireVersion = Effect.fnUntraced(function* (
       () => new LibraryVersionMissing(),
     ),
   );
-});
-
-const decodeNames = Schema.decodeUnknownEffect(
-  Schema.Tuple([
-    Schema.Struct({ saved: JsonColumn(Schema.Struct({ name: SavedProject.fields.name })) }),
-  ]),
-);
-
-const recordChange = Effect.fnUntraced(function* (
-  caller: CurrentCaller["Service"],
-  projectId: string,
-  change: ProjectChange,
-) {
-  const { owner } = caller;
-  const sql = yield* SqlClient.SqlClient;
-  const audit = yield* AuditLog;
-
-  const [{ saved }] = yield* sql`select saved from projects
-    where owner=${owner} and project_id=${projectId}`.pipe(Effect.flatMap(decodeNames));
-
-  yield* audit.recordForOwner({
-    owner,
-    by: requesterOf(caller),
-    event: { _tag: "ProjectChanged" },
-    detail: { name: saved.name, change },
-  });
 });
 
 export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput) {
@@ -224,8 +145,22 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
   });
 }, write);
 
+const deletions = {
+  decision: "RecordDeleted",
+  result: "RecordDeleted",
+  problem: "ProblemDeleted",
+  fixed: "ProblemReopened",
+  dismissed: "ProblemReopened",
+} as const;
+
 const decodeStates = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ deleted: Schema.Boolean, confirmed: Schema.Boolean })),
+  Schema.Array(
+    Schema.Struct({
+      kind: Schema.Literals(Struct.keys(deletions)),
+      deleted: Schema.Boolean,
+      confirmed: Schema.Boolean,
+    }),
+  ),
 );
 
 export const manageRecord = Effect.fn("Records.manage")(function* (
@@ -238,7 +173,8 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
   yield* projectAccess(projectId, "write");
   const sql = yield* SqlClient.SqlClient;
 
-  const [before] = yield* sql`select title is null as deleted,confirmed_at is not null as confirmed
+  const [before] =
+    yield* sql`select kind,title is null as deleted,confirmed_at is not null as confirmed
     from project_records where owner=${owner} and project_id=${projectId} and record_id=${recordId}
     for update`.pipe(Effect.flatMap(decodeStates));
 
@@ -246,21 +182,28 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
     ${
       action === "confirm"
         ? sql`confirmed_at=coalesce(confirmed_at,clock_timestamp())`
-        : sql`title=null,explanation=null,recorded_by=null,confirmed_at=null,library_item=null,library_version=null`
+        : sql`title=null,explanation=null,recorded_by=null,confirmed_at=null,library_item=null,library_version=null,
+          workaround=null,cost=null`
     }
-    where owner=${owner} and project_id=${projectId} and record_id=${recordId}
-    ${action === "confirm" ? sql`and title is not null and kind='result' and ${current(sql)}` : sql``}
+    where owner=${owner} and project_id=${projectId}
+    ${
+      action === "confirm"
+        ? sql`and record_id=${recordId} and title is not null and kind='result' and ${current(sql)}`
+        : sql`and (record_id=${recordId} and (title is null or kind<>'fixed' or ${current(sql)})
+            or series=(select series from project_records
+            where owner=${owner} and project_id=${projectId} and record_id=${recordId} and kind='problem'))`
+    }
     returning record_id`;
 
   if (!updated) {
     return yield* new Conflict();
   }
 
-  if (action === "confirm" ? !before?.confirmed : !before?.deleted) {
+  if (before && !(action === "confirm" ? before.confirmed : before.deleted)) {
     yield* recordChange(
       caller,
       projectId,
-      action === "confirm" ? "RecordConfirmed" : "RecordDeleted",
+      action === "confirm" ? "RecordConfirmed" : deletions[before.kind],
     );
   }
 

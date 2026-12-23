@@ -249,6 +249,26 @@
       "change": "RecordDeleted"
     },
     {
+      "name": "Garden",
+      "change": "ProblemReported"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemFixed"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemDismissed"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemReopened"
+    },
+    {
+      "name": "Garden",
+      "change": "ProblemDeleted"
+    },
+    {
       "name": "Lid drawing",
       "previousName": "Lid",
       "projectsChanged": true
