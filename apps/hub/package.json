@@ -30,6 +30,7 @@
     "openid-client": "catalog:"
   },
   "devDependencies": {
+    "@fleetfrog/client-tools": "workspace:*",
     "@fleetfrog/domain": "workspace:*",
     "@fleetfrog/protocol": "workspace:*",
     "@fleetfrog/testing": "workspace:*",

@@ -93,6 +93,7 @@ export const ClientSettings = Html.component({
           : $.model,
     },
     view: (h, { client, denied, notice }) => {
+      const { origin } = window.location;
       const { projects, grants } = h.queries;
       const data = settled(projects);
       const clients = settled(grants);
@@ -115,7 +116,7 @@ export const ClientSettings = Html.component({
 
         if (client) {
           return ClientEditor(h, {
-            props: { owner: h.props.owner, task: Redacted.value(client), data },
+            props: { owner: h.props.owner, origin, task: Redacted.value(client), data },
             onEmit: {
               Closed: ({ notice: closed }) => Message.ClosedClient({ notice: closed }),
               Denied: () => Message.Denied(),
@@ -134,7 +135,7 @@ export const ClientSettings = Html.component({
         }
 
         return clients
-          ? clientAccess(h, clients, data, (task) => Message.OpenedClient({ task }))
+          ? clientAccess(h, clients, data, origin, (task) => Message.OpenedClient({ task }))
           : AsyncResult.isFailure(grants) &&
               retry("Couldn’t load client access. Check your connection and try again.");
       };
