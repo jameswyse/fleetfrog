@@ -63,7 +63,7 @@ export class AuthSettingsStore extends Context.Service<
 
       const requiresSignIn = sql`select exists (select from project_installation)
           or exists (select from history_sessions)
-          or exists (select from machines where limits_json is not null) as private`.pipe(
+          or exists (select from machines where limits_json <> '[]') as private`.pipe(
         Effect.flatMap(decodePrivate),
         Effect.map(([row]) => row.private),
       );

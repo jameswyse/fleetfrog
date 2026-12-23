@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, DateTime, Effect, Option, Schema, Stream } from "effect";
+import { Clock, DateTime, Effect, Layer, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -11,9 +11,11 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
+import { installationWithMachine } from "../client/testInstallation.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { setup } from "../history/testHistory.ts";
+import { testHubConfig } from "../testHubConfig.ts";
 import { askForLimits, readLimits, recordLimits } from "./machineLimits.ts";
 
 import type { OnlineMachines } from "./machineLimits.ts";
@@ -301,6 +303,32 @@ test(
       ).pipe(Effect.provide(database));
       assert.deepEqual(yield* report(second, [read("shared", 10)]), wait(10));
       assert.deepEqual(yield* report(second, [unchanged]), wait(10));
+    }),
+  ),
+);
+
+test(
+  "limits keep sign-in on only once the hub holds some",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { auth, machineId, database, signIn, post } = yield* installationWithMachine;
+      const owner = yield* signIn("owner");
+
+      const report = recordLimits({
+        machine: machineId,
+        homes: [read("shared", 10)],
+        online: new Set([machineId]),
+      }).pipe(Effect.provideService(AuthSettingsStore, auth), Effect.provide(database));
+
+      yield* auth.update((settings) => ({ ...settings, passwords: false }));
+      yield* report;
+      yield* Layer.build(
+        AuthSettingsStore.layer.pipe(Layer.provide(Layer.merge(database, testHubConfig()))),
+      );
+
+      yield* auth.update((settings) => ({ ...settings, passwords: true }));
+      yield* report;
+      assert.equal((yield* post("/auth/methods", owner, { _tag: "TurnOff" })).status, 409);
     }),
   ),
 );
