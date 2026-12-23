@@ -8,7 +8,7 @@ import { Spinner } from "#/ui/Button.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 
-import { describeActiveRun, describeBatch } from "../actions/actionCopy.ts";
+import { describeActiveRun, describeBatch } from "../../actions/actionCopy.ts";
 import { BatchDetailPanel } from "./BatchDetailPanel.ts";
 import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
 import { RunCountChips } from "./RunCountChips.ts";
@@ -131,6 +131,7 @@ export const RunningPage = Html.component({
 
     return SidebarPage(h, {
       title: "Running",
+      parents: [{ label: "Audit log", href: AppRoute.AuditLog.href({ search: filters }) }],
       content: [
         activeBatches.length === 0 &&
           h.div
@@ -141,9 +142,9 @@ export const RunningPage = Html.component({
                 .class("mt-1 text-ink-muted")
                 .children("Fetches, pulls and clones appear here until they finish."),
               h.a
-                .attr("href", AppRoute.Activity.href({ search: filters }))
+                .attr("href", AppRoute.AuditLog.href({ search: filters }))
                 .class("mt-4 inline-block text-accent-text hover:underline")
-                .children("See the history"),
+                .children("See the audit log"),
             ),
         ...activeBatches.map((batch) =>
           runningBatch(

@@ -70,8 +70,8 @@ test("an active run blocks fetch, links to its batch and offers cancellation of 
   assert.equal(scene.get(button("Fetch")).attrs?.disabled, "");
   assert(scene.query(Locator.text("Receiving objects")));
   assert.equal(
-    scene.get(HtmlLocator.role("link", { name: "View in Activity" })).attrs?.href,
-    `/activity?batch=${active.batchId}`,
+    scene.get(HtmlLocator.role("link", { name: "View in the audit log" })).attrs?.href,
+    `/settings/audit-log?batch=${active.batchId}`,
   );
   scene.click(button("Cancel"));
   assert.match(scene.pending[0]?.command.args, { runId: active.id });

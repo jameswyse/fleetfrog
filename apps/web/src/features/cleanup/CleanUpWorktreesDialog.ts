@@ -13,7 +13,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { ready, submission } from "../actions/ActionForm.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { LiveBatch } from "../activity/liveActivity.ts";
+import { LiveBatch } from "../settings/auditLog/liveActivity.ts";
 import { Inspections, InspectWorktrees } from "./InspectWorktrees.ts";
 import { cleanUpLosses } from "./worktreeCleanUp.ts";
 import { ReviewProps, worktreeReview } from "./worktreeReview.ts";
@@ -183,13 +183,13 @@ export const CleanUpWorktreesDialog = Html.component({
                     .children(
                       Spinner(h),
                       retrying
-                        ? "Can't check progress. Retrying… You can close this dialog and check Activity later."
-                        : `Removing ${plural(attempted, "worktree")}… You can close this dialog and check Activity later.`,
+                        ? "Can't check progress. Retrying… You can close this dialog and check the audit log later."
+                        : `Removing ${plural(attempted, "worktree")}… You can close this dialog and check the audit log later.`,
                     ),
                 snapshot?._tag === "Failed" &&
                   !retrying &&
                   h.p(
-                    `FleetFrog stopped hearing about this clean-up. ${snapshot.message} Check Activity for details.`,
+                    `FleetFrog stopped hearing about this clean-up. ${snapshot.message} Check the audit log for details.`,
                   ),
                 finished !== null &&
                   h.p(
@@ -200,7 +200,9 @@ export const CleanUpWorktreesDialog = Html.component({
                       removed.length < attempted &&
                       h.span
                         .class("text-changes")
-                        .children(" Some worktrees were not removed. Check Activity for details."),
+                        .children(
+                          " Some worktrees were not removed. Check the audit log for details.",
+                        ),
                     deleted < removed.length &&
                       h.span
                         .class("text-changes")
@@ -216,9 +218,9 @@ export const CleanUpWorktreesDialog = Html.component({
               ),
             batchId !== null &&
               h.a
-                .attr("href", AppRoute.Activity.href({ search: { batch: batchId } }))
+                .attr("href", AppRoute.AuditLog.href({ search: { batch: batchId } }))
                 .class("inline-block text-accent-text underline-offset-2 hover:underline")
-                .children("View in Activity"),
+                .children("View in the audit log"),
             h.p.attr("role", "status").class("text-danger").children(error?.message),
             h.div.class("flex justify-end gap-3").children(
               batchId === null &&

@@ -36,7 +36,7 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Agents at work.** Show how many coding agents are running or waiting for an answer on each machine. Agents don't report their processes yet.
 - **What fills a disk.** Break a machine's disk use down by projects, containers, caches and trash. Agents report only the totals.
 - **Sandboxes.** List cloud sandboxes, such as boat.dev instances, in a condensed section of their own with their cost.
-- **Recent activity on a machine.** Show a machine's latest actions and agent sessions on its page, linked to Activity filtered by machine.
+- **Recent activity on a machine.** Show a machine's latest actions and agent sessions on its page, linked to the audit log filtered by machine.
 - **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
 - **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
 
@@ -84,7 +84,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 - **Provider access after reactivation.** If one admin changes the OpenID Connect provider or its groups and reactivates it, another admin's old provider link still counts as a way to sign in. That admin can turn off passwords and lose access. The admin who reactivated the provider can restore password sign-in. Check that the acting admin has signed in through the provider since the change before relying on that link.
 - **DNS rebinding.** With sign-in off, the dashboard socket's `Origin` check doesn't stop DNS rebinding. A `Host` allowlist would.
-- **Trusted-header sign-in.** Behind a proxy that signs people in, such as Pangolin or Authentik's proxy outpost, the hub could read the user from a header such as `Remote-User`, giving roles and Activity attribution without a second sign-in. It's safe only when the hub can't be reached except through the proxy. Tailscale sign-in does this for Tailscale Serve, trusting its headers only on the hub's dashboard socket.
+- **Trusted-header sign-in.** Behind a proxy that signs people in, such as Pangolin or Authentik's proxy outpost, the hub could read the user from a header such as `Remote-User`, giving roles and audit log attribution without a second sign-in. It's safe only when the hub can't be reached except through the proxy. Tailscale sign-in does this for Tailscale Serve, trusting its headers only on the hub's dashboard socket.
 - **Clones checked locally.** Discovery folders and clone URLs come from the hub, so a compromised hub could clone any HTTPS or SSH repository into any non-hidden folder. Writable folders and allowed hosts kept in the agent's local policy would close that.
 - **Turning on a saved provider as one operation.** The "Save and sign in with" button saves the OpenID Connect provider over the dashboard socket, then starts sign-in with `POST /auth/oidc/activate`. Leaving the page between the two leaves the provider saved and sign-in off. One hub operation that does both for the viewer who submitted it would close the gap.
 - **Stricter tier defaults.** A newly paired machine allows every tier until its owner runs `fleetfrog deny`. Denying `cleanup` and `update` by default would make the hub ask before it can delete checkouts or replace the agent; existing machines keep their recorded policy.
@@ -137,7 +137,7 @@ Sources beyond the files agents write, to fill in what those files leave out. Lo
 
 - **A public demo.** Host a demo hub at a public address, such as `demo.fleetfrog.dev`, for people to try. Demo mode signs every visitor in as the same admin, who can change settings, users and sign-in, so a shared demo would need those locked and each visitor given their own simulated fleet, or a reset on a timer.
 - **Visual regression tests.** Compare `pnpm screenshots` output against committed images in CI, so an unintended change to the Repos page shows up in review. Demo mode makes the page deterministic for the first 90 seconds, until the simulated fleet starts changing.
-- **The Activity page in the screenshots.** The README and the website show Repos, Projects, Sessions and Usage. Capture Activity for them too.
+- **The audit log in the screenshots.** The README and the website show Repos, Projects, Sessions and Usage. Capture the audit log for them too.
 
 ## Website
 

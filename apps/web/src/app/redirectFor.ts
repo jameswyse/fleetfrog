@@ -17,6 +17,8 @@ const ownerPages: ReadonlyArray<AppRoute["_tag"]> = [
   "ClientSettings",
 ];
 
+const everyonesSettings: ReadonlyArray<AppRoute["_tag"]> = ["AuditLog", "Running"];
+
 const adminPath = /^\/(settings|fleet|repos\/archive)(\/|$)/u;
 
 export function startPage(access: Role | "Open") {
@@ -89,6 +91,14 @@ export function redirectFor(
     );
   }
 
+  if (route._tag === "RetiredActivity") {
+    return AppRoute.AuditLog.href({ search: route.search });
+  }
+
+  if (route._tag === "RetiredRunning") {
+    return AppRoute.Running.href({ search: route.search });
+  }
+
   const sessions = sessionsAddress(route);
 
   if (sessions !== null || ownerPages.includes(route._tag)) {
@@ -105,7 +115,7 @@ export function redirectFor(
 
   const path = AppRoute.printPath(route);
 
-  if (access === "user" && adminPath.test(path)) {
+  if (access === "user" && adminPath.test(path) && !everyonesSettings.includes(route._tag)) {
     return start;
   }
 

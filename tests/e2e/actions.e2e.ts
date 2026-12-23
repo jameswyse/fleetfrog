@@ -63,7 +63,7 @@ test("[deterministic] pressing Enter twice on Switch branch leaves the checkout 
   expect(git(fixtures.failure, "branch", "--show-current")).toBe("main");
 });
 
-test("[deterministic] Git failure appears in checkout status and Activity", async ({
+test("[deterministic] Git failure appears in checkout status and the audit log", async ({
   app,
   screen,
 }) => {
@@ -77,7 +77,7 @@ test("[deterministic] Git failure appears in checkout status and Activity", asyn
       /Another git process|index.lock|Unable to create/,
     );
     expect(git(fixtures.failure, "branch", "--show-current")).toBe("main");
-    await screen.getByRole("link", { name: "View in Activity" }).click();
+    await screen.getByRole("link", { name: "View in the audit log" }).click();
     await expect(screen.getByRole("dialog")).toContainText("failure-project");
     await expect(screen.getByRole("dialog")).toContainText(
       /Another git process|index.lock|Unable to create/,
@@ -171,7 +171,10 @@ test("[deterministic] fleet and machine pull previews leave dirty checkouts alon
   );
 });
 
-test("[deterministic] a running fetch can be cancelled from Activity", async ({ app, screen }) => {
+test("[deterministic] a running fetch can be cancelled from the audit log", async ({
+  app,
+  screen,
+}) => {
   const slowUpload = path.join(directory, "slow-upload-pack");
   writeFileSync(slowUpload, '#!/bin/sh\nsleep 15\nexec git-upload-pack "$@"\n');
   chmodSync(slowUpload, 0o755);
@@ -181,10 +184,10 @@ test("[deterministic] a running fetch can be cancelled from Activity", async ({ 
   try {
     await openCheckout(app, screen, "cancel-project");
     await screen.getByRole("button", { name: "Fetch", exact: true }).click();
-    await screen.getByRole("link", { name: "View in Activity", exact: true }).click();
+    await screen.getByRole("link", { name: "View in the audit log", exact: true }).click();
     await expect(screen.getByRole("dialog")).toContainText("cancel-project");
     await screen.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
-    await app.open("/activity/running");
+    await app.open("/settings/audit-log/running");
     await expect(screen.getByRole("main")).toContainText("cancel-project");
     await screen
       .getByRole("button", { name: "Cancel cancel-project on E2E machine", exact: true })

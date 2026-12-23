@@ -6,8 +6,8 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 import { Hub, LiveRuns } from "#/rpc/Hub.ts";
-import { testDashboard } from "#/rpc/testDashboard.ts";
-import { activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
+import { admin as ada, testDashboard } from "#/rpc/testDashboard.ts";
+import { activityLimit, activityPageSize } from "@fleetfrog/protocol/dashboard/rpcs";
 import {
   BatchId,
   RunId,
@@ -26,12 +26,12 @@ import {
   fleet,
   machine,
   repository,
-} from "../actions/testActionTargets.ts";
-import { pressEscape } from "../cleanup/testCleanupDialog.ts";
+} from "../../actions/testActionTargets.ts";
+import { pressEscape } from "../../cleanup/testCleanupDialog.ts";
+import { AuditLogFilters } from "./AuditLogFilters.ts";
+import { AuditLogPage } from "./AuditLogPage.ts";
 import { CancelButton } from "./CancelButton.ts";
 import { describeEvent } from "./eventCopy.ts";
-import { HistoryFilters } from "./HistoryFilters.ts";
-import { HistoryPage } from "./HistoryPage.ts";
 import { RunningPage } from "./RunningPage.ts";
 
 import type { HubEvent, OwnerDetail } from "@fleetfrog/protocol/domain/hubEvent";
@@ -76,12 +76,12 @@ const search = {
   outcomes: ["Failed"],
 } as const;
 
-const history = AppRoute.Activity({ search });
+const history = AppRoute.AuditLog({ search });
 const button = (name: string) => HtmlLocator.role("button", { name });
 const checkbox = (name: string) => HtmlLocator.role("checkbox", { name });
 
 test("filters keep selected repositories visible during search and clear the search with Clear all", () => {
-  const scene = HtmlScene.start(HistoryFilters, { route: history, fleet });
+  const scene = HtmlScene.start(AuditLogFilters, { route: history, fleet, admin: false });
   scene.click(button("Show"));
   assert.equal(scene.get(button("Hide")).attrs?.["aria-expanded"], "true");
   const field = HtmlLocator.label("Find a repository");
@@ -93,16 +93,24 @@ test("filters keep selected repositories visible during search and clear the sea
   assert.equal(scene.get(button("Show")).attrs?.["aria-expanded"], "false");
 });
 
-test("History offers archived repositories and lists a shared repository key only once", () => {
+test("people who aren't admins aren't offered filters that would never find anything", () => {
+  const scene = HtmlScene.start(AuditLogFilters, { route: history, fleet, admin: false });
+  assert(scene.query(checkbox("Projects")));
+  assert(!scene.query(checkbox("Accounts and sign-in")));
+  assert(!scene.query(Locator.text("Person")));
+});
+
+test("the audit log offers archived repositories and lists a shared repository key only once", () => {
   const archived = {
     ...repository,
     key: RepositoryKey.make("remote:github.com/acme/store"),
     name: "store",
   };
 
-  const scene = HtmlScene.start(HistoryFilters, {
-    route: AppRoute.Activity({ search: { repositories: [archived.key] } }),
+  const scene = HtmlScene.start(AuditLogFilters, {
+    route: AppRoute.AuditLog({ search: { repositories: [archived.key] } }),
     fleet: { ...fleet, archive: [archived, repository] },
+    admin: false,
   });
 
   assert(HtmlLocator.checked(scene.get(checkbox("store"))));
@@ -110,25 +118,27 @@ test("History offers archived repositories and lists a shared repository key onl
 });
 
 test(
-  "History removes only the unchecked filter from a batch link",
+  "the audit log removes only the unchecked filter from a batch link",
   testEffect(() =>
     Effect.gen(function* () {
-      const route = AppRoute.Activity({ search: { ...search, batch: batch.id } });
+      const { hub } = yield* testDashboard;
+      const route = AppRoute.AuditLog({ search: { ...search, batch: batch.id } });
 
       const context = yield* Layer.build(
-        Router.memory({ ...routing, url: AppRoute.print(route) }).pipe(
-          Layer.provideMerge(TestHost.layer()),
-        ),
+        Layer.merge(
+          Router.memory({ ...routing, url: AppRoute.print(route) }),
+          Layer.mock(Hub, hub),
+        ).pipe(Layer.provideMerge(TestHost.layer())),
       );
 
-      const play = yield* HtmlPlay.make(HistoryFilters, { route, fleet }).pipe(
+      const play = yield* HtmlPlay.make(AuditLogFilters, { route, fleet, admin: false }).pipe(
         Effect.provide(context),
       );
 
       yield* play.click(checkbox("Failed"));
       assert.equal(
         Context.get(context, Router.Router).location().url,
-        AppRoute.Activity.href({
+        AppRoute.AuditLog.href({
           search: { machines: [machine.id], repositories: [repository.key], batch: batch.id },
         }),
       );
@@ -136,15 +146,15 @@ test(
   ),
 );
 
-test("History distinguishes an empty history, no matches and an unavailable history", () => {
-  const scene = HtmlScene.start(HistoryPage, { route: AppRoute.Activity() });
+test("the audit log distinguishes an empty log, no matches and an unavailable log", () => {
+  const scene = HtmlScene.start(AuditLogPage, { route: AppRoute.AuditLog() });
   assert(scene.query(Locator.text("Loading…")));
   scene.loaded("page", { _tag: "Ready", value: { entries: [], hasMore: false } });
-  assert(scene.query(Locator.text("No activity yet")));
+  assert(scene.query(Locator.text("Nothing recorded yet")));
   scene.loaded("page", { _tag: "Failed", retrying: true, message: "Try again." });
   assert(scene.query(Locator.text("Try again.")));
 
-  const filtered = HtmlScene.start(HistoryPage, { route: history }).loaded("page", {
+  const filtered = HtmlScene.start(AuditLogPage, { route: history }).loaded("page", {
     _tag: "Ready",
     value: { entries: [], hasMore: false },
   });
@@ -152,7 +162,7 @@ test("History distinguishes an empty history, no matches and an unavailable hist
   assert(filtered.query(button("Clear filters")));
 });
 
-test("History names a client acting for its owner, and hides its name and the project's from an admin", () => {
+test("the audit log names a client acting for its owner, and hides its name and the project's from an admin", () => {
   const entry = {
     _tag: "Event",
     at,
@@ -166,7 +176,7 @@ test("History names a client acting for its owner, and hides its name and the pr
 
   const detail = { name: "Garden", previousName: "Orchard", viaClient: "Notebook" };
 
-  const scene = HtmlScene.start(HistoryPage, { route: AppRoute.Activity() }).loaded("page", {
+  const scene = HtmlScene.start(AuditLogPage, { route: AppRoute.AuditLog() }).loaded("page", {
     _tag: "Ready",
     value: {
       entries: [
@@ -188,7 +198,7 @@ test("one entry names everything that was changed together", () => {
     describeEvent({ event, detail });
 
   const client = { _tag: "ClientChanged" } as const;
-  const ada = { userId: UserId.make("aaaaaaaa-0000-4000-8000-000000000031"), name: "Ada" };
+  const person = { userId: UserId.make("aaaaaaaa-0000-4000-8000-000000000031"), name: "Ada" };
   assert.deepEqual(
     [
       described(client, {
@@ -207,7 +217,7 @@ test("one entry names everything that was changed together", () => {
       described(
         {
           _tag: "AccountChanged",
-          ...ada,
+          ...person,
           role: "admin",
           fields: ["Name", "Email", "Role"],
         },
@@ -216,7 +226,7 @@ test("one entry names everything that was changed together", () => {
       described(
         {
           _tag: "AccountChanged",
-          ...ada,
+          ...person,
           role: "user",
           fields: ["Role"],
           roleFrom: "ProviderGroup",
@@ -237,11 +247,11 @@ test("one entry names everything that was changed together", () => {
 });
 
 test(
-  "History hides rows from previous filters while the next results load",
+  "the audit log hides rows from previous filters while the next results load",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, requests, write } = yield* testDashboard;
-      const route = AppRoute.Activity();
+      const route = AppRoute.AuditLog();
 
       const context = yield* Layer.build(
         Layer.mergeAll(
@@ -251,7 +261,7 @@ test(
         ),
       );
 
-      const play = yield* HtmlPlay.make(HistoryPage, { route }).pipe(Effect.provide(context));
+      const play = yield* HtmlPlay.make(AuditLogPage, { route }).pipe(Effect.provide(context));
       const request = yield* Queue.take(requests);
       yield* write({
         _tag: "Chunk",
@@ -287,7 +297,7 @@ test(
 );
 
 test(
-  "History keeps an oversized filter in the URL until it is cleared without sending it to the hub",
+  "the audit log keeps an oversized filter in the URL until it is cleared without sending it to the hub",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, requests } = yield* testDashboard;
@@ -296,31 +306,31 @@ test(
         RepositoryKey.make("remote:example.com/" + String(i)),
       );
 
-      const route = AppRoute.Activity({ search: { repositories } });
+      const route = AppRoute.AuditLog({ search: { repositories } });
       const url = AppRoute.print(route);
 
       const context = yield* Layer.build(
         Layer.mergeAll(Router.memory({ ...routing, url }), Layer.mock(Hub, hub), TestHost.layer()),
       );
 
-      const play = yield* HtmlPlay.make(HistoryPage, { route }).pipe(Effect.provide(context));
+      const play = yield* HtmlPlay.make(AuditLogPage, { route }).pipe(Effect.provide(context));
       yield* play.expect(HtmlLocator.role("alert")).toHaveCount(1);
       assert.equal(yield* Queue.size(requests), 0);
       const router = Context.get(context, Router.Router);
       assert.equal(router.location().url, url);
       yield* play.click(button("Clear filters"));
-      assert.equal(router.location().url, AppRoute.Activity.href());
+      assert.equal(router.location().url, AppRoute.AuditLog.href());
     }),
   ),
 );
 
 test(
-  "History watches the requested filters and expands the window without dropping them",
+  "the audit log watches the requested filters and expands the window without dropping them",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, requests, write } = yield* testDashboard;
 
-      const play = yield* HtmlPlay.make(HistoryPage, { route: history }).pipe(
+      const play = yield* HtmlPlay.make(AuditLogPage, { route: history }).pipe(
         Effect.provide(
           yield* Layer.build(
             Layer.mergeAll(
@@ -355,7 +365,7 @@ test(
       yield* play.expect(button("Show older")).toHaveCount(1);
       assert.equal(
         play.root.get(HtmlLocator.role("link", { name: /Fetch shop/ })).attrs?.href,
-        AppRoute.Activity.href({ search: { ...search, batch: batch.id } }),
+        AppRoute.AuditLog.href({ search: { ...search, batch: batch.id } }),
       );
       yield* play.click(button("Show older"));
       assert.match(yield* Queue.take(requests), {
@@ -365,6 +375,32 @@ test(
     }),
   ),
 );
+
+test("the audit log links past the most entries it can show at once, and back to the newest", () => {
+  const scene = HtmlScene.start(AuditLogPage, { route: history });
+
+  const page = {
+    _tag: "Ready",
+    value: { entries: [{ _tag: "Batch", batch }], hasMore: true },
+  } as const;
+
+  for (let shown = activityPageSize; shown < activityLimit; shown += activityPageSize) {
+    scene.loaded("page", page).click(button("Show older"));
+  }
+
+  scene.loaded("page", page);
+  assert(!scene.query(button("Show older")));
+
+  const older = AppRoute.AuditLog({ search: { ...search, before: at } });
+  const link = (name: string) => HtmlLocator.role("link", { name });
+  assert.equal(scene.get(link("Show older entries")).attrs?.href, AppRoute.print(older));
+
+  const past = HtmlScene.start(AuditLogPage, { route: older });
+  assert.equal(
+    past.get(link("Show the newest entries")).attrs?.href,
+    AppRoute.AuditLog.href({ search }),
+  );
+});
 
 test(
   "Running cancels one run, keeps filters in links and shows when all work has finished",
@@ -412,9 +448,9 @@ test(
       yield* play.click(button("Cancel the rest"));
       yield* play.expect(Locator.text("hub")).toHaveCount(1);
       yield* SubscriptionRef.set(runs, { activeBatches: [], active: [], latest: [] });
-      const link = HtmlLocator.role("link", { name: "See the history" });
+      const link = HtmlLocator.role("link", { name: "See the audit log" });
       yield* play.expect(link).toHaveCount(1);
-      assert.equal(play.root.get(link).attrs?.href, AppRoute.Activity.href({ search }));
+      assert.equal(play.root.get(link).attrs?.href, AppRoute.AuditLog.href({ search }));
     }),
   ),
 );
@@ -605,25 +641,44 @@ test(
 );
 
 test(
-  "selecting another filter on History keeps the existing filters in the URL",
+  "selecting another filter on the audit log keeps the existing filters in the URL",
   testEffect(() =>
     Effect.gen(function* () {
-      const route = AppRoute.Activity({ search: { outcomes: ["Skipped"] } });
+      const { hub, requests, write } = yield* testDashboard;
+      const route = AppRoute.AuditLog({ search: { outcomes: ["Skipped"] } });
 
       const context = yield* Layer.build(
-        Router.memory({ ...routing, url: AppRoute.print(route) }).pipe(
-          Layer.provideMerge(TestHost.layer()),
-        ),
+        Layer.merge(
+          Router.memory({ ...routing, url: AppRoute.print(route) }),
+          Layer.mock(Hub, hub),
+        ).pipe(Layer.provideMerge(TestHost.layer())),
       );
 
-      const play = yield* HtmlPlay.make(HistoryFilters, { route, fleet }).pipe(
+      const play = yield* HtmlPlay.make(AuditLogFilters, { route, fleet, admin: true }).pipe(
         Effect.provide(context),
       );
 
+      const request = yield* Queue.take(requests);
+      assert.equal(request.tag, "WatchUsers");
+      yield* write({
+        _tag: "Chunk",
+        clientId: 0,
+        requestId: request.id,
+        values: [[ada]],
+      });
+
+      yield* play.expect(checkbox("Accounts and sign-in")).toHaveCount(1);
+      yield* play.click(checkbox("Projects"));
+      yield* play.click(checkbox("Ada"));
       yield* play.click(checkbox("studio"));
       yield* play.click(checkbox(repository.name));
       const url = Context.get(context, Router.Router).location().url;
-      assert.equal(url, AppRoute.Activity.href({ search: { ...search, outcomes: ["Skipped"] } }));
+      assert.equal(
+        url,
+        AppRoute.AuditLog.href({
+          search: { ...search, outcomes: ["Skipped"], kinds: ["Projects"], people: [ada.id] },
+        }),
+      );
     }),
   ),
 );

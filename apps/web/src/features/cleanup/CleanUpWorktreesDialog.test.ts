@@ -113,7 +113,7 @@ const watchingRemoval = Effect.gen(function* () {
 });
 
 test(
-  "a refused watch lets the user check the batch in Activity and close with Escape",
+  "a refused watch lets the user check the batch in the audit log and close with Escape",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, write, watch } = yield* watchingRemoval;
@@ -126,8 +126,8 @@ test(
       yield* TestHost.settle;
       yield* play.expect(Locator.text("Only admins can do that.")).toExist();
       assert.equal(
-        play.root.get(Locator.text("View in Activity")).attrs?.href,
-        `/activity?batch=${batchId}`,
+        play.root.get(Locator.text("View in the audit log")).attrs?.href,
+        `/settings/audit-log?batch=${batchId}`,
       );
       yield* pressEscape;
       assert.deepEqual(play.root.emitted, [{ _tag: "Closed" }]);
@@ -202,8 +202,8 @@ test(
     Effect.gen(function* () {
       const { play } = yield* watchingRemoval;
       assert.equal(
-        play.root.get(Locator.text("View in Activity")).attrs?.href,
-        `/activity?batch=${batchId}`,
+        play.root.get(Locator.text("View in the audit log")).attrs?.href,
+        `/settings/audit-log?batch=${batchId}`,
       );
       yield* pressEscape;
       assert.deepEqual(play.root.emitted, [{ _tag: "Closed" }]);

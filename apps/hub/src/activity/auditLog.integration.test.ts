@@ -201,6 +201,30 @@ test(
 );
 
 test(
+  "a log read up to an entry starts with that entry and leaves out anything newer",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { changePolling, readActivity, admin, scan, dashboard, as } = yield* setup;
+      yield* changePolling(420);
+      yield* changePolling(480);
+      yield* scan("orchard");
+      yield* dashboard.StartBatch(
+        { request: { _tag: "Fetch", scope: { _tag: "All" } } },
+        as(admin),
+      );
+
+      const all = yield* readActivity(admin);
+      const [run, latest, earliest] = all.entries;
+      assert(run?._tag === "Batch" && latest?._tag === "Event" && earliest);
+      assert.deepEqual((yield* readActivity(admin, { before: latest.at })).entries, [
+        latest,
+        earliest,
+      ]);
+    }),
+  ),
+);
+
+test(
   "an open log updates for its owner without telling anyone else that something happened",
   liveEffect(() =>
     Effect.gen(function* () {

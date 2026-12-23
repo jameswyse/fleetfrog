@@ -84,7 +84,7 @@ test("[deterministic] password sign-in rejects wrong credentials and preserves r
   browser,
 }) => {
   await app.clearState();
-  await app.open("/activity/running");
+  await app.open("/settings/audit-log/running");
   await expect(screen.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
   await screen.getByRole("textbox", { name: "Email", exact: true }).fill(adminEmail);
   await screen.getByLabel("Password", { exact: true }).fill(crypto.randomUUID());
@@ -93,7 +93,7 @@ test("[deterministic] password sign-in rejects wrong credentials and preserves r
   await screen.getByLabel("Password", { exact: true }).fill(adminPassword);
   await screen.getByRole("button", { name: "Sign in", exact: true }).click();
   await expect(screen.getByRole("heading", { name: "Running", exact: true })).toBeVisible();
-  expect(await browser.url()).toContain("/activity/running");
+  expect(await browser.url()).toContain("/settings/audit-log/running");
   await screen.getByRole("button", { name: "Account menu for E2E admin", exact: true }).click();
   await screen.getByRole("button", { name: "Sign out", exact: true }).click();
   await expect(screen.getByRole("button", { name: "Sign in", exact: true })).toBeVisible();
@@ -179,6 +179,8 @@ test("[deterministic] regular user can use repositories but cannot open administ
   await dialog.getByLabel("Password", { exact: true }).fill(userPassword);
   await dialog.getByRole("button", { name: "Add user", exact: true }).click();
   await expect(dialog).toBeHidden();
+  await app.open("/settings/audit-log");
+  await expect(screen.getByRole("table")).toContainText("Added E2E regular user");
   await app.clearState();
   await login(app, screen, "regular@e2e.example.test", userPassword);
   await expect(
@@ -209,9 +211,13 @@ test("[deterministic] regular user can use repositories but cannot open administ
   await expect(screen.getByRole("button", { name: "Download purges.json" })).toBeVisible();
   await expect(screen.getByRole("table")).toHaveCount(0);
   const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
-  await expect(settings.getByRole("link")).toHaveCount(2);
+  await expect(settings.getByRole("link")).toHaveCount(4);
   await settings.getByRole("link", { name: "Clients", exact: true }).click();
   await expect(screen.getByRole("button", { name: "Connect reader" })).toBeVisible();
+  await settings.getByRole("link", { name: "Audit log", exact: true }).click();
+  await expect(screen.getByRole("heading", { name: "Audit log", exact: true })).toBeVisible();
+  await expect(screen.getByRole("table")).toBeVisible();
+  await expect(screen.getByRole("table")).not.toContainText("E2E regular user");
 
   for (const route of ["/settings/authentication/users", "/repos/archive"]) {
     await app.open(route);
