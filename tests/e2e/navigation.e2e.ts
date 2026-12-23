@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 
-import { openCheckout } from "./testFleet.ts";
+import { mainNavigation, openCheckout, openPage } from "./testFleet.ts";
 
 test("[deterministic] search shortcut, empty results and URL survive reload", async ({
   app,
@@ -75,10 +75,7 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await app.open(`/repos${checkout.search}&q=clean-project`);
   await screen.getByRole("button", { name: "Close", exact: true }).press("Escape");
   await expect(filters).toBeFocused();
-  await screen
-    .getByRole("navigation", { name: "Main" })
-    .getByRole("link", { name: /^Fleet/ })
-    .click();
+  await (await mainNavigation(screen)).getByRole("link", { name: /^Fleet/ }).click();
   await screen.getByRole("link", { name: "E2E machine", exact: true }).press("Enter");
   await expect(screen.getByRole("heading", { name: "E2E machine", exact: true })).toBeFocused();
   await expect(screen.getByRole("region", { name: "Performance" })).toBeVisible();
@@ -92,11 +89,23 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await screen.getByRole("link", { name: "Add machine" }).press("Enter");
   await expect(screen.getByRole("heading", { name: "Add a machine", exact: true })).toBeFocused();
   await expect(screen.getByRole("button", { name: "Create pairing code" })).toBeVisible();
-  await app.open("/settings/scanning");
-  await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeVisible();
+  await openPage(screen, "Settings");
   await expect(
     screen.getByRole("spinbutton", { name: "Git status when a dashboard is open" }),
   ).toBeVisible();
+  const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
+  const cleanup = settings.getByRole("link", { name: "Cleanup", exact: true });
+  await expect(cleanup).toBeHidden();
+  const allSettings = settings.getByRole("button", { name: "All settings", exact: true });
+
+  for (const current of ["Scanning", "Cleanup"]) {
+    await expect(screen.getByRole("heading", { name: current, exact: true })).toBeVisible();
+    await allSettings.click();
+    await cleanup.press("Enter");
+    await expect(screen.getByRole("heading", { name: "Cleanup", exact: true })).toBeVisible();
+    await expect(cleanup).toBeHidden();
+    await expect(allSettings).toBeFocused();
+  }
 });
 
 test("[deterministic] repository panel shows checkouts and machine menus", async ({
@@ -151,10 +160,7 @@ test("[deterministic] leaving a page saves none of its data in browser history",
     await app.open(route);
     await expect(screen.getByText("Connected", { exact: true })).toBeVisible();
     const stateBeforeLeaving = await historyState();
-    await screen
-      .getByRole("navigation", { name: "Main" })
-      .getByRole("link", { name: /^Repos/ })
-      .click();
+    await (await mainNavigation(screen)).getByRole("link", { name: /^Repos/ }).click();
     await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
     await browser.back();
     expect(new URL(await browser.url()).pathname).toBe(route);

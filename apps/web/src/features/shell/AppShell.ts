@@ -15,7 +15,8 @@ import { User } from "@fleetfrog/protocol/domain/user";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { HubStatus } from "./HubStatus.ts";
-import { sidebar } from "./sidebar.ts";
+import { MainNavigation } from "./MainNavigation.ts";
+import { SettingsSidebar } from "./SettingsSidebar.ts";
 import { UserMenu } from "./UserMenu.ts";
 
 const Message = UiSchema.TaggedEnum({ RequestedReload: {}, ChangedViewer: {} });
@@ -85,25 +86,6 @@ export const AppShell = Html.component({
     const fleet = state?.snapshot?.fleet ?? null;
     const active = AsyncResult.isSuccess(runs) ? runs.value.active.length : 0;
     const prefs = AsyncResult.isSuccess(preferences) ? preferences.value : null;
-    const admin = user === null || user.role === "admin";
-    const path = AppRoute.printPath(route);
-
-    const link = (href: string, label: string, notice = false) =>
-      h.li.key(href).children(
-        h.a
-          .attrs({
-            href,
-            "aria-current": path === href || path.startsWith(href + "/") ? "page" : undefined,
-          })
-          .class(
-            "flex items-center gap-1.5 rounded-md px-2 py-1.5 sm:px-3 lg:px-2 xl:px-3 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink",
-          )
-          .children(
-            label,
-            notice && h.span.attr("aria-hidden", "true").class("size-1.5 rounded-full bg-changes"),
-            notice && h.span.class("sr-only").children(", updates available"),
-          ),
-      );
 
     const body = page(h, route, user, pageRevision);
 
@@ -118,70 +100,59 @@ export const AppShell = Html.component({
         .children("Skip to content"),
       h.header
         .class(
-          "app-header sticky top-0 z-[5] border-b border-line bg-surface/90 backdrop-blur lg:h-(--app-header-height)",
+          "app-header sticky top-0 z-[5] h-(--app-header-height) border-b border-line bg-surface/90 backdrop-blur",
         )
         .children(
           h.div
-            .class(
-              "flex flex-wrap items-center gap-x-6 gap-y-2 px-4 py-3 sm:px-6 lg:h-full lg:flex-nowrap lg:py-0",
-            )
+            .class("flex h-full items-center gap-x-2 px-4 sm:px-6 md:gap-x-4 lg:gap-x-6")
             .children(
               h.a
                 .attr("href", startPage(user?.role ?? "Open"))
-                .class("flex items-center rounded-md")
-                .children(Logo(h, "h-7 w-auto")),
-              h.nav
-                .attr("aria-label", "Main")
+                .class("flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[33px]")
+                .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
+              MainNavigation(h, {
+                key: "main",
+                props: {
+                  route,
+                  account: user?.role ?? "Open",
+                  agentsBehind: fleet !== null && agentsBehindHub(fleet) > 0,
+                },
+              }),
+              h.div
+                .class("ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 lg:gap-x-4")
                 .children(
-                  h.ul
-                    .class("flex flex-wrap gap-1")
-                    .children(
-                      admin &&
-                        link(
-                          AppRoute.Fleet.href(),
-                          "Fleet",
-                          fleet !== null && agentsBehindHub(fleet) > 0,
+                  HubStatus(h, {
+                    props: {
+                      status: state?.status ?? "Connecting",
+                      stale:
+                        state?.status === "Reconnecting" || state?.status === "Restarting"
+                          ? (state.snapshot?.receivedAt ?? null)
+                          : null,
+                    },
+                  }),
+                  active > 0 &&
+                    h.a
+                      .attr("href", AppRoute.Running.href())
+                      .class(
+                        "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync hover:bg-surface-raised",
+                      )
+                      .children(
+                        Spinner(h),
+                        h.span(
+                          h.span.class("sr-only").children("Actions: "),
+                          String(active),
+                          h.span.class("max-lg:sr-only").children(" running"),
                         ),
-                      user && link(AppRoute.Projects.href(), "Projects"),
-                      user && link(AppRoute.Library.href(), "Library"),
-                      user && link(AppRoute.Usage.href(), "Usage"),
-                      user && link(AppRoute.Sessions.href(), "Sessions"),
-                      link(AppRoute.Repositories.href(), "Repos"),
-                      link(AppRoute.Settings.href(), "Settings"),
-                    ),
-                ),
-              h.div.class("ms-auto flex flex-wrap items-center gap-x-4 gap-y-2").children(
-                HubStatus(h, {
-                  props: {
-                    status: state?.status ?? "Connecting",
-                    stale:
-                      state?.status === "Reconnecting" || state?.status === "Restarting"
-                        ? (state.snapshot?.receivedAt ?? null)
-                        : null,
-                  },
-                }),
-                active > 0 &&
-                  h.a
-                    .attr("href", AppRoute.Running.href())
-                    .class(
-                      "flex items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync hover:bg-surface-raised",
-                    )
-                    .children(
-                      Spinner(h),
-                      h.span(
-                        h.span.class("sr-only").children("Actions: "),
-                        String(active) + " running",
                       ),
-                    ),
-                UserMenu(h, {
-                  key: user?.id ?? "open",
-                  props: {
-                    user,
-                    version: fleet?.hubVersion ?? null,
-                    colorScheme: prefs?.colorScheme ?? "system",
-                  },
-                }),
-              ),
+                  UserMenu(h, {
+                    key: user?.id ?? "open",
+                    props: {
+                      user,
+                      version: fleet?.hubVersion ?? null,
+                      colorScheme: prefs?.colorScheme ?? "system",
+                    },
+                  }),
+                ),
             ),
         ),
       h.main
@@ -192,12 +163,15 @@ export const AppShell = Html.component({
           withSidebar
             ? SidebarLayout(
                 h,
-                sidebar(
-                  h,
-                  route,
-                  { fleet, account: user === null ? "Open" : user.role },
-                  AsyncResult.isSuccess(runs) ? runs.value.activeBatches.length : 0,
-                ),
+                SettingsSidebar(h, {
+                  key: "settings",
+                  props: {
+                    route,
+                    fleet,
+                    account: user?.role ?? "Open",
+                    batches: AsyncResult.isSuccess(runs) ? runs.value.activeBatches.length : 0,
+                  },
+                }),
                 body,
               )
             : body,

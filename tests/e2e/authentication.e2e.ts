@@ -4,6 +4,7 @@ import { expect } from "e2e";
 import { dashboardUrl } from "../../tools/e2e/dashboard.ts";
 import { startIdentityProvider } from "../../tools/e2e/oidc.ts";
 import { startSignInClient } from "../../tools/e2e/signInClient.ts";
+import { mainNavigation, openPage, settingsNavigation } from "./testFleet.ts";
 
 import type { App, Screen } from "e2e";
 
@@ -183,11 +184,9 @@ test("[deterministic] regular user can use repositories but cannot open administ
   await expect(screen.getByRole("table")).toContainText("Added E2E regular user");
   await app.clearState();
   await login(app, screen, "regular@e2e.example.test", userPassword);
-  await expect(
-    screen
-      .getByRole("navigation", { name: "Main", exact: true })
-      .getByRole("link", { name: "Fleet", exact: true }),
-  ).toHaveCount(0);
+  const sections = await mainNavigation(screen);
+  await expect(sections.getByRole("link", { name: "Repos", exact: true })).toBeVisible();
+  await expect(sections.getByRole("link", { name: /^Fleet/ })).toHaveCount(0);
   await screen.getByRole("button", { name: /^Account menu/ }).click();
   await screen.getByRole("link", { name: "Trash", exact: true }).click();
   await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeVisible();
@@ -203,18 +202,19 @@ test("[deterministic] regular user can use repositories but cannot open administ
   );
 
   await app.open("/repos");
-  await screen
-    .getByRole("navigation", { name: "Main", exact: true })
-    .getByRole("link", { name: "Settings", exact: true })
-    .click();
+  await openPage(screen, "Settings");
   await expect(screen.getByRole("heading", { name: "Sessions", exact: true })).toBeVisible();
   await expect(screen.getByRole("button", { name: "Download purges.json" })).toBeVisible();
   await expect(screen.getByRole("table")).toHaveCount(0);
-  const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
+  const settings = await settingsNavigation(screen);
   await expect(settings.getByRole("link")).toHaveCount(4);
   await settings.getByRole("link", { name: "Clients", exact: true }).click();
   await expect(screen.getByRole("button", { name: "Create token" })).toBeVisible();
-  await settings.getByRole("link", { name: "Audit log", exact: true }).click();
+  await (
+    await settingsNavigation(screen)
+  )
+    .getByRole("link", { name: "Audit log", exact: true })
+    .click();
   await expect(screen.getByRole("heading", { name: "Audit log", exact: true })).toBeVisible();
   await expect(screen.getByRole("table")).toBeVisible();
   await expect(screen.getByRole("table")).not.toContainText("E2E regular user");

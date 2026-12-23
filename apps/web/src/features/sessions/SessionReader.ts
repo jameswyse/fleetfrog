@@ -654,7 +654,7 @@ export const SessionReader = Html.component({
           ),
           h.div
             .class(
-              "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-11.3rem)] lg:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
+              "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +
                 sidebarList.scroller +
                 (listed ? "" : " max-md:hidden"),
             )
@@ -723,9 +723,7 @@ export const SessionReader = Html.component({
                   h.h1
                     .ref(heading)
                     .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
-                    .class(
-                      "line-clamp-3 scroll-mt-48 lg:scroll-mt-32 text-lg leading-snug font-semibold",
-                    )
+                    .class("line-clamp-3 scroll-mt-32 text-lg leading-snug font-semibold")
                     .children(title),
                   h.div
                     .class(
@@ -800,7 +798,7 @@ export const SessionReader = Html.component({
                   .key("found")
                   .attrs({ role: "group", "aria-label": "Matches in this session" })
                   .class(
-                    "flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:pointer-events-auto max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-26 md:z-[1] md:-mx-8 md:mb-5 md:border-y lg:top-(--app-header-height)",
+                    "flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:pointer-events-auto max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-(--app-header-height) md:z-[1] md:-mx-8 md:mb-5 md:border-y",
                   )
                   .children(
                     h.p
@@ -831,7 +829,7 @@ export const SessionReader = Html.component({
                 h.h2
                   .ref(promptHeading)
                   .attrs({ tabindex: "-1", dir: "auto" })
-                  .class("line-clamp-2 max-w-prose scroll-mt-48 font-semibold lg:scroll-mt-32")
+                  .class("line-clamp-2 max-w-prose scroll-mt-32 font-semibold")
                   .children(current?.text ?? opening),
                 otherCopies > 0 &&
                   h.p
@@ -886,7 +884,7 @@ export const SessionReader = Html.component({
               : h.div
                   .key("conversation")
                   .class(
-                    "max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-48 [&_:is(button,input,[tabindex])]:scroll-mb-20 lg:[&_:is(button,input,[tabindex])]:scroll-mt-32",
+                    "max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-32 [&_:is(button,input,[tabindex])]:scroll-mb-20",
                   )
                   .children(
                     sessionTurns(loaded.items).map((turn) =>

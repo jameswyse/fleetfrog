@@ -2,12 +2,12 @@ import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 export const sidebarLinkClass =
-  "flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink";
+  "flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 pointer-coarse:min-h-11 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink";
 
 export const sidebarSubmenuClass = "ms-[17px] mt-0.5 space-y-0.5";
 
 export const sidebarSubmenuItemClass =
-  "relative ps-3 before:absolute before:start-0 before:top-0 before:-bottom-0.5 before:w-px before:bg-line last:before:hidden after:absolute after:start-0 after:top-0 after:h-[18px] after:w-2.5 after:rounded-es-md after:border-s after:border-b after:border-line first:before:-top-2.5 first:after:-top-2.5 first:after:h-[28px]";
+  "relative ps-3 before:absolute before:start-0 before:top-0 before:-bottom-0.5 before:w-px before:bg-line last:before:hidden after:absolute after:start-0 after:top-0 after:h-[18px] pointer-coarse:after:h-[22px] after:w-2.5 after:rounded-es-md after:border-s after:border-b after:border-line first:before:-top-2.5 first:after:-top-2.5 first:after:h-[28px] pointer-coarse:first:after:h-[32px]";
 
 export function SidebarLayout<M, R, Body extends View.Content<M, unknown> | null>(
   h: Html.H<M>,
@@ -37,7 +37,7 @@ export function SidebarPage<M, R>(
     content: View.Children<M, R>;
   },
 ) {
-  const title = h.h1.class("min-w-0 scroll-mt-56 text-base font-semibold lg:scroll-mt-20");
+  const title = h.h1.class("min-w-0 scroll-mt-20 text-base font-semibold");
 
   const heading = (
     options.heading ? title.ref(options.heading).attr("tabindex", "-1") : title

@@ -181,9 +181,9 @@ export const AuditLogFilters = Html.component({
 
       return h.section
         .attr("aria-labelledby", "audit-log-filters")
-        .class("border-t border-line px-3 py-4")
+        .class("border-t border-line px-3 py-2 md:py-4")
         .children(
-          h.div.class("flex min-h-8 items-center gap-2 ps-2.5 md:mb-3").children(
+          h.div.class("flex min-h-8 items-center gap-2 ps-1 sm:ps-5 md:mb-3 md:ps-2.5").children(
             h.h2
               .attr("id", "audit-log-filters")
               .class("me-auto text-sm font-medium")

@@ -32,9 +32,7 @@ export function nearMatch(snippet: string, phrase: string) {
 export const mark = <M>(h: Html.H<M>, key: string, text: string) =>
   h.mark
     .key(key)
-    .class(
-      "scroll-mt-48 scroll-mb-40 rounded-xs bg-changes-soft font-semibold text-changes lg:scroll-mt-32",
-    )
+    .class("scroll-mt-32 scroll-mb-40 rounded-xs bg-changes-soft font-semibold text-changes")
     .children(text);
 
 const marked = <M>(h: Html.H<M>, parts: ReadonlyArray<string>) =>
