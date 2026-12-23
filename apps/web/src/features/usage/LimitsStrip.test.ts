@@ -224,6 +224,17 @@ test(
           ),
         ),
       );
+
+      limits = [
+        { ...account, check: "reading" },
+        { ...codex, readAt: DateTime.makeUnsafe(60_000), check: "machine-offline" },
+        grok,
+      ];
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
+      yield* play.expect(Locator.text("Couldn’t check", { exact: true })).toBeAbsent();
+      yield* play.expect(Locator.text("Machine offline")).toExist();
+      yield* play.expect(Locator.text("Checking…")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -242,6 +253,55 @@ test(
       yield* play.expect(Locator.text("Couldn’t refresh")).toExist();
       yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
       assert(play.root.query(Locator.text("42% used")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a refresh soon after the last check finishes at once",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const context = yield* showing(Effect.succeed([account]));
+
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.click(refreshButton);
+      yield* play.expect(refreshButton).toHaveAttribute("aria-disabled", false);
+      assert(play.root.query(Locator.text("Plan limits are up to date.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an account that falls back to another computer's older reading says it couldn't be checked",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const [{ machine }] = account.homes;
+      const older = { machine, home: "/pond/.claude-old" };
+
+      let limits: readonly AccountLimits[] = [
+        { ...account, readAt: DateTime.makeUnsafe(0), homes: [...account.homes, older] },
+      ];
+
+      const context = yield* showing(
+        Effect.sync(() => limits),
+        Effect.sync(() => {
+          limits = [{ ...account, readAt: DateTime.makeUnsafe(-3_600_000), homes: [older] }];
+
+          return { asked: true };
+        }),
+      );
+
+      const play = yield* HtmlPlay.make(LimitsStrip, { owner: "tester" }).pipe(
+        Effect.provide(context),
+      );
+
+      yield* play.click(refreshButton);
+      yield* play.expect(Locator.text("1 hour ago")).toExist();
+      yield* play.expect(Locator.text("Couldn’t check", { exact: true })).toExist();
+      assert(play.root.query(Locator.text("Couldn’t check Claude Code.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

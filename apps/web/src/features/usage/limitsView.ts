@@ -151,6 +151,35 @@ export function describeCheck(check: LimitsCheck, agent: string) {
   }
 }
 
+const isSameAccount = (left: AccountLimits, right: AccountLimits) =>
+  left.tool === right.tool &&
+  left.homes.some(({ machine, home }) =>
+    right.homes.some((other) => other.machine === machine && other.home === home),
+  );
+
+export function refreshOutcomes(
+  before: readonly AccountLimits[],
+  after: readonly AccountLimits[],
+): readonly AccountLimits[] {
+  return after.map((account) => {
+    const fellBack = before.some(
+      (earlier) =>
+        isSameAccount(earlier, account) && DateTime.isGreaterThan(earlier.readAt, account.readAt),
+    );
+
+    return fellBack && account.check === "ready" ? { ...account, check: "failed" } : account;
+  });
+}
+
+export function outcomeFor(account: AccountLimits, outcomes: readonly AccountLimits[]) {
+  const outcome = outcomes.find(
+    (refreshed) =>
+      isSameAccount(refreshed, account) && DateTime.Equivalence(refreshed.readAt, account.readAt),
+  );
+
+  return outcome?.check ?? "ready";
+}
+
 function describePlaces(
   { homes }: AccountLimits,
   machineName: (machine: MachineId) => string,

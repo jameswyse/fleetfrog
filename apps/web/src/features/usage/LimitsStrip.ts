@@ -11,7 +11,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Now } from "#/ui/RelativeTime.ts";
-import { creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
+import { AccountLimits, creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
 
 import { Gauge } from "../fleet/Gauge.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -22,6 +22,8 @@ import {
   describeReset,
   describeSpending,
   describeWindow,
+  outcomeFor,
+  refreshOutcomes,
   tellApart,
 } from "./limitsView.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
@@ -111,33 +113,63 @@ function ResetsFact<M>(h: Html.H<M>, resets: readonly LimitReset[], now: number)
   );
 }
 
+const Refresh = UiSchema.TaggedEnum({
+  Idle: {},
+  Running: { before: Schema.Array(AccountLimits) },
+  Finished: { outcomes: Schema.Array(AccountLimits) },
+  Failed: {},
+});
+
 const Message = UiSchema.TaggedEnum({
   Refreshed: {},
   Asked: { asked: Schema.Boolean },
+  Received: { limits: Schema.Array(AccountLimits) },
+  LostHub: {},
 });
 
 export const LimitsStrip = Html.component({
   name: "LimitsStrip",
   props: Schema.Struct({ owner: Schema.String }),
-  model: Schema.Struct({ request: Schema.Literals(["none", "asked", "failed"]) }),
+  model: Schema.Struct({ refresh: Refresh }),
   message: Message,
   queries: {
     fleet: fleetQuery,
     now: { query: Now, args: () => ({}) },
-    limits: { query: ReadLimits, args: ({ props: { owner } }) => ({ owner }) },
+    limits: {
+      query: ReadLimits,
+      args: ({ props: { owner } }) => ({ owner }),
+      onChange: (result) => {
+        if (AsyncResult.isSuccess(result)) {
+          return Message.Received({ limits: result.value });
+        }
+
+        return AsyncResult.isFailure(result) ? Message.LostHub() : undefined;
+      },
+    },
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
   },
 })
   .make({
-    init: () => ({ request: "none" }),
+    init: () => ({ refresh: Refresh.Idle() }),
     update: {
       Refreshed: ($) =>
-        $.evolve({ request: "asked" }).run(
-          Command.map(RefreshLimits.make({ owner: $.props.owner }), Message.Asked),
-        ),
-      Asked: ($, { asked }) => $.evolve({ request: asked ? "asked" : "failed" }),
+        $.evolve({
+          refresh: Refresh.Running({ before: loadedValue($.queries.limits) ?? [] }),
+        }).run(Command.map(RefreshLimits.make({ owner: $.props.owner }), Message.Asked)),
+      Asked: ($, { asked }) => (asked ? $.model : $.evolve({ refresh: Refresh.Failed() })),
+      Received: ($, { limits }) => {
+        const { refresh } = $.model;
+
+        return refresh._tag === "Running" && !limits.some(({ check }) => check === "reading")
+          ? $.evolve({
+              refresh: Refresh.Finished({ outcomes: refreshOutcomes(refresh.before, limits) }),
+            })
+          : $.model;
+      },
+      LostHub: ($) =>
+        $.model.refresh._tag === "Running" ? $.evolve({ refresh: Refresh.Failed() }) : $.model,
     },
-    view: (h, { request }) => {
+    view: (h, { refresh }) => {
       const { now, projects, fleet } = h.queries;
       const limits = loadedValue(h.queries.limits);
 
@@ -150,11 +182,41 @@ export const LimitsStrip = Html.component({
         fleet: currentFleet(fleet),
       };
 
-      const refreshing = request === "asked" && limits.some(({ check }) => check === "reading");
+      const refreshing = refresh._tag === "Running";
+      const failed = refresh._tag === "Failed";
 
-      const problems = limits.flatMap(
-        ({ check, tool }) => describeCheck(check, agentName(tool))?.full ?? [],
-      );
+      const placeOf = (account: AccountLimits, accounts: readonly AccountLimits[]) =>
+        tellApart(account, accounts, (id) => groupName("machine", id, names));
+
+      const describe = (
+        account: AccountLimits,
+        accounts: readonly AccountLimits[],
+        check = account.check,
+      ) => {
+        const place = placeOf(account, accounts);
+        const agent = agentName(account.tool);
+
+        return describeCheck(check, place === null ? agent : `${agent} on ${place}`);
+      };
+
+      const shownCheck = Refresh.match({
+        Idle: () => () => null,
+        Failed: () => () => null,
+        Running: () => (account: AccountLimits) => describe(account, limits),
+        Finished:
+          ({ outcomes }) =>
+          (account: AccountLimits) =>
+            describe(account, limits, outcomeFor(account, outcomes)),
+      })(refresh);
+
+      const announcement = Refresh.match({
+        Idle: () => null,
+        Failed: () => "Couldn’t refresh",
+        Running: () => "Checking plan limits.",
+        Finished: ({ outcomes }) =>
+          outcomes.flatMap((account) => describe(account, outcomes)?.full ?? []).join(" ") ||
+          "Plan limits are up to date.",
+      })(refresh);
 
       return h.section
         .attr("aria-labelledby", "plan-limits")
@@ -164,23 +226,12 @@ export const LimitsStrip = Html.component({
             h.h2.attr("id", "plan-limits").class("shrink-0 font-semibold").children("Plan limits"),
             h.p
               .attr("role", "status")
-              .class(
-                request === "failed"
-                  ? "ms-auto min-w-0 truncate text-[0.8125rem] text-danger"
-                  : "sr-only",
-              )
-              .children(
-                request === "failed"
-                  ? "Couldn’t refresh"
-                  : request === "asked" &&
-                      (refreshing
-                        ? "Checking plan limits."
-                        : problems.join(" ") || "Plan limits are up to date."),
-              ),
+              .class(failed ? "ms-auto min-w-0 truncate text-[0.8125rem] text-danger" : "sr-only")
+              .children(announcement),
             Button(h, {
               tone: "quiet",
               size: "compact",
-              className: `-me-2.5 shrink-0 ${request === "failed" ? "" : "ms-auto"}`,
+              className: `-me-2.5 shrink-0 ${failed ? "" : "ms-auto"}`,
               disabled: refreshing,
               focusableWhenDisabled: true,
               onPress: Message.Refreshed(),
@@ -193,13 +244,13 @@ export const LimitsStrip = Html.component({
           ),
           h.ul.class("divide-y divide-line").children(
             limits.map((account) => {
-              const { tool, plan, windows, readAt, homes, payAsYouGo, check } = account;
+              const { tool, plan, windows, readAt, homes, payAsYouGo } = account;
               const [{ machine, home }] = homes;
 
-              const place = tellApart(account, limits, (id) => groupName("machine", id, names));
+              const place = placeOf(account, limits);
 
               const details = [plan, place].filter((detail) => detail !== null);
-              const checked = request === "asked" ? describeCheck(check, agentName(tool)) : null;
+              const checked = shownCheck(account);
               const { credits, resets = [] } = creditsAndResetsAt(account, now.value);
 
               return h.li
@@ -231,7 +282,7 @@ export const LimitsStrip = Html.component({
                       checked &&
                         h.span
                           .attr("title", checked.full)
-                          .class(`block ${check === "reading" ? "" : "font-medium text-ink"}`)
+                          .class(`block ${refreshing ? "" : "font-medium text-ink"}`)
                           .children(checked.short),
                     ),
                   h.ul

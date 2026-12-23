@@ -16,6 +16,8 @@ import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { planName } from "./planName.ts";
 
+import type { Statement } from "effect/sql";
+
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { AccountLimits, LimitsCheck } from "@fleetfrog/protocol/domain/limits";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -141,6 +143,12 @@ function nextTurn(
   );
 }
 
+const lockLimits = (machines: Statement.Fragment) =>
+  SqlClient.SqlClient.use(
+    (sql) =>
+      sql`select pg_advisory_xact_lock(hashtextextended('limits:' || owner,0)) from machines where ${machines}`,
+  );
+
 export const recordLimits = Effect.fnUntraced(
   function* ({
     machine,
@@ -153,8 +161,7 @@ export const recordLimits = Effect.fnUntraced(
   }) {
     const sql = yield* SqlClient.SqlClient;
 
-    yield* sql`select pg_advisory_xact_lock(hashtextextended('limits:' || owner,0))
-      from machines where id=${machine}`;
+    yield* lockLimits(sql`id=${machine}`);
 
     const now = yield* DateTime.now;
 
@@ -303,28 +310,31 @@ function checkOf(homes: AccountHomes, online: OnlineMachines, now: DateTime.Utc)
   return failed ? "failed" : "ready";
 }
 
+function latestReading(homes: AccountHomes) {
+  const { held, reading } = Array.max(homes, newestReading);
+
+  return {
+    tool: held.tool,
+    ...Struct.omit(reading, ["account"]),
+    plan: planName(held.tool, reading.plan),
+  };
+}
+
 export const readLimits = Effect.fnUntraced(function* (owner: UserId, online: OnlineMachines) {
   const now = yield* DateTime.now;
   const { accounts } = yield* readAccounts(owner, now);
 
-  return accounts.map((homes): AccountLimits => {
-    const { held, reading } = Array.max(homes, newestReading);
-
-    return {
-      tool: held.tool,
-      ...Struct.omit(reading, ["account"]),
-      plan: planName(held.tool, reading.plan),
-      check: checkOf(homes, online, now),
-      homes: Array.map(homes, ({ machine, held: { home } }) => ({ machine, home })),
-    };
-  });
+  return accounts.map((homes): AccountLimits => ({
+    ...latestReading(homes),
+    check: checkOf(homes, online, now),
+    homes: Array.map(homes, ({ machine, held: { home } }) => ({ machine, home })),
+  }));
 });
 
 export const askForLimits = Effect.fnUntraced(function* (owner: UserId, online: OnlineMachines) {
   const sql = yield* SqlClient.SqlClient;
 
-  yield* sql`select pg_advisory_xact_lock(hashtextextended('limits:' || ${owner},0))`;
-  yield* sql`select id from machines where owner=${owner} order by id for no key update`;
+  yield* lockLimits(sql`owner=${owner}`);
 
   const now = yield* DateTime.now;
   const { machines, accounts } = yield* readAccounts(owner, now);
@@ -372,11 +382,11 @@ export const readPlanLimits = Effect.fnUntraced(function* ({ owner, projects }: 
     return yield* new Denied();
   }
 
-  const accounts = yield* readLimits(owner, new Map());
   const now = yield* DateTime.now;
+  const { accounts } = yield* readAccounts(owner, now);
 
-  return accounts.map((account, index) => ({
-    ...Struct.omit(account, ["homes", "check"]),
+  return accounts.map(latestReading).map((account, index) => ({
+    ...account,
     ...creditsAndResetsAt(account, now.epochMilliseconds),
     accountNumber: index + 1,
     ageSeconds: Math.max(
