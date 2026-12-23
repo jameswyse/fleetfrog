@@ -86,14 +86,16 @@ export function Dialog<M, R>(
                           "flex items-center justify-between gap-4 border-b border-line px-5 py-4",
                         )
                         .children(
-                          p.title(h.h2.class("text-base font-semibold")).children(options.title),
+                          p
+                            .title(h.h2.class("min-w-0 text-base font-semibold wrap-anywhere"))
+                            .children(options.title),
                           options.dismissible !== false &&
                             p
                               .close(
                                 h.button
                                   .attr("aria-label", "Close")
                                   .class(
-                                    "grid size-9 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
+                                    "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink",
                                   ),
                               )
                               .children(Icon(h, X)),

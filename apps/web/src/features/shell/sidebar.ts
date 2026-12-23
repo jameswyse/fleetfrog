@@ -4,6 +4,7 @@ import {
   CirclePlay,
   History,
   KeyRound,
+  LibraryBig,
   MessagesSquare,
   Plug,
   RefreshCw,
@@ -127,6 +128,9 @@ export function sidebar<M>(
     account !== "Open" &&
       link("top", AppRoute.SessionSettings.href(), "Sessions", Icon(h, MessagesSquare)),
     account !== "Open" && link("top", AppRoute.ClientSettings.href(), "Clients", Icon(h, Plug)),
+    admin &&
+      account !== "Open" &&
+      link("top", AppRoute.LibrarySettings.href(), "Library", Icon(h, LibraryBig)),
     admin && link("top", AppRoute.CleanupSettings.href(), "Cleanup", Icon(h, BrushCleaning)),
     admin &&
       link(
