@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
 
 import { PgClient } from "@effect/sql-pg";
-import { Config, Effect, Layer, Option, Runtime, Schema } from "effect";
+import { Config, Effect, Layer, Option, Record, Runtime, Schema } from "effect";
 import { Migrator, SqlClient } from "effect/sql";
 
+import { StartingPage } from "../dashboard/startingPage.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { migrations } from "./migrations/migrations.ts";
 import { logStorageFailure } from "./storageFailure.ts";
@@ -19,7 +20,11 @@ export class InvalidHubSetup extends Schema.TaggedError<
 
 export const migrate = Migrator.make({});
 
-const loader = Migrator.fromRecord(migrations);
+const loader = Migrator.fromRecord(
+  Record.map(migrations, (migration, name) =>
+    Effect.andThen(Effect.logInfo(`Updating the database: ${name}`), migration),
+  ),
+);
 
 const refuseMismatchedDatabase = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -50,6 +55,10 @@ export const Migrations = Layer.effectDiscard(
   migrate({ loader }).pipe(Effect.andThen(refuseMismatchedDatabase)),
 );
 
+const MigrationsBehindStartingPage = Layer.effectDiscard(
+  Effect.scoped(Effect.andThen(Layer.build(StartingPage), Layer.build(Migrations))),
+);
+
 const explain = (message: string) => () => Effect.fail(new InvalidHubSetup({ message }));
 
 const databaseUrl = (variable: string) =>
@@ -68,6 +77,7 @@ To install this version, follow https://github.com/jameswyse/fleetfrog/blob/main
 export const maxMessageSize = 128 * 1024 * 1024;
 
 const withoutCompiling = { jit: "off" };
+const stoppingWithTheHub = { client_connection_check_interval: "10s" };
 
 const createSchema = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -101,7 +111,11 @@ const hubClient = Layer.effectDiscard(createSchema).pipe(
           url: yield* databaseUrl("FLEETFROG_DATABASE_URL"),
           password: Option.getOrUndefined(password),
           maxMessageSize,
-          startupParameters: { ...withoutCompiling, search_path: "hub, public" },
+          startupParameters: {
+            ...withoutCompiling,
+            ...stoppingWithTheHub,
+            search_path: "hub, public",
+          },
           acquireTimeout: "5 seconds",
         });
       }),
@@ -146,7 +160,7 @@ export const DisposableClient = Layer.unwrap(
   }),
 );
 
-export const Database = Migrations.pipe(
+export const Database = MigrationsBehindStartingPage.pipe(
   Layer.provideMerge(
     Layer.unwrap(HubConfig.useSync(({ demo }) => (demo ? DisposableClient : hubClient))),
   ),

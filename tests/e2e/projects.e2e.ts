@@ -13,19 +13,20 @@ testOwner(
   "[deterministic] a slow load keeps one loader from the sign-in check until the page is ready",
   async ({ fleet, browser, screen }) => {
     const session = Promise.withResolvers<void>();
-    const code = Promise.withResolvers<void>();
-    const askedForCode = Promise.withResolvers<void>();
 
     await browser.route(/\/auth\/session$/, async (route) => {
       await session.promise;
       await route.continue();
     });
 
-    await browser.route(/\/assets\/Projects-[^/]*\.js$/, async (route) => {
-      askedForCode.resolve();
-      await code.promise;
-      await route.continue();
-    });
+    await browser.addInitScript(`
+      const answered = Promise.withResolvers();
+      const { send } = WebSocket.prototype;
+      WebSocket.prototype.send = function (data) {
+        answered.promise.then(() => send.call(this, data));
+      };
+      window.letHubAnswer = answered.resolve;
+    `);
 
     const timing = () =>
       browser.evaluate<{ delay: number; startTime: number }>(`() => {
@@ -40,10 +41,10 @@ testOwner(
     expect(first.delay).toBeGreaterThan(0);
 
     session.resolve();
-    await askedForCode.promise;
+    await expect(browser.locator('main [data-loading="page"]')).toBeAttached();
     expect(await timing()).toEqual(first);
 
-    code.resolve();
+    await browser.evaluate("() => window.letHubAnswer()");
     await expect(button(screen, "Create project")).toBeVisible();
     await expect(loader).toBeHidden();
   },

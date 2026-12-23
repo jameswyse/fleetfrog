@@ -107,6 +107,7 @@ ExecStart={}
 Restart=on-failure
 RestartSec=10
 # Stopping with SIGTERM lets running actions finish, after which the agent exits with 130.
+KillMode=mixed
 SuccessExitStatus=130
 
 [Install]
