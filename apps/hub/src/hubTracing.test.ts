@@ -87,7 +87,7 @@ test(
         const steps = ["DashboardSessions.viewer", "MachineStore.find"];
 
         if (request.status.code === 0) {
-          steps.push("MachineStore.rename", "ActivityFeed.recordEvent");
+          steps.push("MachineStore.rename", "AuditLog.record");
         }
 
         assert.deepEqual(children.map((span) => span.name).toSorted(), steps.toSorted());

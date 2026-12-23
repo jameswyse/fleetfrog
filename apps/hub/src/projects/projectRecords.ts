@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
+import { SavedProject } from "@fleetfrog/domain/Project/SavedProject";
 import {
   Conflict,
   CurrentCaller,
@@ -18,16 +19,19 @@ import {
   type RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
+import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
+import { JsonColumn } from "../persistence/database.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { ProjectStore } from "./projectStore.ts";
 
 import type { Statement } from "effect/sql";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { ProjectChange } from "@fleetfrog/protocol/domain/hubEvent";
 
 type Target = typeof RecordTarget.Type;
 
@@ -142,6 +146,32 @@ const requireVersion = Effect.fnUntraced(function* (
   );
 });
 
+const decodeNames = Schema.decodeUnknownEffect(
+  Schema.Tuple([
+    Schema.Struct({ saved: JsonColumn(Schema.Struct({ name: SavedProject.fields.name })) }),
+  ]),
+);
+
+const recordChange = Effect.fnUntraced(function* (
+  caller: CurrentCaller["Service"],
+  projectId: string,
+  change: ProjectChange,
+) {
+  const { owner } = caller;
+  const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
+
+  const [{ saved }] = yield* sql`select saved from projects
+    where owner=${owner} and project_id=${projectId}`.pipe(Effect.flatMap(decodeNames));
+
+  yield* audit.recordForOwner({
+    owner,
+    by: requesterOf(caller),
+    event: { _tag: "ProjectChanged" },
+    detail: { name: saved.name, change },
+  });
+});
+
 export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput) {
   const { projectId, commandId, kind, title, explanation = null, replaces = null } = input;
   const caller = yield* projectAccess(projectId, "write");
@@ -182,6 +212,10 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
     return yield* new Conflict();
   }
 
+  if (!existing) {
+    yield* recordChange(caller, projectId, "RecordAdded");
+  }
+
   return yield* Schema.decodeUnknownEffect(RecordReceipt)({
     projectId,
     commandId,
@@ -190,14 +224,23 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
   });
 }, write);
 
+const decodeStates = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ deleted: Schema.Boolean, confirmed: Schema.Boolean })),
+);
+
 export const manageRecord = Effect.fn("Records.manage")(function* (
   action: "confirm" | "delete",
   target: Target,
 ) {
-  const { owner } = yield* requireOwner;
+  const caller = yield* requireOwner;
+  const { owner } = caller;
   const { projectId, recordId } = target;
   yield* projectAccess(projectId, "write");
   const sql = yield* SqlClient.SqlClient;
+
+  const [before] = yield* sql`select title is null as deleted,confirmed_at is not null as confirmed
+    from project_records where owner=${owner} and project_id=${projectId} and record_id=${recordId}
+    for update`.pipe(Effect.flatMap(decodeStates));
 
   const [updated] = yield* sql`update project_records r set
     ${
@@ -211,6 +254,14 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
 
   if (!updated) {
     return yield* new Conflict();
+  }
+
+  if (action === "confirm" ? !before?.confirmed : !before?.deleted) {
+    yield* recordChange(
+      caller,
+      projectId,
+      action === "confirm" ? "RecordConfirmed" : "RecordDeleted",
+    );
   }
 
   return target;

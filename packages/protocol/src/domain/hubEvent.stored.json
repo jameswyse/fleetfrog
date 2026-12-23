@@ -1,0 +1,257 @@
+{
+  "events": [
+    {
+      "_tag": "MachinePaired",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio"
+    },
+    {
+      "_tag": "MachineRemoved",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio"
+    },
+    {
+      "_tag": "MachineRenamed",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "from": "Studio",
+      "to": "Workshop"
+    },
+    {
+      "_tag": "DiscoveryRootsChanged",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "roots": ["/src"]
+    },
+    {
+      "_tag": "PollingChanged",
+      "patch": {
+        "githubSeconds": 420
+      }
+    },
+    {
+      "_tag": "IntegrationsChanged"
+    },
+    {
+      "_tag": "CleanupChanged",
+      "change": {
+        "branch": "release",
+        "ignored": true
+      }
+    },
+    {
+      "_tag": "CleanupChanged",
+      "change": {
+        "_tag": "Replaced",
+        "ignoredBranches": ["main"]
+      }
+    },
+    {
+      "_tag": "ArchiveFolderChanged",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "folder": null
+    },
+    {
+      "_tag": "ArchiveFolderChanged",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "folder": "/archive"
+    },
+    {
+      "_tag": "RepositoryFolderCreated",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "path": "/src/orchard"
+    },
+    {
+      "_tag": "AgentUpdateStarted",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "version": "1.4.0"
+    },
+    {
+      "_tag": "SessionCollectionChanged",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "tool": "codex",
+      "enabled": true
+    },
+    {
+      "_tag": "LibrarySettingsChanged",
+      "maximumFileBytes": 104857600
+    },
+    {
+      "_tag": "AccountCreated",
+      "userId": "8d3c1a90-2f6b-4e0f-a3c7-5b1e9d7f4a21",
+      "name": "Ada",
+      "role": "user"
+    },
+    {
+      "_tag": "AccountChanged",
+      "userId": "8d3c1a90-2f6b-4e0f-a3c7-5b1e9d7f4a21",
+      "name": "Ada",
+      "fields": ["Name", "Email", "Role", "Password", "Provider", "Tailscale"],
+      "role": "admin"
+    },
+    {
+      "_tag": "AccountCreated",
+      "userId": "8d3c1a90-2f6b-4e0f-a3c7-5b1e9d7f4a21",
+      "name": "Ada",
+      "role": "admin",
+      "roleFrom": "ProviderGroup"
+    },
+    {
+      "_tag": "AccountChanged",
+      "userId": "8d3c1a90-2f6b-4e0f-a3c7-5b1e9d7f4a21",
+      "name": "Ada",
+      "fields": ["Role"],
+      "role": "user",
+      "roleFrom": "ProviderGroup"
+    },
+    {
+      "_tag": "AccountDeleted",
+      "userId": "8d3c1a90-2f6b-4e0f-a3c7-5b1e9d7f4a21",
+      "name": "Ada"
+    },
+    {
+      "_tag": "SignInMethodChanged",
+      "method": "passwords",
+      "enabled": true
+    },
+    {
+      "_tag": "SignInMethodChanged",
+      "method": "provider",
+      "enabled": false
+    },
+    {
+      "_tag": "SignInMethodChanged",
+      "method": "tailscale",
+      "enabled": true
+    },
+    {
+      "_tag": "SignInTurnedOff"
+    },
+    {
+      "_tag": "OidcSettingsChanged",
+      "fields": [
+        "providerName",
+        "issuerUrl",
+        "clientId",
+        "clientSecret",
+        "dashboardUrl",
+        "adminGroup",
+        "requiredGroup"
+      ]
+    },
+    {
+      "_tag": "ProjectCreated"
+    },
+    {
+      "_tag": "ProjectRenamed"
+    },
+    {
+      "_tag": "ProjectChanged"
+    },
+    {
+      "_tag": "ProjectDeleted"
+    },
+    {
+      "_tag": "LibraryVersionSaved"
+    },
+    {
+      "_tag": "LibraryItemChanged"
+    },
+    {
+      "_tag": "LibraryTrashed"
+    },
+    {
+      "_tag": "LibraryRestored"
+    },
+    {
+      "_tag": "LibraryErased"
+    },
+    {
+      "_tag": "ClientConnected",
+      "through": "SignIn"
+    },
+    {
+      "_tag": "ClientConnected",
+      "through": "Token"
+    },
+    {
+      "_tag": "ClientChanged"
+    },
+    {
+      "_tag": "ClientRevoked",
+      "reason": "Owner"
+    },
+    {
+      "_tag": "ClientRevoked",
+      "reason": "SignedOut"
+    },
+    {
+      "_tag": "ClientRevoked",
+      "reason": "CodeReused"
+    },
+    {
+      "_tag": "SessionDeleted"
+    }
+  ],
+  "details": [
+    {},
+    {
+      "name": "Garden",
+      "previousName": "Orchard",
+      "viaClient": "Notebook"
+    },
+    {
+      "name": "Lid drawing",
+      "version": 2
+    },
+    {
+      "name": "Notebook",
+      "sessionAccess": true
+    },
+    {
+      "name": "Garden",
+      "change": "RepositoryLinked"
+    },
+    {
+      "name": "Garden",
+      "change": "RepositoryChanged"
+    },
+    {
+      "name": "Garden",
+      "change": "RepositoryUnlinked"
+    },
+    {
+      "name": "Garden",
+      "change": "ReferenceAdded"
+    },
+    {
+      "name": "Garden",
+      "change": "ReferenceChanged"
+    },
+    {
+      "name": "Garden",
+      "change": "ReferenceRemoved"
+    },
+    {
+      "name": "Garden",
+      "change": "RecordAdded"
+    },
+    {
+      "name": "Garden",
+      "change": "RecordConfirmed"
+    },
+    {
+      "name": "Garden",
+      "change": "RecordDeleted"
+    },
+    {
+      "name": "Lid drawing",
+      "previousName": "Lid",
+      "projectsChanged": true
+    }
+  ]
+}
