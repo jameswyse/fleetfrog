@@ -35,6 +35,7 @@ export const LibraryFilter = Schema.Struct({
   projects: chosen(Project, 2000),
   machines: chosen(Schema.NullOr(MachineId), 256),
   kinds: chosen(LibraryKind, LibraryKind.literals.length),
+  confirmed: Schema.optionalKey(Schema.Boolean),
 });
 export type LibraryFilter = typeof LibraryFilter.Type;
 
@@ -109,7 +110,9 @@ export const LibraryListing = Schema.Struct({
   lead: LibraryFile,
   excerpt: Schema.NullOr(Schema.String),
   preview: Schema.Boolean,
-  result: Schema.NullOr(Schema.Struct({ ...Result.fields, version: Version })),
+  results: Schema.Array(
+    Schema.Struct({ ...Result.fields, version: Version, filesMissing: Schema.Boolean }),
+  ),
 });
 export type LibraryListing = typeof LibraryListing.Type;
 

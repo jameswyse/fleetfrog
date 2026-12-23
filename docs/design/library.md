@@ -34,7 +34,7 @@ FleetFrog doesn't collect files by itself. A document that Claude Code wrote in 
 
 Agents get three tools, on the command line and MCP, with the same access rules as the dashboard.
 
-- **Search** by title, project, type, machine and date, and by the text inside Markdown, HTML and other text files. Results name the item, its latest version and the newest result that points to any version. Text inside PDFs can follow. A search shorter than three characters looks only at titles, and text files over 1 MiB are found by title and file name.
+- **Search** by title, project, type, machine and date, and by the text inside Markdown, HTML and other text files. Results name the item, its latest version, the newest result that points to any version and every result the owner confirmed. A search can ask for only the items with a confirmed result, which finds the version that was tested instead of the newest one. The newest result still appears beside the confirmed ones. Text inside PDFs can follow. A search shorter than three characters looks only at titles, and text files over 1 MiB are found by title and file name.
 - **Read** a version. Text comes back a page at a time and a PNG, JPEG or WebP image up to 3.75 MB comes back as an image over MCP. The command line describes an image, because it can only print text. Anything else returns its details and a download address.
 - **Download** a version to a folder with the command line, with every file under its original name. This is how an agent picks up a model to edit it. MCP returns a short-lived address for the same files.
 
