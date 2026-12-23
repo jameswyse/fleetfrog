@@ -190,7 +190,7 @@ Ctrl+C stops each foreground process. After changing the Rust agent, rebuild it 
 
 `pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how one of the pages looks, run it yourself. It builds the dashboard, starts a demo hub and captures the pages in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts), with its projects in `demoProjectData.ts` and its conversations in `demoSessionData.ts` beside it.
 
-Run `pnpm verify` for formatting, lint, typecheck, builds, and unit tests. [Local end-to-end tests](docs/e2e.md) explains Chromium setup and browser tests against an isolated hub, two native agents, and temporary repositories.
+Run `pnpm verify` for formatting, lint, typecheck, builds, and unit tests. [Local end-to-end tests](docs/e2e.md) explains Chromium setup and browser tests against an isolated hub, two native agents, and temporary repositories. [Measuring the agent](docs/performance.md) explains how to see what a change costs in processor time, memory and disk use.
 
 Describe each change people will notice in a changeset with `pnpm changeset`. [Releasing](docs/releasing.md) explains how changesets become a release.
 
