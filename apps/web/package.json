@@ -20,12 +20,15 @@
   },
   "dependencies": {
     "effect": "catalog:",
-    "lucide": "1.94.0"
+    "lucide": "1.94.0",
+    "pdfjs-dist": "6.5.438",
+    "three": "0.188.0"
   },
   "devDependencies": {
     "@fleetfrog/protocol": "workspace:*",
     "@fleetfrog/testing": "workspace:*",
     "@tailwindcss/vite": "4.3.5",
+    "@types/three": "0.188.0",
     "tailwindcss": "4.3.5",
     "typescript": "catalog:",
     "ubqtest": "catalog:",
