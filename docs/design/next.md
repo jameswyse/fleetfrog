@@ -63,17 +63,23 @@ Decided on 23/12/2026.
 4. **Asking FleetFrog from any agent.** Done in [#170](https://github.com/jameswyse/fleetfrog/pull/170) and [#179](https://github.com/jameswyse/fleetfrog/pull/179). The hub has its own MCP address, so Executor or a cloud agent connects once by signing in, with no install on each machine. An agent looking for earlier work gets a short answer that names the session and links to the right message.
 5. **Timeline of a session.** Done in [#173](https://github.com/jameswyse/fleetfrog/pull/173) and [#187](https://github.com/jameswyse/fleetfrog/pull/187). Beside the conversation, each prompt is a tree of model replies, tool calls and subagents, with a bar for when each ran, how long it took and what it cost. A second view shows the sessions that a session started. The files don't record when a reply starts, so its bar runs from the step before it, and a tool's time includes any wait for approval. It uses only what FleetFrog already collects.
 6. **Library.** Done in [#174](https://github.com/jameswyse/fleetfrog/pull/174), [#175](https://github.com/jameswyse/fleetfrog/pull/175), [#180](https://github.com/jameswyse/fleetfrog/pull/180), [#182](https://github.com/jameswyse/fleetfrog/pull/182), [#185](https://github.com/jameswyse/fleetfrog/pull/185) and [#186](https://github.com/jameswyse/fleetfrog/pull/186). Agents and people save documents, images, video and 3D models, and browse them in FleetFrog or from an agent. The files go in a folder the owner chooses. See [how it works](library.md), including the steps that remain.
+7. **A shorter menu.** Done in [#181](https://github.com/jameswyse/fleetfrog/pull/181) and [#189](https://github.com/jameswyse/fleetfrog/pull/189). The menu is Fleet, Projects, Library, Usage, Sessions, Repos, Activity and Settings. Activity moves into Settings with the audit log below.
+8. **One Trash.** Done in [#189](https://github.com/jameswyse/fleetfrog/pull/189). It opens from the account menu and holds the repositories that admins moved to the trash and the Library items you deleted. Archive is a link from Repos.
 
 ## Agreed and under way
 
 Decided on 23/12/2026. Each has its own pull request.
 
-- **A shorter menu.** Fleet, Projects, Library, Usage, Sessions, Repos and Settings. The order is done in [#181](https://github.com/jameswyse/fleetfrog/pull/181). Cleanup and Activity leave the menu when the next two items replace them.
-- **One Trash.** It opens from the account menu and holds the repositories that admins moved to the trash and the Library items you deleted. Archive stays a link from Repos.
 - **Audit log.** Activity becomes a page in Settings that also records changes to projects, Library items, clients, accounts, sign-in and collection, and keeps them for a year. Admins see that someone changed a project or a Library item, but not its name. The header still shows actions that are running.
 - **Plan limits in full.** The Usage page shows each plan's current name, any credits left and the limit resets available with their expiry dates, wherever the agent's own tools report them.
 - **An easier Usage page.** Costs line up in the table when some prices are missing, the filters run from provider to day, the notes beside the chart move out of its way and the table opens with more columns.
 - **Library items in a chat.** Try one image, one video and one 3D model in T3 Code on a computer and a phone before building the rest. See [showing an item in a chat](library.md#showing-an-item-in-a-chat).
+- **Smaller answers for agents.** An agent can read the one message a search found instead of a page of 20, ask for only the projects that match, and see what each tool returns. The tool definitions get shorter.
+- **The version you confirmed.** An agent asked for "the lid that fitted" finds the exact version of a Library item whose result you confirmed, even when a newer version exists.
+- **Costly sessions, explained.** An agent can see the time, tokens and estimated cost of each prompt in a session, without its text.
+- **Grok Build's plan limit.** The Usage page shows it beside Codex and Claude, read with Grok's own `grok usage` command. A machine without Grok, or where nobody is signed in, shows no row and no error.
+- **Problems agents hit.** Agents often work around a problem in a project without telling anyone, so the next agent meets it again. A third kind of [record](outcomes.md) holds what went wrong, what it cost and the workaround. Agents starting work read the open ones, and you review and close them on the project's page. An agent that hits a known problem adds to its count instead of reporting it again, and a fixed one that happens again reopens.
+- **A FleetFrog skill.** A skill and a few lines for your own global instructions tell agents what FleetFrog can do and which features you want them to use. Neither goes in a project's repository, because other people working on it may not have FleetFrog.
 
 ## Decisions to make first
 
@@ -81,6 +87,7 @@ Most of these change what FleetFrog is, or are hard to take back, so they need a
 
 - **Whether Repos stays.** Projects could take over fetching and pulling, with a group for repositories that have no project. Until that's decided, Repos shows only Git state.
 - **Skills.** Comparing skills across machines needs the agent to read skill folders, which widens what it collects. Start with names and content hashes.
+- **Coding agents on each machine.** Show which coding agents a machine has, their versions and whether someone is signed in, and later install or update them. Until then, each feature that runs one checks for itself.
 - **Work running now.** Collection reports finished lines, so it can say when a session was last active, but not that it's waiting for you.
 - **Export.** A project's links, references, sessions and usage, written by the command line. A documented format is a promise to the people who build on it, so agree on its shape first.
 - **Shared toolbar controls and saved views.** Sessions, Usage, Projects and Fleet each define their own toolbar controls, date ranges and saved views. Sharing them changes how the pages look.
