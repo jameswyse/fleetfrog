@@ -58,7 +58,7 @@ function executorReferences<M>(h: Html.H<M>, ids: ReadonlyArray<string>) {
             "aria-label": `Executor call reference ${index + 1}`,
           })
           .class(
-            "min-h-8 max-w-full rounded-md border border-line bg-fill px-2 font-mono text-base text-ink sm:text-xs",
+            "min-h-8 max-w-full rounded-md border border-line bg-fill px-2 font-mono text-xs text-ink",
           )
           .value(id),
       ),

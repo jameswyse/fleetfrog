@@ -268,7 +268,7 @@ export const ProjectsFromRepositories = Html.component({
                               key === "Enter" && !composing ? Message.ConfirmedSearch() : undefined,
                             { preventDefault: true },
                           )
-                          .class("min-h-10 min-w-0 flex-1 bg-transparent text-base sm:text-sm"),
+                          .class("min-h-10 min-w-0 flex-1 bg-transparent text-sm"),
                       ),
                     h.ul
                       .class(

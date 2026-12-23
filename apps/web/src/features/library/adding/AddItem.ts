@@ -32,7 +32,7 @@ const Message = UiSchema.TaggedEnum({
 const Events = UiSchema.TaggedEnum({ Closed: {}, Added: { item: Id } });
 
 const field =
-  "mt-1.5 block min-h-9 w-full rounded-md border border-line bg-canvas px-2.5 text-base disabled:opacity-60 sm:text-sm";
+  "mt-1.5 block min-h-9 w-full rounded-md border border-line bg-canvas px-2.5 text-sm disabled:opacity-60";
 
 const interruption = "Upload interrupted. Trying again…";
 

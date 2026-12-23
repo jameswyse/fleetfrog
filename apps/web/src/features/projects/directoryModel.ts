@@ -176,4 +176,4 @@ export const primary =
   "inline-flex min-h-9 items-center justify-center gap-2 rounded-md bg-accent px-3 font-medium text-accent-ink hover:bg-accent-hover disabled:opacity-60 aria-disabled:opacity-60";
 
 export const input =
-  "mt-1 block min-h-9 w-full rounded-md border border-ink-muted bg-surface px-2.5 text-base sm:text-sm";
+  "mt-1 block min-h-9 w-full rounded-md border border-ink-muted bg-surface px-2.5 text-sm";

@@ -182,7 +182,7 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
         placeholder: "Search",
         value: search.value,
         maxLength: search.maxLength,
-        className: "text-base max-md:min-w-10 max-md:flex-1 md:w-40 md:text-sm xl:w-56",
+        className: "text-sm max-md:min-w-10 max-md:flex-1 md:w-40 xl:w-56",
         onSearch: search.onSearch,
         onClear: search.onClear,
       }),

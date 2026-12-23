@@ -49,7 +49,7 @@ class Login extends Command.Service<Login>()("web/Login", {
 const emailRef = Html.ref("Email", "input");
 
 const inputClass =
-  "min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-base sm:text-sm aria-invalid:border-danger";
+  "min-h-10 w-full rounded-lg border border-line bg-canvas px-3 text-sm aria-invalid:border-danger";
 
 const Model = Schema.Struct({
   error: Schema.String,

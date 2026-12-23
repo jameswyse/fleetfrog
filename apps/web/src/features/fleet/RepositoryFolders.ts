@@ -329,7 +329,7 @@ export const RepositoryFolders = Html.component({
           ...model,
           id: "new-folder-" + h.props.machine.id,
           label: "New repository folder",
-          placeholder: "Add a folder, such as ~/Code",
+          placeholder: "~/Code",
           input: h.input.ref(input),
           onInput: (value) => FolderMessage.ChangedDraft({ value }),
           onSubmit: FolderMessage.SubmittedFolder(),

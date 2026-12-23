@@ -76,7 +76,7 @@ export const RepositoryPicker = Html.component({
             .children(
               glyph(h, "search"),
               h.input
-                .class("min-h-11 min-w-0 flex-1 bg-transparent text-base sm:text-sm")
+                .class("min-h-11 min-w-0 flex-1 bg-transparent text-sm")
                 .attrs({
                   "aria-label": "Search repositories",
                   type: "search",
