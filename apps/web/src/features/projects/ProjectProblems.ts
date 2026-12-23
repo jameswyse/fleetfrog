@@ -43,7 +43,7 @@ const Message = UiSchema.TaggedEnum({
   LostFocus: {},
   OpenedForm: { editing: Schema.NullOr(ProjectProblem) },
   ClosedForm: {},
-  Saved: { recordId: RecordTarget.fields.recordId, announcement: Schema.String },
+  Saved: { problemId: ProjectProblem.fields.problemId, announcement: Schema.String },
   RequestedDeletion: { problemId: ProjectProblem.fields.problemId },
   Cancelled: {},
   Submitted: change,
@@ -253,7 +253,7 @@ export const ProjectProblems = Html.component({
   model: Schema.Struct({
     announcement: Schema.String,
     closed: Schema.Boolean,
-    added: Schema.NullOr(ProjectProblem.fields.problemId),
+    saved: Schema.Array(ProjectProblem.fields.problemId),
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectProblem) })),
     placed: Schema.Array(
       Schema.Struct({ problemId: ProjectProblem.fields.problemId, amongClosed: Schema.Boolean }),
@@ -274,7 +274,7 @@ export const ProjectProblems = Html.component({
     init: () => ({
       announcement: "",
       closed: false,
-      added: null,
+      saved: [],
       form: null,
       placed: [],
       deleting: null,
@@ -289,11 +289,15 @@ export const ProjectProblems = Html.component({
       OpenedForm: ($, { editing }) =>
         $.evolve({ form: { editing }, announcement: "", error: null }),
       ClosedForm: ($) => $.evolve({ form: null }),
-      Saved: ($, { recordId, announcement: saved }) => {
-        const edited = $.model.form?.editing;
+      Saved: ($, { problemId, announcement: said }) => {
+        const returnTo = $.model.form?.editing ? editButton.at(problemId) : addButton;
 
-        return $.evolve({ form: null, added: recordId, announcement: saved }).run(
-          HtmlCommand.focus(edited ? editButton.at(edited.problemId) : addButton, ({ found }) =>
+        return $.evolve({
+          form: null,
+          saved: [...$.model.saved, problemId],
+          announcement: said,
+        }).run(
+          HtmlCommand.focus(returnTo, ({ found }) =>
             found ? Component.noop : Message.LostFocus(),
           ),
         );
@@ -356,7 +360,7 @@ export const ProjectProblems = Html.component({
         selected !== undefined && h.isRunning(ChangeProblem, { problemId: selected.problemId });
 
       const preview = listed.filter(
-        ({ problemId }, index) => index < previewSize || problemId === model.added,
+        ({ problemId }, index) => index < previewSize || model.saved.includes(problemId),
       );
 
       const shown = model.closed ? [...listed, ...closed] : preview;
@@ -379,7 +383,7 @@ export const ProjectProblems = Html.component({
               .class("scroll-mt-48 font-semibold lg:scroll-mt-20")
               .children("Problems"),
             h.div.class("flex items-center gap-1").children(
-              (listed.length > previewSize ||
+              (listed.length > preview.length ||
                 closed.length > 0 ||
                 listed.some(({ status }) => status !== "open")) &&
                 h.button
@@ -389,7 +393,7 @@ export const ProjectProblems = Html.component({
                   .attr("aria-expanded", model.closed ? "true" : "false")
                   .on("click", Message.ToggledClosed())
                   .children(
-                    listed.length > previewSize
+                    listed.length > preview.length
                       ? model.closed
                         ? "Show fewer"
                         : "Show all"

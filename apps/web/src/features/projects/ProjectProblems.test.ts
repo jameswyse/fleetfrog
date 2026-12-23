@@ -269,7 +269,7 @@ test(
 );
 
 test(
-  "a problem you add shows below the five reported most",
+  "a problem you add stays below the five reported most, whatever you edit next",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* open(
@@ -284,6 +284,18 @@ test(
       yield* TestHost.settle;
       assert.equal(play.root.all(rows).length, 6);
       yield* play.expect(list).toHaveText(/Known problem 4.*The seed fails/su);
+      yield* play.click(button("Show all"));
+      assert.equal(play.root.all(rows).length, 7);
+      yield* play.click(button("Show fewer"));
+
+      for (const title of ["The seed fails", "Known problem 0"]) {
+        yield* play.click(button(`Edit ${title}`));
+        yield* play.type(HtmlLocator.role("textbox", { name: "Workaround" }), "Start it first");
+        yield* play.click(button("Save"));
+        yield* TestHost.settle;
+        yield* play.expect(button(`Edit ${title}`)).toBeFocused();
+        yield* play.expect(list).toHaveText(/The seed fails/u);
+      }
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

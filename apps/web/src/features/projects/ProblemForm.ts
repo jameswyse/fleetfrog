@@ -28,7 +28,7 @@ const Message = UiSchema.TaggedEnum({
 
 const Events = UiSchema.TaggedEnum({
   Closed: {},
-  Saved: { recordId: RecordTarget.fields.recordId, announcement: Schema.String },
+  Saved: { problemId: ProjectProblem.fields.problemId, announcement: Schema.String },
 });
 
 type Wording = Pick<ProjectProblem, "title" | "workaround">;
@@ -155,7 +155,7 @@ export const ProblemForm = Html.component({
       Saved: ($, { recordId }) =>
         $.emit(
           Events.Saved({
-            recordId,
+            problemId: $.props.latest?.problemId ?? recordId,
             announcement: $.props.latest === null ? "Problem added." : "Problem saved.",
           }),
         ),
