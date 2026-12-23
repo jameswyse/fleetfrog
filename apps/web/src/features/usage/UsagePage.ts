@@ -444,11 +444,19 @@ export const UsageView = Html.component({
                   agents.map((agent) =>
                     h.li
                       .key(agent.id ?? "")
-                      .class("grid min-h-7 grid-cols-[1fr_auto_3.5rem] items-center gap-2")
+                      .class(
+                        "grid min-h-7 grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-2",
+                      )
                       .children(
                         h.span
-                          .class("flex items-center gap-2 font-medium whitespace-nowrap")
-                          .children(UsageAgentIcon(h, agent.id, "size-4"), agentName(agent.id)),
+                          .class("flex items-center gap-2 font-medium")
+                          .children(
+                            UsageAgentIcon(h, agent.id, "size-4 shrink-0"),
+                            h.span
+                              .attr("title", agentName(agent.id))
+                              .class("min-w-0 truncate")
+                              .children(agentName(agent.id)),
+                          ),
                         h.span
                           .class("font-semibold tabular-nums")
                           .children(amountText(measure, amountOf(measure, agent), "compact")),

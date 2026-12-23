@@ -224,7 +224,7 @@ testOwner(
     await link(screen, "Settings").click();
     await link(screen, "Sessions").last().click();
     const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
-    const deepseek = machine.getByRole("checkbox", { name: /DeepSeek Harness/ });
+    const deepseek = machine.getByRole("checkbox", { name: /DeepSeek/ });
     await expect(deepseek).toBeChecked();
     await deepseek.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
@@ -264,7 +264,7 @@ testOwner(
       await expect(screen.getByText("Saved")).toBeVisible();
       await browser.reload();
       await expect(grok).not.toBeChecked();
-      await expect(machine.getByRole("checkbox", { name: /DeepSeek Harness/ })).toBeChecked();
+      await expect(machine.getByRole("checkbox", { name: /DeepSeek/ })).toBeChecked();
     } finally {
       index.close();
     }
