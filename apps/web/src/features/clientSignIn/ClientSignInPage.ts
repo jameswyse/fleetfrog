@@ -198,7 +198,7 @@ export const ClientSignInPage = Html.component({
           h.p
             .class("rounded-lg bg-changes-soft p-3 text-changes")
             .children(
-              "Only allow access if you started this connection. If someone sent you this link, close the page so you don't give them access.",
+              "Only allow access if you just started this connection yourself. If someone sent you this link, close the page so you don't give them access.",
             ),
           h.fieldset
             .class("min-w-0")

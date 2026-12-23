@@ -72,10 +72,7 @@ function CreditsFact<M>(h: Html.H<M>, credits: LimitCredits) {
     .class("min-w-0")
     .children(
       FactHeading(h, "Credits", describeBalance(credits)),
-      credits.paying &&
-        h.p
-          .class("text-[0.8125rem]")
-          .children("Using credits because you've reached your plan limit."),
+      credits.paying && h.p.class("text-[0.8125rem]").children("Plan limit reached, using credits"),
     );
 }
 

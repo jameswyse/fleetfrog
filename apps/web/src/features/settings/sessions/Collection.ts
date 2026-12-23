@@ -118,8 +118,7 @@ export const Collection = Html.component({
         children: [
           SettingsRow(h, {
             title: "Machines and agents",
-            description:
-              "Stopping collection keeps existing sessions. For Grok Build, FleetFrog collects prompts, tool inputs and verified final answers from ~/.cursor/projects, including T3 Code sessions. It skips ~/.grok/sessions and omits intermediate text that may contain private reasoning.",
+            description: "Stopping collection keeps existing sessions.",
           }),
           fleet.machines.length === 0
             ? h.p
