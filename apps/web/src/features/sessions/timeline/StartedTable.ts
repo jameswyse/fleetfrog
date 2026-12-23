@@ -85,18 +85,21 @@ function groupHeading<M>(h: Html.H<M>, group: SessionGroup) {
     );
 }
 
+function describeTimes(periods: ReadonlyArray<Period>) {
+  return listed.format(periods.map(({ start, end }) => exactTimes.formatRange(start, end)));
+}
+
 function laneCell<M>(
   h: Html.H<M>,
   group: SessionGroup,
   periods: ReadonlyArray<Period>,
   color: string,
 ) {
-  const when = listed.format(periods.map(({ start, end }) => exactTimes.formatRange(start, end)));
   const origin = group.kind === "dated" ? group.start : 0;
   const length = group.kind === "dated" ? lengthOf(group) : null;
 
-  return h.td.attrs({ role: "cell", title: when || undefined }).children(
-    h.span.class("sr-only").children(when),
+  return h.td.attr("role", "cell").children(
+    h.span.class("sr-only").children(describeTimes(periods)),
     lane(
       h,
       periods.map(({ start, end }) => ({ start: start - origin, end: end - origin })),
@@ -112,7 +115,7 @@ function ownRow<M>(h: Html.H<M>, group: DatedGroup, where: string) {
 
   return h.tr
     .key("this session")
-    .attr("role", "row")
+    .attrs({ role: "row", title: describeTimes(working) || undefined })
     .class(columns + sessionRow)
     .children(
       h.th
@@ -143,12 +146,13 @@ function startedRow<M>(
   const { session, tool, machine, kind, started: count, cost } = started;
   const title = sessionTitle(started);
   const time = ran && lengthOf(ran);
+  const periods = ran === null ? [] : [ran];
   const agent = kind === "subagent" ? `${agentNames[tool]} subagent` : agentNames[tool];
   const params = { session };
 
   return h.tr
     .key(session)
-    .attr("role", "row")
+    .attrs({ role: "row", title: describeTimes(periods) || undefined })
     .class(columns + sessionRow + "hover:bg-surface-raised")
     .children(
       h.th
@@ -181,7 +185,7 @@ function startedRow<M>(
           " ",
           h.span.class(whereLine).children(`${agent} on ${machineName(places, machine)}`),
         ),
-      laneCell(h, group, ran === null ? [] : [ran], "fill-chart-2 stroke-chart-2"),
+      laneCell(h, group, periods, "fill-chart-2 stroke-chart-2"),
       h.td
         .attr("role", "cell")
         .class(numberCell)
