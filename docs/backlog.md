@@ -121,6 +121,7 @@ Agents have the `git`, `cleanup`, `update` and `sessions` tiers.
 
 - **A storage limit for each person.** Every account can save to the Library, and only free disk space limits how much. Let an admin set how much each person can use.
 - **Download a version as one file.** Zip every file in a version, for someone who wants a gallery or a website without opening each file.
+- **Link a result to an older version.** When someone adds a result on a project's page, the form lists each item's latest version only. Let them choose an earlier one, for a result checked before a newer version was saved. Agents can already link any version.
 
 ## Integrations
 
