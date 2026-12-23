@@ -8,7 +8,7 @@ static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
         r"(?x)
         (?P<before>
             ^|[^A-Za-z0-9]|\\[bfnrt]|\\u[0-9A-Fa-f]{4}|%[0-9A-Fa-f]{2}|
-            \[[0-9;?:]+[A-Za-z]|(?:\x1b|\\(?:u001[bB]|x1[bB]|033|e))(?:\[[A-Za-z]|\([A-Z0-9])
+            \[(?:[0-9;?:]+[A-Za-z]|[mK])|(?:\x1b|\\(?:u001[bB]|x1[bB]|033|e))(?:\[[A-Za-z]|\([A-Z0-9])
         )
         (?:
             sk-(?:[a-z_-]*[A-Z0-9][A-Za-z0-9_-]{8}|[a-z]{20})|
@@ -51,7 +51,7 @@ static UNQUOTED_PASSWORD: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&format!(
         r#"(?x)
         (?P<before>(?:{environment})=|--(?:password|passphrase)[\ \t=]+)
-        [{VALUE}--[/.~|\-%]][{VALUE}--[.]]{{9,}}
+        [{VALUE}--[/.~|\-%=]][{VALUE}--[.]]{{9,}}
         (?P<after>[\s"'`\\;&|)]|$)"#
     ))
     .unwrap()
@@ -225,6 +225,7 @@ mod tests {
             "-p, --password string   Password or access token",
             "Use --password instead of -p.",
             "DB_PASSWORD=undefined",
+            "if (DB_PASSWORD==undefined) {",
             "echo PASSWORD=%DB_PASSWORD%",
             "app.config.update(PASSWORD=settings.password)",
             r#""password="+password+"&user="+user"#,
@@ -311,6 +312,11 @@ mod tests {
                 "^[[32m",
                 "ghp_AbCdEf0123456789AbCdEf0123456789abcd",
                 "^[[0m done",
+            ),
+            (
+                "GH_TOKEN=^[[m^[[K",
+                "ghp_AbCdEf0123456789AbCdEf0123456789abcd",
+                "",
             ),
             ("\u{1b}[32mTOKEN=", "hunter2", "\u{1b}[0m done"),
             (
