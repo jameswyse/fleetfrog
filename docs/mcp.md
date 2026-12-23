@@ -85,6 +85,8 @@ Ask the agent about past work in your own words, such as "Which session fixed th
 - `history-session` reads a page of a session from a given message, or only that message with `limit` set to 1.
 - `locate` finds the project for a folder, Git remote or Jira issue, with the decisions and results recorded for it and the number of Library items it has. Set `only` to `projects` to get just the matching IDs and names.
 
+`list`, `read` and these four tools describe the fields they return, so a program that calls them can use one answer in the next call without guessing. Clients on MCP version 2025-03-26 don't get the descriptions, because that version has no place for them.
+
 An agent that can edit projects can also save a decision or result with `record`. [Run a command](cli.md#run-a-command) explains what to record and who can read it.
 
 Search matches a phrase exactly, ignoring case. A word or two that someone probably used works better than a description. `history-sessions` and `history-search` return 10 results unless the agent sets `limit`, up to 50.

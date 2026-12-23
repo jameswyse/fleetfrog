@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeHttpClient } from "@effect/platform-node";
+import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { Effect, Logger, Schema } from "effect";
 import { McpClient, McpProtocol, type McpSchema } from "effect/ai";
 import { SqlClient } from "effect/sql";
@@ -9,7 +10,17 @@ import { assert, test } from "ubqtest";
 import { mcpPath } from "@fleetfrog/protocol/dashboard/clientApi";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { common, correction, folder, header, line, setup, usage } from "../history/testHistory.ts";
+import {
+  common,
+  counts,
+  correction,
+  folder,
+  header,
+  line,
+  setup,
+  usage,
+} from "../history/testHistory.ts";
+import { sessionLibrary } from "../history/testSessions.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
 import { installation } from "./testInstallation.ts";
 
@@ -64,6 +75,20 @@ const startSession = Effect.fnUntraced(function* (url: string, token: string) {
   return { ...bearer(token), "mcp-session-id": session, "mcp-protocol-version": "2025-11-25" };
 });
 
+const validator = new AjvJsonSchemaValidator();
+
+function checkAnswer(tool: McpSchema.Tool, result: McpSchema.CallToolResult) {
+  if (result.isError) {
+    assert.equal(result.structuredContent, undefined);
+  } else if (tool.outputSchema) {
+    const { valid, errorMessage } = validator.getValidator(tool.outputSchema)(
+      result.structuredContent,
+    );
+
+    assert(valid, `${tool.name}: ${errorMessage}`);
+  }
+}
+
 const connect = Effect.fnUntraced(function* (
   env: { readonly FLEETFROG_HUB_URL: string; readonly FLEETFROG_PROJECTS_TOKEN: string },
   protocol: Parameters<typeof McpClient.http>[0]["protocol"] = McpProtocol.v2026_07_28,
@@ -84,7 +109,9 @@ const connect = Effect.fnUntraced(function* (
     const tool = tools.find((item) => item.name === name);
     assert(tool);
 
-    return client.callTool({ tool, arguments: args });
+    return client
+      .callTool({ tool, arguments: args })
+      .pipe(Effect.tap((result) => Effect.sync(() => checkAnswer(tool, result))));
   };
 
   return { tools, call };
@@ -225,12 +252,14 @@ test(
   ),
 );
 
-for (const protocol of [
+const protocols = [
   McpProtocol.v2026_07_28,
   McpProtocol.v2025_11_25,
   McpProtocol.v2025_06_18,
   McpProtocol.v2025_03_26,
-]) {
+];
+
+for (const protocol of protocols) {
   test(
     `an agent finds earlier work over MCP ${protocol.protocolVersion}`,
     liveEffect(() =>
@@ -340,6 +369,123 @@ test(
         from: null,
       });
       assert.match(yield* read({ limit: 1 }), { events: [{ ordinal: 0 }], from: 1, link });
+    }),
+  ),
+);
+
+test(
+  "answers match the result each tool declares, however much the token may see",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const { editor, reader, project, otherProject, record, limitReader } = hub;
+
+      const [starter] = yield* record([
+        { project: otherProject, events: [{ kind: "user", body: "Plan the pond" }] },
+      ]);
+
+      const [session, unplaced] = yield* record([
+        {
+          parent: starter,
+          tool: "claude-code",
+          at: "2026-06-03T09:00:00.000Z",
+          events: [
+            { kind: "user", body: "Drain the pond" },
+            { kind: "call", call: "one", name: "exec_command", body: "drain" },
+            { kind: "result", call: "one", body: "x".repeat(9000) },
+            { kind: "result", call: "two", body: "Unknown call" },
+            { kind: "gap" },
+            { kind: "usage", request: null, last: counts, total: counts },
+          ],
+        },
+        { project: null, repository: null, at: "2026-06-02T09:00:00.000Z" },
+      ]);
+
+      assert(unplaced);
+
+      for (const target of [
+        { _tag: "JiraProject", site: "orchard.example.test", key: "SHOP" },
+        { _tag: "AwsAccount", accountId: "123456789012" },
+      ] as const) {
+        yield* editor.client("AddReference", {
+          projectId: project,
+          linkId: randomUUID(),
+          commandId: randomUUID(),
+          label: "Work",
+          purpose: "",
+          target,
+        });
+      }
+
+      yield* editor.client("Record", {
+        commandId: randomUUID(),
+        projectId: project,
+        kind: "result",
+        title: "The drain works",
+      });
+
+      const connections = yield* Effect.forEach(protocols, (protocol) =>
+        connect(reader.env, protocol).pipe(
+          Effect.map((connection) => ({ protocol, ...connection })),
+        ),
+      );
+
+      for (const { protocol, tools } of connections) {
+        assert.deepEqual(
+          tools.filter(({ outputSchema }) => outputSchema).map(({ name }) => name),
+          protocol === McpProtocol.v2025_03_26
+            ? []
+            : ["list", "locate", "read", "history-sessions", "history-search", "history-session"],
+        );
+      }
+
+      const readAll = Effect.fnUntraced(function* ({ call }: (typeof connections)[number]) {
+        const jira = "SHOP-12";
+        const text = "drain the pond";
+        assert.match(reply(yield* call("list", { name: "Elsewhere" })), { projects: [] });
+        assert.match(reply(yield* call("locate", { jira: "NONE-1" })), { matches: [] });
+        assert.match(reply(yield* call("locate", { jira, only: "projects" })), {
+          matches: [{ projectId: project }],
+        });
+        assert.match(reply(yield* call("locate", { jira })), {
+          matches: [{ references: [{}], records: [{ confirmedAt: null, source: null }] }],
+        });
+        yield* call("list");
+        yield* call("read", { projectId: project });
+        assert.match(reply(yield* call("history-sessions", { text: "nowhere" })), {
+          sessions: [],
+        });
+        assert.match(reply(yield* call("history-search", { text: "nowhere" })), { hits: [] });
+        yield* call("history-session", { session, limit: 1 });
+
+        return {
+          listed: reply(yield* call("history-sessions")),
+          found: reply(yield* call("history-search", { text })),
+          page: reply(yield* call("history-session", { session })),
+          unplaced: yield* call("history-session", { session: unplaced }),
+        };
+      });
+
+      const startedBy = { kind: "subagent", session: starter, title: "Plan the pond" };
+
+      for (const answers of yield* Effect.forEach(connections, readAll)) {
+        assert.match(answers.page, {
+          session: { startedBy },
+          events: [{}, {}, {}, { next: 8192 }, { counterpart: "missing" }, {}, {}],
+        });
+        assert.match(answers.listed, { sessions: [{}, { project: null }, { startedAt: null }] });
+        assert(!answers.unplaced.isError);
+      }
+
+      yield* limitReader([project]);
+      const unknownStarter = { ...startedBy, session: null, title: null };
+
+      for (const answers of yield* Effect.forEach(connections, readAll)) {
+        assert.match(answers.page, { session: { startedBy: unknownStarter } });
+        assert.match(answers.listed, { sessions: [{ startedBy: unknownStarter }] });
+        assert.match(answers.found, { hits: [{ startedBy: unknownStarter }] });
+        assert(answers.unplaced.isError);
+      }
     }),
   ),
 );

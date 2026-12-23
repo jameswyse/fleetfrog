@@ -104,9 +104,7 @@ export const readNames = (client: Client) =>
         readonly project: string | null;
         readonly machine: string | null;
       }) => ({
-        project,
         projectName: (project && projectNames.get(project)) ?? null,
-        machine,
         machineName: (machine && machineNames.get(machine)) ?? null,
       });
     }),
@@ -153,3 +151,16 @@ export const operation = <const Name extends string, A>(
   answeringOperation(name, newIds, description, schema, (client, input, origin) =>
     handle(client, input, origin).pipe(Effect.map((value) => ({ value, image: null }))),
   );
+
+export const typedOperation = <const Name extends string, A, Answered>(
+  name: Name,
+  newIds: ReadonlyArray<keyof A & NewId>,
+  description: string,
+  schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
+  output: Schema.Codec<unknown, Answered>,
+  handle: (
+    client: Client,
+    input: A,
+    origin: string,
+  ) => Effect.Effect<NoInfer<Answered>, ClientFailure>,
+) => ({ ...operation(name, newIds, description, schema, handle), output });
