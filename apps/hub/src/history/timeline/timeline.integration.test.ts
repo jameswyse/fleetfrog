@@ -1063,7 +1063,7 @@ test(
       const { total, prompts } = yield* hub.reader.client("Timeline", { session, order: "cost" });
 
       assert.close(total.cost ?? 0, 0.00036, 1e-10);
-      assert(total.tokens);
+      assert(total.tokens && total.complete);
       assert.match(prompts, [{ tokens: null, cost: null, complete: false }]);
     }),
   ),
@@ -1119,10 +1119,13 @@ test(
       const read = hub.reader.client("Timeline", { session: parent, order: "time" });
 
       yield* hub.usageCounter.countStale;
-      assert.match((yield* read).prompts, [
-        { tokens: tokensOf(1000, 100), complete: true },
-        { tokens: null, cost: null, complete: false },
-      ]);
+      assert.match(yield* read, {
+        total: { tokens: tokensOf(1000, 100), complete: false },
+        prompts: [
+          { tokens: tokensOf(1000, 100), complete: true },
+          { tokens: null, cost: null, complete: false },
+        ],
+      });
 
       const [helper] = yield* hub.record([
         { at: time("10:00:05"), parent, events: [say("10:00:08", "The valve is fine.")] },

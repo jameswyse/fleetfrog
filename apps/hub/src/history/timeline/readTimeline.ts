@@ -5,6 +5,8 @@ import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { addTokens } from "../../usage/modelResponses.ts";
 import { sessionTotals } from "../../usage/sessionTotals.ts";
+import { openSession } from "../openSession.ts";
+import { usageFormats } from "../usageFormats.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
 import { measurePrompts, timeTaken } from "./measurePrompts.ts";
 import { readStartedSessions } from "./readStartedTotals.ts";
@@ -91,6 +93,7 @@ export const readTimeline = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session, order, after, limit = historyPageSize }: HistoryRead["Timeline"],
 ) {
+  const { tool } = yield* openSession(reader, session);
   const { prompts, totals } = yield* measurePrompts(reader, session);
   const { tokens, cost, complete } = yield* sessionTotals(reader, session);
 
@@ -129,6 +132,10 @@ export const readTimeline = Effect.fnUntraced(function* (
     };
   });
 
+  const everyRunReported =
+    usageFormats[tool].scope === "session" ||
+    [...totals.values()].every(({ reported }) => reported);
+
   const ordered = inOrder(measured, order);
   const from = ordered.findIndex(({ ordinal }) => ordinal === after) + 1;
   const page = ordered.slice(from, from + limit);
@@ -136,7 +143,11 @@ export const readTimeline = Effect.fnUntraced(function* (
   return {
     total: {
       prompts: measured.length,
-      ...describeSpent({ known: cost?.known ?? null, tokens, complete }),
+      ...describeSpent({
+        known: cost?.known ?? null,
+        tokens,
+        complete: complete && everyRunReported,
+      }),
     },
     prompts: page,
     after: from + limit < ordered.length ? (page.at(-1)?.ordinal ?? null) : null,
