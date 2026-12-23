@@ -12,8 +12,8 @@ import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
 
-const PairedHub = Layer.effectDiscard(announceAccess).pipe(
-  Layer.provideMerge(Layer.merge(AgentServer, DashboardServer)),
+const PairedHub = Layer.merge(AgentServer, DashboardServer).pipe(
+  Layer.provide(Layer.effectDiscard(announceAccess)),
 );
 
 const DemoHub = DashboardServer.pipe(
