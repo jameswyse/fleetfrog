@@ -9,8 +9,17 @@ import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { SessionOptions } from "./SessionOptions.ts";
-import { lidSession, orchard, snapshot, studio, testSessionHub, workshop } from "./testSessions.ts";
+import {
+  lidSession,
+  orchard,
+  pumpSession,
+  snapshot,
+  studio,
+  testSessionHub,
+  workshop,
+} from "./testSessions.ts";
 
+import type { StartedBy } from "@fleetfrog/protocol/domain/history";
 import type { Project, ProjectCommand } from "@fleetfrog/protocol/projects";
 
 const pump = { key: "remote:example.test/pump", label: "example.test/pump" };
@@ -31,7 +40,15 @@ const folderElsewhere: Project["references"] = [
   },
 ];
 
-const openMove = Effect.fnUntraced(function* (lostAnswers = 0, delay: Duration.Input = 0) {
+const openOptions = Effect.fnUntraced(function* ({
+  lostAnswers = 0,
+  delay = 0,
+  startedBy = null,
+}: {
+  readonly lostAnswers?: number;
+  readonly delay?: Duration.Input;
+  readonly startedBy?: StartedBy | null;
+}) {
   const commands: Array<ProjectCommand> = [];
   const hub = yield* testSessionHub;
   const { session } = yield* hub.request((client) => client("Outline", { session: lidSession }));
@@ -65,7 +82,7 @@ const openMove = Effect.fnUntraced(function* (lostAnswers = 0, delay: Duration.I
   const propsWith = (workshopChanges: Partial<Project>, current: string | null = null) => ({
     owner: "tester",
     id: lidSession,
-    session: { ...session, repository: pump.key, project: current },
+    session: { ...session, repository: pump.key, project: current, startedBy },
     snapshot: {
       ...snapshot,
       projects: snapshot.projects.map((project) =>
@@ -83,9 +100,6 @@ const openMove = Effect.fnUntraced(function* (lostAnswers = 0, delay: Duration.I
   });
 
   yield* play.click(button("Session options"));
-  yield* play.click(button("Move to a project…"));
-
-  yield* play.change(HtmlLocator.role("combobox", { name: "Project" }), { value: orchard });
 
   const refreshInto = Effect.fnUntraced(function* (project: string) {
     play.root.setProps(propsWith({}, project));
@@ -96,6 +110,35 @@ const openMove = Effect.fnUntraced(function* (lostAnswers = 0, delay: Duration.I
 
   return { play, changeWorkshop, refreshInto, commands, moves };
 });
+
+const openMove = Effect.fnUntraced(function* (lostAnswers: number = 0, delay: Duration.Input = 0) {
+  const opened = yield* openOptions({ lostAnswers, delay });
+  yield* opened.play.click(button("Move to a project…"));
+
+  yield* opened.play.change(HtmlLocator.role("combobox", { name: "Project" }), { value: orchard });
+
+  return opened;
+});
+
+test(
+  "a subagent follows the session that started it, and can only be moved while that one is missing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const missing = yield* openOptions({
+        startedBy: { kind: "subagent", session: null, title: null },
+      });
+
+      assert(missing.play.root.query(button("Move to a project…")));
+
+      const held = yield* openOptions({
+        startedBy: { kind: "subagent", session: pumpSession, title: "Which pump?" },
+      });
+
+      assert(held.play.root.query(button("Delete session…")));
+      assert.equal(held.play.root.query(button("Move to a project…")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "moving a session without a project links its repository, and a retry repeats the same command",

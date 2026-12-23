@@ -17,7 +17,7 @@ import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { loadedPlaces, noText } from "./sessionList.ts";
 import {
   isSearchable,
-  ListSessions,
+  ListStarted,
   refreshSessions,
   SessionFilter,
   Today,
@@ -67,12 +67,12 @@ export const StartedSessions = Html.component({
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
     started: {
-      query: ListSessions,
+      query: ListStarted,
       args: ({ props: { owner, purges, session, filter } }) => ({
         owner,
         purges,
-        text: noText,
-        filter: { ...filter, startedBy: session },
+        session,
+        filter,
       }),
     },
   },
@@ -107,16 +107,26 @@ export const StartedSessions = Html.component({
               onToggle: (id) => Message.Toggled({ session: id }),
             }),
           )
-        : failure === undefined &&
-          Array.from({ length: Math.min(expected, mostPerPage + 1) }, (_, index) =>
+        : Array.from({ length: Math.min(expected, mostPerPage + 1) }, (_, index) =>
             h.li
               .key(`loading-${index}`)
-              .class(indent + "h-(--nested-row)")
+              .class(indent + "min-h-(--nested-row)")
               .children(
                 index === 0 &&
-                  h.span
+                  h.div
                     .class(row + nestingAt(depth).row)
-                    .children(Spinner(h), "Loading sessions…"),
+                    .children(
+                      failure === undefined
+                        ? [Spinner(h), "Loading sessions…"]
+                        : [
+                            h.p
+                              .attr("role", "alert")
+                              .children(describeFailure(failure, "load sessions")),
+                            Button(h, { size: "compact", onPress: Message.Retried() }).children(
+                              "Try again",
+                            ),
+                          ],
+                    ),
               ),
           );
 
@@ -131,20 +141,6 @@ export const StartedSessions = Html.component({
         )
         .children(
           rows,
-          failure !== undefined &&
-            h.li
-              .key("failure")
-              .class(indent)
-              .children(
-                h.div
-                  .class(row + nestingAt(depth).row)
-                  .children(
-                    h.p.attr("role", "alert").children(describeFailure(failure, "load sessions")),
-                    Button(h, { size: "compact", onPress: Message.Retried() }).children(
-                      "Try again",
-                    ),
-                  ),
-              ),
           loaded &&
             more._tag !== "End" &&
             h.li
@@ -176,7 +172,7 @@ export const StartedSessions = Html.component({
         );
     },
   })
-  .pipe(Component.provide([LiveProjects.layer, Today.layer, ListSessions.layer]));
+  .pipe(Component.provide([LiveProjects.layer, Today.layer, ListStarted.layer]));
 
 interface Branch<M> extends Omit<Parameters<typeof sessionLink<M>>[2], "depth"> {
   readonly owner: string;

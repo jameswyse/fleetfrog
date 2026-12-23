@@ -295,7 +295,7 @@ export const testSessionHub = Effect.gen(function* () {
       ),
       RecentSessions: answer("RecentSessions", ({ project }) =>
         Effect.map(allowed, (items) =>
-          items.filter((item) => item.project === project && item.startedBy === null),
+          items.filter((item) => item.project === project && item.startedBy?.kind !== "subagent"),
         ),
       ),
       SessionCounts: answer("SessionCounts", () =>
