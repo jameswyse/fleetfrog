@@ -43,5 +43,5 @@ const upgraded = install("upgraded", image, composeFile);
 
 await step("The new version kept them, and the owner's sign-in", async () => {
   upgraded.start();
-  await checkOrchard(upgraded, orchard);
+  await checkOrchard(upgraded, orchard, 1);
 });

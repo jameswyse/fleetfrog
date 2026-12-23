@@ -93,17 +93,27 @@ export async function plantOrchard(hub: Installation) {
 
 export type Orchard = Awaited<ReturnType<typeof plantOrchard>>;
 
-export async function checkOrchard(hub: Installation, { cookie, creation }: Orchard) {
+export async function checkOrchard(
+  hub: Installation,
+  { cookie, creation }: Orchard,
+  revision: number,
+) {
+  const { projectId } = creation;
+  const nameAt = (saved: number) => (saved === 1 ? creation.name : `${creation.name} ${saved}`);
+
   const item = await asOwner(hub, cookie, (client) =>
     Effect.gen(function* () {
       const [project] = (yield* client("ReadProjects", {})).projects;
-      assert.equal(project?.projectId, creation.projectId);
+      assert.deepEqual(
+        [project?.projectId, project?.revision, project?.name],
+        [projectId, revision, nameAt(revision)],
+        "The project isn't as it was saved",
+      );
 
       const receipt = yield* client("Create", creation);
       assert.deepEqual([receipt.status, receipt.revision], ["Saved", 1], "The receipt was lost");
 
-      const { projectId, revision } = project;
-      const edit = { projectId, revision, commandId: randomUUID(), name: `Orchard ${revision}` };
+      const edit = { projectId, revision, commandId: randomUUID(), name: nameAt(revision + 1) };
       assert.equal((yield* client("Rename", edit)).revision, revision + 1);
 
       const { items } = yield* client("LibraryItems", { sort: { by: "saved", descending: true } });

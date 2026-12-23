@@ -26,11 +26,14 @@ const orchard = await step("Its owner set up an account and saved a project and 
 await using _machine = await pairMachine(hub, orchard, directory);
 await step("A machine paired and connected", () => machineConnects(hub, orchard));
 
-for (const service of ["hub", "postgres"]) {
+for (const [service, revision] of [
+  ["hub", 1],
+  ["postgres", 2],
+] as const) {
   hub.compose(["kill", service]);
   await step(`The installation recovered from a killed ${service}`, async () => {
     hub.start();
-    await checkOrchard(hub, orchard);
+    await checkOrchard(hub, orchard, revision);
     await machineConnects(hub, orchard);
   });
 }
@@ -80,6 +83,6 @@ await step("A second installation restored the backup", async () => {
   reviewRestoredAccess(restored);
   restored.start();
   const signedInAgain = { ...orchard, cookie: await recoverOwner(restored) };
-  await checkOrchard(restored, signedInAgain);
+  await checkOrchard(restored, signedInAgain, 3);
   await machineConnects(restored, signedInAgain);
 });

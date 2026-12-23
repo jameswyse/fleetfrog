@@ -101,7 +101,6 @@ jobs:
           workspaces: apps/agent -> target
       - run: pnpm test:unit --filter=@fleetfrog/agent
 
-  # Builds the image, then installs it with compose.yaml, kills it, and restores a backup of it.
   hub-image:
     name: Hub image
     runs-on: ubuntu-24.04
