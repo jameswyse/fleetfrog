@@ -40,6 +40,7 @@ import {
   SearchAnswer,
   SessionAnswer,
   SessionsAnswer,
+  TimelineAnswer,
 } from "./toolAnswers.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -81,6 +82,9 @@ const sessionLink = (
   session: string,
   match?: { readonly ordinal: number; readonly offset: number },
 ) => `${origin}/sessions/${session}${match ? `?at=${match.ordinal}&offset=${match.offset}` : ""}`;
+
+const timelineLink = (origin: string, session: string, ordinal: number) =>
+  `${sessionLink(origin, session)}?view=timeline&at=${ordinal}`;
 
 function withNextOffset(event: (typeof SessionPage.Type.events)[number], start: number) {
   const next = start + windowSize;
@@ -357,6 +361,29 @@ export const operations = [
             session,
             from > 0 || offset ? { ordinal: from, offset: offset ?? 0 } : undefined,
           ),
+        })),
+      ),
+  ),
+  typedOperation(
+    "history-timeline",
+    [],
+    "Find which prompts made a session slow or costly, without its text. Lists each prompt, costliest first, with its start, duration, tokens and estimated cost. Set order to sort by tokens, duration or time instead. Unknown figures come last. total covers the whole session. A prompt's figures include the subagents it started. Its duration includes waits for approval. started lists up to five of the sessions a prompt started, costliest first, and startedCount counts them all. A subagent that a later prompt continued is listed under each one, with what it used there. A session of kind app, started through an app such as T3 Code, isn't in the prompt's figures or total. Its complete can miss unreported usage. Pass a started session as session to see its own prompts and check. Costs are estimates in US dollars at API list prices, not charges. complete is false when an entry has no tokens, a subagent in it worked without reporting any, or a model has no known price. It can't show when only some of a prompt's replies went unreported. total is complete only when every prompt that did any work is. Prompts copied into a forked session count only in the original, and Grok Build reports usage for the whole session only. Neither kind of prompt has figures, so those totals aren't marked complete. link opens the prompt in the dashboard. To read a prompt, pass its ordinal as from to history-session. Returns up to 10 prompts unless you set limit, at most 50. Pass after with the same order for the next page.",
+    Schema.Struct({
+      ...HistoryRead.Timeline.fields,
+      order: Schema.optionalKey(HistoryRead.Timeline.fields.order),
+    }),
+    TimelineAnswer,
+    (client, input, origin) =>
+      client("Timeline", { order: "cost", limit: defaultLimit, ...input }).pipe(
+        requestResult,
+        Effect.map(({ total, prompts, after }) => ({
+          total,
+          prompts: prompts.map(({ duration, ...prompt }) => ({
+            ...prompt,
+            durationMs: duration,
+            link: timelineLink(origin, input.session, prompt.ordinal),
+          })),
+          after,
         })),
       ),
   ),

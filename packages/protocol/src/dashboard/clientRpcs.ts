@@ -14,6 +14,7 @@ import {
   SessionMatches,
   SessionOutline,
   SessionPage,
+  SessionTimeline,
   StartedTotals,
 } from "../domain/history.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
@@ -311,6 +312,10 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("PromptSteps", {
     payload: HistoryRead.PromptSteps,
     success: PromptSteps,
+  }),
+  Rpc.make("Timeline", {
+    payload: HistoryRead.Timeline,
+    success: SessionTimeline,
   }),
   Rpc.make("Search", {
     payload: HistoryRead.Search,

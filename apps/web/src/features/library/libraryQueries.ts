@@ -1,5 +1,4 @@
 import { Effect, Option, Redacted, Schema } from "effect";
-import { HttpClient, HttpClientRequest } from "effect/http";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query } from "effect/ui";
 
@@ -7,7 +6,6 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import {
   LibraryCounts,
-  libraryFileAddress,
   LibraryCursor,
   LibraryFilter,
   LibraryItem,
@@ -20,6 +18,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { SearchText } from "../sessions/sessionQueries.ts";
+import { ReadText } from "./preview/ReadText.ts";
 
 import type { RpcClientError } from "effect/rpc";
 
@@ -139,46 +138,6 @@ export class ReadTrash extends Query.Service<ReadTrash>()("Library/trash", {
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner }) => read(owner, (client) => client("LibraryTrash", {}))),
-  );
-}
-
-export const shownTextBytes = 512 * 1024;
-
-export class FileUnread extends Schema.TaggedError<FileUnread, { readonly brand: unique symbol }>()(
-  "FileUnread",
-  { cause: Schema.Defect() },
-) {}
-
-export class ReadText extends Query.Service<ReadText>()("Library/text", {
-  args: { item: Schema.String, version: Schema.Int, path: Schema.String, size: Schema.Int },
-  success: Schema.String,
-  error: FileUnread,
-  staleTime: "Infinity",
-  idleTimeToLive: 0,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(HttpClient.HttpClient, (http) => {
-      const client = HttpClient.filterStatusOk(http);
-
-      return Effect.fnUntraced(
-        function* ({ item, version, path, size }) {
-          if (size === 0) {
-            return "";
-          }
-
-          const request = HttpClientRequest.get(libraryFileAddress(item, version, path)).pipe(
-            HttpClientRequest.setHeader("range", `bytes=0-${shownTextBytes - 1}`),
-          );
-
-          const response = yield* client.execute(request);
-          const text = yield* response.text;
-
-          return size > shownTextBytes ? text.replace(/\uFFFD$/u, "") : text;
-        },
-        Effect.timeout("30 seconds"),
-        Effect.mapError((cause) => new FileUnread({ cause })),
-      );
-    }),
   );
 }
 

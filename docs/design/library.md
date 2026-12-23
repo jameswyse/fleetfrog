@@ -1,6 +1,6 @@
 # Library
 
-Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). The [first step](#order-of-work) is done.
+Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). The [first two steps](#order-of-work) are done.
 
 ## What you get
 
@@ -44,15 +44,15 @@ An agent that finds a project with `locate` also learns how many items it has, s
 
 [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps) is an open standard that lets an MCP tool show a small page beside its result. [T3 Code supports it](https://github.com/pingdotgg/t3code/blob/main/docs/user/html-renders.md) with Codex and Claude Code, on web, desktop and mobile. Other clients that support the standard should work too, so FleetFrog needs nothing written for T3 Code.
 
-A `show` tool opens one item in the chat: the document, gallery, video or a 3D model you can turn, with its title, version and a link to FleetFrog. An agent that saves something can show it straight away, and an agent asked for "the lid that fitted" can show that version. A client without the standard gets the title and link as text.
+`library-show` opens one item in the chat: the document, gallery, video or a 3D model you can turn, with its title, version and a link to FleetFrog. An agent that saves something can show it straight away, and an agent asked for "the lid that fitted" can show that version. A client without the standard gets the title and link as text.
 
-Effect's MCP server can declare these pages. The page is a small viewer from FleetFrog, and the item's files load from the hub, which has three effects:
+The page that the client keeps is a few lines that load a viewer from the hub at `/chat/viewer.js`. The viewer uses the same previews as the Library page, and an old chat always opens the current one. The item's files load from the hub too, so the device showing the chat must be able to reach it.
 
-- The device showing the chat must be able to reach the hub.
-- T3 Code limits a page to 5 MB, but that applies to the viewer and not to the item.
-- The addresses in a chat expire. An old chat should say so and link to the item instead of showing a broken preview.
-
-Try this first with one image, one video and one model in T3 Code on a computer and a phone. T3 Code has an [open report](https://github.com/pingdotgg/t3code/issues/43982) that pages using WebAssembly fail to start, which could affect a viewer for STEP files.
+- **The files' address travels beside the result, in `_meta`**, where the client passes it to the page and not to the agent. It opens one version for an hour.
+- **`library-show-files` gives the page a new address.** It uses the access of the client that showed the item. Clients that support MCP Apps offer it to the page and not to the agent. In any other client, an agent that calls it gets nothing that `library-download` wouldn't give it. Its name follows the name the client gave `library-show`, because Executor adds a prefix to both. T3 Code refuses the call once it has stopped an idle agent, so the first address matters.
+- **When neither works, the viewer says so and links to the item.** A viewer that can't read an old result does the same.
+- **An item's code never runs.** T3 Code gives the page a sandboxed frame with no origin and lets it load only from the hub. The viewer shows HTML as source, draws SVGs as images and never adds HTML from a Markdown file to the page. Links open through the client after a click.
+- **Any site can load the viewer's own files and a download address**, because the frame has no origin to name. The viewer's files are the same for everyone, and a download address already works without signing in. Nothing else on the hub allows it.
 
 ## Where the files go
 

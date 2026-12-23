@@ -173,6 +173,18 @@ fleetfrog-cli history-sessions --started-by "$session"
 
 Only the first page of `history-session` includes `usage` for the whole session. Leave out `--from` and `--offset` to get it. Add `input`, `cacheRead`, `cacheWrite` and `output` for the total. Input excludes cache reads and writes. Output includes reasoning. Use `history-usage` for totals across sessions so a response copied into a fork counts once.
 
+Find the prompts that made a session slow or costly:
+
+```sh
+fleetfrog-cli history-timeline --session "$session"
+```
+
+It lists the 10 costliest prompts, without their text. Set `--order` to `tokens`, `duration` or `time` to sort them another way, and `--limit` for up to 50. Pass the returned `after` value as `--after`, with the same order, for the next page. `durationMs` includes the time spent waiting for approval. Costs are estimates in US dollars at API list prices, and `complete` is false when an entry has no tokens, a subagent in it worked without reporting any, or a model has no known price. It can't show when only some of a prompt's replies went unreported. The `total` is complete only when every prompt that did any work is.
+
+Prompts copied into a forked session have no tokens or cost there, because their usage counts in the original session. Grok Build prompts have none either, because Grok Build reports usage for the whole session. Both kinds of session still have a `total`, but its `complete` is false.
+
+A prompt's figures include the subagents it started. `started` lists its five costliest started sessions, and `startedCount` counts them all. A subagent that a later prompt continued is listed under each one, with what it used there and when that part began. A session with the kind `app` was started through an app such as T3 Code, and its usage isn't in the prompt's figures or the session's `total`. Its `complete` can be true even if a prompt inside it reported no usage. To check, pass a started session's ID as `--session` and see its own prompts. To read a prompt, pass its `ordinal` to `history-session` as `--from`.
+
 Run `fleetfrog-cli plan-limits` or use the `plan-limits` MCP tool to see the latest reading for each account from the past week. Filter with `--agent codex`, `--agent claude-code` or `--agent grok-build`. Check `ageSeconds` before relying on `usedPercent`. If the provider gives a reset time, `resetsAt` shows it in UTC. A Codex account with credits also has `credits`. `balance` counts credits, not money, and `paying` is true once included use has run out and credits pay for further work. `resets` lists the limit resets you can still use, with when each expires. Claude Code and Grok Build don't report resets, so theirs never appear. `payAsYouGo` appears when a Claude Code or Grok Build account can pay for extra use with money. `used` is what it has spent and `limit` is its spending limit, or null when there is none or it wasn't reported. Both are in `currency`. Account numbers distinguish accounts within one result and can change between calls.
 
 With an [editor grant](design/projects-prototype.md#try-a-reader-and-an-editor-across-all-projects), you can also run `fleetfrog-cli create --name Orchard`. Editors can change all projects. Run `fleetfrog-cli rename --help` for the flags to rename one.

@@ -1,0 +1,280 @@
+import { Effect, Latch, Layer, Queue, Ref, Stream } from "effect";
+import { HttpClient, HttpClientResponse } from "effect/http";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { ChatHost, HostRefused, HostUpdate } from "./ChatHost.ts";
+import { ChatViewer } from "./ChatViewer.ts";
+
+const item = "c1f9f1a2-51a5-4f0e-8f0c-000000000001";
+const link = `https://hub.example.test/library/${item}/versions/2`;
+const first = "https://hub.example.test/library-downloads/first";
+const second = "https://hub.example.test/library-downloads/second";
+
+const visible = { item, version: 2, title: "Pump report", kind: "document", link };
+
+const textFile = (path: string) => ({ path, size: 24, mediaType: "text/plain", missing: false });
+
+const filesAt = (address: string) => ({
+  address,
+  lead: textFile("costs.txt"),
+  files: [textFile("costs.txt"), textFile("order.txt"), textFile("pumps.txt")],
+  fileCount: 3,
+});
+
+const directResult = {
+  content: [{ type: "text", text: JSON.stringify(visible) }],
+  structuredContent: visible,
+  _meta: { "fleetfrog.dev/library-files": filesAt(first) },
+};
+
+const executorResult = {
+  content: [{ type: "text", text: JSON.stringify(visible) }],
+  structuredContent: visible,
+};
+
+const openedAgain = { structuredContent: filesAt(second) };
+
+const inline = (tool: string | null) =>
+  HostUpdate.ChangedHost({ tool, filled: false, canFill: true });
+
+const openChat = Effect.fnUntraced(function* ({
+  answers = {},
+  readable = [first, second],
+}: {
+  readonly answers?: Readonly<Record<string, typeof openedAgain>>;
+  readonly readable?: ReadonlyArray<string>;
+}) {
+  const updates = yield* Queue.unbounded<HostUpdate>();
+  const calls = yield* Ref.make<ReadonlyArray<unknown>>([]);
+  const answering = yield* Latch.make(true);
+
+  const host = ChatHost.of({
+    updates: Stream.fromQueue(updates),
+    callTool: Effect.fnUntraced(function* (name, input) {
+      yield* Ref.update(calls, (made) => [...made, { name, ...input }]);
+      yield* answering.await;
+
+      return name in answers ? answers[name] : yield* new HostRefused();
+    }),
+    fillScreen: Effect.fnUntraced(function* (filled) {
+      yield* Ref.update(calls, (made) => [...made, { filled }]);
+      yield* Queue.offer(updates, HostUpdate.ChangedHost({ tool: null, filled, canFill: true }));
+    }),
+  });
+
+  const files = HttpClient.make((request, url) => {
+    const found = readable.some((address) => url.href.startsWith(`${address}/`));
+
+    return Effect.succeed(
+      HttpClientResponse.fromWeb(
+        request,
+        found
+          ? new Response(`Read from ${url.pathname}`)
+          : new Response("No such file.", { status: 404 }),
+      ),
+    );
+  });
+
+  const context = yield* Layer.build(
+    Layer.merge(Layer.succeed(ChatHost, host), Layer.succeed(HttpClient.HttpClient, files)),
+  );
+
+  const play = yield* HtmlPlay.make(ChatViewer, {}).pipe(Effect.provide(context));
+
+  const send = Effect.fnUntraced(function* (...sent: ReadonlyArray<HostUpdate>) {
+    yield* Queue.offerAll(updates, sent);
+    yield* TestHost.settle;
+  });
+
+  return { play, send, answering, calls: Ref.get(calls) };
+});
+
+const gave = (result: unknown) => HostUpdate.GaveResult({ result });
+const button = (name: string) => HtmlLocator.role("button", { name });
+const itemLink = HtmlLocator.role("link", { name: "Open in FleetFrog" });
+
+test(
+  "an item opens from the address beside its result, and its files are a step apart",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, calls } = yield* openChat({});
+      yield* send(inline("library-show"), gave(directResult));
+
+      yield* play.expect(Locator.text("Read from /library-downloads/first/costs.txt")).toExist();
+      yield* play.expect(Locator.text("Version 2 · 1 of 3 · costs.txt")).toExist();
+      yield* play.expect(itemLink).toHaveAttribute("href", link);
+
+      yield* play.click(button("Previous file"));
+      yield* play.expect(Locator.text("Read from /library-downloads/first/pumps.txt")).toExist();
+      yield* play.click(button("Next file"));
+      yield* play.click(button("Next file"));
+      yield* play.expect(Locator.text("Version 2 · 2 of 3 · order.txt")).toExist();
+      assert.deepEqual(yield* calls, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "through Executor, the page asks for its files with the prefix of the tool that opened it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, calls } = yield* openChat({
+        answers: { "fleetfrog.library-show-files": openedAgain },
+      });
+
+      yield* send(inline("fleetfrog.library-show"), gave(executorResult));
+
+      yield* play.expect(Locator.text("Read from /library-downloads/second/costs.txt")).toExist();
+      assert.deepEqual(yield* calls, [{ name: "fleetfrog.library-show-files", item, version: 2 }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a page that learns its tool's name late asks again with it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, calls } = yield* openChat({
+        answers: { "fleetfrog.library-show-files": openedAgain },
+      });
+
+      yield* send(inline(null), gave(executorResult));
+      yield* play.expect(Locator.text("Pump report")).toExist();
+      yield* play.expect(itemLink).toHaveAttribute("href", link);
+      yield* play.expect(button("Try again")).toExist();
+
+      yield* send(inline("fleetfrog.library-show"));
+      yield* play.expect(Locator.text("Read from /library-downloads/second/costs.txt")).toExist();
+      assert.deepEqual(yield* calls, [
+        { name: "library-show-files", item, version: 2 },
+        { name: "fleetfrog.library-show-files", item, version: 2 },
+      ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file whose address stopped working opens from a new one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, calls } = yield* openChat({
+        answers: { "library-show-files": openedAgain },
+        readable: [second],
+      });
+
+      yield* send(inline("library-show"), gave(directResult));
+      yield* play.expect(Locator.text("Read from /library-downloads/second/costs.txt")).toExist();
+      assert.equal((yield* calls).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file chosen while a new address is on its way opens from that address",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, answering, calls } = yield* openChat({
+        answers: { "library-show-files": openedAgain },
+        readable: [second],
+      });
+
+      yield* answering.close;
+      yield* send(inline("library-show"), gave(directResult));
+      yield* play.click(button("Next file"));
+      yield* answering.open;
+      yield* TestHost.settle;
+
+      yield* play.expect(Locator.text("Read from /library-downloads/second/order.txt")).toExist();
+      assert.equal((yield* calls).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file that never opens is asked for once more, then only when the person tries again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, calls } = yield* openChat({
+        answers: { "library-show-files": openedAgain },
+        readable: [],
+      });
+
+      yield* send(inline("library-show"), gave(directResult));
+      yield* play.expect(button("Try again")).toExist();
+      yield* play.expect(itemLink).toExist();
+      assert.equal((yield* calls).length, 1);
+
+      yield* play.click(button("Try again"));
+      yield* play.expect(button("Try again")).toExist();
+      assert.equal((yield* calls).length, 2);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file opens from its first address again when the hub is back and the agent has stopped",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const readable: Array<string> = [];
+      const { play, send, calls } = yield* openChat({ readable });
+      yield* send(inline("library-show"), gave(directResult));
+      yield* play.expect(button("Try again")).toExist();
+
+      readable.push(first);
+      yield* play.click(button("Try again"));
+      yield* play.expect(Locator.text("Read from /library-downloads/first/costs.txt")).toExist();
+      assert.equal((yield* calls).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a result this viewer doesn't understand still gives the title and link",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, calls } = yield* openChat({});
+      const later = { title: "Pump tour", link, scenes: [{ name: "Shed" }] };
+      yield* send(inline("library-show"), gave({ structuredContent: later }));
+
+      yield* play.expect(Locator.text("Pump tour")).toExist();
+      yield* play.expect(itemLink).toHaveAttribute("href", link);
+      assert.deepEqual(yield* calls, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item the hub refuses to show gives its reason",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, calls } = yield* openChat({});
+      const refusal = { reason: "LibraryItemMissing", message: "That item isn’t in the Library." };
+
+      yield* send(
+        inline("library-show"),
+        gave({ isError: true, content: [{ type: "text", text: JSON.stringify(refusal) }] }),
+      );
+
+      yield* play.expect(Locator.text("That item isn’t in the Library.")).toExist();
+      assert.deepEqual(yield* calls, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the item fills the screen and goes back",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, calls } = yield* openChat({});
+      yield* send(inline("library-show"), gave(directResult));
+      yield* play.click(button("Fill the screen"));
+      yield* play.click(button("Leave full screen"));
+      yield* play.expect(button("Fill the screen")).toExist();
+      assert.deepEqual(yield* calls, [{ filled: true }, { filled: false }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

@@ -1,9 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { NodeHttpClient } from "@effect/platform-node";
-import { AjvJsonSchemaValidator } from "@modelcontextprotocol/client/validators/ajv";
 import { Effect, Logger, Schema } from "effect";
-import { McpClient, McpProtocol, type McpSchema } from "effect/ai";
+import { McpProtocol } from "effect/ai";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -23,6 +21,7 @@ import {
 import { sessionLibrary } from "../history/testSessions.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
 import { installation } from "./testInstallation.ts";
+import { bearer, connect, reply } from "./testMcpClient.ts";
 
 const initialize = {
   jsonrpc: "2.0",
@@ -63,8 +62,6 @@ const send = Effect.fnUntraced(function* (
   };
 });
 
-const bearer = (token: string) => ({ authorization: `Bearer ${token}` });
-
 const startSession = Effect.fnUntraced(function* (url: string, token: string) {
   const started = yield* send(url, bearer(token));
   assert.equal(started.status, 200);
@@ -74,55 +71,6 @@ const startSession = Effect.fnUntraced(function* (url: string, token: string) {
 
   return { ...bearer(token), "mcp-session-id": session, "mcp-protocol-version": "2025-11-25" };
 });
-
-const validator = new AjvJsonSchemaValidator();
-
-function checkAnswer(tool: McpSchema.Tool, result: McpSchema.CallToolResult) {
-  if (result.isError) {
-    assert.equal(result.structuredContent, undefined);
-  } else if (tool.outputSchema) {
-    const { valid, errorMessage } = validator.getValidator(tool.outputSchema)(
-      result.structuredContent,
-    );
-
-    assert(valid, `${tool.name}: ${errorMessage}`);
-  }
-}
-
-const connect = Effect.fnUntraced(function* (
-  env: { readonly FLEETFROG_HUB_URL: string; readonly FLEETFROG_PROJECTS_TOKEN: string },
-  protocol: Parameters<typeof McpClient.http>[0]["protocol"] = McpProtocol.v2026_07_28,
-) {
-  const transport = yield* McpClient.http({
-    url: env.FLEETFROG_HUB_URL + mcpPath,
-    protocol,
-    headers: bearer(env.FLEETFROG_PROJECTS_TOKEN),
-  });
-
-  const client = yield* McpClient.make({ name: "test", version: "1" }).pipe(
-    Effect.provideService(McpClient.Transport, transport),
-  );
-
-  const tools = yield* client.listTools();
-
-  const call = (name: string, args: Schema.JsonObject = {}) => {
-    const tool = tools.find((item) => item.name === name);
-    assert(tool);
-
-    return client
-      .callTool({ tool, arguments: args })
-      .pipe(Effect.tap((result) => Effect.sync(() => checkAnswer(tool, result))));
-  };
-
-  return { tools, call };
-}, Effect.provide(NodeHttpClient.layerFetch));
-
-const reply = (result: McpSchema.CallToolResult) => {
-  const [content] = result.content;
-  assert(content?.type === "text");
-
-  return Schema.decodeSync(Schema.fromJsonString(Schema.JsonObject))(content.text);
-};
 
 const question = "Which lid passed the fit test?";
 const answer = "Use the private blue lid.";
@@ -442,7 +390,17 @@ test(
           tools.filter(({ outputSchema }) => outputSchema).map(({ name }) => name),
           protocol === McpProtocol.v2025_03_26
             ? []
-            : ["list", "locate", "read", "history-sessions", "history-search", "history-session"],
+            : [
+                "list",
+                "locate",
+                "read",
+                "history-sessions",
+                "history-search",
+                "history-session",
+                "history-timeline",
+                "library-show",
+                "library-show-files",
+              ],
         );
       }
 
@@ -615,6 +573,7 @@ test(
       yield* denied(limited.call("history-sessions", { project }));
       yield* denied(limited.call("history-session", { session: key.session }));
       yield* denied(oneEvent);
+      yield* denied(limited.call("history-timeline", { session: key.session }));
 
       const reading = yield* connect(reader.env);
       const created = { projectId: randomUUID(), commandId: randomUUID(), name: "Extra" };
@@ -632,6 +591,12 @@ test(
       const editing = yield* connect(editor.env);
       assert(!(yield* editing.call("create", created)).isError);
       yield* denied(editing.call("history-sessions", {}));
+      yield* denied(editing.call("history-timeline", { session: key.session }));
+
+      const timeline = yield* reading.call("history-timeline", { session: key.session });
+      assert(!timeline.isError);
+      assert.contains(JSON.stringify(timeline), `/sessions/${key.session}?view=timeline&at=`);
+      assert.notContains(JSON.stringify(timeline), question);
 
       const open = reading.call("history-session", { session: key.session });
       assert(!(yield* open).isError);

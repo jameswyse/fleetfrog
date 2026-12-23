@@ -542,6 +542,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       PromptSteps: answer("PromptSteps", ({ session }) =>
         Effect.andThen(open(session), Ref.get(steps)),
       ),
+      Timeline: unexpected,
       Search: unexpected,
       SessionMatches: answer("SessionMatches", ({ session }) =>
         Effect.andThen(open(session), Ref.get(matches)),
