@@ -100,6 +100,7 @@ test(
       yield* play.expect(list).toHaveText(/guide.*seed script/su);
       yield* play.click(button("Hide closed"));
       yield* play.expect(list).toHaveText(/seed script.*guide/su);
+      yield* play.expect(heading).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

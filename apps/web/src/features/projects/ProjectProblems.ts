@@ -53,12 +53,11 @@ type Change = typeof Change.Type;
 const change = { problemId: ProjectProblem.fields.problemId, change: Change };
 
 const Message = UiSchema.TaggedEnum({
-  ToggledClosed: {},
+  ToggledClosed: { removesToggle: Schema.Boolean },
   RequestedDeletion: { problemId: ProjectProblem.fields.problemId },
   Cancelled: {},
   Submitted: change,
-  Finished: { announcement: Schema.String, error: Schema.NullOr(Schema.String) },
-  Deleted: { error: Schema.NullOr(Schema.String) },
+  Finished: { change: Change, error: Schema.NullOr(Schema.String) },
 });
 type Message = typeof Message.Type;
 
@@ -67,11 +66,6 @@ const announcement = Change.match({
   Reopen: () => "Problem reopened.",
   Delete: () => "Problem deleted.",
 });
-
-const outcome = (next: Change, error: string | null) =>
-  next._tag === "Delete"
-    ? Message.Deleted({ error })
-    : Message.Finished({ announcement: error === null ? announcement(next) : "", error });
 
 const changed = (problem: ProjectProblem, next: Change): ProjectProblem =>
   next._tag === "Delete"
@@ -108,16 +102,17 @@ class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changePro
         )
         .pipe(
           Effect.match({
-            onSuccess: () => outcome(next, null),
+            onSuccess: () => Message.Finished({ change: next, error: null }),
             onFailure: (error) =>
-              outcome(
-                next,
-                error._tag === "Denied"
-                  ? refused
-                  : error._tag === "Conflict"
-                    ? "This problem changed. Review the latest list and try again."
-                    : "Could not save the change. Check your connection and try again.",
-              ),
+              Message.Finished({
+                change: next,
+                error:
+                  error._tag === "Denied"
+                    ? refused
+                    : error._tag === "Conflict"
+                      ? "This problem changed. Review the latest list and try again."
+                      : "Could not save the change. Check your connection and try again.",
+              }),
           }),
         );
     }),
@@ -269,7 +264,13 @@ export const ProjectProblems = Html.component({
       error: null,
     }),
     update: {
-      ToggledClosed: ($) => $.evolve({ closed: !$.model.closed, placed: [] }),
+      ToggledClosed: ($, { removesToggle }) => {
+        const toggled = $.evolve({ closed: !$.model.closed, placed: [] });
+
+        return removesToggle
+          ? toggled.run(HtmlCommand.focus(heading, () => Component.noop))
+          : toggled;
+      },
       RequestedDeletion: ($, { problemId }) => $.evolve({ deleting: problemId, error: null }),
       Cancelled: ($) => $.evolve({ deleting: null, error: null }),
       Submitted: ($, { problemId, change: next }) => {
@@ -291,13 +292,15 @@ export const ProjectProblems = Html.component({
           .run(command)
           .run(HtmlCommand.focus(firstAction.at(problemId), () => Component.noop));
       },
-      Finished: ($, finished) => $.evolve(finished),
-      Deleted: ($, { error }) =>
-        $.evolve({
-          announcement: error === null ? announcement(Change.Delete()) : "",
-          error,
-          deleting: null,
-        }).run(HtmlCommand.focus(heading, () => Component.noop)),
+      Finished: ($, { change: finished, error }) => {
+        const settled = { announcement: error === null ? announcement(finished) : "", error };
+
+        return finished._tag === "Delete"
+          ? $.evolve({ ...settled, deleting: null }).run(
+              HtmlCommand.focus(heading, () => Component.noop),
+            )
+          : $.evolve(settled);
+      },
     },
     view: (h, model) => {
       const query = h.queries.problems;
@@ -348,7 +351,14 @@ export const ProjectProblems = Html.component({
                 h.button
                   .class(action)
                   .attr("aria-expanded", model.closed ? "true" : "false")
-                  .on("click", Message.ToggledClosed())
+                  .on(
+                    "click",
+                    Message.ToggledClosed({
+                      removesToggle:
+                        problems.length <= previewSize &&
+                        problems.every(({ status }) => status === "open"),
+                    }),
+                  )
                   .children(
                     listed.length > previewSize
                       ? model.closed
