@@ -99,14 +99,20 @@ export function excerpt(text: string) {
 }
 
 const mostRead = 131_072;
+const reviewRequest = /^<user_action>[\s\S]*<action>review<\/action>/;
 const editorContext = /^# Context from my IDE setup:[\s\S]*?\n## My request for Codex:\s*/;
 
 export function readRequest(body: string) {
   const { text, sender } = readAppPrompt(withoutSetup(body));
 
-  const request = text.replace(editorContext, "").slice(0, mostRead);
+  if (reviewRequest.test(text)) {
+    return { text: "Code review", sender };
+  }
 
-  return { text: sample(personWords(request)), sender };
+  const request = text.replace(editorContext, "");
+  const words = personWords(request.slice(0, mostRead), { cut: request.length > mostRead });
+
+  return { text: sample(words), sender };
 }
 
 export function promptExcerpt(body: string) {

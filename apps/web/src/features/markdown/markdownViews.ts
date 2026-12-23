@@ -4,7 +4,7 @@ import { Square, SquareCheck } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 
 import { codeBlock } from "../code/codeBlock.ts";
-import { hasMatch, highlighted } from "../sessions/highlighted.ts";
+import { hasMatch, highlighted, matchesOf } from "../sessions/highlighted.ts";
 
 import type { Html, Markdown } from "effect/ui/html";
 
@@ -72,7 +72,7 @@ export const markdownViews = <M>(phrase: string) =>
         .class("pt-2 font-semibold text-balance first:pt-0 " + (level === 1 ? "text-lg" : ""))
         .children(content),
     Paragraph: (h, _paragraph, content) => h.p.class("whitespace-pre-line").children(content),
-    CodeBlock: (h, { value, language, meta }) =>
+    CodeBlock: (h, { value, language, meta }, occurrence) =>
       codeBlock(
         h,
         {
@@ -82,7 +82,8 @@ export const markdownViews = <M>(phrase: string) =>
             onNone: () => null,
             onSome: (name) => [name, ...Option.toArray(meta)].join(" "),
           }),
-          phrase,
+          key: `code-${occurrence}`,
+          matches: matchesOf(value, phrase),
           background: "surface",
         },
         highlighted(h, value, phrase),

@@ -27,6 +27,7 @@ import type { SourceRange } from "@fleetfrog/protocol/transcript/sourceLines";
 interface Reading {
   readonly source: string;
   readonly matches: ReadonlyArray<SourceRange>;
+  readonly cut: boolean;
 }
 
 const longestOpenBlock = { lines: 8, characters: 600 };
@@ -36,7 +37,12 @@ const previewLength = 160;
 const overlaps = (left: SourceRange, right: SourceRange) =>
   left.from < right.to && right.from < left.to;
 
-function leaf<M>(h: Html.H<M>, { source, matches }: Reading, range: SourceRange) {
+function leaf<M>(
+  h: Html.H<M>,
+  { source, matches }: Reading,
+  range: SourceRange,
+  whole: SourceRange = range,
+) {
   const pieces: Array<string | View.Content<M>> = [];
   let cursor = range.from;
 
@@ -52,7 +58,12 @@ function leaf<M>(h: Html.H<M>, { source, matches }: Reading, range: SourceRange)
 
   return h.span
     .key(String(range.from))
-    .attrs({ "data-from": String(range.from), "data-to": String(range.to) })
+    .attrs({
+      "data-from": String(range.from),
+      "data-to": String(range.to),
+      "data-whole-from": String(whole.from),
+      "data-whole-to": String(whole.to),
+    })
     .children(...pieces, source.slice(cursor, range.to));
 }
 
@@ -90,7 +101,7 @@ function written<M>(
           h.code
             .attr("dir", "ltr")
             .class(inlineCodeClass)
-            .children(leaf(h, reading, inner)),
+            .children(leaf(h, reading, inner, { from, to })),
         ),
       );
     } else {
@@ -122,7 +133,7 @@ function lineCount(source: string, { from, to }: SourceRange) {
   return source.slice(from, to).trim().split("\n").length;
 }
 
-const isField = (source: string, { parts, body }: TaggedPart) =>
+const fitsOneLine = (source: string, { parts, body }: TaggedPart) =>
   (parts.length === 0 || (parts.length === 1 && parts[0]?.kind === "text")) &&
   body.to - body.from <= longestField &&
   !source.slice(body.from, body.to).trim().includes("\n");
@@ -152,7 +163,7 @@ function tellingName(attributes: string) {
   return found?.[1] ?? found?.[2] ?? null;
 }
 
-function labelled<M>(h: Html.H<M>, { source, matches }: Reading, part: TaggedPart) {
+function labelled<M>(h: Html.H<M>, { source, matches }: Reading, part: TaggedPart, className = "") {
   const opening = { from: part.from, to: part.body.from };
   const label = blockLabel(part.name);
   const name = tellingName(part.attributes);
@@ -161,10 +172,10 @@ function labelled<M>(h: Html.H<M>, { source, matches }: Reading, part: TaggedPar
     .attrs({
       "data-from": String(opening.from),
       "data-to": String(opening.to),
-      "data-whole": "",
+      "data-label": "",
       title: source.slice(opening.from, opening.to),
     })
-    .class("shrink-0 text-ink-muted max-sm:max-w-1/2 max-sm:truncate")
+    .class("min-w-0 wrap-anywhere text-ink-muted " + className)
     .children(
       h.span
         .class("font-medium")
@@ -197,12 +208,14 @@ function section<M>(
   part: TaggedPart,
   content: ReadonlyArray<View.Content<M>>,
 ) {
-  const { source, matches } = reading;
+  const { source, matches, cut } = reading;
+  const loading = cut && part.to >= source.length;
   const lines = lineCount(source, part.body);
   const otherAttributes = part.attributes.replace(tellingAttribute, "").trim();
 
   const open =
-    (lines <= longestOpenBlock.lines &&
+    (!loading &&
+      lines <= longestOpenBlock.lines &&
       part.body.to - part.body.from <= longestOpenBlock.characters) ||
     matches.some((match) => overlaps(match, part.body));
 
@@ -220,7 +233,12 @@ function section<M>(
             ChevronRight,
             "size-3.5 text-ink-muted rtl:-scale-x-100 [details[open]>summary>&]:rotate-90",
           ),
-          labelled(h, reading, part),
+          labelled(
+            h,
+            reading,
+            part,
+            "[details:not([open])>summary>&]:truncate max-sm:[details:not([open])>summary>&]:max-w-1/2",
+          ),
           h.span
             .attr("dir", "auto")
             .class(
@@ -229,7 +247,7 @@ function section<M>(
             .children(firstWords(source, part.parts)),
           h.span
             .class("shrink-0 text-xs text-ink-muted tabular-nums select-none")
-            .children(plural(lines, "line")),
+            .children(!loading && plural(lines, "line")),
         ),
       h.div
         .class("space-y-2 ps-8.5 pe-3 pt-0.5 pb-3")
@@ -312,7 +330,7 @@ function partsView<M>(
           )
           .children(
             blocks.map((part) =>
-              isField(reading.source, part)
+              fitsOneLine(reading.source, part)
                 ? field(h, reading, part)
                 : section(h, reading, part, partsView(h, reading, part.parts, "block")),
             ),
@@ -369,12 +387,13 @@ function partsView<M>(
             {
               code: reading.source.slice(part.body.from, part.body.to),
               language: part.language,
-              info: part.info && leaf(h, reading, part.info),
-              phrase: reading.matches.map((match) => match.from).join(),
+              info: part.info && leaf(h, reading, part.info, { from: part.from, to: part.info.to }),
+              key,
+              matches: reading.matches,
               background: place === "block" ? "surface" : "fill",
               className: "max-h-96",
             },
-            [leaf(h, reading, part.body)],
+            [leaf(h, reading, part.body, part)],
           ),
         ),
       );
@@ -413,7 +432,13 @@ export const FormattedPrompt = Html.component({
     const { body, text, match, cut, place, wanted } = h.props;
     const phrase = Redacted.value(text).trim();
     const word = phrase === "" && match !== null ? wordAt(body, match) : null;
-    const reading = { source: body, matches: word === null ? matchesOf(body, phrase) : [word] };
+
+    const reading = {
+      source: body,
+      matches: word === null ? matchesOf(body, phrase) : [word],
+      cut,
+    };
+
     const parts = promptParts(body, { cut });
 
     return h.div.onMount(revealMatch({ wanted })).children(

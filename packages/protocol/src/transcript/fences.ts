@@ -6,7 +6,7 @@ export interface Fence {
   readonly closed: boolean;
 }
 
-const opening = /^[ \t]*(`{3,}|~{3,})([^`]*)$/;
+const opening = /^[ \t]*(`{3,}|~{3,}(?!~))([^`<]*)$/;
 const closing = /^[ \t]*(`{3,}|~{3,})[ \t]*$/;
 
 export function findFences(lines: ReadonlyArray<SourceLine>): ReadonlyMap<number, Fence> {

@@ -20,7 +20,7 @@ test("a tool's input is shown as named fields with its line breaks", () => {
 });
 
 test("input that isn't a set of fields is shown as it was recorded", () => {
-  for (const body of ["rg -n pump", "[1,2]", "{}", '{"file":']) {
+  for (const body of ["rg -n pump", "[1,2]", "{}", '{"file":', '{"id":12345678901234567890}']) {
     assert.equal(Locator.textOf(open(body).root), body);
   }
 });

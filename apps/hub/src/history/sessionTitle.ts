@@ -23,10 +23,6 @@ function openingSentences(paragraph: string) {
 }
 
 function titleOf(request: string) {
-  if (request.startsWith("<user_action>") && request.includes("<action>review</action>")) {
-    return "Code review";
-  }
-
   const [opening = ""] = request.split(headingMarks.test(request) ? "\n" : /\n\s*\n/, 1);
 
   const words = opening

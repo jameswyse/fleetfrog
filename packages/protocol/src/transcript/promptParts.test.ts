@@ -181,6 +181,12 @@ describe("code pasted without a fence", () => {
   });
 });
 
+test("a type at the end of a line doesn't swallow the lines after it while text loads", () => {
+  const source = "Return Promise<string>\nand update both callers.";
+
+  assert.deepEqual(outline(source, true), [["text", source]]);
+});
+
 test("no character is lost or moved, whatever the prompt holds", () => {
   const pieces = [
     "<a-b>",
@@ -202,6 +208,8 @@ test("no character is lost or moved, whatever the prompt holds", () => {
     "`",
     "@@ -1 +1 @@",
     "-a",
+    "--- ",
+    "+++ x",
   ];
 
   let seed = 7;
@@ -222,6 +230,7 @@ test("no character is lost or moved, whatever the prompt holds", () => {
       let cursor = from;
 
       for (const part of parts) {
+        assert(part.from >= cursor && part.to > part.from, JSON.stringify(source));
         assert.equal(source.slice(cursor, part.from).trim(), "", JSON.stringify(source));
 
         if (part.kind === "tagged") {
@@ -241,9 +250,16 @@ test("no character is lost or moved, whatever the prompt holds", () => {
 test("a long prompt written to be slow is still read within the time limit", () => {
   const many = 20_000;
 
-  for (const line of ["<a-b>", "</a-b>", "```ts", "{", "[", "<c x='", "a();", "~~~~x"]) {
-    const source = `${line}\n`.repeat(many);
+  const lines = ["<a-b>", "</a-b>", "```ts", "{", "[", "<c x='", "a();", "~~~~x"].map((line) =>
+    `${line}\n`.repeat(many),
+  );
+
+  const unbroken = [")", "~", "`", "<a '", "}; ", " "].map(
+    (piece) => `${piece.repeat(many * 5)}x\``,
+  );
+
+  for (const source of [...lines, ...unbroken]) {
     const parts = promptParts(source, { cut: true });
-    assert.notEqual(parts.length, 0, line);
+    assert.notEqual(parts.length, 0, source.slice(0, 10));
   }
 });

@@ -54,7 +54,7 @@ const diff: Recogniser = (lines, first) => {
   const opens =
     start.startsWith("diff --git ") ||
     hunk.test(start) ||
-    (start.startsWith("--- ") && lines.read(first + 1).startsWith("+++ "));
+    (/^--- \S/.test(start) && /^\+\+\+ \S/.test(lines.read(first + 1)));
 
   if (!opens) {
     return null;
@@ -164,6 +164,8 @@ const json: Recogniser = (lines, first) => {
 const logLine =
   /^\[?(?:\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(?::\d{2}(?:[.,]\d+)?)?(?:Z|[+-]\d{2}:?\d{2})?|\d{2}:\d{2}:\d{2}(?:[.,]\d+)?)\]?\s/;
 
+export const startsLog = (code: string) => logLine.test(code);
+
 const log: Recogniser = (lines, first) => {
   if (!logLine.test(lines.read(first)) || !logLine.test(lines.read(first + 1))) {
     return null;
@@ -172,7 +174,7 @@ const log: Recogniser = (lines, first) => {
   return { last: lastWhile(lines, first, (text) => logLine.test(text)), language: "log" };
 };
 
-const statement = /[;{}]\s*$|^\s*[)}\]]+[,;)]*\s*$|=>\s*$|^\s*(?:\/\/|\/\*|\*\/|\* |@\w)/;
+const statement = /[;{}]\s*$|^\s*[)}\]][)}\],;]*\s*$|=>\s*$|^\s*(?:\/\/|\/\*|\*\/|\* |@\w)/;
 const ends = /(?:[;{}]|=>)\s*$/;
 
 const declares =

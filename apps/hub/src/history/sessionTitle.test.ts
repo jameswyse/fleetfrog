@@ -34,7 +34,9 @@ test("a title is the opening of the request, as whole sentences", () => {
     '<t3_context>\n<thread id="1">Pump</thread>\n</t3_context>\n\n<user_query>\nDrain the pond\n</user_query>':
       "Drain the pond",
     "<pond_notes>\nFull.\n</pond_notes>\nDrain the pond": "Drain the pond",
-    "<pond_notes>Full</pond_notes>": "<pond_notes>Full</pond_notes>",
+    "<pond_notes>\nThe pond is full.\n</pond_notes>\n<task>\nDrain the pond\n</task>":
+      "The pond is full",
+    "Make it return Promise<void>\ninstead of void": "Make it return Promise<void> instead of void",
   };
 
   assert.deepEqual(

@@ -1,7 +1,7 @@
 import { findFences, type Fence } from "./fences.ts";
 import { pastedCodeFinder } from "./pastedCode.ts";
 import { isBlank, sourceLines, type SourceLine, type SourceRange } from "./sourceLines.ts";
-import { findTagPairs, isField, type TagPair } from "./tagPairs.ts";
+import { findTagPairs, mayBeField, type TagPair } from "./tagPairs.ts";
 
 export type PromptPart =
   | (SourceRange & { readonly kind: "text" })
@@ -173,7 +173,7 @@ export function promptParts(
 
       const whole = { from: pair.open.from, to: pair.close.to };
 
-      if (pair.markup && !(depth > 0 && isField(pair))) {
+      if (pair.markup && !(depth > 0 && mayBeField(pair))) {
         parts.push(...untagged({ from: cursor, to: whole.from }));
         parts.push({ kind: "code", ...whole, body: whole, language: "html", info: null });
       } else if (depth === deepest) {

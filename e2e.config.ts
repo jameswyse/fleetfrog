@@ -44,7 +44,11 @@ export default {
     {
       name: "chromium",
       engine: web({ browser: "chromium", viewport }),
-      app: { url, identity: "fleetfrog-local-sandbox" },
+      app: {
+        url,
+        identity: "fleetfrog-local-sandbox",
+        permissions: { "clipboard-read": "grant", "clipboard-write": "grant" },
+      },
     },
   ],
 } satisfies E2EConfig;

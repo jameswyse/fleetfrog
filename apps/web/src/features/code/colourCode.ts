@@ -4,7 +4,13 @@ import { Component, Mount } from "effect/ui";
 import type { ColouredRange } from "./codeTokens.ts";
 
 const mostColoured = 60_000;
+const longestLine = 1000;
 const nearby = "600px";
+
+const isColoured = (code: string) =>
+  "highlights" in CSS &&
+  code.length <= mostColoured &&
+  code.split("\n").every((line) => line.length <= longestLine);
 
 const nearView = (block: Element) =>
   Effect.callback<void>((resume) => {
@@ -73,11 +79,11 @@ function addColours(block: Element, coloured: ReadonlyArray<ColouredRange>) {
 
 export const colourCode = Mount.make(
   "ColourCode",
-  { args: { code: Schema.String, language: Schema.NullOr(Schema.String), phrase: Schema.String } },
+  { args: { code: Schema.String, language: Schema.NullOr(Schema.String), marks: Schema.String } },
   (block: HTMLElement, _args, changes) =>
     changes.pipe(
       Stream.switchMap(({ code, language }) =>
-        "highlights" in CSS && code.length <= mostColoured
+        isColoured(code)
           ? Stream.fromEffect(
               Effect.gen(function* () {
                 yield* nearView(block);

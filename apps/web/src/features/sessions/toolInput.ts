@@ -12,11 +12,13 @@ const decodeFields = Schema.decodeUnknownOption(
 
 const longestShort = 160;
 
+const withoutSpacing = (json: string) => json.replace(/("(?:[^"\\]|\\.)*")|\s+/g, "$1");
+
 export function inputFields(body: string): ReadonlyArray<InputField> | null {
   const fields = Option.getOrNull(decodeFields(body));
   const entries = Object.entries(fields ?? {});
 
-  return entries.length === 0
+  return entries.length === 0 || JSON.stringify(fields) !== withoutSpacing(body)
     ? null
     : entries.map(([name, written]) => {
         const value = Predicate.isString(written) ? written : JSON.stringify(written, null, 2);

@@ -3,6 +3,8 @@ import * as grammars from "@speed-highlight/core/languages";
 import { tokenizeWith, type ShjLanguageData, type ShjToken } from "@speed-highlight/core/tokenize";
 import { Predicate, Record, Struct } from "effect";
 
+import { startsLog } from "@fleetfrog/protocol/transcript/pastedCode";
+
 export type CodeColour = "comment" | "string" | "keyword" | "number" | "inserted" | "deleted";
 
 export interface ColouredRange {
@@ -69,6 +71,10 @@ const otherNames = new Map(
 );
 
 function grammarFor(code: string, language: string | null) {
+  if (startsLog(code)) {
+    return grammars.log;
+  }
+
   const name = language === null ? detectLanguage(code) : language.toLowerCase();
 
   return grammarNames.get(otherNames.get(name) ?? name);

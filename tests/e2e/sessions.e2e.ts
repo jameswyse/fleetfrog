@@ -8,7 +8,12 @@ import { findSessions } from "../../tools/e2e/mcpClient.ts";
 import { fixturePaths } from "../../tools/e2e/repositories.ts";
 import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
 
-function recordCodexSession(directory: string, prompt = "Find the failing revision.") {
+const recorded = {
+  prompt: "Find the failing revision.",
+  reply: "Fixed by switching to revision two.",
+};
+
+function recordCodexSession(directory: string, { prompt, reply } = recorded) {
   const folder = path.join(directory, ".codex/sessions");
   mkdirSync(folder, { recursive: true });
   const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
@@ -17,7 +22,8 @@ function recordCodexSession(directory: string, prompt = "Find the failing revisi
     log
       .replaceAll("/orchard/api", fixturePaths(directory).clean)
       .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%")
-      .replace('"Find the failing revision."', () => JSON.stringify(prompt)),
+      .replace(JSON.stringify(recorded.prompt), () => JSON.stringify(prompt))
+      .replace(JSON.stringify(recorded.reply), () => JSON.stringify(reply)),
   );
 }
 
@@ -205,12 +211,18 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] a search opens the closed block its match is in, and a selection copies the prompt as it was typed",
+  "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written",
   async ({ fleet, browser, screen }) => {
     const rules = Array.from({ length: 40 }, (_, index) => `Rule ${index + 1}: tend the orchard.`);
     const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
-    const written = `<system-reminder>\n${rules.join("\n")}\n</system-reminder>\n\n${request}`;
-    recordCodexSession(fleet.directory, written);
+    const reply = `Fixed 🐸\n\n${"- Switched to **revision** two.\n".repeat(700)}The end.`;
+
+    recordCodexSession(fleet.directory, {
+      prompt: `<system-reminder>\n${rules.join("\n")}\n</system-reminder>\n\n${request}`,
+      reply,
+    });
+
+    const clipboard = () => browser.evaluate<string>("navigator.clipboard.readText()");
 
     await browser.goto(`${fleet.url}/sessions`);
     const session = screen.getByRole("link", { name: /Find the failing `revision`/ });
@@ -219,16 +231,16 @@ testOwner(
     await expect(screen.getByText("const revision = 2;")).toBeVisible();
     await expect(rule).toBeHidden();
 
-    const copied = await browser.evaluate<string>(`(() => {
+    await browser.evaluate(`(() => {
       const leaves = [...document.querySelectorAll("section [data-from]:not(details *)")];
       const last = leaves.at(-1);
       getSelection().setBaseAndExtent(leaves[0], 0, last, last.childNodes.length);
-      const clipboardData = new DataTransfer();
-      last.dispatchEvent(new ClipboardEvent("copy", { bubbles: true, cancelable: true, clipboardData }));
-      return clipboardData.getData("text/plain");
     })()`);
+    await browser.keyboard.press("ControlOrMeta+c");
+    expect(await clipboard()).toBe(request);
 
-    expect(copied).toBe("Find the failing `revision`.\n\n```ts\nconst revision = 2;");
+    await button(screen, "Copy reply").click();
+    await expect.poll(clipboard).toBe(reply);
 
     await link(screen, "All sessions").click();
     await screen.getByRole("searchbox", { name: "Search messages and tools" }).fill("rule 33");

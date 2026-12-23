@@ -138,7 +138,9 @@ const EventWindows = Html.component({
           return h.p.class("text-ink-muted").children("Empty");
         }
 
-        if (kind === "output" || (kind === "input" && (start > 0 || cut))) {
+        const recorded = length > windowSize || (phrase === "" && match !== null);
+
+        if (kind === "output" || (kind === "input" && recorded)) {
           return toolOutput(h, { label, text: body, content: plain() }).onMount(
             revealMatch({ wanted }),
           );

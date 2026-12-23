@@ -141,7 +141,10 @@ export function findTagPairs(
     const end = { from: last.to, to: last.to, line: lines.length };
 
     for (const open of waiting) {
-      if (!isMarkup(open.name, open.attributes)) {
+      const opening = lines[open.line];
+      const startsLine = opening?.text.slice(0, open.from - opening.from).trim() === "";
+
+      if (startsLine && !isMarkup(open.name, open.attributes)) {
         pair(open, end);
       }
     }
@@ -150,4 +153,5 @@ export function findTagPairs(
   return pairs.toSorted((left, right) => left.open.from - right.open.from);
 }
 
-export const isField = ({ name, attributes }: TagPair) => alsoFields.has(name) && attributes === "";
+export const mayBeField = ({ name, attributes }: TagPair) =>
+  alsoFields.has(name) && attributes === "";

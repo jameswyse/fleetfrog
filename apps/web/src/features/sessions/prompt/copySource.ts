@@ -4,9 +4,9 @@ import { Component, Mount } from "effect/ui";
 const leaf = "[data-from]";
 
 function positionIn(element: HTMLElement, node: Node, offset: number) {
-  const { from, to, whole } = element.dataset;
+  const { from, to, label } = element.dataset;
 
-  if (whole !== undefined) {
+  if (label !== undefined || !element.contains(node)) {
     return null;
   }
 
@@ -15,6 +15,18 @@ function positionIn(element: HTMLElement, node: Node, offset: number) {
   before.setEnd(node, offset);
 
   return Math.min(Number(from) + before.toString().length, Number(to));
+}
+
+function reachesPast(body: HTMLElement, { endContainer, endOffset }: Range) {
+  if (body.contains(endContainer)) {
+    return false;
+  }
+
+  const past = document.createRange();
+  past.setStartAfter(body);
+  past.setEnd(endContainer, endOffset);
+
+  return past.toString().trim() !== "";
 }
 
 function selectedSource(body: HTMLElement, source: string) {
@@ -26,13 +38,12 @@ function selectedSource(body: HTMLElement, source: string) {
 
   const range = selection.getRangeAt(0);
 
-  if (!body.contains(range.commonAncestorContainer)) {
+  if (!body.contains(range.startContainer) || reachesPast(body, range)) {
     return null;
   }
 
-  const selected = Array.from(body.querySelectorAll<HTMLElement>(leaf)).filter((element) =>
-    range.intersectsNode(element),
-  );
+  const leaves = Array.from(body.querySelectorAll<HTMLElement>(leaf));
+  const selected = leaves.filter((element) => range.intersectsNode(element));
 
   const [first] = selected;
   const last = selected.at(-1);
@@ -41,15 +52,21 @@ function selectedSource(body: HTMLElement, source: string) {
     return null;
   }
 
-  const from = first.contains(range.startContainer)
-    ? positionIn(first, range.startContainer, range.startOffset)
-    : null;
+  const firstFrom = Number(first.dataset["from"]);
+  const lastTo = Number(last.dataset["to"]);
+  const from = positionIn(first, range.startContainer, range.startOffset) ?? firstFrom;
+  const to = positionIn(last, range.endContainer, range.endOffset) ?? lastTo;
 
-  const to = last.contains(range.endContainer)
-    ? positionIn(last, range.endContainer, range.endOffset)
-    : null;
+  if (first === last) {
+    return source.slice(from, to);
+  }
 
-  return source.slice(from ?? Number(first.dataset["from"]), to ?? Number(last.dataset["to"]));
+  const wholeFrom = first === leaves[0] ? 0 : Number(first.dataset["wholeFrom"] ?? firstFrom);
+
+  const wholeTo =
+    last === leaves.at(-1) ? source.length : Number(last.dataset["wholeTo"] ?? lastTo);
+
+  return source.slice(from === firstFrom ? wholeFrom : from, to === lastTo ? wholeTo : to);
 }
 
 const answerCopies = (body: HTMLElement, source: string) =>

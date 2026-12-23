@@ -14,6 +14,7 @@ import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const tagged = SessionId.make(randomUUID());
+const followed = SessionId.make(randomUUID());
 const plain = SessionId.make(randomUUID());
 
 const upgrade = upgradedTestDatabase(
@@ -63,12 +64,17 @@ const upgrade = upgradedTestDatabase(
         '<t3_context>\n<thread id="pump">Pump notes</thread>\n</t3_context>\n\nDrain the pond.',
       minute: 2,
     });
+    yield* store(followed, {
+      title: "Check the pump <pasted_content> 40 l/min",
+      prompt: "Check the pump\n<pasted_content>\n40 l/min\n</pasted_content>",
+      minute: 3,
+    });
     yield* store(plain, { title: "A title already given", prompt: "Feed the fish.", minute: 1 });
   }),
 );
 
 test(
-  "a stored title that starts with a tag becomes the person's own words",
+  "a stored title that holds a tag becomes the person's own words",
   liveEffect(() =>
     Effect.gen(function* () {
       const { describeUnread } = yield* SessionDescriber;
@@ -76,6 +82,7 @@ test(
       const { sessions } = yield* readSessions({ owner, projects: "all" }, {});
 
       assert.deepEqual(sessions.map(Struct.pick(["session", "title"])), [
+        { session: followed, title: "Check the pump" },
         { session: tagged, title: "Drain the pond" },
         { session: plain, title: "A title already given" },
       ]);

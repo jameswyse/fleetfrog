@@ -54,6 +54,25 @@ test("a search still finds the tags a slash command leaves out", () => {
   assert.notEqual(open(review, { phrase: "command-message" }).all(marks).length, 0);
 });
 
+test("a prompt can hold several code blocks", () => {
+  const scene = open("```ts\nlift();\n```\n\nthen\n\n```ts\ndrain();\n```");
+
+  assert.equal(scene.all(Locator.tag("pre")).length, 2);
+});
+
+test("a block that is still loading starts closed", () => {
+  const scene = HtmlScene.start(FormattedPrompt, {
+    body: "<pond-notes>\nThe pond is full.\nThe pump is off.",
+    text: Redacted.make(""),
+    match: null,
+    cut: true,
+    place: "prompt",
+    wanted: false,
+  });
+
+  assert.equal(scene.get(blocks).attrs?.open, undefined);
+});
+
 test("a prompt can't load an image or run markup", () => {
   const written = '<img src="https://example.com/lid.png" onerror="alert(1)">';
   const scene = open(`Why does ${written} fail?`);
