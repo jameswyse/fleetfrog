@@ -35,7 +35,11 @@ const copyAddress = Command.make(
 
 export const CopyLink = Html.component({
   name: "CopyLink",
-  props: Schema.Struct({ item: Schema.String, version: Schema.NullOr(Schema.Int) }),
+  props: Schema.Struct({
+    item: Schema.String,
+    version: Schema.NullOr(Schema.Int),
+    file: Schema.NullOr(Schema.String),
+  }),
   model: Schema.Struct({ open: Schema.Boolean, outcome: Outcome }),
   message: Message,
 }).make({
@@ -46,7 +50,7 @@ export const CopyLink = Html.component({
     Finished: ($, { outcome }) => $.evolve({ outcome }),
   },
   view: (h, { open, outcome }) => {
-    const { item, version } = h.props;
+    const { item, version, file } = h.props;
 
     const choice = (name: string, href: string) =>
       MenuItem(
@@ -70,7 +74,10 @@ export const CopyLink = Html.component({
           version !== null &&
             choice(
               `Link to version ${version}`,
-              AppRoute.LibraryVersion.href({ params: { item, version } }),
+              AppRoute.LibraryVersion.href({
+                params: { item, version },
+                search: file === null ? {} : { file },
+              }),
             ),
           h.p
             .key("copied")

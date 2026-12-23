@@ -6,6 +6,7 @@ import {
   HistoryTool,
   type ListedSession,
   type SessionCounts,
+  type StartedBy,
 } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -226,16 +227,30 @@ export function startOf({ startedAt }: Pick<ListedSession, "startedAt">) {
   return instant(startedAt);
 }
 
+export function startDay(session: Pick<ListedSession, "startedAt">, zone: DateTime.TimeZone) {
+  const at = startOf(session);
+
+  return at === null ? null : calendarDay(at, zone);
+}
+
 export function sessionTitle({ title }: Pick<ListedSession, "title">) {
   return title?.trim() || "No opening prompt";
 }
 
-export function sessionDays(sessions: ReadonlyArray<ListedSession>, { zone }: Day) {
-  const days = Map.groupBy(sessions, (session) => {
-    const at = startOf(session);
+export function starterText({ kind, session, title }: StartedBy) {
+  if (session === null) {
+    return kind === "subagent"
+      ? "Subagent of a session FleetFrog doesn’t have"
+      : "Started by another agent";
+  }
 
-    return at === null ? null : calendarDay(at, zone);
-  });
+  const starter = title?.trim() || "a session with no opening prompt";
+
+  return kind === "subagent" ? `Subagent of ${starter}` : `Started by ${starter}`;
+}
+
+export function sessionDays(sessions: ReadonlyArray<ListedSession>, { zone }: Day) {
+  const days = Map.groupBy(sessions, (session) => startDay(session, zone));
 
   return [...days].map(([date, items]) => ({ date, items }));
 }
