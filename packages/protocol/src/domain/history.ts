@@ -20,7 +20,9 @@ export const NativeSessionId = uuid.pipe(Schema.brand("NativeSessionId"));
 
 const identifier = Schema.NonEmptyString.check(
   Schema.isMaxLength(256),
-  Schema.isPattern(/^[a-zA-Z0-9_.:/-]+$/),
+  Schema.isPattern(/^[a-zA-Z0-9_.:/-]+$/, {
+    expected: "a name made of letters, numbers and any of _ . : / -",
+  }),
 );
 
 export const SubagentId = identifier.pipe(Schema.brand("SubagentId"));
