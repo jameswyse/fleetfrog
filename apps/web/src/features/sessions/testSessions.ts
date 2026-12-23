@@ -380,4 +380,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
   };
 });
 
-export const testSessionHub = makeTestHub(LibraryRpcs.toLayer(noLibrary));
+export const testSessionHub = makeTestHub(
+  LibraryRpcs.toLayer({
+    ...noLibrary,
+    LibraryItems: () => Effect.succeed({ items: [], next: null }),
+    LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
+  }),
+);
