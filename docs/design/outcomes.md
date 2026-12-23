@@ -42,7 +42,7 @@ Each report is a record of its own, in the same series as the first. FleetFrog c
 
 Only an open problem can be closed, so an agent can't overturn your decision that something isn't worth fixing. Undo removes the closing record and brings back what was there before, but a fix can't be undone once the problem has been reported again. A problem that came back after a fix says so.
 
-Once the agent tools ship, an agent that looks up a project will get the problems it would still hit, with their workarounds. That includes the ones not worth fixing, after the open ones, because those will happen again. It will also be able to read the rest, including fixed ones, to check whether a problem is already known.
+An agent that looks up a project with `locate` gets up to five problems it would still hit, with their workarounds. That includes the ones not worth fixing, after the open ones, because those will happen again. It can read the rest with `problems`, including fixed ones, to check whether a problem is already known.
 
 Two limits come with this. Someone working from a copy without the fix can reopen a fixed problem. Two agents can also describe the same problem in different words, and then it appears twice until you delete one.
 
