@@ -161,7 +161,11 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
       [...steps, reply].map(() => 1),
     );
 
-    const respond = (step: number, output: ReadonlyArray<Event>): ReadonlyArray<Moment> => {
+    const respond = (
+      step: number,
+      said: ReadonlyArray<Event>,
+      asked: ReadonlyArray<Event>,
+    ): ReadonlyArray<Moment> => {
       const reported = (reports[step] ?? []).map(
         (usage) => ({ ...about, kind: "usage", ...usage }) satisfies Usage,
       );
@@ -171,9 +175,9 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
 
       const earlier = reported.slice(0, -1);
       const last = reported.slice(-1);
-      const said = output.filter(({ kind }) => kind === "assistant");
-      const asked = output.filter(({ kind }) => kind !== "assistant");
-      const written = tool === "deepseek" ? [...said, ...last, ...asked] : [...output, ...last];
+
+      const written =
+        tool === "deepseek" ? [...said, ...last, ...asked] : [...said, ...asked, ...last];
 
       return [
         ...earlier.map((event, part) => ({ event, after: writing(part + 1) })),
@@ -187,19 +191,18 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
         const call = `call_${digest(id, String(index), String(position)).slice(0, 20)}`;
 
         return [
-          ...respond(position, [
-            ...(step.note === undefined
-              ? []
-              : [{ ...about, kind: "assistant", body: step.note } as const]),
-            { ...about, kind: "call", call, ...toolCall(tool, step) },
-          ]),
+          ...respond(
+            position,
+            step.note === undefined ? [] : [{ ...about, kind: "assistant", body: step.note }],
+            [{ ...about, kind: "call", call, ...toolCall(tool, step) }],
+          ),
           {
             event: { ...about, model: null, kind: "result", call, body: step.output } as const,
             after: step.weight ?? between(5, 80, call, "running") / 10,
           },
         ];
       }),
-      ...respond(steps.length, [{ ...about, kind: "assistant", body: reply }]),
+      ...respond(steps.length, [{ ...about, kind: "assistant", body: reply }], []),
     ];
   });
 
