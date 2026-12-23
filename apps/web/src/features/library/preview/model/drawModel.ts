@@ -2,6 +2,9 @@ import {
   Box3,
   DirectionalLight,
   HemisphereLight,
+  Loader,
+  type Mesh,
+  MeshPhongMaterial,
   MeshStandardMaterial,
   PerspectiveCamera,
   Scene,
@@ -24,6 +27,11 @@ export type ModelView = keyof typeof modelViews;
 const fieldOfView = 35;
 const margin = 1.15;
 
+const hasOwnColor = ({ material }: Mesh) =>
+  (material instanceof MeshPhongMaterial || material instanceof MeshStandardMaterial) &&
+  material.map === null &&
+  material.name !== Loader.DEFAULT_MATERIAL_NAME;
+
 export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HTMLElement) {
   const { model, meshes } = readModel(bytes, format);
   const renderer = new WebGLRenderer({ antialias: true, alpha: true });
@@ -36,10 +44,14 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
   });
 
   for (const mesh of meshes) {
-    mesh.material = mesh.geometry.hasAttribute("color") ? colored : plain;
+    if (mesh.geometry.hasAttribute("color")) {
+      mesh.material = colored;
+    } else if (!hasOwnColor(mesh)) {
+      mesh.material = plain;
+    }
   }
 
-  const bounds = new Box3().setFromObject(model);
+  const bounds = new Box3().setFromObject(model, true);
   const center = bounds.getCenter(new Vector3());
   const size = bounds.getSize(new Vector3());
   const radius = Math.max(size.length() / 2, Number.EPSILON);
@@ -82,6 +94,15 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
     render();
   };
 
+  const turn = (across: number, up: number) => {
+    controls.rotateLeft(across);
+    controls.rotateUp(-up);
+  };
+
+  const move = (across: number, up: number) => {
+    controls.pan(across, -up);
+  };
+
   const resize = (width: number, height: number, pixelRatio: number) => {
     renderer.setPixelRatio(pixelRatio);
     renderer.setSize(width, height, false);
@@ -118,13 +139,18 @@ export function drawModel(bytes: ArrayBuffer, format: ModelFormat, container: HT
     size: [size.x, size.y, size.z] as const,
     look,
     zoom,
+    turn,
+    move,
     picture,
     close: () => {
       resized.disconnect();
       controls.dispose();
-      meshes.forEach(({ geometry }) => geometry.dispose());
-      plain.dispose();
-      colored.dispose();
+
+      for (const { geometry, material } of meshes) {
+        geometry.dispose();
+        [material].flat().forEach((used) => used.dispose());
+      }
+
       renderer.dispose();
       renderer.forceContextLoss();
       container.replaceChildren();

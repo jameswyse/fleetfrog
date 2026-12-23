@@ -1,4 +1,12 @@
-import { BufferAttribute, Group, Mesh, type BufferGeometry, type Object3D } from "three";
+import { Schema } from "effect";
+import {
+  BufferAttribute,
+  Group,
+  LoadingManager,
+  Mesh,
+  type BufferGeometry,
+  type Object3D,
+} from "three";
 import { unzipSync } from "three/addons/libs/fflate.module.js";
 import { ThreeMFLoader } from "three/addons/loaders/3MFLoader.js";
 import { STLLoader } from "three/addons/loaders/STLLoader.js";
@@ -12,6 +20,14 @@ const stlTriangleBytes = 50;
 const textStart = "solid";
 const lastTextStart = 4;
 const largestUnpacked = 400_000_000;
+
+const emptyPicture = "data:image/gif;base64,R0lGODlhAQABAAAAACH5BAEKAAEALAAAAAABAAEAAAICTAEAOw==";
+const withoutTextures = new LoadingManager().setURLModifier(() => emptyPicture);
+
+export class ModelTooLarge extends Schema.TaggedError<
+  ModelTooLarge,
+  { readonly brand: unique symbol }
+>()("ModelTooLarge", {}) {}
 
 const isMesh = (part: Object3D): part is Mesh => part instanceof Mesh;
 
@@ -43,7 +59,7 @@ function check3mf(bytes: ArrayBuffer) {
   });
 
   if (unpacked > largestUnpacked) {
-    throw new Error("The 3MF file is too large to show.");
+    throw new ModelTooLarge();
   }
 }
 
@@ -61,7 +77,7 @@ export function readModel(bytes: ArrayBuffer, format: ModelFormat) {
   const model =
     format === "stl"
       ? new Group().add(new Mesh(new STLLoader().parse(bytes)))
-      : new ThreeMFLoader().parse(bytes);
+      : new ThreeMFLoader(withoutTextures).parse(bytes);
 
   const meshes: Mesh[] = [];
 

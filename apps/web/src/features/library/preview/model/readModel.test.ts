@@ -1,7 +1,7 @@
 import { zipSync } from "three/addons/libs/fflate.module.js";
 import { assert, test } from "ubqtest";
 
-import { readModel } from "./readModel.ts";
+import { ModelTooLarge, readModel } from "./readModel.ts";
 
 const corners = [0, 0, 0, 10, 0, 0, 0, 20, 0];
 
@@ -44,8 +44,5 @@ for (const header of ["lid", "SOLID lid", "      solid lid"]) {
 }
 
 test("a 3MF that would unpack to more than the page can hold is refused before it's unpacked", () => {
-  assert.throws(
-    () => readModel(zipUnpackingTo(1_000_000_000, 1_000_000), "3mf"),
-    /too large to show/,
-  );
+  assert.throws(() => readModel(zipUnpackingTo(1_000_000_000, 1_000_000), "3mf"), ModelTooLarge);
 });

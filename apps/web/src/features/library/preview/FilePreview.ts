@@ -137,6 +137,16 @@ export const FilePreview = Html.component({
 
       const type = previewKind(file);
 
+      const unopened = ({ _tag }: { readonly _tag: string }) =>
+        _tag === "Failure"
+          ? previewNotice(
+              h,
+              kinds[kind].icon,
+              fileName(file.path),
+              "The viewer didn’t load. Reload the page to try again, or download the file.",
+            )
+          : previewLoading(h);
+
       if (type === "none") {
         return previewNotice(
           h,
@@ -164,7 +174,7 @@ export const FilePreview = Html.component({
             key: source,
             props: { address: source, fileName: fileName(file.path), kind, wantsPicture },
             onEmit: { Pictured: ({ image }) => Message.Pictured({ image }) },
-            fallback: () => previewLoading(h),
+            fallback: unopened,
           });
         case "model":
           return LazyModelPreview(h, {
@@ -179,7 +189,7 @@ export const FilePreview = Html.component({
               wantsPicture,
             },
             onEmit: { Pictured: ({ image }) => Message.Pictured({ image }) },
-            fallback: () => previewLoading(h),
+            fallback: unopened,
           });
         case "markdown":
         case "text":
