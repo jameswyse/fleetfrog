@@ -100,8 +100,11 @@ fleetfrog-cli library-save lid.stl base.stl --item "$item" --expected-version 1
 
 `library-search` matches titles, file names and the text inside common text files up to 1 MiB, such as Markdown, HTML, CSV and JSON. Text shorter than three characters matches titles only. Narrow it with `--project`, `--machine`, `--kind`, `--from` and `--to`. `--machine` finds nothing if the token can't read sessions. The command returns the 10 most recently saved items. Set `--limit` for up to 60, or pass the returned `before` value as `--before` for the next page.
 
+Each item's `version` and `link` are for its latest version. `results` lists the newest result about the item and every one the owner confirmed. Each result has its own `version` and `link`, because it is often about an earlier version, and `filesMissing` is true if the hub has lost that version's files. Add `--confirmed` to find only items with a confirmed result. The other filters then apply to the confirmed version, and `--text` also matches the result's title. A result can confirm that something failed, so read its title before you use the version. A version in the trash isn't found.
+
 ```bash
 fleetfrog-cli library-search --text 'sensor case' --kind model
+fleetfrog-cli library-search --text lid --confirmed
 fleetfrog-cli library-read --item "$item"
 fleetfrog-cli library-download --item "$item" --version 2 --to ./case
 ```
