@@ -47,7 +47,7 @@ const Before = Schema.TemplateLiteralParser([Schema.Int, "/", LibraryRead.Item.f
 
 const { New, Version } = LibrarySave.fields.to.cases;
 
-export const SaveDetails = Schema.Struct({
+const SaveDetails = Schema.Struct({
   save: LibrarySave.fields.save,
   title: Schema.optionalKey(New.fields.title),
   project: Schema.optionalKey(ProjectId),

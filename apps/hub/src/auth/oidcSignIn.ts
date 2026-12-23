@@ -16,8 +16,8 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 const sameProvider = Schema.toEquivalence(OidcSettings);
 
-export const OidcIntent = Schema.Literals(["SignIn", "Activate"]);
-export type OidcIntent = typeof OidcIntent.Type;
+const OidcIntent = Schema.Literals(["SignIn", "Activate"]);
+type OidcIntent = typeof OidcIntent.Type;
 
 export class OidcFailure extends Schema.TaggedError<
   OidcFailure,

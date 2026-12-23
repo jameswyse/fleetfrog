@@ -26,7 +26,7 @@ import type { TrashTarget } from "@fleetfrog/protocol/domain/action";
 
 import type { DemoWorld, SimMachine, SimRemote, SimRepository, SimTree } from "./demoWorld.ts";
 
-export interface PlannedAction {
+interface PlannedAction {
   readonly millis: number;
   readonly progress: ReadonlyArray<string>;
   readonly outcome: ActionOutcome;

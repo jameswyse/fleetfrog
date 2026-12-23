@@ -23,10 +23,11 @@ import {
 import { AuditLog } from "../activity/auditLog.ts";
 import { hashGrant } from "../client/clientGrants.ts";
 import { isoTime } from "../history/sessionHeader.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { claimLibrary, requireLibrary } from "./installedLibrary.ts";
-import { libraryEditor, projectsReady, requireProject, transaction } from "./libraryAccess.ts";
+import { libraryEditor, projectsReady, requireProject } from "./libraryAccess.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "./saveContents.ts";
 

@@ -1,10 +1,10 @@
-export interface AppPrompt {
+interface AppPrompt {
   readonly text: string;
   readonly sentBy: "person" | "agent";
   readonly thread: string | null;
 }
 
-export interface AppCall {
+interface AppCall {
   readonly tool: string;
   readonly input: string;
   readonly result: string;

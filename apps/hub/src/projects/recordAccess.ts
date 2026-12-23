@@ -10,7 +10,7 @@ import {
 
 import { AuditLog, requesterOf } from "../activity/auditLog.ts";
 import { JsonColumn } from "../persistence/database.ts";
-import { rpcStorage } from "../persistence/storageFailure.ts";
+import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "./projectStore.ts";
 
 import type { ProjectChange } from "@fleetfrog/protocol/domain/hubEvent";
@@ -78,13 +78,6 @@ export const recordChange = Effect.fnUntraced(function* (
     detail: { name: saved.name, change },
   });
 });
-
-export function transaction<A, E, R>(effect: Effect.Effect<A, E, R>) {
-  return SqlClient.SqlClient.use((sql) => sql.withTransaction(effect)).pipe(
-    Effect.withTracerEnabled(false),
-    rpcStorage,
-  );
-}
 
 export function write<A, E, R>(effect: Effect.Effect<A, E, R>) {
   return ProjectStore.use((store) => store.available).pipe(Effect.andThen(transaction(effect)));
