@@ -106,6 +106,7 @@ const capabilities = {
   allowedTiers: tiers,
   policyReadable: true,
   updatesItself: true,
+  refreshesLimits: true,
 };
 
 const configuration = {
@@ -122,6 +123,7 @@ const stream = [
     archiveFolder: "/fixture/archive",
   }),
   tag("Refresh"),
+  tag("RefreshLimits"),
   ...actions.map(run),
   tag("CancelAction", { runId }),
   tag("CreateFolder", { requestId, path }),

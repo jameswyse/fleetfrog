@@ -1,18 +1,21 @@
 import { randomUUID } from "node:crypto";
 
-import { Clock, DateTime, Effect, Schema } from "effect";
+import { Clock, DateTime, Effect, Option, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { AccountLimits, HomeLimits, LimitsTurn } from "@fleetfrog/protocol/domain/limits";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { setup } from "../history/testHistory.ts";
-import { recordLimits } from "./machineLimits.ts";
+import { askForLimits, readLimits, recordLimits } from "./machineLimits.ts";
+
+import type { OnlineMachines } from "./machineLimits.ts";
 
 const home = "/pond/.codex";
 
@@ -66,7 +69,7 @@ const twoMachines = Effect.gen(function* () {
       Effect.provide(database),
     );
 
-  return { ...hub, first, second, report, at };
+  return { ...hub, first, second, clock, report, at };
 });
 
 test(
@@ -469,6 +472,205 @@ test(
 
       assert.equal((yield* rpc(owner, update)).outcome, "Success");
       assert.equal((yield* Effect.flip(selected.client("PlanLimits", {})))._tag, "Denied");
+    }),
+  ),
+);
+
+const refreshes = { capabilities: { refreshesLimits: true } };
+const tooOld = { capabilities: {} };
+
+const refreshingMachines = Effect.gen(function* () {
+  const hub = yield* twoMachines;
+  const { first, second, database, clock, users } = hub;
+  const { id } = Option.getOrThrow(yield* users.findByEmail(Email.make("owner@example.test")));
+
+  const run = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    effect.pipe(Effect.provideService(Clock.Clock, clock), Effect.provide(database));
+
+  const everyone: OnlineMachines = new Map([
+    [first, refreshes],
+    [second, refreshes],
+  ]);
+
+  const press = (online = everyone) =>
+    run(SqlClient.SqlClient.use((sql) => sql.withTransaction(askForLimits(id, online))));
+
+  const check = (online = everyone) =>
+    run(readLimits(id, online)).pipe(Effect.map(([account]) => account?.check));
+
+  return { ...hub, everyone, press, check };
+});
+
+test(
+  "a refresh has one computer read an account again before it is due, however often it is pressed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, press, check } = yield* refreshingMachines;
+
+      yield* report(first, [read("shared", 10)]);
+      yield* report(second, [read("shared", 10)]);
+      yield* at(5);
+
+      const [one, two] = yield* Effect.all([press(), press()], { concurrency: "unbounded" });
+      const asked = [...one, ...two];
+      const [reader] = asked;
+      const other = reader === first ? second : first;
+
+      assert.equal(asked.length, 1);
+      assert(reader);
+      assert.equal(yield* check(), "reading");
+      assert.equal((yield* report(other, [unchanged]))._tag, "Wait");
+      assert.deepEqual(yield* report(reader, [unchanged]), readNow);
+      assert.deepEqual(yield* press(), []);
+      assert.equal((yield* report(reader, [unchanged]))._tag, "Wait");
+
+      yield* report(reader, [read("shared", 90)]);
+      assert.equal(yield* check(), "ready");
+      assert.deepEqual(yield* press(), []);
+
+      yield* at(6);
+      assert.equal((yield* press()).length, 1);
+    }),
+  ),
+);
+
+test(
+  "a refresh prefers a computer that is online and whose last read worked",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, press } = yield* refreshingMachines;
+
+      yield* report(second, [read("shared", 10)]);
+      yield* at(1);
+      yield* report(first, [read("shared", 10)]);
+      yield* report(first, [failed]);
+
+      yield* at(5);
+      assert.deepEqual(yield* press(), [second]);
+
+      yield* at(5.5);
+      assert.deepEqual(yield* press(new Map([[first, refreshes]])), [first]);
+      assert.equal((yield* report(second, [unchanged]))._tag, "Wait");
+    }),
+  ),
+);
+
+test(
+  "a refresh can use a computer that is back after more than a week away",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, press, check } = yield* refreshingMachines;
+      const back: OnlineMachines = new Map([[second, refreshes]]);
+
+      yield* at(-8 * 24 * 60);
+      yield* report(second, [read("shared", 10)]);
+      yield* at(-5);
+      yield* report(first, [read("shared", 20)]);
+      yield* at(0);
+
+      assert.equal(yield* check(back), "ready");
+      assert.deepEqual(yield* press(back), [second]);
+      assert.deepEqual(yield* report(second, [unchanged], [second]), readNow);
+    }),
+  ),
+);
+
+test(
+  "an account that can't be read says why and keeps its last reading",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, press, check, everyone, rpc, owner } = yield* refreshingMachines;
+      const outdated: OnlineMachines = new Map([[first, tooOld]]);
+
+      yield* at(-10);
+      yield* report(first, [read("shared", 10)]);
+      yield* at(-5);
+
+      assert.equal(yield* check(new Map()), "machine-offline");
+      assert.deepEqual(yield* press(new Map()), []);
+      assert.equal(yield* check(outdated), "agent-outdated");
+      assert.deepEqual(yield* press(outdated), []);
+
+      yield* press();
+      yield* report(first, [unchanged]);
+      yield* report(first, [failed]);
+      assert.equal(yield* check(), "failed");
+      assert.deepEqual(yield* press(), []);
+
+      yield* at(-3);
+      assert.deepEqual(yield* press(), [first]);
+      assert.equal(yield* check(), "reading");
+      yield* at(-0.5);
+      assert.equal(yield* check(everyone), "failed");
+      assert.equal((yield* report(first, [unchanged]))._tag, "Wait");
+      assert.match((yield* rpc(owner, { _tag: "Limits" })).value, [
+        { windows: [{ usedPercent: 10 }] },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a refresh never reads an agent whose collection is turned off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, press, machines } = yield* refreshingMachines;
+
+      const turn = (machineId: MachineId, enabled: boolean) =>
+        machines.setSessionCollection({ machineId, tool: "codex", enabled });
+
+      yield* report(first, [read("shared", 10)]);
+      yield* at(1);
+      yield* report(second, [read("shared", 10)]);
+      yield* at(5);
+      yield* turn(second, false);
+      assert.deepEqual(yield* press(), [first]);
+
+      yield* turn(first, false);
+      yield* at(10);
+      assert.deepEqual(yield* press(), []);
+      assert.equal((yield* report(first, [unchanged]))._tag, "Wait");
+    }),
+  ),
+);
+
+test(
+  "only the owner of a computer can have its limits read again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, agents, rpc, owner, signIn, reader, editor } =
+        yield* refreshingMachines;
+
+      const commands = yield* agents.connect({
+        machineId: first,
+        capabilities: {
+          allowedTiers: [],
+          policyReadable: true,
+          updatesItself: false,
+          refreshesLimits: true,
+        },
+      });
+
+      const refresh = { _tag: "RefreshLimits" };
+
+      yield* at(-10);
+      yield* report(first, [read("shared", 10)]);
+
+      const stranger = yield* signIn("other", "user");
+      assert.equal((yield* rpc(stranger, refresh)).outcome, "Success");
+      assert.equal((yield* Effect.flip(reader.client("RefreshLimits", {})))._tag, "Denied");
+      assert.equal((yield* Effect.flip(editor.client("RefreshLimits", {})))._tag, "Denied");
+      assert.match((yield* rpc(owner, { _tag: "Limits" })).value, [{ check: "ready" }]);
+
+      assert.equal((yield* rpc(owner, refresh)).outcome, "Success");
+      assert.match((yield* rpc(owner, { _tag: "Limits" })).value, [{ check: "reading" }]);
+
+      const sent = yield* commands.pipe(
+        Stream.filter(({ _tag }) => _tag !== "Configure"),
+        Stream.runHead,
+      );
+
+      assert.equal(Option.getOrThrow(sent)._tag, "RefreshLimits");
     }),
   ),
 );

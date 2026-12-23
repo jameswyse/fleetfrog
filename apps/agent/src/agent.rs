@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
-use tokio::sync::watch;
+use tokio::sync::{Notify, watch};
 use tokio::task::JoinHandle;
 
 use crate::actions::archive::Folders;
@@ -66,6 +66,7 @@ fn read_capabilities() -> AgentCapabilities {
             .map(|policy| policy.allowed_tiers)
             .unwrap_or_default(),
         updates_itself: update::UPDATES_ITSELF,
+        refreshes_limits: true,
     }
 }
 
@@ -138,6 +139,7 @@ struct Session {
     inspections: Mutex<Vec<JoinHandle<()>>>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
+    limits_refresh: Arc<Notify>,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
     installed: watch::Sender<Option<PathBuf>>,
 }
@@ -314,6 +316,7 @@ impl Session {
                 self.reschedule(discovery_changed);
             }
             HubCommand::Refresh {} => self.reschedule(true),
+            HubCommand::RefreshLimits {} => self.limits_refresh.notify_one(),
             HubCommand::RunAction { run_id, request } => self.runner.run(run_id, request),
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
             HubCommand::CreateFolder { request_id, path } => {
@@ -512,6 +515,7 @@ async fn run_session(
         inspections: Mutex::new(Vec::new()),
         collected_tools: watch::channel(Vec::new()).0,
         limit_tools: watch::channel(Vec::new()).0,
+        limits_refresh: Arc::default(),
         installed: watch::channel(None).0,
     });
     let mut installed = session.installed.subscribe();
@@ -527,6 +531,7 @@ async fn run_session(
     session.track(tokio::spawn(limits::report(
         client.clone(),
         session.limit_tools.subscribe(),
+        session.limits_refresh.clone(),
         failing_limits.clone(),
     )));
 

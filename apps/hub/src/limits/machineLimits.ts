@@ -16,7 +16,10 @@ import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { planName } from "./planName.ts";
 
-import type { AccountLimits } from "@fleetfrog/protocol/domain/limits";
+import type { Statement } from "effect/sql";
+
+import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
+import type { AccountLimits, LimitsCheck } from "@fleetfrog/protocol/domain/limits";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
@@ -32,6 +35,18 @@ const readEvery = {
 
 const keptFor = Duration.weeks(1);
 
+const shortestRefreshGap = Duration.minutes(1);
+
+const answerWithin = {
+  asked: Duration.minutes(2),
+  reading: Duration.minutes(1),
+} satisfies Record<NonNullable<HeldLimits["pending"]>["step"], Duration.Duration>;
+
+export type OnlineMachines = ReadonlyMap<
+  MachineId,
+  { readonly capabilities: Pick<AgentCapabilities, "refreshesLimits"> }
+>;
+
 const LimitsColumn = JsonColumn(Schema.Array(HeldLimits));
 const encodeLimits = Schema.encodeSync(LimitsColumn);
 
@@ -43,11 +58,6 @@ const decodeMachines = Schema.decodeUnknownEffect(
       limits: Schema.NullOr(LimitsColumn),
     }),
   ),
-);
-
-const newestReading = Order.mapInput(
-  DateTime.Order,
-  ({ readAt }: { readonly readAt: DateTime.Utc }) => readAt,
 );
 
 const soonest = Order.mapInput(DateTime.Order, ({ due }: { readonly due: DateTime.Utc }) => due);
@@ -84,6 +94,17 @@ function settle(limits: HomeLimits, prior: HeldLimits | null, now: DateTime.Utc)
   });
 }
 
+function hasPending({ pending }: HeldLimits, now: DateTime.Utc) {
+  return (
+    pending !== undefined &&
+    DateTime.isGreaterThan(DateTime.addDuration(pending.since, answerWithin[pending.step]), now)
+  );
+}
+
+function lastTried({ triedAt, pending }: HeldLimits) {
+  return pending === undefined ? triedAt : DateTime.max(triedAt, pending.since);
+}
+
 function restsUntil({ tool, triedAt, failures }: HeldLimits) {
   return DateTime.addDuration(
     triedAt,
@@ -96,6 +117,10 @@ function nextTurn(
   everyone: ReadonlyArray<{ readonly held: HeldLimits; readonly online: boolean }>,
   now: DateTime.Utc,
 ) {
+  if (limits.pending?.step === "asked" && hasPending(limits, now)) {
+    return limits.pending.since;
+  }
+
   const sharing = everyone.filter(({ held }) => sharesAccount(limits, held));
 
   const ahead = sharing.filter(
@@ -105,13 +130,24 @@ function nextTurn(
       DateTime.isLessThanOrEqualTo(restsUntil(other), now),
   );
 
-  const lastTried = sharing.map(({ held }) => held.triedAt).reduce(DateTime.max, limits.triedAt);
+  const accountLastTried = sharing
+    .map(({ held }) => (hasPending(held, now) ? lastTried(held) : held.triedAt))
+    .reduce(DateTime.max, limits.triedAt);
 
   return DateTime.max(
     restsUntil(limits),
-    DateTime.addDuration(lastTried, Duration.times(readEvery[limits.tool], ahead.length + 1)),
+    DateTime.addDuration(
+      accountLastTried,
+      Duration.times(readEvery[limits.tool], ahead.length + 1),
+    ),
   );
 }
+
+const lockLimits = (machines: Statement.Fragment) =>
+  SqlClient.SqlClient.use(
+    (sql) =>
+      sql`select pg_advisory_xact_lock(hashtextextended('limits:' || owner,0)) from machines where ${machines}`,
+  );
 
 export const recordLimits = Effect.fnUntraced(
   function* ({
@@ -125,8 +161,7 @@ export const recordLimits = Effect.fnUntraced(
   }) {
     const sql = yield* SqlClient.SqlClient;
 
-    yield* sql`select pg_advisory_xact_lock(hashtextextended('limits:' || owner,0))
-      from machines where id=${machine}`;
+    yield* lockLimits(sql`id=${machine}`);
 
     const now = yield* DateTime.now;
 
@@ -185,7 +220,15 @@ export const recordLimits = Effect.fnUntraced(
 
     yield* save([
       ...held.filter((other) => other !== next.held),
-      { tool, home, failures: 0, reading: null, ...next.held, triedAt: now },
+      {
+        tool,
+        home,
+        failures: 0,
+        reading: null,
+        ...next.held,
+        triedAt: now,
+        pending: { step: "reading", since: now },
+      },
     ]);
 
     return LimitsTurn.cases.Read.make({ home: homes.indexOf(next.home) });
@@ -193,9 +236,9 @@ export const recordLimits = Effect.fnUntraced(
   (recording) => SqlClient.SqlClient.use((sql) => sql.withTransaction(recording)),
 );
 
-export const readLimits = Effect.fnUntraced(function* (owner: UserId) {
+const readAccounts = Effect.fnUntraced(function* (owner: UserId, now: DateTime.Utc) {
   const sql = yield* SqlClient.SqlClient;
-  const oldest = DateTime.subtractDuration(yield* DateTime.now, keptFor);
+  const oldest = DateTime.subtractDuration(now, keptFor);
 
   const machines = yield* sql`select id as machine,uncollected_tools as uncollected,
       limits_json as limits
@@ -203,32 +246,135 @@ export const readLimits = Effect.fnUntraced(function* (owner: UserId) {
     Effect.flatMap(decodeMachines),
   );
 
-  const readings = machines.flatMap(({ machine, uncollected, limits }) =>
-    (limits ?? []).flatMap(({ tool, home, reading }) =>
-      reading !== null &&
-      !uncollected.includes(tool) &&
-      DateTime.isGreaterThan(reading.readAt, oldest)
-        ? [{ ...reading, tool, home, machine }]
+  const homes = machines.flatMap(({ machine, uncollected, limits }) =>
+    (limits ?? []).flatMap((held) =>
+      held.reading !== null && !uncollected.includes(held.tool)
+        ? [{ machine, held, reading: held.reading }]
         : [],
     ),
   );
 
-  return LimitTool.literals.flatMap((tool) =>
+  const accounts = LimitTool.literals.flatMap((tool) =>
     Object.values(
       Array.groupBy(
-        readings.filter((reading) => reading.tool === tool),
-        ({ account, machine, home }) => account ?? JSON.stringify([machine, home]),
+        homes.filter(({ held }) => held.tool === tool),
+        ({ machine, held, reading }) => reading.account ?? JSON.stringify([machine, held.home]),
       ),
-    ).map((shared): AccountLimits => {
-      const latest = Array.max(shared, newestReading);
-
-      return {
-        ...Struct.omit(latest, ["account", "machine", "home"]),
-        plan: planName(tool, latest.plan),
-        homes: Array.map(shared, ({ machine, home }) => ({ machine, home })),
-      };
-    }),
+    ).filter((shared) =>
+      shared.some(({ reading }) => DateTime.isGreaterThan(reading.readAt, oldest)),
+    ),
   );
+
+  return { machines, accounts };
+});
+
+type AccountHomes = Effect.Success<ReturnType<typeof readAccounts>>["accounts"][number];
+
+const newestReading = Order.mapInput(
+  DateTime.Order,
+  ({ reading }: AccountHomes[number]) => reading.readAt,
+);
+
+const mostReliable = Order.combine(
+  Order.mapInput(Order.Number, ({ held }: AccountHomes[number]) => held.failures),
+  Order.flip(newestReading),
+);
+
+function refreshable(homes: AccountHomes, online: OnlineMachines) {
+  return homes.filter(({ machine }) => online.get(machine)?.capabilities.refreshesLimits === true);
+}
+
+function checkOf(homes: AccountHomes, online: OnlineMachines, now: DateTime.Utc): LimitsCheck {
+  const reachable = homes.filter(({ machine }) => online.has(machine));
+
+  if (reachable.some(({ held }) => hasPending(held, now))) {
+    return "reading";
+  }
+
+  if (reachable.length === 0) {
+    return "machine-offline";
+  }
+
+  if (refreshable(homes, online).length === 0) {
+    return "agent-outdated";
+  }
+
+  const { readAt } = Array.max(homes, newestReading).reading;
+
+  const failed = homes.some(
+    ({ held }) =>
+      (held.failures > 0 || held.pending !== undefined) &&
+      DateTime.isGreaterThan(lastTried(held), readAt),
+  );
+
+  return failed ? "failed" : "ready";
+}
+
+function latestReading(homes: AccountHomes) {
+  const { held, reading } = Array.max(homes, newestReading);
+
+  return {
+    tool: held.tool,
+    ...Struct.omit(reading, ["account"]),
+    plan: planName(held.tool, reading.plan),
+  };
+}
+
+export const readLimits = Effect.fnUntraced(function* (owner: UserId, online: OnlineMachines) {
+  const now = yield* DateTime.now;
+  const { accounts } = yield* readAccounts(owner, now);
+
+  return accounts.map((homes): AccountLimits => ({
+    ...latestReading(homes),
+    check: checkOf(homes, online, now),
+    homes: Array.map(homes, ({ machine, held: { home } }) => ({ machine, home })),
+  }));
+});
+
+export const askForLimits = Effect.fnUntraced(function* (owner: UserId, online: OnlineMachines) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* lockLimits(sql`owner=${owner}`);
+
+  const now = yield* DateTime.now;
+  const { machines, accounts } = yield* readAccounts(owner, now);
+  const latestTry = DateTime.subtractDuration(now, shortestRefreshGap);
+
+  const asked = new Map<HeldLimits, HeldLimits>();
+  const chosen = new Set<MachineId>();
+
+  for (const homes of accounts) {
+    const [best] = Array.sort(refreshable(homes, online), mostReliable);
+
+    if (
+      best === undefined ||
+      checkOf(homes, online, now) === "reading" ||
+      homes.some(({ held }) => DateTime.isGreaterThan(held.triedAt, latestTry))
+    ) {
+      continue;
+    }
+
+    chosen.add(best.machine);
+
+    for (const { held } of homes) {
+      asked.set(
+        held,
+        held === best.held
+          ? { ...held, pending: { step: "asked", since: now } }
+          : Struct.omit(held, ["pending"]),
+      );
+    }
+  }
+
+  yield* Effect.forEach(
+    machines.filter(({ limits }) => limits?.some((held) => asked.has(held))),
+    ({ machine, limits }) =>
+      sql`update machines set limits_json=${encodeLimits((limits ?? []).map((held) => asked.get(held) ?? held))}
+        where id=${machine}`,
+    { discard: true },
+  );
+
+  return [...chosen];
 });
 
 export const readPlanLimits = Effect.fnUntraced(function* ({ owner, projects }: HistoryReader) {
@@ -236,11 +382,11 @@ export const readPlanLimits = Effect.fnUntraced(function* ({ owner, projects }: 
     return yield* new Denied();
   }
 
-  const accounts = yield* readLimits(owner);
   const now = yield* DateTime.now;
+  const { accounts } = yield* readAccounts(owner, now);
 
-  return accounts.map((account, index) => ({
-    ...Struct.omit(account, ["homes"]),
+  return accounts.map(latestReading).map((account, index) => ({
+    ...account,
     ...creditsAndResetsAt(account, now.epochMilliseconds),
     accountNumber: index + 1,
     ageSeconds: Math.max(

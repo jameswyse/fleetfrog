@@ -18,7 +18,7 @@ const kiln = MachineId.make("00000000-0000-4000-8000-000000000002");
 const names = (machine: MachineId) => (machine === pond ? "Pond" : "Kiln");
 
 function account(tool: AccountLimits["tool"], ...homes: AccountLimits["homes"]): AccountLimits {
-  return { tool, plan: null, windows: [], readAt: DateTime.makeUnsafe(0), homes };
+  return { tool, plan: null, windows: [], readAt: DateTime.makeUnsafe(0), check: "ready", homes };
 }
 
 test("a window is named by its length, and by its model when it covers only one", () => {
