@@ -5,7 +5,7 @@
 
 FleetFrog is a self-hosted dashboard for the computers you develop on and the coding agents you use there. A FleetFrog agent on each machine reports its Git repositories, its health, and its Codex, Claude Code and DeepSeek Harness sessions to a hub. When you move a project to another machine or another tool, its history is still in one place.
 
-FleetFrog v1 runs on a private Linux host. The hub, dashboard and agents use the same release. Start with a new database and pair each machine afresh.
+Run the hub with Docker Compose on a Linux machine on your own network, then pair each machine you work on. Version 1 starts with a new database, so a 0.x installation can't be upgraded.
 
 ## What it shows
 
@@ -60,11 +60,20 @@ Open the address the command prints. The demo signs you in as Kit, an admin with
 
 ## Run the hub
 
-Follow the [hosting guide](docs/hosting.md) to install the hub, Projects runner and PostgreSQL 17 on a dedicated single-node Docker Swarm. Start the services privately, then publish the dashboard through an HTTPS proxy and allow paired machines to reach the agent port. The hub image alone can't run the stack.
+The hub and its PostgreSQL database run from one [Compose file](compose.yaml). Set a database password and start it, in a terminal or in a tool such as Portainer, Dockge or Arcane:
+
+```sh
+mkdir fleetfrog && cd fleetfrog
+curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compose.yaml
+(umask 077 && echo "FLEETFROG_DATABASE_PASSWORD=$(openssl rand -hex 32)" > .env)
+docker compose up -d --wait
+```
+
+Then open `http://<hub machine>:7420` in a browser. The [hosting guide](docs/hosting.md) covers signing in, HTTPS, backups and upgrades.
 
 ## Sign in
 
-Sign in with the owner email and password you supplied at installation. Add accounts under **Settings › Authentication › Users**.
+Turn on password sign-in under **Settings › Authentication** as soon as the hub starts. Until you do, anyone who can open the dashboard is an admin. Add accounts under **Settings › Authentication › Users**.
 
 To use an OpenID Connect provider such as Authentik, create a confidential client and register the redirect URI shown under **Settings › Authentication › OpenID Connect**. Enter the issuer URL, client ID and client secret there and save.
 
@@ -92,7 +101,7 @@ Open **Fleet › Add machine**. Follow the [pairing steps](docs/hosting.md#add-a
 
 ## Update
 
-[Back up and upgrade the installation](docs/hosting.md#upgrade-within-v1), reload the dashboard and install the same release on each machine. The installer replaces the binary. [Restart each affected instance](docs/hosting.md#update-the-agents) so it runs the new version.
+[Back up the hub, get its new image and restart it](docs/hosting.md#upgrade), then update each machine's agent from **Fleet** or with `fleetfrog update`.
 
 ## Actions
 
@@ -181,7 +190,7 @@ Ctrl+C stops each foreground process. After changing the Rust agent, rebuild it 
 
 `pnpm screenshots` updates the screenshots in this README and on the website, and the website's social preview image. The Version packages pull request runs it, so the images show the interface being released. To preview them after changing how one of the pages looks, run it yourself. It builds the dashboard, starts a demo hub and captures the pages in light and dark with Chromium, which `pnpm exec playwright install chromium` installs. The demo's machines and repositories are in [`apps/hub/src/demo/demoFleetData.ts`](apps/hub/src/demo/demoFleetData.ts), with its projects in `demoProjectData.ts` and its conversations in `demoSessionData.ts` beside it.
 
-Run `pnpm verify` for formatting, lint, typecheck, builds, and unit tests. [Local end-to-end tests](docs/e2e.md) explains Chromium setup and browser tests against an isolated hub, two native agents, and temporary repositories.
+Run `pnpm verify` for formatting, lint, typecheck, builds, and unit tests. [Local end-to-end tests](docs/e2e.md) explains Chromium setup and browser tests against an isolated hub, two native agents, and temporary repositories. [Measuring the agent](docs/performance.md) explains how to see what a change costs in processor time, memory and disk use.
 
 Describe each change people will notice in a changeset with `pnpm changeset`. [Releasing](docs/releasing.md) explains how changesets become a release.
 

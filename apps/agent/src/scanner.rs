@@ -7,11 +7,11 @@ use std::time::Duration;
 
 use futures_util::StreamExt;
 use futures_util::stream;
-use tokio::sync::watch;
+use tokio::sync::{OnceCell, watch};
 
 use crate::actions::archive::Folders;
 use crate::discovery::{archive_path, discover_checkouts, repository_checkouts, root_path};
-use crate::git::{self, CheckoutLocation};
+use crate::git::{self, CheckoutLocation, RepositoryRefs};
 use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
 use crate::protocol::{
@@ -122,9 +122,10 @@ impl Scanner {
     async fn read_checkout(
         &self,
         location: &CheckoutLocation,
+        repository: &OnceCell<RepositoryRefs>,
         github_maximum_age: Duration,
     ) -> Checkout {
-        let git = git::read_git_status(location).await;
+        let git = git::read_worktree_status(location, repository).await;
         // Archived checkouts don't need GitHub's view, which costs a request per repository.
         let github = match (&self.github, &git) {
             (Some(reader), Ok(status)) if location.placement == Placement::Repositories => {
@@ -160,8 +161,21 @@ impl Scanner {
         targets: &[CheckoutLocation],
         github_maximum_age: Duration,
     ) -> Vec<Checkout> {
-        stream::iter(targets.to_vec())
-            .map(|location| async move { self.read_checkout(&location, github_maximum_age).await })
+        let mut repositories: HashMap<&str, Arc<OnceCell<RepositoryRefs>>> = HashMap::new();
+        let targets: Vec<_> = targets
+            .iter()
+            .map(|location| {
+                let repository = repositories.entry(&location.common_directory).or_default();
+
+                (location.clone(), repository.clone())
+            })
+            .collect();
+
+        stream::iter(targets)
+            .map(|(location, repository)| async move {
+                self.read_checkout(&location, &repository, github_maximum_age)
+                    .await
+            })
             .buffered(READ_CONCURRENCY)
             .collect()
             .await
