@@ -100,11 +100,12 @@ const readText = Effect.fnUntraced(function* (file: VersionFile, offset: number)
   return text === null ? null : LibraryFileContent.cases.Text.make({ text, next });
 });
 
+const describeOnly = (file: VersionFile) =>
+  readBytes(file, { start: 0, length: 0 }).pipe(Effect.as(null));
+
 const readImage = Effect.fnUntraced(function* (file: VersionFile, mediaType: ImageMediaType) {
   if (file.size > largestImageBytes) {
-    yield* readBytes(file, { start: 0, length: 0 });
-
-    return null;
+    return yield* describeOnly(file);
   }
 
   const image = { mediaType, data: yield* readBytes(file, { start: 0, length: file.size }) };
@@ -127,6 +128,10 @@ export const readContent = Effect.fn("Library.readContent")(function* ({
   }
 
   const mediaType = mediaTypeOf(path);
+
+  if (mediaType === "application/pdf") {
+    return yield* describeOnly(file);
+  }
 
   return yield* isImageType(mediaType) ? readImage(file, mediaType) : readText(file, offset);
 });
