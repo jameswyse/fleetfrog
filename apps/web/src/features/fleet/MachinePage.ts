@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
+import { PageTabs } from "#/ui/PageTabs.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -22,6 +23,7 @@ import { MachineProjects } from "./MachineProjects.ts";
 import { MachineRepositories } from "./MachineRepositories.ts";
 import { ActionsText } from "./MachineStatus.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
+import { unpairedMachine } from "./unpairedMachine.ts";
 
 const tabs = [
   { tab: undefined, label: "Overview" },
@@ -76,15 +78,7 @@ export const MachinePage = Html.component({
       (removing?.id === machineId ? removing : null);
 
     if (machine === null) {
-      return h.div
-        .class("py-16 text-center")
-        .children(
-          h.h2
-            .attrs({ tabindex: "-1", autofocus: "" })
-            .class("text-xl font-semibold tracking-tight")
-            .children("This machine isn't paired"),
-          h.p.class("mt-1 text-ink-muted").children("It may have been removed."),
-        );
+      return unpairedMachine(h);
     }
 
     const { tab, ...charted } = route.search;
@@ -119,6 +113,17 @@ export const MachinePage = Html.component({
               description: ActionsText(h, { machine }),
             }),
             SettingsRow(h, {
+              title: "Pair again",
+              description:
+                "Reconnect this machine when the hub has a new address, or after you reinstall its system. It keeps its name, settings and history.",
+              control: h.a
+                .attr("href", AppRoute.Pair.href({ search: { machine: machineId } }))
+                .class(
+                  "inline-flex min-h-9 items-center rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised",
+                )
+                .children("Pair again"),
+            }),
+            SettingsRow(h, {
               title: "Remove machine",
               control: Button(h, { tone: "danger", onPress: requestRemoval }).children(
                 "Remove machine…",
@@ -138,32 +143,20 @@ export const MachinePage = Html.component({
           props: { machine },
           onEmit: () => requestRemoval,
         }),
-        h.nav
-          .attr("aria-label", "Machine")
-          .class("flex gap-1 border-b border-line")
-          .children(
-            tabs.map(({ tab: name, label }) =>
-              h.a
-                .key(label)
-                .attrs({
-                  href: AppRoute.Machine.href({
-                    params: { machineId },
-                    search: name === undefined ? charted : { ...charted, tab: name },
-                  }),
-                  "aria-current": tab === name ? "page" : undefined,
-                })
-                .class(
-                  "relative inline-flex min-h-10.5 items-center gap-2 rounded-t-md px-3 font-medium text-ink-muted hover:bg-surface-raised hover:text-ink focus-visible:-outline-offset-2 aria-[current]:text-ink aria-[current]:after:absolute aria-[current]:after:inset-x-3 aria-[current]:after:-bottom-px aria-[current]:after:h-0.5 aria-[current]:after:bg-accent",
-                )
-                .children(
-                  label,
-                  name === "repos" &&
-                    h.span
-                      .class("text-xs font-normal tabular-nums")
-                      .children(String(described.repositories.total)),
-                ),
-            ),
-          ),
+        h.div.class("border-b border-line").children(
+          PageTabs(h, {
+            label: "Machine",
+            tabs: tabs.map(({ tab: name, label }) => ({
+              label,
+              href: AppRoute.Machine.href({
+                params: { machineId },
+                search: name === undefined ? charted : { ...charted, tab: name },
+              }),
+              current: tab === name,
+              ...(name === "repos" && { total: described.repositories.total }),
+            })),
+          }),
+        ),
         h.div
           .key(tab ?? "overview")
           .class("space-y-6")

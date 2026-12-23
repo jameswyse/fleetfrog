@@ -89,7 +89,6 @@ test(
               providerName: "SSO",
               issuerUrl: "https://issuer.example.test",
               clientId: "dashboard",
-              dashboardUrl: "https://dashboard.example.test",
               adminGroup: null,
               requiredGroup: null,
             },

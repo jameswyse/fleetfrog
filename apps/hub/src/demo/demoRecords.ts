@@ -131,6 +131,14 @@ export const seedProblem = {
 const problems = [
   problem({ ...staleSeed, hoursAgo: [190, 121, 73, 26, 1.8] }),
   problem({
+    title:
+      "The end-to-end tests time out in a new worktree because the test runner waits for the API's port and not for its database migrations to finish",
+    workaround:
+      "`pnpm --filter api migrate && pnpm test:e2e --workers=1`, run from the worktree's root. The API opens its port before the tables exist, so the first requests fail and each test retries until it gives up. One worker also stops two suites from adding the same test customer, which times out in the same way and hides the real cause.",
+    cost: "About 12 minutes a run, and three runs before the migrations were suspected",
+    hoursAgo: [27, 3.5],
+  }),
+  problem({
     title: "The webhook delivery test fails when it runs beside the others",
     workaround: "Run that file again by itself. It passes alone.",
     cost: "A full test run repeated",

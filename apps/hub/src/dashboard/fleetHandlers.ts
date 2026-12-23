@@ -224,8 +224,15 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
       CreatePairingOffer: () =>
         CurrentViewer.use((viewer) =>
-          offers.create(viewer._tag === "Anyone" ? null : viewer.userId),
+          offers.create({
+            kind: "NewMachine",
+            owner: viewer._tag === "Anyone" ? null : viewer.userId,
+          }),
         ),
+      CreatePairingOfferFor: ({ machineId }) =>
+        machines
+          .find(machineId)
+          .pipe(Effect.andThen(offers.create({ kind: "KnownMachine", machineId })), rpcStorage),
     };
   }),
 );

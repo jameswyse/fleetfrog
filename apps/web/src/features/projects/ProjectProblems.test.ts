@@ -1,6 +1,6 @@
-import { Effect, Layer } from "effect";
+import { Effect } from "effect";
 import { TestClock } from "effect/testing";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -8,42 +8,33 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { orchard, snapshot, testSessionHub } from "../sessions/testSessions.ts";
 import { ProjectProblems } from "./ProjectProblems.ts";
+import { testProblem } from "./testProjects.ts";
+import { openProjectTab } from "./testProjectTab.ts";
 
 import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ProjectProblem } from "@fleetfrog/protocol/projects";
 
-const problem = (title: string, changes: Partial<ProjectProblem> = {}): ProjectProblem => ({
-  problemId: crypto.randomUUID(),
-  title,
-  workaround: "Run it twice",
-  cost: null,
-  status: "open",
-  cameBack: false,
-  reports: 1,
-  reportedAt: "2026-09-01T00:00:00.000Z",
-  reportedBy: null,
-  source: null,
-  closing: null,
-  ...changes,
-});
+import type { ProjectRoute } from "./projectSelection.ts";
 
 const open = Effect.fnUntraced(function* (
   problems: ReadonlyArray<ProjectProblem>,
   clients: ReadonlyArray<ClientGrant> = [],
+  search: ProjectRoute["search"] = {},
 ) {
   const hub = yield* testSessionHub;
   hub.problems.push(...problems);
   hub.grants.push(...clients);
 
-  const play = yield* HtmlPlay.make(ProjectProblems, {
-    owner: "tester",
-    projectId: orchard,
-    machines: snapshot.machines,
-  }).pipe(Effect.provide(yield* Layer.build(hub.layer)));
+  const { play, history } = yield* openProjectTab(
+    hub.layer,
+    { tab: "problems", ...search },
+    (h, route) =>
+      ProjectProblems(h, {
+        props: { owner: "tester", projectId: orchard, machines: snapshot.machines, route },
+      }),
+  );
 
-  yield* TestHost.settle;
-
-  return { hub, play };
+  return { hub, play, history };
 });
 
 const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payload: unknown }>) =>
@@ -52,14 +43,15 @@ const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payloa
 const button = (name: string) => HtmlLocator.role("button", { name });
 const rows = HtmlLocator.role("listitem");
 const list = HtmlLocator.role("list");
+const chosen = Locator.and(rows, Locator.attr("aria-current", "true"));
 const heading = HtmlLocator.role("heading", { name: "Problems" });
 
 test(
   "a problem marked as fixed keeps its place and offers undo, and moves to the closed ones later",
   testEffect(() =>
     Effect.gen(function* () {
-      const seed = problem("The seed script fails", { reports: 3, cameBack: true });
-      const guide = problem("The guide is out of date");
+      const seed = testProblem("The seed script fails", { reports: 3, cameBack: true });
+      const guide = testProblem("The guide is out of date");
       const { hub, play } = yield* open([seed, guide]);
 
       yield* play.click(button("Mark fixed: The seed script fails"));
@@ -98,8 +90,8 @@ test(
       };
 
       const { play } = yield* open([
-        problem("The seed script fails", { status: "fixed", reports: 3, closing }),
-        problem("The guide is out of date"),
+        testProblem("The seed script fails", { status: "fixed", reports: 3, closing }),
+        testProblem("The guide is out of date"),
       ]);
 
       yield* play.click(button("Show closed"));
@@ -119,7 +111,7 @@ test(
   "deleting the only problem says so and leaves focus on the heading",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* open([problem("The seed script fails")]);
+      const { play } = yield* open([testProblem("The seed script fails")]);
       yield* play.click(button("Delete The seed script fails"));
       yield* play.click(button("Delete problem"));
       yield* TestHost.settle;
@@ -134,7 +126,7 @@ test(
   "a deletion that fails keeps the problem, says why and leaves focus on the heading",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, play } = yield* open([problem("The seed script fails")]);
+      const { hub, play } = yield* open([testProblem("The seed script fails")]);
       yield* hub.interruptOnly("DeleteRecord");
       yield* play.click(button("Delete The seed script fails"));
       yield* play.click(button("Delete problem"));
@@ -150,7 +142,7 @@ test(
   "a refused change puts the problem back and says why",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, play } = yield* open([problem("The seed script fails")]);
+      const { hub, play } = yield* open([testProblem("The seed script fails")]);
       yield* hub.interruptOnly("CloseProblem");
       yield* play.click(button("Mark fixed: The seed script fails"));
       yield* TestHost.settle;
@@ -181,8 +173,8 @@ test(
 
       const { hub, play } = yield* open(
         [
-          problem("The seed script fails", { reportedBy: named }),
-          problem("The guide is out of date", { reportedBy: gone }),
+          testProblem("The seed script fails", { reportedBy: named }),
+          testProblem("The guide is out of date", { reportedBy: gone }),
         ],
         [workshop],
       );
@@ -236,7 +228,7 @@ test(
   "a problem changed meanwhile isn't overwritten until you've seen it",
   testEffect(() =>
     Effect.gen(function* () {
-      const seed = problem("The seed script fails");
+      const seed = testProblem("The seed script fails");
       const { hub, play } = yield* open([seed]);
       const workaround = HtmlLocator.role("textbox", { name: "Workaround" });
       yield* play.click(button("Edit The seed script fails"));
@@ -269,33 +261,45 @@ test(
 );
 
 test(
-  "a problem you add stays below the five reported most, whatever you edit next",
+  "a link to a closed problem marks it among the closed ones",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* open(
-        Array.from({ length: 6 }, (_, index) => problem(`Known problem ${index}`, { reports: 2 })),
-      );
+      const fixed = testProblem("The seed script fails", {
+        status: "fixed",
+        closing: {
+          recordId: crypto.randomUUID(),
+          note: null,
+          closedAt: "2026-09-02T00:00:00.000Z",
+          closedBy: null,
+        },
+      });
 
-      assert.equal(play.root.all(rows).length, 5);
-      yield* play.click(button("Add problem"));
-      yield* play.type(HtmlLocator.role("textbox", { name: "What goes wrong" }), "The seed fails");
-      yield* play.type(HtmlLocator.role("textbox", { name: "Workaround" }), "Run it twice");
-      yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Add problem")));
+      const { play } = yield* open([testProblem("The guide is out of date"), fixed], [], {
+        problem: fixed.problemId,
+      });
+
+      yield* play.expect(chosen).toHaveText(/The seed script fails/u);
+      assert(play.root.query(button("Hide closed")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Back hides the closed problems again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* open([
+        testProblem("The seed script fails", { status: "dismissed" }),
+        testProblem("The guide is out of date"),
+      ]);
+
+      yield* play.click(button("Show closed"));
       yield* TestHost.settle;
-      assert.equal(play.root.all(rows).length, 6);
-      yield* play.expect(list).toHaveText(/Known problem 4.*The seed fails/su);
-      yield* play.click(button("Show all"));
-      assert.equal(play.root.all(rows).length, 7);
-      yield* play.click(button("Show fewer"));
-
-      for (const title of ["The seed fails", "Known problem 0"]) {
-        yield* play.click(button(`Edit ${title}`));
-        yield* play.type(HtmlLocator.role("textbox", { name: "Workaround" }), "Start it first");
-        yield* play.click(button("Save"));
-        yield* TestHost.settle;
-        yield* play.expect(button(`Edit ${title}`)).toBeFocused();
-        yield* play.expect(list).toHaveText(/The seed fails/u);
-      }
+      assert.equal(play.root.all(rows).length, 2);
+      history.go(-1);
+      yield* TestHost.settle;
+      assert.equal(play.root.all(rows).length, 1);
+      assert(play.root.query(button("Show closed")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

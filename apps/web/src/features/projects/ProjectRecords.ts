@@ -1,97 +1,59 @@
-import { Effect, Layer, Schema } from "effect";
+import { Layer, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { FileText } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
-import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { PanelLoading } from "#/ui/Loading.ts";
+import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { ProjectRecord, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
 import { versionLabel } from "../library/libraryLabels.ts";
+import { withInlineCode } from "../markdown/withInlineCode.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
+import { ChangeRecord, recordChange, RecordOutcome } from "./changeRecord.ts";
+import { chosenRow, revealChosen } from "./chosenRow.ts";
 import { clientNames, ReadClients } from "./clientNames.ts";
 import { icon } from "./directoryIcons.ts";
 import { action, subtle } from "./directoryModel.ts";
-import { refused } from "./recordFields.ts";
+import { describeLoadFailure } from "./recordFields.ts";
 import { RecordForm } from "./RecordForm.ts";
 import { recordOrigin } from "./recordOrigin.ts";
 import { ReadRecords, recordsOf } from "./recordQueries.ts";
+import { recordVersions } from "./recordVersions.ts";
 
 const heading = Html.ref("Where it stands", "h3");
 const addButton = Html.ref("Add record", "button");
 const editButton = Html.ref("Edit record", "button");
-const previewSize = 5;
-
-const change = {
-  recordId: RecordTarget.fields.recordId,
-  operation: Schema.Literals(["ConfirmRecord", "DeleteRecord"]),
-};
 
 const Message = UiSchema.TaggedEnum({
-  ToggledAll: {},
-  ToggledEarlier: { recordId: RecordTarget.fields.recordId },
+  ToggledEarlier: { recordId: Schema.NullOr(RecordTarget.fields.recordId) },
   OpenedForm: { editing: Schema.NullOr(ProjectRecord) },
   ClosedForm: {},
   Saved: { recordId: RecordTarget.fields.recordId, announcement: Schema.String },
   LostRow: {},
   RequestedDeletion: { recordId: RecordTarget.fields.recordId },
   Cancelled: {},
-  Submitted: change,
-  Finished: { announcement: Schema.String, error: Schema.NullOr(Schema.String) },
+  Submitted: recordChange,
+  Finished: { outcome: RecordOutcome },
 });
-
-class ChangeRecord extends Command.Service<ChangeRecord>()("Projects/changeRecord", {
-  args: { ...recordsOf, ...change },
-  success: Message,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      OwnerClient,
-      (api) =>
-        ({ owner, operation, ...target }) =>
-          api
-            .write(owner, (connection) => connection.request((client) => client(operation, target)))
-            .pipe(
-              Effect.match({
-                onSuccess: () =>
-                  Message.Finished({
-                    announcement:
-                      operation === "ConfirmRecord" ? "Result confirmed." : "Record deleted.",
-                    error: null,
-                  }),
-                onFailure: (error) =>
-                  Message.Finished({
-                    announcement: "",
-                    error:
-                      error._tag === "Denied"
-                        ? refused
-                        : error._tag === "Conflict"
-                          ? "This record changed. Review the latest records and try again."
-                          : "Could not save the change. Check your connection and try again.",
-                  }),
-              }),
-              Effect.tap(() => ReadRecords.invalidate()),
-            ),
-    ),
-  );
-}
 
 export const ProjectRecords = Html.component({
   name: "ProjectRecords",
-  props: Schema.Struct({ ...recordsOf, machines: ProjectSnapshot.fields.machines }),
+  props: Schema.Struct({
+    ...recordsOf,
+    machines: ProjectSnapshot.fields.machines,
+    route: AppRoute.subset(["Project"]),
+  }),
   model: Schema.Struct({
     announcement: Schema.String,
-    all: Schema.Boolean,
-    expanded: Schema.Array(RecordTarget.fields.recordId),
     form: Schema.NullOr(Schema.Struct({ editing: Schema.NullOr(ProjectRecord) })),
     deleting: Schema.NullOr(Schema.String),
     error: Schema.NullOr(Schema.String),
@@ -108,21 +70,20 @@ export const ProjectRecords = Html.component({
   .make({
     init: () => ({
       announcement: "",
-      all: false,
-      expanded: [],
       form: null,
       deleting: null,
       error: null,
     }),
     update: {
-      ToggledAll: ($) => $.evolve({ all: !$.model.all }),
       ToggledEarlier: ($, { recordId }) =>
-        $.evolve({
-          expanded: (shown) =>
-            shown.includes(recordId)
-              ? shown.filter((other) => other !== recordId)
-              : [...shown, recordId],
-        }),
+        $.run(
+          Router.patchSearch(
+            AppRoute,
+            $.props.route,
+            { record: recordId ?? undefined },
+            { history: "push" },
+          ).pipe(Command.asNoop),
+        ),
       OpenedForm: ($, { editing }) =>
         $.evolve({ form: { editing }, announcement: "", error: null }),
       ClosedForm: ($) => $.evolve({ form: null }),
@@ -140,62 +101,43 @@ export const ProjectRecords = Html.component({
       Cancelled: ($) => $.evolve({ deleting: null, error: null }),
       Submitted: ($, { operation, recordId }) =>
         $.evolve({ form: null, announcement: "", error: null }).run(
-          ChangeRecord.make({
-            operation,
-            recordId,
-            owner: $.props.owner,
-            projectId: $.props.projectId,
-          }),
+          Command.map(
+            ChangeRecord.make({
+              operation,
+              recordId,
+              owner: $.props.owner,
+              projectId: $.props.projectId,
+            }),
+            (outcome) => Message.Finished({ outcome }),
+          ),
         ),
-      Finished: ($, { error, announcement }) =>
-        $.evolve({ error, announcement, deleting: null }).run(
+      Finished: ($, { outcome }) =>
+        $.evolve({ ...outcome, deleting: null }).run(
           HtmlCommand.focus(heading, () => Component.noop),
         ),
     },
-    view: (h, { all, expanded, form, deleting, error, announcement }) => {
+    view: (h, { form, deleting, error, announcement }) => {
       const query = h.queries.records;
       const loading = AsyncResult.isInitial(query) || AsyncResult.isInitial(h.queries.clients);
       const records = loading ? [] : (loadedValue(query) ?? []);
       const clients = clientNames(h.queries.clients);
-      const failure = failureOf(query);
-
-      const problem =
-        error ??
-        (failure === undefined
-          ? null
-          : failure?._tag === "Denied"
-            ? refused
-            : "Unable to load records. FleetFrog will try again within a minute.");
-
+      const problem = error ?? describeLoadFailure(failureOf(query), "records");
       const machines = new Map(h.props.machines.map(({ machineId, label }) => [machineId, label]));
       const pending = h.isRunning(ChangeRecord);
-      const replacements = new Map(records.map((record) => [record.replacedBy, record]));
-      const current = records.filter((r) => r.replacedBy === null);
+      const { current, earlierThan, latestOf } = recordVersions(records);
+      const { record: named } = h.props.route.search;
+      const chosen = named === undefined ? null : latestOf(named);
       const selected = records.find((r) => r.recordId === deleting);
 
-      const restore = selected?.replacedBy === null && replacements.get(selected.recordId);
-
-      const earlierThan = ({ recordId }: ProjectRecord): ReadonlyArray<ProjectRecord> => {
-        const before = replacements.get(recordId);
-
-        return before === undefined ? [] : [before, ...earlierThan(before)];
-      };
-
-      const latestOf = (recordId: string): ProjectRecord | null => {
-        const record = records.find((r) => r.recordId === recordId);
-
-        return record === undefined || record.replacedBy === null
-          ? (record ?? null)
-          : latestOf(record.replacedBy);
-      };
+      const restore = selected?.replacedBy === null && earlierThan(selected)[0];
 
       const says = ({ title, explanation, library }: ProjectRecord, className: string) => [
-        h.p.attr("dir", "auto").class(className).children(title),
+        h.p.attr("dir", "auto").class(className).children(withInlineCode(h, title)),
         explanation &&
           h.p
             .attr("dir", "auto")
-            .class("mt-0.5 max-w-[70ch] whitespace-pre-line text-ink-muted")
-            .children(explanation),
+            .class("mt-0.5 max-w-[85ch] whitespace-pre-line text-ink-muted")
+            .children(withInlineCode(h, explanation)),
         library &&
           h.a
             .attr(
@@ -243,12 +185,14 @@ export const ProjectRecords = Html.component({
         const { recordId, title, kind, confirmedAt } = record;
         const earlier = earlierThan(record);
         const versions = plural(earlier.length, "earlier version");
-        const open = expanded.includes(recordId);
+        const open = chosen?.recordId === recordId;
 
         return h.li
           .key(recordId)
+          .attrs({ tabindex: "-1", "aria-current": open ? "true" : undefined })
           .class(
-            "grid items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)_auto] sm:px-5",
+            chosenRow +
+              " grid items-center gap-x-4 gap-y-1 px-4 py-3 sm:grid-cols-[5rem_minmax(0,1fr)_auto] sm:px-5",
           )
           .children(
             h.span
@@ -265,7 +209,7 @@ export const ProjectRecords = Html.component({
                       "aria-expanded": open ? "true" : "false",
                       "aria-label": `${versions} of ${title}`,
                     })
-                    .on("click", Message.ToggledEarlier({ recordId }))
+                    .on("click", Message.ToggledEarlier({ recordId: open ? null : recordId }))
                     .children(versions),
               ),
               open &&
@@ -326,7 +270,7 @@ export const ProjectRecords = Html.component({
 
       return h.section
         .attr("aria-busy", loading ? "true" : "false")
-        .class("peer/records space-y-2 text-sm [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20")
+        .class("space-y-2 text-sm [&_button]:scroll-mt-48 lg:[&_button]:scroll-mt-20")
         .children(
           h.div.class("flex min-h-9 items-center justify-between gap-2").children(
             h.h3
@@ -335,13 +279,6 @@ export const ProjectRecords = Html.component({
               .class("scroll-mt-48 font-semibold lg:scroll-mt-20")
               .children("Where it stands"),
             h.div.class("flex items-center gap-1").children(
-              current.length > previewSize &&
-                h.button
-                  .key("all")
-                  .class(action)
-                  .attr("aria-expanded", all ? "true" : "false")
-                  .on("click", Message.ToggledAll())
-                  .children(all ? "Show fewer" : "Show all"),
               !loading &&
                 h.button
                   .key("add")
@@ -354,14 +291,13 @@ export const ProjectRecords = Html.component({
           ),
           current.length > 0
             ? h.ul
-                .class("divide-y divide-line rounded-xl border border-line bg-surface")
-                .children((all ? current : current.slice(0, previewSize)).map(row))
-            : loading
-              ? PanelLoading(
-                  h,
-                  "Loading records…",
-                  "rounded-xl border border-dashed border-line px-5 py-4",
+                .onMount(revealChosen({}))
+                .class(
+                  "divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface",
                 )
+                .children(current.map(row))
+            : loading
+              ? paneLoadingMark(h)
               : !AsyncResult.isFailure(query) &&
                 h.p
                   .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
