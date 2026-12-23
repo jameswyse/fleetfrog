@@ -54,12 +54,12 @@ function entryDetails<M>(h: Html.H<M>, entry: TrashEntry) {
     );
 
   if (item._tag === "Stash") {
-    return [h.p.class("text-sm break-words").children(item.stash.message), where];
+    return [h.p.class("text-sm font-medium break-words").children(item.stash.message), where];
   }
 
   if (item._tag === "Branch") {
     return [
-      h.p.class("font-mono text-[13px] break-all").children(item.branch.name),
+      h.p.class("font-mono text-[13px] font-medium break-all").children(item.branch.name),
       where,
       h.p
         .class("truncate text-xs text-ink-muted")
