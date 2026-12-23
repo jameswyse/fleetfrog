@@ -26,7 +26,7 @@ FleetFrog runs as two containers, the hub and its PostgreSQL database. You need 
 
 In Portainer, Dockge or Arcane, create a stack from the contents of `compose.yaml` and set `FLEETFROG_DATABASE_PASSWORD` as one of its environment variables before you deploy it.
 
-If the hub doesn't start, `docker compose logs hub` says what to change.
+If the hub doesn't start, `docker compose logs` says what to change.
 
 ## Create your account
 
@@ -158,7 +158,9 @@ Wait for "Backup finished". If the command fails, delete the file, because it's 
 
 Keep the file on another machine with a copy of `compose.yaml` and `.env`. It holds everyone's data and the key to every machine's connection, so keep it private.
 
-The commands on this page use PostgreSQL 17's tools. If you use a database server of your own instead of the one in `compose.yaml`, run the same major version.
+The commands on this page use PostgreSQL 18's tools. If you use a database server of your own instead of the one in `compose.yaml`, run the same major version.
+
+PostgreSQL won't start on a volume from another major version, and leaves its data alone. To change versions, back up with the `compose.yaml` you have now, then [restore](#restore) into a new installation that uses the new one. If you've already replaced the file, first put all of the old one back and run `docker compose up -d --wait`. The database's image and the path of its volume belong together.
 
 ## Restore
 
@@ -170,7 +172,7 @@ Restore into a new installation. Put `compose.yaml` and `.env` in a new folder w
    docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar
    ```
 
-   A large database takes a while, because PostgreSQL rebuilds the search index and shows no progress while it does. A 6 GB one takes about half an hour. If the restore fails or is interrupted, run it again. Add `--replace` if it then says that the installation already has people.
+   A large database takes a while, because PostgreSQL rebuilds the search index and shows no progress while it does. A 7 GB one takes about 10 minutes. If the restore fails or is interrupted, run it again. Add `--replace` if it then says that the installation already has people.
 
 2. The restore ends with a list of the people, machines and clients that can connect again, including any you've removed since the backup. A client you've restricted since has its old access back, and old passwords also work again. If any of that applies, keep the hub private until you've corrected it. In `compose.yaml`, change the ports to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, which a proxy doesn't forward to either. If people sign in only through an OpenID Connect provider, add the redirect URI `http://127.0.0.1:17420/auth/oidc/callback` there until you've finished.
 

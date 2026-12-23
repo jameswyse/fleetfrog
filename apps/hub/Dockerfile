@@ -21,8 +21,12 @@ RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
 
 FROM debian:13-slim
 WORKDIR /app
-RUN apt-get update \
-    && apt-get install -y --no-install-recommends ca-certificates libatomic1 postgresql-client-17 \
+ADD --chmod=644 --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 \
+    https://www.postgresql.org/media/keys/ACCC4CF8.asc /etc/apt/keyrings/postgresql.asc
+RUN echo "deb [signed-by=/etc/apt/keyrings/postgresql.asc] http://apt.postgresql.org/pub/repos/apt trixie-pgdg main" \
+        > /etc/apt/sources.list.d/postgresql.list \
+    && apt-get update \
+    && apt-get install -y --no-install-recommends ca-certificates libatomic1 postgresql-client-18 \
     && rm -rf /var/lib/apt/lists/*
 # Match the uid and gid of the official Node.js image's user, which owns existing data volumes.
 RUN groupadd --gid 1000 node \
