@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { Activity, Copy, Ellipsis, RefreshCw, Settings, Trash2 } from "lucide";
+import { Copy, Ellipsis, RefreshCw, ScrollText, Settings, Trash2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Hub } from "#/rpc/Hub.ts";
@@ -197,10 +197,10 @@ export const MachineHeader = Html.component({
                     Message.CopiedSshCommand({ command: "ssh " + machine.info.hostname }),
                   ),
                 h.a
-                  .attr("href", AppRoute.Activity.href({ search: { machines: [machine.id] } }))
+                  .attr("href", AppRoute.AuditLog.href({ search: { machines: [machine.id] } }))
                   .on("click", close)
                   .class(menuItemClass)
-                  .children(Icon(h, Activity, "text-ink-muted"), "View activity"),
+                  .children(Icon(h, ScrollText, "text-ink-muted"), "View in the audit log"),
                 h.a
                   .attr(
                     "href",

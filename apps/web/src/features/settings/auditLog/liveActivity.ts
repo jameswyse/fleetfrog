@@ -10,7 +10,11 @@ import {
 } from "@fleetfrog/protocol/domain/activity";
 
 export class LiveActivity extends Query.StreamService<LiveActivity>()("web/LiveActivity", {
-  args: { filter: ActivityFilter, limit: Schema.Int },
+  args: {
+    filter: ActivityFilter,
+    limit: Schema.Int,
+    before: Schema.optionalKey(Schema.DateTimeUtc),
+  },
   success: watchResult(ActivityPage),
 }) {
   static readonly layer = this.toLayer(

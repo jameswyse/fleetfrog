@@ -118,7 +118,8 @@ test("[deterministic] repository panel shows checkouts and machine menus", async
 
 test("[deterministic] all dashboard sections load through their route", async ({ app, screen }) => {
   for (const [route, heading] of [
-    ["/activity", "History"],
+    ["/activity", "Audit log"],
+    ["/settings/audit-log", "Audit log"],
     ["/activity/running", "Running"],
     ["/cleanup", "Trash"],
     ["/trash", "Trash"],

@@ -361,6 +361,9 @@ importers:
       '@fleetfrog/testing':
         specifier: workspace:*
         version: link:../../packages/testing
+      '@modelcontextprotocol/client':
+        specifier: 2.6.0
+        version: 2.6.0
       '@types/node':
         specifier: 'catalog:'
         version: 26.6.12

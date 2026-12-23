@@ -125,6 +125,27 @@ test("a remote finds every project that links its repository, with all copies", 
   assert.deepEqual(matches[0]?.links, [link]);
   assert.deepEqual(matches[0]?.references, []);
   assert.deepEqual(locate({ remote: "https://example.test/frontend" }), []);
+
+  for (const remote of ["example.test/backend", "Example.test/Backend.git/", link.key]) {
+    assert.equal(locate({ remote }).length, 2);
+  }
+});
+
+test("a repository key from list finds its project, whatever its host and path look like", () => {
+  const [project] = snapshot.projects;
+  assert(project);
+
+  for (const key of [
+    "remote:nas/garden/tools",
+    "remote:example.test/a#b",
+    "remote:example.test/shop ",
+    "root:4b825dc6",
+  ]) {
+    const linked = { ...project, links: [{ ...link, key }] };
+    assert.match(locate({ remote: key }, { ...snapshot, projects: [linked] }), [
+      { projectId: orchard, links: [{ key }] },
+    ]);
+  }
 });
 
 test("a Jira issue finds the projects that reference its Jira project", () => {
@@ -147,6 +168,8 @@ test("a search takes exactly one clue", () => {
   assert(!accepts({ path: "/work", jira: "SHOP-1" }));
   assert(!accepts({ machineId, remote: "https://example.test/backend" }));
   assert(!accepts({ remote: "/srv/git/backend.git" }));
+  assert(!accepts({ remote: "../example.test/backend" }));
+  assert(!accepts({ remote: "acme/backend" }));
   assert(!accepts({ jira: "123" }));
 });
 

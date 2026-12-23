@@ -1,15 +1,12 @@
 import { Schema } from "effect";
 
 import { HistoryTool, SessionId } from "../domain/history.ts";
+import { isStorableText } from "../domain/storableText.ts";
 import { LibraryVersion } from "../library/libraryItem.ts";
 import { Id } from "./projectFields.ts";
 
 export const recordText = (limit: number) =>
-  Schema.Trim.check(
-    Schema.isMinLength(1),
-    Schema.isMaxLength(limit),
-    Schema.makeFilter((value) => value.isWellFormed() && !value.includes("\0")),
-  );
+  Schema.Trim.check(Schema.isMinLength(1), Schema.isMaxLength(limit), isStorableText);
 
 const fields = {
   projectId: Id,

@@ -12,8 +12,8 @@ function parse(url: string) {
   return Option.getOrThrow(AppRoute.parse(url));
 }
 
-test("a signed-out activity link returns to its filters after sign-in", () => {
-  const route = parse("/activity/running?outcomes=%5B%22Failed%22%2C%22Skipped%22%5D");
+test("a signed-out audit log link returns to its filters after sign-in", () => {
+  const route = parse("/settings/audit-log/running?outcomes=%5B%22Failed%22%2C%22Skipped%22%5D");
   assert.equal(route._tag, "Running");
   assert.deepEqual(route.search, { outcomes: ["Failed", "Skipped"] });
   const login = redirectFor(route, "SignedOut");
@@ -21,6 +21,26 @@ test("a signed-out activity link returns to its filters after sign-in", () => {
   const target = redirectFor(parse(login), "user");
   assert(target !== null);
   assert.deepEqual(parse(target), route);
+});
+
+test("links to the old Activity pages keep their filters and open entry, whoever follows them", () => {
+  const batch = "bbbbbbbb-0000-4000-8000-000000000001";
+  const query = `?outcomes=%5B%22Failed%22%5D&batch=${batch}`;
+
+  for (const access of ["admin", "user", "Open"] as const) {
+    for (const [old, next, tag] of [
+      ["/activity", "/settings/audit-log", "AuditLog"],
+      ["/activity/running", "/settings/audit-log/running", "Running"],
+    ] as const) {
+      const target = redirectFor(parse(old + query), access);
+      assert(target !== null);
+      assert(target.startsWith(next + "?"));
+      const route = parse(target);
+      assert.equal(route._tag, tag);
+      assert.deepEqual(route.search, { outcomes: ["Failed"], batch });
+      assert.equal(redirectFor(route, access), null);
+    }
+  }
 });
 
 test("a login return URL stays on this dashboard and cannot loop back to login", () => {

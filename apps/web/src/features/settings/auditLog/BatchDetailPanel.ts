@@ -13,8 +13,8 @@ import {
   type RunDetail,
 } from "@fleetfrog/protocol/domain/activity";
 
-import { describeBatch, describeCounts } from "../actions/actionCopy.ts";
-import { RunStateText } from "../actions/RunStateText.ts";
+import { describeBatch, describeCounts } from "../../actions/actionCopy.ts";
+import { RunStateText } from "../../actions/RunStateText.ts";
 import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
 import { LiveBatch } from "./liveActivity.ts";
 
@@ -104,7 +104,7 @@ const Message = UiSchema.TaggedEnum({ Closed: {} });
 
 const Panel = Html.component({
   name: "BatchDetailPanel",
-  props: Schema.Struct({ route: AppRoute.subset(["Activity", "Running"]), batchId: BatchId }),
+  props: Schema.Struct({ route: AppRoute.subset(["AuditLog", "Running"]), batchId: BatchId }),
   model: Schema.Null,
   message: Message,
   queries: { detail: { query: LiveBatch, args: ({ props }) => ({ batchId: props.batchId }) } },
@@ -146,7 +146,7 @@ const Panel = Html.component({
 
 export function BatchDetailPanel<M>(
   h: Html.H<M>,
-  route: Extract<AppRoute, { _tag: "Activity" | "Running" }>,
+  route: Extract<AppRoute, { _tag: "AuditLog" | "Running" }>,
 ) {
   const batchId = route.search.batch;
 

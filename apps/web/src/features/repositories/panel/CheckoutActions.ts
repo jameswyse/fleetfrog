@@ -345,9 +345,9 @@ export const CheckoutActions = Html.component({
                       h.span.class("text-ink-muted").children(shown.request._tag, ":"),
                       RunStateText(h, { run: shown }),
                       h.a
-                        .attr("href", AppRoute.Activity.href({ search: { batch: shown.batchId } }))
+                        .attr("href", AppRoute.AuditLog.href({ search: { batch: shown.batchId } }))
                         .class("text-accent-text underline-offset-2 hover:underline")
-                        .children("View in Activity"),
+                        .children("View in the audit log"),
                     ),
             ),
           dialog !== null && confirmation(h, dialog, h.props, () => CheckoutMessage.ClosedDialog()),

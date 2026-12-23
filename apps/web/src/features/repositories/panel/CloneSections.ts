@@ -78,9 +78,9 @@ function Cloning<M>(h: Html.H<M>, { run }: { readonly run: ActionRun }) {
         run.state.progress !== null &&
         h.p.class("font-mono text-xs break-words text-ink-muted").children(run.state.progress),
       h.a
-        .attr("href", AppRoute.Activity.href({ search: { batch: run.batchId } }))
+        .attr("href", AppRoute.AuditLog.href({ search: { batch: run.batchId } }))
         .class("inline-block text-accent-text underline-offset-2 hover:underline")
-        .children("View in Activity"),
+        .children("View in the audit log"),
     );
 }
 

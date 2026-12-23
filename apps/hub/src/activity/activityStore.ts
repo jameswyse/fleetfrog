@@ -191,6 +191,7 @@ export class ActivityStore extends Context.Service<
       readonly reader: ActivityReader;
       readonly filter: ActivityFilter;
       readonly limit: number;
+      readonly before?: DateTime.Utc;
     }) => Effect.Effect<ActivityPage, StorageError>;
     readonly batch: (batchId: BatchId) => Effect.Effect<BatchDetail, StorageError | BatchNotFound>;
     readonly prune: (cutoff: DateTime.Utc) => Effect.Effect<void, SqlError.SqlError>;
@@ -349,11 +350,19 @@ export class ActivityStore extends Context.Service<
           Effect.flatMap(decodeRuns),
           Effect.map((rows) => rows.map(toRun)),
         ),
-        activity: Effect.fn("ActivityStore.activity")(function* ({ reader, filter, limit }) {
+        activity: Effect.fn("ActivityStore.activity")(function* ({
+          reader,
+          filter,
+          limit,
+          before,
+        }) {
           const { machineIds, repositoryKeys, outcomes, kinds, userIds } = filter;
 
           const anyOf = (column: string, values: ReadonlyArray<string>) =>
             values.length > 0 ? [sql.in(column, values)] : [];
+
+          const upTo = (column: string) =>
+            before === undefined ? [] : [sql`${sql(column)} <= ${DateTime.formatIso(before)}`];
 
           const matching = [
             ...anyOf("machine_id", machineIds),
@@ -362,6 +371,7 @@ export class ActivityStore extends Context.Service<
           ];
 
           const batchMatching = [
+            ...upTo("requested_at"),
             ...anyOf("requester", userIds),
             ...(matching.length === 0
               ? []
@@ -378,6 +388,7 @@ export class ActivityStore extends Context.Service<
                 ];
 
           const eventMatching = [
+            ...upTo("at"),
             ...visible,
             ...anyOf("machine_id", machineIds),
             ...anyOf("event", eventsOfKinds(kinds)),

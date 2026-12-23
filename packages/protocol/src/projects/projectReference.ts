@@ -11,25 +11,43 @@ export const referencePatterns = {
   accountId: /^[0-9]{12}$/u,
 };
 
-const numericId = Schema.String.check(Schema.isPattern(referencePatterns.numericId));
-const slug = Schema.String.check(Schema.isPattern(referencePatterns.slug));
+const numericId = Schema.String.check(
+  Schema.isPattern(referencePatterns.numericId, { expected: "a numeric ID" }),
+);
+
+const slug = Schema.String.check(
+  Schema.isPattern(referencePatterns.slug, {
+    expected: "a slug of lowercase letters, numbers, hyphens and underscores",
+  }),
+);
 
 export const ProjectLocation = Schema.Struct({
   machineId: Id,
-  path: Schema.String.check(Schema.isMaxLength(4096), Schema.isPattern(referencePatterns.path)),
+  path: Schema.String.check(
+    Schema.isMaxLength(4096),
+    Schema.isPattern(referencePatterns.path, {
+      expected: "an absolute folder path without a trailing slash or any . or .. segments",
+    }),
+  ),
 });
 export type ProjectLocation = typeof ProjectLocation.Type;
 
 const jiraSite = Schema.String.check(
   Schema.isMaxLength(253),
-  Schema.isPattern(referencePatterns.site),
+  Schema.isPattern(referencePatterns.site, {
+    expected: "a lowercase hostname, such as example.atlassian.net",
+  }),
 );
 
 export const ReferenceTarget = Schema.TaggedUnion({
   Folder: ProjectLocation.fields,
   JiraProject: {
     site: jiraSite,
-    key: Schema.String.check(Schema.isPattern(/^[A-Z][A-Z0-9_]{0,99}$/u)),
+    key: Schema.String.check(
+      Schema.isPattern(/^[A-Z][A-Z0-9_]{0,99}$/u, {
+        expected: "an uppercase Jira project key, such as SHOP",
+      }),
+    ),
   },
   JiraBoard: {
     site: jiraSite,
@@ -37,7 +55,9 @@ export const ReferenceTarget = Schema.TaggedUnion({
   },
   SentryProject: { organization: slug, projectId: numericId },
   AwsAccount: {
-    accountId: Schema.String.check(Schema.isPattern(referencePatterns.accountId)),
+    accountId: Schema.String.check(
+      Schema.isPattern(referencePatterns.accountId, { expected: "a 12-digit AWS account ID" }),
+    ),
     region: Schema.optionalKey(slug),
   },
 });

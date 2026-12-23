@@ -1,9 +1,12 @@
 import { DateTime, Option, Schema } from "effect";
 
+const expectedDay = { expected: "a day such as 2026-06-30" };
+
 export const CalendarDay = Schema.String.check(
-  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u),
-  Schema.makeFilter((day) =>
-    Option.exists(DateTime.make(day), (at) => DateTime.formatIsoDateUtc(at) === day),
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/u, expectedDay),
+  Schema.makeFilter(
+    (day) => Option.exists(DateTime.make(day), (at) => DateTime.formatIsoDateUtc(at) === day),
+    expectedDay,
   ),
 );
 
