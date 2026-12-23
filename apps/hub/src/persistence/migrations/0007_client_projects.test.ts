@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect } from "effect";
+import { Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -8,6 +8,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { AuditLog } from "../../activity/auditLog.ts";
 import { listGrants } from "../../client/clientGrants.ts";
 import { moveSession, purgeSession } from "../../history/manageHistory.ts";
 import { readSession } from "../../history/readHistory.ts";
@@ -74,6 +75,6 @@ test(
         yield* sql`select previous_projects from history_sessions where session=${session}`,
         [{ previous_projects: [] }],
       );
-    }).pipe(Effect.provide(upgrade)),
+    }).pipe(Effect.provide(AuditLog.layer.pipe(Layer.provideMerge(upgrade)))),
   ),
 );

@@ -5,6 +5,7 @@ import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineCollection, PurgeReceipt } from "@fleetfrog/protocol/dashboard/history";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
+import { AuditLog, nameOf } from "../activity/auditLog.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { findMainSession, shareProjectWithSubagents } from "./conversationProject.ts";
 import { lockHistory } from "./lockHistory.ts";
@@ -21,18 +22,40 @@ export const checkHistoryAccess = Effect.fnUntraced(function* () {
   return yield* enabled ? Effect.void : Effect.fail(denied);
 });
 
+const decodePermitted = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ label: Schema.NullOr(Schema.String), changed: Schema.Boolean })),
+);
+
 export const permitHistory = Effect.fnUntraced(function* (
   owner: UserId,
   input: HistoryChange["Permit"],
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
 
-  const [updated] =
-    yield* sql`update project_grants set history_read=${input.read}, revision=revision+1
-      where id=${input.grant} and owner=${owner} and (label is null or not ${input.read}) returning id`;
+  const [updated] = yield* sql`with before as (
+      select id,history_read from project_grants where id=${input.grant} and owner=${owner} for update
+    )
+    update project_grants g set history_read=${input.read}, revision=revision+1
+      from before where g.id=before.id and g.owner=${owner} and (label is null or not ${input.read})
+      returning g.label,before.history_read<>${input.read} as changed`.pipe(
+    Effect.flatMap(decodePermitted),
+  );
 
   if (!updated) {
     return yield* denied;
+  }
+
+  if (updated.changed) {
+    yield* audit.recordForOwner({
+      owner,
+      by: { grant: null },
+      event: { _tag: "ClientChanged" },
+      detail: {
+        ...nameOf(updated.label),
+        sessionAccess: input.read,
+      },
+    });
   }
 
   return { grant: input.grant, read: input.read };
@@ -68,8 +91,22 @@ export const purgeSession = Effect.fnUntraced(function* (
   input: HistoryChange["Purge"],
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const audit = yield* AuditLog;
   yield* lockHistory(owner);
+
+  const collected = yield* sql`select 1 from history_sessions
+    where owner=${owner} and session=${input.session} and not purged`;
+
   yield* sql`select purge_codex_session(${owner},${input.session})`;
+
+  if (collected.length > 0) {
+    yield* audit.recordForOwner({
+      owner,
+      by: { grant: null },
+      event: { _tag: "SessionDeleted" },
+      detail: {},
+    });
+  }
 
   return { owner, session: input.session };
 });

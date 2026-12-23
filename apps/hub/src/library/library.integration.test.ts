@@ -13,6 +13,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries, recordedEvents } from "../activity/testAuditLog.ts";
 import { describe, librarySetup, newest, sha256, type Contents } from "./testLibrary.ts";
 
 const png = Uint8Array.of(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3);
@@ -93,6 +94,72 @@ test(
         "photo 100%.png",
       ]);
       assert.deepEqual(yield* filesIn(path.join(libraryDirectory, "incoming")), []);
+    }),
+  ),
+);
+
+test(
+  "a client's save is recorded once, however many files it has or times it's sent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, start, put, sql } = yield* librarySetup;
+      const contents = { "one.md": "One", "two.md": "Two", "three.md": "Three" };
+      const input = newItem(contents);
+
+      for (const [file, text] of Object.entries(contents)) {
+        assert.deepEqual(yield* recordedEvents(sql, ["Library"]), []);
+        const { address } = yield* start(editor.client, input);
+        yield* put(address, file, text);
+        yield* put(address, file, text);
+      }
+
+      assert.equal((yield* editor.client("StartLibrarySave", input))._tag, "Saved");
+
+      const entries = yield* recordedEntries(sql, ["Library"]);
+      assert.match(entries, [
+        {
+          event: { _tag: "LibraryVersionSaved" },
+          by: { viaClient: true },
+          detail: { name: "Lid drawing", version: 1 },
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "trashing, restoring and erasing are each recorded once, and automatic erasure isn't",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, libraryUpkeep, sql } = yield* librarySetup;
+      const { item } = yield* save(report);
+      const expired = yield* save(report);
+      const whole = { item, version: null };
+      const edit = { item, title: "Renamed report" };
+      yield* dashboard("RestoreToLibrary", whole);
+      yield* dashboard("EditLibraryItem", edit);
+      yield* dashboard("EditLibraryItem", edit);
+      yield* dashboard("TrashFromLibrary", whole);
+      yield* dashboard("TrashFromLibrary", whole);
+      yield* dashboard("RestoreToLibrary", whole);
+      yield* dashboard("RestoreToLibrary", whole);
+      yield* dashboard("TrashFromLibrary", whole);
+      yield* dashboard("EraseFromLibrary", whole);
+      yield* Effect.flip(dashboard("EraseFromLibrary", whole));
+      yield* dashboard("TrashFromLibrary", { item: expired.item, version: null });
+      yield* sql`update library_items set trashed_at=now()-interval '31 days'`;
+      yield* libraryUpkeep.sweep;
+
+      assert.deepEqual(yield* recordedEvents(sql, ["Library"]), [
+        "LibraryVersionSaved",
+        "LibraryVersionSaved",
+        "LibraryItemChanged",
+        "LibraryTrashed",
+        "LibraryRestored",
+        "LibraryTrashed",
+        "LibraryErased",
+        "LibraryTrashed",
+      ]);
     }),
   ),
 );

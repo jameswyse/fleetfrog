@@ -10,6 +10,7 @@ import { ClientSignInReview, type ClientSignIn } from "@fleetfrog/protocol/dashb
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { recordedEntries } from "../activity/testAuditLog.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
 import { installation } from "./testInstallation.ts";
 
@@ -517,6 +518,48 @@ test(
       assert.equal((yield* useMcp(first.token)).status, 401);
       assert.equal((yield* useMcp(second.token)).status, 200);
       assert.equal((yield* useMcp(copied)).status, 200);
+    }),
+  ),
+);
+
+test(
+  "each way a client's sign-in starts and ends is recorded once, without its code or token",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { connected, redeem, form, rpc, grants, cookie, sql } = yield* setup;
+      const reused = yield* connected();
+      yield* redeem(reused.exchange);
+      yield* redeem(reused.exchange);
+
+      const ended = yield* connected();
+      yield* form("/oauth/revoke", { token: ended.token });
+      yield* form("/oauth/revoke", { token: ended.token });
+
+      const kept = yield* connected({ access: "read", historyRead: true });
+      const [grant] = yield* grants;
+      assert(grant);
+      const permit = { _tag: "Permit", grant: grant.id, read: false };
+      yield* rpc(cookie, permit);
+      yield* rpc(cookie, permit);
+
+      const entries = yield* recordedEntries(sql);
+      assert.deepEqual(
+        entries.map(({ event, by }) => [event, by?.viaClient ?? false]),
+        [
+          [{ _tag: "ClientConnected", through: "SignIn" }, false],
+          [{ _tag: "ClientRevoked", reason: "CodeReused" }, false],
+          [{ _tag: "ClientConnected", through: "SignIn" }, false],
+          [{ _tag: "ClientRevoked", reason: "SignedOut" }, true],
+          [{ _tag: "ClientConnected", through: "SignIn" }, false],
+          [{ _tag: "ClientChanged" }, false],
+        ],
+      );
+      assert.deepEqual(entries.at(-1)?.detail, { name: "Notebook", sessionAccess: false });
+
+      for (const { exchange, token } of [reused, ended, kept]) {
+        assert.notContains(JSON.stringify(entries), exchange.code);
+        assert.notContains(JSON.stringify(entries), token);
+      }
     }),
   ),
 );

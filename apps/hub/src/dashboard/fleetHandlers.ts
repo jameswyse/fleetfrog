@@ -11,7 +11,7 @@ import {
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { ActivityFeed } from "../activity/activityFeed.ts";
+import { AuditLog } from "../activity/auditLog.ts";
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
 import { FolderRequests } from "../agents/folderRequests.ts";
@@ -27,7 +27,8 @@ import { PollingStore } from "../settings/pollingStore.ts";
 import { dashboardActor } from "./dashboardActor.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
 
-import type { HubEvent } from "@fleetfrog/protocol/domain/activity";
+import type { SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 export const FleetHandlers = FleetRpcs.toLayer(
   Effect.gen(function* () {
@@ -40,13 +41,19 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const polling = yield* PollingStore;
     const cleanup = yield* CleanupStore;
     const offers = yield* PairingOffers;
-    const activity = yield* ActivityFeed;
+    const audit = yield* AuditLog;
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
 
-    const recordChange = (event: HubEvent) =>
-      dashboardActor.pipe(Effect.flatMap((by) => activity.recordEvent(event, by)));
+    const recordChange = (event: SharedEvent) =>
+      dashboardActor.pipe(Effect.flatMap((by) => audit.record(event, by)));
+
+    const recordCompleted = (event: SharedEvent, machineId: MachineId) =>
+      recordChange(event).pipe(
+        Effect.catch(logStorageFailure),
+        Effect.annotateLogs({ event: event._tag, machineId }),
+      );
 
     const commitMachineChange =
       (notify: Effect.Effect<void> = Effect.void) =>
@@ -108,9 +115,24 @@ export const FleetHandlers = FleetRpcs.toLayer(
           });
         }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       SetSessionCollection: (update) =>
-        machines
-          .setSessionCollection(update)
-          .pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+        Effect.gen(function* () {
+          const machine = yield* machines.find(update.machineId);
+
+          if (
+            machine.sessionCollection.some(
+              ({ tool, enabled }) => tool === update.tool && enabled === update.enabled,
+            )
+          ) {
+            return;
+          }
+
+          yield* machines.setSessionCollection(update);
+          yield* recordChange({
+            _tag: "SessionCollectionChanged",
+            machineName: machineLabel(machine),
+            ...update,
+          });
+        }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       CreateRepositoryFolder: ({ machineId, path }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);
@@ -124,14 +146,14 @@ export const FleetHandlers = FleetRpcs.toLayer(
           const outcome = yield* folders.create(machineId, path);
 
           if (outcome._tag === "Created") {
-            yield* recordChange({
-              _tag: "RepositoryFolderCreated",
+            yield* recordCompleted(
+              {
+                _tag: "RepositoryFolderCreated",
+                machineId,
+                machineName: machineLabel(machine),
+                path,
+              },
               machineId,
-              machineName: machineLabel(machine),
-              path,
-            }).pipe(
-              Effect.catch(logStorageFailure),
-              Effect.annotateLogs({ event: "RepositoryFolderCreated", machineId }),
             );
           }
 
@@ -152,7 +174,21 @@ export const FleetHandlers = FleetRpcs.toLayer(
             machineName: machineLabel(machine),
           });
         }).pipe(commitMachineChange(sessions.disconnect(machineId)), rpcStorage),
-      UpdateAgent: ({ machineId }) => updates.start(machineId).pipe(rpcStorage),
+      UpdateAgent: ({ machineId }) =>
+        Effect.gen(function* () {
+          const machine = yield* machines.find(machineId);
+
+          yield* updates.start(machineId);
+          yield* recordCompleted(
+            {
+              _tag: "AgentUpdateStarted",
+              machineId,
+              machineName: machineLabel(machine),
+              version: updates.targetVersion,
+            },
+            machineId,
+          );
+        }).pipe(rpcStorage),
       UpdatePolling: ({ patch }) =>
         polling
           .update(patch, (applied) => recordChange({ _tag: "PollingChanged", patch: applied }))

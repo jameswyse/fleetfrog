@@ -5,6 +5,7 @@ import { MethodChange } from "@fleetfrog/protocol/dashboard/auth";
 import { viewerRole } from "@fleetfrog/protocol/dashboard/rpcs";
 import { isSignInOn } from "@fleetfrog/protocol/domain/user";
 
+import { AuditLog } from "../activity/auditLog.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { HubConfig } from "../hubConfig.ts";
 import {
@@ -43,6 +44,7 @@ export const changeMethods = HttpRouter.add(
     const users = yield* UserStore;
     const sessions = yield* DashboardSessions;
     const config = yield* HubConfig;
+    const audit = yield* AuditLog;
 
     if (isCrossOrigin(request)) {
       return forbidden;
@@ -105,6 +107,15 @@ export const changeMethods = HttpRouter.add(
               yield* sessions.endAll;
             }
 
+            if (!latest[method]) {
+              const by = signedIn?.userId ?? userId;
+
+              yield* audit.record(
+                { _tag: "SignInMethodChanged", method, enabled: true },
+                by === null ? null : yield* audit.person(by),
+              );
+            }
+
             const started =
               userId === null ? null : { userId, token: yield* sessions.start(userId) };
 
@@ -146,6 +157,13 @@ export const changeMethods = HttpRouter.add(
 
             yield* sessions.endOthers(signedIn.sessionHash);
 
+            if (latest[method]) {
+              yield* audit.record(
+                { _tag: "SignInMethodChanged", method, enabled: false },
+                yield* audit.person(signedIn.userId),
+              );
+            }
+
             return [null, { ...latest, [method]: false }] as const;
           }),
         );
@@ -173,6 +191,13 @@ export const changeMethods = HttpRouter.add(
             }
 
             yield* sessions.endAll;
+
+            if (isSignInOn(latest)) {
+              yield* audit.record(
+                { _tag: "SignInTurnedOff" },
+                signedIn === null ? null : yield* audit.person(signedIn.userId),
+              );
+            }
 
             return [
               null,
@@ -207,18 +232,40 @@ export const changeMethods = HttpRouter.add(
                 passwordHash,
               });
 
+              yield* audit.record(
+                {
+                  _tag: "AccountCreated",
+                  userId: user.id,
+                  name: user.displayName,
+                  role: user.role,
+                },
+                yield* audit.person(signedIn?.userId ?? user.id),
+              );
+
               return isSignInOn(latest) ? null : user.id;
             }
 
             const userId = existing.value.id;
-            yield* users.update({
+
+            const fields = yield* users.update({
               userId,
               email: change.email,
               displayName: change.displayName,
               role: "admin",
               actorId: signedIn?.userId ?? null,
             });
+
             yield* users.setPasswordHash({ userId, passwordHash });
+            yield* audit.record(
+              {
+                _tag: "AccountChanged",
+                userId,
+                name: change.displayName,
+                role: "admin",
+                fields: [...fields, "Password"],
+              },
+              yield* audit.person(signedIn?.userId ?? userId),
+            );
 
             if (signedIn !== null) {
               yield* sessions.endForUser(userId, { except: signedIn.sessionHash });
