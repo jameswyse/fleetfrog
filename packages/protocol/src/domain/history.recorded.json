@@ -399,49 +399,10 @@
       "turn": null
     },
     {
-      "at": null,
-      "model": null,
-      "turn": "1",
-      "kind": "user",
-      "body": "Count the lemons."
-    },
-    {
-      "at": null,
-      "model": null,
-      "turn": "1",
-      "kind": "assistant",
-      "body": "Checking the orchard."
-    },
-    {
-      "at": null,
-      "model": null,
-      "turn": "1",
-      "kind": "call",
-      "call": "grok:1",
-      "name": "read",
-      "body": "{\"file\":\"lemons.txt\"}"
-    },
-    {
-      "at": null,
-      "model": null,
-      "turn": "1",
-      "kind": "call",
-      "call": "grok:2",
-      "name": "write",
-      "body": "[redacted]"
-    },
-    {
-      "at": null,
-      "model": null,
-      "turn": "1",
-      "kind": "assistant",
-      "body": "There are 17 lemons."
-    },
-    {
       "at": "2026-06-03T10:01:00.000Z",
       "kind": "usage",
       "model": "grok-4.7",
-      "turn": "1",
+      "turn": null,
       "request": null,
       "last": null,
       "total": null,
@@ -453,6 +414,44 @@
         "output": 20,
         "reasoning": 7
       }
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Count the lemons."
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "gap"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "call",
+      "call": "grok:1",
+      "name": "read",
+      "body": "{\"file\":\"lemons.txt\"}"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "call",
+      "call": "grok:2",
+      "name": "write",
+      "body": "[redacted]"
+    },
+    {
+      "at": null,
+      "model": null,
+      "turn": null,
+      "kind": "assistant",
+      "body": "There are 17 lemons."
     }
   ]
 }

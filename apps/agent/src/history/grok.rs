@@ -24,7 +24,6 @@ pub(super) struct Session {
     created: Option<Utc>,
     updated: Option<Utc>,
     runs: Vec<Run>,
-    pub stores: BTreeSet<String>,
     #[serde(skip)]
     pub incomplete: bool,
 }
@@ -37,6 +36,7 @@ struct Run {
     started: Option<Utc>,
     finished: Option<Utc>,
     counts: Option<Counts>,
+    result: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -97,6 +97,19 @@ impl Session {
         }
     }
 
+    pub(super) fn reported_runs(&self) -> BTreeSet<String> {
+        self.runs
+            .iter()
+            .filter(|run| run.counts.is_some())
+            .map(|run| {
+                run.id
+                    .as_deref()
+                    .map(|id| sha256_hex(id.as_bytes()))
+                    .unwrap_or_else(|| run.turn.to_string())
+            })
+            .collect()
+    }
+
     pub(super) fn fingerprint(&self) -> String {
         sha256_hex(&serde_json::to_vec(self).unwrap())
     }
@@ -115,7 +128,7 @@ fn index(path: &Path) -> rusqlite::Result<HashMap<String, Session>> {
     db.pragma_update(None, "query_only", true)?;
     let mut query = db.prepare(
         "select a.agent_id,a.workspace_ref,a.name,a.created_at,a.updated_at,
-                r.run_id,r.turn_number,r.started_at,r.finished_at,r.model,r.usage_json
+                r.run_id,r.turn_number,r.started_at,r.finished_at,r.model,r.usage_json,r.result
            from agents a left join runs r on a.agent_id=r.agent_id",
     )?;
     let mut rows = query.query([])?;
@@ -138,6 +151,7 @@ fn index(path: &Path) -> rusqlite::Result<HashMap<String, Session>> {
                 model: name(9),
                 started: time(7),
                 finished: time(8),
+                result: text(11).filter(|s| !s.is_empty()).map(str::to_owned),
                 counts: text(10)
                     .and_then(|raw| serde_json::from_str(raw).ok())
                     .as_ref()
@@ -195,9 +209,7 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
             let path = store.join("index.db");
             match path.symlink_metadata() {
                 Ok(m) if m.is_file() => match index(&path) {
-                    Ok(records) => {
-                        stores.push((sha256_hex(path.as_os_str().as_encoded_bytes()), records))
-                    }
+                    Ok(records) => stores.push(records),
                     Err(_) => incomplete = true,
                 },
                 Ok(_) => (),
@@ -213,9 +225,8 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
                 continue;
             }
             let found = copies.entry(id.to_owned()).or_default();
-            for (store, records) in &mut stores {
+            for records in &mut stores {
                 if let Some(session) = records.remove(id) {
-                    found.session.stores.insert(store.clone());
                     found.session.merge(session);
                 }
             }
@@ -264,33 +275,40 @@ pub(super) struct Transcript<'a> {
     session: &'a Session,
     main: bool,
     started: bool,
-    turn: u32,
     calls: u64,
-    runs: std::iter::Peekable<std::slice::Iter<'a, Run>>,
 }
 
 impl<'a> Transcript<'a> {
     pub(super) fn new(session: &'a Session, main: bool) -> Self {
-        let runs = if main { session.runs.as_slice() } else { &[] };
         Self {
             session,
             main,
             started: false,
-            turn: 0,
             calls: 0,
-            runs: runs.iter().peekable(),
         }
     }
 
-    fn usage(
-        &mut self,
-        through: u32,
-        mut emit: impl FnMut(Value) -> io::Result<()>,
-    ) -> io::Result<()> {
-        while let Some(run) = self.runs.next_if(|r| r.turn <= through) {
+    fn answer(&self, block: &str) -> Option<&str> {
+        if !self.main {
+            return None;
+        }
+        self.session
+            .runs
+            .iter()
+            .filter_map(|run| run.result.as_deref())
+            .filter(|result| {
+                block
+                    .strip_prefix(*result)
+                    .is_some_and(|rest| rest.is_empty() || rest.starts_with("\n\n"))
+            })
+            .max_by_key(|result| result.len())
+    }
+
+    fn usage(&self, mut emit: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
+        for run in &self.session.runs {
             let counts = run.counts.as_ref();
             emit(json!({
-                "kind":"usage","at":run.finished.or(run.started),"turn":run.turn.to_string(),"model":run.model,
+                "kind":"usage","at":run.finished.or(run.started),"turn":null,"model":run.model,
                 "request":null,"last":null,"total":null,
                 "response":{"message":run.id,"uncached":counts.map(|c|c.uncached),
                     "cached":counts.map(|c|c.cached),"cacheWrite":counts.map(|c|c.write),
@@ -325,15 +343,13 @@ impl<'a> Transcript<'a> {
                 header["sourceTitle"] = json!(title);
             }
             emit(header)?;
+            if self.main {
+                self.usage(&mut emit)?;
+            }
             self.started = true;
         }
-        if role == "user" {
-            self.usage(self.turn, &mut emit)?;
-            self.turn += 1;
-        }
-        let turn = (self.turn > 0).then(|| self.turn.to_string());
         let mut send = |mut event: Value| {
-            event["turn"] = json!(turn);
+            event["turn"] = Value::Null;
             event["at"] = Value::Null;
             event["model"] = Value::Null;
             emit(event)
@@ -343,11 +359,17 @@ impl<'a> Transcript<'a> {
             if block["type"] == "text"
                 && let Some(body) = block["text"].as_str()
             {
-                text.push_str(body);
+                if role == "user" {
+                    text.push_str(body);
+                } else if let Some(answer) = self.answer(body) {
+                    send(json!({"kind":"assistant","body":clean(answer)}))?;
+                } else {
+                    send(json!({"kind":"gap"}))?;
+                }
                 continue;
             }
             if !text.is_empty() {
-                send(json!({"kind":role,"body":clean(&text)}))?;
+                send(json!({"kind":"user","body":clean(&text)}))?;
                 text.clear();
             }
             if block["type"] == "tool_use"
@@ -364,22 +386,20 @@ impl<'a> Transcript<'a> {
             }
         }
         if !text.is_empty() {
-            send(json!({"kind":role,"body":clean(&text)}))?;
+            send(json!({"kind":"user","body":clean(&text)}))?;
         }
         Ok(())
     }
 
     pub(super) fn finish(
-        mut self,
+        self,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<String> {
-        if self.started {
-            self.usage(u32::MAX, &mut emit)?;
-            if self.main
-                && let Some(at) = self.session.updated
-            {
-                emit(json!({"kind":"notice","at":at,"model":null,"turn":null}))?;
-            }
+        if self.started
+            && self.main
+            && let Some(at) = self.session.updated
+        {
+            emit(json!({"kind":"notice","at":at,"model":null,"turn":null}))?;
         }
         Ok(self.session.fingerprint())
     }

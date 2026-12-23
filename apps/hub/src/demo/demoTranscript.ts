@@ -129,12 +129,14 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
 
   const events: Event[] = [{ kind: "session", at: null, model: null, turn: null, body: folder }];
 
-  for (const [index, { prompt, steps = [], reply }] of turns.entries()) {
-    const about = { at: null, model, turn: `turn-${index + 1}` };
+  if (tool === "grok-build") {
+    for (const usage of usages) {
+      events.push({ at: null, model, turn: null, kind: "usage", ...usage });
+    }
+  }
 
-    const reported = usages
-      .slice(index * perTurn, (index + 1) * perTurn)
-      .map((usage) => ({ ...about, kind: "usage", ...usage }) satisfies Usage);
+  for (const [index, { prompt, steps = [], reply }] of turns.entries()) {
+    const about = { at: null, model, turn: tool === "grok-build" ? null : `turn-${index + 1}` };
 
     const worked = steps.flatMap(({ command, output }, step) => {
       const call = `call_${digest(id, String(index), String(step)).slice(0, 20)}`;
@@ -152,8 +154,12 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
     const answer = { ...about, kind: "assistant", body: reply } as const;
 
     if (tool === "grok-build") {
-      events.push(...worked.filter(({ kind }) => kind === "call"), answer, ...reported);
+      events.push(...worked.filter(({ kind }) => kind === "call"), answer);
     } else {
+      const reported = usages
+        .slice(index * perTurn, (index + 1) * perTurn)
+        .map((usage) => ({ ...about, kind: "usage", ...usage }) satisfies Usage);
+
       events.push(...looked, ...worked, ...reported, answer);
     }
   }

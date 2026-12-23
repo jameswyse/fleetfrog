@@ -30,7 +30,8 @@ struct Pairing {
 #[derive(Serialize, Deserialize)]
 struct GrokUpload {
     position: HistoryPosition,
-    stores: BTreeSet<String>,
+    runs: BTreeSet<String>,
+    has_folder: bool,
 }
 
 fn recording_key(recording: &Recording) -> String {
@@ -130,13 +131,13 @@ impl Record {
         let Some(session) = &file.grok else {
             return true;
         };
-        !session.incomplete
-            || self
-                .grok_uploads
-                .get(&recording_key(&file.key.recording))
-                .is_some_and(|upload| {
-                    upload.position == *position && upload.stores.is_subset(&session.stores)
-                })
+        match self.grok_uploads.get(&recording_key(&file.key.recording)) {
+            Some(upload) if upload.position == *position => {
+                (!upload.has_folder || session.folder.is_some())
+                    && upload.runs.is_subset(&session.reported_runs())
+            }
+            _ => !session.incomplete,
+        }
     }
 
     pub fn acknowledge(&mut self, file: &SessionFile, position: &HistoryPosition) {
@@ -145,7 +146,8 @@ impl Record {
                 recording_key(&file.key.recording),
                 GrokUpload {
                     position: position.clone(),
-                    stores: session.stores.clone(),
+                    runs: session.reported_runs(),
+                    has_folder: session.folder.is_some(),
                 },
             );
         }
