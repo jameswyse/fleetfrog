@@ -1,6 +1,6 @@
 # Library
 
-Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). The [first step](#order-of-work) is being built.
+Agreed on 23/12/2026. It answers the "Library" question in the [plan](next.md). The [first step](#order-of-work) is done.
 
 ## What you get
 
@@ -93,6 +93,8 @@ Public links need a separate address, so that a public page never shares one wit
 
 ## Who can do what
 
+Every account has its own private Library, including people who aren't admins. Nobody else can open its items, and an admin sees only that someone changed one.
+
 | Action                     | You in the dashboard | Client that can edit | Client that can only read |
 | -------------------------- | -------------------- | -------------------- | ------------------------- |
 | Browse and download        | Yes                  | Yes                  | Yes                       |
@@ -125,3 +127,4 @@ Comparing two versions side by side, comments that an agent can read back, and s
 2. **Deleted items go to the trash for 30 days**, where you can restore them.
 3. **The Library opens as a list**, with a grid in View.
 4. **A file can be up to 2 GB.** The owner can change this in Settings. FleetFrog also refuses a save that would leave the storage nearly full.
+5. **Every account gets its own private Library**, including people who aren't admins.
