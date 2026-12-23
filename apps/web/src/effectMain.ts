@@ -1,6 +1,6 @@
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { Router } from "effect/ui";
+import { Component, Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -17,7 +17,9 @@ import {
   RepositoryLayoutService,
 } from "./features/repositories/RepositoryLayoutService.ts";
 import { pollingLayer } from "./features/settings/scanning/Polling.ts";
+import { DashboardVersion } from "./rpc/DashboardVersion.ts";
 import { Hub, LiveFleet, LiveRuns } from "./rpc/Hub.ts";
+import { hubQueryCache } from "./rpc/hubQueryCache.ts";
 import { CurrentSession, SessionService } from "./rpc/SessionService.ts";
 
 import "./styles.css";
@@ -35,6 +37,7 @@ const dashboard = Layer.mergeAll(
   OwnerClient.layer,
   pollingLayer,
   CurrentSession.layer,
+  DashboardVersion.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   LiveFleet.layer,
   LiveRuns.layer,
   CurrentPreferences.layer,
@@ -54,7 +57,7 @@ const initialLocation = Effect.gen(function* () {
   return { route, hash: router.location().hash };
 });
 
-BrowserHost.mount(App, initialLocation, root).pipe(
+BrowserHost.mount(App.pipe(Component.provide(hubQueryCache)), initialLocation, root).pipe(
   Layer.provide([BrowserRouter.layer(routing), dashboard]),
   Layer.launch,
   Effect.withTracerEnabled(false),

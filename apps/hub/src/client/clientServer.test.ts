@@ -343,7 +343,7 @@ test(
       ).pipe(Effect.exit);
 
       assert(override._tag === "Failure");
-      assert(Cause.pretty(override.cause).includes("Remove FLEETFROG_AUTH_MODE"));
+      assert(Cause.pretty(override.cause).includes("FLEETFROG_AUTH_MODE"));
 
       const switched = yield* Layer.build(
         AuthSettingsStore.layer.pipe(

@@ -185,7 +185,7 @@ export const changeMethods = HttpRouter.add(
 
             if (yield* auth.requiresSignIn) {
               return [
-                refuse("This hub stores private projects. Keep sign-in on."),
+                refuse("This hub has held private projects or sessions. Keep sign-in on."),
                 latest,
               ] as const;
             }

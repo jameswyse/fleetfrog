@@ -39,7 +39,7 @@ export const passwordSignIn = HttpRouter.add(
 
     const { email, password } = body.value;
     const user = yield* users.findByEmail(email);
-    const attempt = { email, address: Option.getOrElse(clientAddress(request), () => "") };
+    const attempt = { email, address: Option.getOrNull(clientAddress(request)) };
     const wait = yield* throttle.reserve(attempt);
 
     if (Option.isSome(wait)) {
