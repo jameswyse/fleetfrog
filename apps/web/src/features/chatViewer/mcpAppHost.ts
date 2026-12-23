@@ -66,6 +66,7 @@ export const mcpAppHost = Layer.effect(
     let context: HostContext = {};
     let opensLinks = false;
     let sent = 0;
+    let height: number | null = null;
 
     const post = (message: Posted) => parent.postMessage({ jsonrpc: "2.0", ...message }, "*");
 
@@ -78,6 +79,12 @@ export const mcpAppHost = Layer.effect(
 
         return Effect.sync(() => answers.delete(id));
       });
+
+    const sendHeight = () => {
+      if (height !== null && context.displayMode !== "fullscreen") {
+        post({ method: "ui/notifications/size-changed", params: { height } });
+      }
+    };
 
     const follow = (changed: HostContext) => {
       context = { ...context, ...changed };
@@ -100,6 +107,7 @@ export const mcpAppHost = Layer.effect(
           canFill: availableDisplayModes.includes("fullscreen"),
         }),
       );
+      sendHeight();
     };
 
     const notified = (method: string, params: unknown) => {
@@ -171,10 +179,8 @@ export const mcpAppHost = Layer.effect(
       opensLinks = host?.hostCapabilities?.openLinks !== undefined;
       follow(host?.hostContext ?? {});
       post({ method: "ui/notifications/initialized", params: {} });
-      post({
-        method: "ui/notifications/size-changed",
-        params: { height: Math.max(smallestHeight, view.innerHeight) },
-      });
+      height = Math.max(smallestHeight, view.innerHeight);
+      sendHeight();
     });
 
     yield* start.pipe(Effect.ignore, Effect.forkScoped);
@@ -197,6 +203,12 @@ export const mcpAppHost = Layer.effect(
         if (Option.isSome(changed)) {
           follow({ displayMode: changed.value.mode });
         }
+      }),
+      setHeight: Effect.fnUntraced(function* (wanted) {
+        yield* Effect.sync(() => {
+          height = wanted;
+          sendHeight();
+        });
       }),
     });
   }),

@@ -330,6 +330,35 @@
   }
 }
 
+.more-below {
+  display: none;
+}
+
+@supports (animation-timeline: scroll()) {
+  .more-below {
+    @apply sticky bottom-0 -mt-16 block h-16 bg-linear-to-t to-transparent;
+    pointer-events: none;
+    opacity: 0;
+    animation: reach-end linear both;
+    animation-timeline: scroll();
+    animation-range: calc(100% - 4rem) 100%;
+  }
+
+  :focus-visible > .more-below {
+    bottom: 2px;
+    margin-inline: 2px;
+  }
+}
+
+@keyframes reach-end {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
 body > div[aria-live="polite"][aria-atomic="true"] {
   @apply sr-only;
 }

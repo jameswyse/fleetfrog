@@ -145,7 +145,7 @@ Without `_meta`, items still show, but only while the client is connected.
 - **An OpenID Connect sign-in fails** when the hub has more than one address, because the provider returns only to the **Dashboard URL** in its settings. Connect the client with that address.
 - **401 Unauthorized** means the token is missing, wrong, revoked or was issued for the hub's other address. The hub gives the same answer for all of them. Connect the client again.
 - **403 Forbidden** means the client sent an `Origin` header.
-- **An item in a chat says "If nothing appears, this device can't reach that address"** when your device can't load the viewer. Open that address in the device's browser. If it opens, check that it starts with `https://`.
+- **An item in a chat says "This device can't reach FleetFrog"** when your device can't load the viewer. Connect to the hub's network or VPN and choose **Try again**. If that doesn't help, open the address it shows in the device's browser. If it opens there, check that it starts with `https://`. An item shown before this message existed says "If nothing appears, this device can't reach that address" and has no button, so close the conversation and open it again.
 - **404 Not Found** with "Unknown or expired session" can follow a hub restart. Reconnect the client.
 - **Links open the wrong address** when the client uses a different address from yours, or a proxy changes the `Host` header or leaves out `X-Forwarded-Proto`. See [Hosting](hosting.md#publish-only-on-the-private-network).
 - **Access denied** from a tool means the token works but doesn't cover that project, can't make changes or can't read sessions. Check it in **Settings › Clients**.

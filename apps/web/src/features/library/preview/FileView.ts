@@ -11,7 +11,7 @@ import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 import { kinds } from "../libraryTypes.ts";
 import { MediaPreview } from "./MediaPreview.ts";
-import { previewKind } from "./previewKind.ts";
+import { type PreviewKind, previewKind } from "./previewKind.ts";
 import { previewLoading, previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 import { TextPreview } from "./TextPreview.ts";
@@ -29,7 +29,10 @@ const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
   Failed: {},
   Retried: {},
+  Measured: { height: Schema.NullOr(Schema.Finite) },
 });
+
+const readingKinds = new Set<PreviewKind>(["markdown", "text", "pdf"]);
 
 const fileName = (path: string) => path.split("/").at(-1) ?? path;
 
@@ -55,12 +58,14 @@ export const FileView = Html.component({
     Pictured: ($, pictured) => $.emit(pictured),
     Failed: ($, failed) => $.emit(failed),
     Retried: ($, retried) => $.emit(retried),
+    Measured: ($, measured) => $.emit(measured),
   },
   view: (h) => {
     const { folder, title, kind, file, files, place, pageScrolls, wantsPicture } = h.props;
     const source = addressUnder(folder, file.path);
     const name = fileName(file.path);
     const advice = previewAdvice[place];
+    const type = previewKind(file);
     const images = files.filter((other) => previewKind(other) === "image").length;
 
     const shown = () => {
@@ -72,8 +77,6 @@ export const FileView = Html.component({
           "It was saved, but it’s no longer in the Library’s folder. Restore the folder from a backup, or save the file again.",
         );
       }
-
-      const type = previewKind(file);
 
       const unopened = ({ _tag }: { readonly _tag: string }) =>
         _tag === "Failure"
@@ -110,6 +113,7 @@ export const FileView = Html.component({
             props: { address: source, fileName: name, kind, place, wantsPicture },
             onEmit: {
               Pictured: ({ image }) => Message.Pictured({ image }),
+              Measured: ({ height }) => Message.Measured({ height }),
               Failed: () => Message.Failed(),
             },
             fallback: unopened,
@@ -143,6 +147,7 @@ export const FileView = Html.component({
               OpenedFile: ({ path }) => Message.ChoseFile({ path }),
               Failed: () => Message.Failed(),
               Retried: () => Message.Retried(),
+              Measured: ({ height }) => Message.Measured({ height }),
             },
           });
 
@@ -160,6 +165,14 @@ export const FileView = Html.component({
         "min-h-0 flex-1 overflow-auto bg-canvas focus-visible:-outline-offset-2 " +
           (pageScrolls ? "" : "overscroll-contain"),
       )
-      .children(shown());
+      .children(
+        shown(),
+        place === "chat" &&
+          readingKinds.has(type) &&
+          h.div
+            .key("more")
+            .attr("aria-hidden", "true")
+            .class("more-below " + (type === "pdf" ? "from-canvas" : "from-surface")),
+      );
   },
 });

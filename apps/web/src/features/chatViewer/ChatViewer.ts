@@ -5,7 +5,7 @@ import { CircleAlert, Link2 } from "lucide";
 
 import { previewLoading, previewNotice } from "../library/preview/previewNotice.ts";
 import { ChatHost, HostUpdate } from "./ChatHost.ts";
-import { FillScreen, ItemViewer, OpenFiles } from "./ItemViewer.ts";
+import { FillScreen, ItemViewer, OpenFiles, SetHeight } from "./ItemViewer.ts";
 import { openInFleetFrog } from "./openInFleetFrog.ts";
 import { readResult, Shown } from "./shownResult.ts";
 
@@ -80,4 +80,4 @@ export const ChatViewer = Html.component({
       }
     },
   })
-  .pipe(Component.provide(Layer.merge(OpenFiles.layer, FillScreen.layer)));
+  .pipe(Component.provide(Layer.mergeAll(OpenFiles.layer, FillScreen.layer, SetHeight.layer)));

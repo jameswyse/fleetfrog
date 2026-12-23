@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 
 import { Button } from "#/ui/Button.ts";
@@ -10,6 +10,7 @@ import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 import { markdownViews } from "../../markdown/markdownViews.ts";
 import { fileBeside } from "./fileBeside.ts";
+import { measureHeight } from "./measureHeight.ts";
 import { previewLoading } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 import { ReadText, shownTextBytes } from "./ReadText.ts";
@@ -29,6 +30,7 @@ const Message = UiSchema.TaggedEnum({
   Failed: {},
   Retried: {},
   OpenedFile: { path: Schema.String },
+  Measured: { height: Schema.NullOr(Schema.Finite) },
 });
 type Message = typeof Message.Type;
 
@@ -100,6 +102,7 @@ export const TextPreview = Html.component({
       Failed: ($, failed) => $.emit(failed),
       Retried: ($, retried) => $.emit(retried),
       OpenedFile: ($, opened) => $.emit(opened),
+      Measured: ($, measured) => $.emit(measured),
     },
     view: (h) => {
       const { folder, path, size, format, files, place } = h.props;
@@ -134,9 +137,13 @@ export const TextPreview = Html.component({
             `This is the first ${formatBytes(shownTextBytes)} of ${formatBytes(size)}. ${previewAdvice[place].readRest}`,
           );
 
-      return format === "markdown"
-        ? h.div.class("min-h-full bg-surface").children(
-            h.div
+      const measured = measureHeight().pipe(Mount.map((height) => Message.Measured({ height })));
+
+      return h.div.class("min-h-full bg-surface").children(
+        format === "markdown"
+          ? h.div
+              .key("markdown")
+              .onMount(measured)
               .class(
                 "mx-auto max-w-3xl space-y-4 px-5 py-6 text-[0.9375rem] leading-relaxed sm:px-8",
               )
@@ -149,19 +156,21 @@ export const TextPreview = Html.component({
                   .attr("dir", "auto")
                   .class("space-y-3 wrap-break-word"),
                 cut,
+              )
+          : h.div
+              .key("text")
+              .onMount(measured)
+              .class("space-y-4 p-4 sm:p-5")
+              .children(
+                h.pre
+                  .attr("dir", "auto")
+                  .class(
+                    "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
+                  )
+                  .children(text.value),
+                cut,
               ),
-          )
-        : h.div
-            .class("min-h-full space-y-4 bg-surface p-4 sm:p-5")
-            .children(
-              h.pre
-                .attr("dir", "auto")
-                .class(
-                  "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
-                )
-                .children(text.value),
-              cut,
-            );
+      );
     },
   })
   .pipe(Component.provide(ReadText.layer));

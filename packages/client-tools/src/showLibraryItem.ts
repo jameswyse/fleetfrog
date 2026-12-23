@@ -3,8 +3,6 @@ import { McpSchema, McpServer } from "effect/ai";
 
 import { LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
 import {
-  chatPath,
-  chatViewerPath,
   showFilesTool,
   showTool,
   ShownFile,
@@ -12,6 +10,7 @@ import {
   ShownItem,
 } from "@fleetfrog/protocol/library/shownItem";
 
+import { itemPageHtml } from "./itemPageHtml.ts";
 import { libraryLink, mostFilesListed } from "./libraryOperations.ts";
 import { answeringOperation, requestResult, typedOperation } from "./operation.ts";
 
@@ -87,29 +86,6 @@ export const showOperations = [
   },
 ];
 
-const html = (origin: string) => `<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <meta name="color-scheme" content="light dark" />
-    <meta
-      http-equiv="Content-Security-Policy"
-      content="script-src ${origin}${chatPath}/ ${origin}/assets/"
-    />
-    <title>FleetFrog</title>
-    <style>
-      body > p { margin: 24px; font: 14px/1.5 system-ui, sans-serif; opacity: 0.75; animation: appear 0s 3s both; }
-      @keyframes appear { from { visibility: hidden; } }
-    </style>
-    <script type="module" src="${origin}${chatViewerPath}"></script>
-  </head>
-  <body>
-    <p>Loading from ${origin}. If nothing appears, this device can’t reach that address.</p>
-  </body>
-</html>
-`;
-
 export const itemPage = <E, R>(connection: Effect.Effect<Connection, E, R>) =>
   McpServer.resource({
     uri: page.resourceUri,
@@ -122,7 +98,7 @@ export const itemPage = <E, R>(connection: Effect.Effect<Connection, E, R>) =>
             {
               uri: page.resourceUri,
               mimeType: page.mimeType,
-              text: html(origin),
+              text: itemPageHtml(origin),
               _meta: {
                 ui: {
                   csp: { resourceDomains: [origin], connectDomains: [origin] },
