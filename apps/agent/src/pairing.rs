@@ -98,7 +98,7 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
         return Err(match failure {
             Some(PairingFailure::InvalidPairingCode) => PairError::InvalidPairingCode,
             Some(PairingFailure::StorageUnavailable) => PairError::StorageUnavailable,
-            None => PairError::HubUnreachable("The hub couldn't pair this machine.".into()),
+            None => PairError::Refused("The hub couldn't pair this machine.".into()),
         });
     }
 
@@ -108,22 +108,17 @@ pub(crate) fn credentials(exit: &Value) -> Result<(String, String), PairError> {
             .map(String::from)
     };
     let (Some(machine_id), Some(token)) = (text("machineId"), text("token")) else {
-        return Err(PairError::HubUnreachable(
-            "The hub's answer has no credentials".into(),
+        return Err(PairError::Refused(
+            "The hub's answer has no credentials.".into(),
         ));
     };
 
     Ok((machine_id, token))
 }
 
-/// Redeems a pairing string with the hub and saves the resulting credentials. Returns the
+/// Redeems a pairing invite with the hub and saves the resulting credentials. Returns the
 /// machine's id.
-pub async fn pair_with_hub(pairing_string: &str, insecure: bool) -> Result<String, PairError> {
-    let invite = decode_pairing_string(pairing_string).ok_or_else(|| {
-        PairError::Refused(
-            "That is not a FleetFrog pairing string. Copy it again from the dashboard.".into(),
-        )
-    })?;
+pub async fn pair_with_hub(invite: PairingInvite, insecure: bool) -> Result<String, PairError> {
     let url = Url::parse(&invite.agent_url).ok().filter(|url| matches!(url.scheme(), "ws" | "wss")).ok_or_else(|| {
         PairError::Refused(format!(
             "The pairing string points at \"{}\", which is not a WebSocket address. Check FLEETFROG_AGENT_URL on the hub.",

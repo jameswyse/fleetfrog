@@ -128,7 +128,7 @@ fleetfrog deny git       # refuse Git actions on this machine
 fleetfrog allow git      # allow them again
 fleetfrog deny update    # update this agent only with fleetfrog update
 fleetfrog deny sessions  # keep sessions on this machine
-fleetfrog status         # show the policy and where the audit log is
+fleetfrog status         # show the policy, where the logs are and whether the agent is running
 ```
 
 The policy file records each tier as allowed or denied. When an update adds a tier, the agent gives it its default the first time it runs and records that in the policy and the audit log, so a machine keeps its settings when a later version changes a default.
