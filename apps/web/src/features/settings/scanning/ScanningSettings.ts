@@ -4,6 +4,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
@@ -152,19 +153,20 @@ export const ScanningSettings = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Scanning"]) }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { intervals: { query: CurrentPolling, args: () => ({}) } },
+  queries: { fleet: fleetQuery, intervals: { query: CurrentPolling, args: () => ({}) } },
 }).make({
   init: () => null,
   update: () => null,
   view: (h) => {
     const { intervals } = h.queries;
+    const polling = AsyncResult.isSuccess(intervals) ? intervals.value : null;
 
     return SidebarPage(h, {
       title: "Scanning",
       content: [
-        AsyncResult.isSuccess(intervals) && intervals.value !== null
-          ? Intervals(h, { key: "intervals", props: intervals.value })
-          : waitingForHub(h),
+        polling === null
+          ? waitingForHub(h, h.queries.fleet, "settings")
+          : Intervals(h, { key: "intervals", props: polling }),
       ],
     });
   },

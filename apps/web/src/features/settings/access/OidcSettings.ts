@@ -4,7 +4,9 @@ import { Component } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
+import { waitingForHub } from "#/ui/waitingForHub.ts";
 
 import { LiveAuth } from "./liveAccess.ts";
 import { ProviderForm } from "./ProviderForm.ts";
@@ -14,7 +16,7 @@ export const OidcSettings = Html.component({
   props: Schema.Struct({ route: AppRoute.subset(["Oidc"]) }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { auth: { query: LiveAuth, args: () => ({}) } },
+  queries: { fleet: fleetQuery, auth: { query: LiveAuth, args: () => ({}) } },
 })
   .make({
     init: () => null,
@@ -27,8 +29,7 @@ export const OidcSettings = Html.component({
         title: "OpenID Connect",
         parents: [{ label: "Authentication", href: AppRoute.Authentication.href() }],
         content: [
-          settings === null &&
-            h.p.class("py-16 text-center text-sm text-ink-muted").children("Waiting for the hub…"),
+          settings === null && waitingForHub(h, h.queries.fleet, "settings"),
           settings?._tag === "Failed" &&
             h.p
               .attr("role", "alert")

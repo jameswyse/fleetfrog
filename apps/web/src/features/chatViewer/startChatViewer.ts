@@ -12,6 +12,10 @@ root.className = "h-full";
 document.documentElement.classList.add("overflow-hidden");
 document.body.className = "h-dvh";
 document.body.replaceChildren(root);
+document.body.insertAdjacentHTML(
+  "beforeend",
+  '<div class="page-loader" role="status"><p>Loading…</p></div>',
+);
 
 BrowserHost.mount(ChatViewer, {}, root).pipe(
   Layer.provide([FetchHttpClient.layer, mcpAppHost]),

@@ -29,9 +29,15 @@ const Page = Html.component({
   view: (h, route) => SessionsPage(h, { props: { owner: "tester", route } }),
 });
 
-export const openPage = Effect.fnUntraced(function* (route: typeof SessionsPageRoute.Type) {
+type SessionHub = Effect.Success<typeof testSessionHub>;
+
+export const openPage = Effect.fnUntraced(function* (
+  route: typeof SessionsPageRoute.Type,
+  prepare: (hub: SessionHub) => Effect.Effect<void> = () => Effect.void,
+) {
   const history = Router.memoryHistory(AppRoute.print(route));
   const hub = yield* testSessionHub;
+  yield* prepare(hub);
   const preferences = yield* testPreferences;
 
   const context = yield* Layer.build(

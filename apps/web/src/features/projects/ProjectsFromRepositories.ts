@@ -7,6 +7,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { ClientError, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { Select } from "#/ui/Select.ts";
@@ -248,10 +249,7 @@ export const ProjectsFromRepositories = Html.component({
                   "Each selected repository becomes a separate project with the sessions shown.",
                 ),
               AsyncResult.isInitial(waiting)
-                ? h.p
-                    .attr("role", "status")
-                    .class("py-8 text-center text-ink-muted")
-                    .children("Loading repositories…")
+                ? PanelLoading(h, "Loading repositories…")
                 : h.div.class("overflow-hidden rounded-md border border-line").children(
                     (repositories.length > manyRepositories || search !== "") &&
                       h.label.class("flex items-center gap-2 border-b border-line px-3").children(

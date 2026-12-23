@@ -43,7 +43,7 @@ const openSettings = Effect.fnUntraced(function* (
     };
   });
 
-  const field = Locator.attr("id", "largest-file");
+  const field = Locator.attr("id", "maximum-upload-size");
   const shown = () => play.root.get(field).props?.value;
   const locked = () => play.root.get(field).attrs?.disabled === "";
 

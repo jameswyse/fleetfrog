@@ -86,14 +86,13 @@ async function connectReader({
   screen: Screen;
 }) {
   await browser.goto(`${fleet.url}/settings/clients`);
-  await button(screen, "Connect reader").click();
+  await button(screen, "Create token").click();
   await screen.getByRole("textbox", { name: "Client name" }).fill("Chat");
-  await screen.getByRole("radio", { name: "All current and future projects" }).check();
-  await button(screen, "Review access").click();
+  await screen.getByRole("radio", { name: "All projects" }).check();
   await button(screen, "Create token").click();
   const address = await screen.getByRole("textbox", { name: "MCP address" }).inputValue();
   await button(screen, "Show token").click();
-  const token = await screen.getByRole("textbox", { name: "Reader token" }).inputValue();
+  const token = await screen.getByRole("textbox", { name: "Token" }).inputValue();
 
   return { address, token };
 }

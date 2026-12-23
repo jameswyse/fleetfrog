@@ -45,7 +45,7 @@ const mayPass = ({ _tag }: Refusal) => passing.has(_tag);
 
 function describeRefusal(refusal: Refusal) {
   if (refusal._tag === "LibraryFileTooLarge") {
-    return `${refusal.path} is ${formatBytes(refusal.size)}. A file can be up to ${formatBytes(refusal.limit)}.`;
+    return `${refusal.path} is ${formatBytes(refusal.size)}. The maximum upload size is ${formatBytes(refusal.limit)}.`;
   }
 
   if (refusal._tag === "LibraryFull") {

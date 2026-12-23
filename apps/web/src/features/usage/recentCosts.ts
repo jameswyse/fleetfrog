@@ -1,8 +1,8 @@
-import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { AsyncResult } from "effect/reactivity";
+
+import { isOutdated, loadedValue } from "#/rpc/keepLoaded.ts";
 
 import { amountOf, chartUsage, defaultRange, groupKey } from "./usageView.ts";
-
-import type { AsyncResult } from "effect/reactivity";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { UsageFilters, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
@@ -15,12 +15,15 @@ interface GroupCost {
   readonly days: ReadonlyArray<number>;
 }
 
-export interface RecentCosts {
-  readonly groups: ReadonlyMap<string, GroupCost>;
-  readonly busiestDay: number;
-  readonly total: Amount;
-  readonly uncounted: number;
-}
+export type RecentCosts =
+  | { readonly _tag: "Unavailable" }
+  | {
+      readonly _tag: "Loaded";
+      readonly groups: ReadonlyMap<string, GroupCost>;
+      readonly busiestDay: number;
+      readonly uncounted: number;
+      readonly outdated: boolean;
+    };
 
 export function recentUsage(owner: string, by: UsageGrouping, filters: UsageFilters = {}) {
   return { owner, range: defaultRange, by, ...filters } as const;
@@ -42,7 +45,7 @@ export function recentCosts(
   const period = loadedValue(result);
 
   if (period === null) {
-    return null;
+    return AsyncResult.isFailure(result) ? { _tag: "Unavailable" } : null;
   }
 
   const listed = period.groups.filter(({ id }) => id !== null);
@@ -61,13 +64,14 @@ export function recentCosts(
   );
 
   return {
+    _tag: "Loaded",
     groups,
     busiestDay: Math.max(0, ...[...groups.values()].flatMap(({ days }) => days)),
-    total: amountOf("cost", period.total),
     uncounted: period.uncounted,
+    outdated: isOutdated([result]),
   };
 }
 
 export function costRank(costs: RecentCosts | null, id: string) {
-  return costs?.groups.get(id)?.cost ?? null;
+  return costs?._tag === "Loaded" ? (costs.groups.get(id)?.cost ?? null) : null;
 }
