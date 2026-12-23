@@ -45,6 +45,11 @@ fn layout(tool: HistoryTool) -> Layout {
             home: ".codex",
             folders: &["sessions", "archived_sessions"],
         },
+        HistoryTool::Deepseek => Layout {
+            variable: "DSH_HOME",
+            home: ".dsh",
+            folders: &["sessions"],
+        },
         HistoryTool::ClaudeCode => Layout {
             variable: "CLAUDE_CONFIG_DIR",
             home: ".claude",
@@ -153,6 +158,7 @@ fn read_file(root: &Path, entry: &DirEntry, tool: HistoryTool) -> Option<Session
     let recording = match tool {
         HistoryTool::Codex => codex_recording(relative),
         HistoryTool::ClaudeCode => claude_recording(relative),
+        HistoryTool::Deepseek => super::deepseek::recording(relative),
     }?;
     let metadata = entry.metadata().ok()?;
 

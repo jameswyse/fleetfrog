@@ -1,0 +1,46 @@
+# DeepSeek Harness and Grok Build history
+
+Checked on 23/12/2026. Both tools record conversations and token usage locally. DeepSeek keeps them in the same log. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Neither requires access to T3 or an account.
+
+## DeepSeek Harness
+
+The [sample session](../../apps/agent/tests/fixtures/deepseek.jsonl) came from the dsh JSONL writer with invented events. The Linux and three macOS installations had dsh 0.3.0-rc.4. All four used version 4 of the [JSONL session store](https://github.com/deepseek-ai/deepseek-harness). Under `$DSH_HOME`, normally `~/.dsh`, the files are `sessions/<folder>/<encoded-id>/session.v4.jsonl.zstd`. The writer appends checksummed Zstandard frames. With compression disabled it writes `session.v4.jsonl`. A format upgrade can leave earlier generations alongside the current one. Read only the supported generation. The separate SQLite backend has a different format.
+
+The recording key keeps a bare lowercase UUID. Other IDs retain their case when hashed. Headless sessions, browser sessions and forks can instead have a `session-<uuid>` ID. The SDK accepts other strings. To fit the wire format without disclosing a custom name, the agent hashes `fleetfrog:dsh:` and the writer's encoded directory name with SHA-256. It uses the first 16 bytes with UUID version 8 and variant bits `10`. The same mapping applies to parent links. Use the original ID to resume in dsh.
+
+If a crash leaves the last compressed frame incomplete, FleetFrog waits for the file to change before trying again. Earlier frames in that file can stay uncollected until dsh repairs it on resume.
+
+The first row has type `session`, an ID, creation time in Unix milliseconds, optional `cwd`, delegation depth and seed information. Use the recorded folder because the directory name loses information. A session can have setup events and no conversation. A resume continues the same log. A copy with the same ID is the same recording. Forks can inherit events up to the last `session/end-seed`. The header can give a `parentSession` and distinguish a subagent from a side conversation or rewind. Inherited responses belong to the original. No fixed expiry was evident in the file writer.
+
+Read events in file order. Each has a sequence, millisecond time, type and data. A `user/message` can be a prompt or injected context. Its source distinguishes them. The assembled `assistant/message` holds text, the model in `message.source.model` and a message ID. The selected model can change and a selection event need not precede a response. Ignore replay state, reasoning text and streaming copies of the reply. Filter credentials across the whole visible reply. Use the separate `tool/call` with JSON arguments and pair its `callId` with `tool/result` by `message.toolCallId`. Ignore replacement results added during compaction. A `session/title` can change. FleetFrog uses the first prompt for the list as it does for other tools.
+
+The writer settles each attempt as either an `assistant/message` or an `assistant/attempt`. Use the assembled usage when available, otherwise the last usage sample in the stream. Count retries separately. An attempt without a message ID uses its recording key and event sequence. Leave the model unknown when the writer omits it.
+
+Usage gives ordinary input and output, with cache reads and writes separate. Reasoning, when reported, is part of output. In the sample, every reported total matched the sum of ordinary input, cache reads, cache writes and output. The pi-ai adapter omits zero cache counts. Missing or inconsistent usage gives no estimate.
+
+[DeepSeek's direct API rates](https://api-docs.deepseek.com/quick_start/pricing/) vary by time of day and Chinese public holidays. FleetFrog has no holiday calendar, so direct API usage has no price. The [Fireworks serverless price](https://fireworks.ai/models/deepseek-ai/deepseek-v4p1-flash-1214) on 23/12/2026 for `accounts/fireworks/models/deepseek-v4p1-flash-1214` was US$0.15 per million ordinary input tokens, US$0.003 for cached input and US$0.60 for output. This is the provider and model recorded on each sampled response.
+
+## Grok Build
+
+The `cursor-agent` builds checked on Linux and macOS were 2026.11.22-e9042b2 and 2026.11.24-c48120c. Recent ACP runs leave two records under `~/.cursor/projects/<folder>/`. Match them by the exact `agent-<uuid>` in the same project.
+
+- `agent-transcripts/<id>/<id>.jsonl` contains user and assistant messages in file order, with text and tool inputs. The writer can append or replace the transcript. Subagent files can appear under `<id>/subagents/<child>.jsonl`. The sampled rows had no message times, call IDs, results, model, usage or fork markers. An ID retained on resume or copy identifies the same session. Separate IDs alone cannot establish ancestry. No fixed retention period was evident.
+- `sdk-agent-store/<hash>/index.db` is a live SQLite database in WAL mode. The `agents` table supplies the ID, title, absolute working folder in `workspace_ref`, creation time and update time. The folder slug loses punctuation. The `runs` table records the run ID, agent ID, turn number, status, start and finish times, model and `usage_json`. Times are ISO timestamps. Each sampled agent had one run. Run times do not date individual messages.
+
+Read the index with a short read-only query that includes committed WAL updates. Select only the fields needed. Exclude `metadata_json`, which contains an encryption key, and leave the separate message blobs in `agents/<id>/store.db` alone. Tool results remain unavailable from the transcript.
+
+### Token accounting
+
+On Linux, 233 of 240 indexed agents had a matching transcript. All 233 had usage. On macOS, 103 of 105 had a transcript and 102 had usage. Missing usage stays unknown. All runs with counts used `grok-4.7`. The [Grok 4.7 API prices](https://docs.grok.com/developers/models/grok-4.7) on 23/12/2026 were US$2 per million ordinary input tokens, US$0.50 for cached input and US$6 for output.
+
+The same model reports input in two ways. Reconcile each run independently. Reasoning is a subset of output. All reported cache writes were zero.
+
+- For 194 Linux runs and 48 Mac runs, `totalTokens` equalled `inputTokens + outputTokens`. Subtract cache reads from input to get ordinary input.
+- For 39 Linux runs and 54 Mac runs, `totalTokens` equalled `inputTokens + cacheReadTokens + outputTokens`. Input already excludes cache reads.
+- Leave totals that cannot be reconciled unknown. Adding reasoning to output or counting cached input twice overstates usage.
+
+### Other locations
+
+The older ACP folders under `~/.cursor/acp-sessions/<uuid>/` contained only `meta.json` with a version and working folder in the Linux sample. They supply no transcript. Their IDs differ from the newer project records. Older `~/.cursor/chats/<hash>/<uuid>/meta.json` files can include dates and a title. The companion database contains blobs whose order cannot establish conversation order. A last selected model cannot identify the model for each response.
+
+The standalone `grok` 1.0.106 guide at `~/.grok/docs/user-guide/17-sessions.md` describes a separate layout under `$GROK_HOME/sessions/<encoded-folder>/<session>/`. The default home is `~/.grok`. It documents `summary.json` for metadata and parent links, `updates.jsonl` for ordered ACP events and `grok usage <session-id>` for per-turn counts. Totals can include inherited turns. There were no standalone sessions to check. This layout is outside the project reader's scope.

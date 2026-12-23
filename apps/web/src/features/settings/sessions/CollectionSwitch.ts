@@ -30,6 +30,10 @@ class SaveCollection extends Command.Service<SaveCollection>()("web/SaveCollecti
   );
 }
 
+export function collectionSwitchId(machine: MachineId, tool: HistoryTool) {
+  return `collect-${machine}-${tool}`;
+}
+
 export const CollectionSwitch = Html.component({
   name: "CollectionSwitch",
   props: Schema.Struct({
@@ -73,6 +77,7 @@ export const CollectionSwitch = Html.component({
             .children(
               h.input
                 .attrs({
+                  id: collectionSwitchId(machineId, tool),
                   type: "checkbox",
                   "aria-label": label,
                   "aria-describedby": collected === null ? undefined : counted,

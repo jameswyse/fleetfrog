@@ -8,6 +8,7 @@ interface ModelPrice {
   readonly input: number;
   readonly cacheRead: number;
   readonly output: number;
+  readonly unpricedCacheWrites?: true;
   readonly fast?: number;
   readonly ultrafast?: number;
   readonly long?: {
@@ -21,7 +22,10 @@ interface ModelPrice {
 const longGpt = { over: 272_000, input: 2, output: 1.5 } as const;
 const longGpt5 = { ...longGpt, standardOnly: true } as const;
 
+export const fireworksFlash = "accounts/fireworks/models/deepseek-v4p1-flash-1214";
+
 const modelPrices = {
+  [fireworksFlash]: { input: 0.15, cacheRead: 0.003, output: 0.6, unpricedCacheWrites: true },
   "claude-fable-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
   "claude-mythos-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
   "claude-fable-5-1": { input: 10, cacheRead: 0.25, output: 50 },
@@ -109,8 +113,8 @@ function ratesFor(model: string, price: ModelPrice) {
             promptOver,
             input,
             cacheRead: price.cacheRead * factor * (long?.input ?? 1),
-            cacheWrite: input * cacheWriteFactor,
-            cacheWriteHour: input * hourCacheWriteFactor,
+            cacheWrite: price.unpricedCacheWrites ? null : input * cacheWriteFactor,
+            cacheWriteHour: price.unpricedCacheWrites ? null : input * hourCacheWriteFactor,
             output: price.output * factor * (long?.output ?? 1),
           };
         }),

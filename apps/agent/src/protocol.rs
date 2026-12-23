@@ -336,6 +336,7 @@ pub enum ActionUpdate {
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct AgentCapabilities {
+    pub history_tools: Vec<HistoryTool>,
     pub allowed_tiers: Vec<Tier>,
     pub policy_readable: bool,
     /// Whether the hub may send `Update`. Only release builds can replace themselves.
@@ -1025,6 +1026,11 @@ mod tests {
 pub enum HistoryTool {
     Codex,
     ClaudeCode,
+    Deepseek,
+}
+
+impl HistoryTool {
+    pub const ALL: &[Self] = &[Self::Codex, Self::ClaudeCode, Self::Deepseek];
 }
 
 pub const HISTORY_VERSION: u8 = 4;

@@ -2,6 +2,11 @@ import { Array, DateTime, Option, Schema } from "effect";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
+import {
+  HistoryTool,
+  type ListedSession,
+  type SessionCounts,
+} from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { facetOptions, tally, type FacetOption } from "../overview/facetFields.ts";
@@ -10,7 +15,6 @@ import { projectTitle } from "../projects/projectLabels.ts";
 import { startedBetween } from "./sessionDates.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
-import type { HistoryTool, ListedSession, SessionCounts } from "@fleetfrog/protocol/domain/history";
 
 import type { Group } from "../groups/groupCommands.ts";
 import type { Snapshot } from "../projects/directoryModel.ts";
@@ -206,7 +210,11 @@ export function describeCounts(
       ].filter(isMachineId),
       (id) => machineName(places, id),
     ),
-    agents: facetOptions(rows && byAgent, ["claude-code", "codex"], (tool) => agentNames[tool]),
+    agents: facetOptions(
+      rows && byAgent,
+      HistoryTool.literals.toSorted(),
+      (tool) => agentNames[tool],
+    ),
   };
 }
 

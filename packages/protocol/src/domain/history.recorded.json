@@ -314,5 +314,79 @@
       },
       "turn": "turn_one"
     }
+  ],
+  "deepseek": [
+    {
+      "at": "2026-06-03T10:00:00.000Z",
+      "model": null,
+      "turn": null,
+      "kind": "session",
+      "body": "/orchard/api"
+    },
+    {
+      "at": "2026-06-03T10:00:00.100Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Count the mangoes."
+    },
+    {
+      "at": "2026-06-03T10:00:00.200Z",
+      "model": "accounts/fireworks/models/deepseek-v4p1-flash-1214",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "total": null,
+      "request": null,
+      "response": {
+        "message": "fruit-1",
+        "uncached": 100,
+        "cached": 400,
+        "cacheWrite": null,
+        "output": 20,
+        "reasoning": null
+      }
+    },
+    {
+      "at": "2026-06-03T10:00:00.300Z",
+      "model": null,
+      "turn": null,
+      "kind": "call",
+      "name": "read",
+      "call": "fruit",
+      "body": "{\"file\":\"fruit.txt\"}"
+    },
+    {
+      "at": "2026-06-03T10:00:00.400Z",
+      "model": null,
+      "turn": null,
+      "kind": "result",
+      "call": "fruit",
+      "body": "42 mangoes\n[redacted]"
+    },
+    {
+      "at": "2026-06-03T10:00:00.500Z",
+      "model": "swift",
+      "turn": null,
+      "kind": "assistant",
+      "body": "There are 42 mangoes."
+    },
+    {
+      "at": "2026-06-03T10:00:00.500Z",
+      "model": "swift",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "total": null,
+      "request": null,
+      "response": {
+        "message": "fruit-2",
+        "uncached": null,
+        "cached": null,
+        "cacheWrite": null,
+        "output": null,
+        "reasoning": null
+      }
+    }
   ]
 }

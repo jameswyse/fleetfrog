@@ -10,13 +10,14 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { SettingsRow, SettingsSection } from "../SettingsSection.ts";
 import { CollectedSessions, collectedText } from "./collectedText.ts";
-import { CollectionSwitch } from "./CollectionSwitch.ts";
+import { CollectionSwitch, collectionSwitchId } from "./CollectionSwitch.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -43,14 +44,29 @@ class CountCollection extends Query.Service<CountCollection>()("SessionSettings/
 }
 
 function refusal<M>(h: Html.H<M>, machine: Machine, hubVersion: string) {
-  if (
-    machine.connection._tag === "Offline" ||
-    machine.connection.capabilities.allowedTiers.includes("sessions")
-  ) {
+  if (machine.connection._tag === "Offline") {
     return null;
   }
 
-  const reason = machine.connection.capabilities.policyReadable
+  const { capabilities } = machine.connection;
+
+  if (capabilities.allowedTiers.includes("sessions")) {
+    const supported = supportedHistoryTools(capabilities);
+
+    const missing = machine.sessionCollection
+      .filter(({ tool, enabled }) => enabled && !supported.includes(tool))
+      .map(({ tool }) => agentNames[tool]);
+
+    return missing.length === 0
+      ? null
+      : h.span
+          .class("mt-0.5 block font-normal text-ink-muted")
+          .children(
+            `Update the FleetFrog agent to collect ${new Intl.ListFormat("en-AU").format(missing)} sessions.`,
+          );
+  }
+
+  const reason = capabilities.policyReadable
     ? "Stopped on the machine. To allow it, run "
     : "The policy file on this machine can’t be read. To replace it, run ";
 
@@ -86,7 +102,9 @@ export const Collection = Html.component({
       }
 
       const counts = loadedValue(h.queries.counts);
-      const cell = "px-3 py-3 text-start align-top first:ps-5 last:pe-5";
+
+      const cell =
+        "px-5 py-2 text-start align-top wrap-anywhere sm:px-3 sm:py-3 sm:first:ps-5 sm:last:pe-5";
 
       return SettingsSection(h, {
         title: "Collection",
@@ -113,9 +131,9 @@ export const Collection = Html.component({
                     .class("text-accent-text hover:underline")
                     .children("Add a machine"),
                 )
-            : h.table.class("w-full table-fixed text-sm").children(
+            : h.table.class("w-full table-fixed text-sm max-sm:block").children(
                 h.caption.class("sr-only").children("Session collection by machine and agent"),
-                h.thead(
+                h.thead.class("max-sm:sr-only").children(
                   h.tr.class("text-ink-muted").children(
                     h.th
                       .attr("scope", "col")
@@ -130,31 +148,38 @@ export const Collection = Html.component({
                     ),
                   ),
                 ),
-                h.tbody.class("divide-y divide-line border-t border-line").children(
+                h.tbody.class("divide-y divide-line border-t border-line max-sm:block").children(
                   fleet.machines.map((machine) =>
-                    h.tr.key(machine.id).children(
-                      h.th
-                        .attr("scope", "row")
-                        .class(cell + " font-medium wrap-anywhere")
-                        .children(machineLabel(machine), refusal(h, machine, fleet.hubVersion)),
-                      machine.sessionCollection.map(({ tool, enabled }) =>
-                        h.td
-                          .key(tool)
-                          .class(cell)
-                          .children(
-                            CollectionSwitch(h, {
-                              key: `${machine.id}:${tool}`,
-                              props: {
-                                machineId: machine.id,
-                                tool,
-                                enabled,
-                                label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
-                                collected: collectedText(counts, { machine: machine.id, tool }),
-                              },
-                            }),
-                          ),
+                    h.tr
+                      .key(machine.id)
+                      .class("max-sm:block max-sm:py-2")
+                      .children(
+                        h.th
+                          .attr("scope", "row")
+                          .class(cell + " font-medium max-sm:block")
+                          .children(machineLabel(machine), refusal(h, machine, fleet.hubVersion)),
+                        machine.sessionCollection.map(({ tool, enabled }) =>
+                          h.td
+                            .key(tool)
+                            .class(cell + " max-sm:grid max-sm:grid-cols-2 max-sm:gap-2")
+                            .children(
+                              h.label
+                                .class("cursor-pointer sm:hidden")
+                                .attr("for", collectionSwitchId(machine.id, tool))
+                                .children(agentNames[tool]),
+                              CollectionSwitch(h, {
+                                key: `${machine.id}:${tool}`,
+                                props: {
+                                  machineId: machine.id,
+                                  tool,
+                                  enabled,
+                                  label: `Collect ${agentNames[tool]} sessions on ${machineLabel(machine)}`,
+                                  collected: collectedText(counts, { machine: machine.id, tool }),
+                                },
+                              }),
+                            ),
+                        ),
                       ),
-                    ),
                   ),
                 ),
               ),

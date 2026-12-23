@@ -128,11 +128,16 @@ export const TargetedRequest = Schema.Union([
 export type TargetedRequest = typeof TargetedRequest.Type;
 
 export const AgentCapabilities = Schema.Struct({
+  historyTools: Schema.optionalKey(Schema.Array(Schema.String)),
   allowedTiers: Schema.Array(Tier),
   policyReadable: Schema.Boolean,
   updatesItself: Schema.Boolean,
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
+
+export function supportedHistoryTools(capabilities: AgentCapabilities): readonly string[] {
+  return capabilities.historyTools ?? ["codex", "claude-code"];
+}
 
 export const SkipReason = Schema.TaggedUnion({
   Detached: {},
