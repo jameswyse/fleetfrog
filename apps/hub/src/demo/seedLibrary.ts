@@ -15,6 +15,11 @@ import type { DemoLibraryFile, DemoLibraryItem, DemoLibraryVersion } from "./dem
 
 const sources = path.join(import.meta.dirname, "library");
 
+const ago = (hours: number) =>
+  Effect.map(DateTime.now, (now) =>
+    DateTime.formatIso(DateTime.subtract(now, { minutes: Math.round(hours * 60) })),
+  );
+
 const storeFile = Effect.fnUntraced(function* (
   version: { readonly item: string; readonly folder: string },
   file: DemoLibraryFile,
@@ -39,7 +44,6 @@ const seedVersion = Effect.fnUntraced(function* (
   number: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const now = yield* DateTime.now;
   const item = libraryItemId(demo);
   const save = librarySaveId(demo, number);
   const folder = uuidFrom("library folder", save);
@@ -54,7 +58,7 @@ const seedVersion = Effect.fnUntraced(function* (
     request: "demo",
     ...describeFiles(stored, null),
     saved_by: uuidFrom("demo client"),
-    saved_at: DateTime.formatIso(DateTime.subtract(now, { minutes: Math.round(hoursAgo * 60) })),
+    saved_at: yield* ago(hoursAgo),
   })}`;
 
   yield* sql`insert into library_files ${sql.insert(
@@ -62,29 +66,24 @@ const seedVersion = Effect.fnUntraced(function* (
   )}`;
 });
 
-export const seedLibrary = Effect.gen(function* () {
+const seedItem = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
   const sql = yield* SqlClient.SqlClient;
   const { userId: owner } = yield* DemoVisitor;
-  const now = yield* DateTime.now;
+  const { title, project, trashedHoursAgo, versions } = demo;
 
-  const ago = (hours: number) =>
-    DateTime.formatIso(DateTime.subtract(now, { minutes: Math.round(hours * 60) }));
+  yield* sql`insert into library_items ${sql.insert({
+    id: libraryItemId(demo),
+    owner,
+    project_id: project === null ? null : uuidFrom("project", project),
+    title,
+    last_version: versions.length,
+    created_at: yield* ago(Arr.headNonEmpty(versions).hoursAgo),
+    trashed_at: trashedHoursAgo === undefined ? null : yield* ago(trashedHoursAgo),
+  })}`;
 
-  yield* claimLibrary;
-
-  for (const demo of demoLibraryItems) {
-    const { title, project, trashedHoursAgo, versions } = demo;
-
-    yield* sql`insert into library_items ${sql.insert({
-      id: libraryItemId(demo),
-      owner,
-      project_id: project === null ? null : uuidFrom("project", project),
-      title,
-      last_version: versions.length,
-      created_at: ago(Arr.headNonEmpty(versions).hoursAgo),
-      trashed_at: trashedHoursAgo === undefined ? null : ago(trashedHoursAgo),
-    })}`;
-
-    yield* Effect.forEach(versions, (version, index) => seedVersion(demo, version, index + 1));
-  }
+  yield* Effect.forEach(versions, (version, index) => seedVersion(demo, version, index + 1));
 });
+
+export const seedLibrary = claimLibrary.pipe(
+  Effect.andThen(Effect.forEach(demoLibraryItems, seedItem, { concurrency: 6, discard: true })),
+);

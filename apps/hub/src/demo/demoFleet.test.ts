@@ -226,7 +226,7 @@ describe("DemoFleet", () => {
   );
 
   test(
-    "a visitor without an account sees projects, sessions, usage and plan limits",
+    "a visitor without an account sees projects, sessions, usage, plan limits and Library items",
     liveEffect(() =>
       Effect.gen(function* () {
         const { url, visitor } = yield* demoDashboard(DemoWork);
@@ -282,15 +282,6 @@ describe("DemoFleet", () => {
           limits.map(({ tool }) => tool),
           ["codex", "claude-code"],
         );
-      }),
-    ),
-  );
-
-  test(
-    "a visitor finds a Library item of every kind, with the session that saved it",
-    liveEffect(() =>
-      Effect.gen(function* () {
-        const { url, visitor } = yield* demoDashboard(DemoWork);
 
         const { items } = yield* visitor("LibraryItems", {
           sort: { by: "saved", descending: true },

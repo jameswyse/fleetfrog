@@ -36,29 +36,34 @@ test(
           select save_id,1+row_number() over (order by save_id)%3 as files from versions
         ) v,generate_series(0,v.files-1) position`;
 
-      for (const by of ["saved", "title", "size", "files"] as const) {
-        for (const descending of [true, false]) {
-          const read: Reads = { sort: { by, descending }, kinds: ["image", "document"] };
-          const first = yield* dashboard("LibraryItems", read);
-          assert(first.next);
-          const rest = yield* dashboard("LibraryItems", { ...read, after: first.next });
-          assert.equal(rest.next, null);
-          const order = [...first.items, ...rest.items].map(({ item }) => item);
-          assert.equal(order.length, 71);
-          assert.equal(new Set(order).size, 71);
+      const sorts = (["saved", "title", "size", "files"] as const).flatMap((by) => [
+        { by, descending: true },
+        { by, descending: false },
+      ]);
 
-          for (const position of [1, 60, 61, 71]) {
-            const item = order[position - 1];
-            assert(item);
-            assert.deepEqual(yield* dashboard("LibraryNeighbours", { ...read, item }), {
-              previous: order[position - 2] ?? null,
-              next: order[position] ?? null,
-              position,
-              total: 71,
-            });
-          }
+      const pagesOnce = Effect.fnUntraced(function* (sort: Reads["sort"]) {
+        const read: Reads = { sort, kinds: ["image", "document"] };
+        const first = yield* dashboard("LibraryItems", read);
+        assert(first.next);
+        const rest = yield* dashboard("LibraryItems", { ...read, after: first.next });
+        assert.equal(rest.next, null);
+        const order = [...first.items, ...rest.items].map(({ item }) => item);
+        assert.equal(order.length, 71);
+        assert.equal(new Set(order).size, 71);
+
+        for (const position of [1, 60, 61, 71]) {
+          const item = order[position - 1];
+          assert(item);
+          assert.deepEqual(yield* dashboard("LibraryNeighbours", { ...read, item }), {
+            previous: order[position - 2] ?? null,
+            next: order[position] ?? null,
+            position,
+            total: 71,
+          });
         }
-      }
+      });
+
+      yield* Effect.forEach(sorts, pagesOnce, { concurrency: 4, discard: true });
 
       const { items } = yield* dashboard("LibraryItems", { sort: newest, kinds: ["image"] });
 
