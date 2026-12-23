@@ -235,10 +235,7 @@ pub fn read(
         Ok(())
     };
 
-    let mut grok = file
-        .grok
-        .as_deref()
-        .map(|session| grok::Transcript::new(session, main));
+    let mut grok = file.grok.as_deref().map(grok::Transcript::new);
     while until.is_none_or(|until| end.offset < until) {
         if stopped() {
             return Err(io::ErrorKind::Interrupted.into());

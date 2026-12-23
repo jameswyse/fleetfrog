@@ -1330,14 +1330,18 @@ async fn grok_filters_standalone_keys_and_keeps_only_the_confirmed_answer() {
     let path = format!(".cursor/projects/orchard/agent-transcripts/agent-{ONE}/agent-{ONE}.jsonl");
     let db = grok_database(&world, ".cursor/projects/orchard");
     let key_text = format!("xai-{}", "example".repeat(9));
-    let answer = format!("There are 17 lemons.\n{key_text}");
+    let answer = format!("There are 17 lemons.\n\n{key_text}");
     let transcript = GROK
         .replace(
             "Count the lemons.",
             &format!("Count the lemons.\\n{key_text}"),
         )
         .replace("There are 17 lemons.", &answer.replace('\n', "\\n"));
-    db.execute("update runs set result=?1", [answer]).unwrap();
+    db.execute(
+        "update runs set result=?1",
+        [format!("\nThere are 17 lemons.\n\n\n{key_text} ")],
+    )
+    .unwrap();
     world.write(&path, transcript, 1);
     world.start();
     let id = key("grok-build", ONE, None);
@@ -1359,6 +1363,39 @@ async fn grok_filters_standalone_keys_and_keeps_only_the_confirmed_answer() {
     let changed = world.stored(&id);
     assert!(!changed.text.contains("Unmatched summary"));
     assert!(!changed.text.contains("There are 17 lemons."));
+}
+
+#[tokio::test]
+async fn grok_replaces_a_child_transcript_when_parent_counts_disappear() {
+    let mut world = World::new().await;
+    world.collect(&["grok-build"]);
+    let root = ".cursor/projects/orchard";
+    let child = format!("{root}/agent-transcripts/agent-{ONE}/subagents/picker.jsonl");
+    let db = grok_database(&world, root);
+    world.write(&child, GROK, 10);
+    world.start();
+    let id = key("grok-build", ONE, Some("picker"));
+    world.until_collected(std::slice::from_ref(&id)).await;
+    world
+        .until("first scan", |state| state.counts[0]["collected"] == 1)
+        .await;
+    db.execute_batch("update runs set usage_json=null").unwrap();
+    world.write(
+        &child,
+        GROK.repeat(2)
+            .replace("Count the lemons.", "Count the ripe lemons."),
+        1,
+    );
+    world.check_again();
+    world
+        .until("the rewritten child is checked", |state| {
+            state.counts[0]["collected"] == 0 || state.batches.len() > 1
+        })
+        .await;
+    let updated = world.stored(&id);
+    assert!(updated.text.contains("Count the ripe lemons."));
+    assert_eq!(updated.origin["folder"], "/orchard");
+    assert!(updated.events().iter().all(|e| e["kind"] != "usage"));
 }
 
 async fn grok_temporarily_unreadable(source: &str) {

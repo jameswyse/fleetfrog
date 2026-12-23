@@ -2,9 +2,10 @@ use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap};
 use std::io;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
+use regex::Regex;
 use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use serde_json::{Value, json};
@@ -115,6 +116,11 @@ impl Session {
     }
 }
 
+fn transcript_answer(result: &str) -> String {
+    static EXTRA_LINES: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"\n{3,}").unwrap());
+    EXTRA_LINES.replace_all(result.trim(), "\n\n").into_owned()
+}
+
 fn index(path: &Path) -> rusqlite::Result<HashMap<String, Session>> {
     let mut sessions = HashMap::new();
     let db = Connection::open_with_flags(
@@ -151,7 +157,7 @@ fn index(path: &Path) -> rusqlite::Result<HashMap<String, Session>> {
                 model: name(9),
                 started: time(7),
                 finished: time(8),
-                result: text(11).filter(|s| !s.is_empty()).map(str::to_owned),
+                result: text(11).map(transcript_answer).filter(|s| !s.is_empty()),
                 counts: text(10)
                     .and_then(|raw| serde_json::from_str(raw).ok())
                     .as_ref()
@@ -241,9 +247,14 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
         session.incomplete |= missing_project;
         let uuid = id.trim_start_matches("agent-").to_ascii_lowercase();
         session.reconcile();
+        let children = Arc::new(Session {
+            folder: session.folder.clone(),
+            incomplete: session.incomplete,
+            ..Session::default()
+        });
         let session = Arc::new(session);
         for dir in found.directories {
-            let mut add = |path, subagent| {
+            let mut add = |path, subagent, index: &Arc<Session>| {
                 let recording = Recording {
                     session: uuid.clone(),
                     subagent,
@@ -252,10 +263,10 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
                     path,
                     HistoryTool::GrokBuild,
                     recording,
-                    Some(session.clone()),
+                    Some(index.clone()),
                 ));
             };
-            add(dir.join(format!("{id}.jsonl")), None);
+            add(dir.join(format!("{id}.jsonl")), None, &session);
             for path in entries(&dir.join("subagents")).unwrap_or_default() {
                 if let Some(child) = path
                     .file_name()
@@ -263,7 +274,7 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
                     .and_then(|s| s.strip_suffix(".jsonl"))
                     && let Some(child) = identifier(&Value::from(child)).map(str::to_owned)
                 {
-                    add(path, Some(child));
+                    add(path, Some(child), &children);
                 }
             }
         }
@@ -273,25 +284,20 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
 
 pub(super) struct Transcript<'a> {
     session: &'a Session,
-    main: bool,
     started: bool,
     calls: u64,
 }
 
 impl<'a> Transcript<'a> {
-    pub(super) fn new(session: &'a Session, main: bool) -> Self {
+    pub(super) fn new(session: &'a Session) -> Self {
         Self {
             session,
-            main,
             started: false,
             calls: 0,
         }
     }
 
     fn answer(&self, block: &str) -> Option<&str> {
-        if !self.main {
-            return None;
-        }
         self.session
             .runs
             .iter()
@@ -336,16 +342,12 @@ impl<'a> Transcript<'a> {
         };
         if !self.started {
             let mut header = json!({"kind":"session","body":self.session.folder.as_deref().unwrap_or_default(),
-                "at":self.session.created.filter(|_| self.main),"model":null,"turn":null});
-            if self.main
-                && let Some(title) = &self.session.title
-            {
+                "at":self.session.created,"model":null,"turn":null});
+            if let Some(title) = &self.session.title {
                 header["sourceTitle"] = json!(title);
             }
             emit(header)?;
-            if self.main {
-                self.usage(&mut emit)?;
-            }
+            self.usage(&mut emit)?;
             self.started = true;
         }
         let mut send = |mut event: Value| {
@@ -396,7 +398,6 @@ impl<'a> Transcript<'a> {
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<String> {
         if self.started
-            && self.main
             && let Some(at) = self.session.updated
         {
             emit(json!({"kind":"notice","at":at,"model":null,"turn":null}))?;
