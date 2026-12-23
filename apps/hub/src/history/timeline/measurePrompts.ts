@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { addTokens } from "../../usage/modelResponses.ts";
 import { responseCosts } from "../../usage/responseCosts.ts";
-import { promptEvents } from "../usageFormats.ts";
+import { belongsToPrompt } from "../usageFormats.ts";
 import { eventTime, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { runsWithWork } from "./placeRuns.ts";
@@ -26,13 +26,18 @@ const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly 
 
   const activity = yield* sql`select a.at,a.worked
     from jsonb_array_elements(${spans}::jsonb) with ordinality r(span,position)
+    left join retained_history_sessions s
+      on s.owner=${owner} and s.session=(r.span->>'session')::uuid
     cross join lateral (
-      select max(e.details::json->>'at')
-          filter (where e.details::json->>'at' like '____-__-__T__:__:__%Z') as at,
-        coalesce(bool_or(e.kind in ('assistant','call')),false) as worked
-      from ${promptEvents(sql)} where e.owner=${owner} and e.session=(r.span->>'session')::uuid
-        and e.ordinal>=(r.span->>'from')::integer and e.ordinal<(r.span->>'to')::integer
-        and e.kind in ('assistant','call','result','usage')
+      select max(at) filter (where at like '____-__-__T__:__:__%Z') as at,
+        coalesce(bool_or(kind in ('assistant','call')),false) as worked
+      from (
+        select e.kind,e.details::json->>'at' as at from history_events e
+        where e.owner=s.owner and e.session=s.session
+          and e.ordinal>=(r.span->>'from')::integer and e.ordinal<(r.span->>'to')::integer
+          and e.kind in ('assistant','call','result','usage') and ${belongsToPrompt(sql)}
+        offset 0
+      ) recorded
     ) a order by r.position`.pipe(Effect.flatMap(decodeActivity));
 
   return new Map(

@@ -29,7 +29,7 @@ Merging it releases the version. The workflow then:
 5. Tags the same image digest with the major version, such as `1`, the minor version, such as `1.0`, and `latest`.
 6. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 
-The workflow marks the GitHub release as Latest. The [website](../apps/site/README.md) links to its binaries. [Hosting](hosting.md) pins the hub image to the checkout tag and the dashboard pins the installer and agent to the hub version. Check that the first Version packages pull request sets every package to `1.0.0` before merging it.
+The workflow marks the GitHub release as Latest. The [website](../apps/site/README.md) links to its binaries. [`compose.yaml`](../compose.yaml) uses the major version's tag, and the dashboard pins the installer and agent to the hub version. Check that the first Version packages pull request sets every package to `1.0.0` before merging it.
 
 If image tagging or the website update fails after the GitHub release exists, rerun the failed promotion job before publishing another release.
 
