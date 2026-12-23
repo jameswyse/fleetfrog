@@ -56,7 +56,7 @@ The agent sends no spans or trace IDs, so the hub starts a trace for each reques
 
 Check the inner operation even if the RPC succeeded. For example, the hub can acknowledge a held batch as `History.append.Held`. `History.append.Denied` means sign-in is off, the tool is turned off for that machine, the machine has no owner, history is quarantined or the batch was malformed. For `Unavailable`, check the hub and database.
 
-The hub names each history request a client sends, such as `History.Sessions`, `History.Search`, `History.Move` or `History.Purge`. Malformed input and requests refused before decoding are under `History.request`.
+Each request has its own name, such as `History.Search`, `History.Session` or `History.Move`. A request the hub can't decode is `Client.request.Invalid`.
 
 `.Interrupted` means the operation ended through interruption alone. If rollback also fails, the trace shows an error. A disconnected request may already have committed. Use the normal resume check to find out.
 

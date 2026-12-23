@@ -131,16 +131,8 @@ export const SwitchBranchMenu = Html.component({
             ];
       });
 
-      const reasons = new Map(
-        free.map(({ name }) => [name, switchSkipReason(machine, checkout, name)]),
-      );
-
-      const [firstReason] = reasons.values();
-
-      const sharedReason =
-        firstReason !== undefined && [...reasons.values()].every((reason) => reason === firstReason)
-          ? firstReason
-          : null;
+      const [first] = free;
+      const reason = first === undefined ? null : switchSkipReason(machine, checkout, first.name);
 
       if (others.length === 0) {
         return h.span.attr("hidden", "");
@@ -164,19 +156,16 @@ export const SwitchBranchMenu = Html.component({
                 h.p
                   .class("px-3 pt-2 pb-1 text-xs font-semibold text-ink-muted")
                   .children("Switch to"),
-              sharedReason !== null &&
+              reason !== null &&
                 h.p
                   .class("px-3 pb-2 text-xs text-ink-muted")
-                  .children(`Switching isn't available: ${sharedReason}.`),
-              free.map((branch) => {
-                const reason = reasons.get(branch.name) ?? null;
-
-                return h.button
+                  .children(`Switching isn't available: ${reason}.`),
+              free.map((branch) =>
+                h.button
                   .key(branch.name)
                   .attr("type", "button")
                   .class(itemClass)
                   .disabled(busy || reason !== null)
-                  .attr("title", reason ?? undefined)
                   .on("click", SwitchBranchMenuMessage.ChoseBranch({ branch: branch.name }))
                   .children(
                     MenuItemIcon(h, Icon(h, GitBranch)),
@@ -184,8 +173,8 @@ export const SwitchBranchMenu = Html.component({
                       .class("min-w-0 flex-1 truncate font-mono text-[13px]")
                       .children(h.span.class("sr-only").children("Switch to "), branch.name, " "),
                     BranchState(h, { branch, merged }),
-                  );
-              }),
+                  ),
+              ),
               taken.length > 0 &&
                 h.p
                   .class("px-3 pt-2 pb-1 text-xs font-semibold text-ink-muted")
@@ -196,17 +185,25 @@ export const SwitchBranchMenu = Html.component({
                   .attr("type", "button")
                   .attr(
                     "aria-label",
-                    `Show the worktree at ${path}, which has ${branch.name} checked out`,
+                    listed
+                      ? `Show the worktree at ${path}, which has ${branch.name} checked out`
+                      : `${branch.name} is checked out at ${path}, which FleetFrog doesn't list`,
                   )
                   .class(itemClass)
                   .disabled(!listed)
-                  .attr("title", listed ? path : `FleetFrog doesn't list the worktree at ${path}.`)
+                  .attr("title", path)
                   .on("click", SwitchBranchMenuMessage.ChoseWorktree({ path }))
                   .children(
                     MenuItemIcon(h, Icon(h, GitFork)),
                     h.span
-                      .class("min-w-0 flex-1 truncate font-mono text-[13px] text-ink-muted")
-                      .children(branch.name),
+                      .class("min-w-0 flex-1 text-ink-muted")
+                      .children(
+                        h.span.class("block truncate font-mono text-[13px]").children(branch.name),
+                        !listed &&
+                          h.span
+                            .class("block text-xs")
+                            .children("FleetFrog doesn't list this worktree."),
+                      ),
                     h.span
                       .class(
                         `max-w-24 shrink-0 truncate text-xs ${listed ? "text-accent-text" : "text-ink-muted"}`,

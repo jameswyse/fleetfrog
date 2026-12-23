@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Option, Stream } from "effect";
+import { DateTime, Effect, Option, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { Email } from "@fleetfrog/protocol/domain/user";
@@ -9,6 +9,8 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { createSetUpCode } from "../auth/setUpCode.ts";
 import { execute, installation, installationWithMachine } from "../client/testInstallation.ts";
+import { demoMachines } from "../demo/demoFleetData.ts";
+import { machineInfo } from "../demo/demoWorld.ts";
 import { recordedEntries } from "./testAuditLog.ts";
 
 import type { ActivityPage } from "@fleetfrog/protocol/domain/activity";
@@ -198,6 +200,27 @@ test(
       assert.equal(yield* found({ filter: { kinds: ["Machines"] } }), 0);
       assert.equal(yield* found({ filter: { userIds: [yield* hub.userId("ada")] } }), 1);
       assert.equal(yield* found({ filter: { userIds: [yield* hub.userId("linus")] } }), 0);
+    }),
+  ),
+);
+
+test(
+  "pairing a machine is recorded under the person who created the code, the first time and again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { admin, as, dashboard, pairing, readActivity } = yield* setup;
+      const [machine] = demoMachines;
+      assert(machine);
+      const info = machineInfo(machine, yield* DateTime.now, "1.0.0");
+      const first = yield* dashboard.CreatePairingOffer(undefined, as(admin));
+      const { machineId } = yield* pairing.Pair({ code: first.code, info, suggestedRoots: [] });
+      const again = yield* dashboard.CreatePairingOfferFor({ machineId }, as(admin));
+      yield* pairing.Pair({ code: again.code, info, suggestedRoots: [] });
+
+      assert.match(events(yield* readActivity(admin, { filter: { kinds: ["Machines"] } })), [
+        { event: "MachinePaired", by: "grace" },
+        { event: "MachinePaired", by: "grace" },
+      ]);
     }),
   ),
 );

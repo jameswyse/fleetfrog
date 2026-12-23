@@ -78,14 +78,14 @@ test(
     Effect.gen(function* () {
       const machines = yield* MachineStore;
       const owner = yield* addUser("owner");
-      const first = yield* pair({ kind: "NewMachine", owner });
+      const first = yield* pair({ kind: "NewMachine", createdBy: owner });
       const { machineId } = first;
       yield* machines.rename({ machineId, customName: "Kit's Mac" });
       yield* machines.setDiscoveryRoots({ machineId, roots: ["/chosen"] });
       const before = yield* machines.find(machineId);
 
       yield* TestClock.adjust("1 minute");
-      const second = yield* pair({ kind: "KnownMachine", machineId });
+      const second = yield* pair({ kind: "KnownMachine", machineId, createdBy: null });
 
       const known = yield* machines.all;
       assert.equal(second.machineId, machineId);
@@ -107,14 +107,14 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const sessions = yield* AgentSessions;
-      const { machineId } = yield* pair({ kind: "NewMachine", owner: null });
+      const { machineId } = yield* pair({ kind: "NewMachine", createdBy: null });
 
       const commands = yield* sessions.connect({
         machineId,
         capabilities: { allowedTiers: [], policyReadable: true, updatesItself: false },
       });
 
-      yield* pair({ kind: "KnownMachine", machineId });
+      yield* pair({ kind: "KnownMachine", machineId, createdBy: null });
       yield* Stream.runDrain(commands);
 
       assert(!(yield* sessions.online).has(machineId));
@@ -127,10 +127,12 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const machines = yield* MachineStore;
-      const { machineId } = yield* pair({ kind: "NewMachine", owner: null });
+      const { machineId } = yield* pair({ kind: "NewMachine", createdBy: null });
       yield* machines.remove(machineId);
 
-      const refused = yield* Effect.flip(pair({ kind: "KnownMachine", machineId }));
+      const refused = yield* Effect.flip(
+        pair({ kind: "KnownMachine", machineId, createdBy: null }),
+      );
 
       assert.equal(refused._tag, "InvalidPairingCode");
       assert.deepEqual(yield* machines.all, []);

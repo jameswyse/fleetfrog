@@ -262,7 +262,6 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
 
     const hubEnvironment = {
       ...environment,
-      FLEETFROG_PROJECTS: "memory",
       FLEETFROG_DATABASE_URL: database.url,
     };
 
