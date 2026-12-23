@@ -15,7 +15,7 @@ const refusal = (request: XMLHttpRequest) =>
     Effect.flatMap(Effect.fail),
   );
 
-interface FileToSend {
+export interface FileToSend {
   readonly address: string;
   readonly file: File;
   readonly onProgress: (sentBytes: number) => void;

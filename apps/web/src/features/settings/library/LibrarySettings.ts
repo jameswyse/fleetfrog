@@ -65,19 +65,20 @@ class ReadMissing extends Query.Service<ReadMissing>()("LibrarySettings/missing"
 }
 
 class SaveLimit extends Command.Service<SaveLimit>()("LibrarySettings/save", {
-  args: Settings.fields,
+  args: LibraryUsage.fields,
   success: Schema.Void,
   error: SaveState,
-  mode: "queue",
-  optimistic: (settings) => [ReadUsage.patch({}, (usage) => ({ ...usage, ...settings }))],
+  invalidates: () => [ReadUsage.entry({})],
+  writes: (_, usage) => [ReadUsage.set({}, usage)],
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
-      (hub) => (settings) =>
-        hub
-          .write((client) => client.SetLibrarySettings({ settings }))
-          .pipe(Effect.mapError(saveFailure)),
+      (hub) =>
+        ({ maximumFileBytes: limit }) =>
+          hub
+            .write((client) => client.SetLibrarySettings({ settings: { maximumFileBytes: limit } }))
+            .pipe(Effect.mapError(saveFailure)),
     ),
   );
 }
@@ -121,9 +122,9 @@ export const LibrarySettings = Html.component({
       PressedEnter: ($) => $.run(HtmlCommand.blur(limitInput, () => Component.noop)),
       Left: ($) => {
         const { draft } = $.model;
-        const current = loadedValue($.queries.usage)?.maximumFileBytes;
+        const usage = loadedValue($.queries.usage);
 
-        if (draft === null) {
+        if (draft === null || usage === null) {
           return $.model;
         }
 
@@ -133,10 +134,10 @@ export const LibrarySettings = Html.component({
           return $.evolve({ invalid: true });
         }
 
-        return limit.value.maximumFileBytes === current
+        return limit.value.maximumFileBytes === usage.maximumFileBytes
           ? $.evolve({ draft: null, invalid: false })
-          : $.evolve({ draft: null, invalid: false }).run(
-              SaveLimit.make(limit.value).pipe(
+          : $.evolve({ invalid: false }).run(
+              SaveLimit.make({ ...usage, ...limit.value }).pipe(
                 Command.match({
                   onSuccess: () => Message.Finished({ state: SaveState.Saved() }),
                   onFailure: (state) => Message.Finished({ state }),
@@ -144,12 +145,13 @@ export const LibrarySettings = Html.component({
               ),
             );
       },
-      Finished: ($, { state }) => $.evolve({ state }),
+      Finished: ($, { state }) => $.evolve({ draft: null, state }),
     },
     view: (h, { draft, invalid, state }) => {
       const { usage: read, missing } = h.queries;
       const usage = loadedValue(read);
       const without = loadedValue(missing) ?? [];
+      const saving = h.isRunning(SaveLimit);
 
       return SidebarPage(h, {
         title: "Library",
@@ -170,9 +172,7 @@ export const LibrarySettings = Html.component({
                 usage.unavailable !== null && unavailableNotice(h, usage.unavailable),
                 SettingsSection(h, {
                   title: "Files for every account",
-                  status: SaveStatus(h, {
-                    state: h.isRunning(SaveLimit) ? SaveState.Saving() : state,
-                  }),
+                  status: SaveStatus(h, { state: saving ? SaveState.Saving() : state }),
                   children: [
                     SettingsRow(h, {
                       title: "Largest file",
@@ -194,6 +194,7 @@ export const LibrarySettings = Html.component({
                               "largest-file-description" + (invalid ? " largest-file-error" : ""),
                             "aria-invalid": invalid ? "true" : undefined,
                           })
+                          .disabled(saving)
                           .value(draft ?? String(usage.maximumFileBytes / gigabyte))
                           .on("input", ({ value }) => Message.Typed({ value }))
                           .on("keydown", ({ key, composing }) =>
@@ -201,7 +202,7 @@ export const LibrarySettings = Html.component({
                           )
                           .on("blur", Message.Left())
                           .class(
-                            "min-h-9 w-24 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger",
+                            "min-h-9 w-24 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger disabled:opacity-60",
                           ),
                         h.span.class("text-ink-muted").children("GB"),
                       ),

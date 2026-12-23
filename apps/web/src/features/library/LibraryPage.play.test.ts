@@ -516,6 +516,21 @@ test(
 );
 
 test(
+  "an upload the hub finished during a reconnect opens the item it saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, address } = yield* startInterruptedUpload;
+      yield* Ref.set(hub.failing, []);
+      yield* Ref.set(hub.publishedMeanwhile, true);
+      yield* TestClock.adjust("1 minute");
+      yield* TestHost.settle;
+      assert.equal(address(), `/library/${addedItem}`);
+      assert.deepEqual(hub.cancelled, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "cancelling an interrupted upload leaves nothing waiting on the hub",
   testEffect(() =>
     Effect.gen(function* () {

@@ -1,4 +1,5 @@
 import { Effect, Exit, Layer, Queue } from "effect";
+import { TestClock } from "effect/testing";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -40,20 +41,9 @@ const openSettings = Effect.gen(function* () {
     };
   });
 
-  const answerUsage = Effect.fnUntraced(function* (limit: number) {
-    const { answer } = yield* next("ReadLibraryUsage");
-    yield* answer(
-      Exit.succeed({
-        unavailable: null,
-        maximumFileBytes: gigabytes(limit),
-        used: gigabytes(40),
-        free: gigabytes(900),
-      }),
-    );
-  });
-
   const field = Locator.attr("id", "largest-file");
   const shown = () => play.root.get(field).props?.value;
+  const locked = () => play.root.get(field).attrs?.disabled === "";
 
   const setLimit = Effect.fnUntraced(function* (value: string) {
     yield* play.focus(field);
@@ -61,50 +51,56 @@ const openSettings = Effect.gen(function* () {
     yield* play.blur(field);
   });
 
-  yield* answerUsage(2);
+  const { answer } = yield* next("ReadLibraryUsage");
+  yield* answer(
+    Exit.succeed({
+      unavailable: null,
+      maximumFileBytes: gigabytes(2),
+      used: gigabytes(40),
+      free: gigabytes(900),
+    }),
+  );
 
-  return { play, field, shown, setLimit, next, answerUsage };
+  return { play, shown, locked, setLimit, next };
 });
 
 test(
-  "a limit being typed stays when an earlier save is confirmed",
+  "the size can't change again until its save is answered, and a refused size goes back",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, field, shown, setLimit, next, answerUsage } = yield* openSettings;
-      yield* setLimit("3");
-      const first = yield* next("SetLibrarySettings");
-      yield* play.focus(field);
-      yield* play.type(field, "4");
-      yield* first.answer(Exit.void);
-      assert.equal(shown(), "4");
-      yield* answerUsage(3);
-      assert.equal(shown(), "4");
+      const { play, shown, locked, setLimit, next } = yield* openSettings;
+      yield* setLimit("6");
+      const { answer } = yield* next("SetLibrarySettings");
+      assert.equal(locked(), true);
+      assert.equal(shown(), "6");
 
-      yield* play.blur(field);
-      const second = yield* next("SetLibrarySettings");
-      assert.deepEqual(second.payload, { settings: { maximumFileBytes: gigabytes(4) } });
+      yield* answer(Exit.fail(new StorageUnavailable()));
+      assert.equal(locked(), false);
+      assert.equal(shown(), "2");
+      yield* play.expect(Locator.text("didn't confirm")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
 
 test(
-  "the new limit shows from the moment it's saved, and a refused one goes back",
+  "a saved size stays when the next read fails, and can still go back to the old one",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, shown, setLimit, next, answerUsage } = yield* openSettings;
+      const { play, shown, setLimit, next } = yield* openSettings;
       yield* setLimit("5");
-      const accepted = yield* next("SetLibrarySettings");
-      yield* accepted.answer(Exit.void);
+      const { answer } = yield* next("SetLibrarySettings");
+      yield* answer(Exit.void);
       yield* play.expect(Locator.text("Saved")).toExist();
       assert.equal(shown(), "5");
-      yield* answerUsage(5);
 
-      yield* setLimit("6");
-      const refused = yield* next("SetLibrarySettings");
-      yield* refused.answer(Exit.fail(new StorageUnavailable()));
-      yield* answerUsage(5);
+      yield* TestClock.adjust("30 seconds");
+      const reading = yield* next("ReadLibraryUsage");
+      yield* reading.answer(Exit.fail(new StorageUnavailable()));
       assert.equal(shown(), "5");
-      yield* play.expect(Locator.text("didn't confirm")).toExist();
+
+      yield* setLimit("2");
+      const { payload } = yield* next("SetLibrarySettings");
+      assert.deepEqual(payload, { settings: { maximumFileBytes: gigabytes(2) } });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
