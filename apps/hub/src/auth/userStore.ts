@@ -59,7 +59,7 @@ export interface UserRecord {
   readonly lastSignedInAt: DateTime.Utc | null;
 }
 
-export interface ProviderIdentity {
+interface ProviderIdentity {
   readonly issuer: string;
   readonly subject: string;
   readonly email: Email;
@@ -70,7 +70,7 @@ export interface ProviderIdentity {
   readonly activating: boolean;
 }
 
-export interface TailnetUser {
+interface TailnetUser {
   readonly login: string;
   readonly email: Email;
   readonly name: string;
@@ -122,7 +122,7 @@ function avatarOf(record: UserRecord, { gravatar, providerInUse }: Describing) {
   ) satisfies Avatar;
 }
 
-export function describeUser(record: UserRecord, describing: Describing): User {
+function describeUser(record: UserRecord, describing: Describing): User {
   const providerName = describing.providerInUse ? record.providerName : null;
 
   return {

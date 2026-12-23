@@ -22,7 +22,7 @@ export function resolvedTimeZone(name: string): string | undefined {
 
 const expectedTimeZone = { expected: "a time zone name such as Australia/Brisbane" };
 
-export const TimeZoneName = Schema.String.check(
+const TimeZoneName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+/-]*$/, expectedTimeZone),
   Schema.makeFilter((name) => resolvedTimeZone(name) !== undefined, expectedTimeZone),
 );
@@ -59,7 +59,7 @@ export const UsageGroup = Schema.Struct({
 });
 export type UsageGroup = typeof UsageGroup.Type;
 
-export const SessionUsage = Schema.Struct({
+const SessionUsage = Schema.Struct({
   session: SessionId,
   title: Schema.NullOr(Schema.String),
   project: Schema.NullOr(ProjectId),
@@ -69,7 +69,7 @@ export const SessionUsage = Schema.Struct({
   cost: Schema.NullOr(Amount),
   unpriced: Amount,
 });
-export type SessionUsage = typeof SessionUsage.Type;
+type SessionUsage = typeof SessionUsage.Type;
 
 export const UsageReport = Schema.Struct({
   total: UsageTotal,

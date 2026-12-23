@@ -114,7 +114,7 @@ export const readNames = (client: Client) =>
     }),
   );
 
-export type NewId = "projectId" | "commandId" | "linkId" | "save";
+type NewId = "projectId" | "commandId" | "linkId" | "save";
 
 interface Answer {
   readonly value: unknown;

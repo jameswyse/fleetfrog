@@ -2,7 +2,7 @@ import { checkFolderPath, expandHome, isWithin } from "./cloneDestination.ts";
 
 import type { FolderPathCheck } from "./cloneDestination.ts";
 
-export type ArchiveFolderCheck =
+type ArchiveFolderCheck =
   | Exclude<FolderPathCheck, { _tag: "Valid" }>
   | { readonly _tag: "Valid"; readonly path: string }
   | { readonly _tag: "ContainsRepositoryFolder"; readonly root: string };

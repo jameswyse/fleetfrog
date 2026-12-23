@@ -9,7 +9,7 @@ const Header = Schema.Struct({
   width: Schema.Number,
 });
 
-export function readRow(line: string, headers: ReadonlyArray<Header>) {
+function readRow(line: string, headers: ReadonlyArray<Header>) {
   const cells = line.split(",");
 
   return headers.map(({ name }, index) => ({ name, value: cells[index]?.trim() ?? "" }));

@@ -16,8 +16,8 @@ const RefName = Schema.String.check(
 
 const maximumListedItems = 1000;
 
-export const BranchAtCommit = Schema.Struct({ name: RefName, sha: Schema.String });
-export type BranchAtCommit = typeof BranchAtCommit.Type;
+const BranchAtCommit = Schema.Struct({ name: RefName, sha: Schema.String });
+type BranchAtCommit = typeof BranchAtCommit.Type;
 
 export const TrashTarget = Schema.TaggedUnion({
   Branch: { path: Schema.String, ref: RefName },

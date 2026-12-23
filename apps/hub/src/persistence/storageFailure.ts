@@ -17,7 +17,7 @@ export const logStorageFailure = (error: StorageError) =>
     }),
   );
 
-export function redactTransactionDefects<A, E, R>(effect: Effect.Effect<A, E, R>) {
+function redactTransactionDefects<A, E, R>(effect: Effect.Effect<A, E, R>) {
   return effect.pipe(
     Effect.catchCauseIf(
       (cause) =>

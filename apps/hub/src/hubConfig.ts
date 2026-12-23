@@ -11,7 +11,7 @@ const WebSocketUrl = Schema.String.check(
   ),
 );
 
-export const AgentTransport = Config.Literals(["self-signed", "none"], "FLEETFROG_AGENT_TLS");
+const AgentTransport = Config.Literals(["self-signed", "none"], "FLEETFROG_AGENT_TLS");
 
 export class HubConfig extends Context.Service<
   HubConfig,

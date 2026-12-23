@@ -30,12 +30,12 @@ export class AgentAuthentication extends RpcMiddleware.Service<
   { provides: CurrentMachine }
 >()("fleetfrog/AgentAuthentication", { error: Schema.Union([Unauthorised, StorageUnavailable]) }) {}
 
-export const AgentSchedule = Schema.Struct({
+const AgentSchedule = Schema.Struct({
   statusSeconds: Schema.Int,
   discoverySeconds: Schema.Int,
   githubSeconds: Schema.Int,
 });
-export type AgentSchedule = typeof AgentSchedule.Type;
+type AgentSchedule = typeof AgentSchedule.Type;
 
 export const HubCommand = Schema.TaggedUnion({
   Configure: {
