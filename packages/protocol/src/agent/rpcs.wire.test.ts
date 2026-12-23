@@ -52,8 +52,6 @@ function checkVariants(
   schema: Schema.Codec<unknown, unknown>,
   examples: readonly unknown[],
 ) {
-  const root = SchemaAST.toType(schema.ast);
-
   function visit(field: string, ast: SchemaAST.AST, values: readonly unknown[]) {
     if (SchemaAST.isUnion(ast)) {
       const nullable = ast.types.length === 2 && ast.types.some(SchemaAST.isNull);
@@ -66,7 +64,7 @@ function checkVariants(
         const matching = values.filter(Schema.is(Schema.make(member)));
         const variant = field + " " + variantName(member);
 
-        if (!nullable || ast === root || schema === HubCommand) {
+        if (!nullable || schema !== Event) {
           assert.greaterThan(matching.length, 0, "Missing " + variant);
         }
 
@@ -97,7 +95,7 @@ function checkVariants(
     }
   }
 
-  visit(path, root, examples);
+  visit(path, SchemaAST.toType(schema.ast), examples);
 }
 
 function checkMessages(

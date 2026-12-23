@@ -49,16 +49,17 @@ const machines = [
     githubCli: tag("Available", { login: "fixture" }),
     system: {
       ...system,
-      model: { name: "fixture", detail: null },
+      model: { name: "fixture", detail: kind === "laptop" ? "fixture" : null },
       kind,
       hypervisor: kind === "cloud" ? "fixture" : null,
     },
   })),
   {
     ...machine,
+    prettyName: "Fixture",
     platform: "linux",
     githubCli: tag("Unavailable", { reason: "missing" }),
-    system: { ...system, model: null, kind: null, hypervisor: null },
+    system: { ...system, versions: { git: null }, model: null, kind: null, hypervisor: null },
   },
 ];
 
@@ -207,6 +208,26 @@ const other = {
   status: tag("Failed", { message }),
 };
 
+const minimal = {
+  ...full,
+  placement: tag("Archive", { originalPath: null, archivedAt: null }),
+  status: tag("Read", {
+    git: {
+      ...fullGit,
+      head: tag("Branch", { name: branch, upstream: null }),
+      lastCommit: null,
+      changed: capped({ path: "new", originalPath: null, staged: "A", unstaged: "." }),
+      lastFetchedAt: null,
+      operation: null,
+      stashes: capped({ index: 1, message: "fixture", sha: null }),
+      branches: capped({ name: branch, upstream: null, tip: null }),
+      defaultBranch: null,
+      worktrees: [{ path: worktree, branch: null, state: "Present" }],
+    },
+  }),
+  github: { ...github, trackingSha: sha, mergedPullRequests: [] },
+};
+
 const changedFiles = fileStates.map((state) => ({
   path: "new",
   originalPath: "old",
@@ -217,6 +238,7 @@ const changedFiles = fileStates.map((state) => ({
 const checkouts = [
   full,
   other,
+  minimal,
   ...operations.map((operation) => ({
     ...full,
     status: tag("Read", {
@@ -258,7 +280,14 @@ const Report = rpc(
     tag("Trash", {
       items: [
         { ...trash, worktrees: [{ originalPath: worktree, trashedPath: "/fixture/trash" }] },
-        { ...trash, id: secondId, identity: rootIdentity, worktrees: [] },
+        {
+          ...trash,
+          id: secondId,
+          identity: rootIdentity,
+          branch: null,
+          lastCommit: null,
+          worktrees: [],
+        },
       ],
     }),
   ].map(reported),
@@ -365,7 +394,7 @@ const inspection = {
 const inspectionCases = [
   ...operations.map((operation) => ({ operation, remote: tag("Fetched") })),
   { operation: null, remote: tag("NoRemote") },
-  { operation: null, remote: tag("Unreachable", { message }) },
+  { operation: null, remote: tag("Unreachable", { message }), deletionProblem: message },
 ];
 
 const worktreeInspection = {
@@ -446,6 +475,15 @@ export const wireMessages = {
         sampledAt: at,
       },
     },
+    {
+      usage: {
+        cpuUsedShare: null,
+        disk: null,
+        memoryUsedBytes: null,
+        loadAverage: [1.25, 0.5, 0.25],
+        sampledAt: at,
+      },
+    },
   ]),
   ReportInspection: rpc([
     ...inspectionCases.map((fields) => ({
@@ -466,7 +504,7 @@ export const wireMessages = {
           changedFiles: 0,
           untrackedFiles: 0,
           unreachableCommits: 0,
-          nestedRepository: null,
+          nestedRepository: path,
           ignored: capped(),
           caches: [],
         },
@@ -509,6 +547,7 @@ export const wireMessages = {
             account: null,
             plan: null,
             windows: [],
+            credits: { balance: null, unlimited: true, paying: false },
             payAsYouGo: { used: 12.5, limit: 50.5, currency: "AUD" },
           }),
           tag("Read", {
@@ -538,8 +577,8 @@ export const wireMessages = {
         version: 4,
         tool: "claude-code",
         sessions: [
-          { session, subagent: null },
           { session, subagent: "a1b2c3" },
+          { session, subagent: null },
         ],
       },
     ],
