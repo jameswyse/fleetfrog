@@ -62,7 +62,7 @@ Open Fleet, choose Add machine and create a pairing code. Run the displayed `fle
 
 [Install fleetfrog-cli](../cli.md) from the same release or build it from this checkout.
 
-In Projects, select Create project, enter Orchard and press Enter. Choose Link repositories, select backend and save. In Manage links, edit the link and enter Membership API as its purpose. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
+In Projects, select Create project, enter Orchard and press Enter. Choose Link repositories, select backend and save. In **Links**, edit the link and enter Membership API as its purpose. Check the main checkout and the release worktree, including their paths and observation times. Copy the full project ID.
 
 ### Limit a reader to Orchard
 

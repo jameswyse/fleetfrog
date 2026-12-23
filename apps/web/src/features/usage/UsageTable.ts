@@ -198,7 +198,7 @@ export function UsageTable<M>(
                           ),
                       h.span
                         .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
-                        .children(GroupPicture(h, { by, id, names })),
+                        .children(GroupPicture(h, { key: id ?? "none", by, id, names })),
                       onDrill === null
                         ? h.span.class("min-w-0 wrap-anywhere").children(name)
                         : h.button

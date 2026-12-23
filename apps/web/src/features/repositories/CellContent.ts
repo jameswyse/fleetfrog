@@ -32,7 +32,7 @@ export function Glyph<M>(
     );
 }
 
-function CellState<M>(h: Html.H<M>, cell: CellSummary) {
+export function CellState<M>(h: Html.H<M>, cell: CellSummary) {
   const glyphs = [
     cell.problem !== null &&
       Glyph(h, {
