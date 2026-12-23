@@ -5,7 +5,13 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 import { installation, unusedPorts } from "./installation.ts";
-import { checkOrchard, machineConnects, pairMachine, plantOrchard, signIn } from "./orchard.ts";
+import {
+  checkOrchard,
+  machineConnects,
+  pairMachine,
+  plantOrchard,
+  recoverOwner,
+} from "./orchard.ts";
 import { reviewRestoredAccess } from "./review.ts";
 
 const [image] = process.argv.slice(2);
@@ -48,7 +54,7 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
 
 await step("The hub started on an empty database", hub.start);
 
-const orchard = await step("Its owner signed in and saved a project and a file", () =>
+const orchard = await step("Its owner set up an account and saved a project and a file", () =>
   plantOrchard(hub),
 );
 
@@ -106,7 +112,7 @@ await step("A second installation restored the backup", async () => {
   );
   reviewRestoredAccess(restored);
   restored.start();
-  const signedInAgain = { ...orchard, cookie: await signIn(restored) };
+  const signedInAgain = { ...orchard, cookie: await recoverOwner(restored) };
   await checkOrchard(restored, signedInAgain);
   await machineConnects(restored, signedInAgain);
 });

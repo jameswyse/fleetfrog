@@ -12,7 +12,7 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { traceReceiver } from "../testTraceReceiver.ts";
-import { installation } from "./testInstallation.ts";
+import { installation, openInstallation } from "./testInstallation.ts";
 
 const callback = "https://client.example.test/callback";
 const loopback = "http://127.0.0.1/callback";
@@ -45,8 +45,7 @@ interface Choices {
   readonly historyRead?: boolean;
 }
 
-const setup = Effect.gen(function* () {
-  const hub = yield* installation;
+const setupWith = Effect.fnUntraced(function* (hub: Effect.Success<typeof installation>) {
   const { url, rpc } = hub;
   const cookie = yield* hub.signIn("owner");
 
@@ -163,6 +162,8 @@ const setup = Effect.gen(function* () {
     grants,
   };
 });
+
+const setup = installation.pipe(Effect.flatMap(setupWith));
 
 test(
   "a refused MCP request leads a client to sign-in at the address it used",
@@ -489,12 +490,11 @@ test(
 );
 
 test(
-  "nobody can approve a client while dashboard sign-in is off",
+  "nobody can approve a client on an open hub",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { authorization, cookie, approve, post } = yield* setup;
+      const { authorization, approve } = yield* openInstallation.pipe(Effect.flatMap(setupWith));
       const input = yield* authorization();
-      assert.equal((yield* post("/auth/methods", cookie, { _tag: "TurnOff" })).status, 200);
       assert.equal((yield* approve(input)).outcome, "Denied");
       assert.equal((yield* approve(input, {}, "")).outcome, "Denied");
     }),

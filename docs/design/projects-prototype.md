@@ -1,10 +1,10 @@
 # Try the Projects prototype
 
-Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. For an offline trial, use a browser profile that blocks requests outside loopback. The Gravatar setting can send a hash of the test user's email address to Gravatar. A fresh hub allows anonymous administration until you enable sign-in. Never point this experiment at an existing data directory or database.
+Use a disposable host with synthetic repositories. Keep the dashboard on loopback and use an SSH tunnel for remote access. For an offline trial, use a browser profile that blocks requests outside loopback. The Gravatar setting can send a hash of the test user's email address to Gravatar. Never point this experiment at an existing data directory or database.
 
 Give administrator access only to people you trust with every project. An administrator can reset another account's password and sign in as that owner. Changing a password does not revoke client grants. Review the grant list after recovering an account and revoke any access you cannot account for.
 
-The hub keeps projects in Postgres, so you can restart it at any point and carry on. Only signed-in owners can use Projects. Once an owner has private data, keep sign-in on.
+The hub keeps projects in Postgres, so you can restart it at any point and carry on. Only signed-in owners can use Projects.
 
 ## Start a private test hub
 
@@ -33,7 +33,7 @@ To trace project edits and imports, [start the local viewer](references.md#start
 pnpm exec node apps/hub/src/main.ts
 ```
 
-Keep the printed temporary path for the other shells. Open the dashboard at the configured origin. In Settings, open Authentication and turn on email and password. Set up a synthetic owner. Projects starts empty. Repos still opens the original grid.
+Keep the printed temporary path for the other shells. Open the dashboard at the configured origin. Set up a synthetic owner with the code the hub printed. Projects starts empty. Repos still opens the original grid.
 
 ## Pair a disposable machine
 

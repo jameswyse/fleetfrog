@@ -41,7 +41,9 @@ import {
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
 import { ProjectsUnavailable } from "./clientRpcs.ts";
 
-export const Access = Context.Reference<Role>("fleetfrog/Access", { defaultValue: () => "admin" });
+export const Access = Context.Reference<Role | "signedInAdmin">("fleetfrog/Access", {
+  defaultValue: () => "admin",
+});
 
 export type Viewer =
   | { readonly _tag: "Anyone" }
@@ -54,6 +56,12 @@ export type Viewer =
 
 export function viewerRole(viewer: Viewer): Role {
   return viewer._tag === "Anyone" ? "admin" : viewer.role;
+}
+
+export function isSignedInAdmin(
+  viewer: Viewer,
+): viewer is Extract<Viewer, { readonly _tag: "SignedIn" }> {
+  return viewer._tag === "SignedIn" && viewer.role === "admin";
 }
 
 export class CurrentViewer extends Context.Service<CurrentViewer, Viewer>()(
@@ -379,7 +387,9 @@ export const UserRpcs = RpcGroup.make(
     payload: { userId: UserId },
     error: Schema.Union([UserNotFound, LastAdmin, ProjectsUnavailable]),
   }),
-).middleware(DashboardAuthentication);
+)
+  .annotateRpcs(Access, "signedInAdmin")
+  .middleware(DashboardAuthentication);
 
 export const AuthenticationRpcs = RpcGroup.make(
   Rpc.make("WatchAuthSettings", { success: AuthSettingsView, stream: true }),
@@ -393,7 +403,9 @@ export const AuthenticationRpcs = RpcGroup.make(
     success: Schema.Struct({ turnedOff: Schema.Boolean }),
     error: ProviderRejected,
   }),
-).middleware(DashboardAuthentication);
+)
+  .annotateRpcs(Access, "signedInAdmin")
+  .middleware(DashboardAuthentication);
 
 export const LibrarySettingsRpcs = RpcGroup.make(
   Rpc.make("ReadLibraryUsage", { success: LibraryUsage }),
