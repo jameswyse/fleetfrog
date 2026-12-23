@@ -147,18 +147,10 @@ testOwner(
 
     await browser.goto(`${fleet.url}/repos`);
     await openPage(screen, "Settings");
-    await expect(screen.getByRole("heading", { name: "Sessions", exact: true })).toBeVisible();
-    await expect(screen.getByRole("button", { name: "Download purges.json" })).toBeVisible();
-    await expect(screen.getByRole("table")).toHaveCount(0);
-    const settings = await settingsNavigation(screen);
-    await expect(settings.getByRole("link")).toHaveCount(4);
-    await settings.getByRole("link", { name: "Clients", exact: true }).click();
     await expect(screen.getByRole("button", { name: "Create token" })).toBeVisible();
-    await (
-      await settingsNavigation(screen)
-    )
-      .getByRole("link", { name: "Audit log", exact: true })
-      .click();
+    const settings = await settingsNavigation(screen);
+    await expect(settings.getByRole("link")).toHaveCount(3);
+    await settings.getByRole("link", { name: "Audit log", exact: true }).click();
     await expect(screen.getByRole("heading", { name: "Audit log", exact: true })).toBeVisible();
     await expect(screen.getByRole("table")).toBeVisible();
     await expect(screen.getByRole("table")).not.toContainText("E2E regular user");

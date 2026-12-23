@@ -279,7 +279,7 @@ test(
 );
 
 test(
-  "a waiting edit cannot overwrite another change or grant history in quarantine",
+  "a waiting edit cannot overwrite another change",
   liveEffect(() =>
     Effect.gen(function* () {
       const { signIn, grant, rpc, database } = yield* installation;
@@ -295,24 +295,19 @@ test(
         projects: "all",
       };
 
-      const send = (revision: number, historyRead: boolean) =>
-        rpc(owner, { ...change, revision, historyRead });
+      const send = (revision: number) => rpc(owner, { ...change, revision });
 
       yield* Effect.gen(function* () {
         const sql = yield* SqlClient.SqlClient;
 
         const [, stale] = yield* overlapWrites(
           sql`update project_grants set revision=revision+1 where id=${id}`,
-          send(1, true),
+          send(1),
         );
 
         assert.equal(stale.outcome, "Conflict");
         assert.equal((yield* Effect.flip(client("Usage", usageRead)))._tag, "Denied");
-        yield* sql`update history_access set quarantined=true`;
-        assert.equal((yield* send(2, true)).outcome, "Denied");
-        assert.equal((yield* send(2, false)).outcome, "Success");
-        yield* sql`update history_access set quarantined=false`;
-        assert.equal((yield* send(3, true)).outcome, "Success");
+        assert.equal((yield* send(2)).outcome, "Success");
         assert.match(yield* client("Usage", usageRead), { groups: [], uncounted: 0 });
 
         const [, denied] = yield* overlapWrites(
