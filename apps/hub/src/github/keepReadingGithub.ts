@@ -1,8 +1,7 @@
-import { Array, DateTime, Duration, Effect, Result, Stream, SubscriptionRef } from "effect";
+import { Array, DateTime, Duration, Effect, Result, SubscriptionRef } from "effect";
 
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
-import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
-import { outliveFailures } from "../persistence/repeatInBackground.ts";
+import { followConnection } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { readPullRequests, repositoriesPerRequest } from "./githubApi.ts";
 import { GithubReadings, nothingRead } from "./githubReadings.ts";
@@ -14,9 +13,7 @@ import type {
   RepositoryKey,
 } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
-import type { GithubFailure } from "./githubFailure.ts";
-
-const shortestInterval = Duration.minutes(1);
+import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 
 function onGithub({
   key,
@@ -43,7 +40,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (t
   const read = new Map<RepositoryKey, PullRequestReading>();
   const unreadable = new Set<string>();
   let { checkedAt } = earlier;
-  let failure: GithubFailure | null = null;
+  let failure: ConnectionFailure | null = null;
 
   for (const { key, path } of known) {
     const reading = earlier.pullRequests.get(key);
@@ -94,45 +91,18 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (t
 });
 
 export const keepReadingGithub = Effect.gen(function* () {
-  const store = yield* GithubStore;
+  const { connection } = yield* GithubStore;
   const readings = yield* GithubReadings;
-  const presence = yield* DashboardPresence;
-  const polling = yield* PollingStore;
+  const { settings } = yield* PollingStore;
 
-  const dashboardOpen = SubscriptionRef.changes(presence.watchers).pipe(
-    Stream.filter((watchers) => watchers > 0),
-    Stream.runHead,
-  );
-
-  const follow = (token: string) =>
-    Effect.gen(function* () {
-      yield* dashboardOpen;
-      yield* outliveFailures(readEveryRepository(token), "Reading pull requests from GitHub");
-
-      const { githubSeconds } = yield* SubscriptionRef.get(polling.settings);
-      const { failure } = yield* SubscriptionRef.get(readings);
-
-      yield* Effect.sleep(
-        Array.reduce(
-          [Duration.seconds(githubSeconds), failure?.wait ?? Duration.zero],
-          shortestInterval,
-          Duration.max,
-        ),
-      );
-    }).pipe(Effect.forever);
-
-  const untilReconnected = Effect.gen(function* () {
-    const connection = yield* SubscriptionRef.get(store.connection);
-    yield* SubscriptionRef.set(readings, nothingRead);
-
-    yield* Effect.raceFirst(
-      connection === null ? Effect.never : follow(connection.token),
-      SubscriptionRef.changes(store.connection).pipe(
-        Stream.filter((latest) => latest !== connection),
-        Stream.runHead,
-      ),
-    );
+  return yield* followConnection({
+    connection,
+    readings,
+    nothingRead,
+    read: ({ token }) => readEveryRepository(token),
+    interval: SubscriptionRef.get(settings).pipe(
+      Effect.map(({ githubSeconds }) => Duration.seconds(githubSeconds)),
+    ),
+    task: "Reading pull requests from GitHub",
   });
-
-  return yield* Effect.forever(untilReconnected);
 });

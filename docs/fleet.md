@@ -39,6 +39,12 @@ The agent searches `~/Projects`, `~/projects`, `~/code`, `~/src` and `~/dev`, up
 
 To archive repos you're finished with, set an **Archive folder** there too.
 
+## See cloud sandboxes from Boat
+
+If you or your agents start sandboxes on [Boat](https://boat.dev), Fleet can show which are still awake and what this month's have cost. Connect it in **Settings › Boat** with a key that has only the `sandbox.read` action.
+
+FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and the cost is Boat's own figure for machine time at list price, before anything your plan includes.
+
 ## Choose what the hub can do
 
 You decide what the hub can ask each computer's agent to do. Everything is allowed by default.

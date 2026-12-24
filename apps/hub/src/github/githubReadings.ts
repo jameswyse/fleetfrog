@@ -5,12 +5,12 @@ import type { DateTime } from "effect";
 import type { PullRequestReading } from "@fleetfrog/protocol/domain/github";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
-import type { GithubFailure } from "./githubFailure.ts";
+import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 
 interface Readings {
   readonly pullRequests: ReadonlyMap<RepositoryKey, PullRequestReading>;
   readonly checkedAt: DateTime.Utc | null;
-  readonly failure: GithubFailure | null;
+  readonly failure: ConnectionFailure | null;
   readonly unreadable: ReadonlySet<string>;
 }
 

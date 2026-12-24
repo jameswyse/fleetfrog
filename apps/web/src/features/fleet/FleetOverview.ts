@@ -27,6 +27,7 @@ import { SavePreference } from "../preferences/SavePreference.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
+import { CloudSandboxes } from "./CloudSandboxes.ts";
 import { countPassing, describeFleet, fleetSections, MachineFilter } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
 import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
@@ -163,6 +164,9 @@ export const FleetOverview = Html.component({
         );
       }
 
+      const sandboxes =
+        h.props.owner !== null && CloudSandboxes(h, { key: "sandboxes", props: {} });
+
       if (fleet.machines.length === 0) {
         return page.children(
           h.div
@@ -177,6 +181,7 @@ export const FleetOverview = Html.component({
                 .children("Add a machine to see its status and repositories."),
               addMachineLink(h),
             ),
+          sandboxes,
         );
       }
 
@@ -302,6 +307,7 @@ export const FleetOverview = Html.component({
                 Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
               ),
         ),
+        sandboxes,
         GroupDialogs(h, {
           dialog,
           kind: "machine",

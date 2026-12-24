@@ -44,9 +44,7 @@ export const GithubPage = Html.component({
               .attr("role", "alert")
               .class("py-16 text-center text-sm text-danger")
               .children(read.message),
-          read?._tag === "Ready" &&
-            read.value !== null &&
-            GithubConnection(h, { key: "connection", props: { status: read.value } }),
+          read?._tag === "Ready" && read.value !== null && GithubConnection(h, read.value),
           read?._tag === "Ready" &&
             TokenForm(h, { key: "token", props: { connected: read.value !== null } }),
         ],
