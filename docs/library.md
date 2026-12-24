@@ -8,7 +8,7 @@ Your Library is private. Other people on the same hub can't see it.
 
 Choose **Save item** to add files yourself, or ask an agent, such as "Save that report to the Library". Agents need to be [connected](mcp.md) and allowed to save.
 
-An item can have one file or several. Items with several show how many they have, except websites. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
+An item can have one file or several. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
 
 ## Find and open items
 
