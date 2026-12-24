@@ -184,7 +184,7 @@ const insertSave = Effect.fnUntraced(function* (
 
   yield* sql`insert into library_versions
       (save_id,item_id,expected,request,new_title,kind,saved_by,token_hash,expires_at)
-    values (${save},${item},${version?.expectedVersion ?? 0},${request},${version?.title ?? null},
+    values (${save},${item},${version?.expectedVersion ?? 0},${request},${to.title ?? null},
       ${kind ?? null},${caller._tag === "Grant" ? caller.id : null},${hashGrant(token)},
       clock_timestamp()+${uploadsClose}::interval)`;
 

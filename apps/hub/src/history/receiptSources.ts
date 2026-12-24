@@ -44,12 +44,13 @@ export function receiptKeys(event: Event) {
 interface Receipt {
   readonly owner: Statement.Fragment;
   readonly key: Statement.Fragment;
+  readonly written: Statement.Fragment;
   readonly at: Statement.Fragment;
 }
 
 export const receiptSource = Effect.fnUntraced(function* (
   caller: CurrentCaller["Service"],
-  receipt: Receipt,
+  { owner, key, written, at }: Receipt,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
@@ -66,11 +67,18 @@ export const receiptSource = Effect.fnUntraced(function* (
   return sql`(select json_build_object('session',s.session,'title',s.title,'tool',s.tool,'machine',s.machine)
     from retained_history_sessions s
     where ${visible} and s.session=(
-      select any_value(e.session)
-      from history_events e join history_sessions h using(owner,session)
-      where e.owner=${receipt.owner} and e.ordinal<h.events
-        and e.record_receipts @> array[${receipt.key}]
-        and (h.fork_seen_at is null or ${receipt.at}>h.fork_seen_at)
-      having count(distinct e.session)=1
+      select (array_agg(session order by fork_seen_at nulls first,active_at nulls first,session))[1]
+      from (
+        select h.session,h.copy_of,h.fork_seen_at,h.active_at,
+          h.fork_seen_at is null or ${at}>h.fork_seen_at as held_before,
+          bool_or(e.record_receipts @> array[${key}]) as shown,
+          bool_or(bool_or(e.record_receipts @> array[${key}])) over () as any_shown
+        from history_events e join history_sessions h using(owner,session)
+        where e.owner=${owner} and e.ordinal<h.events
+          and e.record_receipts && array[${key},${written}]
+        group by h.owner,h.session
+      ) found
+      where held_before and (shown or not any_shown)
+      having count(distinct coalesce(copy_of,session))=1
     ))`;
 });

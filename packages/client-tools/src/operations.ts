@@ -213,7 +213,7 @@ export const operations = [
   operation(
     "record",
     ["commandId"],
-    "Record a decision or result only when the next person or agent would otherwise get it wrong. Skip progress updates and routine checks. Use locate to find the project and read current records. Set kind to decision or result, give the title and optionally explain why in explanation. To replace a record of the same kind, set replaces to its recordId. If the record is about a saved Library item, set library to the item and the exact version you checked, so it still points there after a newer version is saved. Results are claims until the owner confirms them.",
+    "Record a decision or result only when the next person or agent would otherwise get it wrong. Skip progress updates and routine checks. Use locate to find the project and read current records. Set kind to decision or result, give the title and optionally explain why in explanation. To replace a record of the same kind, set replaces to its recordId. If the record is about a saved Library item, set library to the item and the exact version you checked, so it still points there after a newer version is saved. Results are claims until the owner confirms them. If you save from a script, print the whole answer, because it links the record to your session.",
     RecordInput,
     (client, input) => client("Record", input).pipe(requestResult),
   ),

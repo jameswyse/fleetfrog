@@ -9,6 +9,7 @@ import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { appToolNames, readAppCalls, scriptedAppCall, scriptTool } from "./apps/sessionApps.ts";
 import { lockHistory } from "./lockHistory.ts";
+import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
 import { readTime } from "./sessionSummary.ts";
 import { givenTitle, readOpening } from "./sessionTitle.ts";
@@ -173,6 +174,8 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     from jsonb_to_recordset(${JSON.stringify(described)}::jsonb)
       as d(session uuid,title text,events integer,responded timestamptz,sender text)
     where h.owner=${owner} and h.session=d.session`;
+
+  yield* markWritersIn(owner, unread);
 
   const current = yield* sql`select distinct thread from history_threads
     where owner=${owner} and session=any(${sessions}::uuid[])`.pipe(Effect.flatMap(decodeThreads));

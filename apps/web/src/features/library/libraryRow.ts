@@ -138,7 +138,13 @@ export function libraryRow<M>(
           !compact &&
           h.span.class("@max-machines:hidden").children(resultNote(h, newestResult, item.version)),
       ),
-    machine: () => cell("machine", "text-ink-muted").children(makerName(places, item)),
+    machine: () =>
+      cell("machine", "text-ink-muted").children(
+        makerName(places, item),
+        item.savedBy !== null &&
+          item.source === null &&
+          h.span.class("@machines:sr-only").children(" machine"),
+      ),
     files: () => cell("files", "text-ink-muted tabular-nums").children(plural(item.files, "file")),
     size: () => cell("size", "text-ink-muted tabular-nums").children(formatBytes(item.size)),
     saved: () =>

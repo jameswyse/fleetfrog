@@ -14,6 +14,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { receiptSource } from "../history/receiptSources.ts";
+import { writtenKey } from "../history/saveWriters.ts";
 import { runSearch } from "../history/searchText.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
@@ -58,6 +59,7 @@ const versionSource = Effect.fnUntraced(function* () {
   return yield* receiptSource(caller, {
     owner: sql`i.owner`,
     key: sql`'library:'||i.id||':'||v.save_id`,
+    written: writtenKey(sql, sql`v.save_id`),
     at: sql`v.started_at`,
   });
 });
