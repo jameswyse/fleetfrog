@@ -96,7 +96,7 @@ export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFo
           (selection === null
             ? document.getElementById(summaryButtonId)
             : inSummary
-              ? findSummaryRow(selection, section)
+              ? (findSummaryRow(selection, section) ?? document.getElementById(headingId))
               : findGridCell(selection)) ??
           document.querySelector<HTMLElement>(
             '[data-fills-viewport] :is(input[type="search"], button)',
