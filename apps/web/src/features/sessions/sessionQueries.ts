@@ -193,8 +193,17 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
     fromList: SessionCounts,
   },
   success: SessionCounts,
-  refetchInterval: (result, { text }) =>
-    isSearchable(text) && AsyncResult.isSuccess(result) ? undefined : "30 seconds",
+  refetchInterval: (result, { text }) => {
+    if (!AsyncResult.isSuccess(result)) {
+      return "30 seconds";
+    }
+
+    if (isSearchable(text)) {
+      return undefined;
+    }
+
+    return result.value?.length === 0 ? "5 seconds" : "30 seconds";
+  },
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, purges: _, fromList, ...during }) =>

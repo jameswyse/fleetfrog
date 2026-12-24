@@ -292,6 +292,18 @@ describe("DemoFleet", () => {
         assert.deepEqual([...new Set(calls.map(({ outcome }) => outcome))], ["failed"]);
         assert.equal(uncounted, 0);
 
+        const turns = yield* visitor("Activity", {
+          ...range,
+          count: "turns",
+          by: "agent",
+          limit: 10,
+        });
+
+        assert(turns.count === "turns");
+        const byAgent = new Map(turns.groups.map((group) => [group.id, group]));
+        assert.match(byAgent.get("claude-code"), { interrupted: 1, unknown: 0 });
+        assert.match(byAgent.get("grok-build"), { turns: 1, finished: 1 });
+
         const { total } = yield* visitor("Usage", { ...range, by: "project" });
 
         assert.greaterThan(total.cost ?? 0, 0);

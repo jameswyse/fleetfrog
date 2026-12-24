@@ -26,6 +26,7 @@ export const TrashPage = Html.component({
 
     return SidebarPage(h, {
       title: "Trash",
+      opensAtFragment: true,
       content: [
         admin && connecting
           ? waitingForHub(h, h.queries.fleet, "page")

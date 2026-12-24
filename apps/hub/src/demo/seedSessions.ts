@@ -3,6 +3,7 @@ import { Array as Arr, DateTime, Effect } from "effect";
 import { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 
 import { HistoryIngest } from "../history/historyIngest.ts";
+import { toolFailure } from "../history/toolFailure.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { demoPastedSession } from "./demoPastedSession.ts";
 import { demoAgents, demoSessions } from "./demoSessionData.ts";
@@ -30,34 +31,44 @@ interface Upload {
 }
 
 function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity> {
-  const answered = new Set(
-    events.flatMap(({ kind, turn }) => (kind === "assistant" && turn !== null ? [turn] : [])),
-  );
+  const failures = new Map(
+    events.flatMap((event) => {
+      const failure = event.kind === "result" ? toolFailure(event.body) : null;
 
-  const exitCodes = new Map(
-    events.flatMap((event) =>
-      event.kind === "result"
-        ? [[event.call, Number(/^Exit code (\d+)/.exec(event.body)?.[1] ?? 0)]]
-        : [],
-    ),
+      return event.kind === "result" && failure !== null ? [[event.call, failure]] : [];
+    }),
   );
 
   return events.flatMap((event, ordinal): ReadonlyArray<SessionActivity> => {
-    if (event.kind === "user" && event.turn !== null) {
-      const outcome = answered.has(event.turn) ? "finished" : "interrupted";
+    if (event.kind === "user") {
+      const [answers] = Arr.span(events.slice(ordinal + 1), ({ kind }) => kind !== "user");
+      const until = answers.at(-1)?.at ?? null;
 
-      return [{ kind: "turn", key: event.turn, event: ordinal, outcome }];
+      return [
+        {
+          kind: "turn",
+          key: event.turn ?? `run-${ordinal}`,
+          event: ordinal,
+          ...(event.at !== null && { at: event.at }),
+          ...(until !== null && { until }),
+          outcome: answers.some(({ kind }) => kind === "assistant") ? "finished" : "interrupted",
+        },
+      ];
     }
 
-    if (event.kind !== "call") {
-      return [];
-    }
+    const failure = event.kind === "call" ? failures.get(event.call) : undefined;
 
-    const exitCode = exitCodes.get(event.call) ?? 0;
-
-    return exitCode === 0
+    return event.kind !== "call" || failure === undefined
       ? []
-      : [{ kind: "tool", key: event.call, event: ordinal, outcome: "failed", exitCode }];
+      : [
+          {
+            kind: "tool",
+            key: event.call,
+            event: ordinal,
+            outcome: failure.outcome,
+            ...(failure.exitCode !== null && { exitCode: failure.exitCode }),
+          },
+        ];
   });
 }
 
@@ -133,7 +144,7 @@ function eventsBeforeCopy(
 
   return [
     ...events.slice(0, index),
-    { at, model: null, turn, kind: "user", body: interruptedPrompt },
+    { at, model: null, turn: `${turn}-interrupted`, kind: "user", body: interruptedPrompt },
   ];
 }
 

@@ -30,7 +30,7 @@ function EmptyState<M>(h: Html.H<M>, title: string, content: View.Children<M, ne
   return h.div
     .class("mx-auto max-w-md px-4 py-24 text-center")
     .children(
-      h.h1.class("text-lg font-semibold").children(title),
+      h.h2.class("text-lg font-semibold").children(title),
       h.div.class("mt-2 text-sm text-ink-muted").children(content),
     );
 }
@@ -229,11 +229,12 @@ export const RepositoriesPage = Html.component({
       const { hub, session, layout } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
 
+      const { search } = h.props.route;
+      const selection = selectedCell(h.props.route);
+      const summary = narrow && selection === null && search.summary === true;
+
       const heading = h.h1
-        .attrs({
-          tabindex: "-1",
-          autofocus: selectedCell(h.props.route) === null ? "" : undefined,
-        })
+        .attrs({ tabindex: "-1", autofocus: selection === null && !summary ? "" : undefined })
         .class("sr-only")
         .children("Repos");
 
@@ -245,52 +246,57 @@ export const RepositoriesPage = Html.component({
       const fleet = repositoryFleet(state.snapshot.fleet);
 
       if (state.snapshot.fleet.machines.length === 0) {
-        return EmptyState(
-          h,
-          "No machines yet",
-          isAdmin(session)
-            ? [
-                "Add a machine to see its repositories.",
-                h.div
-                  .class("mt-5")
-                  .children(
-                    h.a
-                      .attr("href", AppRoute.Pair.href({}))
-                      .class(
-                        "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
-                      )
-                      .children("Add machine"),
-                  ),
-              ]
-            : ["Ask an admin to add a machine to Fleet."],
+        return h.div(
+          h.div(
+            heading,
+            EmptyState(
+              h,
+              "No machines yet",
+              isAdmin(session)
+                ? [
+                    "Add a machine to see its repositories.",
+                    h.div
+                      .class("mt-5")
+                      .children(
+                        h.a
+                          .attr("href", AppRoute.Pair.href({}))
+                          .class(
+                            "inline-flex min-h-9 items-center rounded-md bg-accent px-3 text-sm font-medium text-accent-ink hover:bg-accent-hover",
+                          )
+                          .children("Add machine"),
+                      ),
+                  ]
+                : ["Ask an admin to add a machine to Fleet."],
+            ),
+          ),
         );
       }
 
       if (fleet.machines.length === 0) {
-        return EmptyState(
-          h,
-          "No machine has repositories turned on",
-          isAdmin(session)
-            ? [
-                "Choose a machine in ",
-                h.a
-                  .attr("href", AppRoute.Fleet.href())
-                  .class("text-accent-text underline-offset-2 hover:underline")
-                  .children("Fleet"),
-                " and turn on Repositories in its settings.",
-              ]
-            : ["Ask an admin to turn them on in a machine's settings."],
+        return h.div(
+          h.div(
+            heading,
+            EmptyState(
+              h,
+              "No machine has repositories turned on",
+              isAdmin(session)
+                ? [
+                    "Choose a machine in ",
+                    h.a
+                      .attr("href", AppRoute.Fleet.href())
+                      .class("text-accent-text underline-offset-2 hover:underline")
+                      .children("Fleet"),
+                    " and turn on Repositories in its settings.",
+                  ]
+                : ["Ask an admin to turn them on in a machine's settings."],
+            ),
+          ),
         );
       }
 
       if (!AsyncResult.isSuccess(layout)) {
         return h.div(h.div(heading, pageLoadingMark(h)));
       }
-
-      const { search } = h.props.route;
-
-      const selection = selectedCell(h.props.route);
-      const summary = narrow && selection === null && search.summary === true;
 
       const props = {
         fleet,
