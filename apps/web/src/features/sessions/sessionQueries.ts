@@ -60,6 +60,9 @@ export const ListedBy = Schema.Struct({
   order: SessionOrder,
 });
 
+const ListedPage = Schema.Struct({ ...SessionList.fields, listing: ListedBy });
+export type ListedPage = typeof ListedPage.Type;
+
 const read = <A>(
   owner: string,
   call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
@@ -140,6 +143,7 @@ const readSessions = (
 export class ListSessions extends Query.InfiniteService<ListSessions>()("Sessions/list", {
   ...options,
   ...sessionPages,
+  page: ListedPage,
   args: ListedBy.fields,
   refetchInterval: (result, { text }) =>
     AsyncResult.isSuccess(result) && (isSearchable(text) || result.value.length > 1)
@@ -147,9 +151,13 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
       : "30 seconds",
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, text, filter, order }, cursor) =>
-      readSessions(owner, { ...filter, ...phrase(text), order }, cursor),
-    ),
+    stayRefused((listing, cursor) => {
+      const { owner, text, filter, order } = listing;
+
+      return readSessions(owner, { ...filter, ...phrase(text), order }, cursor).pipe(
+        Effect.map((page) => ({ ...page, listing })),
+      );
+    }),
   );
 }
 
@@ -175,14 +183,17 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
     text: SearchText,
     activeFrom: listed.activeFrom,
     activeTo: listed.activeTo,
+    fromList: SessionCounts,
   },
   success: SessionCounts,
   refetchInterval: (result, { text }) =>
     isSearchable(text) && AsyncResult.isSuccess(result) ? undefined : "30 seconds",
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, text, purges: _, ...during }) =>
-      read(owner, (client) => client("SessionCounts", { ...during, ...phrase(text) })),
+    stayRefused(({ owner, text, purges: _, fromList, ...during }) =>
+      fromList === null
+        ? read(owner, (client) => client("SessionCounts", { ...during, ...phrase(text) }))
+        : Effect.succeed(fromList),
     ),
   );
 }

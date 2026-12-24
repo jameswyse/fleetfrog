@@ -278,6 +278,9 @@ export const noLibrary = {
   MissingLibraryFiles: unexpected,
 };
 
+const isMatched = ({ session }: ListedSession) =>
+  session === pumpSession || session === valveSession;
+
 export const makeTestHub = Effect.fnUntraced(function* (
   library: Layer.Layer<Rpc.ToHandler<RpcGroup.Rpcs<typeof LibraryRpcs>>>,
 ) {
@@ -577,9 +580,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
             const match = { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" };
 
             return {
-              sessions: items
-                .filter(({ session }) => session === pumpSession || session === valveSession)
-                .map((item) => ({ ...item, match })),
+              sessions: items.filter(isMatched).map((item) => ({ ...item, match })),
               before: null,
             };
           }
@@ -606,16 +607,18 @@ export const makeTestHub = Effect.fnUntraced(function* (
           items.filter((item) => item.project === project && item.startedBy?.kind !== "subagent"),
         ),
       ),
-      SessionCounts: answer("SessionCounts", () =>
+      SessionCounts: answer("SessionCounts", ({ text }) =>
         Effect.map(visible, (items) =>
-          items.map(({ project, machine, tool, startedAt, activeAt }) => ({
-            project,
-            machine,
-            tool,
-            sessions: 1,
-            startedAt,
-            activeAt,
-          })),
+          (text === undefined ? items : items.filter(isMatched)).map(
+            ({ project, machine, tool, startedAt, activeAt }) => ({
+              project,
+              machine,
+              tool,
+              sessions: 1,
+              startedAt,
+              activeAt,
+            }),
+          ),
         ),
       ),
       Outline: answer("Outline", ({ session }) =>

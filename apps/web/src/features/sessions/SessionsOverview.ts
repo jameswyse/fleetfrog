@@ -162,7 +162,7 @@ export const SessionsOverview = Html.component({
     typed: { query: TypedText, debounce: "250 millis", args: ({ props }) => typedArgs(props) },
     counts: {
       query: CountSessions,
-      args: ({ props, queries }) => countArgs(settled(props, queries.typed), queries.day),
+      args: ({ props, queries }) => countArgs(settled(props, queries.typed), queries),
     },
     sessions: {
       query: ListSessions,
@@ -320,7 +320,9 @@ export const SessionsOverview = Html.component({
       const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
         Message.ToggledMenu({ menu: name, open });
 
-      const found = counted.found === null || searching ? null : plural(counted.found, "session");
+      const isCounted = !searching && !(searchable && h.queries.counts.waiting);
+
+      const found = counted.found === null || !isCounted ? null : plural(counted.found, "session");
 
       const status = tooShort ? `Type at least ${minSearchLength} characters to search.` : found;
 
