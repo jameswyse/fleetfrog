@@ -7,6 +7,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
 import {
   groupFields,
+  isFirstCopy,
   latestExample,
   nestGroups,
   periodOf,
@@ -58,26 +59,25 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
 
   const chosen = chosenSessions(sql, read);
 
+  const everyCall = sql`select c.*,
+      c.identity is null
+        or ${isFirstCopy(sql, sql`c.identity`, placeInTime(sql, "p", sql`c.at`))} as original
+    from history_tool_calls c join retained_history_sessions p using(owner,session)
+    where p.calls_prepared and ${readableBy(sql, reader, "p")}`;
+
   const calls = sql`select ${groupings[by]} as first,${split ? groupings[split] : sql`null`} as second,
       c.outcome,c.repeated,c.at,c.session,c.ordinal as event
-    from history_tool_calls c join retained_history_sessions s using(owner,session)
+    from (${everyCall}) c join retained_history_sessions s using(owner,session)
     where ${sql.and([
-      sql`c.owner=${reader.owner}`,
+      sql`c.original`,
       period.holds(sql`c.at`),
       period.overlaps,
       visible,
-      sql`s.calls_prepared`,
       ...chosen,
       ...(by === "program" || split === "program" ? [sql`c.program is not null`] : []),
       ...(tool === undefined ? [] : [sql`c.tool=${tool}`]),
       ...(program === undefined ? [] : [sql`c.program=${program}`]),
       ...(model === undefined ? [] : [sql`c.model is not distinct from ${model}::text`]),
-      sql`not exists(
-        select 1 from history_tool_calls o join retained_history_sessions p using(owner,session)
-        where o.owner=c.owner and o.identity=c.identity and o.session<>c.session
-          and p.calls_prepared and ${readableBy(sql, reader, "p")}
-          and ${placeInTime(sql, "p", sql`o.at`)}<${placeInTime(sql, "s", sql`c.at`)}
-      )`,
     ])}`;
 
   const columns = Object.entries(outcomes).map(

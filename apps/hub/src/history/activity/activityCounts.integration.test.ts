@@ -595,8 +595,13 @@ test(
         outcome: "finished",
       } as const;
 
-      const compaction = (key: string) =>
-        ({ kind: "compaction", key, at: minute(3), trigger: "requested" }) as const;
+      const compaction = (key: string, second: number) =>
+        ({
+          kind: "compaction",
+          key,
+          at: minute(3).replace("00.000", `0${second}.000`),
+          trigger: "requested",
+        }) as const;
 
       const nextTurn = {
         kind: "turn",
@@ -608,39 +613,43 @@ test(
 
       yield* upload({
         events: [...compacted, said("user", 4)],
-        rows: [before, { ...compaction("failing"), event: 3 }, { ...nextTurn, outcome: "failed" }],
+        rows: [
+          before,
+          { ...compaction("failing", 1), event: 3 },
+          { ...nextTurn, outcome: "failed" },
+        ],
       });
       yield* upload({
         events: [...compacted, said("user", 4), said("assistant", 5)],
-        rows: [before, { ...compaction("unfinished"), event: 3 }],
+        rows: [before, { ...compaction("unfinished", 2), event: 3 }],
       });
-      yield* upload({ events: compacted, rows: [compaction("unplaced")] });
+      yield* upload({ events: compacted, rows: [compaction("unplaced", 3)] });
       yield* upload({
         events: [...compacted, said("user", 4)],
-        rows: [before, { ...compaction("unanswered"), event: 3 }],
+        rows: [before, { ...compaction("unanswered", 4), event: 3 }],
       });
       yield* upload({
         events: [...compacted, said("assistant", 3), said("user", 4), said("assistant", 5)],
         rows: [
           before,
-          { ...compaction("unrecorded"), event: 3 },
+          { ...compaction("unrecorded", 5), event: 3 },
           { ...nextTurn, event: 5, outcome: "finished" },
         ],
       });
 
-      for (const [key, ending] of [
-        ["copied", []],
-        ["copied-while-answering", [said("user", 4)]],
+      for (const [key, second, ending] of [
+        ["copied", 6, []],
+        ["copied-while-answering", 7, [said("user", 4)]],
       ] as const) {
         const original = yield* upload({
           events: [...compacted, ...ending],
-          rows: [before, { ...compaction(key), event: 3 }],
+          rows: [before, { ...compaction(key, second), event: 3 }],
         });
 
         yield* upload({
           events: [...compacted, said("user", 4), said("assistant", 5)],
           rows: [
-            { ...compaction(key), event: 3 },
+            { ...compaction(`${key}-again`, second), event: 3 },
             { ...nextTurn, outcome: "finished" },
           ],
           place: { forkedFrom: original.native },

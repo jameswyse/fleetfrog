@@ -46,7 +46,11 @@ export function sessionGroupings(sql: Sql, localTime: Statement.Fragment) {
 }
 
 export function placeInTime(sql: Sql, session: string, at: Statement.Fragment) {
-  return sql`(${at},coalesce(${sql(session)}.fork_seen_at,'-infinity'),${sql(session)}.session)`;
+  return sql`${at},coalesce(${sql(session)}.fork_seen_at,'-infinity'),${sql(session)}.session`;
+}
+
+export function isFirstCopy(sql: Sql, identity: Statement.Fragment, place: Statement.Fragment) {
+  return sql`row_number() over (partition by ${identity} order by ${place})=1`;
 }
 
 export function rankedGroups(
