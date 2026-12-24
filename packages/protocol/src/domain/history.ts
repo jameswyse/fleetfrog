@@ -4,7 +4,13 @@ import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 import { isStorableText } from "./storableText.ts";
 
-export const HistoryTool = Schema.Literals(["codex", "claude-code", "deepseek", "grok-build"]);
+export const HistoryTool = Schema.Literals([
+  "codex",
+  "claude-code",
+  "deepseek",
+  "grok-build",
+  "pi",
+]);
 export type HistoryTool = typeof HistoryTool.Type;
 
 export const CollectionCounts = Schema.Struct({
@@ -66,6 +72,7 @@ export const Usage = Schema.Struct({
   claude: Schema.optionalKey(ResponseCounts),
   response: Schema.optionalKey(ResponseCounts),
   responseId: Schema.optionalKey(identifier),
+  background: Schema.optionalKey(Schema.Literal(true)),
   last: Schema.NullOr(Counts),
   total: Schema.NullOr(Counts),
 });

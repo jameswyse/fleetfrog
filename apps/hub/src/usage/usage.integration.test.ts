@@ -1015,3 +1015,57 @@ test(
     }),
   ),
 );
+
+test(
+  "a Pi session's tokens match what Pi reported for it, and work with no named model has no cost",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const reports = recorded.pi
+        .filter(({ kind }) => kind === "usage")
+        .map((report) => line({ ...report, at: report.at.replace("2026-12-24", "2026-06-03") }));
+
+      const { groups, total } = yield* costs(reports, "pi");
+
+      assert.match(total, { input: 1085, output: 230, cacheRead: 550, cacheWrite: 50 });
+      assert.deepEqual(
+        Object.fromEntries(groups.map(({ id, unpriced, cost }) => [id, [unpriced, cents(cost)]])),
+        {
+          "claude-opus-5-5": [0, 0.007138],
+          "claude-haiku-4-5": [0, 0.00005],
+          null: [394, null],
+        },
+      );
+    }),
+  ),
+);
+
+test(
+  "a priced model reached through another provider has tokens and no cost",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const report = {
+        ...common,
+        at: "2026-06-03T10:00:00Z",
+        kind: "usage",
+        model: "github-copilot/claude-opus-5-6",
+        request: null,
+        last: null,
+        total: null,
+        response: {
+          message: "pi:0000000a:2026-06-03T10:00:00.000Z",
+          uncached: 100,
+          cached: 0,
+          cacheWrite: 0,
+          output: 20,
+          reasoning: null,
+        },
+      };
+
+      const { groups } = yield* costs([line(report)], "pi");
+
+      assert.match(groups, [
+        { id: report.model, input: 100, output: 20, unpriced: 120, cost: null },
+      ]);
+    }),
+  ),
+);

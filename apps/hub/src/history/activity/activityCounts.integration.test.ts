@@ -337,90 +337,93 @@ test(
   ),
 );
 
-test(
-  "a forked session's copied calls count once, and only a client that can read the original learns they are copies",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const hub = yield* countedHub;
-      const { upload, prepare, reader, editor, create, owner, rpc, project, inDatabase } = hub;
-      const elsewhere = randomUUID();
-      yield* create(elsewhere, editor.client, "remote:example.test/elsewhere");
+for (const tool of ["claude-code", "pi"] as const) {
+  test(
+    `a forked ${tool} session's copied calls count once, and only a client that can read the original learns they are copies`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* countedHub;
+        const { upload, prepare, reader, editor, create, owner, rpc, project, inDatabase } = hub;
+        const elsewhere = randomUUID();
+        yield* create(elsewhere, editor.client, "remote:example.test/elsewhere");
 
-      const shared = [said("user", 0), ...ran("one", "pnpm test", minute(1))];
-      const rows = [failed("one", 2)];
-      const original = yield* upload({ events: shared, rows });
+        const shared = [said("user", 0), ...ran("one", "pnpm test", minute(1))];
+        const rows = [failed("one", 2)];
+        const original = yield* upload({ tool, events: shared, rows });
 
-      const fork = yield* upload({
-        events: [...shared, ...ran("two", "pnpm test", minute(2))],
-        rows,
-        place: { forkedFrom: original.native },
-      });
+        const fork = yield* upload({
+          tool,
+          events: [...shared, ...ran("two", "pnpm test", minute(2))],
+          rows,
+          place: { forkedFrom: original.native },
+        });
 
-      const first = randomUUID();
+        const first = randomUUID();
 
-      const renamed = (events: readonly string[]) =>
-        events.map((text) => text.replaceAll('"Bash"', '"exec_command"'));
+        const renamed = (events: readonly string[]) =>
+          events.map((text) => text.replaceAll('"Bash"', '"exec_command"'));
 
-      yield* upload({
-        tool: "codex",
-        native: first,
-        events: renamed(ran("codex-one", "ls", minute(3))),
-      });
-      yield* upload({
-        tool: "codex",
-        events: renamed(ran("codex-one", "ls", minute(9))),
-        place: { forkedFrom: first },
-      });
-      yield* prepare;
+        yield* upload({
+          tool: "codex",
+          native: first,
+          events: renamed(ran("codex-one", "ls", minute(3))),
+        });
+        yield* upload({
+          tool: "codex",
+          events: renamed(ran("codex-one", "ls", minute(9))),
+          place: { forkedFrom: first },
+        });
+        yield* prepare;
 
-      assert.match(yield* countCalls(reader.client), {
-        total: { calls: 3, failed: 1 },
-        groups: [
-          { id: "pnpm", calls: 2, example: { session: original.session } },
-          { id: "ls", calls: 1 },
-        ],
-      });
-      assert.match((yield* listFailures(reader.client)).calls, [
-        { session: original.session, ordinal: 2, project },
-      ]);
+        assert.match(yield* countCalls(reader.client), {
+          total: { calls: 3, failed: 1 },
+          groups: [
+            { id: "pnpm", calls: 2, example: { session: original.session } },
+            { id: "ls", calls: 1 },
+          ],
+        });
+        assert.match((yield* listFailures(reader.client, { agent: tool })).calls, [
+          { session: original.session, agent: tool, ordinal: 2, project },
+        ]);
 
-      yield* inDatabase(
-        SqlClient.SqlClient.use(
-          (sql) => sql`update history_sessions set project=${elsewhere}
+        yield* inDatabase(
+          SqlClient.SqlClient.use(
+            (sql) => sql`update history_sessions set project=${elsewhere}
             where session=${original.session}`,
-        ),
-      );
+          ),
+        );
 
-      const narrow = { _tag: "Update", id: reader.id, label: "Planner", historyRead: true };
-      assert.equal(
-        (yield* rpc(owner, { ...narrow, revision: 2, projects: [project] })).outcome,
-        "Success",
-      );
+        const narrow = { _tag: "Update", id: reader.id, label: "Planner", historyRead: true };
+        assert.equal(
+          (yield* rpc(owner, { ...narrow, revision: 2, projects: [project] })).outcome,
+          "Success",
+        );
 
-      const restricted = yield* countCalls(reader.client);
-      assert.match(restricted, {
-        total: { calls: 3, failed: 1 },
-        groups: [{ id: "pnpm", example: { session: fork.session } }, { id: "ls" }],
-        uncounted: 0,
-      });
-      assert.equal(
-        (yield* Effect.flip(countCalls(reader.client, { project: elsewhere })))._tag,
-        "Denied",
-      );
-      assert.match((yield* listFailures(reader.client)).calls, [
-        { session: fork.session, ordinal: 2, project },
-      ]);
-      assert.equal(
-        (yield* Effect.flip(listFailures(reader.client, { project: elsewhere })))._tag,
-        "Denied",
-      );
-      assert.equal(
-        (yield* Effect.flip(countTurns(reader.client, { project: elsewhere })))._tag,
-        "Denied",
-      );
-    }),
-  ),
-);
+        const restricted = yield* countCalls(reader.client);
+        assert.match(restricted, {
+          total: { calls: 3, failed: 1 },
+          groups: [{ id: "pnpm", example: { session: fork.session } }, { id: "ls" }],
+          uncounted: 0,
+        });
+        assert.equal(
+          (yield* Effect.flip(countCalls(reader.client, { project: elsewhere })))._tag,
+          "Denied",
+        );
+        assert.match((yield* listFailures(reader.client)).calls, [
+          { session: fork.session, ordinal: 2, project },
+        ]);
+        assert.equal(
+          (yield* Effect.flip(listFailures(reader.client, { project: elsewhere })))._tag,
+          "Denied",
+        );
+        assert.equal(
+          (yield* Effect.flip(countTurns(reader.client, { project: elsewhere })))._tag,
+          "Denied",
+        );
+      }),
+    ),
+  );
+}
 
 test(
   "a session moved from a project a client can't read stays out of its counts, and so does one it loses access to",

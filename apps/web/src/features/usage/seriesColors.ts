@@ -17,6 +17,7 @@ export const SeriesColor = Schema.Literals([
   "deepseek-3",
   "xai-1",
   "xai-2",
+  "pi-1",
   "chart-1",
   "chart-2",
   "chart-3",
@@ -33,6 +34,7 @@ const brandShades = {
   openai: ["openai-1", "openai-2", "openai-3"],
   deepseek: ["deepseek-1", "deepseek-2", "deepseek-3"],
   xai: ["xai-1", "xai-2"],
+  pi: ["pi-1"],
 } as const satisfies Record<Brand, ReadonlyArray<SeriesColor>>;
 
 const unbranded: ReadonlyArray<SeriesColor> = [
@@ -56,6 +58,7 @@ const paints = {
   "deepseek-3": { fill: "fill-deepseek-3", swatch: "bg-deepseek-3" },
   "xai-1": { fill: "fill-xai-1", swatch: "bg-xai-1" },
   "xai-2": { fill: "fill-xai-2", swatch: "bg-xai-2" },
+  "pi-1": { fill: "fill-pi-1", swatch: "bg-pi-1" },
   "chart-1": { fill: "fill-chart-1", swatch: "bg-chart-1" },
   "chart-2": { fill: "fill-chart-2", swatch: "bg-chart-2" },
   "chart-3": { fill: "fill-chart-3", swatch: "bg-chart-3" },

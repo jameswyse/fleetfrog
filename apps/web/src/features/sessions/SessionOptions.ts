@@ -277,7 +277,7 @@ export const SessionOptions = Html.component({
           ? [
               {
                 label:
-                  tool === "deepseek"
+                  tool === "deepseek" || tool === "pi"
                     ? `${agentNames[tool]} recording key`
                     : `${agentNames[tool]} session ID`,
                 value: tool === "grok-build" ? `agent-${nativeSession}` : nativeSession,
