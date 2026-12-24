@@ -135,11 +135,13 @@ export const HubStatus = Html.component({
       const summary = shown + (others > 0 ? `, and ${others} more` : "");
       const shownTone = first === undefined ? tone : noticeTones[first.tone];
 
+      const connection = details === null ? null : `${label}. ${details}`;
+
       const explanation: ReadonlyArray<View.Children<Message, never>[number]> =
-        details === null
+        connection === null
           ? []
           : [
-              `${label}. ${details}`,
+              connection,
               ...(stale === null
                 ? []
                 : [" Last updated ", RelativeTime(h, { props: { at: stale } }), "."]),
@@ -149,7 +151,7 @@ export const HubStatus = Html.component({
         h.span
           .attr("role", "status")
           .class("sr-only")
-          .children(details === null ? summary : `${label}. ${details}`),
+          .children(connection ?? summary),
         Menu(h, {
           key: "status",
           label: summary,
