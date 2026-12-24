@@ -82,7 +82,7 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
     list("People (Settings › Authentication › Users)", people),
     list("Machines (Fleet)", machines),
     list("Clients (each person removes their own in Settings › Clients)", clients),
-    "If the original hub kept running after that, compare these lists with what you've removed or restricted since. If someone or something has access again that shouldn't, or a password has changed, make the hub private before you start it. https://github.com/jameswyse/fleetfrog/blob/main/docs/hosting.md#restore says how. Sessions deleted since then can also return, including from your machines, so delete them again.",
+    "If the original hub kept running after that, compare these lists with what you've removed or restricted since. If someone or something has access again that shouldn't, or a password has changed, make the hub private before you start it. https://github.com/jameswyse/fleetfrog/blob/main/docs/backups.md#remove-access-that-a-backup-brings-back says how. Sessions deleted since then can also return, including from your machines, so delete them again.",
     "Start the hub with docker compose up -d --wait. Everyone has to sign in again.",
   ).join("\n\n");
 });

@@ -1,0 +1,89 @@
+# Architecture
+
+## The parts
+
+```mermaid
+flowchart LR
+    Agent["Agent on each machine (Rust)"] -->|"WebSocket, port 7421"| Hub["Hub (Node, Effect)"]
+    Dashboard["Dashboard (Effect UI)"] -->|"HTTP and WebSocket, port 7420"| Hub
+    Clients["Coding agents (MCP) and fleetfrog-cli"] -->|"HTTP, port 7420"| Hub
+    Hub --> Postgres[(PostgreSQL)]
+    Hub --> Files[(Library files)]
+```
+
+| Folder                  | What it holds                                                                      |
+| ----------------------- | ---------------------------------------------------------------------------------- |
+| `apps/agent`            | The agent. It reports a machine's repos, health and sessions, and runs Git actions |
+| `apps/hub`              | The hub. It stores everything, checks access and serves the dashboard and MCP      |
+| `apps/web`              | The dashboard                                                                      |
+| `apps/cli`              | `fleetfrog-cli` and its local MCP server                                           |
+| `apps/site`             | The fleetfrog.dev website                                                          |
+| `packages/protocol`     | The messages and types that the hub, dashboard, clients and agent share            |
+| `packages/domain`       | The rules for projects                                                             |
+| `packages/client-tools` | The tools that MCP and `fleetfrog-cli` offer                                       |
+
+The hub, dashboard and agents ship together and share one version.
+
+## Where data lives
+
+PostgreSQL keeps everything except the Library's files and the certificate that agents trust. It has two schemas:
+
+- `hub` holds people, machines, sessions, usage, Library details and what each client can do. The hub's [migrations](../../apps/hub/src/persistence/migrations) own it.
+- `runner` holds each project's events and queued work. Effect Cluster and Alchemy Domain own it, and the rest of the hub never touches it.
+
+Only one hub can run on a database at a time. A second one stays unhealthy until the first stops.
+
+## Projects
+
+Each project is an [Alchemy Domain](https://alchemy.run/domain) aggregate. It records what someone asked to change, what changed and why a change was refused. Its rules are in `packages/domain`.
+
+A change goes through these steps:
+
+1. The client makes a project ID and a command ID before it sends anything. If the reply is lost, it sends the same IDs again, and the change happens once.
+2. The hub checks who's asking, on every read, write and retry.
+3. The [project store](../../apps/hub/src/projects/projectStore.ts) saves the command as pending, then sends it to the project. After a crash or a timeout, the hub sends pending commands again.
+4. The hub applies the result to its own copy of the project and clears the pending command in one transaction. Reads use that copy, so they work while a change is pending.
+
+Changing or removing something needs the revision the client last saw, so two people can't silently overwrite each other. If a project has a change that the hub can't settle, it answers `ProjectsUnavailable` instead of guessing.
+
+[`projectRunner.ts`](../../apps/hub/src/projects/projectRunner.ts) is the only file that knows how Alchemy runs a model. It depends on `RunnerHost`, which Alchemy exports for its own use, so check it at every Alchemy upgrade. Its integration test kills a hub in the middle of 16 edits and checks that each is saved once.
+
+A link in a project never grants access to anything.
+
+## The hub and the agent
+
+The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change.
+
+An agent treats a refused connection as its removal from the fleet. So when PostgreSQL is down, the hub must say it's unavailable, not that the agent isn't allowed.
+
+People update the hub first, so it must keep reading what every agent since 1.0 sends.
+
+## Records, problems and sessions
+
+An agent often doesn't know its own session ID. When it saves a record, a problem or a Library item, the hub's reply includes a receipt. FleetFrog later finds that receipt in the collected session, and links the two. If two unrelated sessions hold the same receipt, it doesn't link either.
+
+## The Library
+
+PostgreSQL holds titles, versions and checksums. The files go in a folder, one for each version, under their own names. A file with the installation's ID sits in that folder, and the hub checks it before every write. If a NAS goes offline, the hub refuses to save instead of writing to the empty mount point.
+
+Saved files can contain code from anyone. The hub serves them with headers that sandbox them, so they can't act as the person signed in.
+
+In a chat, the MCP App is a small script that loads the viewer from the hub. The address of the item's files travels in `_meta`, which the client gives to the page and not to the agent.
+
+## Backups and upgrades
+
+`fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place.
+
+Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
+
+## Conventions
+
+- **Names.** A project is something a person created. A repository is something an agent found.
+- **Files.** A file is named after its main export. Test support is named `test<Thing>.ts`.
+- **Failures.** A store keeps `SqlError` and `SchemaError` in its types. Each RPC handler or HTTP route turns them into an error that its client can act on, and logs the cause first.
+- **APIs.** An API is an RPC group with schemas. Handlers decode, call a service and map errors.
+- **Domain.** One command for each intent, and past-tense events that say what changed.
+- **Dashboard.** Effect UI only, with one component for each concern.
+- **Features.** A feature that ships is always on. There are no build-time flags.
+- **Integrations.** Use only interfaces that the other tool supports. Never read its database or private files. The [session logs](session-formats.md) that coding agents write are the exception.
+- **Tests.** Test through the interface that callers use, against a real PostgreSQL.

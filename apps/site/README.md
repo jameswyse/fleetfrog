@@ -9,7 +9,7 @@ pnpm --filter @fleetfrog/site build
 pnpm --filter @fleetfrog/site preview
 ```
 
-The download links and the structured data use GitHub's `releases/latest`. The release workflow marks the new release as Latest before deploying the site. The setup guide follows the same release through the `website` branch.
+The download links and the structured data use GitHub's `releases/latest`. The release workflow marks the new release as Latest before deploying the site. The installation guide follows the same release through the `website` branch.
 
 For search engines and AI assistants, `public/` holds `robots.txt`, `sitemap.xml` and `llms.txt`, and `index.html` describes FleetFrog in JSON-LD structured data. Update `llms.txt` and the JSON-LD when the README changes what FleetFrog does or how to install it, and add each new page to `sitemap.xml`.
 

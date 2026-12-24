@@ -1,0 +1,58 @@
+# Accounts and sign-in
+
+The first account is an admin. Admins can add more people in **Settings › Authentication › Users**.
+
+## What people can do
+
+|                                                                | Users | Admins |
+| -------------------------------------------------------------- | ----- | ------ |
+| Use their own projects, Library, sessions and usage            | Yes   | Yes    |
+| See every machine's repos, and fetch, pull, clone and stash    | Yes   | Yes    |
+| Discard or delete work in repos, and use the archive and trash | No    | Yes    |
+| Open Fleet and add machines                                    | No    | Yes    |
+| Manage people and hub settings                                 | No    | Yes    |
+
+Projects, sessions, Library items and connected clients are private to each person. Admins can't open another person's.
+
+You stay signed in for 30 days after your last visit.
+
+## Use a sign-in provider
+
+You can let people sign in through an OpenID Connect provider, such as Authentik.
+
+1. In FleetFrog, open **Settings › Authentication › OpenID Connect** and copy the redirect URI.
+2. In your provider, create a confidential client that uses that redirect URI.
+3. Back in FleetFrog, enter the issuer URL, client ID and client secret, then save.
+
+People get an account the first time they sign in. If they already have one with the same email address, they keep it.
+
+You can also set two groups, which FleetFrog reads from the `groups` claim:
+
+- **Admin group**: its members are admins, and everyone else is a user.
+- **Sign-in group**: only its members can sign in.
+
+Keep **Email and password** on too, so you can still sign in when the provider isn't working.
+
+## If nobody can sign in
+
+On the hub's machine, in the folder with `compose.yaml`, get a new set-up code:
+
+```sh
+docker compose exec hub fleetfrog-hub set-up-code
+```
+
+Open `http://<hub machine>:7420/set-up` and enter the code with your email address and a new password. That account becomes an admin, and password sign-in turns on.
+
+## Turn sign-in off
+
+On a network that only you use, you can run the hub without sign-in. Add this to the hub's `environment` in `compose.yaml`, then run `docker compose up -d --wait`:
+
+```yaml
+FLEETFROG_AUTH_MODE: none
+```
+
+Anyone who can open the dashboard is then an admin. Projects, sessions, the Library and plan limits need an account, so they're off. The hub won't start this way if it already holds any of them.
+
+## Profile pictures
+
+People without a picture get one from [Gravatar](https://gravatar.com). Your browser sends Gravatar a hash of the person's email address to fetch it. Admins can turn this off in **Settings › Authentication**.

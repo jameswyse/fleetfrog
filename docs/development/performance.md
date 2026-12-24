@@ -1,12 +1,13 @@
-# Measuring the agent
+# Measure the agent
 
 People leave the agent running all day, so it should cost next to nothing while nothing changes. Before and after a change to scanning, session collection or the hub connection, build the agent and measure it:
 
 ```sh
 pnpm --filter @fleetfrog/agent build
-pnpm measure:agent                    # The agent you just built
-pnpm measure:agent /path/to/fleetfrog # Another build, such as one of the base branch
+pnpm measure:agent
 ```
+
+To measure another build, such as one of the base branch, add its path: `pnpm measure:agent /path/to/fleetfrog`.
 
 It needs Linux, Docker, Git and `ss`, and takes a few minutes. It starts its own hub and database, and an agent with its own home folder that holds 100 made-up repository copies and 5,110 made-up sessions. It doesn't read your own files or touch an installed agent. `gh`, `claude`, `codex` and `grok` aren't on the agent's `PATH`, so their cost isn't included.
 
