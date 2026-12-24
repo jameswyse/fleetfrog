@@ -344,6 +344,7 @@
 @supports (animation-timeline: scroll()) {
   .fades-at-ends {
     scrollbar-width: none;
+    scroll-padding-inline: 4rem;
     mask-image: linear-gradient(
       to right,
       transparent,
