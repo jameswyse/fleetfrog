@@ -54,7 +54,7 @@ The hub reads references from unsuccessful calls and the error's call log. It ig
 
 ## Titles, starters and working time
 
-The hub works out each session's title, starter and working time once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. They can be missing or out of date until the describer reaches it. It reads the most recently active sessions first.
+The hub works out each session's title, starter and working time once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. They can be missing or out of date until the describer reaches that session. It reads the most recently active sessions first.
 
 A title is the opening of the first request, after removing the text an app or tool put around it. A title an agent gives its own session through an app replaces it. So does the name a tool recorded, unless an app made that name up from its own ID, as T3 Code does for Grok Build.
 

@@ -856,6 +856,38 @@ test(
 );
 
 test(
+  "a session opened from a later page keeps its previous and next when it carries on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list, (opening) =>
+        Effect.all([
+          opening.addLidHelpers(50),
+          opening.continueAt(pumpSession, "2026-08-31T04:00:00.000Z"),
+          opening.continueAt(lidSession, "2026-08-31T03:00:00.000Z"),
+        ]),
+      );
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more sessions"));
+      yield* TestHost.settle;
+      yield* follow(link(/^Print a lid/));
+
+      const beside = ["Previous session: Which pump suits the orchard?"];
+      assert.deepEqual(neighbours(play), beside);
+
+      yield* hub.continueAt(lidSession, "2026-09-03T03:00:00.000Z");
+      yield* TestHost.setVisible(false);
+      yield* pass("30 seconds");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert.deepEqual(neighbours(play), beside);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a session opened from a project keeps its previous and next while the list refreshes",
   testEffect(() =>
     Effect.gen(function* () {

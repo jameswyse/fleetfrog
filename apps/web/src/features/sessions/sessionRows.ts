@@ -58,17 +58,23 @@ export function holdRows(
     return held;
   }
 
-  const list = sessions.value;
+  const { pages, items } = sessions.value;
 
   if (
-    held !== null &&
-    Equal.equals(held.listing, listing) &&
-    keptRows(held.sessions, list, listing.order).length > 0
+    held === null ||
+    !Equal.equals(held.listing, listing) ||
+    keptRows(held.sessions, sessions.value, listing.order).length === 0
   ) {
-    return held;
+    return sessions.waiting ? null : { listing, sessions: items };
   }
 
-  return sessions.waiting ? null : { listing, sessions: list.pages[0]?.sessions ?? [] };
+  const placed = new Set(held.sessions.map(({ conversation }) => conversation));
+
+  const added = items
+    .slice(pages[0]?.sessions.length)
+    .filter(({ conversation }) => !placed.has(conversation));
+
+  return added.length === 0 ? held : { listing, sessions: [...held.sessions, ...added] };
 }
 
 function byDay(
@@ -90,17 +96,13 @@ export function arrangeRows(
   order: SessionOrder,
   day: Day,
 ) {
-  const first = list.pages[0]?.sessions ?? [];
-  const kept = keptRows(held?.sessions ?? first, list, order);
-  const placed = new Set(kept.map(({ item }) => item.conversation));
-  const own = (item: ListedSession) => ({ item, placed: item });
-  const later = list.items.slice(first.length).filter((item) => !placed.has(item.conversation));
+  const sections = byDay(keptRows(held?.sessions ?? list.items, list, order), order, day);
 
-  return {
-    sections: byDay([...kept, ...later.map(own)], order, day),
-    outdated: !Equal.equals(
-      places(byDay(kept, order, day)),
-      places(byDay(first.map(own), order, day)),
-    ),
-  };
+  const latest = byDay(
+    list.items.map((item) => ({ item, placed: item })),
+    order,
+    day,
+  );
+
+  return { sections, outdated: !Equal.equals(places(sections), places(latest)) };
 }
