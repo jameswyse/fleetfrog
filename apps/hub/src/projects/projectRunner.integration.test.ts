@@ -12,6 +12,7 @@ import {
   Layer,
   Redacted,
   Schedule,
+  Schema,
 } from "effect";
 import { FetchHttpClient, HttpClient, HttpClientResponse } from "effect/http";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -19,9 +20,11 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { type Client, makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { freePort } from "../../../../tools/e2e/environment.ts";
+import { lockHistory } from "../history/lockHistory.ts";
 
 const connect = (url: string) =>
   Layer.build(PgClient.layer({ url: Redacted.make(url), maxConnections: 1 })).pipe(
@@ -42,6 +45,8 @@ const emptyDatabase = Effect.gen(function* () {
   return url.href;
 });
 
+const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ id: UserId })));
+
 const hubEnvironment = (database: string, dataDirectory: string) => ({
   FLEETFROG_DATABASE_URL: database,
   FLEETFROG_DATA_DIR: dataDirectory,
@@ -60,13 +65,21 @@ const startHub = Effect.fnUntraced(function* (database: string, dataDirectory: s
       FLEETFROG_AGENT_PORT: String(agentPort),
     },
     extendEnv: true,
-    stdout: "ignore",
-    stderr: "ignore",
+    stdout: "inherit",
+    stderr: "inherit",
+    forceKillAfter: "5 seconds",
   });
+
+  const stopped = process_.exitCode.pipe(
+    Effect.flatMap((code) =>
+      Effect.die(new Error(`The hub exited with ${code} before it started`)),
+    ),
+  );
 
   yield* HttpClient.get(`${url}/health`).pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),
     Effect.retry(Schedule.spaced("50 millis")),
+    Effect.raceFirst(stopped),
   );
 
   return { url, kill: process_.kill({ killSignal: "SIGKILL" }) };
@@ -107,10 +120,10 @@ const createOwner = Effect.fnUntraced(function* (
   return { cookie: cookie.split(";")[0] };
 });
 
-// oxlint-disable-next-line wyse/no-test-timeout-overrides -- starting the hub twice can take most of the default five seconds
+// oxlint-disable-next-line wyse/no-test-timeout-overrides -- starting the hub twice took 28 seconds on a busy computer
 test(
   "saves every project edit once when the hub is killed while saving",
-  { timeout: 30_000 },
+  { timeout: 90_000 },
   liveEffect(() =>
     Effect.gen(function* () {
       const files = yield* FileSystem.FileSystem;
@@ -136,13 +149,27 @@ test(
           { concurrency: "unbounded" },
         );
 
-      const saving = yield* Effect.forkScoped(saveAll(before));
+      const saving = yield* sql.withTransaction(
+        Effect.gen(function* () {
+          const [owner] = yield* sql`select id from hub.users`.pipe(Effect.flatMap(decodeOwners));
+          assert(owner);
+          yield* lockHistory(owner.id);
 
-      yield* sql`select 1 from hub.projects where pending is not null`.pipe(
-        Effect.repeat({ until: (rows) => rows.length > 0 }),
+          const saves = yield* Effect.forkScoped(saveAll(before));
+
+          const pending = yield* sql`select 1 from hub.projects where pending is not null`.pipe(
+            Effect.repeat({
+              until: (rows) => rows.length > 0 || saves.pollUnsafe() !== undefined,
+            }),
+          );
+
+          assert(pending.length > 0);
+          yield* killed.kill;
+
+          return saves;
+        }).pipe(Effect.provideService(SqlClient.SqlClient, sql)),
       );
 
-      yield* killed.kill;
       assert((yield* Fiber.join(saving)).some(Exit.isFailure));
 
       const restarted = yield* startHub(database, dataDirectory);
