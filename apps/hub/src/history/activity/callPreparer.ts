@@ -11,7 +11,7 @@ import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readTime } from "../sessionSummary.ts";
 import { recordedOutcome } from "./callFailures.ts";
-import { shellProgram, shellTools } from "./shellProgram.ts";
+import { shellPrograms, shellTools } from "./shellPrograms.ts";
 
 import type { StorageError } from "../../persistence/storageFailure.ts";
 
@@ -46,12 +46,12 @@ const decodeEvents = Schema.decodeUnknownEffect(
 
 type StoredEvent = Effect.Success<ReturnType<typeof decodeEvents>>[number];
 
-const withProgram = ({ command, ...event }: StoredEvent) => ({
+const withPrograms = ({ command, ...event }: StoredEvent) => ({
   ...event,
-  program: event.name === null || command === null ? null : shellProgram(event.name, command),
+  programs: event.name === null || command === null ? [] : shellPrograms(event.name, command),
 });
 
-type CallEvent = ReturnType<typeof withProgram>;
+type CallEvent = ReturnType<typeof withPrograms>;
 
 function sourceOf(sql: SqlClient.SqlClient) {
   return sql`(chain || '/' || activity_events::text || '/' || activity_chain)`;
@@ -80,7 +80,7 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
   let latest = startedAt;
 
   return events.flatMap((event) => {
-    const { ordinal, call, name, model, input, program, hasRow, describedEvent } = event;
+    const { ordinal, call, name, model, input, programs, hasRow, describedEvent } = event;
     const recordedAt = readTime(event.at) ?? event.describedAt;
     latest = recordedAt ?? latest;
 
@@ -104,7 +104,7 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
         at: latest,
         model,
         tool: name,
-        program,
+        programs,
         outcome,
         repeated: previous !== "ok",
       },
@@ -145,7 +145,7 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
       and a.reader>0
     order by e.ordinal`.stream.pipe(
     Stream.mapArrayEffect((rows) => decodeEvents(rows)),
-    Stream.map(withProgram),
+    Stream.map(withPrograms),
     Stream.runCollect,
   );
 
@@ -163,20 +163,20 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
 
       yield* sql`with current as (
           select * from jsonb_to_recordset(${calls}::jsonb) as c(ordinal integer,identity uuid,
-            at timestamptz,model text,tool text,program text,outcome text,repeated boolean)
+            at timestamptz,model text,tool text,programs text[],outcome text,repeated boolean)
         ), removed as (
           delete from history_tool_calls where owner=${owner} and session=${session}
             and ordinal not in (select ordinal from current)
         )
         insert into history_tool_calls as c
-          (owner,session,ordinal,identity,at,model,tool,program,outcome,repeated)
-        select ${owner},${session}::uuid,ordinal,identity,at,model,tool,program,outcome,repeated
+          (owner,session,ordinal,identity,at,model,tool,programs,outcome,repeated)
+        select ${owner},${session}::uuid,ordinal,identity,at,model,tool,programs,outcome,repeated
         from current
         on conflict(owner,session,ordinal) do update
         set identity=excluded.identity,at=excluded.at,model=excluded.model,tool=excluded.tool,
-          program=excluded.program,outcome=excluded.outcome,repeated=excluded.repeated
-        where (c.identity,c.at,c.model,c.tool,c.program,c.outcome,c.repeated) is distinct from
-          (excluded.identity,excluded.at,excluded.model,excluded.tool,excluded.program,
+          programs=excluded.programs,outcome=excluded.outcome,repeated=excluded.repeated
+        where (c.identity,c.at,c.model,c.tool,c.programs,c.outcome,c.repeated) is distinct from
+          (excluded.identity,excluded.at,excluded.model,excluded.tool,excluded.programs,
             excluded.outcome,excluded.repeated)`;
     }),
   );

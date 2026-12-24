@@ -14,6 +14,25 @@ const knownPrograms = new Set(
   wrangler xargs xcodebuild xcrun yarn yq zip zsh`.split(/\s+/),
 );
 
+const packageCommands =
+  "add build check dev dlx exec fix format install lint remove run start test typecheck update why";
+
+const knownSubcommands = new Map(
+  Object.entries({
+    cargo: "add bench build check clean clippy doc fetch fmt install publish run test tree update",
+    docker:
+      "build buildx compose cp create exec images inspect logs network ps pull push rm rmi run start stop system volume",
+    gh: "api auth issue pr release repo run search secret workflow",
+    git: `add apply bisect blame branch cat-file checkout cherry-pick clean clone commit config diff
+      fetch grep init log ls-files ls-remote ls-tree merge merge-base merge-tree mv pull push rebase
+      reflog remote reset restore rev-list rev-parse revert rm show stash status switch tag worktree`,
+    bun: packageCommands,
+    npm: packageCommands,
+    pnpm: packageCommands,
+    yarn: packageCommands,
+  }).map(([program, names]) => [program, new Set(names.split(/\s+/))]),
+);
+
 const shells = new Set(["bash", "sh", "zsh"]);
 const helpers = new Set(["cd", "echo", "export", "printf", "pwd", "sleep", "source"]);
 const outputTrimmers = new Set("cat cut head nl sort tail tee tr uniq wc".split(" "));
@@ -195,7 +214,14 @@ function runOf(words: readonly string[]): Run | null {
     }
   }
 
-  return { kind: "program", program: knownPrograms.has(program) ? program : "other" };
+  if (!knownPrograms.has(program)) {
+    return { kind: "program", program: "other" };
+  }
+
+  const known = knownSubcommands.get(program);
+  const subcommand = known && words.slice(at + 1).find((word) => known.has(word));
+
+  return { kind: "program", program: subcommand ? `${program} ${subcommand}` : program };
 }
 
 function programsOf(commands: readonly (readonly string[])[]) {
@@ -223,12 +249,12 @@ function programsOf(commands: readonly (readonly string[])[]) {
   return programs;
 }
 
-function onlyProgram(commands: readonly (readonly string[])[]) {
+function distinctPrograms(commands: readonly (readonly string[])[]) {
   const programs = programsOf(commands);
   const main = programs.filter((program) => !helpers.has(program));
-  const [program = "other", ...others] = new Set(main.length > 0 ? main : programs);
+  const distinct = [...new Set(main.length > 0 ? main : programs)];
 
-  return others.length > 0 ? "several" : program;
+  return distinct.length > 0 ? distinct : ["other"];
 }
 
 const Command = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
@@ -270,9 +296,9 @@ export const shellTools = [
   scriptTool,
 ];
 
-export function shellProgram(tool: string, body: string) {
+export function shellPrograms(tool: string, body: string): readonly string[] {
   if (!shellTools.includes(tool)) {
-    return null;
+    return [];
   }
 
   const input = decodeCommand(body);
@@ -280,14 +306,14 @@ export function shellProgram(tool: string, body: string) {
   if (Option.isSome(input)) {
     const command = "command" in input.value ? input.value.command : input.value.cmd;
 
-    return onlyProgram(Predicate.isString(command) ? commandsIn(command) : [command]);
+    return distinctPrograms(Predicate.isString(command) ? commandsIn(command) : [command]);
   }
 
   if (tool !== scriptTool) {
-    return "other";
+    return ["other"];
   }
 
   const commands = scriptedCommands(body);
 
-  return commands.length > 0 ? onlyProgram(commands) : null;
+  return commands.length > 0 ? distinctPrograms(commands) : [];
 }

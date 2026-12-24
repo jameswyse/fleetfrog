@@ -67,12 +67,23 @@ export function rankedGroups(
   const order = (grouping: CallGrouping | undefined, id: Statement.Fragment) =>
     isPeriod(grouping) ? sql`${id} desc` : sql`${largestFirst},${id}`;
 
+  const listed = (grouping: CallGrouping | undefined, column: "first" | "second") =>
+    grouping === "program" ? sql`ran.program` : sql`f.${sql(column)}`;
+
+  const counted = (depth: 0 | 1 | 2) => {
+    const first = depth > 0 ? listed(by, "first") : sql`null::text`;
+    const second = depth > 1 ? listed(split, "second") : sql`null::text`;
+    const spread = depth > 0 && by === "program" ? "first" : depth > 1 && split === "program" ? "second" : null;
+
+    return sql`select ${depth}::integer as depth,${first} as first,${second} as second,${counts},
+        (select count(*)::int from retained_history_sessions s where ${uncountedSessions}) as uncounted
+      from facts f ${spread ? sql`cross join lateral unnest(f.${sql(spread)}) as ran(program)` : sql``}
+      group by 1,2,3`;
+  };
+
   return sql`with facts as (${facts}),
     counted as (
-      select ${split ? sql`2-grouping(first)-grouping(second)` : sql`1-grouping(first)`} as depth,
-        first,${split ? sql`second` : sql`null::text as second`},${counts},
-        (select count(*)::int from retained_history_sessions s where ${uncountedSessions}) as uncounted
-      from facts group by grouping sets ((),(first)${split ? sql`,(first,second)` : sql``})
+      ${counted(0)} union all ${counted(1)} ${split ? sql`union all ${counted(2)}` : sql``}
     ), outer_groups as (
       select *,row_number() over (order by ${order(by, sql`first`)}) as place,
         (count(*) over ())::int as siblings

@@ -37,7 +37,12 @@ export const chosenCalls = Effect.fnUntraced(function* (
       holds(sql`c.at`),
       sessions,
       ...(tool === undefined ? [] : [sql`c.tool=${tool}`]),
-      ...(program === undefined ? [] : [sql`c.program=${program}`]),
+      ...(program === undefined
+        ? []
+        : [
+            sql`exists(select 1 from unnest(c.programs) ran where ran=${program}
+              or starts_with(ran,${`${program} `}))`,
+          ]),
       ...(model === undefined ? [] : [sql`c.model is not distinct from ${model}::text`]),
     ]),
     uncounted: sql`(${sessions} and not s.calls_prepared)`,
