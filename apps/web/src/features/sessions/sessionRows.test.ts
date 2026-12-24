@@ -1,10 +1,11 @@
 import { DateTime, Option } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { assert, test } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { noText } from "./sessionList.ts";
-import { arrangeRows, keepHeld } from "./sessionRows.ts";
+import { arrangeRows, holdRows } from "./sessionRows.ts";
 import { listed } from "./testSessions.ts";
 
 const order = "active" as const;
@@ -53,10 +54,22 @@ test("a held session that left the results loses its row, even with more pages t
   ]);
 });
 
-test("the list takes the latest rows once every held session has left the results", () => {
-  const held = holding(newer);
-  assert.equal(keepHeld(held, holding(newer, older)), held);
+test("held sessions without a time keep their rows only when they sort after the last one loaded", () => {
+  const undated = (session: ReturnType<typeof listed>) => ({ ...session, activeAt: null });
+  const [first, second, third] = [undated(oldest), undated(older), undated(newer)];
 
-  const replaced = holding(oldest);
-  assert.equal(keepHeld(held, replaced), replaced);
+  assert.deepEqual(titles(holding(first, third), listOf("more", second), order, day), [
+    third.title,
+  ]);
+});
+
+const loaded = (list: ReturnType<typeof listOf>) => AsyncResult.success(list);
+
+test("the rows are held until every one of them has left the results", () => {
+  const held = holding(older);
+  const pushedDown = loaded(listOf("more", newest, newer));
+  assert.equal(holdRows(held, held.listing, pushedDown), held);
+
+  const left = loaded(listOf(null, newest, newer));
+  assert.deepEqual(holdRows(held, held.listing, left)?.sessions, [newest, newer]);
 });

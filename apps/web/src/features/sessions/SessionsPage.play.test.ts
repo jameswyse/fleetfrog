@@ -8,7 +8,14 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "./openSessionsPage.ts";
-import { lidSession, orchard, pumpCopy, pumpSession, valveSession } from "./testSessions.ts";
+import {
+  lidHelper,
+  lidSession,
+  orchard,
+  pumpCopy,
+  pumpSession,
+  valveSession,
+} from "./testSessions.ts";
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -801,9 +808,49 @@ test(
       assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
 
       yield* hub.continueAt(lidSession, "2026-09-01T06:00:00.000Z");
+      yield* TestHost.setVisible(false);
       yield* pass("30 seconds");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
       yield* follow(link("Next session: Print a lid"));
       assert.deepEqual(neighbours(play), ["Previous session: Which pump suits the orchard?"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open session's next is the row beneath it when a later page added to its day",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list, (opening) =>
+        Effect.all([
+          opening.addLidHelpers(100),
+          opening.continueAt(pumpSession, "2026-09-02T04:00:00.000Z"),
+          opening.continueAt(lidSession, "2026-09-02T03:00:00.000Z"),
+        ]),
+      );
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* TestHost.settle;
+
+      for (let helper = 50; helper < 100; helper += 1) {
+        yield* hub.continueAt(lidHelper(helper).session, "2026-09-03T03:00:00.000Z");
+      }
+
+      yield* hub.continueAt(lidHelper(100).session, "2026-09-02T02:00:00.000Z");
+      yield* pass("30 seconds");
+      yield* play.click(button("Show more sessions"));
+      yield* TestHost.settle;
+
+      const [firstDay] = play.root.all(HtmlLocator.role("list")).map(Locator.textOf);
+      assert.match(firstDay ?? "", /Print a lid.*Lid helper 100/s);
+      yield* follow(link(/^Print a lid/));
+
+      assert.deepEqual(neighbours(play), [
+        "Previous session: Which pump suits the orchard?",
+        "Next session: Lid helper 100",
+      ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

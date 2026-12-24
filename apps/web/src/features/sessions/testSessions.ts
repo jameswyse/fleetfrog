@@ -114,7 +114,7 @@ const sessions = [
 
 const pageSize = 50;
 
-const lidHelper = (index: number) =>
+export const lidHelper = (index: number) =>
   listed({
     session: SessionId.make(`a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c1${String(index).padStart(3, "0")}`),
     title: `Lid helper ${index}`,

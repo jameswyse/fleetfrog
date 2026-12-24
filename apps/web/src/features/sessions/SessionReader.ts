@@ -61,7 +61,7 @@ import {
   TypedText,
 } from "./sessionQueries.ts";
 import { incompleteNote, placeOf, projectLabel } from "./sessionRow.ts";
-import { HeldRows, keepHeld, loadedRows, orderedRows } from "./sessionRows.ts";
+import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
 import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
 import { SessionView, SessionViewSwitch, viewOf } from "./SessionViewSwitch.ts";
@@ -573,7 +573,7 @@ export const SessionReader = Html.component({
     ],
     view: (h, { start, listed, refused, opened, notice, text }) => {
       const { owner, purges, route, overview } = h.props;
-      const { sessions, projects, preferences } = h.queries;
+      const { sessions, projects, preferences, day } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
       const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
       const found = keepLoaded(h.queries.found);
@@ -657,13 +657,16 @@ export const SessionReader = Html.component({
           ? null
           : DateTime.toEpochMillis(until) - DateTime.toEpochMillis(from);
 
-      const held = keepHeld(h.props.held, loadedRows(listing(h), sessions));
+      const held = holdRows(h.props.held, listing(h), sessions);
 
       const { order } = held?.listing ?? savedView(preferences);
 
-      const listedSessions = AsyncResult.isSuccess(sessions)
-        ? orderedRows(held, sessions.value, order)
-        : [];
+      const listedSessions =
+        AsyncResult.isSuccess(sessions) && AsyncResult.isSuccess(day)
+          ? arrangeRows(held, sessions.value, order, day.value).sections.flatMap(
+              ({ items }) => items,
+            )
+          : [];
 
       const latest = session.latest ?? id;
 

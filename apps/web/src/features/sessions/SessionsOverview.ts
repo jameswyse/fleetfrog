@@ -62,7 +62,7 @@ import {
   TypedText,
 } from "./sessionQueries.ts";
 import { sessionTableColumns } from "./sessionRow.ts";
-import { arrangeRows, HeldRows, keepHeld, loadedRows } from "./sessionRows.ts";
+import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
 import { describeCounts, describeSearched, sessionFilter, shownGroup } from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
@@ -126,11 +126,12 @@ function listing({
   return listArgs(settled(props, queries.typed), queries);
 }
 
-const loadedList = (
+const holding = (
+  held: typeof HeldRows.Type | null,
   overview: Parameters<typeof listing>[0] & {
-    readonly queries: { readonly sessions: Parameters<typeof loadedRows>[1] };
+    readonly queries: { readonly sessions: Parameters<typeof holdRows>[2] };
   },
-) => loadedRows(listing(overview), overview.queries.sessions);
+) => holdRows(held, listing(overview), overview.queries.sessions);
 
 export const SessionsOverview = Html.component({
   name: "SessionsOverview",
@@ -219,20 +220,24 @@ export const SessionsOverview = Html.component({
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       RequestedMore: ($) => $.loadMore("sessions"),
       Read: ($, { refused }) => {
-        const held = keepHeld($.model.held, loadedList($));
+        const held = holding($.model.held, $);
 
         return $.evolve({ refused, held }).emit(Events.Held({ held }));
       },
       Refined: ($) => $.evolve({ refined: true }),
       RequestedLatest: ($) => {
-        const held = loadedList($);
+        const held = holding(null, $);
 
         return $.evolve({ held })
           .emit(Events.Held({ held }))
           .run(HtmlCommand.focus(firstDay, () => Component.noop));
       },
       Returned: ($) => {
-        const held = loadedList($);
+        if (!$.props.shown) {
+          return $.model;
+        }
+
+        const held = holding(null, $);
 
         return $.evolve({ held }).emit(Events.Held({ held }));
       },

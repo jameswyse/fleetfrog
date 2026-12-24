@@ -33,7 +33,7 @@ type SessionHub = Effect.Success<typeof testSessionHub>;
 
 export const openPage = Effect.fnUntraced(function* (
   route: typeof SessionsPageRoute.Type,
-  prepare: (hub: SessionHub) => Effect.Effect<void> = () => Effect.void,
+  prepare: (hub: SessionHub) => Effect.Effect<unknown> = () => Effect.void,
 ) {
   const history = Router.memoryHistory(AppRoute.print(route));
   const hub = yield* testSessionHub;

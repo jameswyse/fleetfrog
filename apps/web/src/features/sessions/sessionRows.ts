@@ -21,56 +21,54 @@ export const HeldRows = Schema.Struct({
 });
 type HeldRows = typeof HeldRows.Type;
 
-export function loadedRows(
-  listing: ReturnType<typeof listArgs>,
-  sessions: AsyncResult.AsyncResult<LoadedList, unknown>,
-): HeldRows | null {
-  return listing === undefined || !AsyncResult.isSuccess(sessions) || sessions.waiting
-    ? null
-    : { listing, sessions: sessions.value.pages[0]?.sessions ?? [] };
-}
-
-export function keepHeld(held: HeldRows | null, loaded: HeldRows | null) {
-  if (held === null || loaded === null) {
-    return held ?? loaded;
-  }
-
-  const fetched = new Set(loaded.sessions.map(({ conversation }) => conversation));
-
-  return Equal.equals(held.listing, loaded.listing) &&
-    held.sessions.some(({ conversation }) => fetched.has(conversation))
-    ? held
-    : loaded;
-}
-
 const orderedAt = ({ startedAt, activeAt }: ListedSession, order: SessionOrder) =>
   (order === "active" ? activeAt : startedAt) ?? "";
 
-function placeRows(held: HeldRows | null, { pages, items }: LoadedList, order: SessionOrder) {
-  const first = pages[0]?.sessions ?? [];
+function keptRows(
+  sessions: HeldRows["sessions"],
+  { pages, items }: LoadedList,
+  order: SessionOrder,
+) {
   const last = pages.at(-1)?.before ? items.at(-1) : undefined;
   const latest = new Map(items.map((item) => [item.conversation, item]));
-  const own = (item: ListedSession) => ({ item, placed: item });
 
-  const isFurtherDown = (session: ListedSession) =>
-    last !== undefined && orderedAt(session, order) <= orderedAt(last, order);
+  const isFurtherDown = (session: ListedSession) => {
+    if (last === undefined) {
+      return false;
+    }
 
-  const kept = (held?.sessions ?? first).flatMap((placed) => {
+    const [at, lastAt] = [orderedAt(session, order), orderedAt(last, order)];
+
+    return at === lastAt ? session.session > last.session : at < lastAt;
+  };
+
+  return sessions.flatMap((placed) => {
     const item = latest.get(placed.conversation) ?? (isFurtherDown(placed) ? placed : null);
 
     return item === null ? [] : [{ item, placed }];
   });
-
-  const placed = new Set(kept.map(({ item }) => item.conversation));
-  const later = items.slice(first.length).filter(({ conversation }) => !placed.has(conversation));
-
-  return { latest: first.map(own), kept, later: later.map(own) };
 }
 
-export function orderedRows(held: HeldRows | null, list: LoadedList, order: SessionOrder) {
-  const { kept, later } = placeRows(held, list, order);
+export function holdRows(
+  held: HeldRows | null,
+  listing: ReturnType<typeof listArgs>,
+  sessions: AsyncResult.AsyncResult<LoadedList, unknown>,
+): HeldRows | null {
+  if (listing === undefined || !AsyncResult.isSuccess(sessions)) {
+    return held;
+  }
 
-  return [...kept, ...later].map(({ item }) => item);
+  const list = sessions.value;
+
+  if (
+    held !== null &&
+    Equal.equals(held.listing, listing) &&
+    keptRows(held.sessions, list, listing.order).length > 0
+  ) {
+    return held;
+  }
+
+  return sessions.waiting ? null : { listing, sessions: list.pages[0]?.sessions ?? [] };
 }
 
 function byDay(
@@ -92,10 +90,17 @@ export function arrangeRows(
   order: SessionOrder,
   day: Day,
 ) {
-  const { latest, kept, later } = placeRows(held, list, order);
+  const first = list.pages[0]?.sessions ?? [];
+  const kept = keptRows(held?.sessions ?? first, list, order);
+  const placed = new Set(kept.map(({ item }) => item.conversation));
+  const own = (item: ListedSession) => ({ item, placed: item });
+  const later = list.items.slice(first.length).filter((item) => !placed.has(item.conversation));
 
   return {
-    sections: byDay([...kept, ...later], order, day),
-    outdated: !Equal.equals(places(byDay(kept, order, day)), places(byDay(latest, order, day))),
+    sections: byDay([...kept, ...later.map(own)], order, day),
+    outdated: !Equal.equals(
+      places(byDay(kept, order, day)),
+      places(byDay(first.map(own), order, day)),
+    ),
   };
 }
