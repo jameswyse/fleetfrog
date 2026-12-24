@@ -42,6 +42,7 @@ test("a subcommand is found after the options in front of it", () => {
   assert.deepEqual(bash("git -C /pond -c core.pager=cat push origin main"), ["git push"]);
   assert.deepEqual(bash('pnpm --filter "@pond/pump" test'), ["pnpm test"]);
   assert.deepEqual(bash("gh pr merge 7"), ["gh pr"]);
+  assert.deepEqual(bash("npm ci --ignore-scripts"), ["npm ci"]);
   assert.deepEqual(bash("git -C status push && pnpm --filter=test build"), [
     "git push",
     "pnpm build",
