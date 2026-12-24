@@ -180,5 +180,5 @@ export const restore = Effect.fn("Installation.restore")(function* ({
   yield* restoreDatabase(directory);
   yield* putFilesInPlace(directory);
 
-  return yield* Console.log(yield* describeInstallation(details));
+  return yield* Console.log(yield* describeInstallation(details, { replaced: replace }));
 }, Effect.scoped);

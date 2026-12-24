@@ -10,6 +10,7 @@ import {
   RunId,
   RunsSnapshot,
 } from "../domain/activity.ts";
+import { BackupInput, BackupStatus } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
@@ -441,6 +442,20 @@ export const LibrarySettingsRpcs = RpcGroup.make(
   Rpc.make("SetLibrarySettings", { payload: { settings: LibrarySettings } }),
 ).middleware(DashboardAuthentication);
 
+export class BucketRejected extends Schema.TaggedError<
+  BucketRejected,
+  { readonly brand: unique symbol }
+>()("BucketRejected", { message: Schema.String }) {}
+
+export const BackupRpcs = RpcGroup.make(
+  Rpc.make("WatchBackups", { success: BackupStatus, stream: true }),
+  Rpc.make("SetBackups", { payload: { settings: BackupInput }, error: BucketRejected }),
+  Rpc.make("TurnOffBackups"),
+  Rpc.make("BackUpNow"),
+)
+  .annotateRpcs(Access, "signedInAdmin")
+  .middleware(DashboardAuthentication);
+
 export class GithubRejected extends Schema.TaggedError<
   GithubRejected,
   { readonly brand: unique symbol }
@@ -460,5 +475,6 @@ export class DashboardRpcs extends FleetRpcs.merge(
   UserRpcs,
   AuthenticationRpcs,
   LibrarySettingsRpcs,
+  BackupRpcs,
   GithubRpcs,
 ) {}

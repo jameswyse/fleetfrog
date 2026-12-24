@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 
 import { setUpOwner } from "../../tools/e2e/environment.ts";
+import { startStorage } from "./bucket.ts";
 import { step, temporaryInstallations } from "./installation.ts";
 import { bundleWithAnotherMigration } from "./newerVersion.ts";
 import {
@@ -92,6 +93,39 @@ const { backup, setUpCode } = await step("The running installation was backed up
   };
 });
 
+const bucket = startStorage(hub, orchard);
+
+const fromBucket = await step("Backups in a bucket replaced only older ones", async () => {
+  await bucket.save();
+  const [first] = bucket.files();
+  assert(first !== undefined && first.endsWith(".tar"));
+
+  bucket.write("garden/notes.txt");
+  await bucket.backUpAgain();
+  const files = bucket.files();
+  assert.equal(files.length, 2);
+  assert(files.includes("garden/notes.txt") && !files.includes(first));
+
+  return bucket.read(files.find((name) => name.endsWith(".tar")));
+});
+
+await step("A hub killed during an upload removed it, and the next backup worked", async () => {
+  const before = bucket.files();
+  await using library = bucket.growLibrary();
+  await bucket.uploading();
+  hub.compose(["kill", "hub"]);
+  assert(bucket.unfinishedUploads() > 0, "The upload finished before the hub was killed");
+
+  await hub.start();
+  await bucket.interrupted();
+  assert.equal(bucket.unfinishedUploads(), 0);
+  assert.deepEqual(bucket.files(), before);
+  library.shrink();
+  await bucket.backUpAgain();
+});
+
+bucket.remove();
+
 await step("A newer version saved a copy of the database before updating it", async () => {
   const newer = install("fresh", image, { bundle: bundleWithAnotherMigration(image) });
   await newer.start();
@@ -139,7 +173,8 @@ await step("A restore replaced nothing until it was told to", async () => {
   query(restored, "drop schema hub, runner cascade");
   assert.match(refusal(), /already holds a Library/);
 
-  restored.compose(["run", "--rm", "-T", "hub", ...restore, "--replace"], backup);
+  const replacing = ["run", "--rm", "-T", "hub", ...restore, "--replace"];
+  assert.match(restored.compose(replacing, fromBucket).toString(), /keeps only the last 1 backup /);
   await restored.start();
   await checkOrchard(restored, { ...orchard, cookie: await recoverOwner(restored) }, 3);
 });

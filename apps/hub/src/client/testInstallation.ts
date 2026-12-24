@@ -31,6 +31,7 @@ import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
+import { BucketBackups } from "../backups/bucketBackups.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
@@ -258,6 +259,7 @@ function* serveInstallation(
     users,
     sessions,
     libraryDirectory,
+    backups: Context.get(context, BucketBackups),
     librarySettings: Context.get(context, LibrarySettingsStore),
     libraryUpkeep: Context.get(context, LibraryUpkeep),
     history: Context.get(context, HistoryIngest),

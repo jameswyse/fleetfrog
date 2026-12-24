@@ -1,5 +1,6 @@
 import { Schema, Struct } from "effect";
 
+import { BackupField } from "./backup.ts";
 import { CleanupChange, CleanupSettings } from "./cleanup.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
@@ -94,6 +95,10 @@ export const HubEvent = Schema.TaggedUnion({
     enabled: Schema.Boolean,
   },
   LibrarySettingsChanged: { maximumFileBytes: Schema.Int },
+  BackupSettingsChanged: { fields: Schema.Array(BackupField) },
+  BackupsTurnedOff: {},
+  BackupFinished: { bytes: Schema.Finite },
+  BackupFailed: { reason: Schema.String },
   GithubConnected: { login: Schema.String },
   GithubDisconnected: {},
   AccountCreated: { ...account, ...accountRole },
@@ -167,6 +172,10 @@ const eventRules = {
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },
   LibrarySettingsChanged: { kind: "Settings", audience: "Admins" },
+  BackupSettingsChanged: { kind: "Settings", audience: "Admins" },
+  BackupsTurnedOff: { kind: "Settings", audience: "Admins" },
+  BackupFinished: { kind: "Settings", audience: "Admins" },
+  BackupFailed: { kind: "Settings", audience: "Admins" },
   GithubConnected: { kind: "Settings", audience: "Admins" },
   GithubDisconnected: { kind: "Settings", audience: "Admins" },
   AccountCreated: { kind: "Accounts", audience: "Admins" },

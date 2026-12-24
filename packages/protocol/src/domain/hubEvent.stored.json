@@ -131,6 +131,31 @@
       "maximumFileBytes": 104857600
     },
     {
+      "_tag": "BackupSettingsChanged",
+      "fields": [
+        "endpoint",
+        "region",
+        "bucket",
+        "folder",
+        "accessKeyId",
+        "secretAccessKey",
+        "hour",
+        "timeZone",
+        "keep"
+      ]
+    },
+    {
+      "_tag": "BackupsTurnedOff"
+    },
+    {
+      "_tag": "BackupFinished",
+      "bytes": 3221225472
+    },
+    {
+      "_tag": "BackupFailed",
+      "reason": "The bucket orchard-backups doesn't exist."
+    },
+    {
       "_tag": "GithubConnected",
       "login": "gardener"
     },

@@ -91,13 +91,19 @@ test("a signed-in owner can open projects, sessions and usage without administra
   assert.equal(redirectFor(parse("/settings"), "user"), "/settings/clients");
   assert.equal(redirectFor(parse("/settings"), "admin"), "/settings/scanning");
 
-  for (const path of ["/settings/library", "/settings/github", "/settings/sessions"]) {
+  for (const path of [
+    "/settings/library",
+    "/settings/backups",
+    "/settings/github",
+    "/settings/sessions",
+  ]) {
     assert.equal(redirectFor(parse(path), "admin"), null);
     assert.equal(redirectFor(parse(path), "Open"), "/fleet");
   }
 
   for (const path of [
     "/settings/library",
+    "/settings/backups",
     "/settings/github",
     "/settings/sessions",
     "/settings/scanning",

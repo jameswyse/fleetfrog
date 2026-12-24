@@ -91,7 +91,16 @@ create extension if not exists pg_trgm with schema public;`;
 
 const beforeIndexes = String.raw`\warn Rebuilding the indexes. For a large database, this takes the longest…`;
 
+const forgetTheBackupInProgress = `do $$
+begin
+  if to_regclass('hub.backup_runs') is not null then
+    delete from hub.backup_runs where ended_at is null;
+  end if;
+end
+$$;`;
+
 const afterRestoring = `delete from hub.dashboard_sessions;
+${forgetTheBackupInProgress}
 update hub.settings set auth_json = (auth_json::jsonb - 'setUpCode')::text;
 update hub.library_items set trashed_at = clock_timestamp() where trashed_at is not null;
 update hub.library_versions set trashed_at = clock_timestamp() where trashed_at is not null;

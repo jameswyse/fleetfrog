@@ -172,6 +172,8 @@ export const folderStorage = Layer.effect(LibraryStorage)(
           attempt(() => fs.rm(draft, { force: true })).pipe(Effect.ignore),
         );
 
+        yield* attemptUnless("EEXIST", () => fs.mkdir(incoming)).pipe(unwritable);
+
         const sha256 = yield* Effect.scoped(
           Effect.gen(function* () {
             const handle = yield* openFile(draft, "wx").pipe(unwritable);
@@ -265,6 +267,7 @@ export const folderStorage = Layer.effect(LibraryStorage)(
       ),
 
       clearAbandoned: attempt(() => fs.readdir(incoming)).pipe(
+        Effect.catchTag("FileMissing", () => Effect.succeed([])),
         Effect.flatMap(Effect.forEach(abandoned, { discard: true })),
         unavailable,
         Effect.withSpan("LibraryStorage.clearAbandoned"),
