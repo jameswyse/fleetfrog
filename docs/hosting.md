@@ -95,7 +95,7 @@ The [Library](library.md) keeps its files in the hub's Docker volume. To use a f
 
 4. Run `docker compose up -d --wait`.
 
-Mount a NAS on the host, not through Docker, and use `soft` and `nofail` in `/etc/fstab`. If the NAS is offline, only the Library's files are unavailable. If you mount it after the hub starts, run `docker compose restart hub`.
+Mount a NAS on the host, not through Docker, and use `soft` and `nofail` in `/etc/fstab`. If the NAS is offline, you can't open the Library's files or make a backup. Everything else works. If you mount it after the hub starts, run `docker compose restart hub`.
 
 If you lose the files, you can [get them back from a backup](backups.md#restore-only-the-librarys-files).
 
