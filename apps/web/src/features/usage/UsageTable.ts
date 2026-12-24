@@ -209,13 +209,12 @@ export function UsageTable<M>(
                   .class("px-3 pb-1 sm:px-4")
                   .children(
                     h.div
-                      .attrs({ role: "group", "aria-label": "Sort by" })
                       .class("flex flex-wrap gap-x-4")
                       .children(
                         columns.map((column) =>
                           sortButton(column, columnLabels[column]).attr(
-                            "aria-pressed",
-                            sort === column ? "true" : "false",
+                            "aria-label",
+                            `Sort by ${columnLabels[column]}${sort === column ? `, currently ${ascending ? "ascending" : "descending"}` : ""}`,
                           ),
                         ),
                       ),
