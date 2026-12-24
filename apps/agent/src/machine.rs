@@ -172,7 +172,15 @@ pub fn parse_vm_stat(output: &str) -> Option<u64> {
     Some((anonymous.saturating_sub(purgeable) + wired + compressed) * page_bytes)
 }
 
-fn parse_reclaimable_arc(arcstats: &str) -> Option<u64> {
+fn parse_reclaimable_zfs_cache(arcstats: &str, mountinfo: &str) -> Option<u64> {
+    let meminfo_is_containers_own = mountinfo
+        .lines()
+        .any(|line| line.split(' ').nth(4) == Some("/proc/meminfo"));
+
+    if meminfo_is_containers_own {
+        return None;
+    }
+
     let bytes = |name: &str| -> Option<u64> {
         arcstats.lines().find_map(|line| {
             let mut columns = line.split_whitespace();
@@ -182,12 +190,6 @@ fn parse_reclaimable_arc(arcstats: &str) -> Option<u64> {
     };
 
     Some(bytes("size")?.saturating_sub(bytes("c_min")?))
-}
-
-fn meminfo_is_containers_own(mountinfo: &str) -> bool {
-    mountinfo
-        .lines()
-        .any(|line| line.split(' ').nth(4) == Some("/proc/meminfo"))
 }
 
 /// The Mac's model from `ioreg`, as About This Mac shows it: "MacBook Pro (13-inch, M1, 2020)"
@@ -604,23 +606,16 @@ async fn read_memory_used() -> Option<u64> {
             .and_then(|output| parse_vm_stat(&output));
     }
 
-    // Available memory leaves out caches the kernel can reclaim.
     let used = meminfo("MemTotal")?.saturating_sub(meminfo("MemAvailable")?);
 
-    Some(used.saturating_sub(reclaimable_zfs_cache()))
+    Some(used.saturating_sub(read_reclaimable_zfs_cache().unwrap_or(0)))
 }
 
-fn reclaimable_zfs_cache() -> u64 {
-    let Ok(arcstats) = std::fs::read_to_string("/proc/spl/kstat/zfs/arcstats") else {
-        return 0;
-    };
-    let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+fn read_reclaimable_zfs_cache() -> Option<u64> {
+    let arcstats = std::fs::read_to_string("/proc/spl/kstat/zfs/arcstats").ok()?;
+    let mountinfo = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
 
-    if meminfo_is_containers_own(&mounts) {
-        return 0;
-    }
-
-    parse_reclaimable_arc(&arcstats).unwrap_or(0)
+    parse_reclaimable_zfs_cache(&arcstats, &mountinfo)
 }
 
 #[derive(Clone, Default)]
@@ -703,18 +698,18 @@ mod tests {
     }
 
     #[test]
-    fn leaves_out_the_zfs_cache_the_system_can_take_back() {
+    fn counts_the_zfs_cache_only_where_memory_figures_are_the_systems() {
         let arcstats = "9 1 0x01 147 39984 4207128744 4166553934\nname                            type data\nhits                            4    81\nc_min                           4    8000\nc_max                           4    250000\nsize                            4    130000\n";
+        let system = "24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw\n";
+        let proxmox_container = "24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw\n120 24 0:50 /proc/meminfo /proc/meminfo rw,nosuid - fuse.lxcfs lxcfs rw\n";
 
-        assert_eq!(parse_reclaimable_arc(arcstats), Some(130_000 - 8_000));
-    }
-
-    #[test]
-    fn knows_when_a_container_has_its_own_memory_figures() {
-        let host = "24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw\n";
-        let lxc = "24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw\n120 24 0:50 /proc/meminfo /proc/meminfo rw,nosuid - fuse.lxcfs lxcfs rw\n";
-
-        assert!(!meminfo_is_containers_own(host));
-        assert!(meminfo_is_containers_own(lxc));
+        assert_eq!(
+            parse_reclaimable_zfs_cache(arcstats, system),
+            Some(130_000 - 8_000)
+        );
+        assert_eq!(
+            parse_reclaimable_zfs_cache(arcstats, proxmox_container),
+            None
+        );
     }
 }
