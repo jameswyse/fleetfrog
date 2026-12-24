@@ -63,7 +63,6 @@ mod system {
     pub fn read_memory_used() -> Option<u64> {
         let mut count = libc::HOST_VM_INFO64_COUNT;
 
-        // SAFETY: the kernel fills at most `count` integers of the zeroed struct.
         let pages = unsafe {
             let mut pages: libc::vm_statistics64 = std::mem::zeroed();
             let result = libc::host_statistics64(
@@ -75,19 +74,20 @@ mod system {
 
             (result == libc::KERN_SUCCESS).then_some(pages)
         }?;
-        // SAFETY: `sysconf` only reads its argument.
         let page_bytes = u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).ok()?;
+
+        Some(pages_in_use(&pages) * page_bytes)
+    }
+
+    pub fn pages_in_use(pages: &libc::vm_statistics64) -> u64 {
         let app_memory = pages
             .internal_page_count
             .saturating_sub(pages.purgeable_count);
 
-        Some(
-            [app_memory, pages.wire_count, pages.compressor_page_count]
-                .into_iter()
-                .map(u64::from)
-                .sum::<u64>()
-                * page_bytes,
-        )
+        [app_memory, pages.wire_count, pages.compressor_page_count]
+            .into_iter()
+            .map(u64::from)
+            .sum()
     }
 }
 
@@ -111,5 +111,24 @@ mod tests {
             parse_reclaimable_zfs_cache(arcstats, proxmox_container),
             None
         );
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::system::pages_in_use;
+
+    #[test]
+    fn counts_the_pages_activity_monitor_does() {
+        let mut pages: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+        pages.free_count = 1_000_000;
+        pages.external_page_count = 200_000;
+        pages.internal_page_count = 100;
+        pages.purgeable_count = 10;
+        pages.wire_count = 5;
+        pages.compressor_page_count = 3;
+        pages.total_uncompressed_pages_in_compressor = 40_000;
+
+        assert_eq!(pages_in_use(&pages), 90 + 5 + 3);
     }
 }

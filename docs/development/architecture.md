@@ -56,7 +56,7 @@ The agent opens the connection, so machines don't need an open port. The hub ask
 
 An agent stops when the hub answers a request with `Unauthorised`, which means its machine was removed. If the connection itself is refused, it only tries again. So the hub gives an agent it doesn't know that answer, on a short-lived connection that accepts only small messages. When PostgreSQL is down, the hub must say it's unavailable, not that the agent isn't allowed.
 
-An agent reports its machine's readings once a minute, and the hub stores them. While a page that shows them is open and visible, the hub asks every agent for live readings every two seconds, through the same `Configure` command that sets its other timers. [`liveUsage.ts`](../../apps/hub/src/machines/liveUsage.ts) keeps those in memory only and sends each page the ones that changed, at most once a second. They never touch the database or the fleet feed.
+An agent reports its machine's readings once a minute, and the hub stores them. While a page that shows them is open and visible, the hub asks every agent for live readings every two seconds, through the same `Configure` command that sets its other timers. [`liveUsage.ts`](../../apps/hub/src/machines/liveUsage.ts) keeps those in memory only and sends each page the ones that changed, at most once a second. They aren't stored and never reach the fleet feed.
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 

@@ -46,8 +46,6 @@ export interface OnlineAgent {
 
 type Configuration = (typeof HubCommand.cases.Configure)["Type"];
 
-const liveUsageSchedule = (watched: boolean) => (watched ? { liveUsageSeconds } : {});
-
 const sameConfiguration = Schema.toEquivalence(HubCommand.cases.Configure);
 
 interface Session extends OnlineAgent {
@@ -56,17 +54,17 @@ interface Session extends OnlineAgent {
   configuration: Configuration | null;
 }
 
-function sendConfiguration(session: Session, configuration: Configuration) {
+function sendConfiguration(session: Session, configuration: Configuration, watched: boolean) {
   const supported = supportedHistoryTools(session.capabilities);
 
   const next = {
     ...configuration,
     collectSessions: configuration.collectSessions.filter((tool) => supported.includes(tool)),
     limitTools: configuration.limitTools.filter((tool) => supported.includes(tool)),
-    schedule:
-      session.capabilities.reportsLiveUsage === true
-        ? configuration.schedule
-        : Struct.omit(configuration.schedule, ["liveUsageSeconds"]),
+    schedule: {
+      ...Struct.omit(configuration.schedule, ["liveUsageSeconds"]),
+      ...(watched && session.capabilities.reportsLiveUsage === true && { liveUsageSeconds }),
+    },
   };
 
   if (session.configuration !== null && sameConfiguration(session.configuration, next)) {
@@ -126,7 +124,6 @@ export class AgentSessions extends Context.Service<
             statusSeconds: watching ? settings.watchingStatusSeconds : settings.idleStatusSeconds,
             discoverySeconds: settings.discoverySeconds,
             githubSeconds: settings.githubSeconds,
-            ...liveUsageSchedule((yield* SubscriptionRef.get(liveUsage.watchers)) > 0),
           },
           collectSessions: machine.sessionCollection.flatMap(({ tool, enabled }) =>
             enabled && machine.features.sessions ? [tool] : [],
@@ -161,6 +158,11 @@ export class AgentSessions extends Context.Service<
 
       const reconfiguring = yield* Semaphore.make(1);
 
+      const readingsWatched = Effect.map(
+        SubscriptionRef.get(liveUsage.watchers),
+        (count) => count > 0,
+      );
+
       const reconfigure = Effect.fn("AgentSessions.reconfigure")(
         function* (machineId: MachineId) {
           if (!(yield* online).has(machineId)) {
@@ -171,7 +173,7 @@ export class AgentSessions extends Context.Service<
           const session = (yield* online).get(machineId);
 
           if (session !== undefined) {
-            sendConfiguration(session, next);
+            sendConfiguration(session, next, yield* readingsWatched);
           }
         },
         (effect, machineId) =>
@@ -205,17 +207,11 @@ export class AgentSessions extends Context.Service<
       );
 
       const followWatchedMachines = Effect.gen(function* () {
-        for (const session of (yield* online).values()) {
-          const { configuration: sent } = session;
+        const watched = yield* readingsWatched;
 
-          if (sent !== null) {
-            sendConfiguration(session, {
-              ...sent,
-              schedule: {
-                ...Struct.omit(sent.schedule, ["liveUsageSeconds"]),
-                ...liveUsageSchedule((yield* SubscriptionRef.get(liveUsage.watchers)) > 0),
-              },
-            });
+        for (const session of (yield* online).values()) {
+          if (session.configuration !== null) {
+            sendConfiguration(session, session.configuration, watched);
           }
         }
       }).pipe(Semaphore.withPermits(reconfiguring, 1));

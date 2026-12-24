@@ -26,7 +26,7 @@ export function SidebarReading<M>(
   }: {
     readonly reading: ReadingMetric;
     readonly share: number | null;
-    readonly spoken: string | null;
+    readonly spoken: string;
     readonly problem?: boolean;
     readonly stopped?: boolean;
     readonly title?: string | undefined;
@@ -48,7 +48,7 @@ export function SidebarReading<M>(
             stopped ? Pause : readingIcons[reading],
             "size-3.25 " + (problem ? "" : "text-ink-muted"),
           ),
-          h.span.class("sr-only").children(`${readingLabels[reading]} ${spoken ?? "–"}${status}, `),
+          h.span.class("sr-only").children(`${readingLabels[reading]} ${spoken}${status}, `),
           h.span.attr("aria-hidden", "true").children(share === null ? "–" : percent.format(share)),
         ),
       Gauge(h, {
@@ -62,10 +62,19 @@ export function SidebarReading<M>(
 
 export const LiveSidebarReading = Html.component({
   name: "LiveSidebarReading",
-  props: Schema.Struct({ machine: Machine, reading: Schema.Literals(["cpu", "memory"]) }),
+  props: Schema.Struct({
+    machine: Machine,
+    reading: Schema.Literals(["cpu", "memory"]),
+    live: Schema.Boolean,
+  }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { readings: { query: WatchedReadings, args: () => ({}) } },
+  queries: {
+    readings: {
+      query: WatchedReadings,
+      args: ({ props: { live } }) => (live ? {} : undefined),
+    },
+  },
 })
   .make({
     init: () => null,

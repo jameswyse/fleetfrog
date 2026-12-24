@@ -282,16 +282,23 @@ const agent = startAgent();
 
 await measure("first scan", agent, () => caughtUp(agent, 1));
 await measure("idle", agent, () => setTimeout(60_000));
-await measure("Fleet open", agent, () =>
-  withDashboard(
+await measure("Fleet open", agent, async () => {
+  const batches = await withDashboard(
     url,
     (client) =>
-      client
-        .WatchLiveReadings()
-        .pipe(Stream.interruptWhen(Effect.sleep("60 seconds")), Stream.runDrain),
+      client.WatchLiveReadings().pipe(
+        Stream.filter(({ changed }) => changed.length > 0),
+        Stream.interruptWhen(Effect.sleep("60 seconds")),
+        Stream.runCount,
+      ),
     { cookie, timeout: "70 seconds" },
-  ),
-);
+  );
+
+  if (batches < 10) {
+    throw new Error(`Only ${batches} batches of live readings arrived in a minute.`);
+  }
+});
+await setTimeout(15_000);
 await measure("session being written", agent, async () => {
   const session = "00000002-0000-4000-8000-000000000001";
   const file = path.join(home, ".claude/projects/project-0", `${session}.jsonl`);

@@ -1,4 +1,4 @@
-import { DateTime, Effect, Exit, Layer, Queue, Schema } from "effect";
+import { DateTime, Effect, Exit, Layer, Queue, Schema, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -102,7 +102,7 @@ test(
 
         yield* play.click(button("Try again"));
         yield* reply(0.31);
-        yield* play.expect(Locator.text("Peak 31%")).toExist();
+        yield* play.expect(Locator.text("Peak minute 31%")).toExist();
 
         yield* play.click(button(/Last 7 days/i));
         assert.deepEqual(yield* reply(0.77), { machineId: machine.id, range: "week" });
@@ -116,13 +116,13 @@ test(
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
         yield* reply(0.58);
-        yield* play.expect(Locator.text("Peak 58%")).toExist();
+        yield* play.expect(Locator.text("Peak minute 58%")).toExist();
 
         yield* TestClock.adjust("1 minute");
         yield* TestHost.settle;
         yield* reply(null);
         yield* play.expect(Locator.text("Couldn’t refresh the chart.")).toExist();
-        yield* play.expect(Locator.text("Peak 58%")).toExist();
+        yield* play.expect(Locator.text("Peak minute 58%")).toExist();
       }).pipe(
         Effect.provide(
           yield* Layer.build(Layer.merge(hub, Router.memory({ ...routing, history }))),
@@ -137,7 +137,7 @@ const openPanel = Effect.fnUntraced(function* (
   search: (typeof MachineRoute.Type)["search"],
   readings: MachineReadings["readings"],
 ) {
-  const { sent, write, hub, interrupts } = yield* controlledHub;
+  const { sent, write, hub, interrupts, state } = yield* controlledHub;
   const route = AppRoute.Machine({ params: { machineId: machine.id }, search });
   const history = Router.memoryHistory(AppRoute.print(route));
 
@@ -166,7 +166,7 @@ const openPanel = Effect.fnUntraced(function* (
         values: [{ at: minute(0), changed }],
       }).pipe(Effect.andThen(TestHost.settle));
 
-    return { play, live, report, interrupts };
+    return { play, live, report, interrupts, state };
   }).pipe(Effect.provide(services));
 });
 
@@ -214,7 +214,7 @@ test(
 
       const text = Locator.textOf(play.root.get(HtmlLocator.role("region")));
 
-      assert.contains(text, "PeakReceived7.3 MB/sSent310 KB/s");
+      assert.contains(text, "Peak minuteReceived7.3 MB/sSent310 KB/s");
       assert.contains(text, "8 MB/s4 MB/s0 MB/s");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -226,6 +226,7 @@ test(
     Effect.gen(function* () {
       const { play, live, report, interrupts } = yield* openPanel(measured(0), {}, []);
       const cpu = () => Locator.textOf(play.root.get(button(/^CPU/)));
+      const spoken = () => HtmlLocator.nameOf(play.root.container, play.root.get(button(/^CPU/)));
       const { usage } = measured(0);
 
       const reading = {
@@ -236,6 +237,7 @@ test(
 
       yield* report(reading);
       assert.equal(cpu(), "CPU 42%87%");
+      assert.equal(spoken(), "CPU 42%");
 
       yield* report({ ...reading, stopped: true });
       assert.equal(cpu(), "CPUNot updating 42%, not updating87%");
@@ -278,6 +280,27 @@ test(
       assert.contains(chart(), "60 MB/s30 MB/s0 MB/s");
       yield* receiving(1_000_000);
       assert.contains(chart(), "60 MB/s30 MB/s0 MB/s");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "losing the hub puts back the last minute's figures instead of leaving old ones looking live",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, report, state } = yield* openPanel(measured(0), {}, []);
+      const cpu = () => Locator.textOf(play.root.get(button(/^CPU/)));
+
+      yield* report({
+        machineId: machine.id,
+        usage: { ...measured(0).usage, cpuUsedShare: 0.87 },
+        stopped: false,
+      });
+      assert.equal(cpu(), "CPU 42%87%");
+
+      yield* SubscriptionRef.update(state, (hub) => ({ ...hub, status: "Restarting" as const }));
+      yield* TestHost.settle;
+      assert.equal(cpu(), "CPU 42%42%");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

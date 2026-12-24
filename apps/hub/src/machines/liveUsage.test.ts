@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Fiber, Option, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
@@ -126,6 +126,30 @@ test(
       yield* Deferred.await(asleep);
       yield* TestClock.adjust("1 minute");
       assert.equal(yield* SubscriptionRef.get(live.watchers), 0);
+    }).pipe(Effect.provide(LiveUsage.layer)),
+  ),
+);
+
+test(
+  "memory arrives as the agent reported it, so a nearly full machine shows what is really free",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const live = yield* LiveUsage;
+      const memoryUsedBytes = 128 * 1024 ** 3 - 100 * 1024 ** 2;
+
+      const first = yield* live.watch.pipe(
+        Stream.flatMap(({ changed }) => Stream.fromIterable(changed)),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+
+      yield* TestClock.adjust("1 second");
+      yield* live.record({ machineId: orchard, usage: { ...usage(0.3), memoryUsedBytes } });
+      yield* TestClock.adjust("1 second");
+
+      const reading = Option.getOrThrow(yield* Fiber.join(first));
+
+      assert.equal(reading.usage.memoryUsedBytes, memoryUsedBytes);
     }).pipe(Effect.provide(LiveUsage.layer)),
   ),
 );

@@ -71,8 +71,15 @@ export class WatchedReadings extends Query.StreamService<WatchedReadings>()("web
         )
         .pipe(Stream.map((result) => (result._tag === "Ready" ? result.value : noReadings)));
 
-      return tabVisible.pipe(
-        Stream.switchMap((visible) => (visible ? readings : Stream.make(noReadings))),
+      const connected = hub.fleet.pipe(Stream.map(({ status }) => status === "Live"));
+
+      return Stream.zipLatestWith(
+        tabVisible,
+        connected,
+        (visible, isConnected) => visible && isConnected,
+      ).pipe(
+        Stream.changes,
+        Stream.switchMap((arriving) => (arriving ? readings : Stream.make(noReadings))),
       );
     }),
   );
@@ -106,7 +113,7 @@ export function describeLiveReading(
     stopped: live?.stopped ?? false,
     spoken:
       storedShare === null
-        ? null
+        ? "no reading"
         : [percent.format(storedShare), describeReadingAmount(stored, reading)]
             .filter((part) => part !== null)
             .join(", "),

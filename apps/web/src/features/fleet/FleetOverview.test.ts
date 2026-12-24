@@ -32,6 +32,7 @@ const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const link = (name: string) => HtmlLocator.role("link", { name });
 
 const laptopId = MachineId.make("eeeeeeee-0000-4000-8000-000000000000");
+const startedId = MachineId.make("cccccccc-0000-4000-8000-000000000001");
 
 const noFeatures = { repositories: false, sessions: false };
 
@@ -535,18 +536,23 @@ test(
 );
 
 test(
-  "live figures change in place, so rows sorted by CPU stay where the last minute put them",
+  "live figures change in place, while row order and screen readers keep the last minute's",
   testEffect(() => {
-    const using = (cpuUsedShare: number) => ({
+    const using = (cpuUsedShare: number | null) => ({
       cpuUsedShare,
       memoryUsedBytes: null,
       loadAverage: [0, 0, 0] as const,
     });
 
-    const stored = (cpu: number) => ({ ...using(cpu), disks: [], sampledAt: machine.pairedAt });
+    const stored = (cpu: number | null) => ({
+      ...using(cpu),
+      disks: [],
+      sampledAt: machine.pairedAt,
+    });
 
     const busy = { ...machine, customName: "busy", usage: stored(0.9) };
     const idle = { ...machine, id: laptopId, customName: "idle", usage: stored(0.1) };
+    const started = { ...machine, id: startedId, customName: "started", usage: stored(null) };
 
     return withFleet(
       ({ play, dashboard, preferences }) =>
@@ -567,20 +573,21 @@ test(
                 changed: [
                   { machineId: busy.id, usage: using(0.05), stopped: false },
                   { machineId: idle.id, usage: using(0.95), stopped: false },
+                  { machineId: started.id, usage: using(0.4), stopped: false },
                 ],
               },
             ],
           });
           yield* TestHost.settle;
 
-          const rows = play.root.all(HtmlLocator.role("link", { name: /^(?:busy|idle)$/ }));
+          const rows = play.root.all(HtmlLocator.role("link", { name: /^(?:busy|idle|started)$/ }));
 
           assert.deepEqual(
-            rows.map((row) => /CPU (\S+%)/.exec(Locator.textOf(row))?.[1]),
-            ["5%90%", "95%10%"],
+            rows.map((row) => /CPU (\S+%(?:no reading)?)/.exec(Locator.textOf(row))?.[1]),
+            ["5%90%", "95%10%", "40%no reading"],
           );
         }),
-      { shown: { ...fleet, machines: [idle, busy] } },
+      { shown: { ...fleet, machines: [started, idle, busy] } },
     );
   }),
 );

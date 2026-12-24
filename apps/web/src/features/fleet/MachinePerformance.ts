@@ -54,7 +54,7 @@ const rangeLabels = [
 ] as const;
 
 const peakLabels = {
-  hour: "Peak",
+  hour: "Peak minute",
   day: "Peak 10-min average",
   week: "Peak hourly average",
 } satisfies Record<ReadingRange, string>;

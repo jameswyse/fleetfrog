@@ -31,6 +31,7 @@ const Message = UiSchema.TaggedEnum({
   ToggledGroup: { id: Schema.String },
   ToggledList: {},
   ChoseMachine: {},
+  ChangedWidth: { wide: Schema.Boolean },
   OpenedMachine: {},
 });
 type Message = typeof Message.Type;
@@ -38,14 +39,20 @@ type Message = typeof Message.Type;
 const MachineRoute = AppRoute.subset(["Machine"]);
 type MachineRoute = typeof MachineRoute.Type;
 
+const showsListBeside = "(min-width: 48rem)";
+
 const searchRef = Html.ref("Sidebar search", "input");
 
-function gauges(h: Html.H<Message>, { machine, disk, diskName }: FleetMachine) {
+function gauges(
+  h: Html.H<Message>,
+  { machine, disk, diskName }: FleetMachine,
+  { live }: { live: boolean },
+) {
   const spokenDisk = disk === null ? "–" : percent.format(disk);
 
   return h.span.class("mt-2 grid grid-cols-3 gap-3").children(
     (["cpu", "memory"] as const).map((reading) =>
-      LiveSidebarReading(h, { key: `${reading}-${machine.id}`, props: { machine, reading } }),
+      LiveSidebarReading(h, { key: `${reading}-${machine.id}`, props: { machine, reading, live } }),
     ),
     SidebarReading(h, {
       reading: "disk",
@@ -57,7 +64,11 @@ function gauges(h: Html.H<Message>, { machine, disk, diskName }: FleetMachine) {
   );
 }
 
-function machineLink(h: Html.H<Message>, described: FleetMachine, open: MachineRoute | null) {
+function machineLink(
+  h: Html.H<Message>,
+  described: FleetMachine,
+  { open, live }: { readonly open: MachineRoute | null; readonly live: boolean },
+) {
   const { machine, name, online } = described;
   const diskNearlyFull = described.nearlyFullDisks.length > 0;
   const current = open?.params.machineId === machine.id;
@@ -110,7 +121,7 @@ function machineLink(h: Html.H<Message>, described: FleetMachine, open: MachineR
           .children(
             h.span.class("sr-only").children(online ? "Online, " : "Offline"),
             diskNearlyFull && h.span.class("sr-only").children("disk nearly full, "),
-            online && gauges(h, described),
+            online && gauges(h, described, { live }),
           ),
       ),
   );
@@ -127,6 +138,7 @@ export const MachineSidebar = Html.component({
     search: Schema.String,
     folded: Schema.Array(Schema.String),
     listed: Schema.Boolean,
+    wide: Schema.Boolean,
   }),
   message: Message,
   queries: {
@@ -144,7 +156,7 @@ export const MachineSidebar = Html.component({
   },
 })
   .make({
-    init: () => ({ search: "", folded: [], listed: false }),
+    init: () => ({ search: "", folded: [], listed: false, wide: false }),
     onPropsChange: ({ open }, previous) =>
       open?.params.machineId === previous.open?.params.machineId
         ? undefined
@@ -164,6 +176,7 @@ export const MachineSidebar = Html.component({
         }),
       ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
       ChoseMachine: ($) => $.evolve({ listed: false }),
+      ChangedWidth: ($, { wide }) => $.evolve({ wide }),
       OpenedMachine: ($) => {
         const opened = currentFleet($.queries.fleet)?.machines.find(
           ({ id }) => id === $.props.open?.params.machineId,
@@ -176,8 +189,9 @@ export const MachineSidebar = Html.component({
     },
     subscriptions: () => [
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+      HtmlSubscription.onMediaQuery(showsListBeside, (wide) => Message.ChangedWidth({ wide })),
     ],
-    view: (h, { search, folded, listed }) => {
+    view: (h, { search, folded, listed, wide }) => {
       const { open } = h.props;
       const { preferences } = h.queries;
       const fleet = currentFleet(h.queries.fleet);
@@ -196,7 +210,7 @@ export const MachineSidebar = Html.component({
             });
 
       const rows = (machines: FleetSection["items"]) =>
-        machines.map((described) => machineLink(h, described, open));
+        machines.map((described) => machineLink(h, described, { open, live: listed || wide }));
 
       const grouped = view.grouped && (fleet?.groups.length ?? 0) > 0;
 
