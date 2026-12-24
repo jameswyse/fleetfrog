@@ -32,7 +32,8 @@ const standardView = {
 } as const;
 
 const fleetColumns = ["status", "cpu", "memory", "disk", "repositories", "cost"] as const;
-export type FleetColumn = (typeof fleetColumns)[number];
+export const FleetColumn = Schema.Literals(fleetColumns);
+export type FleetColumn = typeof FleetColumn.Type;
 export const FleetView = overviewView(fleetColumns);
 export type FleetView = typeof FleetView.Type;
 export const defaultFleetView: FleetView = standardView;

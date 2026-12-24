@@ -17,6 +17,7 @@ import { BackupStore } from "./backups/backupStore.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
 import { BoatReadings } from "./boat/boatReadings.ts";
 import { BoatStore } from "./boat/boatStore.ts";
+import { SandboxesPlaceStore } from "./boat/sandboxesPlaceStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
@@ -57,6 +58,7 @@ const Stores = Layer.mergeAll(
   BackupStore.layer,
   GithubStore.layer,
   BoatStore.layer,
+  SandboxesPlaceStore.layer,
 );
 
 const Auth = Layer.mergeAll(

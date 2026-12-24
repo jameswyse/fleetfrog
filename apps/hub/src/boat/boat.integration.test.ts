@@ -2,6 +2,7 @@ import { Effect, Option, Stream } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
+import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
@@ -54,6 +55,8 @@ test(
       const shown = JSON.stringify([status, entries]);
       assert(!shown.includes(key));
       assert(!shown.includes("desktop-secret"));
+      assert(!shown.includes("gardener@example.com"));
+      assert(!shown.includes("secret-process"));
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );
@@ -87,7 +90,7 @@ test(
 );
 
 test(
-  "someone who isn't an admin can't see, connect or disconnect Boat",
+  "someone who isn't an admin can't see, connect, disconnect or place Boat's sandboxes",
   liveEffect(() => {
     const { fetch } = boat();
 
@@ -98,10 +101,41 @@ test(
       for (const attempt of [
         dashboard.ConnectBoat({ key }, user),
         dashboard.DisconnectBoat(undefined, user),
+        dashboard.PlaceSandboxes({ before: null }, user),
         Stream.runHead(dashboard.WatchBoat(undefined, user)),
       ]) {
         assert.equal((yield* Effect.flip(attempt))._tag, "Forbidden");
       }
+    }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
+  }),
+);
+
+test(
+  "the sandboxes keep their place among the groups when Boat is disconnected and connected again",
+  liveEffect(() => {
+    const { fetch } = boat();
+
+    return Effect.gen(function* () {
+      const { admin, dashboard } = yield* setUp;
+
+      const orchard = MachineGroup.make({
+        id: MachineGroupId.make(crypto.randomUUID()),
+        name: "Orchard",
+        color: null,
+        icon: null,
+      });
+
+      yield* dashboard.SaveMachineGroup({ group: orchard, machines: [] }, admin);
+      yield* dashboard.ConnectBoat({ key }, admin);
+      yield* dashboard.PlaceSandboxes({ before: orchard.id }, admin);
+      yield* dashboard.DisconnectBoat(undefined, admin);
+      yield* dashboard.ConnectBoat({ key }, admin);
+
+      const status = yield* dashboard
+        .WatchBoat(undefined, admin)
+        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+      assert.equal(status?.before, orchard.id);
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );

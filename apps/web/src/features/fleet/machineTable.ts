@@ -1,7 +1,4 @@
-import { TriangleAlert } from "lucide";
-
 import { AppRoute } from "#/app/routes.ts";
-import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
@@ -18,9 +15,10 @@ import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
 import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { isNearlyFull } from "./fleetView.ts";
-import { Gauge } from "./Gauge.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
+import { readingCell } from "./readingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
+import { statusLabel } from "./statusLabel.ts";
 import { describeReadingAmount, percent } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
@@ -66,77 +64,23 @@ function nearlyFullNote({ machine, diskName, nearlyFullDisks }: FleetMachine) {
     : `${listed.format(unnamed.map(({ name }) => name))} are nearly full`;
 }
 
-function readingCell<M>(
+function machineReadingCell<M>(
   h: Html.H<M>,
   machine: FleetMachine,
   { reading, compact }: { reading: ReadingMetric; compact: boolean },
 ) {
   const share = machine[reading];
-  const problem = reading === "disk" && isNearlyFull(share);
-  const namesDisk = reading === "disk" && machine.diskName !== null;
-  const warning = reading === "disk" ? nearlyFullNote(machine) : null;
 
-  return h.span
-    .key(reading)
-    .class(
-      overviewCell +
-        "col-span-2 @max-machines:self-start " +
-        (compact
-          ? "@machines:grid @machines:grid-cols-[3.75rem_minmax(0,1fr)] @machines:items-center @machines:gap-x-2"
-          : "@min-[64rem]:grid @min-[64rem]:grid-cols-[3.75rem_minmax(0,1fr)] @min-[64rem]:items-center @min-[64rem]:gap-x-2"),
-    )
-    .children(
-      h.span
-        .class(
-          "flex items-baseline justify-between gap-2 " +
-            (compact ? "@max-machines:mb-1" : "@max-[64rem]:mb-1.5"),
-        )
-        .children(
-          h.span
-            .class("self-center text-ink-muted @md:hidden")
-            .children(Icon(h, readingIcons[reading], "size-3.75")),
-          h.span
-            .class("text-ink-muted @max-md:sr-only @machines:sr-only")
-            .children(readingLabels[reading] + " "),
-          share === null
-            ? h.span
-                .class("text-ink-muted")
-                .children(
-                  h.span.attr("aria-hidden", "true").children("–"),
-                  h.span
-                    .class("sr-only")
-                    .children(machine.online ? "not reported yet" : "unknown while offline"),
-                )
-            : h.span
-                .class(
-                  "flex items-center gap-1 font-semibold tabular-nums @machines:text-[0.9375rem] " +
-                    (problem ? "text-danger" : ""),
-                )
-                .children(
-                  problem && Icon(h, TriangleAlert, "size-3.5"),
-                  percent.format(share),
-                  problem && h.span.class("sr-only").children("nearly full"),
-                ),
-        ),
-      share !== null && Gauge(h, { share, problem }),
-      share !== null &&
-        (namesDisk || !compact) &&
-        h.span
-          .class(
-            "col-span-2 truncate text-[0.8125rem] leading-snug text-ink-muted @max-machines:mt-1 " +
-              (namesDisk ? "block" : "hidden @min-[64rem]:block"),
-          )
-          .children(describeReadingAmount(machine.machine, reading)),
-      warning !== null &&
-        h.span
-          .class(
-            "col-span-2 flex items-start gap-1 text-[0.8125rem] leading-snug font-medium text-danger",
-          )
-          .children(
-            Icon(h, TriangleAlert, "mt-0.5 size-3.5 shrink-0"),
-            h.span.class("min-w-0 wrap-anywhere").children(warning),
-          ),
-    );
+  return readingCell(h, {
+    reading,
+    compact,
+    share,
+    unread: machine.online ? "not reported yet" : "unknown while offline",
+    problem: reading === "disk" && isNearlyFull(share),
+    amount: share === null ? null : describeReadingAmount(machine.machine, reading),
+    keepsAmount: reading === "disk" && machine.diskName !== null,
+    warning: reading === "disk" ? nearlyFullNote(machine) : null,
+  });
 }
 
 function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact: boolean) {
@@ -147,20 +91,11 @@ function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact:
     .key("status")
     .class(overviewCell + "col-span-2 @max-machines:text-end")
     .children(
-      h.span
-        .class(
-          "flex items-center gap-2 font-medium whitespace-nowrap @max-machines:justify-end " +
-            (online ? "text-clean" : "text-ink-muted"),
-        )
-        .children(
-          h.span
-            .attr("aria-hidden", "true")
-            .class(
-              "size-2 shrink-0 rounded-full " +
-                (online ? "bg-clean" : "border-[1.5px] border-ink-muted"),
-            ),
-          online ? "Online" : "Offline",
-        ),
+      statusLabel(h, {
+        running: online,
+        className: "@max-machines:justify-end",
+        children: online ? "Online" : "Offline",
+      }),
       h.span
         .class(detailNote(compact) + "@machines:ps-4")
         .children(
@@ -254,9 +189,9 @@ export function machineRow<M>(
 
   const cells = {
     status: () => statusCell(h, machine, compact),
-    cpu: () => readingCell(h, machine, { reading: "cpu", compact }),
-    memory: () => readingCell(h, machine, { reading: "memory", compact }),
-    disk: () => readingCell(h, machine, { reading: "disk", compact }),
+    cpu: () => machineReadingCell(h, machine, { reading: "cpu", compact }),
+    memory: () => machineReadingCell(h, machine, { reading: "memory", compact }),
+    disk: () => machineReadingCell(h, machine, { reading: "disk", compact }),
     repositories: () => RepositoryTallies(h, machine.repositories, tallyCell(compact)),
     cost: () => CostCell(h, { costs, id, compact }),
   } satisfies Record<FleetColumn, () => View.Content<M>>;
