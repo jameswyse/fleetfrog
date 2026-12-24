@@ -95,7 +95,7 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await openPage(screen, "Settings");
   await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeFocused();
   await expect(
-    screen.getByRole("spinbutton", { name: "Git status when a dashboard is open" }),
+    screen.getByRole("spinbutton", { name: "Git status when a dashboard is on screen" }),
   ).toBeVisible();
   const settings = screen.getByRole("navigation", { name: "Settings", exact: true });
   const cleanup = settings.getByRole("link", { name: "Cleanup", exact: true });
