@@ -27,6 +27,8 @@ Beside the transcript, the agent reads how the coding agent worked: turns, respo
 
 Conversation, Timeline and the `history` tools ask activity whether a call failed. A call without a row succeeded when activity covers its result. Otherwise, or when its row has no outcome, the hub [guesses from the result's text](../../apps/hub/src/history/toolFailure.ts). `recorded` on a failure tells the two apart. A compaction's summary arrives as a prompt, and stops counting as one when its activity arrives.
 
+`history-activity` counts calls from `history_tool_calls`, which the hub [prepares in the background](../../apps/hub/src/history/activity/callPreparer.ts) from the transcript and its activity. Changing either makes a session's rows stale, and the answer leaves it out and counts it in `uncounted` until it's prepared again. The rows don't say who can read them or which calls are copies. Each question decides both, so nobody learns that a session they can't open exists. A shell command is stored only as the name of a [program in a fixed list](../../apps/hub/src/history/activity/shellProgram.ts), because anything else could be private. When you change that list or what a row holds, add a migration that clears `calls_prepared_from`.
+
 ## Session IDs
 
 Use a session's FleetFrog ID for every read and deletion. It stays the same after a move or a restore.

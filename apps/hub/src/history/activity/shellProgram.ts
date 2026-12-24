@@ -1,0 +1,293 @@
+import { Array, Option, Predicate, Schema } from "effect";
+
+import { scriptTool, stringOrComment } from "../apps/sessionApps.ts";
+
+const knownPrograms = new Set(
+  `ansible apt apt-get aws awk az bash biome brew bun bunx cargo cat cd chmod chown claude clippy cmake
+  codex cp cmp corepack curl cut date deno diff dig docker dotnet du echo eslint export fd ffmpeg find
+  flutter gcc gcloud gem gh git go gradle grep gunzip gzip head helm java jest jq just kill kotlinc
+  kubectl less ln ls lsof make mise mkdir mktemp mvn mysql ncu next nl node npm npx ollama openssl oxfmt
+  oxlint perl pgrep php ping pip pip3 pkill playwright pnpm pnpx podman poetry prettier printf ps psql
+  pulumi pwd pytest python python3 rake readlink realpath redis-cli rg rm rmdir rsync ruby ruff rustc
+  rustup scp sed seq sh shasum sha256sum sleep sort source sqlite3 ss ssh stat swift systemctl tail tar
+  tee terraform touch tr trash tree tsc tsx turbo ubq uname uniq unzip uv uvx vite vitest wc wget which
+  wrangler xargs xcodebuild xcrun yarn yq zip zsh`.split(/\s+/),
+);
+
+const shells = new Set(["bash", "sh", "zsh"]);
+const helpers = new Set(["cd", "echo", "export", "printf", "pwd", "sleep", "source"]);
+const outputTrimmers = new Set("cat cut head nl sort tail tee tr uniq wc".split(" "));
+const wrappers = new Set(["command", "env", "exec", "nice", "nohup", "sudo", "time", "timeout"]);
+const openings = new Set(["!", "do", "elif", "else", "if", "then", "until", "while", "{"]);
+
+const withoutProgram = new Set(
+  ". : [ [[ break case continue done esac exit false fi for function local popd pushd read return set shift test trap true unset wait }".split(
+    " ",
+  ),
+);
+
+const maxScriptLength = 16 * 1024;
+const maxShellsInside = 3;
+
+function wordEnd(script: string, start: number) {
+  const open: string[] = [];
+
+  for (let at = start; at < script.length; at++) {
+    const character = script.charAt(at);
+    const closing = open.at(-1);
+
+    if (character === closing) {
+      open.pop();
+    } else if (closing === "'") {
+      continue;
+    } else if (character === "\\") {
+      at++;
+    } else if (character === '"' || character === "`") {
+      open.push(character);
+    } else if (character === "'" && closing !== '"') {
+      open.push(character);
+    } else if (script.startsWith("$(", at)) {
+      open.push(")");
+      at++;
+    } else if (character === "(" && closing === ")") {
+      open.push(")");
+    } else if (closing === undefined && /[\s;&|<>()]/.test(character)) {
+      return at;
+    }
+  }
+
+  return script.length;
+}
+
+const heredocOpening = /<<-?[ \t]*(["']?)([\w-]+)\1/y;
+const redirection = /&?[<>]+[&|]?[ \t]*/y;
+
+function matchAt(pattern: RegExp, script: string, at: number) {
+  pattern.lastIndex = at;
+
+  return pattern.exec(script);
+}
+
+function heredocEnd(script: string, start: number, delimiter: string) {
+  for (let lineStart = start; lineStart < script.length;) {
+    const newline = script.indexOf("\n", lineStart);
+    const lineEnd = newline === -1 ? script.length : newline;
+
+    if (script.slice(lineStart, lineEnd).trim() === delimiter) {
+      return lineEnd;
+    }
+
+    lineStart = lineEnd + 1;
+  }
+
+  return script.length;
+}
+
+function unquoted(word: string) {
+  return word.replace(/^(["'])([^]*)\1$/, "$2");
+}
+
+function programName(word = "") {
+  return unquoted(word).replace(/^.*\//s, "");
+}
+
+function commandsIn(text: string) {
+  if (text.length > maxScriptLength) {
+    return [["other"]];
+  }
+
+  const script = text.replaceAll("\\\n", " ");
+  const commands: string[][] = [];
+  let words: string[] = [];
+  let takesPipe = false;
+  let heredoc: string | null = null;
+  let at = 0;
+
+  const endCommand = (pipes = false) => {
+    if (words.length > 0 && !(takesPipe && outputTrimmers.has(programName(words[0])))) {
+      commands.push(words);
+    }
+
+    words = [];
+    takesPipe = pipes;
+  };
+
+  while (at < script.length) {
+    const character = script.charAt(at);
+
+    if (character === "\n") {
+      if (words.length > 0) {
+        endCommand();
+      }
+
+      at = heredoc === null ? at + 1 : heredocEnd(script, at + 1, heredoc);
+      heredoc = null;
+    } else if (/\s/.test(character)) {
+      at++;
+    } else if (character === "#") {
+      const newline = script.indexOf("\n", at);
+      at = newline === -1 ? script.length : newline;
+    } else if (script.startsWith("&&", at) || script.startsWith("||", at)) {
+      endCommand();
+      at += 2;
+    } else if (character === "|") {
+      endCommand(true);
+      at += script.startsWith("|&", at) ? 2 : 1;
+    } else {
+      const opening = matchAt(heredocOpening, script, at);
+      const redirected = matchAt(redirection, script, at);
+
+      if (opening) {
+        heredoc = opening[2] ?? null;
+        at += opening[0].length;
+      } else if (redirected) {
+        at = wordEnd(script, at + redirected[0].length);
+      } else if (/[;&()]/.test(character)) {
+        endCommand();
+        at++;
+      } else {
+        const end = wordEnd(script, at);
+        words.push(script.slice(at, end));
+        at = end;
+      }
+    }
+  }
+
+  endCommand();
+
+  return commands;
+}
+
+type Run =
+  | { readonly kind: "program"; readonly program: string }
+  | { readonly kind: "script"; readonly script: string };
+
+function runOf(words: readonly string[]): Run | null {
+  let at = 0;
+  let wrapped = false;
+
+  for (; at < words.length; at++) {
+    const word = unquoted(words[at] ?? "");
+
+    if (wrappers.has(word)) {
+      wrapped = true;
+    } else if (
+      !openings.has(word) &&
+      !/^\w+\+?=/.test(word) &&
+      !(wrapped && /^(?:-|\d+(?:\.\d+)?[smhd]?$)/.test(word))
+    ) {
+      break;
+    }
+  }
+
+  const program = programName(words[at]);
+
+  if (program === "" || withoutProgram.has(program)) {
+    return null;
+  }
+
+  if (shells.has(program)) {
+    const flag = words.findIndex((word, index) => index > at && /^-[a-z]*c$/.test(word));
+    const script = flag === -1 ? undefined : words[flag + 1];
+
+    if (script !== undefined) {
+      return { kind: "script", script: unquoted(script) };
+    }
+  }
+
+  return { kind: "program", program: knownPrograms.has(program) ? program : "other" };
+}
+
+function programsOf(commands: readonly (readonly string[])[]) {
+  const programs: string[] = [];
+  let inside = commands;
+
+  for (let shellsInside = 0; inside.length > 0; shellsInside++) {
+    const scripts: string[] = [];
+
+    for (const run of inside.map(runOf)) {
+      if (run?.kind === "program") {
+        programs.push(run.program);
+      } else if (run) {
+        scripts.push(run.script);
+      }
+    }
+
+    if (scripts.length > 0 && shellsInside === maxShellsInside) {
+      return [...programs, "other"];
+    }
+
+    inside = scripts.flatMap(commandsIn);
+  }
+
+  return programs;
+}
+
+function onlyProgram(commands: readonly (readonly string[])[]) {
+  const programs = programsOf(commands);
+  const main = programs.filter((program) => !helpers.has(program));
+  const [program = "other", ...others] = new Set(main.length > 0 ? main : programs);
+
+  return others.length > 0 ? "several" : program;
+}
+
+const Command = Schema.Union([Schema.String, Schema.Array(Schema.String)]);
+
+const decodeCommand = Schema.decodeUnknownOption(
+  Schema.fromJsonString(
+    Schema.Union([Schema.Struct({ command: Command }), Schema.Struct({ cmd: Command })]),
+  ),
+);
+
+const scriptedShell = /\b(?:exec_command|shell_command|shell)\s*\(\s*(?:\{[^{}]*)?/g;
+
+const scriptedCommand =
+  /\b(?:cmd|command)["']?\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`)/;
+
+function scriptedCommands(body: string) {
+  const code = body.replace(stringOrComment, (text) => " ".repeat(text.length));
+
+  return Array.fromIterable(code.matchAll(scriptedShell)).flatMap(({ index, 0: { length } }) => {
+    const [, text] = scriptedCommand.exec(body.slice(index, index + length)) ?? [];
+
+    return text === undefined
+      ? [["other"]]
+      : commandsIn(
+          text
+            .slice(1, -1)
+            .replace(/\\([^])/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped)),
+        );
+  });
+}
+
+export const shellTools = [
+  "Bash",
+  "bash",
+  "Shell",
+  "shell",
+  "shell_command",
+  "exec_command",
+  scriptTool,
+];
+
+export function shellProgram(tool: string, body: string) {
+  if (!shellTools.includes(tool)) {
+    return null;
+  }
+
+  const input = decodeCommand(body);
+
+  if (Option.isSome(input)) {
+    const command = "command" in input.value ? input.value.command : input.value.cmd;
+
+    return onlyProgram(Predicate.isString(command) ? commandsIn(command) : [command]);
+  }
+
+  if (tool !== scriptTool) {
+    return "other";
+  }
+
+  const commands = scriptedCommands(body);
+
+  return commands.length > 0 ? onlyProgram(commands) : null;
+}

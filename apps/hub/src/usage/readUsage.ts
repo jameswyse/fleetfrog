@@ -5,7 +5,12 @@ import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { UsageGroup, UsageReport } from "@fleetfrog/protocol/domain/usage";
 
 import { latestCopy } from "../history/copies/conversationCopies.ts";
-import { readableBy, visibleHistory, type HistoryReader } from "../history/visibleHistory.ts";
+import {
+  chosenSessions,
+  readableBy,
+  visibleHistory,
+  type HistoryReader,
+} from "../history/visibleHistory.ts";
 import { pricedUsage } from "./pricedUsage.ts";
 import { wholeCosts } from "./sessionTotals.ts";
 import { bucketMillis } from "./usageCounter.ts";
@@ -52,11 +57,7 @@ const usageReport = Effect.fnUntraced(function* (
     day: sql`to_char(${local},'YYYY-MM-DD')`,
   };
 
-  const chosenSessions = [
-    filters.project !== undefined && sql`s.project is not distinct from ${filters.project}::text`,
-    filters.machine !== undefined && sql`s.machine=${filters.machine}`,
-    filters.agent !== undefined && sql`s.tool=${filters.agent}`,
-  ].filter((condition) => condition !== false);
+  const chosen = chosenSessions(sql, filters);
 
   const chosenModel =
     filters.model === undefined ? [] : [sql`u.model is not distinct from ${filters.model}::text`];
@@ -72,7 +73,7 @@ const usageReport = Effect.fnUntraced(function* (
       sql`u.start>=(${from}::date - 1)::timestamp at time zone 'UTC'`,
       sql`u.start<(${to}::date + 2)::timestamp at time zone 'UTC'`,
       sql`${local}::date between ${from}::date and ${to}::date`,
-      ...chosenSessions,
+      ...chosen,
       ...chosenModel,
     ])}`;
 
@@ -87,7 +88,7 @@ const usageReport = Effect.fnUntraced(function* (
         select 1 from retained_history_sessions s join history_usage u using(owner,session)
         where s.claude_collector=c.machine
           and u.start + make_interval(secs => ${bucketMillis / 1000}) <= c.observed_at
-          and ${sql.and([visible, ...chosenSessions, ...chosenModel])}
+          and ${sql.and([visible, ...chosen, ...chosenModel])}
       )`;
 
   const [{ totals, series, topSessions, uncounted, claudeUsageMayBeIncompleteBefore }] =
@@ -142,7 +143,7 @@ const usageReport = Effect.fnUntraced(function* (
       ) from top) as "topSessions",
       (${claudeCoverage}) as "claudeUsageMayBeIncompleteBefore",
       (select count(*)::int from retained_history_sessions s
-        where ${sql.and([visible, sql`not s.counted`, ...chosenSessions])}) as uncounted`.pipe(
+        where ${sql.and([visible, sql`not s.counted`, ...chosen])}) as uncounted`.pipe(
       Effect.flatMap(decodeReport),
     );
 

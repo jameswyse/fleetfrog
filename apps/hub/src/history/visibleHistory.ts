@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import type { ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
+import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const denied = new Denied();
@@ -20,6 +21,17 @@ export function readableBy(
 ) {
   return sql`${sql(session)}.owner=${owner}
     ${projects === "all" ? sql`` : sql`and ${sql(session)}.required_projects <@ ${projects}::text[]`}`;
+}
+
+export function chosenSessions(
+  sql: SqlClient.SqlClient,
+  { project, machine, agent }: Pick<UsageFilters, "project" | "machine" | "agent">,
+) {
+  return [
+    project !== undefined && sql`s.project is not distinct from ${project}::text`,
+    machine !== undefined && sql`s.machine=${machine}`,
+    agent !== undefined && sql`s.tool=${agent}`,
+  ].filter((condition) => condition !== false);
 }
 
 export function isMainSession(sql: SqlClient.SqlClient, reader: HistoryReader) {

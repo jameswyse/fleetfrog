@@ -22,6 +22,7 @@ import {
   VisibleMachine,
 } from "@fleetfrog/protocol/projects";
 
+import { activityOperation } from "./activityOperation.ts";
 import { PlanLimitsDenied, Unconfirmed } from "./clientFailure.ts";
 import { countLibraryItems, libraryOperations } from "./libraryOperations.ts";
 import {
@@ -498,5 +499,6 @@ export const operations = [
       };
     }),
   ),
+  activityOperation,
   ...libraryOperations,
 ];
