@@ -19,7 +19,7 @@ const measured = (offset: number) => ({
   usage: {
     cpuUsedShare: 0.42,
     memoryUsedBytes: null,
-    disk: null,
+    disks: [],
     loadAverage: [1, 2, 3] as const,
     sampledAt: minute(offset),
   },

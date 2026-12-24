@@ -1,5 +1,6 @@
 import { DateTime, Schema } from "effect";
 
+import { diskShare } from "@fleetfrog/protocol/domain/disk";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
@@ -13,6 +14,7 @@ import { repositoryTotals, type RepositoryTotals } from "../repositories/reposit
 import { costRank } from "../usage/recentCosts.ts";
 import { shortProcessorName } from "./systemFormat.ts";
 
+import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
@@ -20,13 +22,13 @@ import type { RecentCosts } from "../usage/recentCosts.ts";
 export const MachineFilter = Schema.Literals(["online", "offline", "attention"]);
 export type MachineFilter = typeof MachineFilter.Type;
 
-const nearlyFull = 0.9;
+export const isNearlyFull = (share: number | null) => share !== null && share >= 0.9;
 
 interface CurrentReadings {
   readonly cpu: number | null;
   readonly memory: number | null;
   readonly disk: number | null;
-  readonly diskNearlyFull: boolean;
+  readonly nearlyFullDisks: ReadonlyArray<Disk>;
 }
 
 export interface FleetMachine extends CurrentReadings {
@@ -52,17 +54,15 @@ function cellsByMachine({ repositories }: Fleet) {
   );
 }
 
-export function currentReadings({ connection, usage, info }: Machine): CurrentReadings {
-  const shares =
-    connection._tag === "Online" && usage !== null ? usageShares(usage, info.system) : null;
-
-  const disk = shares?.disk ?? null;
+export function currentReadings({ connection, usage, info, diskFigure }: Machine): CurrentReadings {
+  const current = connection._tag === "Online" ? usage : null;
+  const shares = current && usageShares(current, info.system, diskFigure);
 
   return {
     cpu: shares?.cpu ?? null,
     memory: shares?.memory ?? null,
-    disk,
-    diskNearlyFull: disk !== null && disk >= nearlyFull,
+    disk: shares?.disk ?? null,
+    nearlyFullDisks: current?.disks.filter((disk) => isNearlyFull(diskShare(disk))) ?? [],
   };
 }
 
@@ -80,7 +80,9 @@ function describe(machine: Machine, cells: ReadonlyArray<CellSummary>): FleetMac
     ...readings,
     repositories,
     needsAttention:
-      readings.diskNearlyFull || repositories.problems > 0 || machine.update?._tag === "Failed",
+      readings.nearlyFullDisks.length > 0 ||
+      repositories.problems > 0 ||
+      machine.update?._tag === "Failed",
   };
 }
 

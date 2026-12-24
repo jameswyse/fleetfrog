@@ -184,7 +184,7 @@ test(
       const machines = yield* MachineStore;
       assert.match(yield* machines.find(machine), {
         info: { agentRuntime: "node", system: { model: null, kind: null, hypervisor: null } },
-        usage: { disk: { purgeableBytes: 0 }, memoryUsedBytes: null },
+        usage: { disks: [{ purgeableBytes: 0 }], memoryUsedBytes: null },
         trash: [{ worktrees: [], originalPath: path }, { worktrees: [linked] }],
       });
       const checkouts = yield* CheckoutStore;

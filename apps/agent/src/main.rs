@@ -4,6 +4,7 @@ mod audit;
 mod config;
 mod cpu_usage;
 mod discovery;
+mod disks;
 mod files;
 mod folders;
 mod git;
@@ -22,6 +23,7 @@ mod output;
 mod pairing;
 mod paths;
 mod process;
+mod processor;
 mod protocol;
 #[cfg(test)]
 mod repository_tests;

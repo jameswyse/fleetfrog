@@ -17,13 +17,12 @@ use crate::config::{
     AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
     record_policy_defaults,
 };
-use crate::cpu_usage::CpuUsage;
 use crate::folders::create_repository_folder;
 use crate::history::Collector;
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::limits::{self, FailingHomes};
 use crate::log;
-use crate::machine::{read_machine_info, read_system_usage};
+use crate::machine::{UsageReader, read_machine_info, read_system_usage};
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli, HistoryTool,
     HubCommand, Tier, failed,
@@ -459,7 +458,7 @@ async fn run_session(
     config: &AgentConfig,
     stopping: &crate::process::Cancel,
     reports: &PendingReports,
-    cpu: &CpuUsage,
+    usage_reader: &UsageReader,
     failing_limits: &FailingHomes,
 ) -> SessionEnd {
     let client = match unless_stopped(stopping, HubClient::connect(config)).await {
@@ -537,13 +536,13 @@ async fn run_session(
 
     let usage = {
         let client = client.clone();
-        let cpu = cpu.clone();
+        let reader = usage_reader.clone();
 
         tokio::spawn(async move {
             loop {
                 if let Err(error) = client
                     .call(AgentRequest::ReportUsage {
-                        usage: read_system_usage(&cpu).await,
+                        usage: read_system_usage(&reader).await,
                     })
                     .await
                 {
@@ -654,14 +653,14 @@ pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
     }
 
     let reports = PendingReports::default();
-    let cpu = CpuUsage::default();
+    let usage_reader = UsageReader::default();
     let failing_limits = FailingHomes::default();
     let mut delay = FIRST_RETRY_DELAY;
 
     loop {
         let started = Instant::now();
 
-        match run_session(&config, &stopping, &reports, &cpu, &failing_limits).await {
+        match run_session(&config, &stopping, &reports, &usage_reader, &failing_limits).await {
             SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
             _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },

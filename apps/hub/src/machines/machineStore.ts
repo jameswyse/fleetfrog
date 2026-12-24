@@ -1,10 +1,11 @@
 import { createHash } from "node:crypto";
 
-import { Context, DateTime, Duration, Effect, Layer, Option, Schema } from "effect";
+import { Context, DateTime, Duration, Effect, Layer, Option, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import { DiskFigure } from "@fleetfrog/protocol/domain/disk";
 import { HistoryTool, CollectionCounts } from "@fleetfrog/protocol/domain/history";
 import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
@@ -39,6 +40,7 @@ const MachineRow = Schema.Struct({
   archive_folder: Schema.NullOr(Schema.String),
   root_statuses_json: JsonColumn(Schema.Array(ReportedRoot)),
   usage_json: Schema.NullOr(JsonColumn(SystemUsage)),
+  disk_figure_json: JsonColumn(DiskFigure),
   trash_json: JsonColumn(Schema.Array(TrashedCheckout)),
   paired_at: Timestamp,
   last_seen_at: Schema.NullOr(Timestamp),
@@ -57,6 +59,7 @@ export interface MachineRecord {
   readonly archiveFolder: string | null;
   readonly rootStatuses: ReadonlyArray<ReportedRoot>;
   readonly usage: SystemUsage | null;
+  readonly diskFigure: DiskFigure;
   readonly trash: ReadonlyArray<TrashedCheckout>;
   readonly pairedAt: DateTime.Utc;
   readonly lastSeenAt: DateTime.Utc | null;
@@ -74,13 +77,14 @@ const decodeReadings = Schema.decodeUnknownEffect(
 
 const encodeIcon = Schema.encodeSync(JsonColumn(MachineIcon));
 
-const decodeInfo = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ info_json: MachineRow.fields.info_json })),
+const decodeReadingContext = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct(Struct.pick(MachineRow.fields, ["info_json", "disk_figure_json"]))),
 );
 
 const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
 const encodeRoots = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoot)));
+const encodeDiskFigure = Schema.encodeSync(JsonColumn(DiskFigure));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
 const encodeCollectionCounts = Schema.encodeSync(JsonColumn(Schema.Array(CollectionCounts)));
 const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashedCheckout)));
@@ -151,6 +155,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly groupId: MachineGroupId | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly setDiskFigure: (update: {
+      readonly machineId: MachineId;
+      readonly figure: DiskFigure;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly findImage: (id: string) => Effect.Effect<Option.Option<UploadedImage>, StorageError>;
     readonly setDiscoveryRoots: (update: {
       readonly machineId: MachineId;
@@ -194,6 +202,7 @@ export class MachineStore extends Context.Service<
               archiveFolder: row.archive_folder,
               rootStatuses: row.root_statuses_json,
               usage: row.usage_json,
+              diskFigure: row.disk_figure_json,
               trash: row.trash_json,
               pairedAt: row.paired_at,
               lastSeenAt: row.last_seen_at,
@@ -279,8 +288,8 @@ export class MachineStore extends Context.Service<
         }, Effect.asVoid),
         recordUsage: Effect.fn("MachineStore.recordUsage")(function* ({ machineId, usage }) {
           const [machine] =
-            yield* sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId} returning info_json`.pipe(
-              Effect.flatMap(decodeInfo),
+            yield* sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId} returning info_json, disk_figure_json`.pipe(
+              Effect.flatMap(decodeReadingContext),
             );
 
           if (machine === undefined) {
@@ -292,7 +301,7 @@ export class MachineStore extends Context.Service<
           yield* sql`insert into machine_readings ${sql.insert({
             machine_id: machineId,
             at: DateTime.formatIso(at),
-            ...usageShares(usage, machine.info_json.system),
+            ...usageShares(usage, machine.info_json.system, machine.disk_figure_json),
           })} on conflict (machine_id, at) do nothing`;
           yield* sql`delete from machine_readings where machine_id = ${machineId} and at < ${DateTime.formatIso(DateTime.subtract(at, readingsKept))}`;
         }, sql.withTransaction),
@@ -346,6 +355,12 @@ export class MachineStore extends Context.Service<
           updateOne(
             machineId,
             sql`update machines set group_id = ${groupId} where id = ${machineId} returning id`,
+          ),
+        ),
+        setDiskFigure: Effect.fn("MachineStore.setDiskFigure")(({ machineId, figure }) =>
+          updateOne(
+            machineId,
+            sql`update machines set disk_figure_json = ${encodeDiskFigure(figure)} where id = ${machineId} returning id`,
           ),
         ),
         findImage: Effect.fn("MachineStore.findImage")((id) =>

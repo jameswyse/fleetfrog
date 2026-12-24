@@ -27,6 +27,7 @@ const record: MachineRecord = {
   discoveryRoots: ["~/Projects", "~/Code"],
   rootStatuses: [{ path: "~/Projects", status: "Folder" }],
   usage: null,
+  diskFigure: { _tag: "AllDisks" },
   archiveFolder: null,
   trash: [],
   pairedAt: at,

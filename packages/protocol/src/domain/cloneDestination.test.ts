@@ -41,6 +41,7 @@ function machine(options: {
     lastStatusAt: null,
     pairedAt: now,
     usage: null,
+    diskFigure: { _tag: "AllDisks" },
     archiveFolder: null,
     archiveFolderStatus: null,
     update: null,

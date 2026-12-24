@@ -15,6 +15,7 @@ import { AgentUpdate } from "./AgentUpdate.ts";
 import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
+import { MachineDisks } from "./MachineDisks.ts";
 import { MachineFacts, sectionTitle } from "./MachineFacts.ts";
 import { MachineHeader } from "./MachineHeader.ts";
 import { MachineNotices } from "./MachineNotices.ts";
@@ -89,6 +90,7 @@ export const MachinePage = Html.component({
       overview: () => [
         MachineNotices(h, { described, hubVersion: fleet.hubVersion }),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
+        MachineDisks(h, described),
         owner !== null && MachineProjects(h, { key: "projects", props: { owner, machineId } }),
         h.div
           .class("space-y-6 peer-aria-busy/projects:invisible")

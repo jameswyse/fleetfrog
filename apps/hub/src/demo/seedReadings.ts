@@ -40,7 +40,7 @@ export const seedReadings = Effect.fn("seedReadings")(function* ({
   const [latest, ...earlier] = pastTimes(now).map((at) => ({
     machine_id: machineId,
     at: DateTime.formatIso(at),
-    ...usageShares(sampleUsage(spec, at), system),
+    ...usageShares(sampleUsage(spec, at), system, { _tag: "AllDisks" }),
   }));
 
   if (latest !== undefined) {

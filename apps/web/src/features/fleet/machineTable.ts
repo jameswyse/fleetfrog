@@ -5,6 +5,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
+import { diskShare } from "@fleetfrog/protocol/domain/disk";
 
 import {
   detailNote,
@@ -15,6 +16,7 @@ import {
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
 import { describeAgentUpdate } from "./AgentUpdate.ts";
+import { isNearlyFull } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
@@ -23,6 +25,7 @@ import { describeReadingAmount, percent } from "./systemFormat.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
@@ -38,13 +41,24 @@ export const machineColumns = [
   { column: "cost", label: "Cost" },
 ] as const satisfies ReadonlyArray<OverviewColumn<FleetColumn>>;
 
+function nearlyFullNote([disk, ...others]: ReadonlyArray<Disk>) {
+  if (disk === undefined) {
+    return null;
+  }
+
+  return others.length === 0
+    ? `${disk.name} is ${percent.format(diskShare(disk) ?? 0)} full`
+    : `${others.length + 1} disks nearly full`;
+}
+
 function readingCell<M>(
   h: Html.H<M>,
   machine: FleetMachine,
   { reading, compact }: { reading: ReadingMetric; compact: boolean },
 ) {
   const share = machine[reading];
-  const problem = reading === "disk" && machine.diskNearlyFull;
+  const problem = reading === "disk" && isNearlyFull(share);
+  const hidden = reading === "disk" && !problem ? nearlyFullNote(machine.nearlyFullDisks) : null;
 
   return h.span
     .key(reading)
@@ -83,9 +97,13 @@ function readingCell<M>(
                     (problem ? "text-danger" : ""),
                 )
                 .children(
-                  problem && Icon(h, TriangleAlert, "size-3.5"),
+                  (problem || hidden !== null) &&
+                    h.span
+                      .attr("title", hidden ?? undefined)
+                      .children(Icon(h, TriangleAlert, "size-3.5 text-danger")),
                   percent.format(share),
                   problem && h.span.class("sr-only").children("nearly full"),
+                  hidden !== null && h.span.class("sr-only").children(", " + hidden),
                 ),
         ),
       share !== null && Gauge(h, { share, problem }),
@@ -93,9 +111,11 @@ function readingCell<M>(
         !compact &&
         h.span
           .class(
-            "col-span-2 hidden truncate text-[0.8125rem] leading-snug text-ink-muted @min-[64rem]:block",
+            "col-span-2 hidden truncate text-[0.8125rem] leading-snug @min-[64rem]:block " +
+              (hidden === null ? "text-ink-muted" : "text-danger"),
           )
-          .children(describeReadingAmount(machine.machine, reading)),
+          .attr("aria-hidden", hidden === null ? undefined : "true")
+          .children(hidden ?? describeReadingAmount(machine.machine, reading)),
     );
 }
 

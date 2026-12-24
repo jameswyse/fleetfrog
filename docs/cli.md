@@ -152,7 +152,7 @@ FleetFrog links an item to the session that saved it by finding the `SavingToLib
 
 ## Check machines, sessions and usage
 
-`machines` shows each machine's operating system, hardware, free disk space, memory use and whether it's online. The disk is the one that holds the home folder of the user running the agent. A machine that is offline keeps its last reading, with the time it was taken.
+`machines` shows each machine's operating system, hardware, memory use, space on each disk and whether it's online. `usage.disks` lists every ZFS pool and local disk on Linux, and the startup disk on a Mac. `holdsHome` marks the one with the home folder of the user running the agent. A machine that is offline keeps its last reading, with the time it was taken.
 
 ```bash
 fleetfrog-cli machines

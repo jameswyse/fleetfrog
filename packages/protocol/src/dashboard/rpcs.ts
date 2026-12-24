@@ -12,6 +12,7 @@ import {
 } from "../domain/activity.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
+import { DiskFigure } from "../domain/disk.ts";
 import { FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import { HistoryTool } from "../domain/history.ts";
@@ -252,6 +253,10 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetMachineGroup", {
     payload: { machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) },
+    error: MachineNotFound,
+  }),
+  Rpc.make("SetMachineDiskFigure", {
+    payload: { machineId: MachineId, figure: DiskFigure },
     error: MachineNotFound,
   }),
   Rpc.make("ArrangeMachineGroups", { payload: { groupIds: Schema.Array(MachineGroupId) } }),
