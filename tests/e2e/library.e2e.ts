@@ -58,6 +58,10 @@ async function addItem(
   await expect(screen.getByRole("heading", { name: title })).toBeVisible();
 }
 
+async function itemIdFromAddress(browser: Browser) {
+  return /\/library\/([\da-f-]+)/u.exec(await browser.url())?.[1] ?? "";
+}
+
 testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
@@ -143,10 +147,6 @@ async function connectReader({
   const token = await screen.getByRole("textbox", { name: "Token" }).inputValue();
 
   return { address, token };
-}
-
-async function itemIdFromAddress(browser: Browser) {
-  return /\/library\/([\da-f-]+)/u.exec(await browser.url())?.[1] ?? "";
 }
 
 const attack = "parent.postMessage('attack', '*')";

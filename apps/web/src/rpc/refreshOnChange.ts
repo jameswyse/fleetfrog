@@ -11,20 +11,29 @@ export const refreshOnChange = Layer.effectDiscard(
   Effect.gen(function* () {
     const { watch } = yield* Hub;
     const { idle } = yield* OwnerClient;
-    const refreshing = yield* FiberMap.make<ChangeTopic>();
 
-    const refresh = (topic: ChangeTopic) =>
-      FiberMap.run(refreshing, topic, idle.pipe(Effect.andThen(Reactivity.invalidate([topic]))), {
-        onlyIfMissing: true,
-      });
+    const refreshes = Stream.unwrap(
+      Effect.gen(function* () {
+        const refreshing = yield* FiberMap.make<ChangeTopic>();
 
-    yield* whileVisible(watch((rpc) => rpc.WatchChanges())).pipe(
-      Stream.runForEach((notice) =>
-        notice._tag === "Ready"
-          ? Effect.forEach(notice.value, refresh, { discard: true })
-          : Effect.void,
-      ),
-      Effect.forkScoped,
+        const refresh = (topic: ChangeTopic) =>
+          FiberMap.run(
+            refreshing,
+            topic,
+            idle.pipe(Effect.andThen(Reactivity.invalidate([topic]))),
+            { onlyIfMissing: true },
+          );
+
+        return watch((rpc) => rpc.WatchChanges()).pipe(
+          Stream.tap((notice) =>
+            notice._tag === "Ready"
+              ? Effect.forEach(notice.value, refresh, { discard: true })
+              : Effect.void,
+          ),
+        );
+      }),
     );
+
+    yield* whileVisible(refreshes).pipe(Stream.runDrain, Effect.forkScoped);
   }),
 );

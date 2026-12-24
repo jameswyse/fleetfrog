@@ -16,7 +16,7 @@ export const recordsOf = { owner: Schema.String, projectId: RecordTarget.fields.
 const options = {
   args: recordsOf,
   error: ClientError,
-  staleTime: "30 seconds",
+  ...pushed,
   refetchInterval: "30 seconds",
   idleTimeToLive: "30 seconds",
   reactivityKeys: () => ["saves"] as const,

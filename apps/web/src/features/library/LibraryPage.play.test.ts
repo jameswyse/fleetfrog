@@ -1,5 +1,6 @@
 import { Effect, Layer, Ref, Schema, SubscriptionRef } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -105,7 +106,22 @@ const openPage = Effect.fnUntraced(function* (
 
   yield* TestHost.settle;
 
-  return { play, hub, preferences, follow, visit, back, address: () => history.entries().at(-1) };
+  const change = Effect.fnUntraced(function* (items: ReadonlyArray<ReturnType<typeof savedItem>>) {
+    yield* Ref.set(hub.items, items);
+    yield* Reactivity.invalidate(["saves"]).pipe(Effect.provide(context));
+    yield* TestHost.settle;
+  });
+
+  return {
+    play,
+    hub,
+    preferences,
+    follow,
+    visit,
+    back,
+    change,
+    address: () => history.entries().at(-1),
+  };
 });
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
@@ -137,7 +153,7 @@ test(
         savedItem(7, { title: "Pump costs", kind: "document", files: [savedFile("costs.md")] }),
       ];
 
-      const { play, follow, address } = yield* openPage(
+      const { play, follow, change, address } = yield* openPage(
         AppRoute.Library({ search: { type: "documents" } }),
         { items },
       );
@@ -147,6 +163,13 @@ test(
       yield* TestHost.settle;
       yield* follow(link("Pump report"));
       yield* play.expect(Locator.text("1 of 3")).toExist();
+
+      yield* change([
+        ...items,
+        savedItem(8, { title: "Pump rota", kind: "document", files: [savedFile("rota.md")] }),
+      ]);
+      yield* play.expect(Locator.text("1 of 3")).toExist();
+      yield* change(items);
       yield* follow(link("Next item"));
       assert.equal(address(), `/library/${itemId(6)}`);
       yield* play.expect(Locator.text("2 of 3")).toExist();

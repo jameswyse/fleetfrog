@@ -116,7 +116,7 @@ export class ReadItem extends Query.Service<ReadItem>()("Library/item", {
   ...options,
   args: { owner: Schema.String, ...LibraryRead.Item.fields },
   success: LibraryItem,
-  staleTime: "30 seconds",
+  ...pushed,
   refetchInterval: "30 seconds",
   reactivityKeys: () => ["saves"],
 }) {
@@ -129,8 +129,7 @@ export class ReadNeighbours extends Query.Service<ReadNeighbours>()("Library/nei
   ...options,
   args: { ...listing, item: LibraryRead.Item.fields.item },
   success: LibraryNeighbours,
-  ...pushed,
-  reactivityKeys: () => ["saves"],
+  ...pushedUntilSearched,
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, filter, sort, item }) =>

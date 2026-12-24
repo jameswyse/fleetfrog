@@ -47,14 +47,16 @@ export class ChangeNotices extends Context.Service<
 
     return {
       publish: (owner, topics) =>
-        Effect.sync(() => {
-          for (const page of pages) {
-            if (page.owner === owner && topics.length > 0) {
-              topics.forEach((topic) => page.untold.add(topic));
-              page.changed.openUnsafe();
-            }
-          }
-        }),
+        topics.length === 0
+          ? Effect.void
+          : Effect.sync(() => {
+              for (const page of pages) {
+                if (page.owner === owner) {
+                  topics.forEach((topic) => page.untold.add(topic));
+                  page.changed.openUnsafe();
+                }
+              }
+            }),
       watch: (owner) =>
         Stream.unwrap(
           openPage(owner).pipe(

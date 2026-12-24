@@ -25,6 +25,7 @@ const setup = Effect.gen(function* () {
   const fetches = yield* Queue.unbounded<Deferred.Deferred<number>>();
   const told = yield* Queue.unbounded<void>();
   const shown = yield* Queue.unbounded<number>();
+  const visibility = Query.makeSignal(true);
 
   const watch: typeof hub.watch = (open) =>
     hub.watch(open).pipe(Stream.tap(() => Queue.offer(told, undefined)));
@@ -55,7 +56,14 @@ const setup = Effect.gen(function* () {
       ),
       Query.layer(),
       refreshOnChange,
-    ).pipe(Layer.provide([client, Reactivity.layer, Layer.mock(Hub, { watch })])),
+    ).pipe(
+      Layer.provide([
+        client,
+        Reactivity.layer,
+        Layer.mock(Hub, { watch }),
+        Layer.succeed(Query.Visibility, visibility),
+      ]),
+    ),
   );
 
   yield* CountSaves.changes({}).pipe(
@@ -78,7 +86,7 @@ const setup = Effect.gen(function* () {
 
   const nextFetch = TestClock.adjust("1 second").pipe(
     Effect.andThen(Queue.poll(fetches)),
-    Effect.repeat({ until: Option.isSome }),
+    Effect.repeat({ until: Option.isSome, times: 2 }),
     Effect.flatMap(Effect.fromOption),
   );
 
@@ -87,7 +95,7 @@ const setup = Effect.gen(function* () {
     assert.equal(yield* Queue.take(shown), value);
   });
 
-  return { tell, load, fetches, shown };
+  return { tell, load, fetches, shown, visibility };
 });
 
 test(
@@ -119,6 +127,25 @@ test(
       yield* load(2);
       yield* TestClock.adjust("1 second");
       assert.equal(yield* Queue.size(fetches), 0);
+    }),
+  ),
+);
+
+test(
+  "a change that waits for a slow load is left until the page is visible again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { tell, load, fetches, shown, visibility } = yield* setup;
+      const slow = yield* Queue.take(fetches);
+      yield* tell;
+      visibility.set(false);
+      yield* Deferred.succeed(slow, 1);
+      assert.equal(yield* Queue.take(shown), 1);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(yield* Queue.size(fetches), 0);
+
+      visibility.set(true);
+      yield* load(2);
     }),
   ),
 );
