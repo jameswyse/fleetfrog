@@ -52,6 +52,7 @@ test(
       }
 
       assert.contains(results[1]?.errors ?? "", "session: Required");
+      assert.contains(results[2]?.errors ?? "", "Did you mean --session?");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -76,6 +77,17 @@ test(
         assert(option);
         assert.equal(option.match(/\d+/)?.[0] ?? null, largest?.toString() ?? null);
       }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a command's help lists the values a flag accepts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { output } = yield* run(["history-usage", "--help"]);
+      const option = output.split("\n").find((line) => line.includes("--by"));
+      assert.contains(option ?? "", "Use agent, model, project, machine or day.");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
