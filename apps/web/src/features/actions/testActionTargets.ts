@@ -180,6 +180,7 @@ export const fleet: RepositoryFleet = {
   hubVersion: "1.0.0",
   newerVersion: null,
   failedBackup: null,
+  githubTokenRejected: false,
   groups: [],
   machines: [machine],
   repositories: [repository],

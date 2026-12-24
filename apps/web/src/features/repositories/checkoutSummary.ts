@@ -2,13 +2,7 @@ import { conflictedFiles } from "@fleetfrog/protocol/domain/checkout";
 
 import { mergeProof } from "../branches/branchTidying.ts";
 
-import type {
-  Checkout,
-  Head,
-  Operation,
-  PullRequest,
-  Upstream,
-} from "@fleetfrog/protocol/domain/checkout";
+import type { Checkout, Head, Operation, Upstream } from "@fleetfrog/protocol/domain/checkout";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 export type CheckoutSummary =
@@ -26,7 +20,6 @@ export type CheckoutSummary =
       readonly upstream: "tracking" | "none" | "gone";
       readonly merged: boolean;
       readonly remoteMoved: boolean;
-      readonly pullRequest: PullRequest | null;
       readonly hasChanges: boolean;
       readonly outOfSync: boolean;
     };
@@ -88,10 +81,6 @@ export function summariseCheckout(checkout: Checkout): CheckoutSummary {
     upstream: upstreamState,
     merged,
     remoteMoved,
-    pullRequest:
-      head._tag === "Branch"
-        ? (checkout.github?.pullRequests.find((pull) => pull.branch === head.name) ?? null)
-        : null,
     hasChanges: changed + untracked > 0,
     outOfSync: ahead + behind > 0 || (upstreamState === "gone" && !merged) || remoteMoved,
   };

@@ -82,7 +82,11 @@ export const FleetHandlers = FleetRpcs.toLayer(
 
               return isSignedInAdmin(viewer)
                 ? changes
-                : Stream.map(changes, (change) => ({ ...change, failedBackup: null }));
+                : Stream.map(changes, (change) => ({
+                    ...change,
+                    failedBackup: null,
+                    githubTokenRejected: false,
+                  }));
             }),
           ),
         ).pipe(streamStorage),
