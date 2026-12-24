@@ -35,7 +35,7 @@ test("each filter counts what choosing it would show alongside the other filters
   const described = describeCounts(rows, { type: "images", projects: [orchard] }, places, null);
   assert.equal(described.found, 3);
   assert.deepEqual(counts(described.projects), { "No project": 16, Orchard: 3, Workshop: 0 });
-  assert.deepEqual(counts(described.machines), { "No machine": 0, Studio: 3 });
+  assert.deepEqual(counts(described.machines), { Studio: 3, "Unknown machine": 0 });
   assert.deepEqual(counts(described.types), { All: 7, Documents: 4, Images: 3, "3D models": 0 });
 });
 

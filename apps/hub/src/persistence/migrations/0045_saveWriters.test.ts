@@ -1,0 +1,80 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { UserId } from "@fleetfrog/protocol/domain/user";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { SaveWriters } from "../../history/saveWriters.ts";
+import { recordSource } from "../../projects/recordSource.ts";
+import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
+
+const owner = UserId.make(randomUUID());
+const projectId = randomUUID();
+const session = randomUUID();
+const title = "Lid revision seven fits the plug";
+const savedAt = "2026-09-01T10:00:00Z";
+
+const upgrade = upgradedTestDatabase(
+  "0045_saveWriters",
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`insert into users(id,email,display_name,role,created_at)
+      values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
+    yield* sql`insert into projects(owner,project_id,saved) values(${owner},${projectId},'{}')`;
+    yield* sql`insert into project_records
+      (owner,project_id,command_id,series,recorded_by,kind,title,recorded_at)
+      values (${owner},${projectId},gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'result',${title},${savedAt}),
+        (${owner},${projectId},gen_random_uuid(),gen_random_uuid(),null,'result',${title},${savedAt})`;
+    yield* sql`insert into history_sessions ${sql.insert({
+      owner,
+      session,
+      machine: "shed",
+      source_tool: "claude-code",
+      source_session: randomUUID(),
+      events: 1,
+      target: 1,
+      read_events: 1,
+      started_at: savedAt,
+      active_at: savedAt,
+    })}`;
+    yield* sql`insert into history_events ${sql.insert({
+      owner,
+      session,
+      ordinal: 0,
+      kind: "call",
+      body: JSON.stringify({ title }),
+      details: JSON.stringify({ kind: "call", at: savedAt, call: "one", name: "record" }),
+    })}`;
+  }),
+);
+
+test(
+  "records saved by clients before an upgrade are linked to their sessions after it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* SaveWriters.use(({ findWriters }) => findWriters).pipe(
+        Effect.provide(SaveWriters.layer),
+      );
+      const sql = yield* SqlClient.SqlClient;
+
+      const source = yield* recordSource(
+        CurrentCaller.of({
+          _tag: "Owner",
+          owner,
+          projects: Effect.succeed("all"),
+          history: Effect.succeed("all"),
+          write: Effect.void,
+        }),
+      );
+
+      const records = yield* sql`select ${source}->>'session' as session
+        from project_records r order by sequence`;
+
+      assert.deepEqual(records, [{ session }, { session: null }]);
+    }).pipe(Effect.provide(upgrade)),
+  ),
+);
