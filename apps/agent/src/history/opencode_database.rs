@@ -1,0 +1,358 @@
+use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, LazyLock};
+
+use rusqlite::{Connection, ErrorCode, Row, Statement, params};
+use serde_json::{Value, json};
+
+use super::content::instant;
+use super::long_rows::LongRow;
+use super::sources::{ACTIVE_FOR, SessionFile, SessionKey, Source, hashed_key};
+use super::sqlite::{self, Readings};
+use crate::paths;
+use crate::protocol::{HistoryTool, Recording};
+use crate::sha256_hex;
+use crate::time::Utc;
+
+const PAGE_MESSAGES: usize = 256;
+const PAGE_BYTES: usize = 4 * 1024 * 1024;
+const LONG_DATA: usize = 8 * 1024 * 1024;
+
+const SESSIONS: &str = "
+    select s.id, s.parent_id, s.fork_session_id, s.directory, s.title, s.version,
+           s.time_created, s.time_updated, e.seq,
+           (select m.time_created from session_message m
+             where m.session_id = s.id order by m.seq desc limit 1)
+      from session_v2 s join event_sequence e on e.aggregate_id = s.id";
+
+const MESSAGES: &str = "
+    select seq, id, type,
+           case when type in ('user', 'assistant', 'synthetic', 'skill', 'compaction', 'idle')
+                then data end
+      from session_message where session_id = ?1 and seq >= ?2 order by seq";
+
+const PARTS: &str = "
+    select data from session_part
+     where message_id = ?1 and type in ('text', 'tool') order by ordinal";
+
+const HAS_PARTS: &str =
+    "select exists(select 1 from sqlite_schema where type = 'table' and name = 'session_part')";
+
+const LAST_STEP: &str = "
+    select max(seq) from session_message
+     where session_id = ?1 and type in ('assistant', 'compaction', 'idle')";
+
+const MESSAGES_BEFORE: &str =
+    "select count(*) from session_message where session_id = ?1 and seq < ?2";
+
+#[derive(Debug)]
+pub(super) struct Session {
+    database: PathBuf,
+    id: String,
+    pub parent: Option<String>,
+    pub forked_from: Option<String>,
+    pub copied_before: Option<Utc>,
+    pub original_is_held: bool,
+    pub folder: String,
+    pub title: Option<String>,
+    version: String,
+    revision: u64,
+    changed: i64,
+}
+
+fn session(database: &Path, row: &Row) -> rusqlite::Result<Session> {
+    let created: i64 = row.get(6)?;
+    let updated: i64 = row.get(7)?;
+    let last_message: Option<i64> = row.get(9)?;
+    let forked_from: Option<String> = row.get(2)?;
+
+    Ok(Session {
+        database: database.to_path_buf(),
+        id: row.get(0)?,
+        parent: row.get(1)?,
+        copied_before: forked_from
+            .is_some()
+            .then(|| instant(&json!(created)))
+            .flatten(),
+        forked_from,
+        original_is_held: false,
+        folder: row.get(3)?,
+        title: row.get(4)?,
+        version: row.get(5)?,
+        revision: row.get(8)?,
+        changed: last_message.map_or(updated, |last| last.max(updated)),
+    })
+}
+
+fn sessions(db: &Connection, path: &Path) -> rusqlite::Result<Vec<Arc<Session>>> {
+    let mut found = db
+        .prepare(SESSIONS)?
+        .query_map([], |row| session(path, row))?
+        .collect::<Result<Vec<_>, _>>()?;
+    let ids: HashSet<String> = found.iter().map(|session| session.id.clone()).collect();
+
+    for session in &mut found {
+        session.original_is_held = session
+            .forked_from
+            .as_ref()
+            .is_some_and(|original| ids.contains(original));
+    }
+
+    Ok(found.into_iter().map(Arc::new).collect())
+}
+
+pub(super) fn session_key(id: &str) -> String {
+    hashed_key(&format!("fleetfrog:opencode:{id}"))
+}
+
+impl Session {
+    fn file(self: &Arc<Self>) -> Option<SessionFile> {
+        let now = Utc::now().millis();
+        let active_for = ACTIVE_FOR.as_millis() as i64;
+
+        Some(SessionFile {
+            path: format!("{}#{}", self.database.to_str()?, self.id),
+            key: SessionKey {
+                tool: HistoryTool::Opencode,
+                recording: Recording {
+                    session: session_key(&self.id),
+                    subagent: None,
+                },
+            },
+            size: self.revision + 1,
+            modified: self.changed.saturating_mul(1_000_000),
+            changed: 0,
+            inode: 0,
+            active: now.saturating_sub(self.changed) < active_for,
+            source: Source::Opencode(self.clone()),
+        })
+    }
+
+    pub(super) fn messages_before(&self, end: u64) -> io::Result<u64> {
+        sqlite::open(&self.database)
+            .and_then(|db| db.query_row(MESSAGES_BEFORE, params![self.id, end], |row| row.get(0)))
+            .map_err(failure)
+    }
+
+    pub(super) fn last_message(&self, end: u64) -> io::Result<String> {
+        let mut messages = Messages::open(self, end.saturating_sub(1), false)?;
+
+        Ok(messages
+            .next()?
+            .map(|message| digest(&message.row))
+            .unwrap_or_default())
+    }
+}
+
+pub(super) fn digest(message: &Value) -> String {
+    sha256_hex(message.to_string().as_bytes())
+}
+
+fn data_folders() -> impl Iterator<Item = PathBuf> {
+    let configured = std::env::var_os("XDG_DATA_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from);
+
+    configured
+        .into_iter()
+        .chain([PathBuf::from(paths::home()).join(".local/share")])
+        .map(|folder| folder.join("opencode"))
+}
+
+fn databases() -> BTreeSet<PathBuf> {
+    let configured = std::env::var_os("OPENCODE_DB")
+        .filter(|path| !path.is_empty() && path != ":memory:")
+        .and_then(|path| Some(data_folders().next()?.join(path)));
+
+    configured
+        .into_iter()
+        .chain(data_folders().map(|folder| folder.join("opencode.db")))
+        .filter_map(|path| path.canonicalize().ok())
+        .filter(|path| path.is_file())
+        .collect()
+}
+
+pub(super) fn sessions_in(database: &Path) -> Vec<SessionFile> {
+    static SESSIONS: LazyLock<Readings<Vec<Arc<Session>>>> = LazyLock::new(Readings::default);
+
+    SESSIONS
+        .read(database, |db| sessions(db, database))
+        .ok()
+        .or_else(|| SESSIONS.last(database))
+        .iter()
+        .flat_map(|sessions| sessions.iter().filter_map(Session::file))
+        .collect()
+}
+
+pub(super) fn list() -> Vec<SessionFile> {
+    databases()
+        .iter()
+        .flat_map(|database| sessions_in(database))
+        .collect()
+}
+
+pub(super) struct Message {
+    pub seq: u64,
+    pub row: Value,
+}
+
+pub(super) struct Messages<'a> {
+    db: Connection,
+    session: &'a Session,
+    next: u64,
+    has_parts: bool,
+    waits_for_last_step: bool,
+    page: VecDeque<Message>,
+    is_finished: bool,
+}
+
+fn failure(error: rusqlite::Error) -> io::Error {
+    match error.sqlite_error_code() {
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => io::ErrorKind::ResourceBusy,
+        _ => io::ErrorKind::InvalidData,
+    }
+    .into()
+}
+
+fn decode(data: &[u8]) -> Value {
+    if data.len() <= LONG_DATA {
+        return serde_json::from_slice(data).unwrap_or_default();
+    }
+
+    let mut long = LongRow::default();
+
+    long.push(data);
+    long.finish()
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or_default()
+}
+
+fn is_unfinished(message: &Value) -> bool {
+    let data = &message["data"];
+
+    match message["type"].as_str() {
+        Some("assistant") => data["time"]["completed"].is_null(),
+        Some("compaction") => data["status"] == "running",
+        _ => false,
+    }
+}
+
+impl<'a> Messages<'a> {
+    pub(super) fn open(
+        session: &'a Session,
+        from: u64,
+        waits_for_last_step: bool,
+    ) -> io::Result<Self> {
+        let db = sqlite::open(&session.database).map_err(failure)?;
+        let has_parts = db
+            .query_row(HAS_PARTS, [], |row| row.get(0))
+            .map_err(failure)?;
+
+        Ok(Self {
+            db,
+            session,
+            next: from,
+            has_parts,
+            waits_for_last_step,
+            page: VecDeque::new(),
+            is_finished: false,
+        })
+    }
+
+    pub(super) fn next(&mut self) -> io::Result<Option<Message>> {
+        if self.page.is_empty() && !self.is_finished {
+            self.read_page().map_err(failure)?;
+        }
+
+        Ok(self.page.pop_front())
+    }
+
+    fn read_page(&mut self) -> rusqlite::Result<()> {
+        let snapshot = self.db.unchecked_transaction()?;
+        let id = &self.session.id;
+        let last_step: Option<u64> = snapshot
+            .prepare(LAST_STEP)?
+            .query_one([id], |row| row.get(0))?;
+        let mut parts = if self.has_parts {
+            Some(snapshot.prepare(PARTS)?)
+        } else {
+            None
+        };
+        let mut messages = snapshot.prepare(MESSAGES)?;
+        let mut rows = messages.query(params![id, self.next])?;
+        let mut bytes = 0;
+
+        while let Some(row) = rows.next()? {
+            let (message, read) = message(self.session, row, parts.as_mut())?;
+
+            if self.waits_for_last_step
+                && Some(message.seq) == last_step
+                && is_unfinished(&message.row)
+            {
+                break;
+            }
+
+            self.next = message.seq + 1;
+            self.page.push_back(message);
+            bytes += read;
+
+            if self.page.len() == PAGE_MESSAGES || bytes >= PAGE_BYTES {
+                return Ok(());
+            }
+        }
+
+        self.is_finished = true;
+        Ok(())
+    }
+}
+
+fn message(
+    session: &Session,
+    row: &Row,
+    parts: Option<&mut Statement>,
+) -> rusqlite::Result<(Message, usize)> {
+    let id: String = row.get(1)?;
+    let kind: String = row.get(2)?;
+    let data = row.get_ref(3)?.as_str_or_null()?.unwrap_or_default();
+    let mut bytes = data.len();
+    let mut data = decode(data.as_bytes());
+
+    if let Some(parts) = parts.filter(|_| kind == "assistant" && data.is_object()) {
+        let mut content = Vec::new();
+        let mut rows = parts.query([&id])?;
+
+        while let Some(row) = rows.next()? {
+            let part = row.get_ref(0)?.as_str()?;
+
+            bytes += part.len();
+            content.push(decode(part.as_bytes()));
+        }
+        if let Some(inline) = data["content"].as_array_mut() {
+            content.append(inline);
+        }
+        data["content"] = Value::Array(content);
+    }
+
+    let message = Message {
+        seq: row.get(0)?,
+        row: json!({"type":kind,"id":id,"version":session.version,"data":data}),
+    };
+
+    Ok((message, bytes))
+}
+
+#[cfg(test)]
+pub(super) fn example(home: &crate::test_support::Sandbox) -> SessionFile {
+    let database = PathBuf::from(home.path("opencode.db"));
+    let original = session_key("ses_d56ce50b2ffeZANtbP2PZuEaa9");
+
+    Connection::open(&database)
+        .unwrap()
+        .execute_batch(include_str!("../../tests/fixtures/activity/opencode.sql"))
+        .unwrap();
+    sessions_in(&database)
+        .into_iter()
+        .find(|file| file.key.recording.session == original)
+        .unwrap()
+}

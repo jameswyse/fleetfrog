@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::grok;
+use super::{grok, opencode_database};
 use crate::config::is_uuid;
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
@@ -12,12 +12,19 @@ use crate::time::Utc;
 
 const CODEX_EXTENSIONS: [&str; 4] = [".jsonl", ".jsonl.gz", ".jsonl.zst", ".jsonl.zstd"];
 const SUBAGENT_ID_LENGTH: usize = 256;
-const ACTIVE_FOR: Duration = Duration::from_secs(10 * 60);
+pub(super) const ACTIVE_FOR: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SessionKey {
     pub tool: HistoryTool,
     pub recording: Recording,
+}
+
+#[derive(Clone, Debug)]
+pub(super) enum Source {
+    Log,
+    GrokBuild(Arc<grok::Session>),
+    Opencode(Arc<opencode_database::Session>),
 }
 
 #[derive(Clone, Debug)]
@@ -29,12 +36,26 @@ pub struct SessionFile {
     pub changed: i64,
     pub inode: u64,
     pub active: bool,
-    pub(super) grok: Option<Arc<grok::Session>>,
+    pub(super) source: Source,
 }
 
 impl SessionFile {
     pub fn is_compressed(&self) -> bool {
         !self.path.ends_with(".jsonl")
+    }
+
+    pub(super) fn grok(&self) -> Option<&grok::Session> {
+        match &self.source {
+            Source::GrokBuild(session) => Some(session),
+            _ => None,
+        }
+    }
+
+    pub(super) fn opencode(&self) -> Option<&opencode_database::Session> {
+        match &self.source {
+            Source::Opencode(session) => Some(session),
+            _ => None,
+        }
     }
 }
 
@@ -65,6 +86,11 @@ fn layout(tool: HistoryTool) -> Layout {
             variable: Some("PI_CODING_AGENT_DIR"),
             home: ".pi/agent",
             folders: &["sessions"],
+        },
+        HistoryTool::Opencode => Layout {
+            variable: None,
+            home: ".local/share/opencode",
+            folders: &[],
         },
         HistoryTool::ClaudeCode => Layout {
             variable: Some("CLAUDE_CONFIG_DIR"),
@@ -204,7 +230,7 @@ pub(super) fn session_file(
     path: PathBuf,
     tool: HistoryTool,
     recording: Recording,
-    grok: Option<Arc<grok::Session>>,
+    source: Source,
 ) -> Option<SessionFile> {
     let metadata = path.symlink_metadata().ok()?;
     if !metadata.is_file() {
@@ -223,7 +249,7 @@ pub(super) fn session_file(
         changed: metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec(),
         inode: metadata.ino(),
         active,
-        grok,
+        source,
     })
 }
 
@@ -234,6 +260,7 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
         HistoryTool::Deepseek => super::deepseek::recording,
         HistoryTool::Pi => super::pi::recording,
         HistoryTool::GrokBuild => return grok::list(root),
+        HistoryTool::Opencode => return Vec::new(),
     };
     let mut files = Vec::new();
     let mut folders = vec![root.to_path_buf()];
@@ -247,7 +274,7 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
                     if let Ok(relative) = path.strip_prefix(root)
                         && let Some(id) = recording(relative)
                     {
-                        files.extend(session_file(path, tool, id, None));
+                        files.extend(session_file(path, tool, id, Source::Log));
                     }
                 }
                 _ => (),
@@ -261,10 +288,12 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
 pub fn list(tools: &[HistoryTool]) -> Vec<SessionFile> {
     let mut files: Vec<SessionFile> = tools
         .iter()
-        .flat_map(|&tool| {
-            session_folders(tool)
-                .into_iter()
-                .flat_map(move |folder| read_folder(&folder, tool))
+        .flat_map(|&tool| match tool {
+            HistoryTool::Opencode => opencode_database::list(),
+            _ => session_folders(tool)
+                .iter()
+                .flat_map(|folder| read_folder(folder, tool))
+                .collect(),
         })
         .collect();
 

@@ -49,6 +49,7 @@ test("each filter counts what choosing it would show alongside the other filters
     DeepSeek: 0,
     "Grok Build": 0,
     Pi: 0,
+    OpenCode: 0,
   });
 });
 

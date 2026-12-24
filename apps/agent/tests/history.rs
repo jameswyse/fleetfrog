@@ -1916,6 +1916,265 @@ async fn pi_leaves_out_private_content_and_names_the_provider_a_model_was_reache
     assert_eq!(events[6]["background"], true);
 }
 
+const OPENCODE: &str = include_str!("fixtures/activity/opencode.sql");
+const OPENCODE_DATABASE: &str = ".local/share/opencode/opencode.db";
+const OPENCODE_SESSION: &str = "ses_d56ce50b2ffeZANtbP2PZuEaa9";
+const OPENCODE_SUBAGENT: &str = "ses_d56ce4ae1ffefoJOfk9ZIwEx2Y";
+const OPENCODE_FORK: &str = "ses_d56ce404affe8rwpsFsr8F2rd2";
+
+fn opencode_key(id: &str) -> &'static str {
+    match id {
+        OPENCODE_SESSION => "ce7e24b0-3087-8b69-abf8-c3f25e1dfece",
+        OPENCODE_SUBAGENT => "20d2bf4b-1897-8ee1-87c6-023c599d2778",
+        OPENCODE_FORK => "badaf1e4-15c6-88a9-8800-bda1b1bf93fe",
+        _ => panic!("{id} has no recorded key"),
+    }
+}
+
+fn opencode_database(world: &World, path: &str) -> rusqlite::Connection {
+    let path = world.path(path);
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.pragma_update(None, "journal_mode", "wal").unwrap();
+    db.execute_batch(OPENCODE).unwrap();
+    db
+}
+
+fn forget_opencode_session(db: &rusqlite::Connection, id: &str) {
+    db.execute_batch(&format!(
+        "delete from session_part where session_id='{id}';
+         delete from session_message where session_id='{id}';
+         delete from event_sequence where aggregate_id='{id}';
+         delete from session_v2 where id='{id}';"
+    ))
+    .unwrap();
+}
+
+#[tokio::test]
+async fn opencode_sends_a_session_its_subagent_and_its_fork_and_never_a_credential() {
+    let mut world = World::new().await;
+    world.collect(&["opencode"]);
+    world.state().takes_activity = true;
+    world.state().event_version = Some(2);
+    let _db = opencode_database(&world, OPENCODE_DATABASE);
+    let log = world.path("agent.log");
+    world.start_logging(&log);
+    let keys = [OPENCODE_SESSION, OPENCODE_SUBAGENT, OPENCODE_FORK]
+        .map(|id| key("opencode", opencode_key(id), None));
+    world.until_collected(&keys).await;
+    world
+        .until("every session is described", |state| {
+            keys.iter()
+                .all(|key| !state.stored[key].activity.rows.is_empty())
+                && state.counts == json!([{"tool":"opencode","found":3,"collected":3}])
+        })
+        .await;
+    let [session, subagent, fork] = keys.map(|key| world.stored(&key));
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../packages/protocol/src/domain/history.recorded.json"
+    ))
+    .unwrap();
+
+    assert_eq!(json!(session.events()), examples["opencode"]);
+    assert_eq!(session.origin["folder"], "/home/orchard/orchard-app");
+    assert_eq!(session.origin["parent"], Value::Null);
+    assert_eq!(session.origin["forkedFrom"], Value::Null);
+    assert_eq!(subagent.origin["parent"], opencode_key(OPENCODE_SESSION));
+    assert_eq!(fork.origin["parent"], Value::Null);
+    assert_eq!(fork.origin["forkedFrom"], opencode_key(OPENCODE_SESSION));
+    assert!(bodies(&fork.events()).contains(&"There are three lemon trees."));
+    assert_eq!(reported_output(&fork.events()), [7]);
+
+    let state = world.state();
+    let sent = json!([state.batches, state.activity, state.reports, state.limits]).to_string();
+    let logged = fs::read_to_string(log).unwrap();
+
+    assert!(sent.contains("Count the lemon trees"));
+    assert!(logged.contains("Collecting sessions: 3 found"));
+    for text in [sent, logged] {
+        assert!(!text.to_lowercase().contains("kumquat"));
+        assert!(!text.contains("gate code"));
+    }
+}
+
+#[tokio::test]
+async fn opencode_counts_a_copied_response_as_the_original_when_the_original_is_gone() {
+    let mut world = World::new().await;
+    world.collect(&["opencode"]);
+    let db = opencode_database(&world, OPENCODE_DATABASE);
+    forget_opencode_session(&db, OPENCODE_SESSION);
+    world.start();
+    let id = key("opencode", opencode_key(OPENCODE_FORK), None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../packages/protocol/src/domain/history.recorded.json"
+    ))
+    .unwrap();
+    let copied = |events: &[Value]| -> Vec<Value> {
+        events
+            .iter()
+            .filter(|event| event["kind"] == "usage")
+            .map(|event| event["response"].clone())
+            .take(7)
+            .collect()
+    };
+
+    assert_eq!(
+        copied(&world.stored(&id).events()),
+        copied(examples["opencode"].as_array().unwrap())
+    );
+    assert_eq!(reported_output(&world.stored(&id).events()).len(), 8);
+}
+
+#[tokio::test]
+async fn opencode_waits_for_an_unfinished_step_and_keeps_what_someone_undid() {
+    let mut world = World::new().await;
+    world.collect(&["opencode"]);
+    let db = opencode_database(&world, OPENCODE_DATABASE);
+    let id = key("opencode", opencode_key(OPENCODE_SESSION), None);
+    let prompt = |seq: u64, text: &str| {
+        format!(
+            "insert into session_message values('msg_{seq}','{OPENCODE_SESSION}','user',{seq},
+             1798134940000,1798134940000,'{}');
+             update event_sequence set seq={seq} where aggregate_id='{OPENCODE_SESSION}'",
+            json!({"time":{"created":1798134940000_u64},"text":text})
+        )
+    };
+    let has = |text: &'static str| {
+        let id = id.clone();
+        move |state: &support::State| {
+            state
+                .stored
+                .get(&id)
+                .is_some_and(|stored| stored.is_complete() && stored.text.contains(text))
+        }
+    };
+    forget_opencode_session(&db, OPENCODE_SUBAGENT);
+    forget_opencode_session(&db, OPENCODE_FORK);
+    db.execute_batch(&format!(
+        "create table later as select * from session_message where seq>49;
+         delete from session_message where seq>49;
+         update session_message set data=json_remove(data,'$.time.completed') where seq=49;
+         update event_sequence set seq=50;
+         update session_v2 set time_updated={}",
+        SystemTime::now()
+            .duration_since(SystemTime::UNIX_EPOCH)
+            .unwrap()
+            .as_millis()
+    ))
+    .unwrap();
+    world.start();
+    let change = |sql: &str| {
+        db.execute_batch(&format!("begin; {sql}; commit")).unwrap();
+        world.check_again();
+    };
+    world
+        .until("the prompt arrives", has("Ask someone to count"))
+        .await;
+    assert!(!world.stored(&id).text.contains("Count crates"));
+
+    change(
+        "update session_message set data=json_set(data,'$.time.completed',1798134936875)
+         where seq=49;
+         insert into session_message select * from later;
+         update event_sequence set seq=125",
+    );
+    world
+        .until("the finished step arrives", has("Water slowly"))
+        .await;
+    assert!(world.stored(&id).text.contains("Count crates"));
+
+    change("delete from session_message where seq>=48; update event_sequence set seq=126");
+    change(&prompt(130, "Count the plums instead"));
+    world
+        .until("the new prompt arrives", has("Count the plums instead"))
+        .await;
+
+    change(&format!(
+        "update session_v2 set time_updated=time_created; {}",
+        prompt(134, "Then the quinces")
+    ));
+    world
+        .until("a quiet session still grows", has("Then the quinces"))
+        .await;
+
+    change(&format!(
+        "insert into session_message select id||'_again',session_id,type,135,time_created,
+           time_updated,json_remove(data,'$.time.completed') from later where type='assistant'
+           order by seq limit 1;
+         insert into session_v2(id,project_id,slug,directory,version,time_created,time_updated)
+         values('ses_marker','orchard','marker','/orchard','2.6.7',1,1);
+         insert into event_sequence values('ses_marker',1,null);
+         insert into session_message values('msg_marker','ses_marker','user',1,1,1,'{}');
+         {}",
+        json!({"time":{"created":1},"text":"Read after the waiting session"}),
+        prompt(136, "While it waits")
+    ));
+    world
+        .until_collected(&[key(
+            "opencode",
+            "48a830bc-d203-8820-a056-f5652a794977",
+            None,
+        )])
+        .await;
+    assert!(!world.stored(&id).text.contains("While it waits"));
+    change(
+        "update session_message set data=json_set(data,'$.time.completed',1798134941000)
+         where seq=135; update event_sequence set seq=140",
+    );
+    world
+        .until("the approved step arrives", has("While it waits"))
+        .await;
+
+    let stored = world.stored(&id);
+    assert!(stored.text.contains("Water slowly") && stored.text.contains("plums instead"));
+    assert_eq!(reported_output(&stored.events()).last(), Some(&&json!(12)));
+    let starts = |state: &support::State| {
+        state
+            .batches
+            .iter()
+            .filter(|batch| {
+                batch["_tag"] == "Start" && batch["session"] == opencode_key(OPENCODE_SESSION)
+            })
+            .count()
+    };
+    assert_eq!(starts(&world.state()), 1);
+}
+
+#[tokio::test]
+async fn opencode_reads_its_configured_database_and_skips_a_layout_it_does_not_know() {
+    let mut world = World::new().await;
+    world.collect(&["opencode"]);
+    let unknown = opencode_database(&world, OPENCODE_DATABASE);
+    unknown
+        .execute_batch("alter table event_sequence rename column seq to revision")
+        .unwrap();
+    let inline = opencode_database(&world, ".local/share/opencode/orchard.db");
+    inline
+        .execute_batch(
+            "update session_message set data=json_set(data,'$.content',json((
+               select json_group_array(json(p.data) order by p.ordinal) from session_part p
+               where p.message_id=session_message.id))) where type='assistant';
+             update session_message set data=json_set(data,'$.model.providerID','claude-agent')
+             where session_id='ses_d56ce4ae1ffefoJOfk9ZIwEx2Y' and type='assistant';
+             drop table session_part;",
+        )
+        .unwrap();
+    world.start_with("OPENCODE_DB", "orchard.db");
+    let keys =
+        [OPENCODE_SESSION, OPENCODE_SUBAGENT].map(|id| key("opencode", opencode_key(id), None));
+    world.until_collected(&keys).await;
+    let [session, through_claude_code] = keys.map(|key| world.stored(&key));
+    let events = through_claude_code.events();
+
+    assert!(session.text.contains("I'll check both plots."));
+    assert!(session.text.contains("call_3_0"));
+    assert!(!session.text.contains("gate code"));
+    assert!(bodies(&events).contains(&"Nine crates."));
+    assert_eq!(events[2]["model"], "claude-agent/claude-opus-5-5");
+    assert!(reported_output(&events).is_empty());
+}
+
 const GROK: &str = include_str!("fixtures/grok-build.jsonl");
 const GROK_INDEX: &str = include_str!("fixtures/grok-build.sql");
 

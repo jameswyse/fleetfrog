@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::activity::{self, Emitted};
 use super::long_rows::LongRow;
 use super::sources::SessionFile;
-use super::{claude, codex, deepseek, grok, pi};
+use super::{claude, codex, deepseek, grok, opencode, opencode_database, pi};
 use crate::protocol::{ActivityPosition, HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
@@ -106,6 +106,7 @@ enum Transcript {
     Deepseek(deepseek::Transcript),
     GrokBuild(String),
     Pi(pi::Transcript),
+    Opencode(opencode::Transcript),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -161,6 +162,7 @@ impl Checkpoint {
                 HistoryTool::GrokBuild => Transcript::GrokBuild(Default::default()),
                 HistoryTool::Deepseek => Transcript::Deepseek(Default::default()),
                 HistoryTool::Pi => Transcript::Pi(Default::default()),
+                HistoryTool::Opencode => Transcript::Opencode(Default::default()),
                 HistoryTool::Codex => Transcript::Codex(Default::default()),
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
             },
@@ -193,18 +195,32 @@ impl Checkpoint {
     pub fn matches_index(&self, file: &SessionFile) -> bool {
         match &self.transcript {
             Transcript::GrokBuild(digest) => file
-                .grok
-                .as_ref()
+                .grok()
                 .is_some_and(|session| session.fingerprint() == *digest),
-            _ => file.grok.is_none(),
+            _ => file.grok().is_none(),
         }
     }
 
-    pub fn precedes(&self, file: &SessionFile) -> bool {
-        file.grok.is_none()
+    pub fn precedes(&self, file: &SessionFile) -> io::Result<bool> {
+        if let Some(session) = file.opencode() {
+            return Ok(self.holds_undone_messages(file)?
+                || file.active && session.last_message(self.offset)? == self.tail);
+        }
+
+        Ok(file.active
+            && file.grok().is_none()
             && !file.is_compressed()
             && file.size >= self.offset
-            && read_tail(&file.path, self.offset).is_ok_and(|tail| tail == self.tail)
+            && read_tail(&file.path, self.offset).is_ok_and(|tail| tail == self.tail))
+    }
+
+    fn holds_undone_messages(&self, file: &SessionFile) -> io::Result<bool> {
+        match (&self.transcript, file.opencode()) {
+            (Transcript::Opencode(transcript), Some(session)) => {
+                Ok(session.messages_before(self.offset)? < transcript.rows)
+            }
+            _ => Ok(false),
+        }
     }
 }
 
@@ -316,6 +332,64 @@ fn record_activity(
     Ok(())
 }
 
+enum Rows<'a> {
+    Log {
+        input: BufReader<Box<dyn Read>>,
+        buffer: Vec<u8>,
+        offset: u64,
+    },
+    Opencode(opencode_database::Messages<'a>),
+}
+
+struct Row {
+    value: Option<Value>,
+    end: u64,
+}
+
+impl<'a> Rows<'a> {
+    fn open(file: &'a SessionFile, from: &Checkpoint, until: Option<u64>) -> io::Result<Self> {
+        let offset = from.offset;
+
+        Ok(match file.opencode() {
+            Some(session) => {
+                let waits_for_last_step =
+                    until.is_none() && (file.active || from.holds_undone_messages(file)?);
+
+                Self::Opencode(opencode_database::Messages::open(
+                    session,
+                    offset,
+                    waits_for_last_step,
+                )?)
+            }
+            None => Self::Log {
+                input: open(&file.path, offset)?,
+                buffer: Vec::new(),
+                offset,
+            },
+        })
+    }
+
+    fn next(&mut self) -> io::Result<Option<Row>> {
+        match self {
+            Self::Log {
+                input,
+                buffer,
+                offset,
+            } => Ok(read_line(input, buffer)?.map(|line| {
+                *offset += line.length;
+                Row {
+                    value: line.row,
+                    end: *offset,
+                }
+            })),
+            Self::Opencode(messages) => Ok(messages.next()?.map(|message| Row {
+                value: Some(message.row),
+                end: message.seq + 1,
+            })),
+        }
+    }
+}
+
 pub fn read(
     file: &SessionFile,
     from: &Checkpoint,
@@ -323,13 +397,13 @@ pub fn read(
     stopped: impl Fn() -> bool,
     mut visit: impl FnMut(Reading<'_>) -> io::Result<()>,
 ) -> io::Result<Checkpoint> {
-    let mut input = open(&file.path, from.offset)?;
-    let mut buffer = Vec::new();
+    let mut rows = Rows::open(file, from, until)?;
+    let mut last = None;
     let mut end = from.clone();
     let main = file.key.recording.subagent.is_none();
     let mut facts = Vec::new();
     let mut emitted = Emitted::default();
-    let mut grok = match file.grok.as_deref() {
+    let mut grok = match file.grok() {
         Some(session) => Some((
             session,
             grok::Transcript::new(session).map_err(|_| io::ErrorKind::ResourceBusy)?,
@@ -345,12 +419,12 @@ pub fn read(
             return Err(io::ErrorKind::Interrupted.into());
         }
 
-        let Some(line) = read_line(&mut input, &mut buffer)? else {
+        let Some(Row { value, end: offset }) = rows.next()? else {
             break;
         };
-        let row = line.row.as_ref();
+        let row = value.as_ref();
 
-        end.offset += line.length;
+        end.offset = offset;
         emitted.begin(end.events);
 
         let mut events = Events {
@@ -368,6 +442,11 @@ pub fn read(
                 transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
             }
             Transcript::Pi(transcript) => transcript.visit(row, &file.path, &mut emit)?,
+            Transcript::Opencode(transcript) => {
+                if let (Some(row), Some(session)) = (row, file.opencode()) {
+                    transcript.visit(offset, row, session, &mut emit)?;
+                }
+            }
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
         }
@@ -384,6 +463,7 @@ pub fn read(
             end.cover_events();
             visit(Reading::RowEnd(&end))?;
         }
+        last = value;
     }
 
     if let Some((session, transcript, reader)) = grok {
@@ -403,6 +483,10 @@ pub fn read(
         if let Some(activity) = &mut end.activity {
             reader.finish(session, &recorded, &mut facts);
             record_activity(&mut facts, &emitted, activity, &mut visit)?;
+        }
+    } else if file.opencode().is_some() {
+        if let Some(message) = last {
+            end.tail = opencode_database::digest(&message);
         }
     } else if !file.is_compressed() {
         end.tail = read_tail(&file.path, end.offset)?;

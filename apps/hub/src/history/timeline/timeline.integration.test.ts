@@ -367,6 +367,33 @@ test(
 );
 
 test(
+  "each OpenCode prompt has its own replies and calls, and a compaction isn't a reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.opencode);
+      const totals = yield* client("PromptTotals", { session });
+
+      const steps = yield* Effect.forEach(totals, (prompt) =>
+        client("PromptSteps", { session, at: prompt.ordinal }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
+      );
+
+      assert.deepEqual(steps, [
+        ["reply", "shell", "shell", "reply", "edit", "read", "write", "reply"],
+        ["reply", "subagent", "reply", "reply", "compaction"],
+        ["reply"],
+        [],
+        ["reply", "shell"],
+        ["reply", "shell"],
+      ]);
+    }),
+  ),
+);
+
+test(
   "a prompt whose report has no time costs the same opened as it does in the list",
   liveEffect(() =>
     Effect.gen(function* () {

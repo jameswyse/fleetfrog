@@ -924,5 +924,420 @@
       "total": null,
       "background": true
     }
+  ],
+  "opencode": [
+    {
+      "at": "2026-12-24T17:55:36.429Z",
+      "body": "/home/orchard/orchard-app",
+      "kind": "session",
+      "model": null,
+      "sourceTitle": "Lemon count",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.429Z",
+      "body": "Count the lemon trees",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.503Z",
+      "body": "I'll check both plots.",
+      "kind": "assistant",
+      "model": "claude-opus-5-5",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.503Z",
+      "kind": "usage",
+      "last": null,
+      "model": "claude-opus-5-5",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 200,
+        "message": "opencode:6eec0a4815dc5467d73eb34f4a9f43af86f8bf4904a3826dc8f5e9fc82eba26c",
+        "output": 90,
+        "reasoning": 30,
+        "uncached": 1000
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.503Z",
+      "body": "{\"command\":\"wc -l rows.txt\"}",
+      "call": "call_2_0",
+      "kind": "call",
+      "model": "claude-opus-5-5",
+      "name": "shell",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.503Z",
+      "body": "{\"command\":\"echo 'plot two is locked' && exit 3\"}",
+      "call": "call_2_1",
+      "kind": "call",
+      "model": "claude-opus-5-5",
+      "name": "shell",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.632Z",
+      "body": "plot two is locked\n\nExit code: 3",
+      "call": "call_2_1",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.637Z",
+      "body": "3 rows.txt\n",
+      "call": "call_2_0",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.724Z",
+      "kind": "usage",
+      "last": null,
+      "model": "claude-opus-5-5",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 900,
+        "message": "opencode:1e05efa1a92e56d07a7fdb6de4728e096b151bc46354bd11a64740b603c43e57",
+        "output": 60,
+        "reasoning": 0,
+        "uncached": 600
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.724Z",
+      "body": "{\"newString\":\"lemon\\nlemon\\nfig\\n\",\"oldString\":\"lime\\nfig\\n\",\"path\":\"rows.txt\"}",
+      "call": "call_3_0",
+      "kind": "call",
+      "model": "claude-opus-5-5",
+      "name": "edit",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.724Z",
+      "body": "{\"path\":\"missing.txt\"}",
+      "call": "call_3_1",
+      "kind": "call",
+      "model": "claude-opus-5-5",
+      "name": "read",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.724Z",
+      "body": "{\"content\":\"4 rows\\n\",\"path\":\"tally.txt\"}",
+      "call": "call_3_2",
+      "kind": "call",
+      "model": "claude-opus-5-5",
+      "name": "write",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.736Z",
+      "body": "File not found: missing.txt",
+      "call": "call_3_1",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.739Z",
+      "body": "Created file successfully: tally.txt",
+      "call": "call_3_2",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.741Z",
+      "body": "Edited rows.txt (1 replacement)",
+      "call": "call_3_0",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.787Z",
+      "body": "There are three lemon trees.",
+      "kind": "assistant",
+      "model": "claude-opus-5-5",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.787Z",
+      "kind": "usage",
+      "last": null,
+      "model": "claude-opus-5-5",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 1400,
+        "message": "opencode:fec305e1726703d52f2ee71e143f6502cf679a837d9320a2205ebd77529ba48c",
+        "output": 20,
+        "reasoning": 5,
+        "uncached": 300
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.828Z",
+      "body": "Ask someone to count the crates",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.859Z",
+      "kind": "usage",
+      "last": null,
+      "model": "claude-opus-5-5",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 1700,
+        "message": "opencode:75edafde3b129ab20a9189886d0b13384d0aee7108d6b5e57d5d5c6bd0d3ef5d",
+        "output": 40,
+        "reasoning": 0,
+        "uncached": 100
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.859Z",
+      "body": "{\"agent\":\"general\",\"description\":\"Count crates\",\"prompt\":\"Count the crates in the shed\"}",
+      "call": "call_5_0",
+      "kind": "call",
+      "model": "claude-opus-5-5",
+      "name": "subagent",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.872Z",
+      "body": "The subagent is working in the background (sessionID: ses_d56ce4ae1ffefoJOfk9ZIwEx2Y). You will receive a <background-result kind=\"subagent\"> message when it goes idle, and again after each later round of work.\nDO NOT sleep, poll, proactively check on its progress, or duplicate this subagent's work.\nWork on non-overlapping tasks, or briefly tell the user what you launched and end your response.\nTo send it follow-ups or change its instructions while it runs, call subagent again with this sessionID.",
+      "call": "call_5_0",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.935Z",
+      "body": "The shed holds nine crates.",
+      "kind": "assistant",
+      "model": "claude-opus-5-5",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:36.935Z",
+      "kind": "usage",
+      "last": null,
+      "model": "claude-opus-5-5",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 1800,
+        "message": "opencode:876e8bb0f4a53dda7fb58412d08c0e2ecd0f622f103e94a4d162200e381dc3d3",
+        "output": 12,
+        "reasoning": 0,
+        "uncached": 200
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.121Z",
+      "body": "<background-result kind=\"subagent\" sessionID=\"ses_d56ce4ae1ffefoJOfk9ZIwEx2Y\" state=\"completed\" description=\"Count crates\">\nNine crates.\n</background-result>",
+      "kind": "developer",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.172Z",
+      "body": "The shed holds nine crates.",
+      "kind": "assistant",
+      "model": "claude-opus-5-5",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.172Z",
+      "kind": "usage",
+      "last": null,
+      "model": "claude-opus-5-5",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 1800,
+        "message": "opencode:760001cc3a92e81be65b70eff71dc2432f2d84fad4de82229676fe051dbc02f4",
+        "output": 12,
+        "reasoning": 0,
+        "uncached": 200
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.572Z",
+      "body": "## Objective\n- Count the orchard\n\n## Requirements\n- (none)\n\n## Decisions\n- (none)\n\n## Work State\n### Completed\n- Counted three lemon trees\n\n### Active\n- (none)\n\n### Blocked\n- (none)\n\n## Next Move\n1. (none)\n\n## Relevant Files\n- `rows.txt`: the rows\n\n## Important Context\n- (none)",
+      "kind": "compaction",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.572Z",
+      "background": true,
+      "kind": "usage",
+      "last": null,
+      "model": "claude-opus-5-5",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "opencode:23c384723c74253a2544f9b11f6c02d13e87ce6081e6b40fb3e073b1c09abb61",
+        "output": 70,
+        "reasoning": 0,
+        "uncached": 900
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.666Z",
+      "body": "What about the figs?",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.695Z",
+      "body": "One fig tree.",
+      "kind": "assistant",
+      "model": "local/coder",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.695Z",
+      "kind": "usage",
+      "last": null,
+      "model": "local/coder",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 100,
+        "message": "opencode:91feb9daec1bf9ceed53482a41be63d5e34a320de0405880d1c6123f5d1a6587",
+        "output": 8,
+        "reasoning": 0,
+        "uncached": 500
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.729Z",
+      "body": "Break the scale",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.783Z",
+      "body": "Prune it",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.811Z",
+      "kind": "usage",
+      "last": null,
+      "model": "local/coder",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "opencode:e268d75615180b3fac35bd31f81905ffa6910dd00ce64f7b07ac9ed6d3376855",
+        "output": 11,
+        "reasoning": 0,
+        "uncached": 310
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:37.811Z",
+      "body": "{\"command\":\"prune everything\"}",
+      "call": "call_12_0",
+      "kind": "call",
+      "model": "local/coder",
+      "name": "shell",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:38.018Z",
+      "body": "The user declined this tool call",
+      "call": "call_12_0",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:38.060Z",
+      "body": "Water slowly",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:38.105Z",
+      "body": "Watering.",
+      "kind": "assistant",
+      "model": "local/coder",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:38.105Z",
+      "kind": "usage",
+      "last": null,
+      "model": "local/coder",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "opencode:5c108f90a2bb145edcd10fba58ba2e8d74b96d08937956f1e42e83ceda2dc89d",
+        "output": 10,
+        "reasoning": 0,
+        "uncached": 300
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:38.105Z",
+      "body": "{\"command\":\"sleep 30\"}",
+      "call": "call_13_0",
+      "kind": "call",
+      "model": "local/coder",
+      "name": "shell",
+      "turn": null
+    },
+    {
+      "at": "2026-12-24T17:55:39.561Z",
+      "body": "[no output; output file: /home/orchard/.local/share/opencode/shell/ec467e3d3f9063fce4dce5f4980aaf1aff946ff1/sh_2a931ba00001cMS8JNdyoyJbni.out]\n\nCommand interrupted by the user (shell ID: sh_2a931ba00001cMS8JNdyoyJbni).",
+      "call": "call_13_0",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    }
   ]
 }

@@ -1040,6 +1040,31 @@ test(
 );
 
 test(
+  "an OpenCode session's tokens match its own statistics plus its compaction, and a local model has no cost",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const reports = recorded.opencode
+        .filter(({ kind }) => kind === "usage")
+        .map((report) => line({ ...report, at: report.at.replace("2026-12-24", "2026-06-03") }));
+
+      const { groups, total } = yield* costs(reports, "opencode");
+      const statistics = { input: 3510, output: 263, cacheRead: 7900, cacheWrite: 0 };
+      const compaction = { input: 900, output: 70 };
+
+      assert.match(total, {
+        ...statistics,
+        input: statistics.input + compaction.input,
+        output: statistics.output + compaction.output,
+      });
+      assert.deepEqual(
+        Object.fromEntries(groups.map(({ id, unpriced, cost }) => [id, [unpriced, cents(cost)]])),
+        { "claude-opus-5-5": [0, 0.02084], "local/coder": [1239, null] },
+      );
+    }),
+  ),
+);
+
+test(
   "a priced model reached through another provider has tokens and no cost",
   liveEffect(() =>
     Effect.gen(function* () {

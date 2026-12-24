@@ -4,7 +4,8 @@ use rusqlite::Connection;
 use serde_json::{Value, json};
 
 use super::content::{clean, identifier};
-use super::grok::{Session, open_index, records_events};
+use super::grok::{Session, records_events};
+use super::sqlite;
 use crate::sha256_hex;
 use crate::time::Utc;
 
@@ -108,7 +109,7 @@ impl RecordedCalls {
         let indexes = session
             .indexes
             .iter()
-            .map(|path| open_index(path))
+            .map(|path| sqlite::open(path))
             .collect::<Result<Vec<_>, _>>()?;
         let mut recorded = Self::default();
 

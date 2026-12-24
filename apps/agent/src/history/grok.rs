@@ -1,13 +1,11 @@
 use std::cmp::Reverse;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
-use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, LazyLock, Mutex, OnceLock};
-use std::time::{Duration, SystemTime};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use regex::Regex;
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::Connection;
 use serde::Serialize;
 use serde_json::{Value, json};
 
@@ -15,7 +13,8 @@ use super::activity::shortened;
 use super::content::{clean, identifier, tokens};
 use super::grok_calls::RecordedCalls;
 use super::origin::folder;
-use super::sources::{SessionFile, session_file};
+use super::sources::{SessionFile, Source, session_file};
+use super::sqlite::Readings;
 use crate::config::is_uuid;
 use crate::protocol::{HistoryTool, Recording};
 use crate::sha256_hex;
@@ -154,98 +153,7 @@ fn transcript_answer(result: &str) -> String {
 
 type Index = HashMap<String, Session>;
 
-const SETTLED_AFTER: Duration = Duration::from_secs(60);
-
-#[derive(PartialEq, Eq)]
-struct FileState {
-    inode: u64,
-    size: u64,
-    modified: SystemTime,
-}
-
-impl FileState {
-    fn read(path: &Path) -> Option<Self> {
-        let metadata = path.symlink_metadata().ok()?;
-
-        Some(Self {
-            inode: metadata.ino(),
-            size: metadata.size(),
-            modified: metadata.modified().ok()?,
-        })
-    }
-
-    fn is_settled(&self) -> bool {
-        self.modified
-            .elapsed()
-            .is_ok_and(|elapsed| elapsed >= SETTLED_AFTER)
-    }
-}
-
-#[derive(PartialEq, Eq)]
-struct IndexState {
-    database: Option<FileState>,
-    write_ahead_log: Option<FileState>,
-}
-
-impl IndexState {
-    fn read(database: &Path) -> Self {
-        Self {
-            database: FileState::read(database),
-            write_ahead_log: FileState::read(&database.with_extension("db-wal")),
-        }
-    }
-
-    fn is_settled(&self) -> bool {
-        [&self.database, &self.write_ahead_log]
-            .into_iter()
-            .flatten()
-            .all(FileState::is_settled)
-    }
-}
-
-struct ReadIndex {
-    state: IndexState,
-    sessions: Arc<Index>,
-}
-
-static INDEXES: LazyLock<Mutex<HashMap<PathBuf, ReadIndex>>> = LazyLock::new(Default::default);
-
-fn cached_index(path: &Path) -> rusqlite::Result<Arc<Index>> {
-    let state = IndexState::read(path);
-
-    if let Some(read) = INDEXES.lock().unwrap().get(path)
-        && read.state == state
-    {
-        return Ok(read.sessions.clone());
-    }
-
-    let sessions = Arc::new(index(path)?);
-
-    if state.is_settled() {
-        INDEXES.lock().unwrap().insert(
-            path.to_path_buf(),
-            ReadIndex {
-                state,
-                sessions: sessions.clone(),
-            },
-        );
-    }
-
-    Ok(sessions)
-}
-
-pub(super) fn open_index(path: &Path) -> rusqlite::Result<Connection> {
-    let db = Connection::open_with_flags(
-        path,
-        OpenFlags::SQLITE_OPEN_READ_ONLY
-            | OpenFlags::SQLITE_OPEN_NO_MUTEX
-            | OpenFlags::SQLITE_OPEN_NOFOLLOW,
-    )?;
-    db.busy_timeout(Duration::ZERO)?;
-    db.pragma_update(None, "trusted_schema", false)?;
-    db.pragma_update(None, "query_only", true)?;
-    Ok(db)
-}
+static INDEXES: LazyLock<Readings<Index>> = LazyLock::new(Readings::default);
 
 pub(super) fn records_events(index: &Connection) -> rusqlite::Result<bool> {
     index
@@ -266,9 +174,8 @@ fn reasoning_effort(parameters: &str) -> Option<String> {
     identifier(&effort["value"]).map(str::to_owned)
 }
 
-fn index(path: &Path) -> rusqlite::Result<Index> {
+fn index(db: &Connection, path: &Path) -> rusqlite::Result<Index> {
     let mut sessions = HashMap::new();
-    let db = open_index(path)?;
     let columns = db
         .prepare("select name from pragma_table_info('runs')")?
         .query_map([], |row| row.get(0))?
@@ -280,7 +187,7 @@ fn index(path: &Path) -> rusqlite::Result<Index> {
             "null".to_owned()
         }
     });
-    let last_event = if records_events(&db)? {
+    let last_event = if records_events(db)? {
         "(select max(e.seq) from run_events e where e.run_id=r.run_id)"
     } else {
         "null"
@@ -374,7 +281,7 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
         for store in paths.unwrap_or_default() {
             let path = store.join("index.db");
             match path.symlink_metadata() {
-                Ok(m) if m.is_file() => match cached_index(&path) {
+                Ok(m) if m.is_file() => match INDEXES.read(&path, |db| index(db, &path)) {
                     Ok(records) => stores.push(records),
                     Err(_) => incomplete = true,
                 },
@@ -423,7 +330,7 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
                     path,
                     HistoryTool::GrokBuild,
                     recording,
-                    Some(index.clone()),
+                    Source::GrokBuild(index.clone()),
                 ));
             };
             add(dir.join(format!("{id}.jsonl")), None, &session);
@@ -609,7 +516,8 @@ mod tests {
         let path = PathBuf::from(home.path("index.db"));
         let db = Connection::open(&path).unwrap();
         let titles = || -> Vec<_> {
-            cached_index(&path)
+            INDEXES
+                .read(&path, |db| index(db, &path))
                 .unwrap()
                 .values()
                 .map(|session| session.title.clone().unwrap())

@@ -107,6 +107,7 @@ test(
         { tool: "deepseek", enabled: true },
         { tool: "grok-build", enabled: true },
         { tool: "pi", enabled: true },
+        { tool: "opencode", enabled: true },
       ]);
 
       yield* machines.setSessionCollection({ ...codex, enabled: true });

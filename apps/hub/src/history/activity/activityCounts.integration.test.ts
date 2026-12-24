@@ -402,7 +402,7 @@ test(
   ),
 );
 
-for (const tool of ["claude-code", "pi"] as const) {
+for (const tool of ["claude-code", "pi", "opencode"] as const) {
   test(
     `a forked ${tool} session's copied calls count once, and only a client that can read the original learns they are copies`,
     liveEffect(() =>

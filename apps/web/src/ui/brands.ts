@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-export type Brand = "anthropic" | "openai" | "deepseek" | "xai" | "pi";
+export type Brand = "anthropic" | "openai" | "deepseek" | "xai" | "pi" | "opencode";
 
 export const agentBrands = {
   "claude-code": "anthropic",
@@ -10,6 +10,7 @@ export const agentBrands = {
   deepseek: "deepseek",
   "grok-build": "xai",
   pi: "pi",
+  opencode: "opencode",
 } satisfies Record<HistoryTool, Brand>;
 
 const isAgent = Schema.is(HistoryTool);
