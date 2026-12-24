@@ -238,10 +238,11 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
       h.div
         .class("@lg:col-start-2 @4xl:col-end-4")
         .children(
-          h.p
-            .attr("dir", "auto")
-            .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
-            .children("Workaround: ", withInlineCode(h, workaround)),
+          workaround !== null &&
+            h.p
+              .attr("dir", "auto")
+              .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
+              .children("Workaround: ", withInlineCode(h, workaround)),
           amongClosed && closingLine(h, problem, clients),
           h.div
             .class("mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted")

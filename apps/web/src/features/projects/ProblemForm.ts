@@ -33,6 +33,11 @@ const Events = UiSchema.TaggedEnum({
 
 type Wording = Pick<ProjectProblem, "title" | "workaround">;
 
+const wording = (title: string, workaround: string): Wording => ({
+  title: title.trim(),
+  workaround: workaround.trim() || null,
+});
+
 const saysTheSame = (one: Wording | null, other: Wording | null) =>
   one?.title === other?.title && one?.workaround === other?.workaround;
 
@@ -80,10 +85,8 @@ class SaveProblem extends Command.Service<SaveProblem>()("Projects/saveProblem",
   ).pipe(Layer.provide(ReadProblems.layer));
 }
 
-const refs = {
-  title: Html.ref("Problem title", "textarea"),
-  workaround: Html.ref("Problem workaround", "textarea"),
-};
+const titleField = Html.ref("Problem title", "textarea");
+const workaroundField = Html.ref("Problem workaround", "textarea");
 
 export const ProblemForm = Html.component({
   name: "ProblemForm",
@@ -95,7 +98,7 @@ export const ProblemForm = Html.component({
   model: Schema.Struct({
     title: Schema.String,
     workaround: Schema.String,
-    missing: Schema.NullOr(Field),
+    untitled: Schema.Boolean,
     attempt: Schema.NullOr(ProblemReport),
     saving: Schema.Boolean,
     failure: Schema.NullOr(SaveFailure),
@@ -107,7 +110,7 @@ export const ProblemForm = Html.component({
     init: ({ props: { editing } }) => ({
       title: editing?.title ?? "",
       workaround: editing?.workaround ?? "",
-      missing: null,
+      untitled: false,
       attempt: null,
       saving: false,
       failure: null,
@@ -116,22 +119,22 @@ export const ProblemForm = Html.component({
       Typed: ($, { field, value }) =>
         $.evolve({
           [field]: field === "title" ? oneLine(value) : value,
-          missing: null,
+          untitled: false,
           attempt: null,
         }),
       Submitted: ($) => {
         const { owner, projectId, latest } = $.props;
         const { attempt, saving } = $.model;
-        const title = $.model.title.trim();
-        const workaround = $.model.workaround.trim();
-        const missing = title === "" ? "title" : workaround === "" ? "workaround" : null;
+        const { title, workaround } = wording($.model.title, $.model.workaround);
 
         if (saving) {
           return $.model;
         }
 
-        if (missing !== null) {
-          return $.evolve({ missing }).run(HtmlCommand.focus(refs[missing], () => Component.noop));
+        if (title === "") {
+          return $.evolve({ untitled: true }).run(
+            HtmlCommand.focus(titleField, () => Component.noop),
+          );
         }
 
         if (saysTheSame({ title, workaround }, latest)) {
@@ -142,7 +145,7 @@ export const ProblemForm = Html.component({
           projectId,
           commandId: SecureRandom.uuidV4Unsafe(),
           title,
-          workaround,
+          ...(workaround !== null && { workaround }),
           ...(latest !== null && { problem: latest.problemId }),
         };
 
@@ -167,7 +170,7 @@ export const ProblemForm = Html.component({
         }),
       Closed: ($) => $.emit(Events.Closed()),
     },
-    view: (h, { title, workaround, missing, saving, failure }) => {
+    view: (h, { title, workaround, untitled, saving, failure }) => {
       const { editing, latest } = h.props;
 
       const outcome =
@@ -179,7 +182,7 @@ export const ProblemForm = Html.component({
             }
           : {
               happened: "This problem changed while you were editing. It now says:",
-              says: [latest.title, latest.workaround],
+              says: [latest.title, latest.workaround ?? "No workaround."],
               saving: "Saving replaces it with yours.",
             };
 
@@ -187,7 +190,7 @@ export const ProblemForm = Html.component({
         editing !== null &&
         !saving &&
         !saysTheSame(latest, editing) &&
-        !saysTheSame(latest, { title: title.trim(), workaround: workaround.trim() })
+        !saysTheSame(latest, wording(title, workaround))
           ? outcome
           : null;
 
@@ -207,28 +210,28 @@ export const ProblemForm = Html.component({
             fields: [
               textField(h, {
                 name: "title",
-                label: "What goes wrong",
+                label: "Describe the problem",
                 placeholder: "The print script fails on an empty spool",
                 value: title,
                 limit: problemLimits.title,
                 autofocus: true,
                 saving,
-                error: missing === "title" ? "Say what goes wrong." : null,
-                ref: refs.title,
+                error: untitled ? "Say what goes wrong." : null,
+                ref: titleField,
                 onInput: (value) => Message.Typed({ field: "title", value }),
                 submitted: Message.Submitted(),
                 enterSubmits: true,
               }),
               textField(h, {
                 name: "workaround",
-                label: "Workaround",
+                label: "Workaround (optional)",
                 placeholder: "Load the spool first, then run it again.",
                 value: workaround,
                 limit: problemLimits.workaround,
                 autofocus: false,
                 saving,
-                error: missing === "workaround" ? "Say how to get past it." : null,
-                ref: refs.workaround,
+                error: null,
+                ref: workaroundField,
                 onInput: (value) => Message.Typed({ field: "workaround", value }),
                 submitted: Message.Submitted(),
                 enterSubmits: false,
