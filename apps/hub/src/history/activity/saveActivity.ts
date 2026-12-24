@@ -1,0 +1,156 @@
+import { Array, Effect, Schema } from "effect";
+import { SqlClient } from "effect/sql";
+
+import {
+  ActivityPosition,
+  HistoryActivityReply,
+  HistoryPosition,
+} from "@fleetfrog/protocol/agent/history";
+import { Count } from "@fleetfrog/protocol/domain/count";
+
+import { lockCollectionOwner } from "../lockCollectionOwner.ts";
+import { lockHistory } from "../lockHistory.ts";
+import { hubSessionId } from "../recordingId.ts";
+
+import type { HistoryActivity } from "@fleetfrog/protocol/agent/history";
+import type { SessionId } from "@fleetfrog/protocol/domain/history";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+const { Position, Held, Denied } = HistoryActivityReply.cases;
+
+const decodeProgress = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({ transcript: HistoryPosition, events: Count, activity: ActivityPosition }),
+  ),
+);
+
+function isAt(position: ActivityPosition, other: ActivityPosition) {
+  return (
+    position.reader === other.reader &&
+    position.events === other.events &&
+    position.rows === other.rows &&
+    position.chain === other.chain
+  );
+}
+
+function storedRow({ kind, key, ...facts }: SessionActivity) {
+  const { at, until, event, turn, call, request, ...details } = {
+    at: null,
+    until: null,
+    event: null,
+    turn: null,
+    call: null,
+    request: null,
+    ...facts,
+  };
+
+  return { kind, key, at, until, event, turn, call, request, details };
+}
+
+const stopCountingSummaries = Effect.fnUntraced(function* (
+  owner: UserId,
+  session: typeof SessionId.Type,
+  summaries: readonly number[],
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`with corrected as (
+      update history_events set prompt=false
+      where owner=${owner} and session=${session} and ordinal=any(${summaries}::integer[]) and prompt
+      returning 1
+    )
+    update history_sessions set prompts=prompts-(select count(*) from corrected),read_events=0
+    where owner=${owner} and session=${session} and exists(select 1 from corrected)`;
+});
+
+export const detachActivity = Effect.fnUntraced(function* (
+  owner: UserId,
+  session: typeof SessionId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update history_activity set event=null,reader=0
+    where owner=${owner} and session=${session} and reader>0`;
+});
+
+export const saveActivity = Effect.fnUntraced(function* (
+  machine: MachineId,
+  activity: HistoryActivity,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const { tool, transcript, from, to, rows } = activity;
+  const continues = from.reader === to.reader && to.rows - from.rows === rows.length;
+  const owner = yield* lockCollectionOwner(machine, tool);
+
+  if (owner === null) {
+    return Denied.make({});
+  }
+
+  const session = hubSessionId(tool, activity);
+
+  const summaries = rows.flatMap((row) =>
+    row.kind === "compaction" && row.event !== undefined ? [row.event] : [],
+  );
+
+  if (Array.isArrayNonEmpty(summaries)) {
+    yield* lockHistory(owner);
+  }
+
+  const [stored] = yield* sql`select
+      json_build_object('pieces',pieces,'chain',chain) as transcript,events,
+      json_build_object('reader',activity_reader,'events',activity_events,'rows',activity_rows,
+        'chain',activity_chain) as activity
+    from history_sessions
+    where owner=${owner} and session=${session} and machine=${machine} and not purged
+    for update`.pipe(Effect.flatMap(decodeProgress));
+
+  if (
+    !continues ||
+    stored?.transcript.pieces !== transcript.pieces ||
+    stored.transcript.chain !== transcript.chain
+  ) {
+    return Held.make({});
+  }
+
+  const startsAgain = from.rows === 0 && to.reader >= stored.activity.reader;
+
+  if (isAt(stored.activity, to) || (!startsAgain && !isAt(stored.activity, from))) {
+    return Position.make({ position: stored.activity });
+  }
+
+  if (startsAgain && to.reader === stored.activity.reader && stored.activity.rows > 0) {
+    yield* detachActivity(owner, session);
+  }
+
+  const latest = new Map(rows.map((row) => [`${row.kind} ${row.key}`, row]));
+
+  yield* sql`insert into history_activity as a
+      (owner,session,source,reader,kind,key,at,until,event,turn,call,request,details)
+    select ${owner},${session},'log',${to.reader}::smallint,r.*
+    from jsonb_to_recordset(${JSON.stringify(Array.fromIterable(latest.values()).map(storedRow))}::jsonb)
+      as r(kind text,key text,at timestamptz,until timestamptz,event integer,turn text,call text,
+        request text,details jsonb)
+    on conflict(owner,session,source,kind,key) do update
+    set reader=excluded.reader,at=excluded.at,until=excluded.until,event=excluded.event,
+      turn=excluded.turn,call=excluded.call,request=excluded.request,details=excluded.details
+    where (a.reader,a.at,a.until,a.event,a.turn,a.call,a.request,a.details) is distinct from
+      (excluded.reader,excluded.at,excluded.until,excluded.event,excluded.turn,excluded.call,
+        excluded.request,excluded.details)`;
+
+  if (Array.isArrayNonEmpty(summaries)) {
+    yield* stopCountingSummaries(owner, session, summaries);
+  }
+
+  if (to.events === stored.events) {
+    yield* sql`delete from history_activity where owner=${owner} and session=${session}
+      and source='log' and reader<${to.reader}`;
+  }
+
+  yield* sql`update history_sessions set activity_reader=${to.reader},activity_events=${to.events},
+      activity_rows=${to.rows},activity_chain=${to.chain}
+    where owner=${owner} and session=${session}`;
+
+  return Position.make({ position: to });
+});

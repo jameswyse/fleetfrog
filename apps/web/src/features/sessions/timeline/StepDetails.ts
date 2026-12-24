@@ -4,13 +4,8 @@ import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import { EventText, type EventProps } from "../EventText.ts";
-import {
-  describeFailedTool,
-  describeRow,
-  rowColors,
-  rowName,
-  rowSummary,
-} from "./timelineLabels.ts";
+import { describeToolFailure } from "../stepLabels.ts";
+import { describeRow, rowColors, rowName, rowSummary } from "./timelineLabels.ts";
 import { ordinalOf, type TimelineRow } from "./timelineRows.ts";
 
 import type { Html } from "effect/ui/html";
@@ -25,7 +20,7 @@ function recordedText<M>(
   options: {
     readonly ordinal: number;
     readonly label: string;
-    readonly kind: "assistant" | "input" | "output";
+    readonly kind: "assistant" | "input" | "output" | "setup";
   },
 ) {
   return h.div
@@ -58,6 +53,12 @@ function recorded<M>(h: Html.H<M>, { item }: TimelineRow, event: EventProps) {
       ];
     case "subagent":
       return [];
+    case "compaction":
+      return [
+        item.hasSummary
+          ? recordedText(h, event, { ordinal: item.ordinal, label: "Summary", kind: "setup" })
+          : missing(h, "No summary recorded."),
+      ];
 
     default: {
       const _exhaustive: never = item;
@@ -72,7 +73,8 @@ const timingNotes = {
     "Agents don’t record when a reply starts, so its time is counted from the end of the step before it.",
   tool: "The time includes any wait for your approval.",
   subagent: "The time and cost include the subagents it started.",
-} satisfies Record<TimelineRow["item"]["kind"], string>;
+  compaction: null,
+} satisfies Record<TimelineRow["item"]["kind"], string | null>;
 
 export function StepDetails<M>(
   h: Html.H<M>,
@@ -93,6 +95,7 @@ export function StepDetails<M>(
   const { item, place } = row;
   const { session } = place;
   const summary = rowSummary(row);
+  const note = timingNotes[item.kind];
 
   const at = ordinalOf(place.step);
 
@@ -129,7 +132,7 @@ export function StepDetails<M>(
                 h.span
                   .key("failure")
                   .class("font-semibold text-danger")
-                  .children(describeFailedTool(item.failure.exitCode)),
+                  .children(describeToolFailure(item.failure)),
               describeRow(row).map((fact) => h.span.key(fact).children(fact)),
             ),
           h.a
@@ -156,7 +159,7 @@ export function StepDetails<M>(
           "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain px-4 py-3 short:flex-none short:overflow-visible [&_pre]:max-h-none",
         )
         .children(
-          h.p.class("text-xs text-ink-muted").children(timingNotes[item.kind]),
+          note !== null && h.p.class("text-xs text-ink-muted").children(note),
           h.div
             .class(
               item.kind === "tool"

@@ -10,8 +10,8 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 
-import { hubSessionId } from "../history/historyIngest.ts";
 import { lockHistory } from "../history/lockHistory.ts";
+import { hubSessionId } from "../history/recordingId.ts";
 import {
   claudeResponse as response,
   common,

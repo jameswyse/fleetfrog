@@ -22,6 +22,8 @@ pub struct Entry {
     pub end: Checkpoint,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     sent: Option<Box<Checkpoint>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    described: Option<Box<Checkpoint>>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     unchecked: bool,
 }
@@ -137,6 +139,26 @@ impl Record {
             .as_deref()
     }
 
+    pub fn described(&self, file: &SessionFile) -> Option<&Checkpoint> {
+        self.unchanged(file)
+            .filter(|entry| entry.parser == PARSER_VERSION)?
+            .described
+            .as_deref()
+    }
+
+    pub fn describe(&mut self, file: &SessionFile, checkpoint: Checkpoint) {
+        if let Some(entry) = self.files.get_mut(&file.path) {
+            entry.described = Some(Box::new(checkpoint));
+        }
+    }
+
+    pub fn finish_describing(&mut self, file: &SessionFile, end: Checkpoint) {
+        if let Some(entry) = self.files.get_mut(&file.path) {
+            entry.end.activity = end.activity;
+            entry.described = None;
+        }
+    }
+
     pub fn can_replace(&self, file: &SessionFile, position: &HistoryPosition) -> bool {
         let Some(session) = &file.grok else {
             return true;
@@ -192,15 +214,18 @@ impl Record {
             .files
             .remove(&file.path)
             .filter(|entry| entry.parser == PARSER_VERSION);
-        let sent = earlier.and_then(|entry| {
-            if entry.end == scan.end {
-                entry.sent
-            } else if scan.continued {
-                entry.sent.or(Some(Box::new(entry.end)))
-            } else {
-                None
+        let (sent, described) = match earlier {
+            Some(entry) if scan.continued => {
+                let end = Box::new(entry.end);
+
+                (
+                    entry.sent.or(Some(end.clone())),
+                    entry.described.or(Some(end)),
+                )
             }
-        });
+            Some(entry) if entry.end.position == scan.end.position => (entry.sent, entry.described),
+            _ => (None, None),
+        };
 
         self.files.insert(
             file.path.clone(),
@@ -211,6 +236,7 @@ impl Record {
                 inode: file.inode,
                 end: scan.end,
                 sent,
+                described,
                 unchecked: scan.continued,
             },
         );

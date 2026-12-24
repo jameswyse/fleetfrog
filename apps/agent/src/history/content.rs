@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::sync::LazyLock;
 
 use regex::Regex;
@@ -114,12 +115,8 @@ static COOKIES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&(first + others)).unwrap()
 });
 
-pub(super) fn clean(text: &str) -> String {
-    if text.contains("PRIVATE KEY-----") || text.contains("PRIVATE KEY BLOCK-----") {
-        return "[redacted]".into();
-    }
-    let mut cleaned = text.replace('\0', "�");
-    for credential in [
+fn credentials() -> [&'static Regex; 7] {
+    [
         &KNOWN_TOKEN,
         &QUOTED_PASSWORD,
         &UNQUOTED_PASSWORD,
@@ -127,10 +124,20 @@ pub(super) fn clean(text: &str) -> String {
         &NAMED,
         &PASSWORD_FLAG,
         &COOKIES,
-    ] {
-        cleaned = credential
-            .replace_all(&cleaned, "${before}[redacted]${after}")
-            .into_owned();
+    ]
+}
+
+pub(super) fn clean(text: &str) -> String {
+    if text.contains("PRIVATE KEY-----") || text.contains("PRIVATE KEY BLOCK-----") {
+        return "[redacted]".into();
+    }
+    let mut cleaned = text.replace('\0', "�");
+    for credential in credentials() {
+        if let Cow::Owned(redacted) =
+            credential.replace_all(&cleaned, "${before}[redacted]${after}")
+        {
+            cleaned = redacted;
+        }
     }
     cleaned
 }
@@ -139,9 +146,11 @@ pub(super) fn identifier(value: &Value) -> Option<&str> {
     value.as_str().filter(|s| {
         !s.is_empty()
             && s.len() <= 256
-            && clean(s) == *s
             && s.bytes()
                 .all(|b| b.is_ascii_alphanumeric() || b"-_.:/".contains(&b))
+            && !credentials()
+                .into_iter()
+                .any(|credential| credential.is_match(s))
     })
 }
 
