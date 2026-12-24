@@ -1,12 +1,12 @@
 import { Effect, Layer, Ref } from "effect";
-import { HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { TokenForm } from "./TokenForm.ts";
+import { ConnectGithub, TokenForm } from "./TokenForm.ts";
 
 test(
   "a password or classic token never leaves the browser, and the hub's refusal of a real one is shown",
@@ -40,3 +40,17 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test("disconnecting GitHub leaves a token that is still being checked in progress", () => {
+  const scene = HtmlScene.start(TokenForm, { connected: true });
+
+  scene
+    .fire(Locator.attr("novalidate"), "submit", {
+      fields: { token: "github_pat_seed" },
+      entries: [["token", "github_pat_seed"]],
+    })
+    .keepPending(ConnectGithub)
+    .props({ connected: false });
+
+  assert(scene.query(HtmlLocator.role("button", { name: "Checking the token…" })));
+});

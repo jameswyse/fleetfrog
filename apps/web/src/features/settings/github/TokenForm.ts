@@ -58,7 +58,7 @@ export const TokenForm = Html.component({
       previous.connected && !connected ? Message.Disconnected() : undefined,
     update: {
       Disconnected: ($) =>
-        $.evolve({ state: SaveState.Idle() }).run(
+        ($.model.state._tag === "Saving" ? $ : $.evolve({ state: SaveState.Idle() })).run(
           HtmlCommand.focus(tokenInput, () => Component.noop),
         ),
       Refused: ($) =>
