@@ -234,19 +234,23 @@ const decodeCommand = Schema.decodeUnknownOption(
   ),
 );
 
-const scriptedShell = /\b(?:exec_command|shell_command|shell)\b/;
-
-const scriptedCommand =
-  /\b(?:cmd|command)["']?\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`)/g;
+const scriptedShell =
+  /\b(?:exec_command|shell_command|shell)\s*\((?:\s*\{[^{}]*?\b(?:cmd|command)["']?\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`))?/g;
 
 function scriptedCommands(body: string) {
-  return body.length > maxScriptLength || !scriptedShell.test(body)
-    ? []
-    : Array.fromIterable(body.matchAll(scriptedCommand)).map(([, text = ""]) =>
-        text
-          .slice(1, -1)
-          .replace(/\\([^])/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped)),
-      );
+  if (body.length > maxScriptLength) {
+    return [["other"]];
+  }
+
+  return Array.fromIterable(body.matchAll(scriptedShell)).flatMap(([, text]) =>
+    text === undefined
+      ? [["other"]]
+      : commandsIn(
+          text
+            .slice(1, -1)
+            .replace(/\\([^])/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped)),
+        ),
+  );
 }
 
 export const shellTools = [
@@ -278,5 +282,5 @@ export function shellProgram(tool: string, body: string) {
 
   const commands = scriptedCommands(body);
 
-  return commands.length > 0 ? onlyProgram(commands.flatMap(commandsIn)) : null;
+  return commands.length > 0 ? onlyProgram(commands) : null;
 }

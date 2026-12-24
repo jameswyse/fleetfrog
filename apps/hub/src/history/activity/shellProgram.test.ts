@@ -32,7 +32,7 @@ describe("a shell command counts under the program it runs", () => {
 test("a command that runs different programs counts as several", () => {
   assert.equal(bash("pnpm build && git push"), "several");
   assert.equal(bash("ls\ncargo test"), "several");
-  assert.equal(bash("pnpm test |\n  python3 report.py"), bash("pnpm test | python3 report.py"));
+  assert.equal(bash("pnpm test |\n  python3 report.py"), "pnpm");
 });
 
 test("a name that isn't a well-known program counts as other, so it's never stored", () => {
@@ -66,15 +66,32 @@ test("each agent's way of writing a command is read", () => {
     "rg",
   );
   assert.equal(
-    shellProgram("exec", "tools.exec_command({cmd:`rg a`});go({cmd:'git log'})"),
+    shellProgram(
+      "exec",
+      "tools.exec_command({workdir:'/pond',cmd:`rg a`});tools.exec_command({cmd:'git log'})",
+    ),
     "several",
+  );
+  assert.equal(
+    shellProgram("exec", 'tools.exec_command({cmd:"rg a"});tools.mcp__pond__pump({command:"on"})'),
+    "rg",
+  );
+  assert.equal(
+    shellProgram(
+      "exec",
+      'const cmds = ["git log"]; cmds.map((cmd) => tools.exec_command({ cmd }))',
+    ),
+    "other",
   );
 });
 
 test("a call that runs no shell command has no program", () => {
   assert.equal(shellProgram("Read", JSON.stringify({ file_path: "git" })), null);
   assert.equal(shellProgram("exec", "await tools.update_plan({})"), null);
-  assert.equal(shellProgram("exec", 'await tools.mcp__pond__pump({ command: "start" })'), null);
+  assert.equal(
+    shellProgram("exec", 'await tools.mcp__pond__pump({ command: "start", controller: "shell" })'),
+    null,
+  );
 });
 
 test("a long command that never closes what it opens is still read", () => {
@@ -82,5 +99,5 @@ test("a long command that never closes what it opens is still read", () => {
     assert.equal(bash(`git log ${part.repeat(1500)}`), "git");
   }
 
-  assert.equal(shellProgram("exec", "exec_command cmd: `".repeat(500)), "other");
+  assert.equal(shellProgram("exec", "exec_command({cmd: `".repeat(500)), "other");
 });

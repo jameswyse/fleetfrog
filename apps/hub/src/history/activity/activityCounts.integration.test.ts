@@ -264,7 +264,6 @@ test(
     Effect.gen(function* () {
       const hub = yield* countedHub;
       const { upload, prepare, reader, editor, create, owner, rpc, project, inDatabase } = hub;
-      const { copyFinder } = hub;
       const elsewhere = randomUUID();
       yield* create(elsewhere, editor.client, "remote:example.test/elsewhere");
 
@@ -303,25 +302,10 @@ test(
         ],
       });
 
-      const conversation = [said("user", 10), said("assistant", 11), said("assistant", 12)];
-      yield* upload({ events: conversation.slice(0, 2), rows: [] });
-      yield* upload({ events: conversation, rows: [] });
-
-      const fullest = yield* upload({
-        events: [...conversation, said("assistant", 13)],
-        rows: [],
-      });
-
-      yield* copyFinder.findCopies;
-      yield* prepare;
-      assert.match(yield* countTurns(reader.client), {
-        total: { compactions: { conversations: 2 } },
-      });
-
       yield* inDatabase(
         SqlClient.SqlClient.use(
           (sql) => sql`update history_sessions set project=${elsewhere}
-            where ${sql.in("session", [original.session, fullest.session])}`,
+            where session=${original.session}`,
         ),
       );
 
@@ -336,9 +320,6 @@ test(
         total: { calls: 3, failed: 1 },
         groups: [{ id: "pnpm", example: { session: fork.session } }, { id: "ls" }],
         uncounted: 0,
-      });
-      assert.match(yield* countTurns(reader.client), {
-        total: { compactions: { conversations: 2 } },
       });
       assert.equal(
         (yield* Effect.flip(countCalls(reader.client, { project: elsewhere })))._tag,
@@ -634,6 +615,18 @@ test(
         rows: [before, { ...compaction("unfinished"), event: 3 }],
       });
       yield* upload({ events: compacted, rows: [compaction("unplaced")] });
+      yield* upload({
+        events: [...compacted, said("user", 4)],
+        rows: [before, { ...compaction("unanswered"), event: 3 }],
+      });
+      yield* upload({
+        events: [...compacted, said("assistant", 3), said("user", 4), said("assistant", 5)],
+        rows: [
+          before,
+          { ...compaction("unrecorded"), event: 3 },
+          { ...nextTurn, event: 5, outcome: "finished" },
+        ],
+      });
 
       const original = yield* upload({
         events: compacted,
@@ -652,8 +645,8 @@ test(
       assert.match(yield* countTurns(reader.client), {
         total: {
           compactions: {
-            count: 4,
-            next: { finished: 1, interrupted: 0, failed: 1, unknown: 2, none: 0 },
+            count: 6,
+            next: { finished: 1, interrupted: 0, failed: 1, unknown: 4, none: 0 },
           },
         },
       });

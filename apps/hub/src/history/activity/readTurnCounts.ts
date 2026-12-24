@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { TurnsReport } from "@fleetfrog/protocol/domain/activityReport";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
+import { latestCopy } from "../copies/conversationCopies.ts";
 import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
 import {
   groupFields,
@@ -51,7 +52,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
   const visible = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
   const period = periodOf(sql, read);
   const chosen = chosenSessions(sql, read);
-  const conversation = sql`coalesce(s.copy_of,s.session)`;
+  const conversation = sql`coalesce(${latestCopy(sql, reader, "s")},s.session)`;
 
   const placed = (localTime: Statement.Fragment) => {
     const groupings = sessionGroupings(sql, localTime);
@@ -85,10 +86,12 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
 
   const worked = sql`e.owner=c.owner and e.session=c.session and e.kind in ('assistant','call')`;
 
+  const carriedOn = sql`e.owner=c.owner and e.session=c.session and e.ordinal>c.event
+    and (e.prompt or e.kind in ('assistant','call'))`;
+
   const outcomeAfterCompaction = sql`case when c.event is null then 'unknown' else coalesce(
     (select case when exists(
-        select 1 from history_events e where e.owner=c.owner and e.session=c.session and e.prompt
-          and e.ordinal>c.event and e.ordinal<t.event
+        select 1 from history_events e where ${carriedOn} and e.ordinal<t.event
       ) then 'unknown' else coalesce(t.outcome,'unknown') end
       from (
         select n.event,n.until as ended,n.details->>'outcome' as outcome,
@@ -104,7 +107,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
         or (t.outcome in ('interrupted','failed') and (t.event>c.event or t.ended>=c.at))
       )
       order by t.event limit 1),
-    case when exists(select 1 from history_events e where ${worked} and e.ordinal>c.event)
+    case when exists(select 1 from history_events e where ${carriedOn})
       then 'unknown' else 'none' end
   ) end`;
 

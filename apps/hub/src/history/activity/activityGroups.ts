@@ -124,7 +124,7 @@ export function nestGroups<Counts>(
 
   const at = (depth: Group<Counts>["depth"]) => rows.filter((row) => row.depth === depth);
   const within = Map.groupBy(at(2), ({ first }) => first);
-  const [total] = at(0);
+  const total = rows.find(({ depth }) => depth === 0);
   const outer = at(1);
   const left = (kept: readonly Group<Counts>[]) => (kept[0]?.siblings ?? 0) - kept.length;
 
