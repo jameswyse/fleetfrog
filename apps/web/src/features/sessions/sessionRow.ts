@@ -264,7 +264,8 @@ export function sessionLink<M>(
       h.span
         .key("agent")
         .class(
-          "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 " +
+          "flex min-w-0 items-center gap-x-1.5 gap-y-0.5 " +
+            (nested ? "overflow-hidden " : "flex-wrap ") +
             sessionColumnWidths.agent +
             "text-ink-muted",
         )
