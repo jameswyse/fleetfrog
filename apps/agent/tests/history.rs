@@ -77,23 +77,13 @@ async fn saved_record(world: &World, session: &str) -> PathBuf {
 
 #[tokio::test]
 async fn finds_every_home_and_uploads_each_session_once_with_the_newest_first() {
-    use ruzstd::encoding::{CompressionLevel, compress};
-
     let mut world = World::new().await;
     let longer = codex(ONE) + &codex_message("Only in the longer copy");
     let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gzip.write_all(longer.as_bytes()).unwrap();
-    let mut frames = Vec::new();
-    compress(
-        codex(THREE).as_bytes(),
-        &mut frames,
-        CompressionLevel::Fastest,
-    );
-    compress(
-        codex_message("From the second frame").as_bytes(),
-        &mut frames,
-        CompressionLevel::Fastest,
-    );
+    let frames = [codex(THREE), codex_message("From the second frame")]
+        .map(|text| zstd::encode_all(text.as_bytes(), 0).unwrap())
+        .concat();
 
     world.write(
         &format!(".codex/sessions/2026/12/{}", codex_name(ONE)),
@@ -948,6 +938,47 @@ async fn activity_the_hub_refuses_does_not_hold_up_the_session() {
 }
 
 #[tokio::test]
+async fn a_hub_that_reads_compressed_messages_gets_the_same_session_in_far_fewer_bytes() {
+    let mut world = World::new().await;
+    let id = key("codex", ONE, None);
+    let messages: String = (0..6000)
+        .map(|number| codex_message(&format!("{number} {}", "mango ".repeat(number % 40))))
+        .collect();
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE) + &messages + &changed_many_files(0..60),
+        60,
+    );
+    world.state().takes_activity = true;
+    world.start();
+    world
+        .until("the session and its activity arrive", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+    let plain = std::mem::take(&mut *world.state());
+    world.stop().await;
+    world.collect(&["codex"]);
+    {
+        let mut state = world.state();
+        state.takes_activity = true;
+        state.configuration["decompressedMessageLimit"] = json!(2 * 1024 * 1024);
+    }
+    world.start();
+    world
+        .until("the session and its activity arrive again", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+
+    let compressed = world.state();
+    assert_eq!(compressed.stored[&id].activity, plain.stored[&id].activity);
+    assert_eq!(compressed.stored[&id].text, plain.stored[&id].text);
+    assert!(compressed.bytes_received * 4 < plain.bytes_received);
+    assert!(compressed.batches.len() * 4 < plain.batches.len());
+}
+
+#[tokio::test]
 async fn a_session_that_no_longer_reads_as_its_record_says_is_read_again() {
     let mut world = World::new().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
@@ -1408,24 +1439,22 @@ async fn filters_secrets_and_private_content_and_keeps_calls_and_usage() {
 
 #[tokio::test]
 async fn deepseek_uploads_only_the_childs_own_work_across_compressed_frames() {
-    use ruzstd::encoding::{CompressionLevel, compress};
-
     let mut world = World::new().await;
     world.collect(&["deepseek"]);
     let folder = format!(".dsh/sessions/--orchard--/{ONE}");
     let header = json!({"type":"session","version":4,"id":ONE,"parentSession":TWO,"origin":"subagent","isSeeded":true,"cwd":"/orchard"});
-    let mut frames = Vec::new();
     let seed = format!(
         "{header}\n{}\n{}\n",
         json!({"type":"assistant/message","seq":0,"data":{"message":{"id":"old"},"usage":{"inputTokens":3,"outputTokens":5}}}),
         json!({"type":"session/end-seed","seq":1,"data":{"inherited":true}})
     );
-    compress(seed.as_bytes(), &mut frames, CompressionLevel::Fastest);
     let added = format!(
         "{}\n",
         json!({"type":"user/message","seq":2,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Count pears"}]}})
     );
-    compress(added.as_bytes(), &mut frames, CompressionLevel::Fastest);
+    let frames = [&seed, &added]
+        .map(|text| zstd::encode_all(text.as_bytes(), 0).unwrap())
+        .concat();
     world.write(&format!("{folder}/session.v4.jsonl.zstd"), frames, 10);
     let parent = format!(".dsh/sessions/--orchard--/{TWO}/session.v4.jsonl");
     world.write(
