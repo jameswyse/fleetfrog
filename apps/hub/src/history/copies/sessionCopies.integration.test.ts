@@ -1040,6 +1040,18 @@ test(
         earlier.prompts.map(({ startedCount }) => startedCount),
         [0, 1],
       );
+
+      const [, asked] = earlier.prompts;
+      const last = whole.prompts.at(-1);
+      assert(asked && last);
+      const openedEarlier = yield* client("Outline", { session: first.id });
+      assert.match(openedEarlier.started, [{ session: helper.id, prompt: asked.ordinal }]);
+
+      const openedLatest = yield* client("Outline", { session });
+      assert.match(openedLatest.started, [
+        { session: helper.id, prompt: digging.ordinal },
+        { session: started.id, prompt: last.ordinal },
+      ]);
     }),
   ),
 );

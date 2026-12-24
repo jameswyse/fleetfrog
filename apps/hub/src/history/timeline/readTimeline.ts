@@ -110,7 +110,11 @@ export const readTimeline = Effect.fnUntraced(function* (
     (yield* readStartedSessions(reader, sql`${recordings}::uuid[]`)).filter(
       ({ kind }) => kind === "app",
     ),
-    ({ startedAt }) => promptDuring(prompts, eventTime(startedAt)),
+    ({ startedAt }) => {
+      const time = eventTime(startedAt);
+
+      return time === null ? undefined : (promptDuring(prompts, time) ?? prompts[0]);
+    },
   );
 
   const subagents = subagentRuns(runs, totals);

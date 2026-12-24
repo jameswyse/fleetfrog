@@ -640,7 +640,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
           const found = yield* open(session);
           const events = found.events + (yield* Ref.get(added));
           const moved = yield* Ref.get(moves);
-          const recorded = outline({ ...found, events, numbering: moved.length });
+          const started = session === lidSession ? yield* Ref.get(helpers) : found.started;
+          const recorded = outline({ ...found, events, started, numbering: moved.length });
 
           const fromAgents = (yield* Ref.get(agentMessages)).map((ordinal) => ({
             ordinal,
@@ -657,11 +658,11 @@ export const makeTestHub = Effect.fnUntraced(function* (
             moves: moved,
             started: (yield* visible)
               .filter(({ startedBy }) => startedBy?.session === session)
-              .map(({ session: id, title, tool, started }) => ({
+              .map(({ session: id, title, tool, started: count }) => ({
                 session: id,
                 title,
                 tool,
-                started,
+                started: count,
                 prompt: 500,
               })),
             startingPrompt: found.startedBy?.session ? { ordinal: 500 } : null,

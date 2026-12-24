@@ -18,7 +18,7 @@ import { openedFrom } from "../../projects/openedFrom.ts";
 import { dayName } from "../sessionDates.ts";
 import { ReadOutline, ReadPromptTotals, Today } from "../sessionQueries.ts";
 import { instant } from "../sessionsView.ts";
-import { viewOf, wholeSession } from "../SessionViewSwitch.ts";
+import { shownView, viewOf, wholeSession } from "../SessionViewSwitch.ts";
 import { addSpending, describePromptTotal } from "../timeline/timelineLabels.ts";
 import { listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
 import { startedLinks } from "./startedLinks.ts";
@@ -67,8 +67,6 @@ const toolClass =
 const disclosure =
   "flex w-full items-start rounded-md text-start text-xs leading-5 text-ink-muted tabular-nums hover:bg-ink/5 hover:text-ink";
 
-const dayKey = ([{ ordinal }]: readonly [ListedPrompt, ...ListedPrompt[]]) => `day-${ordinal}`;
-
 const agentsKey = ([{ ordinal }]: readonly [ListedPrompt, ...ListedPrompt[]]) =>
   `agents-${ordinal}`;
 
@@ -97,7 +95,7 @@ function reveal(model: Model, days: Days, current: number | null): Model {
   const run = day.rows.find((row) => row.kind === "agents" && isWithin(row.prompts, current));
 
   const holding = [
-    ...(isOpen(model, dayKey(day.prompts), daysOpen) ? [] : [dayKey(day.prompts)]),
+    ...(isOpen(model, day.key, daysOpen) ? [] : [day.key]),
     ...(run?.kind !== "agents" || isOpen(model, agentsKey(run.prompts), false)
       ? []
       : [agentsKey(run.prompts)]),
@@ -193,7 +191,7 @@ export const PromptsSidebar = Html.component({
       const outline = loadedValue(h.queries.outline);
       const day = loadedValue(h.queries.day);
       const totals = loadedValue(h.queries.totals);
-      const shown = viewOf(route);
+      const shown = shownView(route, outline?.session.started ?? 0);
       const timed = shown !== "conversation";
       const within = openedFrom(route.search.project);
       const prompts = outline === null ? [] : listPrompts(outline, totals);
@@ -333,8 +331,7 @@ export const PromptsSidebar = Html.component({
           );
 
       const daySection = (section: Days[number]) => {
-        const { date, prompts: sent } = section;
-        const key = dayKey(sent);
+        const { key, date, count, prompts: sent } = section;
         const open = isOpen(model, key, daysOpen);
         const range = timeRange(sent);
 
@@ -362,8 +359,8 @@ export const PromptsSidebar = Html.component({
                 h.span
                   .class(sidebarList.headingCount)
                   .children(
-                    whole.format(sent.length),
-                    h.span.class("sr-only").children(sent.length === 1 ? " prompt" : " prompts"),
+                    whole.format(count),
+                    h.span.class("sr-only").children(count === 1 ? " prompt" : " prompts"),
                   ),
                 Icon(h, ChevronDown, "shrink-0 " + (open ? "" : "-rotate-90 rtl:rotate-90")),
               ),
@@ -451,7 +448,7 @@ export const PromptsSidebar = Html.component({
           .children(
             timed &&
               outline !== null &&
-              (outline.session.started > 0 || shown === "sessions") &&
+              outline.session.started > 0 &&
               h.div
                 .key("whole")
                 .class(sidebarList.ungrouped)

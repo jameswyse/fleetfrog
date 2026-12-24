@@ -27,6 +27,12 @@ const decodeStarted = Schema.decodeUnknownEffect(
   ),
 );
 
+const wasStartedBy = (
+  sql: SqlClient.SqlClient,
+  reader: HistoryReader,
+  starters: Statement.Fragment,
+) => sql`s.starter=any(${starters}) and not ${isEarlierCopy(sql, reader, "s")}`;
+
 export function startedBeneath(
   sql: SqlClient.SqlClient,
   reader: HistoryReader,
@@ -38,8 +44,8 @@ export function startedBeneath(
       from history_responses p join history_responses r using(owner,key)
       where p.owner=${reader.owner} and p.session=any(${starters}) group by r.session
     ) copied on copied.session=s.session
-    where s.owner=${reader.owner} and s.starter=any(${starters})
-      and ${readableBy(sql, reader, "s")} and not ${isEarlierCopy(sql, reader, "s")})`;
+    where s.owner=${reader.owner} and ${readableBy(sql, reader, "s")}
+      and ${wasStartedBy(sql, reader, starters)})`;
 }
 
 export const readStartedSessions = Effect.fnUntraced(function* (
@@ -48,13 +54,11 @@ export const readStartedSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const started = sql`s.starter=any(${starters}) and not ${isEarlierCopy(sql, reader, "s")}`;
-
   return yield* sql`select s.session,s.title,s.tool,s.machine,
       case when s.parent is null then 'app' else 'subagent' end as kind,
       ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",${isoTime(sql, sql`s.active_at`)} as "activeAt",
       ${startedCount(sql, reader, readableBy(sql, reader, "c"))},t.known,t.complete,t.tokens
-    from (${familyTotals(sql, reader, conversations(sql, reader, started))}) t
+    from (${familyTotals(sql, reader, conversations(sql, reader, wasStartedBy(sql, reader, starters)))}) t
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=t.session
     join ${startedBeneath(sql, reader, starters)} beneath on beneath.session=s.session
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));

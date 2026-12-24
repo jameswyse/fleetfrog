@@ -17,6 +17,12 @@ export function viewOf({ search }: SessionRoute): typeof SessionView.Type {
   return search.view ?? "conversation";
 }
 
+export function shownView(route: SessionRoute, started: number) {
+  const view = viewOf(route);
+
+  return view === "sessions" && started === 0 ? "timeline" : view;
+}
+
 function inConversation({ step, subagent, view: _, ...place }: SessionPlace): SessionPlace {
   return step === undefined || subagent !== undefined
     ? place

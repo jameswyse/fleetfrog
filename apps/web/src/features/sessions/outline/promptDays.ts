@@ -26,7 +26,12 @@ interface PromptDay {
   readonly prompts: Array.NonEmptyReadonlyArray<ListedPrompt>;
 }
 
+const isRecorded = ({ number }: ListedPrompt) => number !== null;
+
 const mostWithoutDays = 30;
+
+export const openingText = (prompts: SessionOutline["prompts"]) =>
+  prompts.length === 0 ? "No prompt recorded" : "Before the first prompt";
 
 export function listPrompts(
   { prompts, started }: Pick<SessionOutline, "prompts" | "started">,
@@ -43,7 +48,7 @@ export function listPrompts(
             number: null,
             at: first.startedAt,
             fromAgent: false,
-            text: prompts.length === 0 ? "No prompt recorded" : "Before the first prompt",
+            text: openingText(prompts),
             started: [],
           },
         ]
@@ -115,7 +120,7 @@ function foldAgents(prompts: ReadonlyArray<ListedPrompt>) {
 
 export function promptDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.TimeZone | null) {
   const days: ReadonlyArray<PromptDay> =
-    zone !== null && prompts.length > mostWithoutDays
+    zone !== null && prompts.filter(isRecorded).length > mostWithoutDays
       ? splitDays(prompts, zone)
       : Array.isReadonlyArrayNonEmpty(prompts)
         ? [{ date: null, prompts }]
@@ -124,7 +129,9 @@ export function promptDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.
   const folds = prompts.some(isOwn);
 
   return days.map(({ date, prompts: sent }) => ({
+    key: `day-${(sent.find(isRecorded) ?? sent[0]).ordinal}`,
     date,
+    count: sent.filter(isRecorded).length,
     prompts: sent,
     rows: folds ? foldAgents(sent) : sent.map((prompt): PromptRow => ({ kind: "prompt", prompt })),
   }));

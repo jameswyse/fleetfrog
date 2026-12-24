@@ -3,6 +3,8 @@ import { assert, test } from "ubqtest";
 
 import { listPrompts, promptDays } from "./promptDays.ts";
 
+import type { PromptTotals } from "@fleetfrog/protocol/domain/history";
+
 const brisbane = DateTime.zoneMakeNamedUnsafe("Australia/Brisbane");
 
 const sent = (ordinal: number, by: "person" | "agent", at: string | null = null) => ({
@@ -65,4 +67,31 @@ test("a long session splits into the reader's days, and a message without a time
       ["2026-09-08", 1],
     ],
   );
+});
+
+test("work before the first prompt doesn't change how the prompts are grouped", () => {
+  const prompts = Array.from({ length: 31 }, (_, index) =>
+    sent(index + 1, "person", index < 20 ? "2026-09-07T01:00:00.000Z" : "2026-09-08T01:00:00.000Z"),
+  );
+
+  const opening = {
+    ordinal: 0,
+    startedAt: "2026-09-07T00:59:00.000Z",
+    duration: 1000,
+    ownDuration: 1000,
+    cost: null,
+  };
+
+  const grouped = (count: number, totals: PromptTotals | null) =>
+    promptDays(listPrompts({ prompts: prompts.slice(0, count), started: [] }, totals), brisbane);
+
+  assert.deepEqual(
+    grouped(31, [opening]).map(({ key, count }) => [key, count]),
+    grouped(31, null).map(({ key, count }) => [key, count]),
+  );
+  assert.deepEqual(
+    grouped(31, [opening]).map(({ count }) => count),
+    [20, 11],
+  );
+  assert.equal(grouped(30, [opening]).length, 1);
 });

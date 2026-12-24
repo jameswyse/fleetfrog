@@ -207,6 +207,12 @@ test(
       ]);
       assert.equal(outline.startingPrompt, null);
 
+      const [ready] = yield* record([{ at: time(0), events: [sent(5, "Plan the orchard")] }]);
+      const [early] = yield* record([{ at: time(1), parent: ready }]);
+      const { started } = yield* client("Outline", { session: ready });
+      assert.match(started, [{ session: early, prompt: null }]);
+      assert.equal((yield* client("Outline", { session: early })).startingPrompt, null);
+
       assert.match(yield* client("Outline", { session: second }), {
         prompts: [{ fromAgent: true }],
         started: [],

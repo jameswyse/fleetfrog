@@ -16,11 +16,7 @@ import { conversationTokens, sessionTotals } from "../usage/sessionTotals.ts";
 import { callFailures } from "./activity/callFailures.ts";
 import { readCompactions } from "./activity/readCompactions.ts";
 import { callSummary } from "./callSummary.ts";
-import {
-  conversationSessions,
-  inNoLaterCopy,
-  recordingsOfConversation,
-} from "./copies/conversationCopies.ts";
+import { inNoLaterCopy, recordingsOfConversation } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
 import { isoTime, promptBody, sessionHeader, startedCount } from "./sessionHeader.ts";
@@ -172,18 +168,15 @@ const withTime = <Prompt extends { readonly at: string | null }>(prompts: readon
 
 const describeStarted = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  session: typeof SessionId.Type,
-  prompts: SessionOutline["prompts"],
+  starters: ReadonlyArray<typeof SessionId.Type>,
+  prompts: ReadonlyArray<{ readonly ordinal: number; readonly at: string | null }>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-
-  const starters = sql`(select ${conversationSessions(sql, reader, "x")}
-    from retained_history_sessions x where x.owner=${reader.owner} and x.session=${session})::uuid[]`;
 
   const started = yield* sql`select s.session,s.title,s.tool,
       ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",
       ${startedCount(sql, reader, readableBy(sql, reader, "c"))}
-    from ${startedBeneath(sql, reader, starters)} beneath
+    from ${startedBeneath(sql, reader, sql`${starters}::uuid[]`)} beneath
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=beneath.session
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 
@@ -263,6 +256,9 @@ export const readOutline = Effect.fnUntraced(function* (
     Effect.flatMap(decodeCount),
   );
 
+  const earlierCopies = yield* describeEarlierCopies(reader, session);
+  const covered = [session, ...earlierCopies.map((copy) => copy.session)];
+
   const { events, activityVersion, counted, cost } = yield* sessionTotals(reader, recordings);
 
   const tokens =
@@ -276,11 +272,11 @@ export const readOutline = Effect.fnUntraced(function* (
     tokens,
     cost,
     prompts,
-    started: header.started === 0 ? [] : yield* describeStarted(reader, session, prompts),
+    started: header.started === 0 ? [] : yield* describeStarted(reader, covered, recorded),
     startingPrompt: yield* findStartingPrompt(reader, session, about.startedBy),
     subagents,
     otherCopies: recordings.length - 1,
-    earlierCopies: yield* describeEarlierCopies(reader, session),
+    earlierCopies,
     eventsWithSubagents: events,
     activityVersion,
     counted,

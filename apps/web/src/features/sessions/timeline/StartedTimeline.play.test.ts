@@ -1,6 +1,6 @@
 import { Effect } from "effect";
 import { HtmlLocator } from "effect/ui/html/testing";
-import { Locator, TestHost } from "effect/ui/testing";
+import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -11,6 +11,7 @@ import { lidSession, pumpSession, stockSession, valveSession } from "../testSess
 
 const link = (name: RegExp | string) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const heading = (name: string) => HtmlLocator.role("heading", { name, level: 2 });
 const row = (name: RegExp) => HtmlLocator.role("row", { name });
 
 const sessionsOf = (session: typeof pumpSession) =>
@@ -88,17 +89,22 @@ test(
 );
 
 test(
-  "a session that started nothing doesn't offer the whole session, and says so when a link leads there",
+  "a session that started nothing shows its own timeline, even from a link to the whole session",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, go } = yield* openPage(
+      const { play, go, follow } = yield* openPage(
         AppRoute.Session({ params: { session: stockSession }, search: {} }),
       );
 
       yield* play.expect(link("Timeline")).toExist();
       assert.equal(play.root.query(link(/started$/)), undefined);
       yield* go(AppRoute.print(sessionsOf(stockSession)));
-      assert(play.root.query(Locator.text("This session didn’t start any others.")));
+      assert(play.root.query(heading("Order the spare valves")));
+      assert.equal(play.root.query(link(/^Whole session/)), undefined);
+
+      yield* go(AppRoute.print(sessionsOf(pumpSession)));
+      yield* follow(link("Next session: Print a lid"));
+      assert(play.root.query(heading("Order the spare valves")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

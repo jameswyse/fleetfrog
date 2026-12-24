@@ -34,7 +34,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
 import { movedPlace, numbered } from "./eventPlace.ts";
-import { listPrompts } from "./outline/promptDays.ts";
+import { listPrompts, openingText } from "./outline/promptDays.ts";
 import { PromptsSidebar } from "./outline/PromptsSidebar.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
@@ -67,7 +67,13 @@ import { incompleteNote, placeOf, projectLabel } from "./sessionRow.ts";
 import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
 import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
-import { SessionView, SessionViewSwitch, viewOf, wholeSession } from "./SessionViewSwitch.ts";
+import {
+  SessionView,
+  SessionViewSwitch,
+  shownView,
+  viewOf,
+  wholeSession,
+} from "./SessionViewSwitch.ts";
 import { SessionTimeline } from "./timeline/SessionTimeline.ts";
 import { StartedTimeline } from "./timeline/StartedTimeline.ts";
 
@@ -683,7 +689,7 @@ export const SessionReader = Html.component({
       const { matchedProject } = session;
       const places = loadedPlaces(projects) ?? noPlaces;
       const agent = agentNames[session.tool];
-      const shown = viewOf(route);
+      const shown = shownView(route, session.started);
       const timed = shown !== "conversation";
       const totals = loadedValue(h.queries.totals);
       const listedPrompts = listPrompts(outline, timed ? totals : null);
@@ -734,7 +740,7 @@ export const SessionReader = Html.component({
                 search: {
                   ...within,
                   ...placeOf(item, h.props.text),
-                  ...(shown !== "conversation" && { view: shown }),
+                  ...(route.search.view && { view: route.search.view }),
                 },
               }),
               "aria-label": `${label}: ${sessionTitle(item)}`,
@@ -995,7 +1001,7 @@ export const SessionReader = Html.component({
                   .ref(promptHeading)
                   .attrs({ tabindex: "-1", dir: "auto" })
                   .class("line-clamp-2 max-w-prose scroll-mt-32 font-semibold")
-                  .children(current?.text ?? "No prompt recorded"),
+                  .children(current?.text ?? openingText(prompts)),
                 session.latest !== null &&
                   h.p
                     .key("copies")
