@@ -25,7 +25,7 @@ test(
       );
 
       const before = hub.requests.length;
-      yield* follow(link("Sessions 1"));
+      yield* follow(link("1 session started"));
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=sessions`);
       yield* play.expect(row(/^This session Codex on Studio/)).toExist();
       yield* play.expect(row(/^Compare the valves .*Codex on Studio/)).toExist();
@@ -54,7 +54,7 @@ test(
       );
 
       const prompt = HtmlLocator.role("heading", { name: "Order the spare valves", level: 2 });
-      yield* follow(link("Sessions 1"));
+      yield* follow(link("1 session started"));
       yield* play.click(button(/Order the spare valves/));
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=timeline`);
       yield* play.expect(prompt).toBeFocused();
@@ -63,7 +63,32 @@ test(
 );
 
 test(
-  "a session that started nothing has no sessions view, and says so when a link leads there",
+  "Timeline opens on the whole session when it started others, and on the chosen prompt otherwise",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, go, follow, address } = yield* openPage(
+        AppRoute.Session({ params: { session: pumpSession }, search: {} }),
+      );
+
+      yield* follow(link("Timeline"));
+      assert.equal(address(), `/sessions/${pumpSession}?view=sessions`);
+      yield* play.expect(row(/^Compare the valves /)).toExist();
+
+      yield* go(`/sessions/${pumpSession}?at=500`);
+      yield* follow(link("Timeline"));
+      assert.equal(address(), `/sessions/${pumpSession}?at=500&view=timeline`);
+      yield* follow(link(/^Whole session/));
+      yield* play.expect(row(/^Compare the valves /)).toExist();
+
+      yield* go(`/sessions/${stockSession}`);
+      yield* follow(link("Timeline"));
+      assert.equal(address(), `/sessions/${stockSession}?view=timeline`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session that started nothing doesn't offer the whole session, and says so when a link leads there",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, go } = yield* openPage(
@@ -71,7 +96,7 @@ test(
       );
 
       yield* play.expect(link("Timeline")).toExist();
-      assert.equal(play.root.query(link("Sessions")), undefined);
+      assert.equal(play.root.query(link(/started$/)), undefined);
       yield* go(AppRoute.print(sessionsOf(stockSession)));
       assert(play.root.query(Locator.text("This session didn’t start any others.")));
     }).pipe(Effect.provide(TestHost.layer())),

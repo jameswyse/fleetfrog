@@ -24,7 +24,7 @@ import {
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
 import { isoTime, promptBody, sessionHeader, startedCount } from "./sessionHeader.ts";
-import { openingAgentNote, promptExcerpt, readTime } from "./sessionSummary.ts";
+import { isFromAgent, promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { eventTime } from "./timeline/eventTime.ts";
 import { promptDuring } from "./timeline/promptDuring.ts";
@@ -60,7 +60,6 @@ const decodePrompts = Schema.decodeUnknownEffect(
       ordinal: Schema.Int,
       at: recordedTime,
       body: Schema.String,
-      fromAgent: Schema.Boolean,
     }),
   ),
 );
@@ -242,19 +241,18 @@ export const readOutline = Effect.fnUntraced(function* (
   const [{ moves }] = yield* sql`select moves from history_sessions
     where owner=${owner} and session=${session}`.pipe(Effect.flatMap(decodeMoves));
 
-  const recorded = yield* sql`select ordinal,details::json->>'at' as at,${promptBody(sql)} as body,
-      body ~ ${openingAgentNote} as "fromAgent"
+  const recorded = yield* sql`select ordinal,details::json->>'at' as at,${promptBody(sql)} as body
     from history_events where owner=${owner} and session=${session} and prompt
     order by ordinal`.pipe(Effect.flatMap(decodePrompts));
 
   const isSubagent = about.startedBy?.kind === "subagent";
 
-  const prompts = recorded.flatMap(({ ordinal, at, body, fromAgent }) => {
+  const prompts = recorded.flatMap(({ ordinal, at, body }) => {
     const text = promptExcerpt(body);
 
     return text === null
       ? []
-      : [{ ordinal, at: readTime(at), fromAgent: isSubagent || fromAgent, text }];
+      : [{ ordinal, at: readTime(at), fromAgent: isSubagent || isFromAgent(body), text }];
   });
 
   const recordings = yield* recordingsOfConversation(reader, session);

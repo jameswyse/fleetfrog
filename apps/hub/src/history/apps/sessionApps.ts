@@ -28,6 +28,14 @@ export function readAppPrompt(prompt: string) {
   return { text: prompt, sender: null };
 }
 
+export function isAgentMessage(prompt: string) {
+  return apps.some(({ wrapper, sentByAgent }) => {
+    const request = prompt.replace(wrapper.before, "");
+
+    return sentByAgent.some((opening) => opening.test(request));
+  });
+}
+
 export function withoutPlaceholder(title: string | null) {
   return title !== null && apps.some(({ placeholderTitle }) => placeholderTitle.test(title))
     ? null
