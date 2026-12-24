@@ -35,18 +35,20 @@ const listOf = (before: string | null, ...sessions: ReadonlyArray<ReturnType<typ
   items: sessions,
 });
 
+const beyond = ({ activeAt: at, session }: ReturnType<typeof listed>) => `${at ?? ""}/${session}`;
+
 const titles = (...arranged: Parameters<typeof arrangeRows>) =>
   arrangeRows(...arranged).sections.flatMap(({ items }) => items.map(({ title }) => title));
 
 test("a held session pushed onto the next page keeps its row", () => {
-  const list = listOf("more", newest, newer);
+  const list = listOf(beyond(newer), newest, newer);
 
   assert.deepEqual(titles(holding(newer, older), list, order, day), [newer.title, older.title]);
   assert.equal(arrangeRows(holding(newer, older), list, order, day).outdated, true);
 });
 
 test("a held session that left the results loses its row, even with more pages to load", () => {
-  const list = listOf("more", newer, older);
+  const list = listOf(beyond(older), newer, older);
 
   assert.deepEqual(titles(holding(newest, newer, older), list, order, day), [
     newer.title,
@@ -58,7 +60,7 @@ test("held sessions without a time keep their rows only when they sort after the
   const undated = (session: ReturnType<typeof listed>) => ({ ...session, activeAt: null });
   const [first, second, third] = [undated(oldest), undated(older), undated(newer)];
 
-  assert.deepEqual(titles(holding(first, third), listOf("more", second), order, day), [
+  assert.deepEqual(titles(holding(first, third), listOf(beyond(second), second), order, day), [
     third.title,
   ]);
 });
@@ -67,9 +69,24 @@ const loaded = (list: ReturnType<typeof listOf>) => AsyncResult.success(list);
 
 test("the rows are held until every one of them has left the results", () => {
   const held = holding(older);
-  const pushedDown = loaded(listOf("more", newest, newer));
-  assert.equal(holdRows(held, held.listing, pushedDown), held);
+  const pushedDown = loaded(listOf(beyond(newer), newest, newer));
+  assert.deepEqual(holdRows(held, held.listing, pushedDown), held);
 
   const left = loaded(listOf(null, newest, newer));
   assert.deepEqual(holdRows(held, held.listing, left)?.sessions, [newest, newer]);
+});
+
+test("a session that left the results stays out when later activity moves the list's end", () => {
+  const held = holding(newer, older, oldest);
+  const left = loaded(listOf(beyond(oldest), newer, oldest));
+  const afterwards = listOf(beyond(newer), newest, newer);
+  const kept = holdRows(held, held.listing, left);
+
+  assert.deepEqual(titles(kept, afterwards, order, day), [newer.title, oldest.title]);
+});
+
+test("a session that left a paused search loses its row once the search has passed it", () => {
+  const list = listOf(beyond(oldest), newer);
+
+  assert.deepEqual(titles(holding(newer, older), list, order, day), [newer.title]);
 });

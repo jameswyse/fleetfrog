@@ -29,17 +29,18 @@ function keptRows(
   { pages, items }: LoadedList,
   order: SessionOrder,
 ) {
-  const last = pages.at(-1)?.before ? items.at(-1) : undefined;
+  const end = pages.at(-1)?.before?.split("/");
   const latest = new Map(items.map((item) => [item.conversation, item]));
 
   const isFurtherDown = (session: ListedSession) => {
-    if (last === undefined) {
+    if (end === undefined) {
       return false;
     }
 
-    const [at, lastAt] = [orderedAt(session, order), orderedAt(last, order)];
+    const at = orderedAt(session, order);
+    const [endAt = "", endSession = ""] = end;
 
-    return at === lastAt ? session.session > last.session : at < lastAt;
+    return at === endAt ? session.session > endSession : at < endAt;
   };
 
   return sessions.flatMap((placed) => {
@@ -60,21 +61,22 @@ export function holdRows(
 
   const { pages, items } = sessions.value;
 
-  if (
-    held === null ||
-    !Equal.equals(held.listing, listing) ||
-    keptRows(held.sessions, sessions.value, listing.order).length === 0
-  ) {
+  const kept =
+    held !== null && Equal.equals(held.listing, listing)
+      ? keptRows(held.sessions, sessions.value, listing.order).map(({ placed }) => placed)
+      : [];
+
+  if (kept.length === 0) {
     return sessions.waiting ? null : { listing, sessions: items };
   }
 
-  const placed = new Set(held.sessions.map(({ conversation }) => conversation));
+  const placed = new Set(kept.map(({ conversation }) => conversation));
 
   const added = items
     .slice(pages[0]?.sessions.length)
     .filter(({ conversation }) => !placed.has(conversation));
 
-  return added.length === 0 ? held : { listing, sessions: [...held.sessions, ...added] };
+  return { listing, sessions: [...kept, ...added] };
 }
 
 function byDay(

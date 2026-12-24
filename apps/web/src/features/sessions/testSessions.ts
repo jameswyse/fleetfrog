@@ -581,9 +581,14 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
           const from = before === undefined ? 0 : pageSize;
 
+          const page = beneath.slice(from, from + pageSize);
+          const last = page.at(-1);
+          const at = order === "active" ? last?.activeAt : last?.startedAt;
+
           return {
-            sessions: beneath.slice(from, from + pageSize),
-            before: more || beneath.length > from + pageSize ? `/${pumpSession}` : null,
+            sessions: page,
+            before:
+              more || beneath.length > from + pageSize ? `${at ?? ""}/${last?.session}` : null,
           };
         }),
       ),
