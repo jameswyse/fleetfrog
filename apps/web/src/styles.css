@@ -7,8 +7,9 @@
  *
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
- * problem, and green is clean. Status colours always travel with a symbol or a label. Providers and
- * code are the exceptions: providers keep their own colours, and code borrows any hue but blue.
+ * problem, green is clean, and teal is section headings. Status colours always travel with a symbol
+ * or a label. Providers and code are the exceptions: providers keep their own colours, and code
+ * borrows any hue but blue.
  */
 :root {
   color-scheme: light dark;
@@ -29,6 +30,12 @@
   --neutral-23: #1b1c1b;
   --neutral-22: #181b18;
   --neutral-18: #111311;
+  --teal-92: #dce9e7;
+  --teal-89: #cce1df;
+  --teal-81: #b3c6c3;
+  --teal-48: #506361;
+  --teal-40: #304e4f;
+  --teal-36: #2c4040;
   --blue-95: #e7f1fe;
   --blue-75: #7eb1f3;
   --blue-70: #6ea0e1;
@@ -82,6 +89,10 @@
   --accent-text: light-dark(var(--blue-52), var(--blue-70));
   /* The tint behind a selection. Opaque, so pinned cells still cover what scrolls beneath them. */
   --accent-soft: light-dark(var(--blue-95), var(--blue-28));
+  --section: light-dark(var(--teal-92), var(--teal-36));
+  --section-ink: light-dark(var(--teal-40), var(--teal-89));
+  --section-line: light-dark(var(--teal-81), var(--teal-48));
+  --section-link: light-dark(var(--blue-47), var(--blue-75));
   --changes: light-dark(var(--amber-53), var(--amber-79));
   --changes-soft: light-dark(var(--amber-96), var(--amber-28));
   --sync: light-dark(var(--violet-50), var(--violet-76));
@@ -511,6 +522,14 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 [data-repository-open="fullscreen"] > aside,
 #root:has([data-repository-open="fullscreen"]) :popover-open:has([aria-modal="true"]) {
   visibility: visible;
+}
+
+.section-heading {
+  --ink-muted: var(--section-ink);
+  --accent-text: var(--section-link);
+  --line: var(--section-line);
+  background-color: var(--section);
+  color: var(--section-ink);
 }
 
 .group-band {
