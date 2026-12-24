@@ -45,7 +45,7 @@ export const ToolInput = Html.component({
   view: (h) => {
     const { body, text, match, wanted } = h.props;
     const { phrase, matches, current } = findIn(body, { text, match });
-    const { highlight, showsAll } = countingHighlighter(phrase);
+    const { highlight, shown } = countingHighlighter(phrase);
 
     const fields = inputFields(body);
 
@@ -75,7 +75,7 @@ export const ToolInput = Html.component({
     return h.div
       .onMount(revealMatch({ wanted, text, current }))
       .children(
-        fields !== null && showsAll(matches)
+        fields !== null && shown() === matches.length
           ? formatted
           : toolOutput(h, { label: "Input", text: body, content: highlighted(h, body, phrase) }),
       );

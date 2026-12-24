@@ -98,6 +98,14 @@ for (const [name, body, phrase, expected] of [
   });
 }
 
+test("a search shows character codes as recorded, so a decoded one can't pass for a match", () => {
+  const body = "Salt &amp; pepper\n\n&#97;mp\n\namp";
+
+  assert.equal(Locator.textOf(open(body, "amp").root), body);
+  assert.equal(Locator.textOf(open(body, "tank").root).includes("&"), true);
+  assert.equal(Locator.textOf(open(body, "tank").root).includes("&#97;"), false);
+});
+
 for (const [name, body, wanted, expected] of [
   ["a unique word", "A **pump** is loud. Fit a pump below the tank.", "below", ["below"]],
   [
@@ -109,6 +117,7 @@ for (const [name, body, wanted, expected] of [
   ["a name with an underscore", "Use `x_id` or `x_name`.", "x_name", ["x_name"]],
   ["the end of two names", "Use `user_id` or `order_id`.", "_id", ["_id", "_id"]],
   ["punctuation", "Look for ... trailing dots.", "...", ["..."]],
+  ["a word repeated three times", "Run run run", "run run", ["Run", "run", "run"]],
   ["a closing code fence", "```\nlift()\n```\n\nAfter.", "```\n\n", ["```", "```"]],
 ] as const) {
   test(`a link to a place in a reply marks the words there without a search: ${name}`, () => {

@@ -64,25 +64,18 @@ export function highlighted<M>(h: Html.H<M>, body: string, phrase: string, earli
   ];
 }
 
-export function countingHighlighter(
-  phrase: string,
-  isRecorded: (line: string) => boolean = () => true,
-) {
+export function countingHighlighter(phrase: string) {
   let shown = 0;
-  let onlyRecorded = true;
 
   return {
     phrase,
     highlight: <M>(h: Html.H<M>, body: string) => {
       const earlier = shown;
       shown += matchesOf(body, phrase).length;
-      onlyRecorded &&= body
-        .split("\n")
-        .every((line) => !hasMatch(line, phrase) || isRecorded(line));
 
       return highlighted(h, body, phrase, earlier);
     },
-    showsAll: (matches: ReadonlyArray<SourceRange>) => onlyRecorded && shown === matches.length,
+    shown: () => shown,
   };
 }
 
@@ -107,7 +100,11 @@ function placeAt(body: string, from: number) {
     words.slice(0, index + word.length),
   );
 
-  return phrases.find((phrase) => matchesOf(body, phrase).length === 1) ?? words;
+  const found = phrases
+    .map((phrase) => ({ phrase, matches: matchesOf(body, phrase) }))
+    .filter(({ matches }) => matches.some((match) => match.from === from));
+
+  return (found.find(({ matches }) => matches.length === 1) ?? found.at(-1))?.phrase ?? "";
 }
 
 export function findIn(
