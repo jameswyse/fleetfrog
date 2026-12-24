@@ -126,7 +126,12 @@ test(
         matches: [{ problems: [{ status: "open", reports: 2 }, {}], moreProblems: 0 }],
       });
 
-      yield* Effect.forEach(["A", "B", "C", "D", "E"], (title) =>
+      const unsolved = yield* call("report-problem", { ...change(), title: "The lint is slow" });
+      assert(!unsolved.isError);
+      const { structuredContent } = yield* call("problems", { projectId });
+      assert.contains(JSON.stringify(structuredContent), '"workaround":null');
+
+      yield* Effect.forEach(["A", "B", "C", "D"], (title) =>
         client("ReportProblem", { ...change(), title, workaround: "Run it twice" }),
       );
       const stillOpen = { status: "open" };

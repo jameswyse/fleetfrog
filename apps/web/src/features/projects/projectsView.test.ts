@@ -9,9 +9,10 @@ import { countPassing, describeProjects, projectSections } from "./projectsView.
 
 import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
-import type { Project } from "@fleetfrog/protocol/projects";
+import type { OpenProblems, Project } from "@fleetfrog/protocol/projects";
 
 import type { Snapshot } from "./directoryModel.ts";
+import type { ProjectFilter } from "./projectsView.ts";
 
 const clean: GitStatus = {
   ...mainGit,
@@ -70,10 +71,11 @@ function names(
   projects: ReadonlyArray<Project>,
   value: Fleet | null,
   options: Partial<Parameters<typeof projectSections>[2]>,
+  problems: OpenProblems = [],
 ) {
   const snapshot = { ...empty, projects };
 
-  return projectSections(snapshot, describeProjects(snapshot, value), {
+  return projectSections(snapshot, describeProjects(snapshot, value, problems), {
     selection: null,
     search: "",
     filters: [],
@@ -105,12 +107,24 @@ test("a filter counts only the projects that match the search", () => {
   const snapshot = { ...empty, projects: [linked("Shop", ["web"]), linked("Docs", ["api"])] };
 
   const count = (search: string) =>
-    countPassing(snapshot, describeProjects(snapshot, value), { selection: null, search })(
+    countPassing(snapshot, describeProjects(snapshot, value, null), { selection: null, search })(
       "uncommitted",
     );
 
   assert.equal(count(""), 2);
   assert.equal(count("shop"), 1);
+});
+
+test("projects with open problems are found by that filter, not by the one for repositories", () => {
+  const shop = linked("Shop", []);
+  const projects = [shop, linked("Tools", ["tools"]), linked("Docs", [])];
+  const value = fleetWith({ tools: conflicted });
+
+  const found = (filter: ProjectFilter) =>
+    names(projects, value, { filters: [filter] }, [{ projectId: shop.projectId, problems: 2 }]);
+
+  assert.deepEqual(found("openProblems"), ["Shop"]);
+  assert.deepEqual(found("problems"), ["Tools"]);
 });
 
 test("the last commit is the newest across a project's repositories, and none sorts last", () => {
@@ -164,7 +178,7 @@ test("a search finds a project by its repositories, services and machines", () =
   };
 
   for (const search of ["storefront", "sentry", "designs", "STUDIO"]) {
-    const found = projectSections(snapshot, describeProjects(snapshot, null), {
+    const found = projectSections(snapshot, describeProjects(snapshot, null, null), {
       selection: null,
       search,
       filters: [],

@@ -57,7 +57,7 @@ export const resend = entry("result", "Failed deliveries can be resent from the 
 
 interface ProblemDetails {
   readonly title: string;
-  readonly workaround: string;
+  readonly workaround?: string;
   readonly cost?: string;
   readonly hoursAgo: ReadonlyArray<number>;
   readonly closing?: { kind: "fixed" | "dismissed"; note: string | null; hoursAgo: number };
@@ -73,7 +73,7 @@ function problem({ title, workaround, cost, hoursAgo, closing }: ProblemDetails)
     record_id: uuidFrom("problem", title, `${index}`),
     command_id: uuidFrom("problem command", title, `${index}`),
     replaces: index === 0 ? null : problemId,
-    workaround: index === 0 ? workaround : null,
+    workaround: index === 0 ? (workaround ?? null) : null,
     cost: index === 0 ? (cost ?? null) : null,
     explanation: null,
     recorded_by: demoClientId,
@@ -149,6 +149,10 @@ const problems = [
     title: "The API guide still names the old staging address",
     workaround: "Use the address in config/staging.json.",
     hoursAgo: [30],
+  }),
+  problem({
+    title: "The staging shop sometimes shows yesterday's stock until someone reloads it",
+    hoursAgo: [44],
   }),
   problem({
     title: "The first type check after a dependency upgrade reports missing types",

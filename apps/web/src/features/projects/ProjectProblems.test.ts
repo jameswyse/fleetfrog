@@ -41,6 +41,8 @@ const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payloa
   requests.filter(({ tag }) => tag !== "ListGrants");
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const description = HtmlLocator.role("textbox", { name: "Describe the problem" });
+const workaround = HtmlLocator.role("textbox", { name: "Workaround (optional)" });
 const rows = HtmlLocator.role("listitem");
 const list = HtmlLocator.role("list");
 const chosen = Locator.and(rows, Locator.attr("aria-current", "true"));
@@ -231,23 +233,20 @@ test(
 );
 
 test(
-  "the first problem can be added, and needs a workaround",
+  "the first problem can be added without a workaround, but has to say what goes wrong",
   testEffect(() =>
     Effect.gen(function* () {
       const { hub, play } = yield* open([]);
-      const workaround = HtmlLocator.role("textbox", { name: "Workaround" });
+      const save = Locator.inside(HtmlLocator.role("dialog"), button("Add problem"));
       yield* play.click(button("Add problem"));
-      yield* play.type(HtmlLocator.role("textbox", { name: "What goes wrong" }), "The seed fails");
-      yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Add problem")));
-      yield* play.expect(workaround).toBeFocused();
+      yield* play.click(save);
+      yield* play.expect(description).toBeFocused();
       assert.deepEqual(changes(hub.requests), []);
-      yield* play.type(workaround, "Start the database first");
-      yield* play.keydown(workaround, "Enter", { ctrl: true });
+      yield* play.type(description, "The seed fails");
+      yield* play.click(save);
       yield* TestHost.settle;
-      assert.match(changes(hub.requests), [
-        { payload: { title: "The seed fails", workaround: "Start the database first" } },
-      ]);
       yield* play.expect(rows).toHaveText(/The seed fails.*You/su);
+      yield* play.expect(Locator.text("Workaround:")).toBeAbsent();
       yield* play.expect(button("Add problem")).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -259,12 +258,8 @@ test(
     Effect.gen(function* () {
       const seed = testProblem("The seed script fails");
       const { hub, play } = yield* open([seed]);
-      const workaround = HtmlLocator.role("textbox", { name: "Workaround" });
       yield* play.click(button("Edit The seed script fails"));
-      yield* play.type(
-        HtmlLocator.role("textbox", { name: "What goes wrong" }),
-        "The seed script needs a database",
-      );
+      yield* play.type(description, "The seed script needs a database");
       yield* play.type(workaround, "Start the database first");
       hub.problems.splice(0, 1, { ...seed, workaround: "Wait a minute" });
       yield* play.click(button("Save"));

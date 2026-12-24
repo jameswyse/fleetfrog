@@ -18,7 +18,7 @@ Open an item to view it. Next to it you can see its project, its versions and th
 
 ## Versions
 
-Saving a changed file to the same item adds a new version, and the earlier ones stay. **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
+Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add version**. **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 
 ## Show an item in a chat
 

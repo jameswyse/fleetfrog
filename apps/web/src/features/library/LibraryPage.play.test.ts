@@ -1,7 +1,7 @@
 import { Effect, Layer, Ref, Schema, SubscriptionRef } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
-import { Router, UiSchema } from "effect/ui";
+import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -12,8 +12,10 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
-import { orchard } from "../sessions/testSessions.ts";
-import { LibraryPage, LibraryPageRoute } from "./LibraryPage.ts";
+import { ProjectLibrary } from "../projects/tabs/ProjectLibrary.ts";
+import { orchard, workshop } from "../sessions/testSessions.ts";
+import { LibraryPage } from "./LibraryPage.ts";
+import { OpenProjectLibrary } from "./OpenProjectLibrary.ts";
 import {
   addedItem,
   itemId,
@@ -21,28 +23,44 @@ import {
   savedFile,
   savedItem,
   testLibraryHub,
+  withVersion,
 } from "./testLibrary.ts";
 
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
-const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: LibraryPageRoute } });
+const PageRoute = AppRoute.subset(["Library", "LibraryItem", "LibraryVersion", "Project"]);
+type PageRoute = typeof PageRoute.Type;
+
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: PageRoute } });
 
 const Page = Html.component({
   name: "TestLibraryPage",
-  props: Schema.Struct({ route: LibraryPageRoute }),
-  model: LibraryPageRoute,
+  props: Schema.Struct({ route: PageRoute }),
+  model: PageRoute,
   message: Message,
-}).make({
-  init: ($) => $.set($.props.route),
-  update: { ChangedRoute: ($, { route }) => $.set(route) },
-  subscriptions: ({ model }) => [
-    Router.subscription(LibraryPageRoute, model, (route) => Message.ChangedRoute({ route })),
-  ],
-  view: (h, route) => LibraryPage(h, { props: { owner: "tester", route } }),
-});
+})
+  .make({
+    init: ($) => $.set($.props.route),
+    update: { ChangedRoute: ($, { route }) => $.set(route) },
+    subscriptions: ({ model }) => [
+      Router.subscription(PageRoute, model, (route) => Message.ChangedRoute({ route })),
+    ],
+    view: (h, route) =>
+      route._tag === "Project"
+        ? ProjectLibrary(h, { props: { owner: "tester", route } })
+        : LibraryPage(h, { props: { owner: "tester", route } }),
+  })
+  .pipe(
+    Component.provide([
+      {
+        provider: OpenProjectLibrary,
+        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
+      },
+    ]),
+  );
 
 const openPage = Effect.fnUntraced(function* (
-  route: LibraryPageRoute,
+  route: PageRoute,
   options: {
     readonly items?: Parameters<typeof testLibraryHub>[0];
     readonly pageSize?: number;
@@ -158,6 +176,51 @@ test(
       assert(play.root.all(Locator.text("Website", { exact: true })).length > 0);
       yield* follow(link("Pump report"));
       assert(play.root.all(Locator.text("Document · 3 files · Version 2")).length > 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Previous and Next step through what you searched and filtered in a project, and Back returns to it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const inOrchard = (index: number, title: string, kind: "document" | "image" = "document") =>
+        savedItem(index, { title, kind, files: [savedFile("report.md")], project: orchard });
+
+      const items = [
+        inOrchard(1, "Pump report"),
+        inOrchard(2, "Seed list"),
+        inOrchard(3, "Pump photo", "image"),
+        savedItem(4, {
+          title: "Pump rental",
+          kind: "document",
+          files: [savedFile("rental.md")],
+          project: workshop,
+        }),
+        inOrchard(5, "Pump manual"),
+      ];
+
+      const tab = AppRoute.Project({
+        params: { projectId: ProjectId.make(orchard) },
+        search: { tab: "library", type: "documents" },
+      });
+
+      const { play, follow, visit, address } = yield* openPage(tab, { items });
+
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* follow(link("Pump report"));
+      yield* play.expect(Locator.text("1 of 2")).toExist();
+      yield* follow(link("Next item"));
+      yield* play.expect(HtmlLocator.role("heading", { name: "Pump manual" })).toExist();
+
+      yield* follow(link("Back to project"));
+      assert.equal(address(), AppRoute.print(tab));
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "pump");
+
+      yield* visit(AppRoute.Library.href());
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -381,7 +444,7 @@ test(
 );
 
 test(
-  "a deleted version offers the latest, and a deleted item offers the Library",
+  "a version that no longer exists offers the latest, and a deleted item offers the Library",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, follow, address } = yield* openPage(
@@ -674,6 +737,91 @@ test(
   ),
 );
 
+const versionForm = Locator.tag("form").pipe(inDialog("Add version"));
+
+test(
+  "a version added by hand joins its item, whichever version was open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, address } = yield* openPage(
+        AppRoute.LibraryVersion({ params: { item: itemId(1), version: 3 } }),
+      );
+
+      yield* play.click(button("Add version"));
+      yield* play.change(fileInput, { files: [chosenFile("lid.stl", 20)] });
+      yield* play.submit(versionForm);
+      yield* TestHost.settle;
+
+      assert.deepEqual(
+        hub.saves.map(({ to }) => to),
+        [{ _tag: "Version", item: itemId(1), expectedVersion: 7 }],
+      );
+      assert.equal(address(), `/library/${itemId(1)}`);
+      yield* play.expect(Locator.text("· Version 8")).toExist();
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveCount(0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a version added by hand is refused when a newer one was saved while the dialog was open",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(latest(1));
+      yield* play.click(button("Add version"));
+      yield* play.change(fileInput, { files: [chosenFile("lid.stl", 20)] });
+
+      yield* Ref.update(hub.items, (all) =>
+        all.map((item) => (item.item === itemId(1) ? withVersion(item, item.files) : item)),
+      );
+
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("· Version 8")).toExist();
+      yield* play.submit(versionForm);
+      yield* TestHost.settle;
+      yield* play
+        .expect(Locator.text("The latest version is now version 8.").pipe(inDialog("Add version")))
+        .toExist();
+      assert.deepEqual(hub.saves, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "leaving an item closes its Add version dialog, which stays closed when you return",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, visit } = yield* openPage(latest(1));
+      yield* visit(AppRoute.print(latest(2)));
+      yield* play.click(button("Add version"));
+      yield* play.expect(versionForm).toExist();
+      yield* visit(AppRoute.print(latest(1)));
+      yield* play.expect(Locator.text("Version 7")).toExist();
+      assert(!play.root.query(HtmlLocator.role("dialog")));
+      yield* visit(AppRoute.print(latest(2)));
+      yield* play.expect(Locator.text("Version 2")).toExist();
+      assert(!play.root.query(HtmlLocator.role("dialog")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "adding a version by hand warns that folders aren't kept, only for an item that has them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, visit } = yield* openPage(latest(2));
+      const warning = Locator.text("Ask an agent to add the version instead.");
+      yield* play.click(button("Add version"));
+      assert(play.root.query(warning.pipe(inDialog("Add version"))));
+      yield* visit(AppRoute.print(latest(1)));
+      yield* play.click(button("Add version"));
+      assert(play.root.query(versionForm));
+      assert(!play.root.query(warning));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 const startInterruptedUpload = Effect.gen(function* () {
   const page = yield* openPage(AppRoute.Library());
   yield* page.play.click(button("Save item"));
@@ -815,6 +963,26 @@ test(
       yield* TestHost.settle;
       yield* play.expect(button("Undo")).toHaveCount(0);
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a deleted version opens from its own address, says it's in the trash and can be restored there",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit } = yield* openPage(latest(2));
+      yield* Ref.set(hub.trashed, [{ item: itemId(1), version: 3 }]);
+      yield* visit(AppRoute.LibraryVersion.href({ params: { item: itemId(1), version: 3 } }));
+      yield* play.expect(Locator.text("· Version 3")).toExist();
+      yield* play.expect(link("Open the latest")).toExist();
+      yield* play.expect(Locator.text("Version 3 is in the ")).toExist();
+      yield* play.expect(button(/^Delete/u)).toHaveCount(0);
+
+      yield* play.click(button("Restore"));
+      yield* TestHost.settle;
+      assert.deepEqual(yield* Ref.get(hub.trashed), []);
+      yield* play.expect(button("Delete version 3")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

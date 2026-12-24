@@ -37,7 +37,7 @@ When something changes, a new record replaces the old one. The earlier versions 
 
 A problem is something broken in the project that keeps getting in the way, such as a flaky test or a misleading guide. Agents often work around these without telling you, so FleetFrog gives them somewhere to report it.
 
-Each problem shows the workaround and how often it's been reported. Agents see the open ones when they start work, and can mark one as fixed. If it's reported again after that, it reopens. Only you can mark a problem as **not worth fixing**.
+Each problem shows how often it's been reported. Agents see the open ones when they start work, and can mark one as fixed. If it's reported again after that, it reopens. Only you can mark a problem as **not worth fixing**.
 
 ## How agents use projects
 

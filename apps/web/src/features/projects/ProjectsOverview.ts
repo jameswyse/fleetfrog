@@ -6,6 +6,7 @@ import { Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -23,6 +24,7 @@ import { OverviewTable } from "../overview/OverviewTable.ts";
 import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { failureOf } from "../sessions/sessionFailure.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { editorProps, Page } from "./directoryModel.ts";
@@ -31,6 +33,8 @@ import { groupedProjects } from "./projectGroupCommands.ts";
 import { overviewColumns, projectRow } from "./projectRow.ts";
 import { OverviewRoute } from "./projectSelection.ts";
 import { countPassing, describeProjects, ProjectFilter, projectSections } from "./projectsView.ts";
+import { describeLoadFailure } from "./recordFields.ts";
+import { CountOpenProblems } from "./recordQueries.ts";
 import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
@@ -58,10 +62,11 @@ const Message = UiSchema.TaggedEnum({
 const searchRef = Html.ref("Project search", "input");
 
 const filterLabels = {
+  openProblems: "Open problems",
   uncommitted: "Uncommitted changes",
   toPush: "Commits to push",
   toPull: "Commits to pull",
-  problems: "Problems",
+  problems: "Repo problems",
 } satisfies Record<ProjectFilter, string>;
 
 function narrow(route: OverviewRoute, search: Router.SearchPatch<OverviewRoute>) {
@@ -99,6 +104,10 @@ export const ProjectsOverview = Html.component({
         usesCosts(savedView(queries.preferences))
           ? recentUsage(owner, "project")
           : undefined,
+    },
+    openProblems: {
+      query: CountOpenProblems,
+      args: ({ props: { owner, shown } }) => (shown ? { owner } : undefined),
     },
   },
 })
@@ -194,7 +203,7 @@ export const ProjectsOverview = Html.component({
 
       const view = savedView(h.queries.preferences);
       const fleet = currentFleet(h.queries.fleet);
-      const projects = describeProjects(snapshot, fleet);
+      const projects = describeProjects(snapshot, fleet, loadedValue(h.queries.openProblems));
       const several = projects.length > 1;
       const search = (several && route.search.q) || "";
       const filters = (several && route.search.filters) || [];
@@ -222,7 +231,13 @@ export const ProjectsOverview = Html.component({
 
       const count = countPassing(snapshot, projects, { selection, search });
       const found = sections.reduce((sum, { items }) => sum + items.length, 0);
-      const counted = fleet !== null || filters.length === 0;
+      const counted = filters.every((filter) => count(filter) !== null);
+
+      const uncountedProblems =
+        filters.includes("openProblems") && loadedValue(h.queries.openProblems) === null
+          ? describeLoadFailure(failureOf(h.queries.openProblems), "open problems")
+          : null;
+
       const narrowed = search.trim() !== "" || filters.length > 0;
       const changeView = (next: ProjectsView) => Message.ChangedView({ view: next });
 
@@ -286,6 +301,8 @@ export const ProjectsOverview = Html.component({
             .children(counted && narrowed && `${plural(found, "project")} found`),
           saved._tag === "Failed" &&
             h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
+          uncountedProblems !== null &&
+            h.p.attr("role", "status").class("text-sm text-ink-muted").children(uncountedProblems),
           h.div.class("@container space-y-5").children(
             sections.map((section) =>
               OverviewTable(h, {
@@ -321,4 +338,4 @@ export const ProjectsOverview = Html.component({
         );
     },
   })
-  .pipe(Component.provide([SavePreference.layer, ReadUsage.layer]));
+  .pipe(Component.provide([SavePreference.layer, ReadUsage.layer, CountOpenProblems.layer]));

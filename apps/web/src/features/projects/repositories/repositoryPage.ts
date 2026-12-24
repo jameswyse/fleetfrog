@@ -3,7 +3,7 @@ import { Component, Mount } from "effect/ui";
 import { ChevronLeft } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { centreCurrent } from "#/ui/PageTabs.ts";
+import { keepTabInView } from "#/ui/PageTabs.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
@@ -180,7 +180,7 @@ export function repositoryPage<M>(
     h.nav
       .attr("aria-label", "Copies")
       .class("fades-at-ends relative flex gap-2 overflow-x-auto overscroll-x-contain")
-      .onMount(centreCurrent({ current: machine?.id ?? "" }))
+      .onMount(keepTabInView({ current: machine?.id ?? "" }))
       .children(
         machines.map((item) =>
           machineChoice(h, {

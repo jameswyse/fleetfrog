@@ -169,8 +169,14 @@ test(
     Effect.gen(function* () {
       const { play } = yield* open();
       yield* play.click(button("Add problem"));
-      yield* play.type(HtmlLocator.role("textbox", { name: "What goes wrong" }), "The seed fails");
-      yield* play.type(HtmlLocator.role("textbox", { name: "Workaround" }), "Run it twice");
+      yield* play.type(
+        HtmlLocator.role("textbox", { name: "Describe the problem" }),
+        "The seed fails",
+      );
+      yield* play.type(
+        HtmlLocator.role("textbox", { name: "Workaround (optional)" }),
+        "Run it twice",
+      );
       yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Add problem")));
       yield* TestHost.settle;
       assert(play.root.query(within("Problems", link(/The seed fails/u))));
