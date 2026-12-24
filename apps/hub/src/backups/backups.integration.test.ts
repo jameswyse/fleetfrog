@@ -1,0 +1,204 @@
+import { NodeHttpClient } from "@effect/platform-node";
+import { DateTime, Effect, Fiber, Option, Stream } from "effect";
+import { assert, test } from "ubqtest";
+
+import { BackupField, type BackupInput } from "@fleetfrog/protocol/domain/backup";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { recordedEntries } from "../activity/testAuditLog.ts";
+import { installation } from "../client/testInstallation.ts";
+import { openBucket } from "./bucket.ts";
+import { testStorage, unreliableRoute } from "./testStorage.ts";
+
+const setup = Effect.gen(function* () {
+  const hub = yield* installation;
+  const { location, keys, unfinishedUploads } = yield* testStorage();
+  const { region, bucket, accessKeyId, secretAccessKey } = location;
+  const { endpoint, holdNextRequest } = yield* unreliableRoute(location.endpoint);
+  const headers = { cookie: yield* hub.signIn("owner") };
+
+  const settings = {
+    endpoint,
+    region,
+    bucket,
+    folder: "garden",
+    accessKeyId,
+    secretAccessKey,
+    hour: 3,
+    timeZone: "Australia/Brisbane",
+    keep: 7,
+  };
+
+  const status = hub.dashboard
+    .WatchBackups(undefined, { headers })
+    .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+  const save = (changes: Partial<BackupInput> = {}) =>
+    hub.dashboard.SetBackups({ settings: { ...settings, ...changes } }, { headers });
+
+  return {
+    ...hub,
+    headers,
+    settings,
+    location,
+    keys,
+    unfinishedUploads,
+    holdNextRequest,
+    status,
+    save,
+  };
+});
+
+test(
+  "the secret stays on the hub, and is needed again when it would go somewhere new",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, headers, settings, save, status, sql } = yield* setup;
+      const { secretAccessKey, ...shown } = settings;
+      yield* save();
+      assert.deepEqual((yield* status).settings, shown);
+
+      yield* save({ secretAccessKey: null, keep: 3 });
+      assert.deepEqual((yield* status).settings, { ...shown, keep: 3 });
+
+      const elsewhere = yield* save({
+        secretAccessKey: null,
+        endpoint: "http://127.0.0.1:1",
+      }).pipe(Effect.flip);
+
+      assert.equal(elsewhere._tag, "BucketRejected");
+      assert.match(String(elsewhere), /Enter the secret access key again/);
+
+      const wrong = yield* save({ secretAccessKey: "guess" }).pipe(Effect.flip);
+      assert.equal(wrong._tag, "BucketRejected");
+      assert.deepEqual((yield* status).settings, { ...shown, keep: 3 });
+
+      yield* dashboard.TurnOffBackups(undefined, { headers });
+      assert.equal((yield* status).settings, null);
+
+      const entries = yield* recordedEntries(sql, ["Settings"]);
+      assert.deepEqual(
+        entries.map(({ event }) => event),
+        [
+          { _tag: "BackupSettingsChanged", fields: BackupField.literals },
+          { _tag: "BackupSettingsChanged", fields: ["keep"] },
+          { _tag: "BackupsTurnedOff" },
+        ],
+      );
+      assert(!JSON.stringify(entries).includes(secretAccessKey));
+    }),
+  ),
+);
+
+test(
+  "turning backups off while other settings are being checked keeps them off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, headers, holdNextRequest, save, status } = yield* setup;
+      yield* save();
+
+      const held = yield* Effect.forkChild(holdNextRequest, { startImmediately: true });
+      const saving = yield* Effect.forkChild(Effect.flip(save({ secretAccessKey: null, keep: 3 })));
+      const forward = yield* Fiber.join(held);
+      yield* dashboard.TurnOffBackups(undefined, { headers });
+      forward();
+
+      assert.equal((yield* Fiber.join(saving))._tag, "BucketRejected");
+      assert.equal((yield* status).settings, null);
+    }),
+  ),
+);
+
+for (const [stage, mayHaveUpload] of [
+  ["it", false],
+  ["the cleanup before it", true],
+] as const) {
+  test(
+    `a backup that someone asked for starts again when the settings change during ${stage}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { backups, dashboard, headers, holdNextRequest, save, sql, status } = yield* setup;
+        yield* save();
+        yield* sql`insert into backup_runs ${sql.insert({
+          key: "garden/today.tar",
+          started_at: DateTime.toDateUtc(yield* DateTime.now),
+          ended_at: DateTime.toDateUtc(yield* DateTime.now),
+          bytes: 1,
+        })}`;
+        yield* Effect.forkScoped(backups.keepBackingUp);
+        yield* status.pipe(Effect.repeat({ until: ({ next }) => next !== null }));
+
+        yield* sql`update backup_runs set may_have_upload=${mayHaveUpload}`;
+
+        const held = yield* Effect.forkChild(holdNextRequest, { startImmediately: true });
+        yield* dashboard.BackUpNow(undefined, { headers });
+        yield* Fiber.join(held);
+        yield* save({ keep: 3 });
+
+        const { finished } = yield* status.pipe(
+          Effect.repeat({ until: ({ failed }) => failed !== null }),
+        );
+
+        assert.equal(finished?.bytes, 1);
+      }),
+    ),
+  );
+}
+
+test(
+  "only an admin can see or change where backups go",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, signIn, settings } = yield* setup;
+      const headers = { cookie: yield* signIn("visitor", "user") };
+
+      for (const refused of [
+        dashboard.WatchBackups(undefined, { headers }).pipe(Stream.runHead),
+        dashboard.SetBackups({ settings }, { headers }),
+        dashboard.TurnOffBackups(undefined, { headers }),
+        dashboard.BackUpNow(undefined, { headers }),
+      ]) {
+        assert.equal((yield* Effect.flip(refused))._tag, "Forbidden");
+      }
+    }),
+  ),
+);
+
+test(
+  "a hub that was killed during a backup removes what it had uploaded and says so",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { backups, location, keys, unfinishedUploads, save, status, sql } = yield* setup;
+      yield* save();
+
+      const key = "garden/interrupted.tar";
+      yield* openBucket(location)
+        .upload({
+          key,
+          content: Stream.make(new Uint8Array(20_000_000)).pipe(
+            Stream.concat(Stream.fail("killed")),
+          ),
+          expectedBytes: 20_000_000,
+          onSent: () => Effect.void,
+        })
+        .pipe(Effect.flip, Effect.provide(NodeHttpClient.layerNodeHttp));
+      yield* sql`insert into backup_runs ${sql.insert({
+        key,
+        started_at: DateTime.toDateUtc(yield* DateTime.now),
+      })}`;
+      assert.equal(yield* unfinishedUploads, 1);
+
+      yield* Effect.forkScoped(backups.keepBackingUp);
+
+      const { failed, next } = yield* status.pipe(
+        Effect.repeat({ until: (now) => now.next !== null }),
+      );
+
+      assert.match(failed, { reason: "The backup was interrupted before it finished." });
+      assert(failed && next);
+      assert.equal(DateTime.toEpochMillis(next) - DateTime.toEpochMillis(failed.at), 3_600_000);
+      assert.equal(yield* unfinishedUploads, 0);
+      assert.deepEqual(yield* keys, []);
+    }),
+  ),
+);
