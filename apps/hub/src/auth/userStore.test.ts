@@ -201,7 +201,7 @@ test(
         email: Email.make("ada@example.com"),
         name: null,
         picture: null,
-        emailVerified: null,
+        emailVerified: true,
         groupRole: null,
         activating: false,
       };
