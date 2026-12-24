@@ -243,13 +243,16 @@ export const PromptsSidebar = Html.component({
                 ),
               ),
             open &&
-              h.ul
+              h.div
                 .key("sessions")
-                .class("ms-5 border-s border-line ps-2 text-[0.8125rem]")
+                .class("flex gap-2.5 ps-2.5")
                 .children(
-                  startedLinks(h, started, {
-                    search: { ...within, ...(timed && { view: "timeline" as const }) },
-                  }),
+                  h.span.class(indent + " text-xs"),
+                  h.ul.class("-ms-2 min-w-0 flex-1 text-[0.8125rem]").children(
+                    startedLinks(h, started, {
+                      search: { ...within, ...(timed && { view: "timeline" as const }) },
+                    }),
+                  ),
                 ),
           ]
         );
