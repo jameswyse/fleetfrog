@@ -135,10 +135,9 @@ const messages = {
     "Check current records with locate. Replace only a current record of the same kind and use a fresh command ID for each change.",
   ProblemConflict:
     "That problem isn't in this project, it's already closed and can't be marked as fixed, or this command ID was used for a different change. Check it with problems, and use a fresh command ID for each change.",
-  PlanLimitsDenied:
-    "Access denied. Plan limits require a token that can read sessions in all projects.",
+  PlanLimitsDenied: "Plan limits need a token that can read sessions in all projects.",
   Denied:
-    "An ID you gave doesn't exist, or this client isn't allowed to do that. Check the ID first, then what the client can do in Settings › Clients.",
+    "Not found, or this token doesn't have access. Check any ID you gave, then what the token can do in Settings › Clients.",
   SearchTimeout: "That search took too long. Try a longer or less common phrase.",
   LibraryChecksumNeeded: "Give the SHA-256 checksum of every file.",
   LibraryFileMissing:
@@ -225,7 +224,7 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
   if (reason._tag === "NoAnswer") {
     return {
       reason: reason._tag,
-      message: `The hub at ${reason.hub} didn't answer. Check the address and that the hub is running, then try again.`,
+      message: `The hub at ${reason.hub} couldn't answer. Check the address and that the hub is running, then try again.`,
     };
   }
 

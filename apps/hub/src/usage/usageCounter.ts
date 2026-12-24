@@ -25,7 +25,7 @@ const decodeUsage = Schema.decodeUnknownResult(
 );
 
 const decodeCopies = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ session: SessionId, key: Schema.String })),
+  Schema.Array(Schema.Struct({ session: SessionId, key: Schema.String, holder: SessionId })),
 );
 
 type StaleSession = Effect.Success<ReturnType<typeof decodeStale>>[number];
@@ -75,13 +75,13 @@ export const countedElsewhere = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select r.session,r.key from history_responses r
-    where r.owner=${owner} and r.session=any(${sessions}::uuid[])
-      ${keys ? sql`and r.key=any(${keys}::text[])` : sql``} and exists (
-        select 1 from history_responses o
-        where o.owner=r.owner and o.key=r.key and (o.at,-o.output,o.session)<(r.at,-r.output,r.session)
-        offset 0
-      )`.pipe(Effect.flatMap(decodeCopies));
+  return yield* sql`select r.session,r.key,first.session as holder
+    from history_responses r cross join lateral (
+      select o.session from history_responses o where o.owner=r.owner and o.key=r.key
+      order by o.at,-o.output,o.session limit 1
+    ) first
+    where r.owner=${owner} and r.session=any(${sessions}::uuid[]) and first.session<>r.session
+      ${keys ? sql`and r.key=any(${keys}::text[])` : sql``}`.pipe(Effect.flatMap(decodeCopies));
 });
 
 const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSession) {

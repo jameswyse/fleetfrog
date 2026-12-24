@@ -9,7 +9,12 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { sessionLibrary, workshop } from "./testSessions.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
-import type { HistoryRead, SearchResults, SessionList } from "@fleetfrog/protocol/domain/history";
+import type {
+  HistoryRead,
+  SearchResults,
+  SessionList,
+  Speaker,
+} from "@fleetfrog/protocol/domain/history";
 
 const say = (body: string) => ({ kind: "assistant", body }) as const;
 
@@ -481,6 +486,114 @@ test(
         [Array.range(1, 50), Array.range(51, 60)],
       );
       assert.equal(rest.before, null);
+    }),
+  ),
+);
+
+test(
+  "search inside one session can start from the newest match",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const at = "2026-06-03T10:00:00.000Z";
+
+      const [session] = yield* record([
+        { events: [...Array.makeBy(4, () => say("Open the valve")), { ...say("Valve"), at }] },
+      ]);
+
+      const search = { text: "valve", session, order: "newest", limit: 3 } as const;
+      const first = yield* reader.client("Search", search);
+      assert(first.before);
+      const rest = yield* reader.client("Search", { ...search, before: first.before });
+
+      assert.match(first.hits, [{ ordinal: 5, at }, { ordinal: 4, at: null }, { ordinal: 3 }]);
+      assert.match(rest, { hits: [{ ordinal: 2 }, { ordinal: 1 }], before: null });
+    }),
+  ),
+);
+
+const spoken = [
+  { kind: "user", body: "Open the valve" },
+  { kind: "assistant", body: "The valve is open" },
+  { kind: "call", call: "one", name: "Bash", body: "open valve" },
+  { kind: "result", call: "one", body: "valve: open" },
+  { kind: "user", body: "<system-reminder>valve</system-reminder>" },
+  {
+    kind: "user",
+    body: '[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nShut the valve',
+  },
+  { kind: "user", body: "Act as the review sub-agent for this task.\n\nCheck the valve" },
+  {
+    kind: "user",
+    body: '[T3 Code: scheduled task "Weekly" sent this prompt, not the user typing in this chat.]\n\nTest the valve',
+  },
+  { kind: "user", body: "Is the valve shut?" },
+];
+
+test(
+  "a search can be limited to what the person, the agent or a tool wrote",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [session] = yield* record([{ at: "2026-06-03T10:00:00.000Z", events: spoken }]);
+
+      const [helped] = yield* record([
+        {
+          at: "2026-06-04T10:00:00.000Z",
+          parent: session,
+          events: [{ kind: "user", body: "Paint the valve" }, say("Valve painted")],
+        },
+      ]);
+
+      const ordinals = Effect.fnUntraced(function* (search: Partial<HistoryRead["Search"]>) {
+        const { hits } = yield* client("Search", { text: "valve", ...search });
+
+        return hits.map((hit) => (hit.session === helped ? "helper" : hit.ordinal));
+      });
+
+      assert.deepEqual(yield* ordinals({ saidBy: "person" }), [1, 8, 9]);
+      assert.deepEqual(yield* ordinals({ saidBy: "person", session, order: "newest" }), [9, 8, 1]);
+      assert.deepEqual(yield* ordinals({ saidBy: "agent" }), ["helper", 2]);
+      assert.deepEqual(yield* ordinals({ saidBy: "tool" }), [3, 4]);
+
+      const sessions = Effect.fnUntraced(function* (saidBy: Speaker) {
+        const found = yield* client("Sessions", { text: "valve", saidBy });
+
+        return found.sessions.map((item) => [item.session, item.match?.ordinal]);
+      });
+
+      assert.deepEqual(yield* sessions("person"), [[session, 1]]);
+      assert.deepEqual(yield* sessions("agent"), [
+        [helped, 2],
+        [session, 2],
+      ]);
+      assert.deepEqual(yield* sessions("tool"), [[session, 3]]);
+    }),
+  ),
+);
+
+test(
+  "a person's words are found among thousands of matches in what agents and tools wrote",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const noise = Array.makeBy(1100, () => say("The valve is open"));
+
+      const [wanted] = yield* record([
+        { at: "2026-06-03T10:00:00.000Z", events: [...noise, spoken[0] ?? {}] },
+        { at: "2026-06-04T10:00:00.000Z", events: noise },
+      ]);
+
+      const search = { text: "valve", saidBy: "person" } as const;
+
+      assert.match((yield* reader.client("Search", search)).hits, [
+        { session: wanted, ordinal: 1101 },
+      ]);
+      assert.match((yield* reader.client("Sessions", search)).sessions, [
+        { session: wanted, match: { ordinal: 1101 } },
+      ]);
     }),
   ),
 );

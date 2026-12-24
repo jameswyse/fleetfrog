@@ -1,0 +1,103 @@
+import { NodeServices } from "@effect/platform-node";
+import { Effect, Schema, Stream } from "effect";
+import { ChildProcess } from "effect/process";
+import { assert, test } from "ubqtest";
+
+import { installation } from "@fleetfrog/hub/testInstallation";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { cliPath } from "./testCli.ts";
+
+const decodeFailure = Schema.decodeUnknownSync(
+  Schema.fromJsonString(Schema.Struct({ reason: Schema.String, message: Schema.String })),
+);
+
+const run = Effect.fnUntraced(function* (
+  args: readonly string[],
+  env: Record<string, string> = {},
+) {
+  const child = yield* ChildProcess.make(process.execPath, [cliPath, ...args], { env });
+
+  const [output, errors, exitCode] = yield* Effect.all(
+    [
+      child.stdout.pipe(Stream.decodeText(), Stream.mkString),
+      child.stderr.pipe(Stream.decodeText(), Stream.mkString),
+      child.exitCode,
+    ],
+    { concurrency: "unbounded" },
+  );
+
+  return { output, exitCode, errors };
+}, Effect.scoped);
+
+test(
+  "a mistyped command and a missing flag print nothing to standard output, and say how to get help",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const results = yield* Effect.forEach(
+        [["hstory-sessions"], ["history-session"], ["history-session", "--sesion", "x"]],
+        (args) => run(args),
+        { concurrency: 3 },
+      );
+
+      for (const { output, exitCode, errors } of results) {
+        assert.equal(output, "");
+        assert.notEqual<number>(exitCode, 0);
+        assert.contains(decodeFailure(errors).message, "--help");
+      }
+
+      assert.contains(results[1]?.errors ?? "", "session: Required");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a read from the wrong address names it, and a write there still says the result is unknown",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const address = "http://127.0.0.1:9";
+      const env = { FLEETFROG_HUB_URL: address, FLEETFROG_PROJECTS_TOKEN: "token" };
+
+      const [read, download, write] = yield* Effect.all(
+        [
+          run(["list"], env),
+          run(["library-download", "--item", crypto.randomUUID(), "--to", "/nowhere"], env),
+          run(["create", "--name", "Orchard"], env),
+        ],
+        { concurrency: 3 },
+      );
+
+      assert.contains(decodeFailure(read.errors).message, address);
+      assert.contains(decodeFailure(download.errors).message, address);
+      assert.contains(write.errors, '"outcome":"Unknown"');
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an unknown session or project says it wasn't found",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant, setSessionAccess } = yield* installation;
+      const owner = yield* signIn("owner");
+      const { id, env } = yield* grant(owner, "edit");
+      yield* setSessionAccess(owner, id, true);
+      const unknown = crypto.randomUUID();
+
+      const refusals = yield* Effect.forEach(
+        [
+          ["history-session", "--session", unknown],
+          ["history-timeline", "--session", unknown],
+          ["read", "--project-id", unknown],
+          ["problems", "--project-id", unknown],
+        ],
+        (args) => run(args, env),
+        { concurrency: 4 },
+      );
+
+      for (const { errors } of refusals) {
+        assert.match(decodeFailure(errors), { reason: "Denied", message: /not found/i });
+      }
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);

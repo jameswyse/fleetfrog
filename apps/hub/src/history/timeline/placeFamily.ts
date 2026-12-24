@@ -5,6 +5,7 @@ import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 
 import { modelResponses } from "../../usage/modelResponses.ts";
 import { heldResponses } from "../../usage/usageCounter.ts";
+import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { promptEvents } from "../usageFormats.ts";
 import { readableBy } from "../visibleHistory.ts";
@@ -61,22 +62,18 @@ interface RecordedResponse extends HeldResponse, RecordedAt {
   readonly reply: string;
 }
 
-export interface PlacedResponse extends RecordedResponse {
-  readonly run: Run;
-}
-
 const readFamily = Effect.fnUntraced(function* (
   reader: HistoryReader,
   session: typeof SessionId.Type,
+  earlierCopies: ReadonlyArray<typeof SessionId.Type>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* openSession(reader, session);
 
   const milliseconds = (time: string) =>
     sql`(extract(epoch from ${sql(time)})*1000)::double precision`;
 
   return yield* sql`with recursive family as (
-      select ${session}::uuid as session
+      select unnest(${[session, ...earlierCopies]}::uuid[]) as session
       union
       select s.session from retained_history_sessions s join family f on s.parent=f.session
       where ${readableBy(sql, reader, "s")}
@@ -204,7 +201,17 @@ export const placeFamily = Effect.fnUntraced(function* (
   session: typeof SessionId.Type,
   during?: number,
 ) {
-  const [root, ...descendants] = yield* readFamily(reader, session);
+  yield* openSession(reader, session);
+  const earlierCopies = yield* readEarlierCopies(reader, session);
+  const [root, ...others] = yield* readFamily(reader, session, earlierCopies);
+  const copies = others.filter((other) => earlierCopies.includes(other.session));
+
+  const descendants = others
+    .filter((other) => !copies.includes(other))
+    .map((other) =>
+      copies.some((copy) => copy.session === other.parent) ? { ...other, parent: session } : other,
+    );
+
   const prompts = yield* readPrompts(reader.owner, [root, ...descendants]);
 
   const chosen = during === undefined ? null : runDuring(root, prompts, during);
@@ -229,7 +236,13 @@ export const placeFamily = Effect.fnUntraced(function* (
   };
 
   const placedResponses = responses.flatMap(placed);
-  const uncounted = new Set(family.flatMap((member) => (member.counted ? [] : [member.session])));
+
+  const uncounted = new Set(
+    [...family, ...copies.map((copy) => ({ ...copy, session }))].flatMap((member) =>
+      member.counted ? [] : [member.session],
+    ),
+  );
+
   const unreadable = new Set(unusable.flatMap(placed).map(({ run }) => run));
 
   return {
@@ -238,6 +251,10 @@ export const placeFamily = Effect.fnUntraced(function* (
     responses: placedResponses,
     reported: new Set([...placedResponses.map(({ run }) => run), ...unreadable]),
     titles: new Map(family.map((member) => [member.session, member.title])),
+    isOwnCopy: (response: { readonly session: string; readonly holder: typeof SessionId.Type }) =>
+      response.session === session && earlierCopies.includes(response.holder),
     isSettled: (run: Run) => !uncounted.has(run.session) && !unreadable.has(run),
   };
 });
+
+export type Family = Effect.Success<ReturnType<typeof placeFamily>>;

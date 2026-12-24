@@ -95,6 +95,16 @@ export function requestResult<A>(
   );
 }
 
+export const readFrom =
+  (hub: string) =>
+  <A, E, R>(read: Effect.Effect<A, E | Unavailable, R>) =>
+    read.pipe(
+      Effect.catchIf(
+        (error) => error instanceof Unavailable,
+        () => new NoAnswer({ hub }),
+      ),
+    );
+
 export const readNames = (client: Client) =>
   client("ReadProjects", {}).pipe(
     Effect.catchTag("ProjectsUnavailable", () => Effect.succeed({ projects: [], machines: [] })),
@@ -141,11 +151,9 @@ export function answeringOperation<const Name extends string, A>(
 
     const { client, origin } = yield* connection;
 
-    return yield* handle(client, input, origin).pipe(
-      Effect.catchTag("Unavailable", (error) =>
-        Effect.fail(newIds.length === 0 ? new NoAnswer({ hub: origin }) : error),
-      ),
-    );
+    const answer = handle(client, input, origin);
+
+    return yield* newIds.length === 0 ? answer.pipe(readFrom(origin)) : answer;
   }, Effect.scoped);
 
   return { name, newIds, description, schema, run };

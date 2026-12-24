@@ -59,14 +59,15 @@ export const measurePrompts = Effect.fnUntraced(function* (
   session: typeof SessionId.Type,
 ) {
   const { owner } = reader;
-  const { prompts, runs, responses, reported, isSettled } = yield* placeFamily(reader, session);
+  const family = yield* placeFamily(reader, session);
+  const { prompts, runs, responses, reported, isSettled } = family;
   const activity = yield* readActivity(owner, runs);
 
   const workedItself = (run: Run) => reported.has(run) || activity.get(run)?.worked === true;
   const working = runsWithWork(runs, workedItself);
 
   const position = new Map(runs.map((run, index) => [run, index]));
-  const counted = yield* responsesCountedHere(owner, responses);
+  const counted = yield* responsesCountedHere(owner, family);
   const costs = yield* responseCosts([...counted], ({ run }) => position.get(run) ?? 0);
   const responsesOf = Map.groupBy(counted, ({ run }) => run);
 

@@ -11,7 +11,7 @@ import {
   LocalFolderLinked,
 } from "@fleetfrog/client-tools/clientFailure";
 import { libraryLink } from "@fleetfrog/client-tools/libraryOperations";
-import { requestResult } from "@fleetfrog/client-tools/operation";
+import { readFrom, requestResult } from "@fleetfrog/client-tools/operation";
 import {
   libraryFileAddress,
   LibraryRead,
@@ -93,7 +93,12 @@ export const libraryDownload = Command.make(
     );
 
     const { client, origin, headers } = yield* hubConnection;
-    const { title, shown } = yield* client("LibraryItem", input).pipe(requestResult);
+
+    const { title, shown } = yield* client("LibraryItem", input).pipe(
+      requestResult,
+      readFrom(origin),
+    );
+
     const folder = path.resolve(to);
     const targetOf = (name: string) => path.join(folder, ...name.split("/"));
 

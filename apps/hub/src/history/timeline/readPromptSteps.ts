@@ -23,7 +23,7 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { HistoryReader } from "../visibleHistory.ts";
 import type { ReportedResponse } from "./buildSteps.ts";
-import type { PlacedResponse } from "./placeFamily.ts";
+import type { Family } from "./placeFamily.ts";
 import type { Run } from "./placeRuns.ts";
 import type { RunTotal } from "./runTotals.ts";
 
@@ -100,10 +100,11 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
 
 const priceResponses = Effect.fnUntraced(function* (
   owner: UserId,
-  responses: readonly PlacedResponse[],
+  during: Pick<Family, "responses" | "isOwnCopy">,
 ) {
+  const { responses } = during;
   const keys = responses.map(({ key }) => key);
-  const counted = [...(yield* responsesCountedHere(owner, responses, keys))];
+  const counted = [...(yield* responsesCountedHere(owner, during, keys))];
   const position = new Map(counted.map((response, index) => [response, index]));
   const costs = yield* responseCosts(counted, (response) => position.get(response) ?? 0);
 
@@ -151,10 +152,10 @@ export const readPromptSteps = Effect.fnUntraced(function* (
   const events = yield* readEvents(owner, during);
 
   const responses = Map.groupBy(
-    yield* priceResponses(
-      owner,
-      family.responses.filter(({ run }) => placed.has(run)),
-    ),
+    yield* priceResponses(owner, {
+      ...family,
+      responses: family.responses.filter(({ run }) => placed.has(run)),
+    }),
     ({ response }) => response.run,
   );
 

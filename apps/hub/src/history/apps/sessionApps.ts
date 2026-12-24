@@ -4,6 +4,8 @@ import type { AppFacts, SessionApp } from "./sessionApp.ts";
 
 const apps: readonly SessionApp[] = [t3Code];
 
+export const sentByAgent = apps.flatMap((app) => app.sentByAgent.map(({ source }) => source));
+
 const threadKey = ({ server }: SessionApp, thread: string) => `${server}:${thread}`;
 
 export function readAppPrompt(prompt: string) {

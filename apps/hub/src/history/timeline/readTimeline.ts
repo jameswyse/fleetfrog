@@ -102,9 +102,13 @@ export const readTimeline = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session, order, after, limit = historyPageSize }: HistoryRead["Timeline"],
 ) {
-  const { tool } = yield* openSession(reader, session);
+  const { tool, latest } = yield* openSession(reader, session);
   const { prompts, runs, totals } = yield* measurePrompts(reader, session);
-  const { tokens, cost, complete } = yield* sessionTotals(reader, [session]);
+
+  const { tokens, cost, complete } = yield* sessionTotals(reader, [
+    session,
+    ...(yield* readEarlierCopies(reader, session)),
+  ]);
 
   const throughApps = Map.groupBy(
     (yield* readStartedSessions(reader, session)).filter(({ kind }) => kind === "app"),
@@ -164,6 +168,7 @@ export const readTimeline = Effect.fnUntraced(function* (
     },
     prompts: page,
     after: from + limit < ordered.length ? (page.at(-1)?.ordinal ?? null) : null,
-    earlierCopies: yield* readEarlierCopies(reader, session),
+    latest,
+    earlierCopies: [],
   } satisfies SessionTimeline;
 });
