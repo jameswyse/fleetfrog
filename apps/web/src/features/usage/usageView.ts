@@ -10,6 +10,8 @@ import {
   UsageReport,
 } from "@fleetfrog/protocol/domain/usage";
 
+import { colorsFor, SeriesColor, totalColor } from "./seriesColors.ts";
+
 import type { UsageGroup, UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
 export const UsageRange = Schema.Literals(["today", "week", "month", "quarter"]);
@@ -83,7 +85,7 @@ export function shownMeasure(
 type GroupId = UsageGroup["id"];
 
 export interface ChartSeries {
-  readonly color: number | null;
+  readonly color: SeriesColor | null;
   readonly ids: ReadonlyArray<GroupId>;
 }
 
@@ -120,37 +122,55 @@ export function groupKey(id: GroupId) {
   return id ?? "none";
 }
 
+export const SeriesColors = Schema.Record(Schema.String, SeriesColor);
+export type SeriesColors = typeof SeriesColors.Type;
+
+function chartedKeys({ by, groups }: Pick<UsagePeriod, "by" | "groups">, measure: UsageMeasure) {
+  const largestFirst = groups.toSorted(
+    (left, right) => amountOf(measure, right).value - amountOf(measure, left).value,
+  );
+
+  const charted = new Map<string, ReadonlyArray<SeriesColor>>();
+
+  for (const { id } of largestFirst) {
+    const choices = colorsFor(by, id);
+    const sharing = [...charted.values()].filter(([first]) => first === choices[0]).length;
+
+    if (charted.size < chartedGroups && sharing < choices.length) {
+      charted.set(groupKey(id), choices);
+    }
+  }
+
+  return charted;
+}
+
 export function assignColors(
-  held: ReadonlyArray<string>,
-  { by, groups }: Pick<UsagePeriod, "by" | "groups">,
+  held: SeriesColors,
+  period: Pick<UsagePeriod, "by" | "groups">,
   measure: UsageMeasure,
-): ReadonlyArray<string> {
-  if (by === "day") {
+): SeriesColors {
+  if (period.by === "day") {
     return held;
   }
 
-  const wanted = groups
-    .toSorted((left, right) => amountOf(measure, right).value - amountOf(measure, left).value)
-    .slice(0, chartedGroups)
-    .map(({ id }) => groupKey(id));
+  const charted = chartedKeys(period, measure);
+  const holders = new Map(Object.entries(held).map(([key, color]) => [color, key]));
 
-  const colors = [...held];
-
-  for (const key of wanted) {
-    if (colors.includes(key)) {
+  for (const [key, choices] of charted) {
+    if (choices.some((color) => holders.get(color) === key)) {
       continue;
     }
 
-    const free = colors.findIndex((other) => !wanted.includes(other));
+    const color =
+      choices.find((choice) => !holders.has(choice)) ??
+      choices.find((choice) => !charted.has(holders.get(choice) ?? ""));
 
-    if (colors.length < chartedGroups) {
-      colors.push(key);
-    } else {
-      colors[free] = key;
+    if (color !== undefined) {
+      holders.set(color, key);
     }
   }
 
-  return colors;
+  return Object.fromEntries([...holders].map(([color, key]) => [key, color]));
 }
 
 const mostDailySlots = 124;
@@ -181,30 +201,11 @@ function slotStarts({ from, to }: UsageDays, step: ChartStep) {
   return step === "month" ? [...new Set(days.map(monthOf))] : days;
 }
 
-export function chartUsage(
-  period: UsagePeriod,
-  { colors, measure }: { colors: ReadonlyArray<string>; measure: UsageMeasure },
+export function usageSlots(
+  period: Pick<UsagePeriod, "from" | "to" | "series">,
+  { measure, series }: { measure: UsageMeasure; series: ReadonlyArray<ReadonlyArray<GroupId>> },
 ) {
-  const { by, groups, series: points } = period;
-  const present = new Map(groups.map(({ id }) => [groupKey(id), id]));
-
-  const charted = colors.flatMap((key, color): ChartSeries[] => {
-    const id = present.get(key);
-
-    return id === undefined ? [] : [{ color, ids: [id] }];
-  });
-
-  const rest = groups.filter(({ id }) => !colors.includes(groupKey(id))).map(({ id }) => id);
-
-  const series: ReadonlyArray<ChartSeries> =
-    by === "day"
-      ? [{ color: 0, ids: groups.map(({ id }) => id) }]
-      : rest.length > 0
-        ? [...charted, { color: null, ids: rest }]
-        : charted;
-
-  const seriesOf = new Map(series.flatMap(({ ids }, index) => ids.map((id) => [id, index])));
-
+  const seriesOf = new Map(series.flatMap((ids, index) => ids.map((id) => [id, index])));
   const step = chartStep(period);
 
   const slots = new Map(
@@ -214,7 +215,7 @@ export function chartUsage(
     ]),
   );
 
-  for (const point of points) {
+  for (const point of period.series) {
     const slot = slots.get(step === "month" ? monthOf(point.start) : point.start);
     const index = seriesOf.get(point.id);
 
@@ -225,7 +226,32 @@ export function chartUsage(
     }
   }
 
-  return { step, series, slots: [...slots.values()] satisfies ReadonlyArray<ChartSlot> };
+  return { step, slots: [...slots.values()] satisfies ReadonlyArray<ChartSlot> };
+}
+
+export function chartUsage(
+  period: UsagePeriod,
+  { colors, measure }: { colors: SeriesColors; measure: UsageMeasure },
+) {
+  const { by, groups } = period;
+  const idOf = new Map(groups.map(({ id }) => [colors[groupKey(id)], id]));
+
+  const charted = SeriesColor.literals.flatMap((color): ChartSeries[] => {
+    const id = idOf.get(color);
+
+    return id === undefined ? [] : [{ color, ids: [id] }];
+  });
+
+  const rest = groups.filter(({ id }) => colors[groupKey(id)] === undefined).map(({ id }) => id);
+
+  const series: ReadonlyArray<ChartSeries> =
+    by === "day"
+      ? [{ color: totalColor, ids: groups.map(({ id }) => id) }]
+      : rest.length > 0
+        ? [...charted, { color: null, ids: rest }]
+        : charted;
+
+  return { series, ...usageSlots(period, { measure, series: series.map(({ ids }) => ids) }) };
 }
 
 export function axisTop(peak: number) {

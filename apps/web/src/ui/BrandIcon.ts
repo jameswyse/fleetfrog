@@ -1,21 +1,32 @@
+import { agentBrands } from "./brands.ts";
+
 import type { Html } from "effect/ui/html";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
+import type { Brand } from "./brands.ts";
+
+const colors = {
+  anthropic: "text-anthropic-1",
+  openai: "text-openai-1",
+  deepseek: "text-deepseek-1",
+  xai: "text-xai-1",
+} satisfies Record<Brand, string>;
+
 const spokes = ["0", "30", "60", "90", "120", "150"];
 
-function mark<M>(h: Html.H<M>, agent: HistoryTool) {
-  switch (agent) {
-    case "claude-code":
+function mark<M>(h: Html.H<M>, brand: Brand) {
+  switch (brand) {
+    case "anthropic":
       return spokes.map((angle) =>
         h.path.key(angle).attrs({ d: "M12 2v20", transform: `rotate(${angle} 12 12)` }),
       );
-    case "codex":
+    case "openai":
       return [
         h.path.key("frame").attr("d", "m12 2 9 5v10l-9 5-9-5V7z"),
         h.path.key("prompt").attr("d", "m7 10 3 2-3 2m6 0h4"),
       ];
-    case "grok-build":
+    case "xai":
       return [
         h.path.key("orbit").attr("d", "M5 17a9 9 0 0 1 12-12M19 7a9 9 0 0 1-12 12"),
         h.path.key("slash").attr("d", "M2 22 22 2 12 14"),
@@ -33,24 +44,28 @@ function mark<M>(h: Html.H<M>, agent: HistoryTool) {
       ];
 
     default: {
-      const _exhaustive: never = agent;
+      const _exhaustive: never = brand;
 
       return _exhaustive;
     }
   }
 }
 
-export function AgentIcon<M>(h: Html.H<M>, agent: HistoryTool, className = "") {
+export function BrandIcon<M>(h: Html.H<M>, brand: Brand, className = "") {
   return h.svg
-    .class("size-4 shrink-0 " + className)
+    .class(`size-4 shrink-0 ${colors[brand]} ${className}`)
     .attrs({
       viewBox: "0 0 24 24",
       fill: "none",
       stroke: "currentColor",
-      "stroke-width": agent === "claude-code" ? "2.7" : "2",
+      "stroke-width": brand === "anthropic" ? "2.7" : "2",
       "stroke-linecap": "round",
       "stroke-linejoin": "round",
       "aria-hidden": "true",
     })
-    .children(mark(h, agent));
+    .children(mark(h, brand));
+}
+
+export function AgentIcon<M>(h: Html.H<M>, agent: HistoryTool, className?: string) {
+  return BrandIcon(h, agentBrands[agent], className);
 }

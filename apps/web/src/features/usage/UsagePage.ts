@@ -41,6 +41,7 @@ import {
   filterNames,
   groupingAfter,
   isSameScope,
+  SeriesColors,
   shownMeasure,
   UsageMeasure,
   UsagePeriod,
@@ -142,7 +143,7 @@ export const UsageView = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
     colored: Schema.NullOr(UsageGrouping),
-    colors: Schema.Array(Schema.String),
+    colors: SeriesColors,
     saved: SaveState,
     refined: Schema.Boolean,
   }),
@@ -179,7 +180,7 @@ export const UsageView = Html.component({
   init: () => ({
     menu: null,
     colored: null,
-    colors: [],
+    colors: {},
     saved: SaveState.Idle(),
     refined: false,
   }),
@@ -249,7 +250,7 @@ export const UsageView = Html.component({
       $.evolve({
         colored: period.by,
         colors: assignColors(
-          period.by === $.model.colored ? $.model.colors : [],
+          period.by === $.model.colored ? $.model.colors : {},
           period,
           shownMeasure(period, $.props.route.search.measure),
         ),
@@ -369,7 +370,7 @@ export const UsageView = Html.component({
 
     const { total, uncounted, claudeUsageMayBeIncompleteBefore } = period;
     const measure = shownMeasure(period, route.search.measure);
-    const colors = assignColors(period.by === colored ? held : [], period, measure);
+    const colors = assignColors(period.by === colored ? held : {}, period, measure);
     const sorting = sortOf(route, measure);
 
     const drillable =

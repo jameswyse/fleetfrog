@@ -3,6 +3,7 @@ import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
@@ -53,7 +54,7 @@ export const sessionNameWidth = "@machines:min-w-53 @machines:grow @machines:bas
 export const sessionColumnWidths = {
   project: "@machines:basis-40 ",
   machine: "@machines:basis-32 ",
-  agent: "@machines:basis-24 @machines:shrink-0 ",
+  agent: "@machines:basis-29 @machines:shrink-0 ",
   prompts: "@machines:basis-14 @machines:shrink-0 ",
   active: "@machines:basis-30 @machines:shrink-0 ",
   started: "@machines:basis-20 @machines:shrink-0 ",
@@ -243,8 +244,11 @@ export function sessionLink<M>(
     agent: () =>
       h.span
         .key("agent")
-        .class(cellClass + sessionColumnWidths.agent + "text-ink-muted")
-        .children(agentNames[item.tool]),
+        .class("flex min-w-0 items-center gap-1.5 " + sessionColumnWidths.agent + "text-ink-muted")
+        .children(
+          AgentIcon(h, item.tool),
+          h.span.class("truncate").children(agentNames[item.tool]),
+        ),
     prompts: () =>
       h.span
         .key("prompts")

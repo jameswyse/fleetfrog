@@ -5,8 +5,14 @@ export function Gauge<M>(
   {
     share,
     problem,
+    fill = "fill-clean",
     ticks = true,
-  }: { readonly share: number; readonly problem: boolean; readonly ticks?: boolean },
+  }: {
+    readonly share: number;
+    readonly problem: boolean;
+    readonly fill?: string;
+    readonly ticks?: boolean;
+  },
 ) {
   return h.svg
     .attrs({ viewBox: "0 0 100 1", preserveAspectRatio: "none", "aria-hidden": "true" })
@@ -14,7 +20,7 @@ export function Gauge<M>(
     .children(
       h.rect
         .attrs({ width: String(share * 100), height: "1" })
-        .class(problem ? "fill-danger" : "fill-clean"),
+        .class(problem ? "fill-danger" : fill),
       ticks &&
         ["25", "50", "75"].map((x) =>
           h.line

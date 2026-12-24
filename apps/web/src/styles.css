@@ -7,8 +7,9 @@
  *
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
- * problem, and green is clean. Status colours always travel with a symbol or a label. Code is the
+ * problem, and green is clean. Status colours always travel with a symbol or a label. Code is one
  * exception: its strings, keywords, numbers and changed lines borrow the hues, but never blue.
+ * Providers are the other: each keeps the colour people know it by, beside its icon or its name.
  */
 :root {
   color-scheme: light dark;
@@ -99,13 +100,25 @@
   --code-inserted: light-dark(var(--green-52), var(--green-78));
   --code-deleted: light-dark(var(--red-50), var(--red-73));
 
-  --chart-1: light-dark(#2370cd, #338ced);
-  --chart-2: light-dark(#d65b20, #e76624);
-  --chart-3: light-dark(#009993, #00a89a);
-  --chart-4: light-dark(#a72773, #b53884);
-  --chart-5: light-dark(#a87a00, #b98a00);
-  --chart-6: light-dark(#7a5ae0, #9887ef);
-  --chart-rest: light-dark(#8a928a, #747d74);
+  --anthropic-1: light-dark(#c85a35, #d97757);
+  --anthropic-2: light-dark(#7a2a08, #983d1d);
+  --anthropic-3: light-dark(#ee9374, #fdcaba);
+  --openai-1: light-dark(#049373, #3fc8a1);
+  --openai-2: light-dark(#034f3c, #0b6e56);
+  --openai-3: light-dark(#63b89c, #9ff3d8);
+  --deepseek-1: light-dark(#4d6bfe, #6988fe);
+  --deepseek-2: light-dark(#222ba5, #3b51bc);
+  --deepseek-3: light-dark(#8fa9fe, #b7c9fd);
+  --xai-1: light-dark(var(--neutral-23), var(--neutral-93));
+  --xai-2: light-dark(#5c605c, #868e86);
+
+  --chart-1: light-dark(#048dc6, #3abefc);
+  --chart-2: light-dark(#7a5101, #b27e03);
+  --chart-3: light-dark(#cc53a6, #ff94c8);
+  --chart-4: light-dark(#6e8e35, #abd16e);
+  --chart-5: light-dark(#761f91, #ab79f0);
+  --chart-6: light-dark(#02686d, #16a099);
+  --chart-rest: light-dark(#aeb6ae, #666e66);
 
   --project-gray: light-dark(#4b5563, #9ca3af);
   --project-red: light-dark(#dc2626, #f87171);
@@ -185,6 +198,17 @@
   --color-clean: var(--clean);
   --color-logo-frog: var(--logo-frog);
   --color-logo-tile: var(--logo-tile);
+  --color-anthropic-1: var(--anthropic-1);
+  --color-anthropic-2: var(--anthropic-2);
+  --color-anthropic-3: var(--anthropic-3);
+  --color-openai-1: var(--openai-1);
+  --color-openai-2: var(--openai-2);
+  --color-openai-3: var(--openai-3);
+  --color-deepseek-1: var(--deepseek-1);
+  --color-deepseek-2: var(--deepseek-2);
+  --color-deepseek-3: var(--deepseek-3);
+  --color-xai-1: var(--xai-1);
+  --color-xai-2: var(--xai-2);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

@@ -16,6 +16,7 @@ import { UsagePanel } from "./UsagePanel.ts";
 import {
   assignColors,
   defaultMeasure,
+  SeriesColors,
   shownMeasure,
   UsageMeasure,
   UsagePeriod,
@@ -42,7 +43,7 @@ export const UsageSummary = Html.component({
     route: SummarizedRoute,
     titleClass: Schema.String,
   }),
-  model: Schema.Struct({ colors: Schema.Array(Schema.String) }),
+  model: Schema.Struct({ colors: SeriesColors }),
   message: Message,
   queries: {
     usage: {
@@ -54,7 +55,7 @@ export const UsageSummary = Html.component({
   },
 })
   .make({
-    init: () => ({ colors: [] }),
+    init: () => ({ colors: {} }),
     update: {
       Measured: ($, { measure }) =>
         $.run(

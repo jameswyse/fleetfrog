@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 
 import { AmountFigure } from "./AmountFigure.ts";
-import { seriesFill, seriesSwatch } from "./UsageChart.ts";
+import { seriesPaint, totalColor } from "./seriesColors.ts";
 import {
   amountText,
   columnLabels,
@@ -28,7 +28,7 @@ import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
-import type { UsagePeriod, UsageSort } from "./usageView.ts";
+import type { SeriesColors, UsagePeriod, UsageSort } from "./usageView.ts";
 
 const cell =
   "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-4 xl:ps-8 ";
@@ -96,7 +96,7 @@ export function UsageTable<M>(
     readonly period: UsagePeriod;
     readonly measure: UsageMeasure;
     readonly names: UsageNames;
-    readonly colors: ReadonlyArray<string>;
+    readonly colors: SeriesColors;
     readonly columns: ReadonlyArray<UsageColumn>;
     readonly sort: UsageSort;
     readonly ascending: boolean;
@@ -203,7 +203,7 @@ export function UsageTable<M>(
           const name = groupName(by, id, names);
           const amount = amountOf(measure, group);
           const share = all === 0 ? 0 : amount.value / all;
-          const color = colors.indexOf(groupKey(id));
+          const paint = seriesPaint(by === "day" ? totalColor : (colors[groupKey(id)] ?? null));
 
           const row = h.tbody
             .key(groupKey(id))
@@ -226,10 +226,7 @@ export function UsageTable<M>(
                       by !== "day" &&
                         h.span
                           .attr("aria-hidden", "true")
-                          .class(
-                            "size-2.5 shrink-0 rounded-xs lg:hidden " +
-                              seriesSwatch(color < 0 ? null : color),
-                          ),
+                          .class("size-2.5 shrink-0 rounded-xs lg:hidden " + paint.swatch),
                       h.span
                         .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
                         .children(GroupPicture(h, { key: id ?? "none", by, id, names })),
@@ -255,7 +252,7 @@ export function UsageTable<M>(
                       .children(
                         h.rect
                           .attrs({ width: `${(share * 100).toFixed(2)}%`, height: "100%" })
-                          .class(seriesFill(by === "day" ? 0 : color < 0 ? null : color)),
+                          .class(paint.fill),
                       ),
                     h.span.class("min-w-10 sm:min-w-12").children(shareText(amount, all)),
                   ),
