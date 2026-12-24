@@ -193,7 +193,7 @@ impl Record {
     }
 
     pub fn can_resume(&self, file: &SessionFile, position: &HistoryPosition) -> bool {
-        match (&file.grok, self.grok_upload(file)) {
+        match (file.grok(), self.grok_upload(file)) {
             (Some(session), Some(upload)) => {
                 !upload.partial && upload.position == *position || upload.is_retained_by(session)
             }
@@ -202,7 +202,7 @@ impl Record {
     }
 
     pub fn can_replace(&self, file: &SessionFile, position: &HistoryPosition) -> bool {
-        let Some(session) = &file.grok else {
+        let Some(session) = file.grok() else {
             return true;
         };
         match self.grok_upload(file) {
@@ -233,7 +233,7 @@ impl Record {
             }
         }
 
-        if let Some(session) = &file.grok {
+        if let Some(session) = file.grok() {
             self.grok_uploads.insert(
                 recording_key(&file.key.recording),
                 GrokUpload {
@@ -247,14 +247,14 @@ impl Record {
         }
     }
 
-    pub fn grown_from(&self, file: &SessionFile) -> Option<&Checkpoint> {
+    pub fn earlier(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.files
             .get(&file.path)
             .filter(|entry| {
                 self.is_read_as_now(entry)
                     && entry.inode == file.inode
-                    && entry.size < file.size
-                    && file.active
+                    && (entry.size < file.size
+                        || file.opencode().is_some() && entry.size == file.size)
             })
             .map(|entry| &entry.end)
     }
@@ -269,7 +269,10 @@ impl Record {
                 let end = Box::new(entry.end);
 
                 (
-                    entry.sent.or(Some(end.clone())),
+                    entry
+                        .sent
+                        .filter(|sent| sent.position != end.position)
+                        .or(Some(end.clone())),
                     entry.described.or(Some(end)),
                 )
             }
@@ -287,7 +290,7 @@ impl Record {
                 end: scan.end,
                 sent,
                 described,
-                unchecked: scan.continued,
+                unchecked: file.active && (scan.continued || file.opencode().is_some()),
             },
         );
     }
@@ -304,7 +307,7 @@ impl Record {
 
         let mut recordings = std::collections::HashSet::new();
         for file in files {
-            if let Some(session) = &file.grok {
+            if let Some(session) = file.grok() {
                 if session.incomplete {
                     return;
                 }

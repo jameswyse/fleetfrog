@@ -1,6 +1,6 @@
 # Session formats
 
-What DeepSeek Harness, Grok Build and Pi write to disk, and how FleetFrog reads it. All three record conversations and token usage locally. DeepSeek and Pi keep them in the same log. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
+What DeepSeek Harness, Grok Build, Pi and OpenCode write to disk, and how FleetFrog reads it. All four record conversations and token usage locally. DeepSeek and Pi keep them in the same log, and OpenCode keeps every session in one database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
 
 ## DeepSeek Harness
 
@@ -82,3 +82,38 @@ A fork or clone is a new file that starts with copied entries. They keep their I
 Ordinary input, cache reads and cache writes are separate, and reasoning is part of output. A compaction, a branch summary and a tool result can report usage too. Pi doesn't record which model they used, so they count as tokens with no cost. Pi also adds a `usage` entry for work of its own, such as keeping the prompt cache warm. The agent marks all of these as `background`, which counts them in the session and in Usage, but not under a prompt. Pi's `/session` adds up the same entries. Its total for a fork is higher, because it includes the copied ones.
 
 Pi reaches models through many providers, and several gateways use the maker's own model names. FleetFrog has prices for Anthropic, Fireworks, OpenAI and xAI, so the agent sends a plain model name only for those. Any other provider goes in front of the name, as in `github-copilot/claude-opus-5-6`, which has no price.
+
+## OpenCode
+
+The [sample sessions](../../apps/agent/tests/fixtures/activity/opencode.sql) came from [OpenCode](https://opencode.ai) 2.6.7, talking to a scripted model. FleetFrog reads the tables that OpenCode 2 writes. OpenCode 2 imports the sessions of version 1 the first time it starts, so FleetFrog doesn't read the older tables or JSON files. An imported session with no messages has `-1` in `event_sequence`, and imported tool calls have no `time.ran`.
+
+Every session is in one SQLite database, `opencode.db`, in `$XDG_DATA_HOME/opencode`, normally `~/.local/share/opencode`. `OPENCODE_DB` can name another file, relative to that folder unless it's absolute. The agent reads that file as well, but only if its own environment has the variable.
+
+The same database holds the sign-ins for people's model providers. [`opencode_database.rs`](../../apps/agent/src/history/opencode_database.rs) is the only file that opens it. It opens the database read-only and names every column it reads, from these tables:
+
+| Table             | What FleetFrog takes                                              |
+| ----------------- | ----------------------------------------------------------------- |
+| `session_v2`      | IDs, parent, original of a fork, folder, title, version and times |
+| `event_sequence`  | A number that rises each time the session changes                 |
+| `session_message` | Prompts, replies, compactions and other messages, in `seq` order  |
+| `session_part`    | The text and tool calls of each reply, since OpenCode 2.2.2       |
+
+Never select anything else, copy the file or put a row in an error. Reasoning stays in the database. SQLite may still create or update the `-wal` and `-shm` files beside the database, which is how readers and writers share it. The agent reads a session in short pages, so it doesn't hold up OpenCode's own writes.
+
+A session's `event_sequence` number stands in for a file's size, so the agent reads messages only when it changes. OpenCode edits a reply in place until its tools finish. The agent waits for the last reply to finish, or for the session to be quiet for 10 minutes.
+
+The app shows a recording key instead of OpenCode's ID, as it does for DeepSeek. The key is a UUID made from a hash of `fleetfrog:opencode:` and the ID. A subagent is a session of its own that names its parent.
+
+Left out are reasoning, data that OpenCode replays to a provider, images and attachments. Text that OpenCode or a skill added appears as setup text. A command someone ran with `!` appears once they send another prompt, because that's when OpenCode adds it to the conversation.
+
+### Undo and forks
+
+Undo deletes messages from the end of a session once someone sends another prompt. FleetFrog keeps the messages it already has and adds the new ones after them. Such a session can't be read again from the start, so from then on the agent always waits for the last reply to finish, however long that takes.
+
+A fork starts with copied messages. They keep their times, so they are older than the fork. The agent leaves out a copied reply's usage while the original session still holds that reply. Otherwise the fork sends it.
+
+### OpenCode's tokens and models
+
+OpenCode stores reasoning apart from output, so the agent adds them together. It marks a compaction's tokens as `background`. `opencode stats` leaves compactions out, so its totals are lower. Neither counts the request that names a session, because OpenCode adds its tokens to the session's total without saying when or with which model.
+
+A model from a provider other than Anthropic, Fireworks, OpenAI or xAI has the provider in front of its name, [as with Pi](#tokens-and-models), and no price. The agent sends no usage for the `claude-agent` provider. It runs Claude Code, whose own log already counts those tokens.

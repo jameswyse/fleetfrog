@@ -4,10 +4,10 @@ use rusqlite::Connection;
 use serde_json::{Map, Value, json};
 use tokio::sync::mpsc;
 
-use super::super::grok;
-use super::super::sources::{SessionFile, session_file};
+use super::super::sources::{SessionFile, Source, session_file};
 use super::super::transcript::{Checkpoint, EventForm, Reading, read};
 use super::super::upload::Ended;
+use super::super::{grok, opencode_database};
 use super::upload::{ActivityUpload, Batch};
 use super::{beginning, shortened};
 use crate::protocol::{HistoryTool, Recording};
@@ -18,12 +18,13 @@ const RECORDED: &str = concat!(
     "/../../packages/protocol/src/domain/sessionActivity.recorded.json"
 );
 
-const TOOLS: [HistoryTool; 5] = [
+const TOOLS: [HistoryTool; 6] = [
     HistoryTool::Codex,
     HistoryTool::ClaudeCode,
     HistoryTool::Deepseek,
     HistoryTool::GrokBuild,
     HistoryTool::Pi,
+    HistoryTool::Opencode,
 ];
 
 fn fixture(name: &str) -> String {
@@ -39,6 +40,10 @@ fn name(tool: HistoryTool) -> String {
 }
 
 fn file(tool: HistoryTool, home: &Sandbox) -> SessionFile {
+    if tool == HistoryTool::Opencode {
+        return opencode_database::example(home);
+    }
+
     let log = fixture(&format!("{}.jsonl", name(tool)));
 
     if tool == HistoryTool::GrokBuild {
@@ -67,7 +72,7 @@ fn file(tool: HistoryTool, home: &Sandbox) -> SessionFile {
     };
 
     std::fs::write(&path, log).unwrap();
-    session_file(path, tool, recording, None).unwrap()
+    session_file(path, tool, recording, Source::Log).unwrap()
 }
 
 fn facts_from(
@@ -127,6 +132,27 @@ fn a_credential_that_ends_far_past_the_preview_never_shows() {
     assert!(!shortened(&command).contains("s3cret"));
 }
 
+fn row_ends(file: &SessionFile) -> Vec<u64> {
+    let mut ends = Vec::new();
+    let start = Checkpoint::start(file.key.tool, EventForm::Extended);
+
+    read(
+        file,
+        &start,
+        None,
+        || false,
+        |reading| {
+            if let Reading::RowEnd(checkpoint) = reading {
+                ends.push(checkpoint.offset);
+            }
+            Ok(())
+        },
+    )
+    .unwrap();
+    assert!(ends.len() > 10);
+    ends
+}
+
 #[test]
 fn stopping_after_any_row_and_saving_the_checkpoint_changes_nothing() {
     let home = Sandbox::new();
@@ -136,15 +162,12 @@ fn stopping_after_any_row_and_saving_the_checkpoint_changes_nothing() {
         HistoryTool::ClaudeCode,
         HistoryTool::Deepseek,
         HistoryTool::Pi,
+        HistoryTool::Opencode,
     ] {
         let file = file(tool, &home);
         let (whole, end) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);
-        let text = std::fs::read_to_string(&file.path).unwrap();
-        let mut offset = 0;
 
-        for line in text.split_inclusive('\n') {
-            offset += line.len() as u64;
-
+        for offset in row_ends(&file) {
             let (mut facts, stopped) = facts_from(
                 &file,
                 &Checkpoint::start(tool, EventForm::Extended),

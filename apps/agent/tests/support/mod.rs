@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::collections::{HashMap, VecDeque};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
@@ -410,6 +410,14 @@ impl World {
         let mut command = self.command(&["run"]);
 
         command.env(variable, value);
+        self.agent = Some(command.spawn().unwrap());
+    }
+
+    pub fn start_logging(&mut self, path: &Path) {
+        let log = fs::File::create(path).unwrap();
+        let mut command = self.command(&["run"]);
+
+        command.stdout(log.try_clone().unwrap()).stderr(log);
         self.agent = Some(command.spawn().unwrap());
     }
 

@@ -10,6 +10,7 @@ export const HistoryTool = Schema.Literals([
   "deepseek",
   "grok-build",
   "pi",
+  "opencode",
 ]);
 export type HistoryTool = typeof HistoryTool.Type;
 

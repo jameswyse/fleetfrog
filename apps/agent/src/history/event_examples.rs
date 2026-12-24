@@ -2,7 +2,9 @@ use std::io;
 
 use serde_json::{Value, json};
 
-use super::{claude, codex, deepseek, pi};
+use super::opencode_database::{Messages, example};
+use super::{claude, codex, deepseek, opencode, pi};
+use crate::test_support::Sandbox;
 
 const CODEX: &str = include_str!("../../tests/fixtures/codex.jsonl");
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude-code.jsonl");
@@ -101,12 +103,29 @@ fn read_pi() -> io::Result<Vec<Value>> {
     Ok(events)
 }
 
+fn read_opencode() -> io::Result<Vec<Value>> {
+    let home = Sandbox::new();
+    let file = example(&home);
+    let session = file.opencode().unwrap();
+    let mut transcript = opencode::Transcript::default();
+    let mut messages = Messages::open(session, 0, None, false)?;
+    let mut events = Vec::new();
+    while let Some(message) = messages.next()? {
+        transcript.visit(message.seq + 1, &message.row, session, |event| {
+            events.push(event);
+            Ok(())
+        })?;
+    }
+    Ok(events)
+}
+
 #[test]
 fn readers_record_the_events_the_hub_is_tested_with() {
     let examples: Value = serde_json::from_str(EXAMPLES).unwrap();
     assert_eq!(json!(read_codex().unwrap()), examples["codex"]);
     assert_eq!(json!(read_deepseek().unwrap()), examples["deepseek"]);
     assert_eq!(json!(read_pi().unwrap()), examples["pi"]);
+    assert_eq!(json!(read_opencode().unwrap()), examples["opencode"]);
     assert_eq!(json!(read_claude().unwrap()), examples["claude-code"]);
 }
 
