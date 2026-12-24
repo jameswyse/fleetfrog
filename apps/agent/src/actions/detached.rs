@@ -1,29 +1,14 @@
-use crate::process::{GitAction, GitError, run_git, run_git_action};
+use crate::git::count_commits_only_in;
+use crate::process::{CommandFailed, GitAction, GitError, run_git, run_git_action};
 use crate::protocol::{Count, DELETED_BRANCH_PREFIX};
 use crate::time::Utc;
 
 use super::Context;
 
-pub async fn count_detached_commits(directory: &str, sha: &str) -> Result<Count, GitError> {
-    let output = run_git(
-        directory,
-        &[
-            "rev-list",
-            "--count",
-            sha,
-            "--not",
-            "--branches",
-            "--tags",
-            "--remotes",
-            "--glob=refs/fleetfrog/deleted/*",
-        ],
-    )
-    .await?;
-
-    output
-        .trim()
-        .parse()
-        .map_err(|_| GitError::Failed("Git could not count the detached commits.".into()))
+/// Counts the commits that removing a detached HEAD at `sha` would lose. The trash already keeps
+/// those it has.
+pub async fn count_detached_commits(directory: &str, sha: &str) -> Result<Count, CommandFailed> {
+    count_commits_only_in(directory, sha, &["--glob=refs/fleetfrog/deleted/*"]).await
 }
 
 /// Keeps the commits only a detached HEAD holds as a deleted branch named after its commit, such

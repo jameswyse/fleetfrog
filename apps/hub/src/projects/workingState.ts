@@ -26,13 +26,15 @@ export function workingState({ status, worktree, github }: Checkout): WorkingSta
   const merged = github?.mergedPullRequests ?? [];
   const upstream = head._tag === "Branch" && !head.upstream?.gone ? head.upstream : null;
   const current = branches.items.find(({ name }) => head._tag === "Branch" && name === head.name);
+  const detached = head._tag === "Detached" ? head.unpushedCommits : undefined;
   const unpushed = branches.items.filter((branch) => unpushedCommits(branch, merged)).length;
 
   return {
     uncommitted: changed.total + untracked.total,
     conflicts: conflictedFiles(status.git),
     operation,
-    ahead: (current ? unpushedCommits(current, merged) : null) ?? upstream?.ahead ?? null,
+    ahead:
+      (current ? unpushedCommits(current, merged) : null) ?? upstream?.ahead ?? detached ?? null,
     behind: upstream?.behind ?? null,
     ...(worktree._tag === "Main" && {
       stashes: stashes.total,
