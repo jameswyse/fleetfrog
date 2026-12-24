@@ -31,7 +31,7 @@ import { subtle } from "./directoryModel.ts";
 import { ProblemForm } from "./ProblemForm.ts";
 import { describeLoadFailure, refused } from "./recordFields.ts";
 import { recorderName, recordOrigin } from "./recordOrigin.ts";
-import { ReadProblems, recordsOf } from "./recordQueries.ts";
+import { CountOpenProblems, ReadProblems, recordsOf } from "./recordQueries.ts";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
@@ -84,7 +84,10 @@ class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changePro
   args: { ...recordsOf, ...change },
   success: Message,
   group: ["problemId"],
-  invalidates: ({ owner, projectId }) => [ReadProblems.entry({ owner, projectId })],
+  invalidates: ({ owner, projectId }) => [
+    ReadProblems.entry({ owner, projectId }),
+    CountOpenProblems.entry({ owner }),
+  ],
   optimistic: ({ owner, projectId, problemId, change: next }) => [
     ReadProblems.patch({ owner, projectId }, (problems) =>
       problems.map((problem) =>
@@ -238,10 +241,11 @@ function problemRow(h: Html.H<Message>, problem: ProjectProblem, state: RowState
       h.div
         .class("@lg:col-start-2 @4xl:col-end-4")
         .children(
-          h.p
-            .attr("dir", "auto")
-            .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
-            .children("Workaround: ", withInlineCode(h, workaround)),
+          workaround !== null &&
+            h.p
+              .attr("dir", "auto")
+              .class("mt-0.5 max-w-[95ch] whitespace-pre-line text-ink-muted")
+              .children("Workaround: ", withInlineCode(h, workaround)),
           amongClosed && closingLine(h, problem, clients),
           h.div
             .class("mt-1 flex min-w-0 flex-wrap items-center gap-x-3 text-[13px] text-ink-muted")

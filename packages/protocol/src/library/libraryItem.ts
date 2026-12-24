@@ -127,6 +127,8 @@ export const LibraryCounts = Schema.Array(
   }),
 );
 
+const SavedVersion = Schema.Struct({ ...savedVersion, results: Schema.Array(Result) });
+
 export const LibraryItem = Schema.Struct({
   item: Id,
   title: Title,
@@ -134,7 +136,8 @@ export const LibraryItem = Schema.Struct({
   createdAt: Schema.String,
   size: Count,
   trashedAt: Schema.NullOr(Schema.String),
-  versions: Schema.NonEmptyArray(Schema.Struct({ ...savedVersion, results: Schema.Array(Result) })),
+  versions: Schema.NonEmptyArray(SavedVersion),
+  trashedVersion: Schema.optionalKey(SavedVersion),
   shown: Schema.Struct({
     version: Version,
     lead: LibraryFile,

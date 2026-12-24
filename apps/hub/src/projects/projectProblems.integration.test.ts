@@ -345,3 +345,60 @@ test(
     }),
   ),
 );
+
+test(
+  "a problem can be reported without a workaround, gains one from a later report, and loses it only when the owner removes it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, reader, project, owner, url } = yield* setup;
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const title = "The seed script fails";
+
+      const workaround = reader
+        .client("ReadProblems", { projectId: project })
+        .pipe(Effect.map((problems) => problems.map((problem) => problem.workaround)));
+
+      const { recordId: problem } = yield* editor.client("ReportProblem", {
+        projectId: project,
+        commandId: randomUUID(),
+        title,
+      });
+
+      assert.deepEqual(yield* workaround, [null]);
+      const found = "Start the database first.";
+      yield* editor.client("ReportProblem", { ...again(project, problem), workaround: found });
+      yield* editor.client("ReportProblem", again(project, problem));
+      yield* dashboard("CloseProblem", { ...again(project, problem), as: "dismissed" });
+      assert.deepEqual(yield* workaround, [found]);
+      yield* dashboard("ReportProblem", { ...again(project, problem), title });
+      assert.deepEqual(yield* workaround, [null]);
+    }),
+  ),
+);
+
+test(
+  "open problems are counted for each of the owner's projects, and only for the owner",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { editor, project, owner, url } = yield* setup;
+      const dashboard = yield* makeClient({ url, headers: { cookie: owner } });
+      const other = randomUUID();
+      yield* dashboard("Create", { projectId: other, commandId: randomUUID(), name: "Workshop" });
+
+      yield* editor.client("ReportProblem", newProblem(project));
+      const fixed = yield* editor.client("ReportProblem", newProblem(project, "The guide lies"));
+      yield* editor.client("CloseProblem", { ...again(project, fixed.recordId), as: "fixed" });
+      yield* dashboard("ReportProblem", newProblem(other, "The saw is blunt"));
+      yield* dashboard("ReportProblem", newProblem(other, "The lamp flickers"));
+
+      assert.deepEqual(
+        new Map((yield* dashboard("OpenProblems", {})).map((row) => [row.projectId, row.problems])),
+        new Map([
+          [project, 1],
+          [other, 2],
+        ]),
+      );
+      assert.equal((yield* Effect.flip(editor.client("OpenProblems", {})))._tag, "Denied");
+    }),
+  ),
+);

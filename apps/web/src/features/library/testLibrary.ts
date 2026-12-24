@@ -7,6 +7,7 @@ import {
   LibraryItemMissing,
   LibraryUploadClosed,
   LibraryVersionMissing,
+  LibraryVersionOutOfDate,
   type FilesUnavailable,
   type LibraryItem,
   type LibraryListing,
@@ -97,6 +98,15 @@ export function savedItem(
     ],
   };
 }
+
+export const withVersion = (item: TestItem, files: Files): TestItem => ({
+  ...item,
+  files,
+  versions: [
+    { ...item.versions[0], version: item.versions[0].version + 1, results: [] },
+    ...item.versions,
+  ],
+});
 
 export function listing({ versions, files, ...item }: TestItem): LibraryListing {
   const [latest] = versions;
@@ -260,7 +270,9 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       );
 
       const shown =
-        version === undefined ? versions[0] : versions.find((other) => other.version === version);
+        version === undefined
+          ? versions[0]
+          : found.versions.find((other) => other.version === version);
 
       if (shown === undefined || !Arr.isReadonlyArrayNonEmpty(versions)) {
         return yield* new LibraryVersionMissing();
@@ -274,6 +286,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         size: found.versions.reduce((total, { size }) => total + size, 0),
         trashedAt: isTrashed(targets, item) ? "2026-09-01T07:00:00.000Z" : null,
         versions,
+        ...(!versions.includes(shown) && { trashedVersion: shown }),
         shown: {
           version: shown.version,
           lead: leadOf(found.kind, found.files),
@@ -300,9 +313,19 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         maximumFileBytes: 2_000_000_000,
       })),
     StartLibrarySave: (input) =>
-      Effect.sync(() => {
+      Effect.gen(function* () {
+        const { save, to, files } = input;
+
+        if (to._tag === "Version") {
+          const found = (yield* Ref.get(items)).find(({ item }) => item === to.item);
+          const latest = found?.versions[0].version ?? 1;
+
+          if (latest !== to.expectedVersion) {
+            return yield* new LibraryVersionOutOfDate({ latest });
+          }
+        }
+
         saves.push(input);
-        const { save, files } = input;
         const waiting = files.filter(({ path }) => !received.get(save)?.has(path));
 
         return waiting.length === 0
@@ -348,14 +371,21 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     const started = saves.find((start) => start.save === save);
 
     if (started?.files.every(({ path }) => names.has(path))) {
-      yield* Ref.update(items, (all) => [
-        savedItem(addedIndex, {
-          title: started.to._tag === "New" ? started.to.title : "",
-          kind: "document",
-          files: Arr.map(started.files, ({ path, size }) => savedFile(path, size)),
-        }),
-        ...all,
-      ]);
+      const { to } = started;
+      const files = Arr.map(started.files, ({ path, size }) => savedFile(path, size));
+
+      yield* Ref.update(items, (all) =>
+        to._tag === "Version"
+          ? all.map((item) => (item.item === to.item ? withVersion(item, files) : item))
+          : [
+              savedItem(addedIndex, {
+                title: to.title,
+                kind: "document",
+                files,
+              }),
+              ...all,
+            ],
+      );
     }
   });
 

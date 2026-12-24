@@ -49,8 +49,8 @@ export const openVersion = (
   reader: LibraryReader,
   { item, version }: LibraryVersion,
 ) => sql`library_versions v join library_items i on i.id=v.item_id
-  and ${openItems(sql, reader)} ${reader.trash ? sql`` : sql`and i.trashed_at is null`}
-  and i.id=${item} and v.number=${version} and v.trashed_at is null`;
+  and ${openItems(sql, reader)} ${reader.trash ? sql`` : sql`and i.trashed_at is null and v.trashed_at is null`}
+  and i.id=${item} and v.number=${version}`;
 
 export const findFile = Effect.fnUntraced(function* (
   reader: LibraryReader,

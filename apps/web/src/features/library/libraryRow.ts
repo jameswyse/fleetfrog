@@ -134,9 +134,7 @@ export function libraryRow<M>(
     version: () =>
       cell("version", "tabular-nums").children(
         versionLabel(item.version),
-        newestResult &&
-          !compact &&
-          h.span.class("@max-machines:hidden").children(resultNote(h, newestResult, item.version)),
+        newestResult && !compact && resultNote(h, newestResult, item.version),
       ),
     machine: () =>
       cell("machine", "text-ink-muted").children(

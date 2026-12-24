@@ -60,7 +60,13 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
       h.div.class("min-w-0 flex-1 max-sm:basis-48").children(
         h.p.class("wrap-anywhere").children(
           h.a
-            .attrs({ href: AppRoute.LibraryItem.href({ params: { item } }), dir: "auto" })
+            .attrs({
+              href:
+                version === null
+                  ? AppRoute.LibraryItem.href({ params: { item } })
+                  : AppRoute.LibraryVersion.href({ params: { item, version } }),
+              dir: "auto",
+            })
             .class("font-medium hover:text-accent-text hover:underline")
             .children(title),
           version !== null && ` · Version ${version}`,

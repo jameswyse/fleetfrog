@@ -111,7 +111,7 @@ export function overviewFilterMenu<M, Filter extends string>(
   h: Html.H<M>,
   options: OpenState<M> & {
     readonly legend: string;
-    readonly filters: ReadonlyArray<{ value: Filter; label: string; count: number }>;
+    readonly filters: ReadonlyArray<{ value: Filter; label: string; count: number | null }>;
     readonly active: ReadonlyArray<Filter>;
     readonly onChange: (filters: ReadonlyArray<Filter>) => M;
   },
