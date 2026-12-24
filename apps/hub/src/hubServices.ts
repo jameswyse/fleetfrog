@@ -20,6 +20,7 @@ import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
 import { GithubStore } from "./github/githubStore.ts";
+import { CallPreparer } from "./history/activity/callPreparer.ts";
 import { CopyFinder } from "./history/copies/copyFinder.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
 import { SaveWriters } from "./history/saveWriters.ts";
@@ -75,6 +76,7 @@ const Requests = Layer.mergeAll(
   HistoryIngest.layer,
   SessionDescriber.layer,
   CopyFinder.layer,
+  CallPreparer.layer,
   SaveWriters.layer,
   UsageCounter.layer,
   ActionDispatcher.layer,

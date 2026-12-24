@@ -26,6 +26,9 @@ const list = AppRoute.Sessions();
 const neighbours = ({ root }: Effect.Success<ReturnType<typeof openPage>>["play"]) =>
   root.all(link(/^(Previous|Next) session/)).map(({ attrs }) => String(attrs?.["aria-label"]));
 
+const countsAsked = (requests: ReadonlyArray<{ readonly tag: string }>) =>
+  requests.filter(({ tag }) => tag === "SessionCounts").length;
+
 const reader = (at?: number) =>
   AppRoute.Session({ params: { session: pumpSession }, search: at === undefined ? {} : { at } });
 
@@ -1042,23 +1045,67 @@ test(
     Effect.gen(function* () {
       const { play, hub, pass } = yield* openPage(list);
       yield* hub.pauseSearches;
+      const before = countsAsked(hub.requests);
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
+      assert.equal(countsAsked(hub.requests), before);
       yield* play.expect(Locator.text('No matches for "sent. order" yet.')).toExist();
       yield* play.expect(Locator.text("Searched back to ")).toExist();
 
       yield* play
-        .expect(
-          Locator.and(
-            HtmlLocator.role("status"),
-            Locator.text("4 sessions found. Searched back to "),
-          ),
-        )
+        .expect(Locator.and(HtmlLocator.role("status"), Locator.text("Searched back to ")))
         .toExist();
 
       yield* play.click(button("Search older sessions"));
       yield* play.expect(link(/Compare the valves/)).toExist();
       assert.equal(play.root.query(button("Search older sessions")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a search that found every session is counted without asking the hub again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      const before = countsAsked(hub.requests);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(Locator.text("2 sessions found")).toExist();
+      assert.equal(countsAsked(hub.requests), before);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "filtering a search lists its sessions, then counts them, and keeps the last numbers until then",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(button(/^All ?2$/)).toExist();
+
+      const before = countsAsked(hub.requests);
+      const listing = yield* hub.hold("Sessions");
+      const counting = yield* hub.hold("SessionCounts");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Orchard/ }));
+      yield* pass("300 millis");
+      assert.equal(countsAsked(hub.requests), before);
+
+      yield* listing.release;
+      yield* TestHost.settle;
+      yield* play.expect(link(/Compare the valves/)).toExist();
+      yield* play.expect(Locator.text("sessions found")).toBeAbsent();
+      yield* play.expect(button(/^All ?2$/)).toExist();
+      assert.equal(countsAsked(hub.requests), before + 1);
+      const asked = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
+      assert.deepEqual(asked?.payload, { text: "sent. order" });
+
+      yield* counting.release;
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("2 sessions found")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

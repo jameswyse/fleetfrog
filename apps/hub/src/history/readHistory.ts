@@ -109,6 +109,7 @@ export const searchHistory = Effect.fnUntraced(function* (
     }
 
     const { matches, stoppedAfter } = yield* findNewestMatches({
+      owner: reader.owner,
       visible,
       text,
       isEarlierCopy: isEarlierCopy(sql, reader, "s"),

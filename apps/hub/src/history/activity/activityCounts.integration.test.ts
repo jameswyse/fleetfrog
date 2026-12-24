@@ -1,0 +1,674 @@
+import { randomUUID } from "node:crypto";
+
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+import { assert, test } from "ubqtest";
+
+import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { hubSessionId } from "../recordingId.ts";
+import { common, header, line, origin, setup } from "../testHistory.ts";
+
+import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
+import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type { CallsRead, TurnsRead } from "@fleetfrog/protocol/domain/activityReport";
+import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
+
+const month = { from: "2026-06-01", to: "2026-06-30", timeZone: "UTC", limit: 10 } as const;
+const minute = (at: number) => `2026-06-10T10:${String(at).padStart(2, "0")}:00.000Z`;
+
+const said = (kind: "user" | "assistant", at: number, body = "Fill the pond.") =>
+  line({ ...common, at: minute(at), kind, body });
+
+const ran = (call: string, command: string, at: string | null, output = "Done") => [
+  line({
+    ...common,
+    at,
+    model: "heron",
+    kind: "call",
+    call,
+    name: "Bash",
+    body: JSON.stringify({ command }),
+  }),
+  line({ ...common, at, kind: "result", call, body: output }),
+];
+
+const countCalls = (client: Client, read: Partial<CallsRead> = {}) =>
+  client("Activity", { count: "calls", by: "program", order: "failed", ...month, ...read }).pipe(
+    Effect.map((report) => {
+      assert(report.count === "calls");
+
+      return report;
+    }),
+  );
+
+const countTurns = (client: Client, read: Partial<TurnsRead> = {}) =>
+  client("Activity", { count: "turns", by: "agent", ...month, ...read }).pipe(
+    Effect.map((report) => {
+      assert(report.count === "turns");
+
+      return report;
+    }),
+  );
+
+interface Recording {
+  readonly tool?: HistoryTool;
+  readonly native?: string;
+  readonly events: readonly string[];
+  readonly rows?: readonly SessionActivity[];
+  readonly place?: Partial<typeof HistoryOrigin.Encoded>;
+}
+
+const countedHub = Effect.gen(function* () {
+  const hub = yield* setup;
+  const { history, machineId, key, position, callPreparer } = hub;
+
+  const upload = Effect.fnUntraced(function* ({
+    tool = "claude-code",
+    native = randomUUID(),
+    events,
+    rows,
+    place,
+  }: Recording) {
+    const recording = { ...key, tool, session: native };
+    const pieces = [header, ...events];
+
+    const saved = yield* history.append(machineId, {
+      ...recording,
+      position,
+      target: pieces.length,
+      pieces,
+      origin: { ...origin, ...place },
+    });
+
+    assert(saved._tag === "Position");
+
+    if (rows) {
+      const described = yield* history.activity(machineId, {
+        ...recording,
+        transcript: saved.position,
+        rows,
+      });
+
+      assert.equal(described._tag, "Position");
+    }
+
+    return {
+      native,
+      recording,
+      position: saved.position,
+      session: hubSessionId(tool, { session: NativeSessionId.make(native), subagent: null }),
+    };
+  });
+
+  const inDatabase = <A, E>(effect: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+    effect.pipe(Effect.provide(hub.database));
+
+  return { ...hub, upload, inDatabase, prepare: callPreparer.prepareStale };
+});
+
+const failed = (key: string, event: number) =>
+  ({ kind: "tool", key, event, outcome: "failed", exitCode: 1 }) as const;
+
+test(
+  "calls count by how they ended, a rate leaves out unknown outcomes, and no command appears in the answer",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      const { session } = yield* upload({
+        events: [
+          said("user", 0),
+          ...ran("one", "cd /home/carol && pnpm test --token hunter2", minute(1)),
+          ...ran("two", "cd /home/carol && pnpm test --token hunter2", minute(2)),
+          ...ran("three", "cd /home/carol && pnpm test --token hunter2", minute(3)),
+          ...ran("four", "git push", minute(4)),
+          ...ran("five", "cargo build", minute(5)),
+          ...ran("six", "/home/carol/acme-payroll", minute(6)),
+          ...ran("seven", "pnpm build", minute(7)),
+        ],
+        rows: [
+          failed("one", 2),
+          failed("two", 4),
+          { kind: "tool", key: "four", event: 8, outcome: "denied" },
+          { kind: "tool", key: "five", event: 10, outcome: "timed-out" },
+          { kind: "tool", key: "seven", event: 14, background: true },
+        ],
+      });
+
+      yield* upload({ events: ran("elsewhere", "pnpm test", minute(8)) });
+      yield* prepare;
+
+      const report = yield* countCalls(reader.client);
+
+      const none = { failed: 0, timedOut: 0, denied: 0, cancelled: 0, unknown: 0, repeated: 0 };
+
+      assert.deepEqual(report.total, {
+        ...none,
+        calls: 8,
+        failed: 2,
+        timedOut: 1,
+        denied: 1,
+        unknown: 2,
+        repeated: 2,
+        failureRate: 0.5,
+      });
+      assert.deepEqual(report.groups[0], {
+        ...none,
+        id: "pnpm",
+        calls: 5,
+        failed: 2,
+        unknown: 2,
+        repeated: 2,
+        failureRate: 0.6667,
+        example: { session, from: 4 },
+      });
+      assert.deepEqual(
+        new Set(report.groups.map(({ id }) => id)),
+        new Set(["pnpm", "git", "cargo", "other"]),
+      );
+
+      const page = yield* reader.client("Session", { session, from: 4, limit: 1 });
+      assert.match(page.events, [{ event: { call: "two" }, failure: { outcome: "failed" } }]);
+
+      const answer = JSON.stringify(report);
+
+      for (const secret of ["carol", "hunter2", "acme"]) {
+        assert.notContains(answer, secret);
+      }
+    }),
+  ),
+);
+
+test(
+  "groups split again, narrow to one model or program, and say how many were left out",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      yield* upload({
+        events: [
+          ...ran("one", "pnpm test", "2026-06-05T10:00:00.000Z"),
+          ...ran("two", "pnpm test", "2026-06-10T10:00:00.000Z"),
+          ...ran("three", "git push", "2026-06-11T10:00:00.000Z"),
+        ],
+        rows: [failed("one", 1)],
+      });
+      yield* prepare;
+
+      const { groups, more } = yield* countCalls(reader.client, { split: "week", limit: 1 });
+      assert.equal(more, 1);
+      assert.match(groups, [
+        {
+          id: "pnpm",
+          parts: [
+            { id: "2026-06-01", calls: 1, failureRate: 1 },
+            { id: "2026-06-08", calls: 1, failureRate: 0 },
+          ],
+          more: 0,
+        },
+      ]);
+
+      const only = { program: "git", model: "heron", by: "tool" } as const;
+      assert.match(yield* countCalls(reader.client, only), { total: { calls: 1 } });
+      assert.match(yield* countCalls(reader.client, { ...only, model: "wren" }), {
+        total: { calls: 0, failureRate: null },
+        groups: [],
+      });
+    }),
+  ),
+);
+
+test(
+  "a day starts at midnight in the reader's time zone",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      const times = [
+        "2026-06-09T18:29:59.000Z",
+        "2026-06-09T18:30:00.000Z",
+        "2026-06-10T18:30:00.000Z",
+      ];
+
+      yield* upload({ events: times.flatMap((at, index) => ran(`call-${index}`, "ls", at)) });
+      yield* prepare;
+
+      const day = {
+        from: "2026-06-10",
+        to: "2026-06-10",
+        timeZone: "Asia/Kolkata",
+        by: "day",
+      } as const;
+
+      assert.match(yield* countCalls(reader.client, day), {
+        total: { calls: 1 },
+        groups: [{ id: "2026-06-10", calls: 1 }],
+      });
+
+      const bothMidnights = ["2025-11-02T04:30:00.000Z", "2025-11-02T05:30:00.000Z"];
+      yield* upload({ events: bothMidnights.flatMap((at) => ran(at, "ls", at)) });
+      yield* prepare;
+
+      const clocksGoBack = { from: "2025-11-02", to: "2025-11-02", timeZone: "America/Havana" };
+      assert.match(yield* countCalls(reader.client, clocksGoBack), { total: { calls: 2 } });
+    }),
+  ),
+);
+
+test(
+  "a forked session's copied calls count once, and only a client that can read the original learns they are copies",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* countedHub;
+      const { upload, prepare, reader, editor, create, owner, rpc, project, inDatabase } = hub;
+      const elsewhere = randomUUID();
+      yield* create(elsewhere, editor.client, "remote:example.test/elsewhere");
+
+      const shared = [said("user", 0), ...ran("one", "pnpm test", minute(1))];
+      const rows = [failed("one", 2)];
+      const original = yield* upload({ events: shared, rows });
+
+      const fork = yield* upload({
+        events: [...shared, ...ran("two", "pnpm test", minute(2))],
+        rows,
+        place: { forkedFrom: original.native },
+      });
+
+      const first = randomUUID();
+
+      const renamed = (events: readonly string[]) =>
+        events.map((text) => text.replaceAll('"Bash"', '"exec_command"'));
+
+      yield* upload({
+        tool: "codex",
+        native: first,
+        events: renamed(ran("codex-one", "ls", minute(3))),
+      });
+      yield* upload({
+        tool: "codex",
+        events: renamed(ran("codex-one", "ls", minute(9))),
+        place: { forkedFrom: first },
+      });
+      yield* prepare;
+
+      assert.match(yield* countCalls(reader.client), {
+        total: { calls: 3, failed: 1 },
+        groups: [
+          { id: "pnpm", calls: 2, example: { session: original.session } },
+          { id: "ls", calls: 1 },
+        ],
+      });
+
+      yield* inDatabase(
+        SqlClient.SqlClient.use(
+          (sql) => sql`update history_sessions set project=${elsewhere}
+            where session=${original.session}`,
+        ),
+      );
+
+      const narrow = { _tag: "Update", id: reader.id, label: "Planner", historyRead: true };
+      assert.equal(
+        (yield* rpc(owner, { ...narrow, revision: 2, projects: [project] })).outcome,
+        "Success",
+      );
+
+      const restricted = yield* countCalls(reader.client);
+      assert.match(restricted, {
+        total: { calls: 3, failed: 1 },
+        groups: [{ id: "pnpm", example: { session: fork.session } }, { id: "ls" }],
+        uncounted: 0,
+      });
+      assert.equal(
+        (yield* Effect.flip(countCalls(reader.client, { project: elsewhere })))._tag,
+        "Denied",
+      );
+      assert.equal(
+        (yield* Effect.flip(countTurns(reader.client, { project: elsewhere })))._tag,
+        "Denied",
+      );
+    }),
+  ),
+);
+
+test(
+  "a session moved from a project a client can't read stays out of its counts, and so does one it loses access to",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* countedHub;
+
+      const { upload, prepare, reader, editor, create, owner, rpc, project, setSessionAccess } =
+        hub;
+
+      const hidden = randomUUID();
+      yield* create(hidden, editor.client, "remote:example.test/hidden");
+
+      const { session } = yield* upload({
+        events: [said("user", 0), ...ran("one", "pnpm test", minute(1)), said("assistant", 2)],
+        rows: [
+          failed("one", 2),
+          { kind: "turn", key: "turn", at: minute(0), event: 1, outcome: "finished" },
+        ],
+        place: { repository: { _tag: "Remote", host: "example.test", path: "hidden" } },
+      });
+
+      yield* upload({ events: ran("two", "git status", minute(3)), rows: [] });
+      yield* prepare;
+
+      assert.equal((yield* countCalls(reader.client)).total.calls, 2);
+
+      const change = { _tag: "Update", id: reader.id, label: "Planner", historyRead: true };
+
+      const select = (revision: number, projects: readonly string[]) =>
+        rpc(owner, { ...change, revision, projects }).pipe(
+          Effect.tap(({ outcome }) => Effect.sync(() => assert.equal(outcome, "Success"))),
+        );
+
+      const isLeftOut = Effect.gen(function* () {
+        assert.match(yield* countCalls(reader.client), {
+          total: { calls: 1, failed: 0 },
+          groups: [{ id: "git" }],
+          more: 0,
+          uncounted: 0,
+        });
+        assert.match(yield* countTurns(reader.client), {
+          total: { turns: 0, compactions: { conversations: 1 } },
+          more: 0,
+          uncounted: 0,
+        });
+      });
+
+      yield* select(2, [project]);
+      yield* isLeftOut;
+
+      const move = { _tag: "Move", session, from: hidden, project };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      yield* isLeftOut;
+
+      yield* select(3, [project, hidden]);
+      assert.match(yield* countCalls(reader.client), { total: { calls: 2, failed: 1 } });
+      assert.match(yield* countTurns(reader.client), { total: { turns: 1 } });
+
+      yield* setSessionAccess(owner, reader.id, false);
+      assert.equal((yield* Effect.flip(countCalls(reader.client)))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "deleting a session removes its calls at once",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, owner, rpc, inDatabase } = yield* countedHub;
+      const events = [said("user", 0), ...ran("one", "pnpm test", minute(1))];
+      const original = yield* upload({ events, rows: [failed("one", 2)] });
+      yield* prepare;
+
+      const stored = inDatabase(
+        SqlClient.SqlClient.use((sql) => sql`select 1 from history_tool_calls`),
+      );
+
+      assert.equal((yield* stored).length, 1);
+
+      const purge = { _tag: "Purge", session: original.session, otherCopies: 0 };
+      assert.equal((yield* rpc(owner, purge)).outcome, "Success");
+      assert.deepEqual(yield* stored, []);
+
+      const report = yield* countCalls(reader.client);
+      assert.match(report, { total: { calls: 0 }, groups: [], uncounted: 0 });
+    }),
+  ),
+);
+
+test(
+  "a session that changed is left out and reported until its calls are prepared again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, history, machineId, inDatabase } = yield* countedHub;
+      const events = [said("user", 0), ...ran("one", "pnpm test", minute(1))];
+      const { recording, position, session } = yield* upload({ events, rows: [] });
+      yield* prepare;
+      assert.match(yield* countCalls(reader.client), {
+        total: { calls: 1, failed: 0, unknown: 0 },
+      });
+
+      const change = (statement: string) =>
+        inDatabase(SqlClient.SqlClient.use((sql) => sql.unsafe(statement)));
+
+      yield* change(
+        "alter table history_tool_calls add constraint blocked check(outcome<>'failed') not valid",
+      );
+      yield* history.activity(machineId, {
+        ...recording,
+        transcript: position,
+        from: { reader: 2, events: 0, rows: 0, chain: "" },
+        chain: "b".repeat(32),
+        rows: [failed("one", 2)],
+      });
+      assert.equal((yield* Effect.flip(prepare))._tag, "SqlError");
+      assert.match(yield* countCalls(reader.client), { total: { calls: 0 }, uncounted: 1 });
+
+      yield* change("alter table history_tool_calls drop constraint blocked");
+      yield* prepare;
+      assert.match(yield* countCalls(reader.client), {
+        total: { calls: 1, failed: 1 },
+        uncounted: 0,
+      });
+
+      const again = yield* history.append(machineId, {
+        ...recording,
+        position: { pieces: 0, chain: "" },
+        target: 4,
+        pieces: [header, ...ran("other", "git status", minute(4)), said("assistant", 5)],
+      });
+
+      assert.equal(again._tag, "Position");
+      yield* prepare;
+      assert.match(yield* countCalls(reader.client), {
+        total: { calls: 1, failed: 0, unknown: 1 },
+        groups: [{ id: "git", example: { session, from: 1 } }],
+      });
+    }),
+  ),
+);
+
+test(
+  "calls from sessions that reuse the same IDs all count",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      for (const at of [1, 2]) {
+        yield* upload({
+          tool: "grok-build",
+          events: [said("user", 0), ...ran("grok:0", "ls", null).slice(0, 1)],
+          rows: [
+            { ...failed("grok:0", 2), until: "2026-06-11T10:00:00.000Z" },
+            { kind: "turn", key: "1", at: minute(at), outcome: "failed" },
+          ],
+        });
+      }
+
+      yield* upload({ tool: "grok-build", events: ran("grok:0", "ls", null).slice(0, 1) });
+      yield* prepare;
+
+      assert.match(yield* countCalls(reader.client, { by: "day" }), {
+        total: { calls: 2, failed: 2 },
+        groups: [{ id: "2026-06-11" }],
+      });
+      assert.match(yield* countTurns(reader.client), {
+        total: { turns: 2, failed: 2, compactions: null },
+        uncounted: 1,
+      });
+    }),
+  ),
+);
+
+test(
+  "a compaction shows how the turn that carried on after it ended, and says when that isn't known",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader } = yield* countedHub;
+
+      const turn = (key: string, at: number, event: number, outcome: "finished" | "interrupted") =>
+        ({ kind: "turn", key, at: minute(at), event, outcome }) as const;
+
+      const compaction = (key: string, at: number, event: number) =>
+        ({ kind: "compaction", key, at: minute(at), event, trigger: "automatic" }) as const;
+
+      const events = [
+        said("user", 0),
+        said("assistant", 1),
+        said("user", 2, "This session continues an earlier one"),
+        said("assistant", 3),
+        said("user", 4, "This session continues an earlier one"),
+        said("user", 5, "Drain the pond."),
+        said("assistant", 6),
+      ];
+
+      const compactions = [compaction("during", 2, 3), compaction("between", 4, 5)];
+
+      const original = yield* upload({
+        events,
+        rows: [
+          turn("first", 0, 1, "interrupted"),
+          turn("second", 5, 6, "finished"),
+          ...compactions,
+        ],
+      });
+
+      yield* upload({
+        events: [
+          ...events,
+          said("user", 7, "Fill it again."),
+          said("assistant", 8),
+          said("user", 9, "This session continues an earlier one"),
+        ],
+        rows: [...compactions, turn("third", 7, 8, "finished"), compaction("last", 9, 10)],
+        place: { forkedFrom: original.native },
+      });
+
+      const answer = {
+        turns: 3,
+        finished: 2,
+        interrupted: 1,
+        compactions: {
+          count: 3,
+          automatic: 3,
+          conversations: 2,
+          compacted: 2,
+          next: { finished: 1, interrupted: 1, none: 1, unknown: 0 },
+        },
+      };
+
+      assert.match(yield* countTurns(reader.client), {
+        total: answer,
+        groups: [{ id: "claude-code" }],
+      });
+      assert.match(yield* countTurns(reader.client, { by: "day" }), {
+        groups: [{ id: "2026-06-10", ...answer }],
+      });
+    }),
+  ),
+);
+
+test(
+  "the turn after a compaction can fail at once, be unfinished or carry on in a copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader } = yield* countedHub;
+
+      const compacted = [
+        said("user", 0),
+        said("assistant", 1),
+        said("user", 3, "This session continues an earlier one"),
+      ];
+
+      const before = {
+        kind: "turn",
+        key: "before",
+        at: minute(0),
+        until: minute(1),
+        event: 1,
+        outcome: "finished",
+      } as const;
+
+      const compaction = (key: string) =>
+        ({ kind: "compaction", key, at: minute(3), trigger: "requested" }) as const;
+
+      const nextTurn = {
+        kind: "turn",
+        key: "next",
+        at: minute(4),
+        until: minute(5),
+        event: 4,
+      } as const;
+
+      yield* upload({
+        events: [...compacted, said("user", 4)],
+        rows: [before, { ...compaction("failing"), event: 3 }, { ...nextTurn, outcome: "failed" }],
+      });
+      yield* upload({
+        events: [...compacted, said("user", 4), said("assistant", 5)],
+        rows: [before, { ...compaction("unfinished"), event: 3 }],
+      });
+      yield* upload({ events: compacted, rows: [compaction("unplaced")] });
+      yield* upload({
+        events: [...compacted, said("user", 4)],
+        rows: [before, { ...compaction("unanswered"), event: 3 }],
+      });
+      yield* upload({
+        events: [...compacted, said("assistant", 3), said("user", 4), said("assistant", 5)],
+        rows: [
+          before,
+          { ...compaction("unrecorded"), event: 3 },
+          { ...nextTurn, event: 5, outcome: "finished" },
+        ],
+      });
+
+      for (const [key, ending] of [
+        ["copied", []],
+        ["copied-while-answering", [said("user", 4)]],
+      ] as const) {
+        const original = yield* upload({
+          events: [...compacted, ...ending],
+          rows: [before, { ...compaction(key), event: 3 }],
+        });
+
+        yield* upload({
+          events: [...compacted, said("user", 4), said("assistant", 5)],
+          rows: [
+            { ...compaction(key), event: 3 },
+            { ...nextTurn, outcome: "finished" },
+          ],
+          place: { forkedFrom: original.native },
+        });
+      }
+
+      assert.match(yield* countTurns(reader.client), {
+        total: {
+          compactions: {
+            count: 7,
+            next: { finished: 2, interrupted: 0, failed: 1, unknown: 4, none: 0 },
+          },
+        },
+      });
+    }),
+  ),
+);
+
+test(
+  "a period in which a conversation only ran tools still has an example",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader } = yield* countedHub;
+      const { session } = yield* upload({ events: ran("one", "ls", minute(1)), rows: [] });
+
+      assert.match(yield* countTurns(reader.client, { by: "day" }), {
+        groups: [{ id: "2026-06-10", turns: 0, example: { session, from: 0 } }],
+      });
+    }),
+  ),
+);
