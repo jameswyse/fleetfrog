@@ -49,6 +49,7 @@ import { searchWithinSessions } from "./0048_searchWithinSessions.ts";
 import { longerSearchList } from "./0049_longerSearchList.ts";
 import { wrappedPrompts } from "./0050_wrappedPrompts.ts";
 import { sessionActivityOrder } from "./0051_sessionActivityOrder.ts";
+import { bucketBackups } from "./0052_bucketBackups.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -102,4 +103,5 @@ export const migrations = {
   "0049_longerSearchList": longerSearchList,
   "0050_wrappedPrompts": wrappedPrompts,
   "0051_sessionActivityOrder": sessionActivityOrder,
+  "0052_bucketBackups": bucketBackups,
 };

@@ -13,6 +13,8 @@ import { LoginThrottle } from "./auth/loginThrottle.ts";
 import { OidcSignIn } from "./auth/oidcSignIn.ts";
 import { ProviderIconStore } from "./auth/providerIconStore.ts";
 import { UserStore } from "./auth/userStore.ts";
+import { BackupStore } from "./backups/backupStore.ts";
+import { BucketBackups } from "./backups/bucketBackups.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
@@ -45,6 +47,7 @@ const Stores = Layer.mergeAll(
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,
+  BackupStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -75,7 +78,7 @@ const Requests = Layer.mergeAll(
 
 const Library = LibraryUpkeep.layer.pipe(Layer.provideMerge(folderStorage));
 
-export const StoredServices = Requests.pipe(
+export const StoredServices = Layer.merge(Requests, BucketBackups.layer).pipe(
   Layer.provideMerge(Library),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),

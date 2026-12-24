@@ -16,6 +16,10 @@ const Listed = Schema.Struct({ name: Schema.String, detail: Schema.String });
 const decodeTotals = Schema.decodeUnknownEffect(Schema.Tuple([Totals]));
 const decodeList = Schema.decodeUnknownEffect(Schema.Array(Listed));
 
+const decodeBucket = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ bucket: Schema.NullOr(Schema.String) })),
+);
+
 const count = (total: number, one: string, many: string) =>
   `${total.toLocaleString("en")} ${total === 1 ? one : many}`;
 
@@ -77,12 +81,20 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
     Effect.flatMap(decodeList),
   );
 
+  const [backups] = yield* sql`select (to_jsonb(s)->>'backup_json')::jsonb->>'bucket' as bucket
+    from settings s where id=1`.pipe(Effect.flatMap(decodeBucket));
+
   return Array.make(
     `Restored the backup from ${describeTime(details.takenAt)}, ${age(details, now)} ago, with ${count(totals.projects, "project", "projects")}, ${count(totals.sessions, "session", "sessions")} and ${count(totals.items, "Library item", "Library items")}.`,
     list("People (Settings › Authentication › Users)", people),
     list("Machines (Fleet)", machines),
     list("Clients (each person removes their own in Settings › Clients)", clients),
     "If the original hub kept running after that, compare these lists with what you've removed or restricted since. If someone or something has access again that shouldn't, or a password has changed, make the hub private before you start it. https://github.com/jameswyse/fleetfrog/blob/main/docs/backups.md#restore says how. Sessions deleted since then can also return, including from your machines, so delete them again.",
+    ...(backups?.bucket
+      ? [
+          `This installation backs up to the bucket ${backups.bucket} from the moment it starts, under names of its own. If it's only a copy, turn that off in Settings › Backups.`,
+        ]
+      : []),
     "Start the hub with docker compose up -d --wait. Everyone has to sign in again.",
   ).join("\n\n");
 });

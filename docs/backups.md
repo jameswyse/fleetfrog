@@ -12,6 +12,12 @@ Wait for "Backup finished". If the command fails, delete the file, because it's 
 
 Keep the file on another machine, with copies of `compose.yaml` and `.env`. It holds everyone's data and the key to every machine's connection, so keep it private.
 
+### Back up to a bucket every day
+
+An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there when you save the settings, then every day.
+
+Use an access key that can read, write, list and delete objects in that bucket and nothing else. Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
+
 ## Restore
 
 These steps restore a backup into a new installation.
@@ -37,6 +43,16 @@ These steps restore a backup into a new installation.
    ```
 
 Everyone has to sign in again. Your machines reconnect by themselves if the address they use hasn't changed.
+
+### Restore from a bucket
+
+Download the newest file from the bucket and use it as `fleetfrog.tar` in the steps above. To restore without saving it first, pipe it in, such as with the AWS CLI:
+
+```sh
+aws s3 cp --endpoint-url https://s3.example.com s3://<bucket>/<file> - | docker compose run --rm -T hub fleetfrog-hub restore
+```
+
+The new installation also backs up to that bucket. It never deletes the original's backups, so delete those yourself when you no longer need them.
 
 ### Restore over an existing installation
 
