@@ -127,8 +127,39 @@
       "purpose": null
     },
     {
+      "_tag": "MachineLinksChanged",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "links": [{ "name": "Monitoring", "address": "http://monitor.example.test:8090" }]
+    },
+    {
       "_tag": "LibrarySettingsChanged",
       "maximumFileBytes": 104857600
+    },
+    {
+      "_tag": "BackupSettingsChanged",
+      "fields": [
+        "endpoint",
+        "region",
+        "bucket",
+        "folder",
+        "accessKeyId",
+        "secretAccessKey",
+        "hour",
+        "timeZone",
+        "keep"
+      ]
+    },
+    {
+      "_tag": "BackupsTurnedOff"
+    },
+    {
+      "_tag": "BackupFinished",
+      "bytes": 3221225472
+    },
+    {
+      "_tag": "BackupFailed",
+      "reason": "The bucket orchard-backups doesn't exist."
     },
     {
       "_tag": "AccountCreated",

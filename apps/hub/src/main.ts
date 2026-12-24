@@ -3,6 +3,7 @@ import { Effect, Layer } from "effect";
 
 import { AgentServer } from "./agents/agentServer.ts";
 import { announceAccess } from "./auth/announceAccess.ts";
+import { BucketBackups } from "./backups/bucketBackups.ts";
 import { DashboardServer } from "./dashboard/dashboardServer.ts";
 import { DemoFleet } from "./demo/demoFleet.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demo/demoVisitor.ts";
@@ -12,7 +13,11 @@ import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
 
-const PairedHub = Layer.merge(AgentServer, DashboardServer).pipe(
+const BackUpToBucket = Layer.effectDiscard(
+  BucketBackups.use(({ keepBackingUp }) => Effect.forkScoped(keepBackingUp)),
+);
+
+const PairedHub = Layer.mergeAll(AgentServer, DashboardServer, BackUpToBucket).pipe(
   Layer.provide(Layer.effectDiscard(announceAccess)),
 );
 

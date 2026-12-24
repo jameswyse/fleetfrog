@@ -39,7 +39,7 @@ const batch = {
   ...recording,
   target: ordinal,
   pieces: Schema.NonEmptyArray(Schema.NonEmptyString.check(Schema.isMaxLength(4096))).check(
-    Schema.isMaxLength(64),
+    Schema.isMaxLength(2048),
   ),
 };
 

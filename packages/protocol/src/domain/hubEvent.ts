@@ -1,5 +1,6 @@
 import { Schema, Struct } from "effect";
 
+import { BackupField } from "./backup.ts";
 import { CleanupChange, CleanupSettings } from "./cleanup.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
@@ -87,6 +88,11 @@ export const HubEvent = Schema.TaggedUnion({
     machineName: Schema.String,
     purpose: Schema.NullOr(MachinePurpose),
   },
+  MachineLinksChanged: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    links: Schema.Array(Schema.Struct({ name: Schema.String, address: Schema.String })),
+  },
   SessionCollectionChanged: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -94,6 +100,10 @@ export const HubEvent = Schema.TaggedUnion({
     enabled: Schema.Boolean,
   },
   LibrarySettingsChanged: { maximumFileBytes: Schema.Int },
+  BackupSettingsChanged: { fields: Schema.Array(BackupField) },
+  BackupsTurnedOff: {},
+  BackupFinished: { bytes: Schema.Finite },
+  BackupFailed: { reason: Schema.String },
   AccountCreated: { ...account, ...accountRole },
   AccountChanged: { ...account, fields: Schema.Array(AccountField), ...accountRole },
   AccountDeleted: account,
@@ -158,6 +168,7 @@ const eventRules = {
   ArchiveFolderChanged: { kind: "Machines", audience: "Everyone" },
   MachineFeatureChanged: { kind: "Machines", audience: "Everyone" },
   MachinePurposeChanged: { kind: "Machines", audience: "Everyone" },
+  MachineLinksChanged: { kind: "Machines", audience: "Everyone" },
   RepositoryFolderCreated: { kind: "Machines", audience: "Everyone" },
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },
@@ -165,6 +176,10 @@ const eventRules = {
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },
   LibrarySettingsChanged: { kind: "Settings", audience: "Admins" },
+  BackupSettingsChanged: { kind: "Settings", audience: "Admins" },
+  BackupsTurnedOff: { kind: "Settings", audience: "Admins" },
+  BackupFinished: { kind: "Settings", audience: "Admins" },
+  BackupFailed: { kind: "Settings", audience: "Admins" },
   AccountCreated: { kind: "Accounts", audience: "Admins" },
   AccountChanged: { kind: "Accounts", audience: "Admins" },
   AccountDeleted: { kind: "Accounts", audience: "Admins" },

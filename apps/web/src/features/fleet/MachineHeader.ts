@@ -15,6 +15,7 @@ import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { MachineIconControl } from "./MachineIconControl.ts";
+import { MachineLinkList } from "./MachineLinkList.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
 import { purposeLabels } from "./PurposeSelect.ts";
 import { describeProcessorCount, formatMemory, shortProcessorName } from "./systemFormat.ts";
@@ -223,17 +224,22 @@ export const MachineHeader = Html.component({
               ],
             }),
           ),
-          h.ul
+          h.div
             .class(
-              "col-span-full mt-2 flex flex-wrap gap-x-2 text-ink-muted @2xl:col-span-1 @2xl:mt-0.5 @2xl:self-start",
+              "col-span-full mt-2 space-y-1 text-ink-muted @2xl:col-span-1 @2xl:mt-0.5 @2xl:self-start",
             )
             .children(
-              facts(h, machine).map((fact, index) =>
-                h.li
-                  .key(String(index))
-                  .class("not-last:after:ms-2 not-last:after:content-['·']")
-                  .children(fact),
-              ),
+              h.ul
+                .class("flex flex-wrap gap-x-2")
+                .children(
+                  facts(h, machine).map((fact, index) =>
+                    h.li
+                      .key(String(index))
+                      .class("not-last:after:ms-2 not-last:after:content-['·']")
+                      .children(fact),
+                  ),
+                ),
+              machine.links.length > 0 && MachineLinkList(h, machine.links),
             ),
         ),
         h.p

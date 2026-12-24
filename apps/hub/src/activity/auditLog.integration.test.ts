@@ -316,19 +316,24 @@ test(
 );
 
 test(
-  "a machine's purpose and features are recorded for everyone, once for each change",
+  "a machine's purpose, links and features are recorded for everyone, once for each change",
   liveEffect(() =>
     Effect.gen(function* () {
       const { dashboard, machineId, readActivity, owner, admin, as } = yield* setup;
       const purpose = { machineId, purpose: "network" } as const;
+      const router = { name: "Router", address: "http://192.0.2.1" };
+      const links = { machineId, links: [router] };
       const sessionsOff = { machineId, feature: "sessions", enabled: false } as const;
       yield* dashboard.SetMachinePurpose(purpose, as(admin));
       yield* dashboard.SetMachinePurpose(purpose, as(admin));
+      yield* dashboard.SetMachineLinks(links, as(admin));
+      yield* dashboard.SetMachineLinks({ machineId, links: [{ ...router }] }, as(admin));
       yield* dashboard.SetMachineFeature(sessionsOff, as(admin));
       yield* dashboard.SetMachineFeature(sessionsOff, as(admin));
 
       assert.deepEqual(events(yield* readActivity(owner)), [
         { event: "MachineFeatureChanged", by: "grace", detail: null },
+        { event: "MachineLinksChanged", by: "grace", detail: null },
         { event: "MachinePurposeChanged", by: "grace", detail: null },
       ]);
     }),

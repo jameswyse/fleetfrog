@@ -72,7 +72,7 @@ In a chat, the MCP App is a small script that loads the viewer from the hub. The
 
 ## Backups and upgrades
 
-`fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place.
+`fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place. Daily backups upload the same archive to a bucket in parts, and complete the upload only after `tar` has finished, so a failed backup never appears there.
 
 Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
 

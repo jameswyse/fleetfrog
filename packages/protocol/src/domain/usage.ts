@@ -22,7 +22,7 @@ export function resolvedTimeZone(name: string): string | undefined {
 
 const expectedTimeZone = { expected: "a time zone name such as Australia/Brisbane" };
 
-const TimeZoneName = Schema.String.check(
+export const TimeZoneName = Schema.String.check(
   Schema.isPattern(/^[A-Za-z][A-Za-z0-9_+/-]*$/, expectedTimeZone),
   Schema.makeFilter((name) => resolvedTimeZone(name) !== undefined, expectedTimeZone),
 );
