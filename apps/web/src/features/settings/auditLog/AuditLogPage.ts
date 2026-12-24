@@ -1,4 +1,4 @@
-import { DateTime, Schema } from "effect";
+import { DateTime, Effect, Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -8,6 +8,7 @@ import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
+import { nextFrame } from "#/ui/nextFrame.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
@@ -35,10 +36,33 @@ const timeClass = `${cellClass} text-ink-muted whitespace-nowrap`;
 
 const Message = UiSchema.TaggedEnum({
   OpenedBatch: { id: BatchId },
-  RequestedOlder: {},
+  RequestedOlder: { than: Schema.Finite },
+  ReceivedEntries: {},
+  ChangedFilters: {},
   ClearedFilters: {},
 });
 type Message = typeof Message.Type;
+
+const showOlderId = "audit-log-show-older";
+
+export class FocusOlderEntry extends Command.Service<FocusOlderEntry>()("web/FocusOlderEntry", {
+  args: { than: Schema.Finite },
+}) {
+  static readonly layer = this.toLayer(({ than }) =>
+    Effect.map(nextFrame, () => {
+      const active = document.activeElement;
+
+      if (active === document.body || active?.id === showOlderId) {
+        [...document.querySelectorAll<HTMLElement>("tr[data-recorded-at]")]
+          .find((row) => Number(row.dataset.recordedAt) < than)
+          ?.focus({ preventScroll: true });
+      }
+    }),
+  );
+}
+
+const recordedAt = (entry: ActivityEntry) =>
+  entry._tag === "Batch" ? entry.batch.requestedAt : entry.at;
 
 function batchRow(
   h: Html.H<Message>,
@@ -49,6 +73,10 @@ function batchRow(
 
   return h.tr
     .key(batch.id)
+    .attrs({
+      tabindex: "-1",
+      "data-recorded-at": String(DateTime.toEpochMillis(batch.requestedAt)),
+    })
     .class(`relative cursor-pointer hover:bg-surface-raised ${open ? "bg-surface-raised" : ""}`)
     .children(
       h.td
@@ -96,84 +124,123 @@ function batchRow(
     );
 }
 
-function eventRow<M>(
-  h: Html.H<M>,
-  entry: Extract<ActivityEntry, { _tag: "Event" }>,
-  index: number,
-) {
+function eventRow<M>(h: Html.H<M>, entry: Extract<ActivityEntry, { _tag: "Event" }>, key: string) {
   const actor = describeActor(entry);
-  const key = `${entry.event._tag}:${entry.at.epochMilliseconds}:${index}`;
 
-  return h.tr.key(key).children(
-    h.td.class(timeClass).children(RelativeTime(h, { key, props: { at: entry.at } })),
-    h.th
-      .attr("scope", "row")
-      .class(`${actionClass} font-normal`)
-      .children(
-        describeEvent(entry),
-        actor !== null && h.span.class("block text-sm text-ink-muted").children(`by ${actor}`),
-      ),
-    h.td
-      .class(`${cellClass} text-ink-muted ${hiddenWhenNarrow}`)
-      .children(eventMachine(entry.event)),
-    h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
-    h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
-  );
+  return h.tr
+    .key(key)
+    .attrs({
+      tabindex: "-1",
+      "data-recorded-at": String(DateTime.toEpochMillis(entry.at)),
+    })
+    .children(
+      h.td.class(timeClass).children(RelativeTime(h, { key, props: { at: entry.at } })),
+      h.th
+        .attr("scope", "row")
+        .class(`${actionClass} font-normal`)
+        .children(
+          describeEvent(entry),
+          actor !== null && h.span.class("block text-sm text-ink-muted").children(`by ${actor}`),
+        ),
+      h.td
+        .class(`${cellClass} text-ink-muted ${hiddenWhenNarrow}`)
+        .children(eventMachine(entry.event)),
+      h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
+      h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
+    );
 }
+
+function entryRows(
+  h: Html.H<Message>,
+  entries: ReadonlyArray<ActivityEntry>,
+  route: Extract<AppRoute, { _tag: "AuditLog" }>,
+) {
+  const seen = new Map<string, number>();
+
+  return entries.map((entry) => {
+    if (entry._tag === "Batch") {
+      return batchRow(h, entry.batch, route);
+    }
+
+    const event = `${entry.event._tag}:${entry.at.epochMilliseconds}`;
+    const count = seen.get(event) ?? 0;
+    seen.set(event, count + 1);
+
+    return eventRow(h, entry, `${event}:${count}`);
+  });
+}
+
+const listedBy = ({ search }: Extract<AppRoute, { _tag: "AuditLog" }>) => [
+  chosenFilters(search),
+  search.before,
+];
 
 const linkClass = "text-sm text-accent-text underline-offset-2 hover:underline";
 
-function olderHref(
-  route: Extract<AppRoute, { _tag: "AuditLog" }>,
-  entries: ReadonlyArray<ActivityEntry>,
-) {
-  const oldest = entries.at(-1);
-
-  return AppRoute.AuditLog.href({
-    search: {
-      ...route.search,
-      ...(oldest && {
-        before: oldest._tag === "Batch" ? oldest.batch.requestedAt : oldest.at,
-      }),
-    },
-  });
+function olderHref(route: Extract<AppRoute, { _tag: "AuditLog" }>, oldest: ActivityEntry) {
+  return AppRoute.AuditLog.href({ search: { ...route.search, before: recordedAt(oldest) } });
 }
 
 export const AuditLogPage = Html.component({
   name: "AuditLogPage",
   props: Schema.Struct({ route: AppRoute.subset(["AuditLog"]) }),
-  model: Schema.Int,
+  model: Schema.Struct({ limit: Schema.Int, olderThan: Schema.NullOr(Schema.Finite) }),
   message: Message,
   queries: {
     fleet: fleetQuery,
     page: {
       query: LiveActivity,
-      dropPrevious: true,
       args: ({ props, model }) => {
         const { before } = props.route.search;
         const filter = chosenFilters(props.route.search);
 
         return Schema.is(ActivityFilter)(filter)
-          ? { filter, limit: model, ...(before && { before }) }
+          ? { filter, limit: model.limit, ...(before && { before }) }
           : undefined;
       },
+      onChange: (page) =>
+        AsyncResult.isSuccess(page) && !page.waiting ? Message.ReceivedEntries() : undefined,
     },
   },
 })
   .make({
-    init: () => activityPageSize,
+    init: () => ({ limit: activityPageSize, olderThan: null }),
+    onPropsChange: ({ route }, previous) =>
+      Equal.equals(listedBy(route), listedBy(previous.route))
+        ? undefined
+        : Message.ChangedFilters(),
     update: {
       OpenedBatch: ($, { id }) => $.run(showBatch($.props.route, id)),
-      RequestedOlder: ($) => Math.min($.model + activityPageSize, activityLimit),
+      RequestedOlder: ($, { than }) =>
+        $.evolve({
+          limit: (limit) => Math.min(limit + activityPageSize, activityLimit),
+          olderThan: than,
+        }),
+      ReceivedEntries: ($) => {
+        const { olderThan } = $.model;
+
+        return olderThan === null
+          ? $.model
+          : $.evolve({ olderThan: null }).run(
+              FocusOlderEntry.make({ than: olderThan }).pipe(Command.asNoop),
+            );
+      },
+      ChangedFilters: ($) => $.evolve({ olderThan: null }),
       ClearedFilters: ($) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, noFilters).pipe(Command.asNoop)),
     },
-    view: (h, limit) => {
+    view: (h, { limit, olderThan }) => {
       const { route } = h.props;
       const { before, ...newest } = route.search;
       const filtered = isFiltered(route.search) || before !== undefined;
       const { page } = h.queries;
-      const state = AsyncResult.isSuccess(page) ? page.value : null;
+      const loadingOlder = olderThan !== null;
+
+      const state =
+        AsyncResult.isSuccess(page) && (loadingOlder || !page.waiting) ? page.value : null;
+
+      const oldest = state?._tag === "Ready" ? state.value.entries.at(-1) : undefined;
+
       const oversized = AsyncResult.isInitial(page) && !page.waiting;
 
       const clearFilters = Button(h, {
@@ -218,7 +285,7 @@ export const AuditLogPage = Html.component({
               .class("py-12 text-center text-sm text-danger")
               .children(state.message),
           state?._tag === "Ready" &&
-            state.value.entries.length === 0 &&
+            oldest === undefined &&
             h.div
               .class("rounded-xl border border-dashed border-line px-5 py-12 text-center text-sm")
               .children(
@@ -234,8 +301,9 @@ export const AuditLogPage = Html.component({
                       ),
               ),
           state?._tag === "Ready" &&
-            state.value.entries.length > 0 &&
+            oldest !== undefined &&
             h.div
+              .attr("aria-busy", loadingOlder ? "true" : undefined)
               .class("@container")
               .children(
                 h.div
@@ -262,30 +330,30 @@ export const AuditLogPage = Html.component({
                           ),
                         h.tbody
                           .class("divide-y divide-line")
-                          .children(
-                            state.value.entries.map((entry, index) =>
-                              entry._tag === "Batch"
-                                ? batchRow(h, entry.batch, route)
-                                : eventRow(h, entry, index),
-                            ),
-                          ),
+                          .children(entryRows(h, state.value.entries, route)),
                       ),
                   ),
                 state.value.hasMore &&
-                  h.div
-                    .class("mt-4 flex justify-center")
-                    .children(
-                      limit < activityLimit
-                        ? Button(h, { onPress: Message.RequestedOlder() }).children("Show older")
-                        : h.a
-                            .attr("href", olderHref(route, state.value.entries))
-                            .class(linkClass)
-                            .children("Show older entries"),
-                    ),
+                  h.div.class("mt-4 flex justify-center").children(
+                    limit < activityLimit || loadingOlder
+                      ? Button(h, {
+                          disabled: loadingOlder,
+                          focusableWhenDisabled: true,
+                          onPress: Message.RequestedOlder({
+                            than: DateTime.toEpochMillis(recordedAt(oldest)),
+                          }),
+                        })
+                          .attr("id", showOlderId)
+                          .children(loadingOlder && Spinner(h), "Show older")
+                      : h.a
+                          .attr("href", olderHref(route, oldest))
+                          .class(linkClass)
+                          .children("Show older entries"),
+                  ),
               ),
           BatchDetailPanel(h, route),
         ],
       });
     },
   })
-  .pipe(Component.provide(LiveActivity.layer));
+  .pipe(Component.provide([LiveActivity.layer, FocusOlderEntry.layer]));

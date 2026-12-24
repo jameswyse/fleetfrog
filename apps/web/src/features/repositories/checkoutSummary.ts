@@ -82,7 +82,7 @@ export function summariseCheckout(checkout: Checkout): CheckoutSummary {
       head._tag === "Branch"
         ? (checkout.github?.pullRequests.find((pull) => pull.branch === head.name) ?? null)
         : null,
-    hasChanges: changed + untracked + stashes > 0,
+    hasChanges: changed + untracked > 0,
     outOfSync: ahead + behind > 0 || (upstreamState === "gone" && !merged) || remoteMoved,
   };
 }

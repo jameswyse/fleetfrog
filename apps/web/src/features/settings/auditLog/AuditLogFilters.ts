@@ -58,7 +58,7 @@ function choiceGroup<Value extends string>(
         selected.length > 0 && h.span.class("font-normal").children(`${selected.length} selected`),
       ),
     search,
-    h.ul.class("max-h-80 space-y-px overflow-y-auto").children(
+    h.ul.class("space-y-px md:max-h-80 md:overflow-y-auto").children(
       choices.length === 0 && h.li.class("px-2.5 py-1.5 text-sm text-ink-muted").children(empty),
       choices.map(({ value, label, icon, marker }) =>
         h.li.key(value).children(
@@ -214,7 +214,7 @@ export const AuditLogFilters = Html.component({
           h.div
             .attr("id", "audit-log-filter-lists")
             .class(
-              `mt-2 grid-cols-2 gap-x-2 gap-y-5 md:mt-0 md:block md:space-y-5 ${shown ? "grid" : "hidden"}`,
+              `mt-2 grid-cols-2 gap-x-2 gap-y-5 max-md:max-h-[clamp(8rem,100dvh-26rem,18rem)] max-md:overflow-y-auto md:mt-0 md:block md:space-y-5 ${shown ? "grid" : "hidden"}`,
             )
             .children(
               (!admin || listed !== null) && [

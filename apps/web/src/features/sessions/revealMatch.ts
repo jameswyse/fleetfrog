@@ -1,15 +1,10 @@
 import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 
+import { nextFrame } from "#/ui/nextFrame.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { SearchText } from "./sessionQueries.ts";
-
-const nextFrame = Effect.callback<void>((resume) => {
-  const frame = requestAnimationFrame(() => resume(Effect.void));
-
-  return Effect.sync(() => cancelAnimationFrame(frame));
-});
 
 function openAround(found: Element) {
   let closed = found.closest("details:not([open])");

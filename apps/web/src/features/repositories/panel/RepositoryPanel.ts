@@ -22,6 +22,7 @@ export const RepositoryPanel = Html.component({
     selection: Schema.NullOr(RepositorySelection),
     path: Schema.NullOr(Schema.String),
     tab: CellTab,
+    summary: Schema.Boolean,
   }),
   model: Schema.Null,
   message: PanelEvents,
@@ -31,7 +32,7 @@ export const RepositoryPanel = Html.component({
   init: () => null,
   update: ($, event) => $.emit(event),
   view: (h) => {
-    const { fleet, selection, path, tab } = h.props;
+    const { fleet, selection, path, tab, summary } = h.props;
 
     const aside = h.aside
       .attrs({ id: repositoryPanelId, "aria-labelledby": headingId })
@@ -42,17 +43,18 @@ export const RepositoryPanel = Html.component({
     const admin = isAdmin(h.queries.session);
     const onSelect = (value: RepositorySelection) => PanelEvents.Selected(value);
 
+    const onClose = PanelEvents.Closed();
+    const panel = aside.class("fixed inset-0 z-10 lg:relative lg:inset-auto lg:z-auto");
+
     if (selection === null) {
-      return aside
-        .class("relative hidden lg:block")
-        .children(FleetOverview(h, { fleet, admin, onSelect }));
+      return (summary ? panel : aside.class("relative hidden lg:block")).children(
+        FleetOverview(h, { fleet, admin, onSelect, onClose: summary ? onClose : null }),
+      );
     }
 
-    const panel = aside.class("fixed inset-0 z-10 lg:relative lg:inset-auto lg:z-auto");
     const repository = fleet.repositories.find(({ key }) => key === selection.repository);
     const machine = fleet.machines.find(({ id }) => id === selection.machine);
     const key = selectionKey(selection);
-    const onClose = PanelEvents.Closed();
 
     if (repository === undefined) {
       const { title, reason } = missingRepository(h, {

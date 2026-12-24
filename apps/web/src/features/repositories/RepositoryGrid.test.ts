@@ -64,16 +64,16 @@ const work = button(/^Work/);
 const cell = Locator.attr("data-cell", "0:1");
 const selection = { repository: repository.key, machine: machine.id };
 
-test("clicking selects a checkout and arrow keys change the current selection without adding history", () => {
+test("clicking selects a checkout and arrow keys change the current selection", () => {
   const scene = HtmlScene.start(RepositoryGrid, props).keepPending("runs");
-  scene.click(cell).emitted({ _tag: "Selected", selection, history: "push" });
+  scene.click(cell).emitted({ _tag: "Selected", selection });
   scene.props({ ...props, selection });
   assert.equal(scene.pending.length, 0);
   assert.equal(scene.get(cell).attrs?.["aria-current"], "true");
   scene
     .keydown(cell, "ArrowLeft")
     .expectDefaultPrevented()
-    .emitted({ _tag: "Selected", selection: { ...selection, machine: null }, history: "replace" });
+    .emitted({ _tag: "Selected", selection: { ...selection, machine: null } });
   scene.resolve(HtmlCommand.Focus, { found: true });
   scene.keydown(cell, "ArrowRight").expectDefaultPrevented();
   assert.equal(scene.pending.length, 0);
@@ -417,7 +417,6 @@ test("a local repository with an unreadable checkout stays selectable in a flat 
   assert(scene.query(Locator.text("Unreadable")));
   scene.click(shop).emitted({
     _tag: "Selected",
-    history: "push",
     selection: { repository: repository.key, machine: null },
   });
 });

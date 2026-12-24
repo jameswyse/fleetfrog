@@ -5,7 +5,7 @@ import { defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { checkoutWith, fleet, machine, mainGit, repository } from "../actions/testActionTargets.ts";
-import { describeProjects, projectSections } from "./projectsView.ts";
+import { countPassing, describeProjects, projectSections } from "./projectsView.ts";
 
 import type { GitStatus } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
@@ -100,6 +100,19 @@ test("a filter keeps the projects with any linked repository that matches, and f
     "Shop",
     "Utilities",
   ]);
+});
+
+test("a filter counts only the projects that match the search", () => {
+  const value = fleetWith({ api: uncommitted, web: uncommitted });
+  const snapshot = { ...empty, projects: [linked("Shop", ["web"]), linked("Docs", ["api"])] };
+
+  const count = (search: string) =>
+    countPassing(snapshot, describeProjects(snapshot, value, null), { selection: null, search })(
+      "uncommitted",
+    );
+
+  assert.equal(count(""), 2);
+  assert.equal(count("shop"), 1);
 });
 
 test("projects with open problems are found by that filter, not by the one for repositories", () => {

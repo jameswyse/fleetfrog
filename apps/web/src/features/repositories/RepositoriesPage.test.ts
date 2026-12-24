@@ -8,6 +8,7 @@ import { AppRoute, routing } from "#/app/routes.ts";
 import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { admin } from "#/rpc/testDashboard.ts";
+import { ClosePanel } from "#/ui/closePanel.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import {
   RepositoryGroupId,
@@ -19,7 +20,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, machine, repository } from "../actions/testActionTargets.ts";
 import { RepositoryPanel } from "./panel/RepositoryPanel.ts";
-import { EscapeSelection, RepositoriesPage } from "./RepositoriesPage.ts";
+import { EscapeSelection, RepositoriesPage, RestoreFocus } from "./RepositoriesPage.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
@@ -66,11 +67,45 @@ test("clearing search or filters replaces just that search parameter, closing dr
   });
   const closed = start().send({ _tag: "Closed" });
   assert.deepEqual(closed.pending[0]?.command.args, {
-    route,
-    patch: { repo: undefined, machine: undefined, path: undefined, tab: undefined },
-    history: "push",
-    scroll: false,
+    closed: AppRoute.Repositories({ search: { q: "shop", filter: "changes" } }),
   });
+});
+
+test("on a narrow screen the summary opens over the grid, and a repository opened from it closes back to it", () => {
+  const grid = AppRoute.Repositories({ search: { q: "shop" } });
+  const summary = AppRoute.Repositories({ search: { q: "shop", summary: true } });
+
+  const scene = HtmlScene.start(RepositoriesPage, { route: grid })
+    .loaded("hub", live)
+    .loaded("layout", defaultRepositoryLayout)
+    .loaded("session", { ...session, _tag: "Open" })
+    .mediaQuery("(width < 64rem)", true);
+
+  const covered = () => scene.query(Locator.attr("data-repository-open", "fullscreen"));
+
+  scene.childEmit(RepositoryToolbar, "toolbar", { _tag: "OpenedSummary" });
+  assert.match(scene.pending[0]?.command.args, { patch: { summary: true }, history: "push" });
+  scene.keepPending(Router.PatchSearch);
+  assert(!covered());
+
+  scene.props({ route: summary }).expectMount(EscapeSelection({}));
+  assert(covered());
+
+  scene.props({
+    route: AppRoute.Repositories({ search: { ...summary.search, repo: repository.key } }),
+  });
+  scene.childEmit(RepositoryPanel, "panel", { _tag: "Closed" });
+  assert.deepEqual(scene.pending.at(-1)?.command.args, { closed: summary });
+  scene.keepPending(ClosePanel);
+
+  scene.props({ route: summary });
+  assert.deepEqual(scene.pending.at(-1)?.command.args, {
+    selection: { repository: repository.key, machine: null },
+    inSummary: true,
+  });
+  scene.keepPending(RestoreFocus);
+  scene.childEmit(RepositoryPanel, "panel", { _tag: "Closed" });
+  assert.deepEqual(scene.pending.at(-1)?.command.args, { closed: grid });
 });
 
 test("returning from a full-screen checkout restores the previous cell on history navigation", () => {
@@ -89,6 +124,7 @@ test("returning from a full-screen checkout restores the previous cell on histor
   scene.props({ route: grid });
   assert.deepEqual(scene.pending[0]?.command.args, {
     selection: { repository: repository.key, machine: machine.id },
+    inSummary: false,
   });
 });
 
@@ -121,7 +157,6 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
   const selected = start().childEmit(RepositoryGrid, "grid", {
     _tag: "Selected",
     selection: { repository: repository.key, machine: null },
-    history: "push",
   });
 
   assert.deepEqual(selected.pending[0]?.command.args, {
@@ -260,7 +295,7 @@ test("panel selection pushes a new target while tabs and working trees replace t
 
   assert.deepEqual(selected.pending[0]?.command.args, {
     route,
-    history: "push",
+    history: "replace",
     patch: { repo: repository.key, machine: undefined, path: undefined },
     scroll: false,
   });

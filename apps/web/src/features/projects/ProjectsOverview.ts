@@ -229,8 +229,9 @@ export const ProjectsOverview = Html.component({
         costs,
       });
 
+      const count = countPassing(snapshot, projects, { selection, search });
       const found = sections.reduce((sum, { items }) => sum + items.length, 0);
-      const counted = filters.every((filter) => countPassing(projects, filter) !== null);
+      const counted = filters.every((filter) => count(filter) !== null);
 
       const uncountedProblems =
         filters.includes("openProblems") && loadedValue(h.queries.openProblems) === null
@@ -269,7 +270,7 @@ export const ProjectsOverview = Html.component({
                     filters: ProjectFilter.literals.map((value) => ({
                       value,
                       label: filterLabels[value],
-                      count: countPassing(projects, value),
+                      count: count(value),
                     })),
                     active: filters,
                     open: menu === "filter",

@@ -32,6 +32,13 @@ const nas: Machine = {
   usage: withDisk(5),
 };
 
+const dns: Machine = {
+  ...machine,
+  id: MachineId.make("dddddddd-0000-4000-8000-000000000000"),
+  customName: "dns",
+  features: { repositories: false, sessions: false },
+};
+
 const conflicted = checkoutWith({ ...mainGit, operation: "merge" });
 
 const value: Fleet = {
@@ -43,6 +50,12 @@ const value: Fleet = {
 
 const warning = Locator.text("disk nearly full, ");
 const overviewUrl = AppRoute.Fleet.href();
+
+const openMachine = (
+  { id }: Machine,
+  search: Parameters<typeof AppRoute.Machine>[0]["search"] = {},
+) => AppRoute.Machine({ params: { machineId: id }, search });
+
 const link = (name: string) => HtmlLocator.role("link", { name });
 
 test(
@@ -50,13 +63,11 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(MachineSidebar, {
-        machineId: machine.id,
-        tab: "repos",
+        open: openMachine(machine, { tab: "repos", metric: "disk", range: "week" }),
         owner: null,
         overviewUrl,
       });
 
-      assert.equal(play.root.get(link("studio")).attrs?.href, `/fleet/${machine.id}?tab=repos`);
       assert.equal(play.root.get(link("studio")).attrs?.["aria-current"], "page");
       yield* play.expect(Locator.inside(link("nas"), warning)).toExist();
       yield* play.expect(Locator.inside(link("studio"), warning)).toBeAbsent();
@@ -69,12 +80,33 @@ test(
 );
 
 test(
+  "opening another machine keeps the tab and chart, but not a Repos tab the machine doesn't have",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(MachineSidebar, {
+        open: openMachine(machine, { tab: "repos", metric: "disk", range: "week" }),
+        owner: null,
+        overviewUrl,
+      });
+
+      const hrefOf = (name: string) => play.root.get(link(name)).attrs?.href;
+
+      assert.equal(hrefOf("nas"), `/fleet/${nas.id}?tab=repos&metric=disk&range=week`);
+      assert.equal(hrefOf("dns"), `/fleet/${dns.id}?metric=disk&range=week`);
+    }).pipe(
+      Effect.provide(
+        unconfirmedHub(Stream.make(live({ ...value, machines: [...value.machines, dns] }))),
+      ),
+    ),
+  ),
+);
+
+test(
   "the open machine's group folds, and opening one of its machines unfolds it",
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(MachineSidebar, {
-        machineId: nas.id,
-        tab: undefined,
+        open: openMachine(nas),
         owner: null,
         overviewUrl,
       });
@@ -84,11 +116,11 @@ test(
       yield* play.click(group);
       assert.equal(play.root.query(link("nas")), undefined);
 
-      play.root.setProps({ machineId: machine.id, tab: undefined, owner: null, overviewUrl });
+      play.root.setProps({ open: openMachine(machine), owner: null, overviewUrl });
       yield* TestHost.settle;
       yield* play.expect(link("nas")).toBeAbsent();
 
-      play.root.setProps({ machineId: nas.id, tab: undefined, owner: null, overviewUrl });
+      play.root.setProps({ open: openMachine(nas), owner: null, overviewUrl });
       yield* TestHost.settle;
       yield* play.expect(link("nas")).toExist();
     }).pipe(Effect.provide(unconfirmedHub(Stream.make(live(value))))),
@@ -100,8 +132,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(MachineSidebar, {
-        machineId: machine.id,
-        tab: undefined,
+        open: openMachine(machine),
         owner: null,
         overviewUrl,
       });
@@ -121,8 +152,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(MachineSidebar, {
-        machineId: null,
-        tab: undefined,
+        open: null,
         owner: null,
         overviewUrl,
       });

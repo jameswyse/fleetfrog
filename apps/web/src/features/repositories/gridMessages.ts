@@ -36,6 +36,12 @@ export function findGridCell(selection: RepositorySelection) {
   );
 }
 
+export function findSummaryRow(selection: RepositorySelection) {
+  return document.querySelector<HTMLButtonElement>(
+    `button[data-summary-selection="${CSS.escape(selectionKey(selection))}"]`,
+  );
+}
+
 export const pinButton = Html.ref("Pin repository", "button");
 const cell = Html.ref("Repository cell", "button");
 export const cellRef = (selection: RepositorySelection) => cell.at(selectionKey(selection));

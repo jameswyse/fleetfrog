@@ -4,6 +4,7 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
+import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -103,7 +104,7 @@ function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
 
 export function showBatch(
   route: Extract<AppRoute, { _tag: "AuditLog" | "Running" }>,
-  batch: BatchId | undefined,
+  batch: BatchId,
 ) {
   return Router.patchSearch(AppRoute, route, { batch }, { history: "push" }).pipe(Command.asNoop);
 }
@@ -120,7 +121,12 @@ const Panel = Html.component({
   .make({
     init: () => null,
     update: {
-      Closed: ($) => $.run(showBatch($.props.route, undefined)),
+      Closed: ($) => {
+        const { route } = $.props;
+        const { batch: _, ...search } = route.search;
+
+        return $.run(closePanel({ ...route, search }));
+      },
     },
     view: (h) => {
       const { detail } = h.queries;
@@ -142,7 +148,7 @@ const Panel = Html.component({
       });
     },
   })
-  .pipe(Component.provide(LiveBatch.layer));
+  .pipe(Component.provide([LiveBatch.layer, ClosePanel.layer]));
 
 export function BatchDetailPanel<M>(
   h: Html.H<M>,
