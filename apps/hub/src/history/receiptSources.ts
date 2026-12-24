@@ -75,6 +75,7 @@ export const receiptSource = Effect.fnUntraced(function* (
           bool_or(bool_or(e.record_receipts @> array[${key}])) over () as any_shown
         from history_events e join history_sessions h using(owner,session)
         where e.owner=${owner} and e.ordinal<h.events
+          and e.record_receipts is not null
           and e.record_receipts && array[${key},${written}]
         group by h.owner,h.session
       ) found
