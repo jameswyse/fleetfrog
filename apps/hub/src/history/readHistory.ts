@@ -87,7 +87,7 @@ export const searchHistory = Effect.fnUntraced(function* (
       ) s order by ${newestFirst(sql)},s.ordinal ${direction} limit ${limit + 1}
     )
     select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,
-      e.setup+${offset} as "offset",
+      e.skipped+${offset} as "offset",
       ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
       ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt",
       e.details::json->>'at' as at

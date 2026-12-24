@@ -4,7 +4,10 @@ import type { AppFacts, SessionApp } from "./sessionApp.ts";
 
 const apps: readonly SessionApp[] = [t3Code];
 
-export const sentByAgent = apps.flatMap((app) => app.sentByAgent.map(({ source }) => source));
+const withoutAnchor = ({ source }: RegExp) => source.replace(/^\^/, "");
+
+export const appNotes = apps.flatMap(({ notes }) => notes.map(withoutAnchor));
+export const agentNotes = apps.flatMap(({ sentByAgent }) => sentByAgent.map(withoutAnchor));
 
 const threadKey = ({ server }: SessionApp, thread: string) => `${server}:${thread}`;
 

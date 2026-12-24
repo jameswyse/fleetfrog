@@ -652,6 +652,32 @@ test(
 
       assert.match((yield* reader.client("Search", search)).hits, [{ session, ...match }]);
       assert.match((yield* reader.client("Sessions", search)).sessions, [{ session, match }]);
+
+      const note =
+        '[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nAct as the review sub-agent for this task.\n\n';
+
+      const [asked] = yield* record([
+        {
+          events: [
+            { kind: "user", body: `${note}Drain the pond` },
+            {
+              kind: "user",
+              body: '[T3 Code: scheduled task "Weekly" sent this prompt, not the user typing in this chat.]\n\nSweep the deck',
+            },
+          ],
+        },
+      ]);
+
+      const hits = Effect.fnUntraced(function* (text: string, speaker: Speaker) {
+        return (yield* reader.client("Search", { text, saidBy: speaker })).hits;
+      });
+
+      assert.match(yield* hits("pond", "agent"), [
+        { session: asked, offset: `${note}Drain the `.length, snippet: "Drain the pond" },
+      ]);
+      assert.match(yield* hits("deck", "person"), [{ session: asked, snippet: "Sweep the deck" }]);
+      assert.deepEqual(yield* hits("review", "agent"), []);
+      assert.deepEqual(yield* hits("weekly", "person"), []);
     }),
   ),
 );

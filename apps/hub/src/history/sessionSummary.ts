@@ -2,7 +2,7 @@ import { Array, Option, String } from "effect";
 
 import { personWords } from "@fleetfrog/protocol/transcript/personWords";
 
-import { readAppPrompt } from "./apps/sessionApps.ts";
+import { agentNotes, appNotes, readAppPrompt } from "./apps/sessionApps.ts";
 import { markdownText } from "./markdownText.ts";
 
 import type { Event } from "@fleetfrog/protocol/domain/history";
@@ -47,7 +47,10 @@ const setupBlocks = [
   `# Context from my IDE setup:${upTo("\\n", "## My request for Codex:")}`,
 ];
 
-export const openingSetup = `^(?:\\s*(?:${setupBlocks.join("|")}))*\\s*`;
+const opening = (blocks: readonly string[]) => `^(?:\\s*(?:${blocks.join("|")}))*\\s*`;
+
+export const beforeOwnWords = opening([...setupBlocks, ...appNotes]);
+export const openingAgentNote = `${opening(setupBlocks)}(?:${agentNotes.join("|")})`;
 
 function setupEnd(text: string) {
   if (instructionFile.test(text)) {
