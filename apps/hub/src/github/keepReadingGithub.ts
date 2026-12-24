@@ -1,19 +1,30 @@
-import { Array, DateTime, Duration, Effect, Result, SubscriptionRef } from "effect";
+import { Array, DateTime, Duration, Effect, Order, Result, SubscriptionRef } from "effect";
 
+import { GithubOwner } from "@fleetfrog/protocol/domain/github";
+
+import { sameSecret } from "../auth/sameSecret.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { followConnection } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { readPullRequests, repositoriesPerRequest } from "./githubApi.ts";
-import { GithubReadings, nothingRead } from "./githubReadings.ts";
+import { GithubReadings, readingsFrom } from "./githubReadings.ts";
 import { GithubStore } from "./githubStore.ts";
 
-import type { PullRequestReading } from "@fleetfrog/protocol/domain/github";
 import type {
   RepositoryIdentity,
   RepositoryKey,
 } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { ConnectionFailure } from "../connections/connectionFailure.ts";
+import type { RepositoryReading } from "./githubReadings.ts";
+import type { GithubConnection, GithubConnections } from "./githubStore.ts";
+
+interface KnownRepository {
+  readonly key: RepositoryKey;
+  readonly path: string;
+  readonly owner: GithubOwner;
+  readonly name: string;
+}
 
 function onGithub({
   key,
@@ -21,7 +32,7 @@ function onGithub({
 }: {
   readonly key: RepositoryKey;
   readonly identity: RepositoryIdentity;
-}) {
+}): ReadonlyArray<KnownRepository> {
   if (identity._tag !== "Remote" || identity.host !== "github.com") {
     return [];
   }
@@ -29,65 +40,144 @@ function onGithub({
   const { path } = identity;
   const [owner, name, ...rest] = path.split("/");
 
-  return owner && name && rest.length === 0 ? [{ key, path, owner, name }] : [];
+  return owner && name && rest.length === 0
+    ? [{ key, path, owner: GithubOwner.make(owner), name }]
+    : [];
 }
 
-const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (token: string) {
-  const readings = yield* GithubReadings;
-  const { repositories } = yield* FleetFeed.use(({ current }) => current("admin"));
-  const known = repositories.flatMap(onGithub);
-  const earlier = yield* SubscriptionRef.get(readings);
-  const read = new Map<RepositoryKey, PullRequestReading>();
-  const unreadable = new Set<string>();
-  let { checkedAt } = earlier;
+const readWith = Effect.fn("GitHub.readWith")(function* (
+  token: string,
+  repositories: ReadonlyArray<KnownRepository>,
+) {
+  const answers = [];
   let failure: ConnectionFailure | null = null;
 
-  for (const { key, path } of known) {
-    const reading = earlier.pullRequests.get(key);
+  for (const batch of Array.chunksOf(repositories, repositoriesPerRequest)) {
+    const outcome = yield* Effect.result(readPullRequests(token, batch));
 
-    if (reading !== undefined) {
-      read.set(key, reading);
+    if (Result.isSuccess(outcome)) {
+      const readAt = yield* DateTime.now;
+      answers.push(...outcome.success.map((answered) => ({ ...answered, readAt })));
+      continue;
     }
 
-    if (earlier.unreadable.has(path)) {
-      unreadable.add(path);
+    failure = outcome.failure;
+
+    if (failure.reason !== "Unavailable") {
+      break;
     }
   }
 
-  for (const batch of Array.chunksOf(known, repositoriesPerRequest)) {
-    const outcome = yield* Effect.result(readPullRequests(token, batch));
+  return { answers, failure };
+});
 
-    if (Result.isFailure(outcome)) {
-      failure = outcome.failure;
+const longestWait = Order.mapInput(Duration.Order, ({ wait }: ConnectionFailure) => wait);
 
-      if (failure.reason === "Unavailable") {
+function ownerRevealed(owner: GithubOwner, privateOwners: ReadonlyArray<GithubOwner>) {
+  return privateOwners.includes(owner) ? owner : (privateOwners[0] ?? owner);
+}
+
+const withOwner =
+  ({ token, owner }: Pick<GithubConnection, "token" | "owner">) =>
+  (connections: GithubConnections | null) =>
+    connections === null || connections.some((connection) => connection.owner === owner)
+      ? connections
+      : Array.map(connections, (connection) =>
+          sameSecret(connection.token, token) ? { ...connection, owner } : connection,
+        );
+
+const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (
+  connections: GithubConnections,
+) {
+  const store = yield* GithubStore;
+  const readings = yield* GithubReadings;
+  const fleet = yield* FleetFeed.use(({ current }) => current("admin"));
+  const known = fleet.repositories.flatMap(onGithub);
+  const earlier = yield* SubscriptionRef.get(readings);
+
+  const repositories = new Map<RepositoryKey, RepositoryReading>(
+    known.flatMap(({ key }) => {
+      const reading = earlier.repositories.get(key);
+
+      return reading === undefined ? [] : [[key, reading] as const];
+    }),
+  );
+
+  const rejected: Array<GithubConnection> = [];
+  let revealed: Pick<GithubConnection, "token" | "owner"> | null = null;
+  let { checkedAt } = earlier;
+  const failures: Array<ConnectionFailure> = [];
+
+  let withoutToken = known.filter(
+    ({ owner }) => !connections.some((connection) => connection.owner === owner),
+  );
+
+  for (const connection of connections) {
+    const { token } = connection;
+    const own = known.filter(({ owner }) => owner === connection.owner);
+    const result = yield* readWith(token, [...own, ...withoutToken]);
+
+    const read = new Set<RepositoryKey>();
+
+    for (const { repository, answer, readAt } of result.answers) {
+      const { key, owner, path } = repository;
+      const previous = repositories.get(key);
+      checkedAt = readAt;
+
+      if (answer === null) {
+        repositories.set(key, {
+          owner,
+          path,
+          token: previous?.token ?? token,
+          readable: false,
+          pullRequests: previous?.pullRequests ?? null,
+        });
         continue;
       }
 
-      break;
+      read.add(key);
+      repositories.set(key, {
+        owner,
+        path,
+        token,
+        readable: true,
+        pullRequests: { key, ...answer, readAt },
+      });
     }
 
-    checkedAt = yield* DateTime.now;
+    withoutToken = withoutToken.filter(({ key }) => !read.has(key));
 
-    for (const {
-      repository: { key, path },
-      answer,
-    } of outcome.success) {
-      if (answer === null) {
-        unreadable.add(path);
-      } else {
-        unreadable.delete(path);
-        read.set(key, { key, ...answer, readAt: checkedAt });
-      }
+    if (result.failure?.reason === "TokenRejected") {
+      rejected.push(connection);
+      continue;
+    }
+
+    if (result.failure !== null) {
+      failures.push(result.failure);
+    }
+
+    const owner = ownerRevealed(
+      connection.owner,
+      result.answers.flatMap(({ repository, isPrivate }) => (isPrivate ? [repository.owner] : [])),
+    );
+
+    if (owner !== connection.owner) {
+      revealed = { token, owner };
     }
   }
 
+  const failure = Array.isArrayNonEmpty(failures) ? Array.max(failures, longestWait) : null;
+
   yield* SubscriptionRef.set(readings, {
-    pullRequests: read,
-    checkedAt: failure === null ? yield* DateTime.now : checkedAt,
+    repositories,
+    rejected,
+    checkedAt: failure === null && rejected.length === 0 ? yield* DateTime.now : checkedAt,
     failure,
-    unreadable,
   });
+
+  if (revealed !== null) {
+    yield* store.save(withOwner(revealed), () => Effect.void);
+  }
 });
 
 export const keepReadingGithub = Effect.gen(function* () {
@@ -98,8 +188,8 @@ export const keepReadingGithub = Effect.gen(function* () {
   return yield* followConnection({
     connection,
     readings,
-    nothingRead,
-    read: ({ token }) => readEveryRepository(token),
+    readingsFrom,
+    read: readEveryRepository,
     interval: SubscriptionRef.get(settings).pipe(
       Effect.map(({ githubSeconds }) => Duration.seconds(githubSeconds)),
     ),

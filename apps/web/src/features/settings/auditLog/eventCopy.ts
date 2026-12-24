@@ -212,8 +212,12 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     BackupsTurnedOff: () => "Turned off backups to a bucket",
     BackupFinished: ({ bytes }) => `Saved a ${formatBytes(bytes)} backup to the bucket`,
     BackupFailed: ({ reason }) => `Couldn’t save a backup. ${reason}`,
-    GithubConnected: ({ login }) => `Connected GitHub as ${login}`,
-    GithubDisconnected: () => "Disconnected GitHub",
+    GithubConnected: ({ login, owner }) =>
+      owner === undefined
+        ? `Connected GitHub as ${login}`
+        : `Connected GitHub for ${owner} as ${login}`,
+    GithubDisconnected: ({ owner }) =>
+      owner === undefined ? "Disconnected GitHub" : `Disconnected GitHub for ${owner}`,
     BoatConnected: () => "Connected Boat",
     BoatDisconnected: () => "Disconnected Boat",
     AccountCreated: ({ name: person, role, roleFrom }) =>

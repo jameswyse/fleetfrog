@@ -3,6 +3,7 @@ import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
 import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
+import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { testCheckout } from "@fleetfrog/protocol/domain/testFleet";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -16,7 +17,10 @@ const token = "github_pat_seed";
 
 const github = () =>
   testGithub(
-    token,
+    new Map([
+      [token, "orchard"],
+      ["github_pat_bee", "meadow"],
+    ]),
     new Map([
       ["orchard/pump", { open: [{ number: 2, branch: "valve" }] }],
       ["orchard/cellar", { open: [{ number: 7, branch: "secret-door" }] }],
@@ -65,7 +69,7 @@ test(
 
     return Effect.gen(function* () {
       const { admin, user, dashboard, fleetOf, report, sql } = yield* setUp;
-      yield* dashboard.ConnectGithub({ token }, { headers: admin });
+      yield* dashboard.ConnectGithub({ owner: null, token }, { headers: admin });
 
       for (const headers of [user, admin]) {
         const readings = yield* fleetOf(headers).pipe(
@@ -91,21 +95,49 @@ test(
         Stream.runHead,
       );
 
-      const status = yield* dashboard
-        .WatchGithub(undefined, { headers: admin })
-        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+      const orchard = GithubOwner.make("orchard");
+      const meadow = GithubOwner.make("meadow");
 
-      assert.equal(status?.login, "gardener");
-      assert(!JSON.stringify(status).includes(token));
+      yield* dashboard.ConnectGithub(
+        { owner: meadow, token: "github_pat_bee" },
+        { headers: admin },
+      );
 
-      yield* dashboard.DisconnectGithub(undefined, { headers: admin });
+      const connected = dashboard.WatchGithub(undefined, { headers: admin }).pipe(
+        Stream.map((status) => {
+          assert(!JSON.stringify(status).includes("github_pat"));
+
+          return status?.owners.flatMap(({ owner, token: saved }) => (saved ? [owner] : [])) ?? [];
+        }),
+      );
+
+      yield* connected.pipe(
+        Stream.filter((owners) => owners.join() === "meadow,orchard"),
+        Stream.runHead,
+      );
+
+      const repeated = yield* dashboard
+        .ConnectGithub({ owner: GithubOwner.make("hill"), token }, { headers: admin })
+        .pipe(Effect.flip);
+
+      assert(repeated._tag === "GithubRejected" && repeated.message.includes("orchard"));
+
+      yield* dashboard.DisconnectGithub({ owner: orchard }, { headers: admin });
+      assert.deepEqual<unknown>(yield* Stream.runHead(connected), Option.some(["meadow"]));
+      yield* dashboard.DisconnectGithub({ owner: meadow }, { headers: admin });
+      assert.deepEqual<unknown>(yield* Stream.runHead(connected), Option.some([]));
 
       const entries = yield* recordedEntries(sql, ["Settings"]);
-      assert.deepEqual(
+      assert.deepEqual<unknown>(
         entries.map(({ event }) => event),
-        [{ _tag: "GithubConnected", login: "gardener" }, { _tag: "GithubDisconnected" }],
+        [
+          { _tag: "GithubConnected", login: "gardener", owner: "gardener" },
+          { _tag: "GithubConnected", login: "gardener", owner: "meadow" },
+          { _tag: "GithubDisconnected", owner: "orchard" },
+          { _tag: "GithubDisconnected", owner: "meadow" },
+        ],
       );
-      assert(!JSON.stringify(entries).includes(token));
+      assert(!JSON.stringify(entries).includes("github_pat"));
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );
@@ -119,7 +151,7 @@ test(
       const { admin, user, dashboard } = yield* setUp;
 
       const refused = yield* dashboard
-        .ConnectGithub({ token: "github_pat_weed" }, { headers: admin })
+        .ConnectGithub({ owner: null, token: "github_pat_weed" }, { headers: admin })
         .pipe(Effect.flip);
 
       assert.equal(refused._tag, "GithubRejected");
@@ -132,8 +164,8 @@ test(
       assert.equal(status, null);
 
       for (const attempt of [
-        dashboard.ConnectGithub({ token }, { headers: user }),
-        dashboard.DisconnectGithub(undefined, { headers: user }),
+        dashboard.ConnectGithub({ owner: null, token }, { headers: user }),
+        dashboard.DisconnectGithub({ owner: GithubOwner.make("gardener") }, { headers: user }),
         Stream.runHead(dashboard.WatchGithub(undefined, { headers: user })),
       ]) {
         assert.equal((yield* Effect.flip(attempt))._tag, "Forbidden");
@@ -150,15 +182,17 @@ test(
 
     return Effect.gen(function* () {
       const { admin, user, dashboard, fleetOf } = yield* setUp;
-      yield* dashboard.ConnectGithub({ token }, { headers: admin });
+      yield* dashboard.ConnectGithub({ owner: null, token }, { headers: admin });
 
       yield* fleetOf(admin).pipe(
-        Stream.filter(({ githubTokenRejected }) => githubTokenRejected),
+        Stream.filter(({ rejectedGithubOwners }) =>
+          rejectedGithubOwners.includes(GithubOwner.make("gardener")),
+        ),
         Stream.runHead,
       );
 
       const seen = yield* fleetOf(user).pipe(Stream.runHead, Effect.map(Option.getOrThrow));
-      assert.equal(seen.githubTokenRejected, false);
+      assert.deepEqual(seen.rejectedGithubOwners, []);
     }).pipe(Effect.provideService(FetchHttpClient.Fetch, fetch));
   }),
 );

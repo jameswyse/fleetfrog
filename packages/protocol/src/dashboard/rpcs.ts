@@ -17,7 +17,7 @@ import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
 import { FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
-import { GithubStatus, GithubToken } from "../domain/github.ts";
+import { GithubOwner, GithubStatus, GithubToken } from "../domain/github.ts";
 import { HistoryTool } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
@@ -470,8 +470,11 @@ export class GithubRejected extends Schema.TaggedError<
 
 export const GithubRpcs = RpcGroup.make(
   Rpc.make("WatchGithub", { success: Schema.NullOr(GithubStatus), stream: true }),
-  Rpc.make("ConnectGithub", { payload: { token: GithubToken }, error: GithubRejected }),
-  Rpc.make("DisconnectGithub"),
+  Rpc.make("ConnectGithub", {
+    payload: { owner: Schema.NullOr(GithubOwner), token: GithubToken },
+    error: GithubRejected,
+  }),
+  Rpc.make("DisconnectGithub", { payload: { owner: GithubOwner } }),
 )
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);

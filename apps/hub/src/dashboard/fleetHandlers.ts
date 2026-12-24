@@ -83,7 +83,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
               : Stream.map(changes, (change) => ({
                   ...change,
                   failedBackup: null,
-                  githubTokenRejected: false,
+                  rejectedGithubOwners: [],
                 }));
           }),
         ).pipe(streamStorage),
