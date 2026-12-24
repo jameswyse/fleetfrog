@@ -18,7 +18,7 @@ use crate::config::{
     record_policy_defaults,
 };
 use crate::folders::create_repository_folder;
-use crate::history::Collector;
+use crate::history::{Collector, Progress};
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::limits::{self, FailingHomes};
 use crate::log;
@@ -460,6 +460,7 @@ async fn run_session(
     reports: &PendingReports,
     usage_reader: &UsageReader,
     failing_limits: &FailingHomes,
+    collected: &Arc<tokio::sync::Mutex<Progress>>,
 ) -> SessionEnd {
     let client = match unless_stopped(stopping, HubClient::connect(config)).await {
         None => return SessionEnd::Closed,
@@ -522,7 +523,7 @@ async fn run_session(
 
     warn_if_unreadable(&capabilities);
     session.track(tokio::spawn(Collector::start(
-        config.clone(),
+        collected.clone(),
         client.clone(),
         session.scanner.clone(),
         session.collected_tools.subscribe(),
@@ -655,12 +656,22 @@ pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
     let reports = PendingReports::default();
     let usage_reader = UsageReader::default();
     let failing_limits = FailingHomes::default();
+    let collected = Progress::load(&config).await;
     let mut delay = FIRST_RETRY_DELAY;
 
     loop {
         let started = Instant::now();
 
-        match run_session(&config, &stopping, &reports, &usage_reader, &failing_limits).await {
+        match run_session(
+            &config,
+            &stopping,
+            &reports,
+            &usage_reader,
+            &failing_limits,
+            &collected,
+        )
+        .await
+        {
             SessionEnd::MachineRemoved => return AgentStopped::MachineRemoved,
             _ if stopping.is_cancelled() => return AgentStopped::Stopped,
             SessionEnd::Updated(executable) => return AgentStopped::Updated { executable },

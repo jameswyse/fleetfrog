@@ -8,12 +8,13 @@ use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::long_rows::LongRow;
 use super::sources::SessionFile;
 use super::{claude, codex, deepseek, grok};
 use crate::protocol::{HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
-const MAX_LINE: u64 = 64 * 1024 * 1024;
+const LONG_LINE: u64 = 8 * 1024 * 1024;
 const MAX_EVENT: usize = 64 * 1024 * 1024;
 const PIECE_BYTES: usize = 4096;
 const TAIL_BYTES: u64 = 64 * 1024;
@@ -58,16 +59,18 @@ fn open_file(path: &str) -> io::Result<File> {
 
 pub(super) fn open(path: &str, offset: u64) -> io::Result<BufReader<Box<dyn Read>>> {
     let mut file = open_file(path)?;
-
-    file.seek(SeekFrom::Start(offset))?;
-
-    let input: Box<dyn Read> = match Path::new(path).extension().and_then(|s| s.to_str()) {
+    let mut input: Box<dyn Read> = match Path::new(path).extension().and_then(|s| s.to_str()) {
         Some("gz") => Box::new(flate2::read::MultiGzDecoder::new(file)),
         Some("zst" | "zstd") => Box::new(Zstd(
             StreamingDecoder::new(BufReader::new(file)).map_err(|_| io::ErrorKind::InvalidData)?,
         )),
-        _ => Box::new(file),
+        _ => {
+            file.seek(SeekFrom::Start(offset))?;
+            return Ok(BufReader::with_capacity(64 * 1024, Box::new(file)));
+        }
     };
+
+    io::copy(&mut input.by_ref().take(offset), &mut io::sink())?;
 
     Ok(BufReader::with_capacity(64 * 1024, input))
 }
@@ -81,25 +84,43 @@ pub(super) fn read_line(
     input: &mut impl BufRead,
     buffer: &mut Vec<u8>,
 ) -> io::Result<Option<Line>> {
-    let mut length = 0;
+    buffer.clear();
+
+    let mut length = input.take(LONG_LINE).read_until(b'\n', buffer)? as u64;
+
+    if buffer.last() == Some(&b'\n') {
+        let row = serde_json::from_slice(buffer).ok();
+
+        return Ok(Some(Line { length, row }));
+    }
+    if length < LONG_LINE {
+        return Ok(None);
+    }
+
+    let mut long = LongRow::default();
+
+    long.push(&std::mem::take(buffer));
 
     loop {
-        buffer.clear();
+        let available = input.fill_buf()?;
 
-        let read = input.take(MAX_LINE).read_until(b'\n', buffer)? as u64;
-
-        length += read;
-
-        if buffer.last() == Some(&b'\n') {
-            let row = (length <= MAX_LINE)
-                .then(|| serde_json::from_slice(buffer).ok())
-                .flatten();
-
-            return Ok(Some(Line { length, row }));
+        if available.is_empty() {
+            return Ok(None);
         }
 
-        if read < MAX_LINE {
-            return Ok(None);
+        let end = available.iter().position(|&byte| byte == b'\n');
+        let used = end.map_or(available.len(), |end| end + 1);
+
+        long.push(&available[..used]);
+        input.consume(used);
+        length += used as u64;
+
+        if end.is_some() {
+            let row = long
+                .finish()
+                .and_then(|row| serde_json::from_slice(&row).ok());
+
+            return Ok(Some(Line { length, row }));
         }
     }
 }
@@ -199,43 +220,52 @@ pub struct Piece<'a> {
     pub after: &'a HistoryPosition,
 }
 
+pub enum Reading<'a> {
+    Piece(Piece<'a>),
+    RowEnd(&'a Checkpoint),
+}
+
+fn emit(
+    event: &Value,
+    events: &mut u64,
+    position: &mut HistoryPosition,
+    visit: &mut impl FnMut(Reading<'_>) -> io::Result<()>,
+) -> io::Result<()> {
+    let text = encode(event);
+    let mut remaining = text.as_str();
+
+    *events += 1;
+
+    while !remaining.is_empty() {
+        let (piece, rest) =
+            remaining.split_at(remaining.floor_char_boundary(PIECE_BYTES.min(remaining.len())));
+        let before = position.clone();
+
+        position.advance(piece);
+        visit(Reading::Piece(Piece {
+            text: piece,
+            before: &before,
+            after: position,
+        }))?;
+        remaining = rest;
+    }
+
+    Ok(())
+}
+
 pub fn read(
     file: &SessionFile,
     from: &Checkpoint,
     until: Option<u64>,
     stopped: impl Fn() -> bool,
-    mut visit: impl FnMut(Piece<'_>) -> io::Result<()>,
+    mut visit: impl FnMut(Reading<'_>) -> io::Result<()>,
 ) -> io::Result<Checkpoint> {
     let mut input = open(&file.path, from.offset)?;
     let mut buffer = Vec::new();
     let mut end = from.clone();
     let main = file.key.recording.subagent.is_none();
-
-    let (events, position) = (&mut end.events, &mut end.position);
-    let mut emit = |event: Value| {
-        let text = encode(&event);
-        let mut remaining = text.as_str();
-
-        *events += 1;
-
-        while !remaining.is_empty() {
-            let (piece, rest) =
-                remaining.split_at(remaining.floor_char_boundary(PIECE_BYTES.min(remaining.len())));
-            let before = position.clone();
-
-            position.advance(piece);
-            visit(Piece {
-                text: piece,
-                before: &before,
-                after: position,
-            })?;
-            remaining = rest;
-        }
-
-        Ok(())
-    };
-
     let mut grok = file.grok.as_deref().map(grok::Transcript::new);
+
     while until.is_none_or(|until| end.offset < until) {
         if stopped() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -247,18 +277,29 @@ pub fn read(
 
         end.offset += line.length;
 
+        let (events, position) = (&mut end.events, &mut end.position);
+        let mut emit = |event: Value| emit(&event, events, position, &mut visit);
+
         match &mut end.transcript {
-            Transcript::GrokBuild(_) => grok.as_mut().unwrap().visit(line.row, &mut emit)?,
+            Transcript::GrokBuild(_) => {
+                grok.as_mut().unwrap().visit(line.row, &mut emit)?;
+                continue;
+            }
             Transcript::Deepseek(transcript) => {
                 transcript.visit(line.row, &file.key.recording.session, &file.path, &mut emit)?
             }
             Transcript::Codex(transcript) => transcript.visit(line.row, &mut emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(line.row, main, &mut emit)?,
         }
+
+        visit(Reading::RowEnd(&end))?;
     }
 
     if let Some(grok) = grok {
-        end.transcript = Transcript::GrokBuild(grok.finish(emit)?);
+        let (events, position) = (&mut end.events, &mut end.position);
+        let fingerprint = grok.finish(|event| emit(&event, events, position, &mut visit))?;
+
+        end.transcript = Transcript::GrokBuild(fingerprint);
     } else if !file.is_compressed() {
         end.tail = read_tail(&file.path, end.offset)?;
     }
