@@ -8,9 +8,10 @@ use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
+use super::activity::{self, Emitted};
 use super::sources::SessionFile;
 use super::{claude, codex, deepseek, grok};
-use crate::protocol::{HistoryPosition, HistoryTool};
+use crate::protocol::{ActivityPosition, HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
 const MAX_LINE: u64 = 64 * 1024 * 1024;
@@ -119,6 +120,8 @@ pub struct Checkpoint {
     pub position: HistoryPosition,
     transcript: Transcript,
     tail: String,
+    #[serde(default)]
+    pub activity: Option<activity::Progress>,
 }
 
 impl Checkpoint {
@@ -134,6 +137,7 @@ impl Checkpoint {
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
             },
             tail: String::new(),
+            activity: Some(activity::Progress::start(tool)),
         }
     }
 
@@ -199,43 +203,86 @@ pub struct Piece<'a> {
     pub after: &'a HistoryPosition,
 }
 
-pub fn read(
-    file: &SessionFile,
-    from: &Checkpoint,
-    until: Option<u64>,
-    stopped: impl Fn() -> bool,
-    mut visit: impl FnMut(Piece<'_>) -> io::Result<()>,
-) -> io::Result<Checkpoint> {
-    let mut input = open(&file.path, from.offset)?;
-    let mut buffer = Vec::new();
-    let mut end = from.clone();
-    let main = file.key.recording.subagent.is_none();
+struct Events<'a, V> {
+    count: &'a mut u64,
+    position: &'a mut HistoryPosition,
+    emitted: Emitted,
+    visit: V,
+}
 
-    let (events, position) = (&mut end.events, &mut end.position);
-    let mut emit = |event: Value| {
-        let text = encode(&event);
+impl<V: FnMut(Piece<'_>) -> io::Result<()>> Events<'_, V> {
+    fn emit(&mut self, event: &Value) -> io::Result<()> {
+        let text = encode(event);
         let mut remaining = text.as_str();
 
-        *events += 1;
+        self.emitted.record(*self.count, event);
+        *self.count += 1;
 
         while !remaining.is_empty() {
             let (piece, rest) =
                 remaining.split_at(remaining.floor_char_boundary(PIECE_BYTES.min(remaining.len())));
-            let before = position.clone();
+            let before = self.position.clone();
 
-            position.advance(piece);
-            visit(Piece {
+            self.position.advance(piece);
+            (self.visit)(Piece {
                 text: piece,
                 before: &before,
-                after: position,
+                after: self.position,
             })?;
             remaining = rest;
         }
 
         Ok(())
-    };
+    }
+}
 
-    let mut grok = file.grok.as_deref().map(grok::Transcript::new);
+pub fn read(
+    file: &SessionFile,
+    from: &Checkpoint,
+    until: Option<u64>,
+    stopped: impl Fn() -> bool,
+    visit: impl FnMut(Piece<'_>) -> io::Result<()>,
+) -> io::Result<Checkpoint> {
+    read_with_activity(file, from, until, stopped, visit, |_, _| Ok(()))
+}
+
+pub fn read_with_activity(
+    file: &SessionFile,
+    from: &Checkpoint,
+    until: Option<u64>,
+    stopped: impl Fn() -> bool,
+    visit: impl FnMut(Piece<'_>) -> io::Result<()>,
+    mut note: impl FnMut(Value, &ActivityPosition) -> io::Result<()>,
+) -> io::Result<Checkpoint> {
+    let mut input = open(&file.path, from.offset)?;
+    let mut buffer = Vec::new();
+    let mut end = from.clone();
+    let main = file.key.recording.subagent.is_none();
+    let mut activity = end.activity.take().filter(activity::Progress::is_current);
+    let mut facts = Vec::new();
+    let mut record =
+        |facts: &mut Vec<Value>, emitted: &Emitted, activity: &mut activity::Progress| {
+            facts
+                .drain(..)
+                .filter_map(|fact| activity::unless_implied(fact, emitted))
+                .try_for_each(|fact| {
+                    activity.advance(&fact);
+                    note(fact, &activity.position)
+                })
+        };
+    let mut events = Events {
+        count: &mut end.events,
+        position: &mut end.position,
+        emitted: Emitted::default(),
+        visit,
+    };
+    let mut grok = file.grok.as_deref().map(|session| {
+        (
+            grok::Transcript::new(session),
+            activity::grok::Reader::new(session),
+        )
+    });
+
     while until.is_none_or(|until| end.offset < until) {
         if stopped() {
             return Err(io::ErrorKind::Interrupted.into());
@@ -244,24 +291,46 @@ pub fn read(
         let Some(line) = read_line(&mut input, &mut buffer)? else {
             break;
         };
+        let row = line.row.as_ref();
 
         end.offset += line.length;
+        events.emitted.begin(*events.count);
+
+        let mut emit = |event: Value| events.emit(&event);
 
         match &mut end.transcript {
-            Transcript::GrokBuild(_) => grok.as_mut().unwrap().visit(line.row, &mut emit)?,
+            Transcript::GrokBuild(_) => grok.as_mut().unwrap().0.visit(row, &mut emit)?,
             Transcript::Deepseek(transcript) => {
-                transcript.visit(line.row, &file.key.recording.session, &file.path, &mut emit)?
+                transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
             }
-            Transcript::Codex(transcript) => transcript.visit(line.row, &mut emit)?,
-            Transcript::ClaudeCode(transcript) => transcript.visit(line.row, main, &mut emit)?,
+            Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
+            Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
+        }
+
+        if let (Some(row), Some(activity)) = (row, &mut activity) {
+            if let Some((_, reader)) = &mut grok {
+                reader.visit(row, &events.emitted);
+            }
+            activity.visit(row, main, &events.emitted, &mut facts);
+            record(&mut facts, &events.emitted, activity)?;
         }
     }
 
-    if let Some(grok) = grok {
-        end.transcript = Transcript::GrokBuild(grok.finish(emit)?);
+    if let Some((transcript, reader)) = grok {
+        end.transcript = Transcript::GrokBuild(transcript.finish(|event| events.emit(&event))?);
+
+        activity = activity.filter(|_| reader.finish(&mut facts).is_ok());
+        if let Some(activity) = &mut activity {
+            record(&mut facts, &events.emitted, activity)?;
+        }
     } else if !file.is_compressed() {
         end.tail = read_tail(&file.path, end.offset)?;
     }
 
+    if let Some(activity) = &mut activity {
+        activity.position.events = end.events;
+    }
+
+    end.activity = activity;
     Ok(end)
 }

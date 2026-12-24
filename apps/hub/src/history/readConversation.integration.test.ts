@@ -207,7 +207,7 @@ test(
         result("orphan"),
       ]);
 
-      const call = { kind: "call", name: "shell", summary: "{}" } as const;
+      const call = { kind: "call", name: "shell", summary: "{}", failure: null } as const;
       const page = yield* client("Conversation", { session, from: 0 });
 
       assert.deepEqual(page, {

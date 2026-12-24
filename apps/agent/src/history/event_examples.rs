@@ -39,7 +39,7 @@ fn read_codex() -> io::Result<Vec<Value>> {
     let mut transcript = codex::Transcript::default();
     let mut events = Vec::new();
     for row in rows(CODEX).chain(later) {
-        transcript.visit(Some(row), |event| {
+        transcript.visit(Some(&row), |event| {
             events.push(event);
             Ok(())
         })?;
@@ -57,7 +57,7 @@ fn read_claude() -> io::Result<Vec<Value>> {
     let mut transcript = claude::Transcript::default();
     let mut events = Vec::new();
     for row in rows(CLAUDE).chain([reply]) {
-        transcript.visit(Some(row), true, |event| {
+        transcript.visit(Some(&row), true, |event| {
             events.push(event);
             Ok(())
         })?;
@@ -71,7 +71,7 @@ fn read_deepseek() -> io::Result<Vec<Value>> {
     let mut transcript = deepseek::Transcript::default();
     let mut events = Vec::new();
     for row in rows(&std::fs::read_to_string(path)?) {
-        transcript.visit(Some(row), session, path, |event| {
+        transcript.visit(Some(&row), session, path, |event| {
             events.push(event);
             Ok(())
         })?;
@@ -103,7 +103,7 @@ fn deepseek_counts_each_attempt_once_and_leaves_invalid_reports_unresolved() {
     let mut reports = Vec::new();
     for row in logs {
         transcript
-            .visit(Some(row), session, "", |event| {
+            .visit(Some(&row), session, "", |event| {
                 if event["kind"] == "usage" {
                     reports.push(event["response"].clone());
                 }

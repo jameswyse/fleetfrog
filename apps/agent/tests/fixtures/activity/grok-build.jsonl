@@ -1,0 +1,2 @@
+{"role":"user","message":{"content":[{"type":"text","text":"Pick the ripe mangoes."}]}}
+{"role":"assistant","message":{"content":[{"type":"tool_use","id":"x","name":"Shell","input":{"command":"pick --ripe"}},{"type":"tool_use","id":"y","name":"Grep","input":{"pattern":"lime","path":"/orchard"}},{"type":"tool_use","id":"z","name":"Shell","input":{"command":"pick --ripe"}}]}}

@@ -11,6 +11,7 @@ use rusqlite::{Connection, OpenFlags};
 use serde::Serialize;
 use serde_json::{Value, json};
 
+use super::activity::shortened;
 use super::content::{clean, identifier, tokens};
 use super::origin::folder;
 use super::sources::{SessionFile, session_file};
@@ -25,7 +26,9 @@ pub(super) struct Session {
     title: Option<String>,
     created: Option<Utc>,
     updated: Option<Utc>,
-    runs: Vec<Run>,
+    pub runs: Vec<Run>,
+    #[serde(skip)]
+    pub indexes: Vec<PathBuf>,
     #[serde(skip)]
     pub incomplete: bool,
     #[serde(skip)]
@@ -33,12 +36,16 @@ pub(super) struct Session {
 }
 
 #[derive(Clone, Debug, Serialize)]
-struct Run {
+pub(super) struct Run {
     turn: u32,
-    id: Option<String>,
+    pub id: Option<String>,
+    pub request: Option<String>,
+    pub status: Option<String>,
+    pub error: Option<String>,
+    pub effort: Option<String>,
     model: Option<String>,
-    started: Option<Utc>,
-    finished: Option<Utc>,
+    pub started: Option<Utc>,
+    pub finished: Option<Utc>,
     counts: Option<Counts>,
     result: Option<String>,
 }
@@ -87,6 +94,7 @@ impl Session {
         self.created = self.created.into_iter().chain(other.created).min();
         self.updated = self.updated.max(other.updated);
         self.runs.extend(other.runs);
+        self.indexes.extend(other.indexes);
     }
 
     fn reconcile(&mut self) {
@@ -207,8 +215,7 @@ fn cached_index(path: &Path) -> rusqlite::Result<Arc<Index>> {
     Ok(sessions)
 }
 
-fn index(path: &Path) -> rusqlite::Result<Index> {
-    let mut sessions = HashMap::new();
+pub(super) fn open_index(path: &Path) -> rusqlite::Result<Connection> {
     let db = Connection::open_with_flags(
         path,
         OpenFlags::SQLITE_OPEN_READ_ONLY
@@ -218,11 +225,39 @@ fn index(path: &Path) -> rusqlite::Result<Index> {
     db.busy_timeout(Duration::ZERO)?;
     db.pragma_update(None, "trusted_schema", false)?;
     db.pragma_update(None, "query_only", true)?;
-    let mut query = db.prepare(
+    Ok(db)
+}
+
+fn reasoning_effort(parameters: &str) -> Option<String> {
+    let parameters: Value = serde_json::from_str(parameters).ok()?;
+    let effort = parameters
+        .as_array()?
+        .iter()
+        .find(|parameter| parameter["id"] == "reasoning_effort")?;
+
+    identifier(&effort["value"]).map(str::to_owned)
+}
+
+fn index(path: &Path) -> rusqlite::Result<Index> {
+    let mut sessions = HashMap::new();
+    let db = open_index(path)?;
+    let columns = db
+        .prepare("select name from pragma_table_info('runs')")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<BTreeSet<String>, _>>()?;
+    let recorded = ["request_id", "status", "error_code", "model_params_json"].map(|column| {
+        if columns.contains(column) {
+            format!("r.{column}")
+        } else {
+            "null".to_owned()
+        }
+    });
+    let mut query = db.prepare(&format!(
         "select a.agent_id,a.workspace_ref,a.name,a.created_at,a.updated_at,
-                r.run_id,r.turn_number,r.started_at,r.finished_at,r.model,r.usage_json,r.result
+                r.run_id,r.turn_number,r.started_at,r.finished_at,r.model,r.usage_json,r.result,{}
            from agents a left join runs r on a.agent_id=r.agent_id",
-    )?;
+        recorded.join(",")
+    ))?;
     let mut rows = query.query([])?;
     while let Some(row) = rows.next()? {
         let text = |column: usize| row.get_ref(column).ok()?.as_str().ok();
@@ -234,12 +269,17 @@ fn index(path: &Path) -> rusqlite::Result<Index> {
             title: text(2).map(clean),
             created: time(3),
             updated: time(4),
+            indexes: vec![path.to_path_buf()],
             ..Session::default()
         });
         if let Ok(turn) = row.get::<_, u32>(6) {
             session.runs.push(Run {
                 turn,
                 id: name(5),
+                request: name(12),
+                status: name(13),
+                error: text(14).map(shortened),
+                effort: text(15).and_then(reasoning_effort),
                 model: name(9),
                 started: time(7),
                 finished: time(8),
@@ -412,7 +452,7 @@ impl<'a> Transcript<'a> {
 
     pub(super) fn visit(
         &mut self,
-        row: Option<Value>,
+        row: Option<&Value>,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<()> {
         let Some(row) = row else {

@@ -12,7 +12,7 @@ Search finds words in messages and tool calls. Use an exact phrase that someone 
 
 ## Read a session
 
-- **Conversation** shows each prompt and reply, with the tool calls between them.
+- **Conversation** shows each prompt and reply, with the tool calls between them. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost.
 - **Sessions** lists the other sessions it started, such as subagents.
 
@@ -27,7 +27,7 @@ From the menu on a session, you can move it to another project or delete it. A d
 | DeepSeek Harness | `~/.dsh`, `DSH_HOME` and folders such as `~/.dsh-work`                                 |
 | Grok Build       | `~/.cursor/projects`, which includes sessions started in T3 Code but not in a terminal |
 
-FleetFrog collects prompts, replies, tool calls and their results. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers.
+FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers.
 
 Before anything leaves the computer, the FleetFrog agent removes passwords, tokens and keys that it recognises. It can miss some, so treat your sessions as private.
 

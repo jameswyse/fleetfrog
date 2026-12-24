@@ -1,6 +1,6 @@
 import { assert, test } from "ubqtest";
 
-import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
+import { anchorOf, ordinalOf, sessionTurns, startFor } from "./sessionTurns.ts";
 
 import type { ConversationEntry } from "@fleetfrog/protocol/domain/history";
 
@@ -19,6 +19,7 @@ const call = (ordinal: number, result: number | null): ConversationEntry => ({
   name: "Read",
   summary: "pumps.csv",
   result,
+  failure: null,
 });
 
 const session: ReadonlyArray<ConversationEntry> = [
@@ -37,7 +38,7 @@ test("each prompt starts a turn and calls between two messages share a group", (
   const turns = sessionTurns(session).map(({ prompt, blocks }) => ({
     prompt: prompt?.ordinal ?? null,
     blocks: blocks.map((block) =>
-      block.kind === "message" ? block.message.ordinal : block.steps.map(({ ordinal }) => ordinal),
+      block.kind === "steps" ? block.steps.map(({ ordinal }) => ordinal) : ordinalOf(block),
     ),
   }));
 
@@ -53,6 +54,23 @@ test("a match in a tool's output leads to the group that holds the call", () => 
   assert.equal(anchorOf(turns, 5), 2);
   assert.equal(anchorOf(turns, 9), 8);
   assert.equal(anchorOf(turns, 10), 10);
+});
+
+test("a compaction splits the calls around it and stays in the prompt it happened in", () => {
+  const compaction = { ordinal: 4, kind: "compaction", at: null, hasSummary: true } as const;
+
+  const [turn, ...others] = sessionTurns([said(1, "user"), call(2, 3), compaction, call(5, 6)]);
+
+  assert.deepEqual(
+    turn?.blocks.map((block) => [block.kind, ordinalOf(block)]),
+    [
+      ["steps", 2],
+      ["compaction", 4],
+      ["steps", 5],
+    ],
+  );
+  assert.equal(others.length, 0);
+  assert.equal(anchorOf(turn ? [turn] : [], 4), 4);
 });
 
 test("an event with nothing to show leads to the closest one", () => {

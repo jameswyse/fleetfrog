@@ -13,6 +13,8 @@ import {
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { conversationTokens, sessionTotals } from "../usage/sessionTotals.ts";
+import { callFailures } from "./activity/callFailures.ts";
+import { readCompactions } from "./activity/readCompactions.ts";
 import { callSummary } from "./callSummary.ts";
 import { inNoLaterCopy, recordingsOfConversation } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
@@ -51,7 +53,7 @@ const EarlierCopy = SessionOutline.fields.earlierCopies.value;
 
 const decodeEarlierCopies = Schema.decodeUnknownEffect(Schema.Array(EarlierCopy));
 
-const [Message, Call, Step] = ConversationEntry.members;
+const [Message, Call, Step, Compacted] = ConversationEntry.members;
 const next = ConversationPage.fields.next;
 const { call } = ToolCall.fields;
 
@@ -68,6 +70,13 @@ const decodeEntries = Schema.decodeUnknownEffect(
         next,
       }),
       Schema.Struct({ ...Step.fields, next }),
+      Schema.Struct({
+        ordinal: Compacted.fields.ordinal,
+        kind: Compacted.fields.kind,
+        at: Compacted.fields.at,
+        hasSummary: Compacted.fields.hasSummary,
+        next,
+      }),
     ]),
   ),
 );
@@ -177,17 +186,23 @@ export const readConversation = Effect.fnUntraced(function* (
   const { owner } = reader;
   yield* openSession(reader, session);
 
+  const compactions = (yield* readCompactions(owner, [session])).get(session);
+  const compacted = [...(compactions?.keys() ?? [])];
+
   const rows = yield* sql`with entries as (
-      select e.ordinal,case when e.kind in ('developer','system') or e.kind='user' and not e.prompt
+      select e.ordinal,case when e.ordinal=any(${compacted}::integer[])
+          then 'compaction' when e.kind in ('developer','system') or e.kind='user' and not e.prompt
           then 'setup' else e.kind end as kind,
         e.details::json->>'at' as at,
         e.details::json->>'model' as model,e.details::json->>'name' as name,
         e.details::json->>'call' as call,
         case when e.kind in ('user','assistant') then left(e.body,${windowSize}::integer) end as text,
         case when e.kind in ('user','assistant') then length(e.body) end as length,
-        case when e.kind='call' then ${callSummary(sql)} end as summary
+        case when e.kind='call' then ${callSummary(sql)} end as summary,
+        e.body is not null as "hasSummary"
       from history_events e where e.owner=${owner} and e.session=${session} and e.ordinal>=${from}
-        and e.kind in ('user','assistant','developer','system','call','result')
+        and (e.kind in ('user','assistant','developer','system','call','result')
+          or e.ordinal=any(${compacted}::integer[]))
       order by e.ordinal limit ${entriesPerPage + 1}
     ), measured as (
       select *,row_number() over (order by ordinal) as position,
@@ -196,27 +211,50 @@ export const readConversation = Effect.fnUntraced(function* (
           rows between unbounded preceding and 1 preceding),0) as preceding_bytes
       from entries
     )
-    select ordinal,kind,at,model,name,call,text,length,summary,next from measured
+    select ordinal,kind,at,model,name,call,text,length,summary,"hasSummary",next from measured
     where position<=${entriesPerPage} and preceding_bytes<${maxPageBytes}
     order by ordinal`.pipe(Effect.flatMap(decodeEntries));
 
-  const counterpart = yield* toolCounterparts(
-    owner,
-    session,
-    rows.flatMap((row) => (row.kind === "call" ? [row] : [])),
-  );
+  const calls = rows.filter((row) => row.kind === "call");
+  const counterpart = yield* toolCounterparts(owner, session, calls);
+
+  const withResult = (row: (typeof calls)[number]) => {
+    const result = counterpart(row);
+
+    return { call: row.call, result: Predicate.isNumber(result) ? result : null };
+  };
+
+  const failureOf = yield* callFailures(owner, session, calls.map(withResult));
 
   const entries = rows.map((row): ConversationEntry => {
-    if (row.kind === "call") {
-      const { ordinal, kind, name, summary } = row;
-      const result = counterpart(row);
+    switch (row.kind) {
+      case "user":
+      case "assistant":
+        return { ...Struct.omit(row, ["next"]), at: readTime(row.at) };
 
-      return { ordinal, kind, name, summary, result: Predicate.isNumber(result) ? result : null };
+      case "call": {
+        const { ordinal, kind, name, summary } = row;
+        const called = withResult(row);
+
+        return { ordinal, kind, name, summary, result: called.result, failure: failureOf(called) };
+      }
+
+      case "setup":
+      case "result":
+        return { ordinal: row.ordinal, kind: row.kind };
+      case "compaction":
+        return {
+          ...Struct.omit(row, ["next"]),
+          at: readTime(row.at),
+          ...compactions?.get(row.ordinal),
+        };
+
+      default: {
+        const _exhaustive: never = row;
+
+        return _exhaustive;
+      }
     }
-
-    return "text" in row
-      ? { ...Struct.omit(row, ["next"]), at: readTime(row.at) }
-      : { ordinal: row.ordinal, kind: row.kind };
   });
 
   return { entries, next: rows.at(-1)?.next ?? null };

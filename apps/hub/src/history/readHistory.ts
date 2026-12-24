@@ -1,4 +1,4 @@
-import { Array, Effect, Schema } from "effect";
+import { Array, Effect, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -11,6 +11,8 @@ import {
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
+import { callFailures } from "./activity/callFailures.ts";
+import { readCompactions } from "./activity/readCompactions.ts";
 import { inNoLaterCopy, isEarlierCopy, latestCopy } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { findNewestMatches, matchRows, newestFirst, startedAfter } from "./newestMatches.ts";
@@ -24,7 +26,7 @@ import { visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
-import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
+import type { HistoryRead, ToolCall } from "@fleetfrog/protocol/domain/history";
 
 import type { HistoryReader } from "./visibleHistory.ts";
 
@@ -197,9 +199,36 @@ export const readSession = Effect.fnUntraced(function* (
     rows.flatMap(({ event }) => ("call" in event ? [event] : [])),
   );
 
+  const resultOf = (event: typeof ToolCall.Type) => {
+    const result = counterpart(event);
+
+    return Predicate.isNumber(result) ? result : null;
+  };
+
+  const failureOf = yield* callFailures(
+    owner,
+    input.session,
+    rows.flatMap(({ event }) =>
+      event.kind === "call" ? [{ call: event.call, result: resultOf(event) }] : [],
+    ),
+  );
+
+  const compactions = (yield* readCompactions(owner, [input.session])).get(input.session);
+
   const events = rows.map<(typeof SessionPage.Type.events)[number]>(({ resultBody, ...row }) => {
     const { event } = row;
-    const entry = "call" in event ? { ...row, counterpart: counterpart(event) } : row;
+    const compaction = compactions?.get(row.ordinal);
+
+    if (event.kind === "call") {
+      const failure = failureOf({ call: event.call, result: resultOf(event) });
+
+      return { ...row, counterpart: counterpart(event), ...(failure && { failure }) };
+    }
+
+    const entry =
+      event.kind === "result"
+        ? { ...row, counterpart: counterpart(event) }
+        : { ...row, ...(compaction && { compaction }) };
 
     if (entry.event.kind !== "result" || resultBody === null) {
       return entry;

@@ -240,7 +240,7 @@ test(
         runs[0].steps.map((step) => [
           step.start,
           step.end,
-          step.kind === "reply" ? step.tokens?.output : step.summary,
+          step.kind === "reply" ? step.tokens?.output : step.kind === "tool" && step.summary,
         ]),
         [
           [0, 4000, 20],

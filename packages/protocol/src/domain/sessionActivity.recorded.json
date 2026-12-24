@@ -1,0 +1,673 @@
+{
+  "claude-code": [
+    {
+      "at": "2026-12-20T10:00:01.000Z",
+      "branch": "main",
+      "effort": "high",
+      "key": "2026-12-20T10:00:01.000Z",
+      "kind": "settings",
+      "mode": "default",
+      "version": "2.4.0"
+    },
+    {
+      "at": "2026-12-20T10:00:01.000Z",
+      "event": 2,
+      "exitCode": 3,
+      "key": "pick",
+      "kind": "tool",
+      "outcome": "failed",
+      "permission": "mode",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:02.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:01.000Z",
+      "event": 3,
+      "key": "prune",
+      "kind": "tool",
+      "outcome": "denied",
+      "permission": "user_reject",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:03.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:04.000Z",
+      "event": 6,
+      "files": [
+        {
+          "added": 2,
+          "path": "/orchard/labels.txt",
+          "removed": 1
+        }
+      ],
+      "key": "label",
+      "kind": "tool",
+      "outcome": "ok",
+      "permission": "rule",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:05.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:04.000Z",
+      "background": true,
+      "event": 7,
+      "key": "water",
+      "kind": "tool",
+      "turn": "turn-1"
+    },
+    {
+      "at": "2026-12-20T10:00:04.000Z",
+      "call": "scout",
+      "event": 8,
+      "key": "agent-1",
+      "kind": "subagent",
+      "model": "swift-mini",
+      "turn": "turn-1"
+    },
+    {
+      "at": "2026-12-20T10:00:08.000Z",
+      "key": "2026-12-20T10:00:08.000Z",
+      "kind": "message",
+      "outcome": "delivered",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:10.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:09.000Z",
+      "key": "2026-12-20T10:00:09.000Z",
+      "kind": "message",
+      "outcome": "cancelled",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:11.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.000Z",
+      "event": 12,
+      "files": [
+        {
+          "added": 1,
+          "path": "/orchard/ripe.txt",
+          "removed": 0
+        }
+      ],
+      "hiddenFailure": "tests",
+      "key": "tests",
+      "kind": "tool",
+      "outcome": "ok",
+      "shortened": true,
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:13.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.000Z",
+      "event": 13,
+      "key": "slow",
+      "kind": "tool",
+      "outcome": "timed-out",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:14.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:15.000Z",
+      "event": 16,
+      "key": "msg-4",
+      "kind": "response",
+      "stop": "max_tokens",
+      "turn": "turn-1"
+    },
+    {
+      "at": "2026-12-20T10:00:00.000Z",
+      "event": 1,
+      "key": "turn-1",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-20T10:00:15.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:04.000Z",
+      "background": true,
+      "event": 7,
+      "exitCode": 9,
+      "key": "water",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:16.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:04.000Z",
+      "call": "scout",
+      "event": 8,
+      "key": "agent-1",
+      "kind": "subagent",
+      "model": "swift-mini",
+      "outcome": "finished",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:17.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:18.000Z",
+      "event": 18,
+      "key": "dig",
+      "kind": "tool",
+      "outcome": "cancelled",
+      "turn": "turn-2",
+      "until": "2026-12-20T10:00:19.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:16.000Z",
+      "event": 17,
+      "key": "turn-2",
+      "kind": "turn",
+      "outcome": "interrupted",
+      "until": "2026-12-20T10:00:20.000Z"
+    },
+    {
+      "after": 9000,
+      "at": "2026-12-20T10:00:30.000Z",
+      "before": 180000,
+      "event": 21,
+      "key": "boundary-1",
+      "kind": "compaction",
+      "trigger": "automatic"
+    },
+    {
+      "at": "2026-12-20T10:00:40.000Z",
+      "error": "rate_limit",
+      "event": 22,
+      "key": "turn-3",
+      "kind": "turn",
+      "outcome": "failed",
+      "until": "2026-12-20T10:00:41.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:52.000Z",
+      "event": 27,
+      "exitCode": 1,
+      "key": "copied-failed",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "turn-0",
+      "until": "2026-12-20T10:00:54.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:55.000Z",
+      "key": "harvest-report:2.4.0",
+      "kind": "unread",
+      "row": "harvest-report",
+      "version": "2.4.0"
+    },
+    {
+      "at": "2026-12-20T10:00:57.000Z",
+      "key": "system/frost_warning:2.4.0",
+      "kind": "unread",
+      "row": "system/frost_warning",
+      "version": "2.4.0"
+    },
+    {
+      "at": "2026-12-20T10:00:51.000Z",
+      "event": 25,
+      "key": "turn-0",
+      "kind": "turn"
+    },
+    {
+      "at": "2026-12-20T10:01:01.000Z",
+      "call": "scout-2",
+      "event": 31,
+      "key": "agent-2",
+      "kind": "subagent",
+      "model": "swift-mini",
+      "outcome": "finished",
+      "turn": "turn-5",
+      "type": "Explore",
+      "until": "2026-12-20T10:01:02.000Z"
+    },
+    {
+      "at": "2026-12-20T10:01:01.000Z",
+      "call": "scout-3",
+      "event": 32,
+      "key": "agent-3",
+      "kind": "subagent",
+      "turn": "turn-5"
+    },
+    {
+      "at": "2026-12-20T10:01:01.000Z",
+      "call": "scout-4",
+      "event": 33,
+      "key": "agent-4",
+      "kind": "subagent",
+      "turn": "turn-5"
+    },
+    {
+      "at": "2026-12-20T10:01:01.000Z",
+      "call": "scout-3",
+      "event": 32,
+      "key": "agent-3",
+      "kind": "subagent",
+      "outcome": "cancelled",
+      "turn": "turn-5",
+      "until": "2026-12-20T10:01:05.000Z"
+    },
+    {
+      "at": "2026-12-20T10:01:01.000Z",
+      "call": "scout-4",
+      "event": 33,
+      "key": "agent-4",
+      "kind": "subagent",
+      "outcome": "failed",
+      "turn": "turn-5",
+      "until": "2026-12-20T10:01:06.000Z"
+    },
+    {
+      "after": 4000,
+      "at": "2026-12-20T10:01:10.000Z",
+      "before": 90000,
+      "event": 39,
+      "key": "boundary-2",
+      "kind": "compaction",
+      "trigger": "requested"
+    }
+  ],
+  "codex": [
+    {
+      "at": "2026-12-20T10:00:03.000Z",
+      "branch": "main",
+      "context": 272000,
+      "effort": "high",
+      "key": "2026-12-20T10:00:03.000Z",
+      "kind": "settings",
+      "mode": "never/read-only",
+      "version": "0.150.0"
+    },
+    {
+      "at": "2026-12-20T10:00:03.000Z",
+      "event": 5,
+      "key": "resp-1",
+      "kind": "response"
+    },
+    {
+      "at": "2026-12-20T10:00:04.500Z",
+      "call": "call-1",
+      "exitCode": 2,
+      "key": "exec-1",
+      "kind": "tool",
+      "name": "command",
+      "outcome": "failed",
+      "target": "pick --token [redacted]",
+      "until": "2026-12-20T10:00:05.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:04.000Z",
+      "event": 6,
+      "exitCode": 2,
+      "key": "call-1",
+      "kind": "tool",
+      "outcome": "failed",
+      "until": "2026-12-20T10:00:06.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:07.500Z",
+      "call": "call-2",
+      "key": "exec-2",
+      "kind": "tool",
+      "name": "command",
+      "outcome": "ok",
+      "until": "2026-12-20T10:00:08.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:08.500Z",
+      "call": "call-2",
+      "key": "mcp-1",
+      "kind": "tool",
+      "name": "shed.unlock",
+      "outcome": "ok",
+      "until": "2026-12-20T10:00:09.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:08.500Z",
+      "call": "call-2",
+      "files": [
+        {
+          "added": 2,
+          "path": "/orchard/labels.txt",
+          "removed": 1
+        },
+        {
+          "added": 2,
+          "path": "/orchard/new.txt",
+          "removed": 0
+        }
+      ],
+      "key": "patch-1",
+      "kind": "tool",
+      "name": "file-change",
+      "outcome": "ok",
+      "until": "2026-12-20T10:00:09.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:10.500Z",
+      "call": "call-3",
+      "key": "exec-3",
+      "kind": "tool",
+      "name": "command",
+      "outcome": "ok",
+      "until": "2026-12-20T10:00:11.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:11.000Z",
+      "event": 14,
+      "key": "call-3",
+      "kind": "tool",
+      "outcome": "failed",
+      "until": "2026-12-20T10:00:12.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.000Z",
+      "event": 17,
+      "key": "call-4",
+      "kind": "tool",
+      "until": "2026-12-20T10:00:12.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.500Z",
+      "key": "search-1",
+      "kind": "tool",
+      "name": "web.search",
+      "outcome": "ok",
+      "target": "ripe mangoes",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:13.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.500Z",
+      "key": "exec-4",
+      "kind": "tool",
+      "name": "command",
+      "outcome": "ok",
+      "target": "late",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:13.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:13.500Z",
+      "key": "message-2",
+      "kind": "message",
+      "outcome": "delivered",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:14.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:14.500Z",
+      "call": "spawn-1",
+      "effort": "low",
+      "event": 22,
+      "key": "scout",
+      "kind": "subagent",
+      "model": "example-mini",
+      "turn": "turn-1"
+    },
+    {
+      "at": "2026-12-20T10:00:14.500Z",
+      "call": "spawn-1",
+      "effort": "low",
+      "event": 22,
+      "key": "scout",
+      "kind": "subagent",
+      "model": "example-mini",
+      "outcome": "finished",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:17.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:18.000Z",
+      "before": 250000,
+      "event": 26,
+      "key": "resp-2",
+      "kind": "compaction",
+      "turn": "turn-1"
+    },
+    {
+      "at": "2026-12-20T10:00:01.000Z",
+      "event": 1,
+      "firstToken": 850,
+      "key": "turn-1",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-20T10:00:19.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:20.000Z",
+      "error": "interrupted",
+      "event": 28,
+      "key": "turn-2",
+      "kind": "turn",
+      "outcome": "interrupted",
+      "until": "2026-12-20T10:00:21.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:22.000Z",
+      "error": "server_overloaded",
+      "event": 30,
+      "key": "turn-3",
+      "kind": "turn",
+      "outcome": "failed",
+      "until": "2026-12-20T10:00:23.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:24.000Z",
+      "event": 32,
+      "key": "turn-4",
+      "kind": "turn"
+    },
+    {
+      "at": "2026-12-20T10:00:26.000Z",
+      "key": "event_msg/harvest_started:0.150.0",
+      "kind": "unread",
+      "row": "event_msg/harvest_started",
+      "version": "0.150.0"
+    },
+    {
+      "at": "2026-12-20T10:00:27.000Z",
+      "key": "harvest:0.150.0",
+      "kind": "unread",
+      "row": "harvest",
+      "version": "0.150.0"
+    },
+    {
+      "at": "2026-12-20T10:00:28.000Z",
+      "key": "item_completed/Harvest:0.150.0",
+      "kind": "unread",
+      "row": "item_completed/Harvest",
+      "version": "0.150.0"
+    }
+  ],
+  "deepseek": [
+    {
+      "at": "2026-12-20T10:00:02.000Z",
+      "context": 163840,
+      "effort": "high",
+      "key": "2026-12-20T10:00:02.000Z",
+      "kind": "settings",
+      "mode": "workspace-write"
+    },
+    {
+      "at": "2026-12-20T10:00:02.000Z",
+      "event": 2,
+      "key": "resp-1",
+      "kind": "response",
+      "stop": "toolUse",
+      "turn": "1"
+    },
+    {
+      "at": "2026-12-20T10:00:03.000Z",
+      "event": 4,
+      "exitCode": 2,
+      "key": "pick",
+      "kind": "tool",
+      "outcome": "failed",
+      "permission": "allowed-once",
+      "turn": "1",
+      "until": "2026-12-20T10:00:05.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:06.000Z",
+      "background": true,
+      "event": 6,
+      "key": "water",
+      "kind": "tool",
+      "turn": "1"
+    },
+    {
+      "at": "2026-12-20T10:00:08.000Z",
+      "error": "FS_NOT_FOUND",
+      "event": 8,
+      "key": "read",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "1",
+      "until": "2026-12-20T10:00:08.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:09.000Z",
+      "event": 10,
+      "files": [
+        {
+          "added": 2,
+          "path": "/orchard/labels.txt",
+          "removed": 1
+        }
+      ],
+      "key": "edit",
+      "kind": "tool",
+      "outcome": "ok",
+      "shortened": true,
+      "turn": "1",
+      "until": "2026-12-20T10:00:09.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:10.000Z",
+      "event": 12,
+      "exitCode": 1,
+      "key": "old",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "1",
+      "until": "2026-12-20T10:00:10.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:11.000Z",
+      "key": "2026-12-20T10:00:11.000Z",
+      "kind": "message",
+      "outcome": "delivered",
+      "turn": "1",
+      "until": "2026-12-20T10:00:12.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:06.000Z",
+      "background": true,
+      "event": 6,
+      "key": "water",
+      "kind": "tool",
+      "outcome": "cancelled",
+      "turn": "1",
+      "until": "2026-12-20T10:00:13.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:01.000Z",
+      "event": 1,
+      "key": "1",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-20T10:00:14.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:20.000Z",
+      "key": "2",
+      "kind": "turn",
+      "outcome": "interrupted",
+      "until": "2026-12-20T10:00:21.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:22.000Z",
+      "error": "model_error",
+      "key": "3",
+      "kind": "turn",
+      "outcome": "failed",
+      "until": "2026-12-20T10:00:23.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:24.000Z",
+      "key": "harvest/report:",
+      "kind": "unread",
+      "row": "harvest/report"
+    }
+  ],
+  "grok-build": [
+    {
+      "at": "2026-12-20T10:00:01.000Z",
+      "effort": "high",
+      "key": "2026-12-20T10:00:01.000Z",
+      "kind": "settings"
+    },
+    {
+      "at": "2026-12-20T10:00:02.000Z",
+      "event": 4,
+      "exitCode": 4,
+      "key": "grok:1",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "run-1",
+      "until": "2026-12-20T10:00:03.000Z"
+    },
+    {
+      "event": 5,
+      "key": "grok:2",
+      "kind": "tool",
+      "outcome": "ok",
+      "shortened": true,
+      "turn": "run-1",
+      "until": "2026-12-20T10:00:04.000Z"
+    },
+    {
+      "event": 6,
+      "key": "grok:3",
+      "kind": "tool",
+      "outcome": "timed-out",
+      "turn": "run-1",
+      "until": "2026-12-20T10:00:05.000Z"
+    },
+    {
+      "files": [
+        {
+          "added": 2,
+          "path": "/orchard/labels.txt",
+          "removed": 1
+        }
+      ],
+      "key": "call-4",
+      "kind": "tool",
+      "name": "read",
+      "outcome": "ok",
+      "target": "/orchard/labels.txt",
+      "turn": "run-1",
+      "until": "2026-12-20T10:00:06.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:01.000Z",
+      "key": "run-1",
+      "kind": "turn",
+      "outcome": "finished",
+      "request": "request-1",
+      "until": "2026-12-20T10:00:30.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:31.000Z",
+      "error": "model_unavailable",
+      "key": "run-2",
+      "kind": "turn",
+      "outcome": "failed",
+      "request": "request-2",
+      "until": "2026-12-20T10:00:40.000Z"
+    }
+  ]
+}

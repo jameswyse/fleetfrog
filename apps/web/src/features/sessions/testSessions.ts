@@ -142,11 +142,18 @@ const longResult = {
 
 const conversation: ReadonlyArray<ConversationEntry> = [
   said(0, "user", "Which pump suits the orchard?"),
-  { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2 },
+  { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2, failure: null },
   said(3, "assistant", "The diaphragm pump."),
   said(4, "assistant", "It lifts 40 m."),
   said(500, "user", "Order the spare valves"),
-  { ordinal: 501, kind: "call", name: "Bash", summary: "order valves", result: 502 },
+  {
+    ordinal: 501,
+    kind: "call",
+    name: "Bash",
+    summary: "order valves",
+    result: 502,
+    failure: { outcome: "failed", exitCode: 2 },
+  },
   said(503, "assistant", "Ordered."),
 ];
 
@@ -220,7 +227,7 @@ export const orderedValves: PromptSteps = {
       cost: { known: 1.5, complete: true },
       steps: [
         replied(501, [0, 10], null),
-        { ...ran(501, [10, 30], "order valves"), failure: { exitCode: 2 } },
+        { ...ran(501, [10, 30], "order valves"), failure: { outcome: "failed", exitCode: 2 } },
         replied(503, [80, 100], "Ordered."),
       ],
     },

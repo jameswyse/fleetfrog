@@ -1,3 +1,4 @@
+mod activity;
 mod claude;
 mod codex;
 mod content;
@@ -338,7 +339,7 @@ impl Collector {
                 };
 
                 match self.request(request).await {
-                    Some(HistoryPositions::Positions { positions })
+                    Some(HistoryPositions::Positions { positions, .. })
                         if positions.len() == keys.len() =>
                     {
                         self.positions.extend(keys.iter().cloned().zip(positions));

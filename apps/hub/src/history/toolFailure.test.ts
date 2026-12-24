@@ -24,7 +24,7 @@ for (const [name, output, failure] of [
   ["a DeepSeek command with long output", `${"drip\n".repeat(400)}[exit code: 1]`, { exitCode: 1 }],
 ] as const) {
   test(`${name} shows it failed`, () => {
-    assert.deepEqual(toolFailure(output), { exitCode: null, ...failure });
+    assert.deepEqual(toolFailure(output), { outcome: "failed", exitCode: null, ...failure });
   });
 }
 

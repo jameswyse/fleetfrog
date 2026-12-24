@@ -18,7 +18,7 @@ const uuid = Schema.String.check(Schema.isUUID(), Schema.isLowercased());
 export const SessionId = uuid.pipe(Schema.brand("HistorySessionId"));
 export const NativeSessionId = uuid.pipe(Schema.brand("NativeSessionId"));
 
-const identifier = Schema.NonEmptyString.check(
+export const identifier = Schema.NonEmptyString.check(
   Schema.isMaxLength(256),
   Schema.isPattern(/^[a-zA-Z0-9_.:/-]+$/, {
     expected: "a name made of letters, numbers and any of _ . : / -",
@@ -115,7 +115,7 @@ const matchCursor = Schema.String.check(
   ),
 );
 
-const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
+export const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
 const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
 
 export const minSearchLength = 3;
@@ -131,7 +131,7 @@ export const isLongEnoughToSearch = Schema.is(longEnough);
 
 const phrase = longEnough.check(Schema.isMaxLength(maxSearchLength), isStorableText);
 
-const instant = Schema.String.check(
+export const instant = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),
   Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))),
 );
@@ -314,6 +314,22 @@ export const TokenCounts = Schema.Struct({
 });
 export type TokenCounts = typeof TokenCounts.Type;
 
+export const ToolOutcome = Schema.Literals(["ok", "failed", "denied", "cancelled", "timed-out"]);
+export type ToolOutcome = typeof ToolOutcome.Type;
+
+export const ToolFailure = Schema.Struct({
+  outcome: ToolOutcome.pick(["failed", "denied", "cancelled", "timed-out"]),
+  exitCode: Schema.NullOr(Schema.Int),
+});
+export type ToolFailure = typeof ToolFailure.Type;
+
+export const Compaction = Schema.Struct({
+  trigger: Schema.optionalKey(Schema.Literals(["automatic", "requested"])),
+  before: Schema.optionalKey(Count),
+  after: Schema.optionalKey(Count),
+});
+export type Compaction = typeof Compaction.Type;
+
 export const SessionPage = Schema.Struct({
   session: Schema.Struct({
     ...Session.fields,
@@ -330,6 +346,8 @@ export const SessionPage = Schema.Struct({
       counterpart: Schema.optionalKey(
         Schema.Union([ordinal, Schema.Literals(["missing", "ambiguous"])]),
       ),
+      failure: Schema.optionalKey(ToolFailure),
+      compaction: Schema.optionalKey(Compaction),
     }),
   ),
   usage: Schema.optionalKey(
@@ -383,8 +401,16 @@ export const ConversationEntry = Schema.Union([
     name: identifier,
     summary: Schema.String,
     result: Schema.NullOr(ordinal),
+    failure: Schema.NullOr(ToolFailure),
   }),
   Schema.Struct({ ordinal, kind: Schema.Literals(["setup", "result"]) }),
+  Schema.Struct({
+    ordinal,
+    kind: Schema.Literal("compaction"),
+    at: common.at,
+    ...Compaction.fields,
+    hasSummary: Schema.Boolean,
+  }),
 ]);
 export type ConversationEntry = typeof ConversationEntry.Type;
 
@@ -482,9 +508,18 @@ export const ToolStep = Schema.Struct({
   result: Schema.NullOr(ordinal),
   name: identifier,
   summary: Schema.String,
-  failure: Schema.NullOr(Schema.Struct({ exitCode: Schema.NullOr(Schema.Int) })),
+  failure: Schema.NullOr(ToolFailure),
 });
 export type ToolStep = typeof ToolStep.Type;
+
+export const CompactionStep = Schema.Struct({
+  ...span,
+  kind: Schema.Literal("compaction"),
+  ordinal,
+  ...Compaction.fields,
+  hasSummary: Schema.Boolean,
+});
+export type CompactionStep = typeof CompactionStep.Type;
 
 export const TimelineRun = Schema.Struct({
   ...span,
@@ -493,7 +528,7 @@ export const TimelineRun = Schema.Struct({
   parent: Schema.NullOr(Count),
   title,
   cost: Schema.NullOr(SessionCost),
-  steps: Schema.Array(Schema.Union([ReplyStep, ToolStep])),
+  steps: Schema.Array(Schema.Union([ReplyStep, ToolStep, CompactionStep])),
 });
 export type TimelineRun = typeof TimelineRun.Type;
 
