@@ -22,7 +22,7 @@ Records and sessions describe the past. Check them against the files in front of
 - **Report a problem** with \`report-problem\` once you've got past something wrong in the project that the next agent would hit too, such as a broken script, a misleading guide or a flaky test. Say what goes wrong and how to get past it, then carry on. If it's already known, set \`problem\` to its \`problemId\` and leave out the title, so it counts again. \`locate\` lists five at most, so check \`problems\` when \`moreProblems\` isn't 0. Leave out your own mistakes.
 - **Mark a problem fixed** with \`fix-problem\` once other agents will get your fix, such as after it merges. To choose what to fix, call \`problems\`.
 
-If you do any of these from a script or a program, such as an Executor \`execute\` call, print or return the whole answer. Its receipt is how FleetFrog links what you saved to your session.
+If you record, report or save from a script or a program, such as one Executor runs, print or return the whole answer. For \`library-save\`, its receipt is enough. FleetFrog uses it to link what you saved to your session.
 
 Anyone who can open the project can read what you record or report, so leave out secrets and private details. Only the project's owner, usually the person whose FleetFrog this is, can confirm a result, and they do it in the dashboard.
 

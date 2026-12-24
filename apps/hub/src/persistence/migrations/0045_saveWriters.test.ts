@@ -39,6 +39,10 @@ const upgrade = upgradedTestDatabase(
       values (${save},${item},1,0,'request','document',0,gen_random_uuid(),${savedAt},${savedAt})`;
     yield* sql`insert into library_files(save_id,position,path,size,sha256,received)
       values (${save},0,'lid.md',3,'abc',true)`;
+    yield* sql`insert into library_versions
+      (save_id,item_id,expected,request,new_title,kind,saved_by,token_hash,expires_at,started_at)
+      values (gen_random_uuid(),${item},1,'later','Lid drawing','document',gen_random_uuid(),'hash',
+        ${savedAt}::timestamptz+interval '1 day',${savedAt})`;
     yield* sql`insert into history_sessions ${sql.insert({
       owner,
       session,

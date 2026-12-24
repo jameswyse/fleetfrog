@@ -46,10 +46,10 @@ export const noFacets = {
 } satisfies Record<keyof FacetPatch, undefined>;
 
 export const addedByHand = "Saved manually";
-const unknownMachine = "Unknown machine";
+const noKnownMachine = "No known machine";
 
 export function madeOn(places: SessionPlaces, machine: string | null) {
-  return machine === null ? unknownMachine : machineName(places, machine);
+  return machine === null ? noKnownMachine : machineName(places, machine);
 }
 
 const kindsOf = (type: LibraryType) =>

@@ -1,8 +1,6 @@
 import { Context, Effect, Layer, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Count } from "@fleetfrog/protocol/domain/count";
-import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
@@ -11,6 +9,8 @@ import { lockHistory } from "./lockHistory.ts";
 import { containsText } from "./searchText.ts";
 
 import type { Statement } from "effect/sql";
+
+import type { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -41,7 +41,7 @@ const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`with saves as materialized (
-      select ${writtenKey(sql, sql`s.id`)} as key,s.at,s.beside,${withoutEscapes(sql, sql`s.text`)} as text
+      select ${writtenKey(sql, sql`s.id`)} as key,s.at,s.required_pattern,${withoutEscapes(sql, sql`s.text`)} as text
       from client_saves s where s.owner=${owner} and ${saves}
         and char_length(${withoutEscapes(sql, sql`s.text`)})>=${shortestText}
     ), calls as materialized (
@@ -54,7 +54,7 @@ const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search
       select c.id,array_agg(s.key) as keys
       from calls c join saves s on ${madeBetween(sql, sql`c.at`, sql`c.at`)}
         and strpos(${withoutEscapes(sql, sql`c.body`)},s.text)>0
-        and (s.beside is null or c.body ~* s.beside)
+        and (s.required_pattern is null or c.body ~* s.required_pattern)
       group by c.id
     )
     update history_events e set record_receipts=array(
@@ -67,25 +67,13 @@ interface NewEvents {
   readonly read: number;
 }
 
-const decodeNewEvents = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ session: SessionId, read: Count })),
-);
-
 export const markWritersIn = Effect.fnUntraced(function* (
   owner: UserId,
   sessions: readonly NewEvents[],
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const duringSaves = yield* sql`select n.session,n.read
-    from jsonb_to_recordset(${JSON.stringify(sessions)}::jsonb) as n(session uuid,read integer)
-    join history_sessions h on h.owner=${owner} and h.session=n.session
-    where exists(select 1 from client_saves s where s.owner=${owner}
-      and ${madeBetween(sql, sql`h.started_at`, sql`h.active_at`)})`.pipe(
-    Effect.flatMap(decodeNewEvents),
-  );
-
-  for (const { session, read } of duringSaves) {
+  for (const { session, read } of sessions) {
     yield* markWriters({
       owner,
       calls: sql`e.session=${session} and e.ordinal>=${read}`,

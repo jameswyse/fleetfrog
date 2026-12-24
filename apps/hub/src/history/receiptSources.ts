@@ -70,15 +70,15 @@ export const receiptSource = Effect.fnUntraced(function* (
       select (array_agg(session order by fork_seen_at nulls first,active_at nulls first,session))[1]
       from (
         select h.session,h.copy_of,h.fork_seen_at,h.active_at,
+          h.fork_seen_at is null or ${at}>h.fork_seen_at as held_before,
           bool_or(e.record_receipts @> array[${key}]) as shown,
           bool_or(bool_or(e.record_receipts @> array[${key}])) over () as any_shown
         from history_events e join history_sessions h using(owner,session)
         where e.owner=${owner} and e.ordinal<h.events
           and e.record_receipts && array[${key},${written}]
-          and (h.fork_seen_at is null or ${at}>h.fork_seen_at)
         group by h.owner,h.session
       ) found
-      where shown or not any_shown
+      where held_before and (shown or not any_shown)
       having count(distinct coalesce(copy_of,session))=1
     ))`;
 });

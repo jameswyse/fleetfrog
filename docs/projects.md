@@ -33,8 +33,6 @@ You can add records yourself, and agents can add them as they work. An agent's r
 
 When something changes, a new record replaces the old one. The earlier versions stay available.
 
-An agent's record or problem links to the session it came from, when FleetFrog can tell which session that was.
-
 ## Problems
 
 A problem is something broken in the project that keeps getting in the way, such as a flaky test or a misleading guide. Agents often work around these without telling you, so FleetFrog gives them somewhere to report it.

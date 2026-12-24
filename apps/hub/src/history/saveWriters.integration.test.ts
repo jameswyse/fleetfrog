@@ -195,6 +195,20 @@ test(
 );
 
 test(
+  "a receipt only a later fork holds leaves the record unlinked, whoever else wrote the title",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, called, upload, record, sources } = yield* recording;
+      const receipt = yield* record();
+      yield* upload([start, called(-2, program(title), "delegate_task")]);
+      const shown = line({ ...common, kind: "result", call: "one", body: JSON.stringify(receipt) });
+      yield* upload([start, called(0, program(title)), shown], { forkedFrom: randomUUID() });
+      assert.deepEqual(yield* sources, [null]);
+    }),
+  ),
+);
+
+test(
   "a link found from a title follows access, a new upload and a purge",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -223,7 +237,7 @@ test(
 );
 
 test(
-  "a problem links to the session that reported it, and a repeat to the one with its workaround",
+  "a problem links to the session that reported it, and a repeat to the one that repeated it",
   liveEffect(() =>
     Effect.gen(function* () {
       const { start, called, upload, settle, editor, reader, project } = yield* recording;
@@ -254,6 +268,17 @@ test(
 
       const repeated = yield* upload([start, called(0, program(workaround))]);
       assert.match(yield* linkedTo, [{ reports: 2, source: { session: repeated } }]);
+
+      yield* editor.client("ReportProblem", {
+        projectId: project,
+        commandId: randomUUID(),
+        problem: recordId,
+      });
+
+      yield* upload([start, called(-1, JSON.stringify({ problem: recordId }), "problems")]);
+      const again = JSON.stringify({ code: `report_problem({ problem: "${recordId}" })` });
+      const third = yield* upload([start, called(0, again)]);
+      assert.match(yield* linkedTo, [{ reports: 3, source: { session: third } }]);
     }),
   ),
 );

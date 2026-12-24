@@ -14,7 +14,7 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 Filter by type, project or machine, or search by title, file name and the text inside common text files.
 
-Open an item to view it. Next to it you can see its project, its versions and, when FleetFrog can tell, the session that made it. Documents, images, videos, PDFs and 3D models (STL and 3MF) open in the dashboard. A website shows its files, but its code doesn't run. You can download anything else.
+Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs and 3D models (STL and 3MF) open in the dashboard. A website shows its files, but its code doesn't run. You can download anything else.
 
 ## Versions
 

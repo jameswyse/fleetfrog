@@ -68,19 +68,11 @@ Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sess
 
 ## What a session saved
 
-The hub links a record, a problem report or a Library version to the session that saved it. The proof is the receipt in the save's reply, which [`receiptSources.ts`](../../apps/hub/src/history/receiptSources.ts) reads from tool results as they arrive.
+The hub links a record, a problem report or a Library version to the session whose tool result holds the save's receipt. An agent that saves from a script often hides the receipt, so [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) also looks for a tool call that wrote the same text just before the save. The view `client_saves` says what text to look for.
 
-An agent that saves from a script often prints only part of the reply, so no session holds the receipt. Then [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) looks for the tool call that wrote what was saved:
+A wrong link is worse than none, so keep the evidence strict. An ID alone isn't enough, because later sessions read the same item or problem, so a match on an ID also needs a word that only the saving call has. A call with no recorded time never matches, which leaves out Grok Build.
 
-- The call ran between 10 minutes before the save and 30 seconds after it, which allows for clocks that differ. A call with no time never counts, so Grok Build sessions aren't linked this way.
-- It contains the title of a record, a new problem or a new Library item, or the workaround of a repeated problem report. For a new version of an existing item, it contains the item's ID and an expected version, because a call that only reads the item has no expected version.
-- Backslashes and quotes are ignored on both sides, so text escaped inside JSON or a program still matches. Text shorter than 16 characters proves too little and never matches.
-
-Something saved in the dashboard has no session, so it's never matched. Neither is a fix, because nothing shows the session that made it.
-
-Two passes find these calls, and either order of arrival works. When the hub reads a session's new events, it compares them with what was saved while the session ran. Every two seconds, it also searches the collected calls once for each new save, then sets `writer_searched`. Each match is stored beside the receipts in `history_events.record_receipts`, so deleting a session or sending it again treats both alike.
-
-The link itself is worked out on each read. A receipt always beats matching text, copies of one conversation count once and link the earliest that holds the proof, and more than one conversation means no link. A link can still be wrong when another session wrote the same text in those 10 minutes and the session that saved it wasn't collected, or didn't write the text itself, such as when one agent writes a file that another saves.
+Sessions and saves arrive in either order, so two passes look for matches: one over a session's new events, and one that searches collected calls once for each save. If you change what matches, add a migration that sets `writer_searched` to false so the hub searches for earlier saves again. The link is chosen on each read, because a session that arrives later can show that a match proves nothing.
 
 ## Copies of a conversation
 
