@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
-import { Archive, Search } from "lucide";
+import { Archive, ClipboardList, Search } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -15,10 +15,12 @@ import { Filter, GridOptions } from "./gridLayout.ts";
 import { ViewControls } from "./ViewControls.ts";
 
 const search = Html.ref("Repository search", "input");
+export const summaryButtonId = "repository-summary";
 
 export const ToolbarEvents = {
   Searched: { query: Schema.String },
   Filtered: { filter: Filter },
+  OpenedSummary: {},
 };
 
 const Events = UiSchema.TaggedEnum(ToolbarEvents);
@@ -44,6 +46,7 @@ export const RepositoryToolbar = Html.component({
     ChangedSearchMenu: ($, { open }) => $.evolve({ open }),
     Searched: ($, { query }) => $.emit(Events.Searched({ query })),
     Filtered: ($, { filter }) => $.emit(Events.Filtered({ filter })),
+    OpenedSummary: ($) => $.emit(Events.OpenedSummary()),
     Cleared: ($) =>
       $.emit(Events.Searched({ query: "" })).run(HtmlCommand.focus(search, () => Component.noop)),
     RequestedSearch: ($) =>
@@ -113,6 +116,14 @@ export const RepositoryToolbar = Html.component({
               content: [h.div.class("grid gap-2 p-1").children(controls)],
             })
           : controls,
+        h.button
+          .key("summary")
+          .attrs({ type: "button", id: summaryButtonId })
+          .on("click", Message.OpenedSummary())
+          .class(
+            "inline-flex min-h-9 items-center gap-2 rounded-md border border-line bg-surface px-3 text-sm font-medium hover:bg-surface-raised lg:hidden",
+          )
+          .children(Icon(h, ClipboardList, "size-4 text-ink-muted"), "Summary"),
         h.div
           .class("ms-auto flex flex-wrap items-center gap-2 @max-[26rem]:gap-1")
           .children(

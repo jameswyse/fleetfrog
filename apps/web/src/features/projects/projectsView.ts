@@ -1,6 +1,10 @@
 import { DateTime, Schema } from "effect";
 
-import { overviewSections, type GroupSelection } from "../overview/overviewSections.ts";
+import {
+  overviewSections,
+  searchedItems,
+  type GroupSelection,
+} from "../overview/overviewSections.ts";
 import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
 import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
 import { costRank } from "../usage/recentCosts.ts";
@@ -109,7 +113,7 @@ export function describeProjects(
   });
 }
 
-export const passesFilter = ({ repositories }: OverviewProject, filter: ProjectFilter) =>
+const passesFilter = ({ repositories }: OverviewProject, filter: ProjectFilter) =>
   repositories !== null && repositories[filter] > 0;
 
 const searchedWords = ({ repositoryNames, services, machines, project }: OverviewProject) => [
@@ -137,6 +141,17 @@ function sortValue(item: OverviewProject, by: ProjectColumn, costs: RecentCosts 
       return _exhaustive;
     }
   }
+}
+
+export function countPassing(
+  { directory }: Snapshot,
+  projects: ReadonlyArray<OverviewProject>,
+  options: { readonly selection: GroupSelection; readonly search: string },
+) {
+  const searched = searchedItems(directory.groups, projects, { ...options, words: searchedWords });
+
+  return (filter: ProjectFilter) =>
+    searched.filter((project) => passesFilter(project, filter)).length;
 }
 
 export function projectSections(

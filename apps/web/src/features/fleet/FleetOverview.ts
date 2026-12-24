@@ -27,7 +27,7 @@ import { SavePreference } from "../preferences/SavePreference.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
-import { describeFleet, fleetSections, MachineFilter, passesFilter } from "./fleetView.ts";
+import { countPassing, describeFleet, fleetSections, MachineFilter } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
 import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
 
@@ -207,6 +207,7 @@ export const FleetOverview = Html.component({
 
       const selection = chosenGroup?.selection ?? null;
       const sections = fleetSections(fleet, machines, { selection, search, filters, view, costs });
+      const count = countPassing(fleet, machines, { selection, search });
       const found = sections.reduce((sum, { items }) => sum + items.length, 0);
       const narrowed = search.trim() !== "" || filters.length > 0;
       const changeView = (next: FleetView) => Message.ChangedView({ view: next });
@@ -240,7 +241,7 @@ export const FleetOverview = Html.component({
                   filters: MachineFilter.literals.map((value) => ({
                     value,
                     label: filterLabels[value],
-                    count: machines.filter((machine) => passesFilter(machine, value)).length,
+                    count: count(value),
                   })),
                   active: filters,
                   open: menu === "filter",

@@ -10,6 +10,7 @@ import {
   SubscriptionRef,
 } from "effect";
 import { Router } from "effect/ui";
+import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -392,6 +393,8 @@ test(
         tag: "WatchActivity",
         payload: { limit: activityPageSize * 2, filter },
       });
+      yield* play.expect(HtmlLocator.role("link", { name: /Fetch shop/ })).toExist();
+      assert.equal(play.root.get(button("Show older")).attrs?.["aria-disabled"], "true");
     }),
   ),
 );
@@ -404,11 +407,15 @@ test("the audit log links past the most entries it can show at once, and back to
     value: { entries: [{ _tag: "Batch", batch }], hasMore: true },
   } as const;
 
+  scene.loaded("page", page);
+
   for (let shown = activityPageSize; shown < activityLimit; shown += activityPageSize) {
-    scene.loaded("page", page).click(button("Show older"));
+    scene
+      .click(button("Show older"))
+      .loaded("page", page)
+      .resolve(HtmlCommand.Focus, { found: true });
   }
 
-  scene.loaded("page", page);
   assert(!scene.query(button("Show older")));
 
   const older = AppRoute.AuditLog({ search: { ...search, before: at } });

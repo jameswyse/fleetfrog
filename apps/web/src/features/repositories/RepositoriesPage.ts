@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
+import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -20,7 +21,7 @@ import { repositoryFleet } from "./repositoryFleet.ts";
 import { RepositoryGrid, GridEvents } from "./RepositoryGrid.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
-import { RepositoryToolbar, ToolbarEvents } from "./RepositoryToolbar.ts";
+import { RepositoryToolbar, summaryButtonId, ToolbarEvents } from "./RepositoryToolbar.ts";
 
 import type { View } from "effect/ui";
 
@@ -39,7 +40,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseTab: { tab: CellTab },
   ChosePath: { path: Schema.String },
   Closed: {},
-  ClearedSelection: { selection: RepositorySelection },
+  LeftPanel: { selection: Schema.NullOr(RepositorySelection) },
   ChangedViewport: { narrow: Schema.Boolean },
 });
 
@@ -74,8 +75,8 @@ class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
   );
 }
 
-class RestoreGridFocus extends Command.Service<RestoreGridFocus>()("web/RestoreGridFocus", {
-  args: { selection: RepositorySelection },
+class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFocus", {
+  args: { selection: Schema.NullOr(RepositorySelection) },
 }) {
   static readonly layer = this.toLayer(({ selection }) =>
     Effect.sync(() => {
@@ -83,7 +84,9 @@ class RestoreGridFocus extends Command.Service<RestoreGridFocus>()("web/RestoreG
 
       if (active === document.body || active?.closest("#" + repositoryPanelId)) {
         const target =
-          findGridCell(selection) ??
+          (selection === null
+            ? document.getElementById(summaryButtonId)
+            : findGridCell(selection)) ??
           document.querySelector<HTMLElement>(
             '[data-fills-viewport] :is(input[type="search"], button)',
           );
@@ -114,10 +117,13 @@ export const RepositoriesPage = Html.component({
   .make({
     init: () => ({ narrow: false }),
     onPropsChange: ({ route }, previous) => {
-      const selection = selectedCell(previous.route);
+      const { search } = route;
 
-      return selection !== null && route.search.repo === undefined
-        ? Message.ClearedSelection({ selection })
+      const { repo, summary } = previous.route.search;
+      const wasOpen = repo !== undefined || summary;
+
+      return wasOpen && search.repo === undefined && !search.summary
+        ? Message.LeftPanel({ selection: selectedCell(previous.route) })
         : undefined;
     },
     subscriptions: () => [
@@ -129,7 +135,9 @@ export const RepositoriesPage = Html.component({
       ChangedViewport: ($, { narrow }) => {
         const next = $.evolve({ narrow });
 
-        return narrow && $.props.route.search.repo !== undefined
+        const { repo, summary } = $.props.route.search;
+
+        return narrow && (repo !== undefined || summary)
           ? next.run(FocusFullScreenPanel.make().pipe(Command.asNoop))
           : next;
       },
@@ -170,22 +178,28 @@ export const RepositoriesPage = Html.component({
             Command.asNoop,
           ),
         ),
-      ClearedSelection: ($, { selection }) =>
-        $.run(RestoreGridFocus.make({ selection }).pipe(Command.asNoop)),
-      Closed: ($) =>
+      LeftPanel: ($, { selection }) => $.run(RestoreFocus.make({ selection }).pipe(Command.asNoop)),
+      OpenedSummary: ($) =>
         $.run(
-          Router.patchSearch(
-            AppRoute,
-            $.props.route,
-            {
-              repo: undefined,
-              machine: undefined,
-              path: undefined,
-              tab: undefined,
-            },
-            { history: "push" },
-          ).pipe(Command.asNoop),
+          Router.patchSearch(AppRoute, $.props.route, { summary: true }, { history: "push" }).pipe(
+            Command.asNoop,
+          ),
         ),
+      Closed: ($) => {
+        const { filter, q, repo, summary } = $.props.route.search;
+
+        return $.run(
+          closePanel(
+            AppRoute.Repositories({
+              search: {
+                ...(filter && { filter }),
+                ...(q !== undefined && { q }),
+                ...(repo !== undefined && summary && { summary }),
+              },
+            }),
+          ),
+        );
+      },
     },
     view: (h, { narrow }) => {
       const { hub, session, layout } = h.queries;
@@ -245,6 +259,7 @@ export const RepositoriesPage = Html.component({
       const { search } = h.props.route;
 
       const selection = selectedCell(h.props.route);
+      const summary = narrow && selection === null && search.summary === true;
 
       const props = {
         fleet,
@@ -255,7 +270,7 @@ export const RepositoriesPage = Html.component({
       };
 
       const page =
-        selection === null
+        selection === null && !summary
           ? h.div
           : h.div
               .attr("data-repository-open", narrow ? "fullscreen" : "sidebar")
@@ -272,9 +287,13 @@ export const RepositoriesPage = Html.component({
               props: {
                 ...props,
                 archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
-                covered: narrow && selection !== null,
+                covered: narrow && (selection !== null || summary),
               },
-              onEmit: { Searched: Message.Searched, Filtered: Message.Filtered },
+              onEmit: {
+                Searched: Message.Searched,
+                Filtered: Message.Filtered,
+                OpenedSummary: () => Message.OpenedSummary(),
+              },
             }),
             RepositoryGrid(h, {
               key: "grid",
@@ -290,6 +309,7 @@ export const RepositoriesPage = Html.component({
               selection,
               path: search.path ?? null,
               tab: search.tab ?? "working-trees",
+              summary,
             },
             onEmit: {
               Selected: ({ repository, machine }) =>
@@ -305,5 +325,6 @@ export const RepositoriesPage = Html.component({
   .pipe(
     Component.provide(ScrollToCell.layer),
     Component.provide(FocusFullScreenPanel.layer),
-    Component.provide(RestoreGridFocus.layer),
+    Component.provide(RestoreFocus.layer),
+    Component.provide(ClosePanel.layer),
   );

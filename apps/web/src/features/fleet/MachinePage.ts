@@ -24,14 +24,9 @@ import { MachinePerformance } from "./MachinePerformance.ts";
 import { MachineProjects } from "./MachineProjects.ts";
 import { MachineRepositories } from "./MachineRepositories.ts";
 import { ActionsText } from "./MachineStatus.ts";
+import { machineTabs, shownTab } from "./machineTabs.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
-
-const allTabs = [
-  { tab: undefined, label: "Overview" },
-  { tab: "repos", label: "Repos" },
-  { tab: "settings", label: "Settings" },
-] as const;
 
 const Message = UiSchema.TaggedEnum({
   RequestedRemoval: { machine: Machine },
@@ -85,8 +80,8 @@ export const MachinePage = Html.component({
 
     const { tab: requested, ...charted } = route.search;
     const { features } = machine;
-    const tabs = features.repositories ? allTabs : allTabs.filter(({ tab }) => tab !== "repos");
-    const tab = tabs.find((offered) => offered.tab === requested)?.tab;
+    const tabs = machineTabs.filter(({ tab }) => shownTab(machine, tab) === tab);
+    const tab = shownTab(machine, requested);
     const described = describeMachine(fleet, machine);
     const actions = ActionsText(h, { machine });
     const requestRemoval = Message.RequestedRemoval({ machine });

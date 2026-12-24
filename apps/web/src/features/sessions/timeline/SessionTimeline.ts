@@ -220,7 +220,7 @@ export const SessionTimeline = Html.component({
         selected === undefined || key === undefined
           ? $.model
           : $.evolve({ opened: [...open], focused: key })
-              .run(select(route, null, "push"))
+              .run(select(route, null, "replace"))
               .run(focusRow(key));
 
       return Message.match(message, {

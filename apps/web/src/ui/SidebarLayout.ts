@@ -1,3 +1,5 @@
+import { backToList } from "./backToList.ts";
+
 import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
@@ -61,6 +63,7 @@ export function SidebarPage<M, R>(
                       .children(
                         h.a
                           .attr("href", parent.href)
+                          .onMount(backToList())
                           .class("text-ink-muted hover:text-ink hover:underline")
                           .children(parent.label),
                         h.span.attr("aria-hidden", "true").class("text-ink-muted").children("/"),

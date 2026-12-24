@@ -145,10 +145,12 @@ export function FleetOverview<M>(
     fleet,
     onSelect,
     admin,
+    onClose,
   }: {
     readonly admin: boolean;
     readonly fleet: RepositoryFleet;
     readonly onSelect: (selection: RepositorySelection) => M;
+    readonly onClose: M | null;
   },
 ) {
   const { machines, repositories } = fleet;
@@ -176,8 +178,9 @@ export function FleetOverview<M>(
 
   return [
     PanelHeader(h, {
-      title: "Fleet",
+      title: "Summary",
       subtitle: `${plural(repositories.length, "repository", "repositories")} on ${plural(machines.length, "machine")}`,
+      ...(onClose !== null && { focusKey: "summary", onClose }),
     }),
     h.div.class("space-y-3 px-4 pb-6").children(
       PanelSection(h, {

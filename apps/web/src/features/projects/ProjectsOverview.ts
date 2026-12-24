@@ -30,7 +30,7 @@ import { firstProject } from "./firstProject.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
 import { overviewColumns, projectRow } from "./projectRow.ts";
 import { OverviewRoute } from "./projectSelection.ts";
-import { describeProjects, passesFilter, ProjectFilter, projectSections } from "./projectsView.ts";
+import { countPassing, describeProjects, ProjectFilter, projectSections } from "./projectsView.ts";
 import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
@@ -220,6 +220,7 @@ export const ProjectsOverview = Html.component({
         costs,
       });
 
+      const count = countPassing(snapshot, projects, { selection, search });
       const found = sections.reduce((sum, { items }) => sum + items.length, 0);
       const counted = fleet !== null || filters.length === 0;
       const narrowed = search.trim() !== "" || filters.length > 0;
@@ -254,7 +255,7 @@ export const ProjectsOverview = Html.component({
                     filters: ProjectFilter.literals.map((value) => ({
                       value,
                       label: filterLabels[value],
-                      count: projects.filter((item) => passesFilter(item, value)).length,
+                      count: count(value),
                     })),
                     active: filters,
                     open: menu === "filter",
