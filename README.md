@@ -9,6 +9,26 @@ You run the hub on one machine and a small agent on each computer. Everything th
 
 [Try the demo](#try-the-demo) · [Install](#install) · [Documentation](docs/README.md)
 
+## Share it with your agents
+
+Connect Claude Code, Codex and your other agents over [MCP](docs/mcp.md), and they all share the same projects, sessions and files, whichever computer they run on. You can start something with one agent and continue with another, and the second can look up what the first one did.
+
+Agents can use what's in FleetFrog:
+
+- read a project's decisions, results and known problems before they start
+- search and read earlier sessions, including those from other agents
+- find and open files in the Library
+- check your machines, usage and plan limits
+
+They can also add to it:
+
+- create projects, and link repos and folders to them
+- record decisions and results for the next agent
+- report problems they run into, and mark them as fixed
+- save the files they make to the Library
+
+You choose what each agent can do. Reading sessions and making changes are off until you allow them, and no agent can delete your projects, sessions or files.
+
 ## Fleet
 
 See all your computers in one place. Check which are online, how busy they are and how full their disks are.
