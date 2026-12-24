@@ -13,39 +13,25 @@ import type { Browser } from "@e2e-dev/web";
 import type { Locator } from "e2e";
 
 const recorded = {
+  id: "0f8fad5b-d9cb-469f-a165-70867728950e",
   prompt: "Find the failing revision.",
   reply: "Fixed by switching to revision two.",
 };
 
-function recordCodexSession(directory: string, { prompt, reply } = recorded) {
+function recordCodexSession(directory: string, session: Partial<typeof recorded> = {}) {
+  const { id, prompt, reply } = { ...recorded, ...session };
   const folder = path.join(directory, ".codex/sessions");
   mkdirSync(folder, { recursive: true });
   const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
   writeFileSync(
-    path.join(folder, "rollout-0f8fad5b-d9cb-469f-a165-70867728950e.jsonl"),
+    path.join(folder, `rollout-${id}.jsonl`),
     log
+      .replaceAll(recorded.id, id)
       .replaceAll("/orchard/api", fixturePaths(directory).clean)
       .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%")
       .replace(JSON.stringify(recorded.prompt), () => JSON.stringify(prompt))
       .replace(JSON.stringify(recorded.reply), () => JSON.stringify(reply)),
   );
-}
-
-function recordCodexSessions(directory: string, count: number) {
-  const folder = path.join(directory, ".codex/sessions");
-  mkdirSync(folder, { recursive: true });
-  const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
-
-  for (let index = 1; index <= count; index += 1) {
-    const id = `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`;
-    writeFileSync(
-      path.join(folder, `rollout-${id}.jsonl`),
-      log
-        .replaceAll("/orchard/api", fixturePaths(directory).clean)
-        .replaceAll("0f8fad5b-d9cb-469f-a165-70867728950e", id)
-        .replace(recorded.prompt, `Prune row ${index}.`),
-    );
-  }
 }
 
 async function waitUntilCollected(browser: Browser, session: Locator) {
@@ -104,10 +90,19 @@ testOwner(
   "[deterministic] the last page of sessions takes keyboard focus to its first new row",
   async ({ fleet, browser, screen }) => {
     const onePage = 50;
-    recordCodexSessions(fleet.directory, onePage + 2);
+
+    for (let index = 1; index <= onePage + 2; index += 1) {
+      const id = `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`;
+      recordCodexSession(fleet.directory, { id, prompt: `Prune row ${index}.` });
+    }
+
+    await browser.goto(`${fleet.url}/history?view=sources`);
+    await waitUntilCollected(
+      browser,
+      screen.getByRole("row").filter({ hasText: `${onePage + 2} collected` }),
+    );
     await browser.goto(`${fleet.url}/sessions`);
     const more = screen.getByRole("button", { name: /^Show more sessions/ });
-    await waitUntilCollected(browser, more);
     const rows = screen.getByRole("link", { name: /Prune row/ });
     await expect(rows).toHaveCount(onePage);
     await more.press("Enter");

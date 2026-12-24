@@ -65,7 +65,7 @@ export class ScrollToCell extends Command.Service<ScrollToCell>()("web/ScrollToC
   );
 }
 
-class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
+export class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
   "web/FocusFullScreenPanel",
   {
     args: {},
@@ -199,7 +199,7 @@ export const RepositoriesPage = Html.component({
         ),
       LeftPanel: ($, { selection }) => {
         const { narrow, summarySection: section } = $.model;
-        const inSummary = section !== null || (narrow && $.props.route.search.summary === true);
+        const inSummary = narrow ? $.props.route.search.summary === true : section !== null;
 
         return $.run(RestoreFocus.make({ selection, inSummary, section }).pipe(Command.asNoop));
       },

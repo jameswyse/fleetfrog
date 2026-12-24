@@ -44,7 +44,9 @@ export const focusNewRows = Mount.make("FocusNewRows", {}, (more: HTMLElement) =
 
         requestAnimationFrame(() => {
           if (document.activeElement === document.body) {
-            (firstRowAfter(last, clicked) ?? last)?.focus();
+            const next = firstRowAfter(last, clicked) ?? last;
+
+            (next ?? clicked.querySelector<HTMLElement>('input[type="search"]'))?.focus();
           }
         });
       };

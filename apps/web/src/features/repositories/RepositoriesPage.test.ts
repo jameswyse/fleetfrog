@@ -23,6 +23,7 @@ import { RepositoryPanel } from "./panel/RepositoryPanel.ts";
 import {
   EscapeSelection,
   RepositoriesPage,
+  FocusFullScreenPanel,
   RestoreFocus,
   ScrollToCell,
 } from "./RepositoriesPage.ts";
@@ -161,6 +162,12 @@ test("closing a repository returns to the summary section it was opened from, or
     section: "toPush",
   });
   scene.keepPending(RestoreFocus);
+
+  scene.props({ route: opened }).expectMount(EscapeSelection({}));
+  scene.mediaQuery("(width < 64rem)", true);
+  scene.keepPending(FocusFullScreenPanel).props({ route: grid });
+  assert.match(scene.pending.at(-1)?.command.args, { inSummary: false });
+  scene.keepPending(RestoreFocus).mediaQuery("(width < 64rem)", false);
 
   scene.childEmit(RepositoryGrid, "grid", { _tag: "Selected", selection });
   scene.keepPending(Router.PatchSearch).keepPending(ScrollToCell);
