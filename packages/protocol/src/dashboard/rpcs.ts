@@ -245,6 +245,7 @@ export type PairingOffer = typeof PairingOffer.Type;
 
 export const FleetRpcs = RpcGroup.make(
   Rpc.make("WatchFleet", { success: FleetChange, stream: true }).annotate(Access, "user"),
+  Rpc.make("StayPresent", { success: Schema.Void, stream: true }).annotate(Access, "user"),
   Rpc.make("Refresh", { payload: { target: RefreshTarget }, error: MachineNotFound }).annotate(
     Access,
     "user",

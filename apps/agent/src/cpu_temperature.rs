@@ -66,10 +66,9 @@ mod system {
     use crate::apple_sensors::AppleSensors;
 
     pub fn read_processor_celsius() -> Option<f64> {
-        static CORES: LazyLock<Option<AppleSensors>> =
-            LazyLock::new(AppleSensors::of_performance_cores);
+        static SENSORS: LazyLock<Option<AppleSensors>> = LazyLock::new(AppleSensors::open);
 
-        CORES.as_ref()?.average_celsius()
+        SENSORS.as_ref()?.cpu_celsius()
     }
 }
 

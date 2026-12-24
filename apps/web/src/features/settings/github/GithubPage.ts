@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
-import { fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
@@ -95,6 +95,7 @@ export const GithubPage = Html.component({
           status !== null &&
             GithubOwners(h, {
               status,
+              repositories: currentFleet(h.queries.fleet)?.repositories ?? null,
               onToken: (owner) => Message.RequestedToken({ owner }),
               onDisconnect: (owner) => Message.RequestedDisconnect({ owner }),
             }),

@@ -20,6 +20,7 @@ import { pollingLayer } from "./features/settings/scanning/Polling.ts";
 import { DashboardVersion } from "./rpc/DashboardVersion.ts";
 import { Hub, LiveFleet, LiveRuns } from "./rpc/Hub.ts";
 import { hubQueryCache } from "./rpc/hubQueryCache.ts";
+import { reportPresence } from "./rpc/reportPresence.ts";
 import { CurrentSession, SessionService } from "./rpc/SessionService.ts";
 
 import "./styles.css";
@@ -57,7 +58,11 @@ const initialLocation = Effect.gen(function* () {
   return { route, hash: router.location().hash };
 });
 
-BrowserHost.mount(App.pipe(Component.provide(hubQueryCache)), initialLocation, root).pipe(
+BrowserHost.mount(
+  App.pipe(Component.provide(Layer.merge(hubQueryCache, reportPresence))),
+  initialLocation,
+  root,
+).pipe(
   Layer.provide([BrowserRouter.layer(routing), dashboard]),
   Layer.launch,
   Effect.withTracerEnabled(false),

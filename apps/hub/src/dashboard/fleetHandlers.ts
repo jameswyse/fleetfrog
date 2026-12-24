@@ -77,21 +77,19 @@ export const FleetHandlers = FleetRpcs.toLayer(
     return {
       WatchFleet: () =>
         Stream.unwrap(
-          presence.watch.pipe(
-            Effect.andThen(CurrentViewer),
-            Effect.map((viewer) => {
-              const changes = feed.changesFor(viewerRole(viewer));
+          CurrentViewer.useSync((viewer) => {
+            const changes = feed.changesFor(viewerRole(viewer));
 
-              return isSignedInAdmin(viewer)
-                ? changes
-                : Stream.map(changes, (change) => ({
-                    ...change,
-                    failedBackup: null,
-                    rejectedGithubOwners: [],
-                  }));
-            }),
-          ),
+            return isSignedInAdmin(viewer)
+              ? changes
+              : Stream.map(changes, (change) => ({
+                  ...change,
+                  failedBackup: null,
+                  rejectedGithubOwners: [],
+                }));
+          }),
         ).pipe(streamStorage),
+      StayPresent: () => presence.watch,
       Refresh: ({ target }) =>
         RefreshTarget.match(target, {
           All: () => sessions.refresh("all"),

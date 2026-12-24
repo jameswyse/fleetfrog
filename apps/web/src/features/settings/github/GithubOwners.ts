@@ -1,13 +1,16 @@
 import { Html } from "effect/ui/html";
 
+import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 
+import { githubSummary } from "../../repositories/githubSummary.ts";
 import { ShortList } from "../../repositories/panel/ShortList.ts";
 import { FailureNotice } from "../connections/FailureNotice.ts";
 
+import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type {
   GithubOwner,
   GithubOwnerStatus,
@@ -17,11 +20,11 @@ import type {
 export const tokenButton = Html.ref("GithubToken", "button");
 export const disconnectButton = Html.ref("DisconnectGithub", "button");
 
-const repositories = (count: number) => plural(count, "repository", "repositories");
+const countRepositories = (count: number) => plural(count, "repository", "repositories");
 
 function describeOwner<M>(h: Html.H<M>, { token, read, unreadable }: GithubOwnerStatus) {
   if (token === null) {
-    return `The hub needs a token to read ${repositories(unreadable.length)} here.`;
+    return `The hub needs a token to read ${countRepositories(unreadable.length)} here.`;
   }
 
   if (token.rejected) {
@@ -33,7 +36,7 @@ function describeOwner<M>(h: Html.H<M>, { token, read, unreadable }: GithubOwner
   return read + unreadable.length === 0
     ? "No repositories read yet"
     : h.span.children(
-        `Reads ${repositories(read)} as `,
+        `Reads ${countRepositories(read)} as `,
         h.span.attr("data-personal", "").children(token.login),
       );
 }
@@ -65,7 +68,7 @@ function ownerRow<M>(
             h.p
               .class("mb-2 text-sm text-ink-muted")
               .children(
-                `This token can't read ${repositories(unreadable.length)}. On GitHub, check that it includes them and isn't waiting for approval.`,
+                `This token can't read ${countRepositories(unreadable.length)}. On GitHub, check that it includes them and isn't waiting for approval.`,
               ),
           ShortList(h, {
             key: owner,
@@ -86,14 +89,35 @@ function ownerRow<M>(
   );
 }
 
+function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repository>) {
+  const counts = repositories.flatMap((repository) => {
+    const { length } = githubSummary(repository).pullRequests;
+
+    return length === 0 ? [] : [length];
+  });
+
+  const total = counts.reduce((sum, count) => sum + count, 0);
+
+  return h.p.class("px-5 py-4 text-sm").children(
+    total === 0
+      ? h.span.class("text-ink-muted").children("No open pull requests")
+      : h.a
+          .attr("href", AppRoute.Repositories.href({ search: { summary: true } }))
+          .class("text-accent-text underline-offset-2 hover:underline")
+          .children(`${plural(total, "open pull request")} in ${countRepositories(counts.length)}`),
+  );
+}
+
 export function GithubOwners<M>(
   h: Html.H<M>,
   {
     status: { owners, checkedAt, failure, onlyOwn },
+    repositories,
     onToken,
     onDisconnect,
   }: {
     readonly status: GithubStatus;
+    readonly repositories: ReadonlyArray<Repository> | null;
     readonly onToken: (owner: GithubOwner) => M;
     readonly onDisconnect: (owner: GithubOwner) => M;
   },
@@ -125,6 +149,7 @@ export function GithubOwners<M>(
           .children(
             `For ${plural(onlyOwn, "public repository", "public repositories")} that the token's account can only read, the hub adds only the pull requests that account opened.`,
           ),
+      checkedAt !== null && repositories !== null && openPullRequests(h, repositories),
     ],
   });
 }

@@ -59,7 +59,7 @@ test("[deterministic] scanning intervals reject invalid values and persist valid
   browser,
 }) => {
   await app.open("/settings/scanning");
-  const input = screen.getByLabel("Git status when a dashboard is open", { exact: true });
+  const input = screen.getByLabel("Git status when a dashboard is on screen", { exact: true });
   await input.fill("1");
   await input.press("Enter");
   await expect(input).toHaveAttribute("aria-invalid", "true");

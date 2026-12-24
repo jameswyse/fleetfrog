@@ -54,6 +54,8 @@ const setUp = Effect.gen(function* () {
   const admin = { cookie: yield* signIn("owner") };
   const user = { cookie: yield* signIn("visitor", "user") };
 
+  yield* Effect.forkScoped(Stream.runDrain(dashboard.StayPresent(undefined, { headers: user })));
+
   const fleetOf = (headers: { readonly cookie: string }) =>
     dashboard.WatchFleet(undefined, { headers }).pipe(fleetsFrom);
 
