@@ -1,5 +1,7 @@
+import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
+import type { BranchStanding } from "@fleetfrog/protocol/domain/branchStanding";
 import type {
   BranchTip,
   Checkout,
@@ -8,12 +10,6 @@ import type {
   MergedPullRequest,
 } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
-
-type BranchStanding =
-  | { readonly _tag: "Merged" }
-  | { readonly _tag: "MergedPullRequest"; readonly pullRequest: MergedPullRequest }
-  | { readonly _tag: "Pushed" }
-  | { readonly _tag: "LocalOnly"; readonly commits: number };
 
 export interface TidyCandidate {
   readonly name: string;
@@ -69,27 +65,6 @@ export function recentFirst(left: LocalBranch, right: LocalBranch): number {
   return (
     (right.tip?.committedAt.epochMilliseconds ?? 0) - (left.tip?.committedAt.epochMilliseconds ?? 0)
   );
-}
-
-export function branchStanding(
-  branch: LocalBranch & { readonly tip: BranchTip },
-  merged: ReadonlyArray<MergedPullRequest>,
-): BranchStanding {
-  if (branch.tip.merged) {
-    return { _tag: "Merged" };
-  }
-
-  const pullRequest = merged.find(
-    ({ branch: name, sha }) => name === branch.name && sha === branch.tip.sha,
-  );
-
-  if (pullRequest !== undefined) {
-    return { _tag: "MergedPullRequest", pullRequest };
-  }
-
-  return branch.tip.pushed
-    ? { _tag: "Pushed" }
-    : { _tag: "LocalOnly", commits: branch.tip.localCommits };
 }
 
 export function tidyCandidates(options: {

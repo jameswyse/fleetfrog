@@ -339,6 +339,27 @@ test(
 );
 
 test(
+  "a person's words only an earlier copy holds are found even when an agent repeated them later",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const first = yield* record([...turns(1), prompt("Dredge the inlet")]);
+
+      const latest = yield* record([...turns(2), reply(9, "Shall I dredge the inlet?")], {
+        from: first,
+      });
+
+      const search = { text: "dredge the inlet", saidBy: "person" } as const;
+
+      assert.match((yield* reader.client("Sessions", search)).sessions, [
+        { session: first.id, latest: latest.id },
+      ]);
+      assert.match((yield* reader.client("Search", search)).hits, [{ session: first.id }]);
+    }),
+  ),
+);
+
+test(
   "a prompt sent again in the latest copy is no longer only in an earlier one",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -775,6 +796,17 @@ test(
       ).pipe(Effect.provide(database));
 
       assert.match(yield* client("Outline", { session: session.id }), { otherCopies: 0 });
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`insert into history_events(owner,session,ordinal,kind,body,prompt,details)
+            select 'neighbour',session,ordinal,'user',body,true,details from history_events
+            where session=${session.id}`,
+      ).pipe(Effect.provide(database));
+
+      const { hits } = yield* client("Search", { text: "Answer", saidBy: "agent" });
+      assert.match(hits, [{ session: session.id, kind: "assistant" }]);
+      assert.deepEqual((yield* client("Search", { text: "Answer", saidBy: "person" })).hits, []);
     }),
   ),
 );
@@ -850,9 +882,129 @@ test(
         cost: outline.cost,
         subagents: 1,
       });
-      assert.match(yield* client("Timeline", { session: second.id, order: "cost" }), {
-        earlierCopies: [first.id],
-      });
+    }),
+  ),
+);
+
+test(
+  "a copied conversation's prompts show what every copy used, and add up to its total",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload, usageCounter, database } = yield* recordings;
+      const { client } = reader;
+
+      const ask = (minute: number) =>
+        line({ ...common, at: time(minute), kind: "user", body: `Question at ${minute}` });
+
+      const spent = (message: string, minute: number, output: number) =>
+        claudeResponse(message, time(minute), output).replace("heron", "claude-sonnet-4-5");
+
+      const opening = [start, ask(1), reply(2, "Yes")];
+      const middle = [ask(10), reply(11, "Done")];
+      const later = [ask(20), reply(21, "Again")];
+
+      const first = yield* record([
+        ...opening,
+        spent("one", 2, 20),
+        ...middle,
+        spent("two", 11, 40),
+      ]);
+
+      const helper = yield* record(
+        [line({ ...common, at: time(12), kind: "session", body: folder }), spent("dig", 13, 900)],
+        { parent: first, native: "helper" },
+      );
+
+      const second = yield* record(
+        [...opening, ...middle, ...later, spent("three", 21, 80), ask(25)],
+        { from: first },
+      );
+
+      const latest = yield* record(
+        [...opening, spent("one", 2, 1), ...middle, ...later, ask(30), spent("four", 31, 160)],
+        { from: second },
+      );
+
+      yield* usageCounter.countStale;
+
+      const session = latest.id;
+      const timeline = yield* client("Timeline", { session, order: "time" });
+      const usage = yield* client("Usage", { ...usageRead, by: "project" });
+      const outputs = timeline.prompts.map(({ tokens }) => tokens?.output);
+
+      assert.deepEqual(outputs, [20, 940, 80, 160]);
+      assert.match(timeline.prompts[1]?.started, [{ session: helper.id, kind: "subagent" }]);
+      assert.match(timeline.total, { complete: true, tokens: { output: 1200 } });
+      assert.equal(timeline.latest, null);
+      assert(timeline.total.cost !== null);
+      assert.close(usage.total.cost ?? 0, timeline.total.cost, 1e-9);
+      assert.close(
+        timeline.prompts.reduce((sum, { cost }) => sum + (cost ?? 0), 0),
+        timeline.total.cost,
+        1e-9,
+      );
+
+      const totals = yield* client("PromptTotals", { session });
+      assert.deepEqual(
+        totals.map(({ cost }) => cost?.known ?? null),
+        timeline.prompts.map(({ cost }) => cost),
+      );
+
+      const [, digging] = timeline.prompts;
+      assert(digging && digging.cost !== null);
+      const steps = yield* client("PromptSteps", { session, at: digging.ordinal });
+      assert.match(steps.runs, [
+        { session, cost: { known: digging.cost, complete: true } },
+        { session: helper.id, parent: 0 },
+      ]);
+
+      const repeated = yield* client("PromptSteps", { session, at: 1 });
+
+      const replies = repeated.runs.flatMap((run) =>
+        run.steps.flatMap((step) => (step.kind === "reply" ? [step.tokens?.output] : [])),
+      );
+
+      assert.deepEqual(replies, [20]);
+
+      const started = yield* upload([
+        line({ ...common, at: time(35), kind: "session", body: folder }),
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set started_by=${latest.id} where session=${started.id}`,
+      ).pipe(Effect.provide(database));
+
+      const whole = yield* client("Timeline", { session, order: "time" });
+      assert.match(whole.prompts.at(-1)?.started, [{ session: started.id, kind: "app" }]);
+
+      const earlier = yield* client("Timeline", { session: first.id, order: "time" });
+      assert.equal(earlier.latest, session);
+      assert.deepEqual(
+        earlier.prompts.map(({ startedCount }) => startedCount),
+        [0, 1],
+      );
+    }),
+  ),
+);
+
+test(
+  "what only an earlier copy used counts in the conversation's total, under none of its prompts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, usageCounter } = yield* recordings;
+      const { client } = reader;
+      const lost = claudeResponse("lost", time(3), 20);
+      const first = yield* record([...turns(1), lost]);
+      const second = yield* record(turns(2), { from: first });
+      yield* usageCounter.countStale;
+
+      const { total, prompts } = yield* client("Timeline", { session: second.id, order: "time" });
+      assert.match(total.tokens, { output: 20 });
+      assert.deepEqual(
+        prompts.map(({ tokens }) => tokens),
+        [null, null],
+      );
     }),
   ),
 );

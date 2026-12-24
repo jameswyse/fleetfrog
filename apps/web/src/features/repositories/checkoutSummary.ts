@@ -1,8 +1,9 @@
+import { conflictedFiles } from "@fleetfrog/protocol/domain/checkout";
+
 import { mergeProof } from "../branches/branchTidying.ts";
 
 import type {
   Checkout,
-  GitStatus,
   Operation,
   PullRequest,
   Upstream,
@@ -28,11 +29,6 @@ export type CheckoutSummary =
       readonly hasChanges: boolean;
       readonly outOfSync: boolean;
     };
-
-export function conflictedFiles(git: GitStatus): number {
-  return git.changed.items.filter(({ staged, unstaged }) => staged === "U" || unstaged === "U")
-    .length;
-}
 
 function trackingState(upstream: Upstream | null) {
   if (upstream === null) {

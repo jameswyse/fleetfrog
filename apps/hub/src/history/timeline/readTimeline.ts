@@ -1,4 +1,5 @@
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 
 import { historyPageSize } from "@fleetfrog/protocol/domain/history";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
@@ -102,12 +103,17 @@ export const readTimeline = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session, order, after, limit = historyPageSize }: HistoryRead["Timeline"],
 ) {
-  const { tool } = yield* openSession(reader, session);
+  const sql = yield* SqlClient.SqlClient;
+  const { tool, latest } = yield* openSession(reader, session);
   const { prompts, runs, totals } = yield* measurePrompts(reader, session);
-  const { tokens, cost, complete } = yield* sessionTotals(reader, [session]);
+
+  const recordings = [session, ...(yield* readEarlierCopies(reader, session))];
+  const { tokens, cost, complete } = yield* sessionTotals(reader, recordings);
 
   const throughApps = Map.groupBy(
-    (yield* readStartedSessions(reader, session)).filter(({ kind }) => kind === "app"),
+    (yield* readStartedSessions(reader, sql`${recordings}::uuid[]`)).filter(
+      ({ kind }) => kind === "app",
+    ),
     ({ startedAt }) => promptDuring(prompts, eventTime(startedAt)),
   );
 
@@ -164,6 +170,7 @@ export const readTimeline = Effect.fnUntraced(function* (
     },
     prompts: page,
     after: from + limit < ordered.length ? (page.at(-1)?.ordinal ?? null) : null,
-    earlierCopies: yield* readEarlierCopies(reader, session),
+    latest,
+    earlierCopies: [],
   } satisfies SessionTimeline;
 });
