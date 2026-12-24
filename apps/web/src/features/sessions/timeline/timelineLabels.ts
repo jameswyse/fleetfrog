@@ -14,7 +14,7 @@ export const rowColors = {
   reply: { swatch: "bg-chart-1", bar: "fill-chart-1 stroke-chart-1" },
   tool: { swatch: "bg-chart-6", bar: "fill-chart-6 stroke-chart-6" },
   subagent: { swatch: "bg-chart-2", bar: "fill-chart-2 stroke-chart-2" },
-  compaction: { swatch: "bg-ink-muted", bar: "fill-ink-muted stroke-ink-muted" },
+  compaction: { swatch: "bg-ink", bar: "fill-ink stroke-ink" },
 } satisfies Record<RowKind, { swatch: string; bar: string }>;
 
 export const splitParts = [
