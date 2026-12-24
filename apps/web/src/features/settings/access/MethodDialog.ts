@@ -47,7 +47,13 @@ class ChangeMethod extends Command.Service<ChangeMethod>()("web/ChangeMethod", {
   );
 }
 
-function confirmation(method: Method, settings: AuthSettingsView, pending: boolean) {
+const Props = Schema.Struct({
+  method: Method,
+  settings: AuthSettingsView,
+  tailscaleLogin: Schema.NullOr(Schema.String),
+});
+
+function confirmation({ method, settings, tailscaleLogin }: typeof Props.Type, pending: boolean) {
   const providerName = settings.oidc?.providerName ?? "the provider";
 
   if (method === "ActivateProvider") {
@@ -62,7 +68,11 @@ function confirmation(method: Method, settings: AuthSettingsView, pending: boole
     return {
       title: "Turn on Tailscale sign-in?",
       label: pending ? "Turning on…" : "Turn on",
-      body: "People on your tailnet sign in as their Tailscale account, which becomes a FleetFrog user the first time. Your Tailscale account becomes an admin, and you're signed in with it.",
+      body:
+        "People on your tailnet can sign in with their Tailscale account. New people become FleetFrog users the first time." +
+        (tailscaleLogin === null
+          ? ""
+          : ` The Tailscale login ${tailscaleLogin} will be linked to your FleetFrog account, so check that it's yours.`),
     };
   }
 
@@ -94,7 +104,7 @@ function confirmation(method: Method, settings: AuthSettingsView, pending: boole
 
 export const MethodDialog = Html.component({
   name: "MethodDialog",
-  props: Schema.Struct({ method: Method, settings: AuthSettingsView }),
+  props: Props,
   model: Schema.Struct({ pending: Schema.Boolean, failure: Schema.String }),
   message: Message,
   events: Events,
@@ -112,8 +122,8 @@ export const MethodDialog = Html.component({
             ),
     },
     view: (h, { pending, failure }) => {
-      const { method, settings } = h.props;
-      const { title, label, body } = confirmation(method, settings, pending);
+      const { method } = h.props;
+      const { title, label, body } = confirmation(h.props, pending);
       const activate = method === "ActivateProvider";
       const buttons = "flex flex-wrap justify-end gap-3";
 

@@ -4,7 +4,6 @@ import { HttpServerRequest } from "effect/http";
 import { Email } from "@fleetfrog/protocol/domain/user";
 
 import { tailscaleIdentity } from "../http/serveSocket.ts";
-import { UserStore } from "./userStore.ts";
 
 export class TailscaleRejected extends Schema.TaggedError<
   TailscaleRejected,
@@ -15,7 +14,7 @@ export class TailscaleRejected extends Schema.TaggedError<
 
 const decodeEmail = Schema.decodeUnknownOption(Email);
 
-export const tailnetAccount = Effect.fnUntraced(function* (options: { readonly admin: boolean }) {
+export const tailnetIdentity = Effect.gen(function* () {
   const request = yield* HttpServerRequest.HttpServerRequest;
   const identity = tailscaleIdentity(request);
 
@@ -23,24 +22,12 @@ export const tailnetAccount = Effect.fnUntraced(function* (options: { readonly a
     return yield* new TailscaleRejected({ reason: "NoIdentity" });
   }
 
-  const { name } = identity.value;
-  const tailnetLogin = identity.value.login;
-  const email = decodeEmail(tailnetLogin);
+  const { login, name } = identity.value;
+  const email = decodeEmail(login);
 
   if (Option.isNone(email)) {
     return yield* new TailscaleRejected({ reason: "InvalidEmail" });
   }
 
-  return yield* UserStore.use((users) =>
-    users.signInFromTailscale({
-      login: tailnetLogin,
-      email: email.value,
-      name,
-      admin: options.admin,
-    }),
-  ).pipe(
-    Effect.catchTag("EmailTaken", () =>
-      Effect.fail(new TailscaleRejected({ reason: "EmailTaken" })),
-    ),
-  );
+  return { login, name, email: email.value };
 });
