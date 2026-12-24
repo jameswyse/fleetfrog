@@ -739,6 +739,48 @@ test(
 );
 
 test(
+  "a search between two days finds what was said then, whenever the session started",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const valveAt = (at: string | null) => ({ ...say("Open the valve"), at });
+
+      const [long, , timeless] = yield* record([
+        {
+          at: "2026-09-01T00:00:00Z",
+          events: [
+            valveAt("2026-09-01T23:59:59.999Z"),
+            valveAt("2026-09-02T00:00:00.000Z"),
+            valveAt("2026-09-02T23:59:59.999Z"),
+            valveAt("2026-09-03T00:00:00.000Z"),
+          ],
+        },
+        { at: "2026-09-04T00:00:00Z", events: [valveAt(null)] },
+        { at: "2026-09-02T08:00:00Z", events: [valveAt(null)] },
+        { at: null, events: [valveAt(null)] },
+      ]);
+
+      const day = { from: "2026-09-02T00:00:00.000Z", to: "2026-09-03T00:00:00.000Z" };
+
+      const found = (search: Partial<HistoryRead["Search"]>) =>
+        reader
+          .client("Search", { text: "valve", ...day, ...search })
+          .pipe(Effect.map(({ hits }) => hits.map(({ session, ordinal }) => [session, ordinal])));
+
+      assert.deepEqual<unknown>(yield* found({}), [
+        [timeless, 1],
+        [long, 2],
+        [long, 3],
+      ]);
+      assert.deepEqual<unknown>(yield* found({ session: long, order: "newest" }), [
+        [long, 3],
+        [long, 2],
+      ]);
+    }),
+  ),
+);
+
+test(
   "search inside one session can start from the newest match",
   liveEffect(() =>
     Effect.gen(function* () {

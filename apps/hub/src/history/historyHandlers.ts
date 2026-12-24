@@ -13,6 +13,7 @@ import { ProjectStore } from "../projects/projectStore.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { readActivity } from "./activity/readActivity.ts";
+import { readFailedCalls } from "./activity/readFailedCalls.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
@@ -88,6 +89,12 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
         knownTimeZone(input.timeZone).pipe(
           Effect.flatMap((timeZone) =>
             read((reader) => readActivity(reader, { ...input, timeZone })),
+          ),
+        ),
+      FailedCalls: (input) =>
+        knownTimeZone(input.timeZone).pipe(
+          Effect.flatMap((timeZone) =>
+            read((reader) => readFailedCalls(reader, { ...input, timeZone })),
           ),
         ),
       Search: (input) => read((reader) => searchHistory(reader, input)),

@@ -7,6 +7,7 @@ import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { containsText } from "./searchText.ts";
+import { recordedAt } from "./sessionHeader.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -45,8 +46,7 @@ const markWriters = Effect.fnUntraced(function* ({ owner, calls, saves }: Search
       from client_saves s where s.owner=${owner} and ${saves}
         and char_length(${withoutEscapes(sql, sql`s.text`)})>=${shortestText}
     ), calls as materialized (
-      select e.id,e.body,case when pg_input_is_valid(e.details::json->>'at','timestamptz')
-        then (e.details::json->>'at')::timestamptz end as at
+      select e.id,e.body,${recordedAt(sql, "e")} as at
       from history_sessions h join history_events e using(owner,session)
       where h.owner=${owner} and e.kind='call' and e.ordinal<h.events and ${calls}
         and exists(select 1 from saves)

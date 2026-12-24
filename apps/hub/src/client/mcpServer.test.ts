@@ -646,7 +646,17 @@ test(
       assert.equal(structuredContent, undefined);
 
       const offered = new Set(tools.map(({ name }) => name));
-      const otherTerms = new Set(["fleetfrog-cli", "confirmed", "problem", "person", "at"]);
+
+      const otherTerms = new Set([
+        "fleetfrog-cli",
+        "confirmed",
+        "problem",
+        "person",
+        "at",
+        "from",
+        "to",
+      ]);
+
       const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);
 
       assert.deepEqual(

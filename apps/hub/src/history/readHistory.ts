@@ -19,7 +19,7 @@ import { findNewestMatches, listedAfter, matchRows, newestFirst } from "./newest
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { containsText, inSessions, matchedText, runSearch } from "./searchText.ts";
-import { isoTime, startedBy } from "./sessionHeader.ts";
+import { isoTime, recordedAt, startedBy } from "./sessionHeader.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
 import { visibleHistory } from "./visibleHistory.ts";
@@ -53,6 +53,8 @@ export const searchHistory = Effect.fnUntraced(function* (
     saidBy: speaker,
     project,
     session,
+    from,
+    to,
     order,
     before,
     limit = historyPageSize,
@@ -67,8 +69,17 @@ export const searchHistory = Effect.fnUntraced(function* (
   const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
   const { offset, snippet } = matchedText(sql, text);
 
+  const between = (first: Statement.Fragment, last: Statement.Fragment) =>
+    sql.and([
+      ...(from === undefined ? [] : [sql`${last}>=${from}::timestamptz`]),
+      ...(to === undefined ? [] : [sql`${first}<${to}::timestamptz`]),
+    ]);
+
+  const at = recordedAt(sql, "e");
+  const saidThen = sql`coalesce(${between(at, at)},true)`;
+
   const visible = sql`${yield* visibleHistory(reader, project === undefined ? project : [project])}
-    and ${said.sessions} ${session ? sql`and s.session=${session}` : sql``}`;
+    and ${said.sessions} and ${between(sql`s.started_at`, sql`s.active_at`)} ${session ? sql`and s.session=${session}` : sql``}`;
 
   const [, resumed, passed] = before?.split("/") ?? [];
   const sessions = before ? listedAfter(sql, { before, order: "started" }, sql`true`) : sql`true`;
@@ -103,7 +114,8 @@ export const searchHistory = Effect.fnUntraced(function* (
   const findIn = Effect.fnUntraced(function* (chosen: typeof session) {
     if (chosen) {
       const hits = yield* readHits(sql`(select e.session,e.ordinal from history_events e
-        where e.owner=${reader.owner} and ${inSessions(sql, [chosen], text)} and ${containsText(sql, text)})`);
+        where e.owner=${reader.owner} and ${inSessions(sql, [chosen], text)} and ${containsText(sql, text)}
+          and ${saidThen})`);
 
       return { found: hits, stoppedAfter: null };
     }
@@ -115,7 +127,10 @@ export const searchHistory = Effect.fnUntraced(function* (
       isEarlierCopy: isEarlierCopy(sql, reader, "s"),
       shownFromEarlierCopy: inNoLaterCopy(sql, reader),
       order: "started",
-      remaining: { sessions, events: sql`${unread(sql`e.ordinal`)} and ${said.events("e")}` },
+      remaining: {
+        sessions,
+        events: sql`${unread(sql`e.ordinal`)} and ${saidThen} and ${said.events("e")}`,
+      },
       matchesPerSession: limit + 1,
       limit: limit + 1,
     });

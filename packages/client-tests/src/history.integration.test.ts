@@ -308,17 +308,19 @@ test(
         yield* mcpHistory;
 
       const sessions = query("history-sessions", { project });
-      const search = query("history-search", { text, project });
+      const search = query("history-search", { text, project, from: "2026-01-01" });
       const read = query("history-session", { session: key.session, from: 2, offset: 8192 });
       const totals = query("history-usage", {});
+      const failures = query("history-failures", { project });
+      const requests = [sessions, search, read, totals, failures];
 
-      for (const request of [sessions, search, read, totals]) {
+      for (const request of requests) {
         assert(!(yield* request).isError);
       }
 
       yield* setSessionAccess(owner, reader.id, false);
 
-      for (const request of [sessions, search, read, totals]) {
+      for (const request of requests) {
         const denied = yield* request;
         assert(denied.isError);
         assert.contains(JSON.stringify(denied), "Denied");
