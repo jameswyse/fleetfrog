@@ -6,6 +6,8 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
 
+import { CountItems } from "../library/libraryQueries.ts";
+import { noText } from "../sessions/sessionList.ts";
 import { projectTabNames, ProjectTab } from "./projectTabs.ts";
 import { ReadProblems, recordsOf } from "./recordQueries.ts";
 
@@ -27,6 +29,10 @@ export const ProjectTabBar = Html.component({
       query: ReadProblems,
       args: ({ props: { owner, projectId } }) => ({ owner, projectId }),
     },
+    library: {
+      query: CountItems,
+      args: ({ props: { owner } }) => ({ owner, text: noText }),
+    },
   },
 })
   .make({
@@ -35,10 +41,16 @@ export const ProjectTabBar = Html.component({
     view: (h) => {
       const { projectId, current, repositories, inEditor } = h.props;
       const problems = loadedValue(h.queries.problems);
+      const library = loadedValue(h.queries.library);
 
       const totals: Partial<Record<ProjectTab, number | null>> = {
         problems: problems?.filter(({ status }) => status === "open").length ?? null,
         repositories,
+        library:
+          library &&
+          library
+            .filter(({ project }) => project === projectId)
+            .reduce((sum, { items }) => sum + items, 0),
       };
 
       return PageTabs(h, {
@@ -60,4 +72,4 @@ export const ProjectTabBar = Html.component({
       });
     },
   })
-  .pipe(Component.provide(ReadProblems.layer));
+  .pipe(Component.provide([ReadProblems.layer, CountItems.layer]));

@@ -205,7 +205,18 @@ export function itemFiles<M>(
   );
 }
 
-export function itemVersions<M>(h: Html.H<M>, item: LibraryItem, search: OpenedFrom) {
+export function itemVersions<M, R>(
+  h: Html.H<M>,
+  {
+    item,
+    search,
+    action,
+  }: {
+    readonly item: LibraryItem;
+    readonly search: OpenedFrom;
+    readonly action: View.Input<M, R>;
+  },
+) {
   const versions = item.versions.toSorted((left, right) => right.version - left.version);
 
   return h.section
@@ -213,12 +224,17 @@ export function itemVersions<M>(h: Html.H<M>, item: LibraryItem, search: OpenedF
     .attr("aria-labelledby", "library-versions")
     .class(card)
     .children(
-      h.h2
-        .attr("id", "library-versions")
-        .class(heading)
+      h.div
+        .class("flex items-center justify-between gap-2 pe-2")
         .children(
-          "Versions",
-          h.span.class(headingCount).children(versions.length.toLocaleString()),
+          h.h2
+            .attr("id", "library-versions")
+            .class(heading)
+            .children(
+              "Versions",
+              h.span.class(headingCount).children(versions.length.toLocaleString()),
+            ),
+          action,
         ),
       h.ol.class(listScroller).children(
         versions.map(({ version, savedAt, size, filesMissing, results }, index) => {

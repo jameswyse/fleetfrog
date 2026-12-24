@@ -11,7 +11,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { describeFailure, unavailableReasons } from "../libraryFailure.ts";
-import { CountItems, ListItems } from "../libraryQueries.ts";
+import { CountItems, ListItems, ReadItem, ReadNeighbours } from "../libraryQueries.ts";
 import { FileUpload, type FileUnreadable, type UploadInterrupted } from "./FileUpload.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
@@ -69,17 +69,31 @@ function describeRefusal(refusal: Refusal) {
     return "Projects aren’t available right now. Try again soon, or choose No project.";
   }
 
+  if (refusal._tag === "LibraryVersionOutOfDate") {
+    return `The latest version is now version ${refusal.latest}. Close this and check it before you add yours.`;
+  }
+
+  if (refusal._tag === "LibraryItemMissing") {
+    return "This item has been deleted. If it’s in the trash, restore it, then try again.";
+  }
+
   return refusal._tag === "LibraryUploadClosed"
     ? "The upload timed out. Try again."
     : describeFailure(refusal, "save this item");
 }
 
+const refreshed = Effect.all([
+  ListItems.invalidate(),
+  CountItems.invalidate(),
+  ReadItem.invalidate(),
+  ReadNeighbours.invalidate(),
+]);
+
 export class UploadItem extends Command.Service<UploadItem>()("Library/upload", {
   args: {
     owner: Schema.String,
     save: Id,
-    title: Schema.String,
-    project: Schema.NullOr(Id),
+    to: LibrarySave.fields.to,
     files: Schema.NonEmptyArray(Schema.File),
   },
   success: Upload,
@@ -95,14 +109,14 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
           .write(owner, ({ request }) => request((client) => client("CancelLibrarySave", { save })))
           .pipe(Effect.ignore({ log: "Debug" }));
 
-      return ({ owner, save, title, project, files }) =>
+      return ({ owner, save, to, files }) =>
         Stream.callback<Upload, never, Query.Cache>((queue) => {
           const [first, ...others] = files;
           const declare = ({ name, size }: File) => ({ path: name, size });
 
           const input: LibrarySave = {
             save,
-            to: { _tag: "New", title, project },
+            to,
             files: [declare(first), ...others.map(declare)],
           };
 
@@ -173,7 +187,7 @@ export class UploadItem extends Command.Service<UploadItem>()("Library/upload", 
               mayPass(refusal) ? Queue.offer(queue, Upload.Interrupted()) : Effect.void,
             ),
             Effect.retry({ schedule: reconnecting, while: mayPass }),
-            Effect.tap(() => Effect.all([ListItems.invalidate(), CountItems.invalidate()])),
+            Effect.ensuring(refreshed),
             Effect.onInterrupt(() => cancel(owner, save)),
             Effect.map((item) => Upload.Finished({ item })),
             Effect.catch((refusal: Refusal) =>

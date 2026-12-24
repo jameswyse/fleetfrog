@@ -31,7 +31,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces, noText } from "../sessions/sessionList.ts";
 import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
-import { AddItem } from "./adding/AddItem.ts";
+import { AddItem, Saving } from "./adding/AddItem.ts";
 import { cardGrid, libraryCard } from "./libraryCard.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { libraryFilterMenu } from "./libraryFilterMenu.ts";
@@ -440,10 +440,12 @@ export const LibraryOverview = Html.component({
             props: {
               owner: h.props.owner,
               largest: status?.maximumFileBytes ?? null,
-              project: chosenProject,
-              projects:
-                loadedValue(projects) &&
-                [...places.projects].map(([id, { name }]) => ({ id, name })),
+              saving: Saving.New({
+                project: chosenProject,
+                projects:
+                  loadedValue(projects) &&
+                  [...places.projects].map(([id, { name }]) => ({ id, name })),
+              }),
             },
             onEmit: {
               Closed: () => Message.ClosedAdd(),

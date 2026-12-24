@@ -30,6 +30,14 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
 });
 
+export const Saving = UiSchema.TaggedEnum({
+  New: {
+    project: Schema.NullOr(Id),
+    projects: Schema.NullOr(Schema.Array(Schema.Struct({ id: Id, name: Schema.String }))),
+  },
+  Version: { item: Id, expectedVersion: Schema.Int, severalFiles: Schema.Boolean },
+});
+
 const Events = UiSchema.TaggedEnum({ Closed: {}, Added: { item: Id } });
 
 const field =
@@ -57,8 +65,7 @@ export const AddItem = Html.component({
   props: Schema.Struct({
     owner: Schema.String,
     largest: Schema.NullOr(Schema.Int),
-    project: Schema.NullOr(Id),
-    projects: Schema.NullOr(Schema.Array(Schema.Struct({ id: Id, name: Schema.String }))),
+    saving: Saving,
   }),
   model: Schema.Struct({
     files: Files,
@@ -73,11 +80,11 @@ export const AddItem = Html.component({
   events: Events,
 })
   .make({
-    init: ({ props: { project } }) => ({
+    init: ({ props: { saving } }) => ({
       files: [],
       over: false,
       title: null,
-      project,
+      project: saving._tag === "New" ? saving.project : null,
       sent: null,
       interrupted: false,
       problem: null,
@@ -98,8 +105,7 @@ export const AddItem = Html.component({
       ChoseProject: ($, { project }) => $.evolve({ project }),
       Submitted: ($) => {
         const { files, sent } = $.model;
-        const { owner, largest, projects } = $.props;
-        const project = offered($.model.project, projects);
+        const { owner, largest, saving } = $.props;
         const [first, ...others] = files;
         const problem = whyNotReady(files, largest);
 
@@ -108,12 +114,23 @@ export const AddItem = Html.component({
         }
 
         const save = SecureRandom.uuidV4Unsafe();
-        const title = ($.model.title ?? titleFrom(files)).trim();
 
-        return $.evolve({ sent: 0, project, problem: null }).run(
-          Command.map(
-            UploadItem.make({ owner, save, title, project, files: [first, ...others] }),
-            (upload) => Message.Uploaded({ upload }),
+        const to = Saving.match(saving, {
+          New: ({ projects }) => ({
+            _tag: "New" as const,
+            title: ($.model.title ?? titleFrom(files)).trim(),
+            project: offered($.model.project, projects),
+          }),
+          Version: ({ item, expectedVersion }) => ({
+            _tag: "Version" as const,
+            item,
+            expectedVersion,
+          }),
+        });
+
+        return $.evolve({ sent: 0, problem: null }).run(
+          Command.map(UploadItem.make({ owner, save, to, files: [first, ...others] }), (upload) =>
+            Message.Uploaded({ upload }),
           ),
         );
       },
@@ -127,9 +144,8 @@ export const AddItem = Html.component({
       Closed: ($) => $.emit(Events.Closed()),
     },
     view: (h, { files, over, title, project, sent, interrupted, problem }) => {
-      const { largest, projects } = h.props;
-      const loading = project === null ? [] : [{ id: project, name: "Loading projects…" }];
-      const choices = projects ?? loading;
+      const { largest, saving } = h.props;
+      const action = saving._tag === "New" ? "Save item" : "Add version";
       const uploading = sent !== null;
       const size = totalSize(files);
       const refusals = describeProblems(files, largest);
@@ -158,6 +174,9 @@ export const AddItem = Html.component({
             .class("text-[0.8125rem] text-ink-muted")
             .children(
               h.span.class("pointer-coarse:hidden").children("Or drop them here. "),
+              saving._tag === "Version" &&
+                saving.severalFiles &&
+                "Include the files that haven’t changed. ",
               largest !== null && `Each file can be up to ${formatBytes(largest)}.`,
             ),
         );
@@ -198,43 +217,47 @@ export const AddItem = Html.component({
           }),
         );
 
-      const details = h.div
-        .key("details")
-        .class("grid gap-4 sm:grid-cols-2")
-        .children(
-          h.label.class("font-medium").children(
-            "Title",
-            h.input
-              .attrs({
-                name: "title",
-                required: files.length > 0 ? "" : undefined,
-                maxlength: String(longestTitle),
-                pattern: ".*\\S.*",
-                title: "Include at least one character that isn’t a space.",
-                autocomplete: "off",
-                dir: "auto",
-              })
-              .value(title ?? titleFrom(files))
-              .disabled(uploading)
-              .on("input", ({ value }) => Message.Named({ title: value }))
-              .class(field + " font-normal"),
-          ),
-          h.label.class("font-medium").children(
-            "Project",
-            Select(h, {
-              className: "mt-1.5 font-normal",
-              element: h.select
-                .attr("name", "project")
-                .value(offered(project, projects) ?? "")
+      const details = ({ projects }: Extract<typeof Saving.Type, { _tag: "New" }>) =>
+        h.div
+          .key("details")
+          .class("grid gap-4 sm:grid-cols-2")
+          .children(
+            h.label.class("font-medium").children(
+              "Title",
+              h.input
+                .attrs({
+                  name: "title",
+                  required: files.length > 0 ? "" : undefined,
+                  maxlength: String(longestTitle),
+                  pattern: ".*\\S.*",
+                  title: "Include at least one character that isn’t a space.",
+                  autocomplete: "off",
+                  dir: "auto",
+                })
+                .value(title ?? titleFrom(files))
                 .disabled(uploading)
-                .on("change", ({ value }) => Message.ChoseProject({ project: value || null })),
-              children: [
-                h.option.key("none").attr("value", "").children("No project"),
-                ...choices.map(({ id, name }) => h.option.key(id).attr("value", id).children(name)),
-              ],
-            }),
-          ),
-        );
+                .on("input", ({ value }) => Message.Named({ title: value }))
+                .class(field + " font-normal"),
+            ),
+            h.label.class("font-medium").children(
+              "Project",
+              Select(h, {
+                className: "mt-1.5 font-normal",
+                element: h.select
+                  .attr("name", "project")
+                  .value(offered(project, projects) ?? "")
+                  .disabled(uploading)
+                  .on("change", ({ value }) => Message.ChoseProject({ project: value || null })),
+                children: [
+                  h.option.key("none").attr("value", "").children("No project"),
+                  ...(
+                    projects ??
+                    (project === null ? [] : [{ id: project, name: "Loading projects…" }])
+                  ).map(({ id, name }) => h.option.key(id).attr("value", id).children(name)),
+                ],
+              }),
+            ),
+          );
 
       const progress = h.div
         .key("progress")
@@ -270,7 +293,7 @@ export const AddItem = Html.component({
 
       return Dialog(h, {
         key: "add-item",
-        title: "Save item",
+        title: action,
         open: true,
         onClose: Message.Closed(),
         dismissible: !uploading,
@@ -281,7 +304,7 @@ export const AddItem = Html.component({
             .children(
               picker,
               files.length > 0 && list,
-              details,
+              saving._tag === "New" && details(saving),
               progress,
               h.div.class("flex flex-wrap justify-end gap-2").children(
                 Button(h, {
@@ -293,7 +316,7 @@ export const AddItem = Html.component({
                   type: "submit",
                   disabled: uploading,
                   focusableWhenDisabled: true,
-                }).children("Save item"),
+                }).children(action),
               ),
             ),
         ],
