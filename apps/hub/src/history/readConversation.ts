@@ -37,16 +37,22 @@ const { repository, startedAt, activeAt, folder, title, reply, subagent, started
 
 const decodeHeaders = Schema.decodeUnknownEffect(
   Schema.NonEmptyArray(
-    Schema.Struct({ repository, startedAt, activeAt, folder, title, reply, subagent, startedBy }),
+    Schema.Struct({
+      repository,
+      startedAt,
+      activeAt,
+      folder,
+      title,
+      reply,
+      subagent,
+      startedBy,
+      activityVersion: SessionOutline.fields.activityVersion,
+    }),
   ),
 );
 
 const decodePrompts = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ ordinal: Schema.Int, body: Schema.String })),
-);
-
-const decodeCovered = Schema.decodeUnknownEffect(
-  Schema.Tuple([Schema.Struct({ covered: SessionOutline.fields.eventsWithActivity })]),
 );
 
 const decodeCount = Schema.decodeUnknownEffect(
@@ -141,10 +147,11 @@ export const readOutline = Effect.fnUntraced(function* (
   const { owner } = reader;
   const header = yield* openSession(reader, session);
 
-  const [about] = yield* sql`select s.repository,${sessionHeader(sql, reader)}
-    from retained_history_sessions s where s.owner=${owner} and s.session=${session}`.pipe(
-    Effect.flatMap(decodeHeaders),
-  );
+  const [{ activityVersion, ...about }] = yield* sql`select s.repository,
+      concat_ws(' ',a.activity_events,a.activity_chain) as "activityVersion",
+      ${sessionHeader(sql, reader)}
+    from retained_history_sessions s join history_sessions a using(owner,session)
+    where s.owner=${owner} and s.session=${session}`.pipe(Effect.flatMap(decodeHeaders));
 
   const prompts = yield* sql`select ordinal,${promptBody(sql)} as body
     from history_events where owner=${owner} and session=${session} and prompt
@@ -159,9 +166,6 @@ export const readOutline = Effect.fnUntraced(function* (
   );
 
   const { events, counted, cost } = yield* sessionTotals(reader, recordings);
-
-  const [{ covered }] = yield* sql`select activity_events as covered from history_sessions
-    where owner=${owner} and session=${session}`.pipe(Effect.flatMap(decodeCovered));
 
   const tokens =
     recordings.length === 1
@@ -181,7 +185,7 @@ export const readOutline = Effect.fnUntraced(function* (
     otherCopies: recordings.length - 1,
     earlierCopies: yield* describeEarlierCopies(reader, session),
     eventsWithSubagents: events,
-    eventsWithActivity: covered,
+    activityVersion,
     counted,
   };
 });

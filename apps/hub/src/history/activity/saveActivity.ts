@@ -116,7 +116,7 @@ export const saveActivity = Effect.fnUntraced(function* (
 
   const startsAgain = from.rows === 0 && to.reader >= stored.activity.reader;
 
-  if (!startsAgain && !isAt(stored.activity, from)) {
+  if (isAt(stored.activity, to) || (!startsAgain && !isAt(stored.activity, from))) {
     return Position.make({ position: stored.activity });
   }
 

@@ -383,7 +383,7 @@ export const SessionOutline = Schema.Struct({
     }),
   ),
   eventsWithSubagents: Count,
-  eventsWithActivity: Count,
+  activityVersion: Schema.String,
   counted: Schema.Boolean,
 });
 export type SessionOutline = typeof SessionOutline.Type;

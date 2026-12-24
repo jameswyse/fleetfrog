@@ -9,7 +9,7 @@ const exitCodes = [
   /^Exit code:? (-?\d+)/,
   /^(?:[A-Z][A-Za-z ]+: .*\n)*Process exited with code (-?\d+)/,
   /^Script completed\n(?:Wall time .*\n)?Output:\n+\{"chunk_id":"[^"]*","wall_time_seconds":[\d.]+,"exit_code":(-?\d+)/,
-  /(?:^|\n)\[exit code: (-?\d+)\]$/,
+  /(?:^|\n)\[exit code: (-?\d+)\]\s*$/,
 ];
 
 const failedOpening = /^(?:Script failed|apply_patch verification failed|<tool_use_error>)/;

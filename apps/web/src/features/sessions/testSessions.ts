@@ -191,7 +191,7 @@ function outline(session: ListedSession): SessionOutline {
     otherCopies: 0,
     earlierCopies: [],
     eventsWithSubagents: session.events,
-    eventsWithActivity: 0,
+    activityVersion: "4 a",
     counted: true,
   };
 }
@@ -291,7 +291,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const pausesSearches = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const addedBySubagent = yield* Ref.make(0);
-  const eventsWithActivity = yield* Ref.make(0);
+  const recordsFailure = yield* Ref.make(false);
   const helpers = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
   const steps = yield* Ref.make(orderedValves);
@@ -621,21 +621,21 @@ export const makeTestHub = Effect.fnUntraced(function* (
             cost: { known: 13.74, complete: false },
             counted: yield* Ref.get(counted),
             eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
-            eventsWithActivity: yield* Ref.get(eventsWithActivity),
+            activityVersion: (yield* Ref.get(recordsFailure)) ? "4 b" : "4 a",
           };
         }),
       ),
       Conversation: answer("Conversation", ({ session, from }) =>
         Effect.gen(function* () {
           yield* open(session);
-          const covered = yield* Ref.get(eventsWithActivity);
+          const isRecorded = yield* Ref.get(recordsFailure);
 
           const later = Array.from({ length: yield* Ref.get(added) }, (_, index) =>
             said(600 + index, "assistant", `Later reply ${index + 1}.`),
           );
 
           const described = conversation.map((entry) =>
-            entry.kind === "call" && entry.result !== null && entry.result < covered
+            entry.kind === "call" && isRecorded
               ? {
                   ...entry,
                   failure: { outcome: "failed" as const, exitCode: 2, recorded: true as const },
@@ -781,7 +781,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     pauseSearches: Ref.set(pausesSearches, true),
     addLidHelpers: (count: number) => Ref.set(helpers, count),
     addEvent: Ref.update(added, (count) => count + 1),
-    recordActivity: (events: number) => Ref.set(eventsWithActivity, events),
+    recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(

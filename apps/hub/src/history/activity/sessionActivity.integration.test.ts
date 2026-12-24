@@ -223,17 +223,43 @@ test(
 );
 
 test(
+  "an outcome recorded after its result was covered changes the session's outline",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, recording, reader, session, failures } = yield* uploaded;
+
+      const version = reader
+        .client("Outline", { session })
+        .pipe(Effect.map(({ activityVersion }) => activityVersion));
+
+      const saved = yield* history.activity(machineId, { ...recording, rows: work, chain: whole });
+      assert(saved._tag === "Position");
+      const before = yield* version;
+
+      const rows = [{ kind: "tool", key: "tap", event: tap, outcome: "cancelled" }] as const;
+      const late = { ...recording, from: saved.position, rows, chain: elsewhere };
+      yield* history.activity(machineId, late);
+
+      assert.match((yield* failures)[3], { outcome: "cancelled" });
+      assert.notEqual(yield* version, before);
+    }),
+  ),
+);
+
+test(
   "a newer reader replaces what an older one recorded, and an older one changes nothing",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { history, machineId, recording, stored } = yield* uploaded;
+      const { history, machineId, recording, stored, failures } = yield* uploaded;
       const newer = { reader: 2, events: 0, rows: 0, chain: "" };
       const rows = work.slice(0, 2);
       yield* history.activity(machineId, { ...recording, rows: work });
 
       const partial = { ...recording, from: newer, rows, events: 0 };
-      yield* history.activity(machineId, partial);
+      const saved = yield* history.activity(machineId, partial);
+      assert.deepEqual(yield* history.activity(machineId, partial), saved);
       assert.equal((yield* stored).length, work.length);
+      assert.deepEqual((yield* failures)[2], recordedLeaking);
 
       const current = yield* history.activity(machineId, { ...recording, from: newer, rows });
       assert.equal((yield* stored).length, rows.length);
