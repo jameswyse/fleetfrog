@@ -22,7 +22,8 @@ You can let people sign in through an OpenID Connect provider, such as Authentik
 
 1. In FleetFrog, open **Settings › Authentication › OpenID Connect** and copy the redirect URI.
 2. In your provider, create a confidential client that uses that redirect URI.
-3. Back in FleetFrog, enter the issuer URL, client ID and client secret, then save.
+3. Back in FleetFrog, enter the issuer URL, client ID, client secret and a name for the sign-in button, then save.
+4. In **Settings › Authentication**, turn on **OpenID Connect** and sign in through the provider with your admin account.
 
 People get an account the first time they sign in. If they already have one with the same email address, they keep it.
 
