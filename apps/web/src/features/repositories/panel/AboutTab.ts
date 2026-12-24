@@ -51,7 +51,7 @@ export function AboutTab<M>(
                   .class("text-sm text-ink-muted")
                   .children(
                     machine.info.githubCli._tag === "Unavailable"
-                      ? `Not available: the GitHub CLI (gh) isn't installed or signed in on ${machineLabel(machine)}.`
+                      ? `${machineLabel(machine)} can't compare this repo with GitHub, because the GitHub CLI (gh) isn't installed or signed in there.`
                       : "Not available: GitHub couldn't be reached on the last check.",
                   )
               : Facts(h, {

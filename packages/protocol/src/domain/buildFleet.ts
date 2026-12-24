@@ -4,6 +4,7 @@ import { repositoryKey } from "./repositoryIdentity.ts";
 
 import type { Checkout } from "./checkout.ts";
 import type { Fleet, Machine, MachineCheckout, Repository } from "./fleet.ts";
+import type { PullRequestReading } from "./github.ts";
 import type { MachineId } from "./machine.ts";
 import type { RepositoryKey } from "./repositoryIdentity.ts";
 
@@ -14,6 +15,7 @@ export interface FleetMachine {
 
 export interface FleetParts extends Omit<Fleet, "machines" | "repositories" | "archive"> {
   readonly machines: ReadonlyMap<MachineId, FleetMachine>;
+  readonly pullRequests: ReadonlyMap<RepositoryKey, PullRequestReading>;
 }
 
 export type GroupedCheckouts = Pick<Fleet, "repositories" | "archive">;
@@ -115,7 +117,10 @@ function groupRepositories(
     );
 }
 
-export function groupCheckouts(machines: FleetParts["machines"]): GroupedCheckouts {
+export function groupCheckouts({
+  machines,
+  pullRequests,
+}: Pick<FleetParts, "machines" | "pullRequests">): GroupedCheckouts {
   const checkouts = [...machines]
     .toSorted(([left], [right]) => Order.String(left, right))
     .flatMap(([machineId, machine]) =>
@@ -132,7 +137,13 @@ export function groupCheckouts(machines: FleetParts["machines"]): GroupedCheckou
       labels,
     );
 
-  return { repositories: placedIn("Repositories"), archive: placedIn("Archive") };
+  const repositories = placedIn("Repositories").map((repository) => {
+    const github = pullRequests.get(repository.key);
+
+    return github === undefined ? repository : { ...repository, github };
+  });
+
+  return { repositories, archive: placedIn("Archive") };
 }
 
 const pairingOrder = Order.combine(
@@ -141,8 +152,8 @@ const pairingOrder = Order.combine(
 );
 
 export function buildFleet(
-  { machines, ...settings }: FleetParts,
-  grouped = groupCheckouts(machines),
+  { machines, pullRequests, ...settings }: FleetParts,
+  grouped = groupCheckouts({ machines, pullRequests }),
 ): Fleet {
   return {
     ...settings,

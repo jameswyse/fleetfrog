@@ -1,4 +1,5 @@
 import { summariseCheckout } from "./checkoutSummary.ts";
+import { pullRequestFor } from "./githubSummary.ts";
 
 import type { MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -50,7 +51,10 @@ function problemOf(summaries: ReadonlyArray<CheckoutSummary>) {
     : null;
 }
 
-export function summariseCell(entries: ReadonlyArray<MachineCheckout>): CellSummary | null {
+export function summariseCell(
+  entries: ReadonlyArray<MachineCheckout>,
+  github?: Repository["github"],
+): CellSummary | null {
   const sorted = entries.toSorted(
     (left, right) =>
       Number(!isMain(left)) - Number(!isMain(right)) ||
@@ -88,29 +92,21 @@ export function summariseCell(entries: ReadonlyArray<MachineCheckout>): CellSumm
     worktrees: sorted.filter((entry) => !isMain(entry)).length,
     clones: sorted.filter(isMain).length,
     pullRequests: new Set(
-      read.flatMap(({ pullRequest }) => (pullRequest === null ? [] : [pullRequest.number])),
+      sorted.flatMap(({ checkout }) => {
+        const head = checkout.status._tag === "Read" ? checkout.status.git.head : null;
+
+        return head?._tag === "Branch"
+          ? (pullRequestFor(github, checkout, head.name)?.number ?? [])
+          : [];
+      }),
     ).size,
     problem: problemOf(summaries),
   };
 }
 
 export function cellFor(repository: Repository, machineId: MachineId): CellSummary | null {
-  return summariseCell(repository.checkouts.filter((entry) => entry.machineId === machineId));
-}
-
-export function openPullRequests(repository: Repository) {
-  const pulls = new Map(
-    repository.checkouts.flatMap(({ checkout }) =>
-      (checkout.github?.pullRequests ?? []).map((pull) => [pull.number, pull] as const),
-    ),
+  return summariseCell(
+    repository.checkouts.filter((entry) => entry.machineId === machineId),
+    repository.github,
   );
-
-  return [...pulls.values()].toSorted((left, right) => right.number - left.number);
-}
-
-export function latestGithub(repository: Repository) {
-  return repository.checkouts
-    .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
-    .toSorted((left, right) => right.checkedAt.epochMilliseconds - left.checkedAt.epochMilliseconds)
-    .at(0);
 }

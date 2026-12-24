@@ -10,6 +10,7 @@ const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Oidc",
   "LibrarySettings",
   "BackupSettings",
+  "GithubSettings",
   "SessionSettings",
 ];
 

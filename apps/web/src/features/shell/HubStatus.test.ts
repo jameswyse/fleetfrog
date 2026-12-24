@@ -140,3 +140,15 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a GitHub token that stopped working is reported with the way to replace it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* status({ machines: [], githubTokenRejected: true });
+
+      yield* play.click(button("GitHub token not accepted"));
+      assert.equal(play.root.get(link(/token/)).attrs?.href, "/settings/github");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
