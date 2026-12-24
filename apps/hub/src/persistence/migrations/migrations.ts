@@ -59,6 +59,7 @@ import { unusedIndexes } from "./0058_unusedIndexes.ts";
 import { sessionReplacements } from "./0059_sessionReplacements.ts";
 import { boatConnection } from "./0060_boatConnection.ts";
 import { piSessions } from "./0061_piSessions.ts";
+import { eachProgram } from "./0062_eachProgram.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -122,4 +123,5 @@ export const migrations = {
   "0059_sessionReplacements": sessionReplacements,
   "0060_boatConnection": boatConnection,
   "0061_piSessions": piSessions,
+  "0062_eachProgram": eachProgram,
 };

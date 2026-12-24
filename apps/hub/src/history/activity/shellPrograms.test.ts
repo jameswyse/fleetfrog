@@ -1,0 +1,127 @@
+import { assert, describe, test } from "ubqtest";
+
+import { shellPrograms } from "./shellPrograms.ts";
+
+const bash = (command: string) => shellPrograms("Bash", JSON.stringify({ command }));
+
+describe("a shell command counts under each program it runs", () => {
+  const commands = [
+    ["git status --short", ["git status"]],
+    ["cd /home/me/farm && pnpm test", ["pnpm test"]],
+    [
+      "cd '/home/my farm'; NODE_ENV=test TOKEN=$(cat a | head) pnpm test 2>&1 | tail -5",
+      ["pnpm test"],
+    ],
+    ["sudo -E timeout 30s /usr/bin/docker ps", ["docker ps"]],
+    ["git add . && \\\n  git commit -m 'fix; rm -rf the pond && more'", ["git add", "git commit"]],
+    ["git commit -m \"$(cat <<'EOF'\nfeat: npm run (all)\nEOF\n)\"", ["git commit"]],
+    ["cat <<EOF > notes.md\nnpm install\ncargo build\nEOF\ncat notes.md", ["cat"]],
+    ["for f in *.ts; do rg valve $f; done", ["rg"]],
+    ["if [ -f a ]; then pnpm build; fi # git push", ["pnpm build"]],
+    ["pnpm build; echo done", ["pnpm build"]],
+    ["echo done", ["echo"]],
+    ["bash -lc 'cd pond && cargo build'", ["cargo build"]],
+    ["(cd pond && make) &", ["make"]],
+    ["pnpm test &> log.txt", ["pnpm test"]],
+    ["pnpm build && git push", ["pnpm build", "git push"]],
+    ["ls\ncargo test; ls", ["ls", "cargo test"]],
+    ["git log | rg valve", ["git log", "rg"]],
+    ["git log |\n  rg valve", ["git log", "rg"]],
+    ["pnpm test |\n  tail -5", ["pnpm test"]],
+    ["pnpm test |& sort | uniq -c | /usr/bin/head", ["pnpm test"]],
+  ] as const;
+
+  for (const [index, [command, programs]] of commands.entries()) {
+    test(`command ${index} runs ${programs.join(" and ")}`, () => {
+      assert.deepEqual(bash(command), programs);
+    });
+  }
+});
+
+test("a subcommand is found after the options in front of it", () => {
+  assert.deepEqual(bash("git -C /pond -c core.pager=cat push origin main"), ["git push"]);
+  assert.deepEqual(bash('pnpm --filter "@pond/pump" test'), ["pnpm test"]);
+  assert.deepEqual(bash("gh pr merge 7"), ["gh pr"]);
+  assert.deepEqual(bash("npm ci --ignore-scripts"), ["npm ci"]);
+  assert.deepEqual(bash("git -C status push && pnpm --filter=test build"), [
+    "git push",
+    "pnpm build",
+  ]);
+  assert.deepEqual(bash("npm -w build test; pnpm -w --reporter dot build"), [
+    "npm test",
+    "pnpm build",
+  ]);
+  assert.deepEqual(bash("git help push; pnpm vitest run"), ["git", "pnpm"]);
+});
+
+test("a name that isn't well known counts as other or is left out, so it's never stored", () => {
+  for (const command of [
+    "SECRET=hunter2 ./deploy.sh --user carol",
+    "/home/carol/bin/acme-payroll",
+    "$RUNNER test",
+    '"unclosed',
+    "",
+    "A=1",
+  ]) {
+    assert.deepEqual(bash(command), ["other"]);
+  }
+
+  assert.deepEqual(shellPrograms("Bash", "not json"), ["other"]);
+  assert.deepEqual(bash("pnpm run deploy-acme"), ["pnpm run"]);
+  assert.deepEqual(bash("git acme-payroll"), ["git"]);
+});
+
+test("each agent's way of writing a command is read", () => {
+  const cases = [
+    ["exec_command", { cmd: "rg valve", workdir: "/pond" }],
+    ["shell", { command: ["bash", "-lc", "cd pond && rg valve"] }],
+    ["shell", { command: ["rg", "valve pump"] }],
+  ] as const;
+
+  for (const [tool, input] of cases) {
+    assert.deepEqual(shellPrograms(tool, JSON.stringify(input)), ["rg"]);
+  }
+
+  assert.deepEqual(
+    shellPrograms("exec", 'await tools.exec_command({ cmd: "rg \\"valve\\" src", yield: 1 });'),
+    ["rg"],
+  );
+  assert.deepEqual(
+    shellPrograms(
+      "exec",
+      "tools.exec_command({workdir:'/pond',cmd:`rg a`});tools.exec_command({cmd:'git log'})",
+    ),
+    ["rg", "git log"],
+  );
+  assert.deepEqual(
+    shellPrograms("exec", 'tools.exec_command({cmd:"rg a"});tools.mcp__pond__pump({command:"on"})'),
+    ["rg"],
+  );
+  assert.deepEqual(
+    shellPrograms(
+      "exec",
+      'const cmds = ["git log"]; cmds.map((cmd) => tools.exec_command({ cmd }))',
+    ),
+    ["other"],
+  );
+});
+
+test("a call that runs no shell command has no program", () => {
+  assert.deepEqual(shellPrograms("Read", JSON.stringify({ file_path: "git" })), []);
+  assert.deepEqual(shellPrograms("exec", "await tools.update_plan({})"), []);
+
+  const patch = '+  tools.exec_command({ cmd: "rg valve" })\n'.repeat(500);
+  assert.deepEqual(shellPrograms("exec", `await tools.apply_patch(${JSON.stringify(patch)})`), []);
+  assert.deepEqual(
+    shellPrograms("exec", 'await tools.mcp__pond__pump({ command: "start", controller: "shell" })'),
+    [],
+  );
+});
+
+test("a long command that never closes what it opens is still read", () => {
+  for (const part of ['"$(', "bash -c '", "((", "<<A "]) {
+    assert.deepEqual(bash(`git log ${part.repeat(1500)}`), ["git log"]);
+  }
+
+  assert.deepEqual(shellPrograms("exec", "exec_command({cmd: `".repeat(500)), ["other"]);
+});

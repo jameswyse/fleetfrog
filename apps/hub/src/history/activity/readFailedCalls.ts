@@ -49,12 +49,12 @@ export const readFailedCalls = Effect.fnUntraced(function* (
 
   const [page] = yield* sql`with page as (
       select s.owner,s.session,s.title,s.tool as agent,s.project,s.machine,s.numbering,
-        c.ordinal,c.at,c.model,c.tool,c.program,c.outcome
+        c.ordinal,c.at,c.model,c.tool,c.programs,c.outcome
       from ${from} where ${areChosen} and ${older} and ${mentioned}
       order by ${newestFirst} limit ${limit + 1}
     ), described as (
       select c.session,c.title,c.agent,c.project,c.machine,c.numbering,c.ordinal,
-        ${isoTime(sql, sql`c.at`)} as at,c.model,c.tool,c.program,${callSummary(sql)} as input,
+        ${isoTime(sql, sql`c.at`)} as at,c.model,c.tool,c.programs,${callSummary(sql)} as input,
         c.outcome,recorded."exitCode",recorded.error,result.output
       from page c join history_events e using(owner,session,ordinal)
         left join lateral (

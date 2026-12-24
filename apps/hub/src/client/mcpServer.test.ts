@@ -537,6 +537,9 @@ test(
       assert.match(refusedTurns, /by: Expected/);
       assert.match(refusedTurns, /program: Not an argument/);
 
+      const twice = yield* refusal("history-activity", { by: "program", split: "program" });
+      assert.match(twice, /split to differ from by/);
+
       assert.match(yield* refusal("read", { projectId: "private" }), /projectId: .*UUID/);
       assert.match(yield* refusal("read", {}), /projectId: Required/);
       assert.match(yield* refusal("locate", { remote: "acme/shop" }), /remote: .*github\.com/);
