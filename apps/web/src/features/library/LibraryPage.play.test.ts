@@ -297,8 +297,16 @@ test(
           result: { record: `result-${index}`, title: `${title} works`, version: 1, confirmed },
         });
 
+      const valve = about(3, "Valve", true);
+      const [newest, ...earlier] = valve.versions;
+      const claim = { record: "claim", title: "Valve leaks", version: 2, confirmed: false };
+
       const { play, preferences } = yield* openPage(AppRoute.Library(), {
-        items: [about(1, "Pump", true), about(2, "Seed", false)],
+        items: [
+          about(1, "Pump", true),
+          about(2, "Seed", false),
+          { ...valve, versions: [{ ...newest, results: [claim] }, ...earlier] },
+        ],
       });
 
       yield* SubscriptionRef.update(preferences.state, (current) => ({
@@ -310,6 +318,10 @@ test(
       assert.contains(
         Locator.textOf(play.root.get(link("Pump"))),
         "Confirmed result: Pump works for v1",
+      );
+      assert.contains(
+        Locator.textOf(play.root.get(link("Valve"))),
+        "Confirmed result: Valve works for v1",
       );
       assert(!/result/i.test(Locator.textOf(play.root.get(link("Seed")))));
     }).pipe(Effect.provide(TestHost.layer())),

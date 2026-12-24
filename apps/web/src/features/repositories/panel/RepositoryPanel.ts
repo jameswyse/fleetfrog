@@ -63,7 +63,8 @@ export const RepositoryPanel = Html.component({
           fleet,
           admin,
           expanded,
-          onSelect,
+          onSelect: (value, summarySection) =>
+            emitted(PanelEvents.Selected({ ...value, summarySection })),
           onExpand: (section) => Message.Expanded({ section }),
           onClose: summary ? onClose : null,
         }),

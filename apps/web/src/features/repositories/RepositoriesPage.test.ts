@@ -20,7 +20,12 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, machine, repository } from "../actions/testActionTargets.ts";
 import { RepositoryPanel } from "./panel/RepositoryPanel.ts";
-import { EscapeSelection, RepositoriesPage, RestoreFocus } from "./RepositoriesPage.ts";
+import {
+  EscapeSelection,
+  RepositoriesPage,
+  RestoreFocus,
+  ScrollToCell,
+} from "./RepositoriesPage.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
@@ -102,6 +107,7 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
   assert.deepEqual(scene.pending.at(-1)?.command.args, {
     selection: { repository: repository.key, machine: null },
     inSummary: true,
+    section: null,
   });
   scene.keepPending(RestoreFocus);
   scene.childEmit(RepositoryPanel, "panel", { _tag: "Closed" });
@@ -125,6 +131,44 @@ test("returning from a full-screen checkout restores the previous cell on histor
   assert.deepEqual(scene.pending[0]?.command.args, {
     selection: { repository: repository.key, machine: machine.id },
     inSummary: false,
+    section: null,
+  });
+});
+
+test("closing a repository returns to the summary section it was opened from, or to the grid", () => {
+  const grid = AppRoute.Repositories({ search: {} });
+  const selection = { repository: repository.key, machine: machine.id };
+
+  const opened = AppRoute.Repositories({
+    search: { repo: selection.repository, machine: selection.machine },
+  });
+
+  const scene = HtmlScene.start(RepositoriesPage, { route: grid })
+    .loaded("hub", live)
+    .loaded("layout", defaultRepositoryLayout)
+    .loaded("session", { ...session, _tag: "Open" })
+    .childEmit(RepositoryPanel, "panel", {
+      _tag: "Selected",
+      ...selection,
+      summarySection: "toPush",
+    });
+
+  scene.keepPending(Router.PatchSearch).keepPending(ScrollToCell);
+  scene.props({ route: opened }).expectMount(EscapeSelection({})).props({ route: grid });
+  assert.deepEqual(scene.pending.at(-1)?.command.args, {
+    selection,
+    inSummary: true,
+    section: "toPush",
+  });
+  scene.keepPending(RestoreFocus);
+
+  scene.childEmit(RepositoryGrid, "grid", { _tag: "Selected", selection });
+  scene.keepPending(Router.PatchSearch).keepPending(ScrollToCell);
+  scene.props({ route: opened }).expectMount(EscapeSelection({})).props({ route: grid });
+  assert.deepEqual(scene.pending.at(-1)?.command.args, {
+    selection,
+    inSummary: false,
+    section: null,
   });
 });
 

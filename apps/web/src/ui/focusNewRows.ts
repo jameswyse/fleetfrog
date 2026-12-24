@@ -3,9 +3,11 @@ import { Component, Mount } from "effect/ui";
 
 const rowControls = "li :is(a[href], button)";
 
-function firstRowAfter(last: HTMLElement, list: HTMLElement) {
+function firstRowAfter(last: HTMLElement | undefined, list: HTMLElement) {
   const next = [...list.querySelectorAll<HTMLElement>(rowControls)].find(
-    (control) => last.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING,
+    (control) =>
+      last === undefined ||
+      last.compareDocumentPosition(control) & Node.DOCUMENT_POSITION_FOLLOWING,
   );
 
   return next?.closest("li")?.querySelector<HTMLElement>("a[href]") ?? next;
@@ -34,15 +36,15 @@ export const focusNewRows = Mount.make("FocusNewRows", {}, (more: HTMLElement) =
       return () => {
         listeners.abort();
 
-        if (list === null || last === undefined || !more.contains(document.activeElement)) {
+        const clicked = list;
+
+        if (clicked === null || !more.contains(document.activeElement)) {
           return;
         }
 
-        const next = firstRowAfter(last, list) ?? last;
-
         requestAnimationFrame(() => {
           if (document.activeElement === document.body) {
-            next.focus();
+            (firstRowAfter(last, clicked) ?? last)?.focus();
           }
         });
       };

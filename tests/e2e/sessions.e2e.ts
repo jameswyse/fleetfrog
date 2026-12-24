@@ -31,6 +31,23 @@ function recordCodexSession(directory: string, { prompt, reply } = recorded) {
   );
 }
 
+function recordCodexSessions(directory: string, count: number) {
+  const folder = path.join(directory, ".codex/sessions");
+  mkdirSync(folder, { recursive: true });
+  const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
+
+  for (let index = 1; index <= count; index += 1) {
+    const id = `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`;
+    writeFileSync(
+      path.join(folder, `rollout-${id}.jsonl`),
+      log
+        .replaceAll("/orchard/api", fixturePaths(directory).clean)
+        .replaceAll("0f8fad5b-d9cb-469f-a165-70867728950e", id)
+        .replace(recorded.prompt, `Prune row ${index}.`),
+    );
+  }
+}
+
 async function waitUntilCollected(browser: Browser, session: Locator) {
   await expect(async () => {
     await browser.reload();
@@ -80,6 +97,22 @@ testOwner(
     const output = screen.getByRole("region", { name: "Output" });
     const match = output.getByText("Result_50%/end.ts", { exact: true });
     await expect(match).toBeInViewport();
+  },
+);
+
+testOwner(
+  "[deterministic] the last page of sessions takes keyboard focus to its first new row",
+  async ({ fleet, browser, screen }) => {
+    const onePage = 50;
+    recordCodexSessions(fleet.directory, onePage + 2);
+    await browser.goto(`${fleet.url}/sessions`);
+    const more = screen.getByRole("button", { name: /^Show more sessions/ });
+    await waitUntilCollected(browser, more);
+    const rows = screen.getByRole("link", { name: /Prune row/ });
+    await expect(rows).toHaveCount(onePage);
+    await more.press("Enter");
+    await expect(rows).toHaveCount(onePage + 2);
+    await expect(rows.nth(onePage)).toBeFocused();
   },
 );
 

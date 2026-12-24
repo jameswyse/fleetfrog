@@ -16,6 +16,7 @@ const ExpandableList = Html.component({
     listClassName: Schema.String,
     footerClassName: Schema.String,
     initialExpanded: Schema.Boolean,
+    movesFocus: Schema.Boolean,
   }),
   slots: ["first", "rest"],
   model: Schema.Boolean,
@@ -25,15 +26,14 @@ const ExpandableList = Html.component({
   init: ({ props }) => props.initialExpanded,
   update: ($, event) => $.set(true).emit(event),
   view: (h, expanded) => {
-    const { length, total, noun, listClassName, footerClassName } = h.props;
+    const { length, total, noun, listClassName, footerClassName, movesFocus } = h.props;
 
     return h.div.class("contents").children(
       h.ul.class(listClassName).children(h.slots.first, expanded && h.slots.rest),
       !expanded && length > limit
-        ? h.button
+        ? (movesFocus ? h.button.onMount(focusNewRows({})) : h.button)
             .attr("type", "button")
             .on("click", Expanded.Expanded())
-            .onMount(focusNewRows({}))
             .class(
               `mt-2 text-sm text-accent-text underline-offset-2 hover:underline ${footerClassName}`,
             )
@@ -57,6 +57,7 @@ export function ShortList<M, Item>(
     listClassName = "space-y-1",
     footerClassName = "",
     initialExpanded = false,
+    movesFocus = false,
     onExpand,
   }: {
     readonly key: string;
@@ -67,12 +68,21 @@ export function ShortList<M, Item>(
     readonly listClassName?: string;
     readonly footerClassName?: string;
     readonly initialExpanded?: boolean;
+    readonly movesFocus?: boolean;
     readonly onExpand?: M;
   },
 ) {
   return ExpandableList(h, {
     key,
-    props: { length: items.length, total, noun, listClassName, footerClassName, initialExpanded },
+    props: {
+      length: items.length,
+      total,
+      noun,
+      listClassName,
+      footerClassName,
+      initialExpanded,
+      movesFocus,
+    },
     ...(onExpand !== undefined && { onEmit: () => onExpand }),
     slots: { first: items.slice(0, limit).map(render), rest: items.slice(limit).map(render) },
   });

@@ -212,8 +212,10 @@ test(
       const { play, go, follow, pass, address } = yield* openPage(tab);
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
+      assert.equal(address(), AppRoute.print(tab));
       yield* follow(link(/Which pump/));
       yield* play.expect(Locator.text("Match 1 of 1")).toExist();
+      assert(address()?.includes("order") === false);
 
       yield* follow(link("Back to project"));
       assert.equal(address(), AppRoute.print(tab));

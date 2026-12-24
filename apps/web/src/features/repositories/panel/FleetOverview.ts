@@ -59,7 +59,7 @@ function CellRow<M>(
   }: {
     readonly section: string;
     readonly item: FleetCell;
-    readonly onSelect: (selection: RepositorySelection) => M;
+    readonly onSelect: (selection: RepositorySelection, section: string) => M;
     readonly children: View.Children<M, never>;
   },
 ) {
@@ -67,8 +67,12 @@ function CellRow<M>(
 
   return h.li.key(JSON.stringify([item.repository.key, item.machine.id])).children(
     h.button
-      .attrs({ type: "button", "data-summary-selection": selectionKey(selection) })
-      .on("click", onSelect(selection))
+      .attrs({
+        type: "button",
+        "data-summary-selection": selectionKey(selection),
+        "data-summary-section": section,
+      })
+      .on("click", onSelect(selection, section))
       .class(
         "flex w-full flex-wrap items-center gap-x-3 rounded-lg px-1.5 py-1 text-start text-sm hover:bg-fill",
       )
@@ -155,7 +159,7 @@ export function FleetOverview<M>(
     readonly admin: boolean;
     readonly fleet: RepositoryFleet;
     readonly expanded: ReadonlyArray<string>;
-    readonly onSelect: (selection: RepositorySelection) => M;
+    readonly onSelect: (selection: RepositorySelection, section: string) => M;
     readonly onExpand: (section: string) => M;
     readonly onClose: M | null;
   },
@@ -184,6 +188,7 @@ export function FleetOverview<M>(
 
   const expandable = (key: string) => ({
     key,
+    movesFocus: true,
     initialExpanded: expanded.includes(key),
     onExpand: onExpand(key),
   });

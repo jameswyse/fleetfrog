@@ -69,7 +69,7 @@ test("the fleet overview selects a changed checkout and the repository lists the
     .loaded("session", admin)
     .loaded("runs", { active: [], latest: [], activeBatches: [] })
     .click(button(/shop.*studio/))
-    .emitted(PanelEvents.Selected(selection));
+    .emitted(PanelEvents.Selected({ ...selection, summarySection: "changed" }));
 
   const across = HtmlScene.start(RepositoryPanel, {
     ...props,
