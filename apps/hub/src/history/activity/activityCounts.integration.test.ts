@@ -34,7 +34,7 @@ const ran = (call: string, command: string, at: string | null, output = "Done") 
     kind: "call",
     call,
     name: "Bash",
-    body: JSON.stringify({ command }),
+    body: JSON.stringify({ command, description: "Check before git push" }),
   }),
   line({ ...common, at, kind: "result", call, body: output }),
 ];
@@ -194,12 +194,13 @@ test(
   liveEffect(() =>
     Effect.gen(function* () {
       const { upload, prepare, reader } = yield* countedHub;
+      const command = 'pnpm test "pump house"';
       const flood = `Starting\n${"drip ".repeat(400)}\nThe pump stopped`;
 
       const { session } = yield* upload({
         events: [
           said("user", 0),
-          ...ran("one", "pnpm test", minute(1), flood),
+          ...ran("one", command, minute(1), flood),
           ...ran("two", "pnpm build", minute(2)),
           ...ran("three", "git push", minute(3), "Permission denied"),
           ...ran("four", "cargo build", minute(4), "No answer"),
@@ -252,6 +253,9 @@ test(
 
       assert.deepEqual(yield* only({ outcome: "denied" }), [6]);
       assert.deepEqual(yield* only({ program: "pnpm" }), [2]);
+      assert.deepEqual(yield* only({ text: "GIT push" }), [6]);
+      assert.deepEqual(yield* only({ text: command }), [2]);
+      assert.deepEqual(yield* only({ text: "Permission" }), []);
       assert.deepEqual(yield* only({ to: "2026-06-09" }), []);
     }),
   ),

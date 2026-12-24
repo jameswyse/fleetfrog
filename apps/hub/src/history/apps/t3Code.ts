@@ -13,6 +13,9 @@ const placeholderTitle = /^T3 Code \S*[0-9a-f]{8}\S*$/;
 const agentNote =
   /^\[T3 Code: (?:the agent in T3 thread "([^"\s]{1,200})"(?: on linked environment "[^"\n]*")? sent this message, not the user\.|this message came through T3 Code's tools, not from the user typing in this chat\.)\]\s*/;
 
+const ownNotice =
+  /^(?:Delegated task "[^\n]*" \[\w+\] in child thread |Update on pull request #\d+ \([^\s)]+\), which T3 Code is watching for you:|Pull request #\d+ \([^\s)]+\) was merged into |The thread you launched, \[[^\n]*\]\(t3-thread:\/\/[^\s)]+\), ended: )/;
+
 const scheduleNote =
   /^\[T3 Code: scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat\.\]\s*/;
 
@@ -68,7 +71,7 @@ export const t3Code: SessionApp = {
   wrapper,
   placeholderTitle,
   notes: [agentNote, delegatedRole, scheduleNote],
-  sentByAgent: [agentNote, delegatedRole],
+  sentByAgent: [agentNote, delegatedRole, ownNotice],
   unwrap: (prompt) => {
     const request = withoutWrapper(prompt);
     const [note = "", thread = null] = agentNote.exec(request) ?? [];

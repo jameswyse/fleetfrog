@@ -831,6 +831,13 @@ const spoken = [
     kind: "user",
     body: '<system-reminder>valve</system-reminder>\n[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nPaint the hatch',
   },
+  ...[
+    'Delegated task "Check the pump" [completed] in child thread thread:pond (…pump):\nThe valve holds.',
+    "Update on pull request #7 (https://github.com/pond/farm/pull/7), which T3 Code is watching for you:\n\nCheck passed: valve",
+    "Pull request #7 (https://github.com/pond/farm/pull/7) was merged into main. The valve is in.",
+    "The thread you launched, [Fix the valve](t3-thread://v2/pond), ended: completed.",
+    "The thread you launched, [Fix the valve](t3-thread://v2/pond), needs these notes.",
+  ].map((body) => ({ kind: "user", body })),
 ];
 
 test(
@@ -856,9 +863,23 @@ test(
         return hits.map((hit) => (hit.session === helped ? "helper" : hit.ordinal));
       });
 
-      assert.deepEqual(yield* ordinals({ saidBy: "person" }), [1, 8, 9]);
-      assert.deepEqual(yield* ordinals({ saidBy: "person", session, order: "newest" }), [9, 8, 1]);
-      assert.deepEqual(yield* ordinals({ saidBy: "agent" }), ["helper", "helper", 2, 6, 7, 11]);
+      assert.deepEqual(yield* ordinals({ saidBy: "person" }), [1, 8, 9, 18]);
+      assert.deepEqual(
+        yield* ordinals({ saidBy: "person", session, order: "newest" }),
+        [18, 9, 8, 1],
+      );
+      assert.deepEqual(yield* ordinals({ saidBy: "agent" }), [
+        "helper",
+        "helper",
+        2,
+        6,
+        7,
+        11,
+        14,
+        15,
+        16,
+        17,
+      ]);
       assert.deepEqual(yield* ordinals({ saidBy: "tool" }), [3, 4]);
 
       const sessions = Effect.fnUntraced(function* (saidBy: Speaker) {

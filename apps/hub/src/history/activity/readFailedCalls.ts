@@ -4,7 +4,8 @@ import { SqlClient } from "effect/sql";
 import { FailedCalls } from "@fleetfrog/protocol/domain/activityReport";
 import { ToolFailure } from "@fleetfrog/protocol/domain/history";
 
-import { callSummary } from "../callSummary.ts";
+import { callSummary, mainArgument } from "../callSummary.ts";
+import { hasPhrase } from "../searchText.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { chosenCalls } from "./chosenCalls.ts";
 
@@ -24,7 +25,7 @@ export const readFailedCalls = Effect.fnUntraced(function* (
   read: FailedCallsRead,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { outcome, before, limit } = read;
+  const { outcome, text, before, limit } = read;
   const outcomes = outcome ? [outcome] : ToolFailure.fields.outcome.literals;
 
   const { from, areChosen, uncounted } = yield* chosenCalls(
@@ -39,12 +40,17 @@ export const readFailedCalls = Effect.fnUntraced(function* (
     ? sql`(c.at,c.session,c.ordinal)<(${at}::timestamptz,${session}::uuid,${ordinal}::bigint)`
     : sql`true`;
 
+  const mentioned = text
+    ? sql`exists(select 1 from history_events e where e.owner=c.owner and e.session=c.session
+        and e.ordinal=c.ordinal and ${hasPhrase(sql, mainArgument(sql), text)})`
+    : sql`true`;
+
   const newestFirst = sql`c.at desc,c.session desc,c.ordinal desc`;
 
   const [page] = yield* sql`with page as (
       select s.owner,s.session,s.title,s.tool as agent,s.project,s.machine,s.numbering,
         c.ordinal,c.at,c.model,c.tool,c.program,c.outcome
-      from ${from} where ${areChosen} and ${older}
+      from ${from} where ${areChosen} and ${older} and ${mentioned}
       order by ${newestFirst} limit ${limit + 1}
     ), described as (
       select c.session,c.title,c.agent,c.project,c.machine,c.numbering,c.ordinal,

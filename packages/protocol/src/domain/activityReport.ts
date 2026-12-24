@@ -5,6 +5,7 @@ import {
   HistoryTool,
   matchCursor,
   ordinal,
+  phrase,
   ProjectId,
   SessionId,
   SessionSource,
@@ -144,6 +145,7 @@ export type ActivityReport = typeof ActivityReport.Type;
 
 export const FailedCallsRead = Schema.Struct({
   outcome: Schema.optionalKey(ToolFailure.fields.outcome),
+  text: Schema.optionalKey(phrase),
   before: Schema.optionalKey(matchCursor),
   ...callFilters,
 });
