@@ -26,8 +26,8 @@ export interface Run {
 
 type OwnRun = Omit<Run, "host">;
 
-function ownRuns(
-  { session, events, startedAt }: FamilySession,
+export function ownRuns(
+  { session, events, startedAt }: Pick<FamilySession, "session" | "events" | "startedAt">,
   prompts: readonly PromptEvent[],
   copied: PromptEvent | undefined,
 ) {

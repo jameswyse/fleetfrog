@@ -240,7 +240,9 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
   const wait = (length * (1 - shareWorked)) / turns.length;
   let passed = 0;
 
-  for (const moments of worked) {
+  for (const [index, moments] of worked.entries()) {
+    passed += (turns[index]?.hoursAway ?? 0) * 3_600_000;
+
     for (const { event, after } of moments) {
       passed += (after * length * shareWorked) / work;
 

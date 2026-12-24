@@ -8,6 +8,8 @@ import { isoTime } from "./sessionHeader.ts";
 
 import type { Statement } from "effect/sql";
 
+import type { SessionOrder } from "@fleetfrog/protocol/domain/history";
+
 type Sql = SqlClient.SqlClient;
 type Fragment = Statement.Fragment;
 
@@ -27,25 +29,34 @@ const decodeMatches = Schema.decodeUnknownEffect(Schema.Array(Match));
 
 const Searchable = Schema.Struct({
   session: SessionId,
-  startedAt: Schema.NullOr(Schema.String),
+  at: Schema.NullOr(Schema.String),
 });
 
 type Searchable = typeof Searchable.Type;
 
 const decodeSearchable = Schema.decodeUnknownEffect(Schema.Array(Searchable));
 
-export function newestFirst(sql: Sql) {
-  return sql`s.started_at desc nulls last,s.session`;
+const orderedBy = { active: "active_at", started: "started_at" } satisfies Record<
+  SessionOrder,
+  string
+>;
+
+export function newestFirst(sql: Sql, order: SessionOrder) {
+  return sql`s.${sql(orderedBy[order])} desc nulls last,s.session`;
 }
 
-export function startedAfter(sql: Sql, before: string, sameSession: Fragment) {
-  const [startedAt, session] = before.split("/");
+export function listedAfter(
+  sql: Sql,
+  { before, order }: { readonly before: string; readonly order: SessionOrder },
+  sameSession: Fragment,
+) {
+  const [last, session] = before.split("/");
+  const at = sql`s.${sql(orderedBy[order])}`;
   const next = sql`(s.session>${session}::uuid or s.session=${session}::uuid and ${sameSession})`;
 
-  return startedAt
-    ? sql`(s.started_at<${startedAt}::timestamptz or s.started_at is null
-        or s.started_at=${startedAt}::timestamptz and ${next})`
-    : sql`(s.started_at is null and ${next})`;
+  return last
+    ? sql`(${at}<${last}::timestamptz or ${at} is null or ${at}=${last}::timestamptz and ${next})`
+    : sql`(${at} is null and ${next})`;
 }
 
 export function matchRows(sql: Sql, matches: readonly Match[]) {
@@ -61,6 +72,7 @@ interface Searched {
 }
 
 interface Search extends Searched {
+  readonly order: SessionOrder;
   readonly remaining: { readonly sessions: Fragment; readonly events: Fragment };
   readonly matchesPerSession: number;
   readonly limit: number;
@@ -72,6 +84,7 @@ const matchesWithin = Effect.fnUntraced(function* (
     text,
     isEarlierCopy,
     shownFromEarlierCopy,
+    order,
     remaining,
     matchesPerSession,
     limit,
@@ -90,13 +103,13 @@ const matchesWithin = Effect.fnUntraced(function* (
   );
 
   return yield* sql`select session,ordinal from (
-      select s.session,s.started_at,e.ordinal,row_number() over (partition by s.session order by e.ordinal) as place
+      select s.session,s.${sql(orderedBy[order])},e.ordinal,row_number() over (partition by s.session order by e.ordinal) as place
       from (${sql.join(" union all ", false)(lookups)}) e
         join retained_history_sessions s using(owner,session)
       where ${visible} and ${remaining.events}
         and (not ${isEarlierCopy} or e.ordinal=any(s.unshared) and ${shownFromEarlierCopy})
     ) s where place<=${matchesPerSession}
-    order by ${newestFirst(sql)},ordinal limit ${limit}`.pipe(Effect.flatMap(decodeMatches));
+    order by ${newestFirst(sql, order)},ordinal limit ${limit}`.pipe(Effect.flatMap(decodeMatches));
 });
 
 interface Found {
@@ -106,11 +119,12 @@ interface Found {
 
 export const findNewestMatches = Effect.fnUntraced(function* (search: Search) {
   const sql = yield* SqlClient.SqlClient;
-  const { visible, remaining, limit } = search;
+  const { visible, order, remaining, limit } = search;
 
-  const sessions = yield* sql`select s.session,${isoTime(sql, sql`s.started_at`)} as "startedAt"
+  const sessions =
+    yield* sql`select s.session,${isoTime(sql, sql`s.${sql(orderedBy[order])}`)} as at
     from retained_history_sessions s where ${visible} and ${remaining.sessions}
-    order by ${newestFirst(sql)}`.pipe(Effect.flatMap(decodeSearchable));
+    order by ${newestFirst(sql, order)}`.pipe(Effect.flatMap(decodeSearchable));
 
   const matches: Match[] = [];
   let searched = 0;
@@ -144,6 +158,7 @@ export const countableMatches = Effect.fnUntraced(function* (searched: Searched)
 
   const { matches, stoppedAfter } = yield* findNewestMatches({
     ...searched,
+    order: "started",
     remaining: { sessions: sql`true`, events: sql`true` },
     matchesPerSession: maxCountedEvents,
     limit: maxCountedEvents,

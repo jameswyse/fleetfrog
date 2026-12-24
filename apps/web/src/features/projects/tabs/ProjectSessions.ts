@@ -62,7 +62,7 @@ export const ProjectSessions = Html.component({
           purges,
           project: route.params.projectId,
         },
-        onEmit: (event) => event,
+        onEmit: (event) => (event._tag === "Held" ? undefined : event),
       });
     },
   })
