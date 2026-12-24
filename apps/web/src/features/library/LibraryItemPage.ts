@@ -55,8 +55,6 @@ import type { OpenedFrom } from "../projects/openedFrom.ts";
 const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
 type ItemRoute = typeof ItemRoute.Type;
 
-const Latest = Schema.Struct({ version: Schema.Int, files: Schema.Int });
-
 const Message = UiSchema.TaggedEnum({
   Opened: {},
   ChoseFile: { path: Schema.String },
@@ -65,7 +63,7 @@ const Message = UiSchema.TaggedEnum({
   Deleted: { target: LibraryTarget },
   RequestedRestore: { target: LibraryTarget },
   Restored: { outcome: ChangeOutcome },
-  OpenedAdd: { latest: Latest },
+  OpenedAdd: { saving: Saving.cases.Version },
   ClosedAdd: {},
   Added: {},
 });
@@ -198,7 +196,7 @@ export const LibraryItemPage = Html.component({
     opened: Schema.Boolean,
     deleted: Schema.NullOr(LibraryTarget),
     problem: Schema.NullOr(Schema.String),
-    adding: Schema.NullOr(Latest),
+    adding: Schema.NullOr(Saving.cases.Version),
   }),
   message: Message,
   queries: {
@@ -255,7 +253,7 @@ export const LibraryItemPage = Html.component({
           Changed: () => $.evolve({ deleted: null }).run(focusHeading),
           Refused: ({ message }) => $.evolve({ problem: message }),
         }),
-      OpenedAdd: ($, { latest: { version, files } }) => $.evolve({ adding: { version, files } }),
+      OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
       ClosedAdd: ($) => $.evolve({ adding: null }),
       Added: ($) => {
         const { route } = $.props;
@@ -524,7 +522,13 @@ export const LibraryItemPage = Html.component({
                       size: "compact",
                       tone: "quiet",
                       disabled: !available,
-                      onPress: Message.OpenedAdd({ latest: item.versions[0] }),
+                      onPress: Message.OpenedAdd({
+                        saving: Saving.Version({
+                          item: item.item,
+                          expectedVersion: item.versions[0].version,
+                          severalFiles: item.versions[0].files > 1,
+                        }),
+                      }),
                     }).children(Icon(h, Plus), "Add version"),
                 }),
                 privateNote(h),
@@ -544,17 +548,13 @@ export const LibraryItemPage = Html.component({
                   }),
               ),
           ),
-        adding !== null &&
+        adding?.item === item.item &&
           AddItem(h, {
             key: "add-version",
             props: {
               owner,
               largest: loadedValue(h.queries.status)?.maximumFileBytes ?? null,
-              saving: Saving.Version({
-                item: item.item,
-                expectedVersion: adding.version,
-                severalFiles: adding.files > 1,
-              }),
+              saving: adding,
             },
             onEmit: { Closed: () => Message.ClosedAdd(), Added: () => Message.Added() },
           }),

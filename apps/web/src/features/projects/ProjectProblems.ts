@@ -31,7 +31,7 @@ import { subtle } from "./directoryModel.ts";
 import { ProblemForm } from "./ProblemForm.ts";
 import { describeLoadFailure, refused } from "./recordFields.ts";
 import { recorderName, recordOrigin } from "./recordOrigin.ts";
-import { ReadProblems, recordsOf } from "./recordQueries.ts";
+import { CountOpenProblems, ReadProblems, recordsOf } from "./recordQueries.ts";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
@@ -84,7 +84,10 @@ class ChangeProblem extends Command.Service<ChangeProblem>()("Projects/changePro
   args: { ...recordsOf, ...change },
   success: Message,
   group: ["problemId"],
-  invalidates: ({ owner, projectId }) => [ReadProblems.entry({ owner, projectId })],
+  invalidates: ({ owner, projectId }) => [
+    ReadProblems.entry({ owner, projectId }),
+    CountOpenProblems.entry({ owner }),
+  ],
   optimistic: ({ owner, projectId, problemId, change: next }) => [
     ReadProblems.patch({ owner, projectId }, (problems) =>
       problems.map((problem) =>
@@ -508,5 +511,12 @@ export const ProjectProblems = Html.component({
     },
   })
   .pipe(
-    Component.provide(Layer.mergeAll(ReadProblems.layer, ReadClients.layer, ChangeProblem.layer)),
+    Component.provide(
+      Layer.mergeAll(
+        ReadProblems.layer,
+        CountOpenProblems.layer,
+        ReadClients.layer,
+        ChangeProblem.layer,
+      ),
+    ),
   );

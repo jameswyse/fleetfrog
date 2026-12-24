@@ -14,7 +14,7 @@ import {
 } from "@fleetfrog/protocol/projects";
 
 import { formLayout, oneLine, saveFailure, SaveFailure, textField } from "./recordFields.ts";
-import { ReadProblems, recordsOf } from "./recordQueries.ts";
+import { CountOpenProblems, ReadProblems, recordsOf } from "./recordQueries.ts";
 
 const Field = Schema.Literals(["title", "workaround"]);
 
@@ -75,6 +75,7 @@ class SaveProblem extends Command.Service<SaveProblem>()("Projects/saveProblem",
 
         return (replacing === null ? save : Effect.andThen(unchanged, save)).pipe(
           Effect.ensuring(Effect.ignore(reload)),
+          Effect.ensuring(CountOpenProblems.invalidate({ owner })),
           Effect.match({
             onSuccess: ({ recordId }) => Message.Saved({ recordId }),
             onFailure: (error) => Message.Failed({ failure: saveFailure(error) }),

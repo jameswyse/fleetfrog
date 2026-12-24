@@ -708,6 +708,37 @@ test(
 );
 
 test(
+  "the Open problems filter follows a problem as soon as you add it and mark it fixed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* TestClock.setTime(Date.parse("2026-09-02T00:00:00Z"));
+      const hub = yield* testSessionHub;
+      const filtered = AppRoute.Projects({ search: { filters: ["openProblems"] } });
+      const problems = projectRoute(orchardId, { tab: "problems" });
+      const { play, visit } = yield* openPage(hub.layer, filtered);
+      assert(play.root.query(Locator.text("No projects match.")));
+
+      yield* visit(problems);
+      yield* play.click(button("Add problem"));
+      yield* play.type(
+        HtmlLocator.role("textbox", { name: "Describe the problem" }),
+        "The seed fails",
+      );
+      yield* play.click(Locator.inside(HtmlLocator.role("dialog"), button("Add problem")));
+      yield* TestHost.settle;
+      yield* visit(filtered);
+      assert(play.root.query(link("Orchard")));
+
+      yield* visit(problems);
+      yield* play.click(button("Mark fixed: The seed fails"));
+      yield* TestHost.settle;
+      yield* visit(filtered);
+      assert(play.root.query(Locator.text("No projects match.")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "creating several projects keeps its dialog open until the hub answers, and a lost reply can be retried",
   testEffect(() =>
     Effect.gen(function* () {
