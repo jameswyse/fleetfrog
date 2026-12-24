@@ -14,7 +14,7 @@ import {
 import { openedFrom } from "../projects/openedFrom.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
-import { makerName, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
+import { kindLabel, makerName, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
 import { rowPicture } from "./libraryPicture.ts";
 import { kinds } from "./libraryTypes.ts";
 
@@ -159,6 +159,7 @@ export function libraryRow<M>(
       search: openedFrom(project),
     }),
     label: item.title,
+    describedBy: "kind-" + item.item,
     compact,
     grid: "wideName",
     identity: h.span
@@ -181,11 +182,15 @@ export function libraryRow<M>(
               )
               .children(item.title),
             h.span
+              .attr("id", "kind-" + item.item)
               .class(
                 "block truncate text-[0.8125rem] leading-snug text-ink-muted " +
                   (compact ? "@machines:shrink-0" : ""),
               )
-              .children(kinds[item.kind].name, item.filesMissing && [" · ", missingNote(h)]),
+              .children(
+                compact ? kinds[item.kind].name : kindLabel(item),
+                item.filesMissing && [" · ", missingNote(h)],
+              ),
           ),
       ),
     cells:
