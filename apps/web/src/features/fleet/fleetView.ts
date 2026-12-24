@@ -56,8 +56,12 @@ function cellsByMachine({ repositories }: Fleet) {
   );
 }
 
-export function currentReadings({ connection, usage, info, diskFigure }: Machine): CurrentReadings {
-  const current = connection._tag === "Online" ? usage : null;
+export const currentUsage = ({ connection, usage }: Machine) =>
+  connection._tag === "Online" ? usage : null;
+
+export function currentReadings(machine: Machine): CurrentReadings {
+  const { info, diskFigure } = machine;
+  const current = currentUsage(machine);
   const shares = current && usageShares(current, info.system);
   const shown = current && shownDisk(current.disks, diskFigure);
 

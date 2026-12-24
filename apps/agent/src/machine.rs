@@ -1,15 +1,20 @@
-use crate::cpu_usage::CpuUsage;
+use crate::cpu_temperature::read_cpu_celsius;
+use crate::cpu_usage::{SystemTicks, read_ticks};
 use crate::discovery::root_path;
 use crate::disks::DiskReader;
+use crate::network_usage::{Interfaces, read_interfaces, speed_between};
 use crate::paths;
 use crate::process::run_tool;
 use crate::processor::processor_name;
 use crate::protocol::{
-    Cpu, GithubCli, MachineInfo, MachineModel, SystemInfo, SystemUsage, Versions,
+    Cpu, GithubCli, MachineInfo, MachineModel, NetworkSpeed, SystemInfo, SystemUsage, Versions,
 };
 use crate::time::Utc;
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 pub const AGENT_VERSION: &str = env!("FLEETFROG_AGENT_VERSION");
+const FIRST_SAMPLE: Duration = Duration::from_secs(1);
 
 pub fn platform() -> &'static str {
     if cfg!(target_os = "macos") {
@@ -618,14 +623,65 @@ fn read_reclaimable_zfs_cache() -> Option<u64> {
     parse_reclaimable_zfs_cache(&arcstats, &mountinfo)
 }
 
+struct Counters {
+    cpu: Option<SystemTicks>,
+    network: Option<Interfaces>,
+    read_at: Instant,
+}
+
+impl Counters {
+    fn read() -> Self {
+        Self {
+            cpu: read_ticks(),
+            network: read_interfaces(),
+            read_at: Instant::now(),
+        }
+    }
+
+    fn cpu_share_since(&self, previous: &Self) -> Option<f64> {
+        self.cpu?.busy_share_since(previous.cpu?)
+    }
+
+    fn network_speed_since(&self, previous: &Self) -> Option<NetworkSpeed> {
+        speed_between(
+            previous.network.as_ref()?,
+            self.network.as_ref()?,
+            self.read_at - previous.read_at,
+        )
+    }
+}
+
 #[derive(Clone, Default)]
 pub struct UsageReader {
-    cpu: CpuUsage,
+    last_counters: Arc<Mutex<Option<Counters>>>,
     disks: DiskReader,
 }
 
+impl UsageReader {
+    async fn read_rates(&self) -> (Option<f64>, Option<NetworkSpeed>) {
+        let last = self.last_counters.lock().unwrap().take();
+        let previous = match last {
+            Some(counters) => counters,
+            None => {
+                let counters = Counters::read();
+
+                tokio::time::sleep(FIRST_SAMPLE).await;
+                counters
+            }
+        };
+        let current = Counters::read();
+        let rates = (
+            current.cpu_share_since(&previous),
+            current.network_speed_since(&previous),
+        );
+
+        *self.last_counters.lock().unwrap() = Some(current);
+        rates
+    }
+}
+
 pub async fn read_system_usage(reader: &UsageReader) -> SystemUsage {
-    let cpu_used_share = reader.cpu.share_since_last_read().await;
+    let (cpu_used_share, network_speed) = reader.read_rates().await;
     let mut load = [0f64; 3];
 
     // SAFETY: `getloadavg` writes at most three samples.
@@ -638,6 +694,8 @@ pub async fn read_system_usage(reader: &UsageReader) -> SystemUsage {
         disks: reader.disks.read().await,
         memory_used_bytes: read_memory_used().await,
         load_average: load,
+        network_speed,
+        cpu_celsius: read_cpu_celsius(),
         sampled_at: Utc::now(),
     }
 }

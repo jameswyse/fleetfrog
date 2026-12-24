@@ -1,9 +1,4 @@
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
-
-const FIRST_SAMPLE: Duration = Duration::from_secs(1);
-
-trait TickCounter: Copy {
+pub trait TickCounter: Copy {
     fn ticks_since(self, previous: Self) -> u64;
 }
 
@@ -20,13 +15,13 @@ impl TickCounter for u64 {
 }
 
 #[derive(Clone, Copy)]
-struct ProcessorTicks<Counter> {
+pub struct ProcessorTicks<Counter> {
     busy: Counter,
     idle: Counter,
 }
 
 impl<Counter: TickCounter> ProcessorTicks<Counter> {
-    fn busy_share_since(self, previous: Self) -> Option<f64> {
+    pub fn busy_share_since(self, previous: Self) -> Option<f64> {
         let busy = self.busy.ticks_since(previous.busy);
         let total = busy + self.idle.ticks_since(previous.idle);
 
@@ -35,10 +30,10 @@ impl<Counter: TickCounter> ProcessorTicks<Counter> {
 }
 
 #[cfg(not(target_os = "macos"))]
-type SystemTicks = ProcessorTicks<u64>;
+pub type SystemTicks = ProcessorTicks<u64>;
 
 #[cfg(target_os = "macos")]
-type SystemTicks = ProcessorTicks<u32>;
+pub type SystemTicks = ProcessorTicks<u32>;
 
 #[cfg(not(target_os = "macos"))]
 fn parse_proc_stat(text: &str) -> Option<SystemTicks> {
@@ -60,12 +55,12 @@ fn parse_proc_stat(text: &str) -> Option<SystemTicks> {
 }
 
 #[cfg(not(target_os = "macos"))]
-fn read_ticks() -> Option<SystemTicks> {
+pub fn read_ticks() -> Option<SystemTicks> {
     parse_proc_stat(&std::fs::read_to_string("/proc/stat").ok()?)
 }
 
 #[cfg(target_os = "macos")]
-fn read_ticks() -> Option<SystemTicks> {
+pub fn read_ticks() -> Option<SystemTicks> {
     use std::sync::LazyLock;
 
     #[expect(
@@ -98,28 +93,6 @@ fn read_ticks() -> Option<SystemTicks> {
             idle: ticks(libc::CPU_STATE_IDLE),
         }
     })
-}
-
-#[derive(Clone, Default)]
-pub struct CpuUsage(Arc<Mutex<Option<SystemTicks>>>);
-
-impl CpuUsage {
-    pub async fn share_since_last_read(&self) -> Option<f64> {
-        let last = *self.0.lock().unwrap();
-        let previous = match last {
-            Some(ticks) => ticks,
-            None => {
-                let ticks = read_ticks()?;
-
-                tokio::time::sleep(FIRST_SAMPLE).await;
-                ticks
-            }
-        };
-        let current = read_ticks()?;
-
-        *self.0.lock().unwrap() = Some(current);
-        current.busy_share_since(previous)
-    }
 }
 
 #[cfg(test)]
