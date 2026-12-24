@@ -294,6 +294,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const signedOut = yield* Ref.make(false);
   const interrupted = yield* Ref.make<(tag: string, payload: unknown) => boolean>(() => false);
   const older = yield* Ref.make(false);
+  const titled = yield* Ref.make(true);
   const pausesSearches = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const moves = yield* Ref.make<EventMoves>([]);
@@ -601,7 +602,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
           const at = order === "active" ? last?.activeAt : last?.startedAt;
 
           return {
-            sessions: page,
+            sessions: (yield* Ref.get(titled))
+              ? page
+              : page.map((item) => ({ ...item, title: null })),
             before:
               more || beneath.length > from + pageSize ? `${at ?? ""}/${last?.session}` : null,
           };
@@ -786,6 +789,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     matches,
     steps,
     counted,
+    titled,
     hold,
     copyPump: Ref.set(copied, true),
     refuse: Ref.set(signedOut, true),

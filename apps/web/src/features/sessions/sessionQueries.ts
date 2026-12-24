@@ -23,6 +23,8 @@ import {
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
+import { sessionRefreshInterval } from "./sessionRefreshInterval.ts";
+
 import type { RpcClientError } from "effect/rpc";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -154,7 +156,7 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
       return undefined;
     }
 
-    return result.value[0]?.sessions.length === 0 ? "5 seconds" : "30 seconds";
+    return sessionRefreshInterval(result.value.flatMap(({ sessions }) => sessions));
   },
 }) {
   static readonly layer = this.toLayer(

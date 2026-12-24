@@ -403,6 +403,19 @@ test(
 );
 
 test(
+  "the first sessions show their titles as soon as the hub has worked them out",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list, ({ titled }) => Ref.set(titled, false));
+      assert.equal(play.root.query(link(/Print a lid/)), undefined);
+      yield* Ref.set(hub.titled, true);
+      yield* pass("5 seconds");
+      assert(play.root.query(link(/Print a lid/)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a list that couldn't refresh stays on the page, says so and catches up by itself",
   testEffect(() =>
     Effect.gen(function* () {
