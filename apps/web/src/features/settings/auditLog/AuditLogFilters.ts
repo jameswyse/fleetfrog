@@ -200,10 +200,9 @@ export const AuditLogFilters = Html.component({
             )
             .children(
               h.h2
-                .attr("id", "audit-log-filters")
                 .class("me-auto min-w-0 text-sm font-medium")
                 .children(
-                  "Filters",
+                  h.span.attr("id", "audit-log-filters").children("Filters"),
                   !shown &&
                     inUse.length > 0 &&
                     h.span
