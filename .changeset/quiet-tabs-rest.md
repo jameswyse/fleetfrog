@@ -1,0 +1,6 @@
+---
+"@fleetfrog/hub": minor
+"@fleetfrog/web": minor
+---
+
+A dashboard left in a background tab, or on a laptop you've closed, no longer makes your machines check Git more often or the hub keep reading GitHub. They speed up again when you come back to it.

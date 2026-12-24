@@ -78,7 +78,16 @@ const setUp = Effect.fnUntraced(function* (paths: ReadonlyArray<string>) {
         ),
       );
 
-    return { ...github, connection, readings, settled, numbers, open: presence.watch };
+    return {
+      ...github,
+      connection,
+      readings,
+      settled,
+      numbers,
+      open: presence.watch.pipe(
+        Effect.flatMap((beats) => Effect.forkScoped(Stream.runDrain(Stream.fromQueue(beats)))),
+      ),
+    };
   }).pipe(Effect.provideContext(context));
 });
 

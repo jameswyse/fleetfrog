@@ -47,7 +47,14 @@ const setUp = Effect.fnUntraced(function* () {
         Effect.andThen(SubscriptionRef.get(readings)),
       );
 
-    return { ...boat, connection, until, open: presence.watch };
+    return {
+      ...boat,
+      connection,
+      until,
+      open: presence.watch.pipe(
+        Effect.flatMap((beats) => Effect.forkScoped(Stream.runDrain(Stream.fromQueue(beats)))),
+      ),
+    };
   }).pipe(Effect.provideContext(context));
 });
 

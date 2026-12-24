@@ -30,7 +30,7 @@ test(
     return Effect.gen(function* () {
       const { admin, dashboard, sql } = yield* setUp;
       yield* dashboard.ConnectBoat({ key }, admin);
-      yield* Effect.forkScoped(Stream.runDrain(dashboard.WatchFleet(undefined, admin)));
+      yield* Effect.forkScoped(Stream.runDrain(dashboard.StayPresent(undefined, admin)));
 
       const status = yield* dashboard.WatchBoat(undefined, admin).pipe(
         Stream.filter((current) => current !== null && current.reading !== null),

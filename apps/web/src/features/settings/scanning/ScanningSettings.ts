@@ -22,12 +22,12 @@ type Field = {
 const fields: ReadonlyArray<Field> = [
   {
     name: "idleStatusSeconds",
-    label: "Git status when no dashboard is open",
+    label: "Git status when no dashboard is on screen",
     unit: "minutes",
   },
   {
     name: "watchingStatusSeconds",
-    label: "Git status when a dashboard is open",
+    label: "Git status when a dashboard is on screen",
     unit: "seconds",
   },
   {
