@@ -13,10 +13,10 @@ import {
 
 import { inNoLaterCopy, isEarlierCopy, latestCopy } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
-import { newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
+import { findNewestMatches, matchRows, newestFirst, startedAfter } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
-import { containsText, matchedText, runSearch } from "./searchText.ts";
+import { containsText, inSessions, matchedText, runSearch } from "./searchText.ts";
 import { isoTime, startedBy } from "./sessionHeader.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { toolCounterparts } from "./toolCounterparts.ts";
@@ -29,6 +29,7 @@ import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 import type { HistoryReader } from "./visibleHistory.ts";
 
 const eventsPerPage = 50;
+const lastOrdinal = 2_147_483_647;
 
 const decodeHits = Schema.decodeUnknownEffect(SearchResults.fields.hits);
 
@@ -95,36 +96,37 @@ export const searchHistory = Effect.fnUntraced(function* (
     from page s join ${said.recorded} e using(owner,session,ordinal)
     order by ${newestFirst(sql)},s.ordinal ${direction}`.pipe(Effect.flatMap(decodeHits));
 
-  const found = yield* (
-    session
-      ? readHits(sql`(select e.session,e.ordinal from history_events e
-          where e.owner=${reader.owner} and e.session=${session} and ${containsText(sql, text)})`)
-      : readNewestMatches(
-          {
-            visible,
-            text,
-            isEarlierCopy: isEarlierCopy(sql, reader, "s"),
-            shownFromEarlierCopy: inNoLaterCopy(sql, reader),
-            remaining: {
-              sessions,
-              events: sql`${unread(sql`e.ordinal`)} and ${said.events("e")}`,
-            },
-            matchesPerSession: limit + 1,
-            limit: limit + 1,
-          },
-          readHits,
-        )
-  ).pipe(runSearch);
+  const findIn = Effect.fnUntraced(function* (chosen: typeof session) {
+    if (chosen) {
+      const hits = yield* readHits(sql`(select e.session,e.ordinal from history_events e
+        where e.owner=${reader.owner} and ${inSessions(sql, [chosen], text)} and ${containsText(sql, text)})`);
 
+      return { found: hits, stoppedAfter: null };
+    }
+
+    const { matches, stoppedAfter } = yield* findNewestMatches({
+      visible,
+      text,
+      isEarlierCopy: isEarlierCopy(sql, reader, "s"),
+      shownFromEarlierCopy: inNoLaterCopy(sql, reader),
+      remaining: { sessions, events: sql`${unread(sql`e.ordinal`)} and ${said.events("e")}` },
+      matchesPerSession: limit + 1,
+      limit: limit + 1,
+    });
+
+    return { found: yield* readHits(matchRows(sql, matches)), stoppedAfter };
+  });
+
+  const { found, stoppedAfter } = yield* findIn(session).pipe(runSearch);
   const hits = found.slice(0, limit);
-  const last = hits.at(-1);
+
+  const last =
+    found.length > limit ? hits.at(-1) : stoppedAfter && { ...stoppedAfter, ordinal: lastOrdinal };
 
   return {
     hits,
-    before:
-      last && found.length > limit
-        ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}`
-        : null,
+    before: last ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}` : null,
+    ...(stoppedAfter && { searchedTo: stoppedAfter.startedAt }),
   };
 });
 
@@ -133,7 +135,10 @@ export const findMatches = Effect.fnUntraced(function* (
   { session, text }: HistoryRead["SessionMatches"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const folded = (value: Statement.Fragment) => sql`lower(translate(${value},'İ','i'))`;
+
+  const folded = (value: Statement.Fragment) =>
+    sql`lower(translate(${value},'İ','i') collate pg_c_utf8)`;
+
   const phrase = sql`${text}::text`;
 
   return yield* sql`select e.ordinal,m."offset" from (
@@ -142,7 +147,8 @@ export const findMatches = Effect.fnUntraced(function* (
         where ${yield* visibleHistory(reader)} and s.session=${session} offset 0
       ) s cross join lateral (
         select e.ordinal,e.body from history_events e
-        where e.owner=s.owner and e.session=s.session and ${containsText(sql, text)} offset 0
+        where e.owner=s.owner and ${inSessions(sql, [session], text)}
+          and ${containsText(sql, text)} offset 0
       ) e order by e.ordinal offset 0
     ) e cross join lateral (
       select before.part,count(*) over () as parts,

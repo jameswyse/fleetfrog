@@ -17,6 +17,6 @@ export function describeFailure(error: ClientError | null, action: string) {
   }
 
   return error?._tag === "SearchTimeout"
-    ? "That search took too long. Try a more distinctive word."
+    ? "That search took too long. Try a longer phrase."
     : `Couldn’t ${action}. Check your connection and try again.`;
 }

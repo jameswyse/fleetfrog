@@ -61,7 +61,13 @@ import {
   TypedText,
 } from "./sessionQueries.ts";
 import { sessionTableColumns } from "./sessionRow.ts";
-import { describeCounts, sessionDays, sessionFilter, shownGroup } from "./sessionsView.ts";
+import {
+  describeCounts,
+  describeSearched,
+  sessionDays,
+  sessionFilter,
+  shownGroup,
+} from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
 export const SessionsRoute = AppRoute.subset(["Sessions"]);
@@ -261,12 +267,24 @@ export const SessionsOverview = Html.component({
       const more = list?.more ?? { _tag: "End" as const };
       const searching = searchable && (h.queries.typed.waiting || sessions.waiting);
 
+      const searchedTo = list?.pages.at(-1)?.searchedTo;
+
+      const paused =
+        searchedTo === undefined || day === null ? null : describeSearched(searchedTo, day.zone);
+
       const toggleMenu = (name: typeof OpenMenu.Type) => (open: boolean) =>
         Message.ToggledMenu({ menu: name, open });
 
       const found = counted.found === null || searching ? null : plural(counted.found, "session");
 
       const status = tooShort ? `Type at least ${minSearchLength} characters to search.` : found;
+
+      const outcome = [found === null ? null : `${found} found`, paused]
+        .filter((part) => part !== null)
+        .join(". ");
+
+      const unmatched =
+        paused === null ? `No sessions match "${typed}".` : `No matches for "${typed}" yet.`;
 
       const sections = list === null || day === null ? [] : sessionDays(list.items, day);
 
@@ -312,13 +330,7 @@ export const SessionsOverview = Html.component({
         h.p
           .attr("role", "status")
           .class("sr-only")
-          .children(
-            tooShort
-              ? status
-              : searching
-                ? searchingStatus(h)
-                : narrowed && found !== null && `${found} found`,
-          ),
+          .children(tooShort ? status : searching ? searchingStatus(h) : narrowed && outcome),
         (narrowed || tooShort) &&
           facetChips(h, {
             facets,
@@ -383,10 +395,9 @@ export const SessionsOverview = Html.component({
                 .key("none")
                 .class(emptyPanel)
                 .children(
-                  h.p
-                    .attr("dir", "auto")
-                    .children(searchable ? `No sessions match "${typed}".` : "No sessions match."),
-                  Button(h, { onPress: Message.ShowedAll() }).children("Show all sessions"),
+                  h.p.attr("dir", "auto").children(searchable ? unmatched : "No sessions match."),
+                  paused === null &&
+                    Button(h, { onPress: Message.ShowedAll() }).children("Show all sessions"),
                 )
             : h.div
                 .key("empty")
@@ -405,7 +416,8 @@ export const SessionsOverview = Html.component({
                 )),
         showMore(h, {
           more,
-          label: "Show more sessions",
+          label: paused === null ? "Show more sessions" : "Search older sessions",
+          note: paused,
           describe: (error) => describeFailure(error, "load more sessions"),
           onPress: Message.RequestedMore(),
         }),

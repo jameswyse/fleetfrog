@@ -258,9 +258,12 @@ const about = {
   subagent: Schema.NullOr(SubagentId),
 };
 
+const searchedTo = Schema.optionalKey(Schema.NullOr(Schema.String));
+
 export const SearchResults = Schema.Struct({
   hits: Schema.Array(Hit),
   before: Schema.NullOr(matchCursor),
+  searchedTo,
 });
 
 export const mostSessionMatches = 10_000;
@@ -280,6 +283,7 @@ export const SessionList = Schema.Struct({
     }),
   ),
   before: Schema.NullOr(sessionCursor),
+  searchedTo,
 });
 export type ListedSession = (typeof SessionList.Type.sessions)[number];
 
