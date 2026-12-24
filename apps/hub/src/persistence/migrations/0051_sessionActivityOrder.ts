@@ -5,6 +5,8 @@ export const sessionActivityOrder = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
 
   yield* sql`alter table history_sessions add column worked bigint not null default 0`;
+  yield* sql`create index history_sessions_by_activity
+    on history_sessions(owner,active_at desc nulls last,session) where not purged`;
   yield* sql`create or replace view retained_history_sessions as
     select owner,session,coalesce(assigned_project,project) as project,project as matched_project,
       machine,events,target,counted_chain is not distinct from chain as counted,

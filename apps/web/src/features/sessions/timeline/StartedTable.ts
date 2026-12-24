@@ -131,7 +131,11 @@ function ownRow<M>(h: Html.H<M>, group: DatedGroup, where: string) {
         .attr("role", "cell")
         .class(numberCell)
         .children(
-          worked === null ? unknown(h) : worked === 0 ? "Idle" : formatShortDuration(worked),
+          worked === null
+            ? unknown(h)
+            : worked === 0
+              ? "Idle"
+              : [h.span.class("sr-only").children("Worked "), formatShortDuration(worked)],
         ),
       h.td.attr("role", "cell"),
     );
@@ -189,7 +193,11 @@ function startedRow<M>(
       h.td
         .attr("role", "cell")
         .class(numberCell)
-        .children(time === null ? unknown(h) : formatShortDuration(time)),
+        .children(
+          time === null
+            ? unknown(h)
+            : [h.span.class("sr-only").children("Lasted "), formatShortDuration(time)],
+        ),
       h.td
         .attr("role", "cell")
         .class(numberCell + "text-ink-muted")

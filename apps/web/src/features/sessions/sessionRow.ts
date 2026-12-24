@@ -59,8 +59,8 @@ export const sessionColumnWidths = {
   prompts: "@machines:basis-14 @machines:shrink-0 ",
   active: "@machines:basis-30 @machines:shrink-0 ",
   started: "@machines:basis-20 @machines:shrink-0 ",
-  duration: "@machines:basis-24 @machines:shrink-0 ",
-  working: "@machines:basis-24 @machines:shrink-0 ",
+  duration: "@machines:basis-27 @machines:shrink-0 ",
+  working: "@machines:basis-27 @machines:shrink-0 ",
 } satisfies Record<SessionColumn, string>;
 
 export function projectLabel<M>(h: Html.H<M>, key: string, { name, icon, group }: SessionProject) {
@@ -106,6 +106,11 @@ export function placeOf(
 ) {
   return { at: ordinal, offset, length: lengthOf(text) };
 }
+
+const minute = 60_000;
+
+const inMinutes = (milliseconds: number) =>
+  formatDuration(milliseconds < minute ? milliseconds : milliseconds - (milliseconds % minute));
 
 const excerptId = (session: string) => `match-${session}`;
 const starterId = (session: string) => `starter-${session}`;
@@ -282,6 +287,7 @@ export function sessionLink<M>(
                   title: dateAndTime.format(DateTime.toEpochMillis(started)),
                 })
                 .children(
+                  !nested && h.span.class("@machines:sr-only").children("Started "),
                   startedOn === null || startedOn === date
                     ? timeOfDay.format(DateTime.toEpochMillis(started))
                     : shortDate(startedOn),
@@ -296,7 +302,7 @@ export function sessionLink<M>(
             ? h.span.class("sr-only").children("Duration unknown")
             : [
                 h.span.class("@machines:sr-only").children("Lasted "),
-                formatDuration(DateTime.toEpochMillis(active) - DateTime.toEpochMillis(started)),
+                inMinutes(DateTime.toEpochMillis(active) - DateTime.toEpochMillis(started)),
               ],
         ),
     working: () =>
@@ -306,7 +312,7 @@ export function sessionLink<M>(
         .children(
           item.worked === 0
             ? h.span.class("sr-only").children("Working time unknown")
-            : [h.span.class("@machines:sr-only").children("Worked "), formatDuration(item.worked)],
+            : [h.span.class("@machines:sr-only").children("Worked "), inMinutes(item.worked)],
         ),
   } satisfies Record<SessionColumn, () => View.Content<M>>;
 

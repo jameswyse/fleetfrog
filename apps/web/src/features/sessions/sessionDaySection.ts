@@ -53,9 +53,7 @@ export function sessionDaySection<M>(
             Icon(h, CalendarDays, "size-4.5 text-ink-muted"),
             headingRef === undefined ? title : title.ref(headingRef).attr("tabindex", "-1"),
             onShowLatest !== undefined &&
-              Button(h, { tone: "quiet", size: "compact", onPress: onShowLatest }).children(
-                "Show latest",
-              ),
+              Button(h, { size: "compact", onPress: onShowLatest }).children("Show latest"),
           ),
         sessionTableColumns
           .filter(({ column }) => !branch.view.hiddenColumns.includes(column))
