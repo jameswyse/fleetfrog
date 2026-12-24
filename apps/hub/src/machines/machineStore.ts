@@ -227,7 +227,7 @@ export class MachineStore extends Context.Service<
     readonly recordCollectionCounts: (report: {
       readonly machineId: MachineId;
       readonly counts: ReadonlyArray<CollectionCounts>;
-    }) => Effect.Effect<void, StorageError>;
+    }) => Effect.Effect<{ readonly changed: boolean }, StorageError>;
     readonly setSessionCollection: (update: {
       readonly machineId: MachineId;
       readonly tool: HistoryTool;
@@ -489,8 +489,10 @@ export class MachineStore extends Context.Service<
         ),
         recordCollectionCounts: Effect.fn("MachineStore.recordCollectionCounts")(
           ({ machineId, counts }) =>
-            sql`update machines set session_counts_json = ${encodeCollectionCounts(counts)} where id = ${machineId}`,
-          Effect.asVoid,
+            sql`update machines set session_counts_json = ${encodeCollectionCounts(counts)}
+              where id = ${machineId}
+                and session_counts_json is distinct from ${encodeCollectionCounts(counts)} returning id`,
+          Effect.map((updated) => ({ changed: updated.length > 0 })),
         ),
         setSessionCollection: Effect.fn("MachineStore.setSessionCollection")(
           ({ machineId, tool, enabled }) =>

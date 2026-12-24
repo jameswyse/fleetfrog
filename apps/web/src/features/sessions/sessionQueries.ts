@@ -3,6 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -22,8 +23,6 @@ import {
   isLongEnoughToSearch,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
-
-import { sessionRefreshInterval } from "./sessionRefreshInterval.ts";
 
 import type { RpcClientError } from "effect/rpc";
 
@@ -101,10 +100,23 @@ export class Today extends Query.StreamService<Today>()("Sessions/today", {
   });
 }
 
+interface Searchable {
+  readonly text: typeof SearchText.Type;
+}
+
+const pushedUntilSearched = {
+  ...pushed,
+  refetchInterval: (result: AsyncResult.AsyncResult<unknown, unknown>, { text }: Searchable) =>
+    isSearchable(text) && AsyncResult.isSuccess(result)
+      ? undefined
+      : pushed.refetchInterval(result),
+  reactivityKeys: ({ text }: Searchable) => (isSearchable(text) ? [] : (["sessions"] as const)),
+};
+
 export class Purges extends Query.Service<Purges>()("Sessions/purges", {
   ...options,
-  staleTime: 0,
-  refetchInterval: "5 seconds",
+  ...pushed,
+  reactivityKeys: () => ["sessions"],
   args: { owner: Schema.String },
   success: Count,
 }) {
@@ -147,17 +159,7 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
   ...sessionPages,
   page: ListedPage,
   args: ListedBy.fields,
-  refetchInterval: (result, { text }) => {
-    if (!AsyncResult.isSuccess(result)) {
-      return "30 seconds";
-    }
-
-    if (isSearchable(text) || result.value.length > 1) {
-      return undefined;
-    }
-
-    return sessionRefreshInterval(result.value.flatMap(({ sessions }) => sessions));
-  },
+  ...pushedUntilSearched,
 }) {
   static readonly layer = this.toLayer(
     stayRefused((listing, cursor) => {
@@ -173,10 +175,10 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
 export class ListStarted extends Query.InfiniteService<ListStarted>()("Sessions/started", {
   ...options,
   ...sessionPages,
+  ...pushed,
   idleTimeToLive: "1 hour",
   args: { ...session, filter: SessionFilter },
-  refetchInterval: (result) =>
-    AsyncResult.isSuccess(result) && result.value.length > 1 ? undefined : "30 seconds",
+  reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, session: startedBy, filter }, cursor) =>
@@ -195,17 +197,7 @@ export class CountSessions extends Query.Service<CountSessions>()("Sessions/coun
     fromList: SessionCounts,
   },
   success: SessionCounts,
-  refetchInterval: (result, { text }) => {
-    if (!AsyncResult.isSuccess(result)) {
-      return "30 seconds";
-    }
-
-    if (isSearchable(text)) {
-      return undefined;
-    }
-
-    return result.value?.length === 0 ? "5 seconds" : "30 seconds";
-  },
+  ...pushedUntilSearched,
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, text, purges: _, fromList, ...during }) =>
@@ -220,7 +212,9 @@ export class ReadOutline extends Query.Service<ReadOutline>()("Sessions/outline"
   ...options,
   args: session,
   success: SessionOutline,
+  staleTime: 0,
   refetchInterval: "30 seconds",
+  reactivityKeys: () => ["sessions", "usage"],
 }) {
   static readonly layer = this.toLayer(
     stayRefused(({ owner, session: id }) =>
@@ -268,7 +262,8 @@ export class ReadStartedTotals extends Query.Service<ReadStartedTotals>()(
     ...options,
     args: session,
     success: StartedTotals,
-    refetchInterval: "30 seconds",
+    ...pushed,
+    reactivityKeys: () => ["sessions", "usage"],
   },
 ) {
   static readonly layer = this.toLayer(

@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { claudeResponse, header } from "../history/testHistory.ts";
 import { librarySetup } from "../library/testLibrary.ts";
 
 test(
@@ -58,6 +59,77 @@ test(
 
       yield* othersPage.hears("clients", grant(other, "read"));
       assert.equal((yield* othersPage.heard).includes("saves"), false);
+    }),
+  ),
+);
+
+test(
+  "a session's new messages, tool calls and cost reach its owner's page, and nobody else's",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* librarySetup;
+      const other = yield* hub.signIn("other");
+      const ownersPage = yield* hub.openPage(hub.owner);
+      const othersPage = yield* hub.openPage(other);
+
+      yield* hub.history.append(hub.machineId, {
+        ...hub.claude,
+        position: hub.position,
+        target: 2,
+        pieces: [header, claudeResponse("one", "2026-06-03T10:00:00Z", 40)],
+      });
+
+      yield* ownersPage.hears("sessions", hub.describer.describeUnread);
+      yield* ownersPage.hears("sessions", hub.callPreparer.prepareStale);
+      yield* ownersPage.hears("usage", hub.usageCounter.countStale);
+
+      yield* othersPage.hears("clients", hub.grant(other, "read"));
+      const heard = yield* othersPage.heard;
+      assert(heard.every((topic) => topic === "clients"));
+    }),
+  ),
+);
+
+test(
+  "deleting a session from one page reaches the owner's other pages",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* librarySetup;
+      yield* hub.history.append(hub.machineId, {
+        ...hub.claude,
+        position: hub.position,
+        target: 1,
+        pieces: [header],
+      });
+      yield* hub.describer.describeUnread;
+      const page = yield* hub.openPage(hub.owner);
+
+      yield* page.hears(
+        "sessions",
+        hub.dashboard("Purge", { session: hub.claude.session, otherCopies: 0 }),
+      );
+    }),
+  ),
+);
+
+test(
+  "what a machine reports about its sessions and limits reaches its owner's page, and nobody else's",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { owner, openPage, agent, asMachine, grant, signIn } = yield* librarySetup;
+      const other = yield* signIn("other");
+      const ownersPage = yield* openPage(owner);
+      const othersPage = yield* openPage(other);
+
+      yield* ownersPage.hears(
+        "sessions",
+        agent.ReportSessions({ counts: [{ tool: "codex", found: 3, collected: 2 }] }, asMachine),
+      );
+      yield* ownersPage.hears("limits", agent.ReportLimits({ homes: [] }, asMachine));
+
+      yield* othersPage.hears("clients", grant(other, "read"));
+      const heard = yield* othersPage.heard;
+      assert(heard.every((topic) => topic === "clients"));
     }),
   ),
 );

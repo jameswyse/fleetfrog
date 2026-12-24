@@ -1,12 +1,14 @@
-import { Effect, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { AgentRpcs, CurrentMachine, ScanReport } from "@fleetfrog/protocol/agent/rpcs";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -15,6 +17,11 @@ import { AgentSessions } from "./agentSessions.ts";
 import { AgentUpdates } from "./agentUpdates.ts";
 import { FolderRequests } from "./folderRequests.ts";
 import { InspectionRequests } from "./inspectionRequests.ts";
+
+import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
+import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+
+const decodeOwners = Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ owner: UserId })));
 
 export const AgentHandlers = AgentRpcs.toLayer(
   Effect.gen(function* () {
@@ -29,6 +36,16 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
+    const notices = yield* ChangeNotices;
+
+    const tellOwner = Effect.fnUntraced(function* (machine: MachineId, topic: ChangeTopic) {
+      const owners = yield* sql`select owner from machines
+        where id=${machine} and owner is not null`.pipe(Effect.flatMap(decodeOwners));
+
+      yield* Effect.forEach(owners, ({ owner }) => notices.publish(owner, [topic]), {
+        discard: true,
+      });
+    });
 
     return {
       Connect: ({ info, capabilities }) =>
@@ -78,13 +95,18 @@ export const AgentHandlers = AgentRpcs.toLayer(
         }).pipe(rpcStorage),
       ReportSessions: ({ counts }) =>
         CurrentMachine.use(({ id }) =>
-          machines.recordCollectionCounts({ machineId: id, counts }),
-        ).pipe(rpcStorage),
+          machines
+            .recordCollectionCounts({ machineId: id, counts })
+            .pipe(Effect.tap(({ changed }) => (changed ? tellOwner(id, "sessions") : Effect.void))),
+        ).pipe(Effect.asVoid, rpcStorage),
       ReportLimits: ({ homes }) =>
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;
 
-          return yield* recordLimits({ machine: id, homes, online: yield* sessions.online });
+          const turn = yield* recordLimits({ machine: id, homes, online: yield* sessions.online });
+          yield* tellOwner(id, "limits");
+
+          return turn;
         }).pipe(
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(AuthSettingsStore, auth),

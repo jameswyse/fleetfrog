@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
 
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { catchUpSessions, type StaleSession } from "../history/catchUpSessions.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { readTime } from "../history/sessionSummary.ts";
@@ -150,12 +151,15 @@ export class UsageCounter extends Context.Service<
     UsageCounter,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const notices = yield* ChangeNotices;
       const oneAtATime = yield* Semaphore.make(1);
 
-      const countStale = catchUpSessions(
-        (statement) => statement`counted_chain is distinct from chain`,
-        (session) => sql.withTransaction(countSession(session)),
-      ).pipe(
+      const countStale = catchUpSessions({
+        isStale: (statement) => statement`counted_chain is distinct from chain`,
+        catchUp: (session) => sql.withTransaction(countSession(session)),
+        changes: "usage",
+      }).pipe(
+        Effect.provideService(ChangeNotices, notices),
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.withTracerEnabled(false),
         oneAtATime.withPermits(1),

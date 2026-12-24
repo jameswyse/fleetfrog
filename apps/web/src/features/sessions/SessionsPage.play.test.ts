@@ -138,11 +138,11 @@ test(
   "a reader stays at their event when events are added in front of it",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass, address } = yield* openPage(reader(490));
+      const { play, hub, told, address } = yield* openPage(reader(490));
       yield* play.expect(Locator.text("Which pump suits the orchard?")).toExist();
       yield* hub.renumber;
       yield* hub.addEvent;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(Locator.text("Ordered.")).toExist();
       assert.equal(address(), `/sessions/${pumpSession}?at=500&numbering=1`);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -384,12 +384,12 @@ test(
   "losing access removes loaded search results and the search text",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list);
+      const { play, hub, pass, told } = yield* openPage(list);
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
       yield* play.expect(Locator.text("Sent. Order")).toExist();
       yield* hub.refuse;
-      yield* pass("5 seconds");
+      yield* told("sessions");
       assert(play.root.query(Locator.text("The hub refused this request.")));
       yield* play.expect(link(/Which pump/)).toBeAbsent();
       yield* play.expect(searchBox).toBeAbsent();
@@ -406,13 +406,13 @@ test(
   "a new session shows its title soon after the hub has worked it out",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list, ({ lidTitled }) =>
+      const { play, hub, told } = yield* openPage(list, ({ lidTitled }) =>
         Ref.set(lidTitled, false),
       );
 
       assert.equal(play.root.query(link(/Print a lid/)), undefined);
       yield* Ref.set(hub.lidTitled, true);
-      yield* pass("5 seconds");
+      yield* told("sessions");
       assert(play.root.query(link(/Print a lid/)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -422,9 +422,9 @@ test(
   "a list that couldn't refresh stays on the page, says so and catches up by itself",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list);
+      const { play, hub, pass, told } = yield* openPage(list);
       yield* hub.interrupt;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert(play.root.query(Locator.text("Couldn’t refresh the session list.")));
       yield* play.expect(link(/Print a lid/)).toExist();
 
@@ -519,13 +519,13 @@ test(
   "a list with older sessions still offers them after a failed refresh",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list);
+      const { play, hub, told } = yield* openPage(list);
       yield* hub.keepOlder;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(button("Show more sessions")).toExist();
 
       yield* hub.interrupt;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert(play.root.query(Locator.text("Couldn’t refresh the session list.")));
       assert(play.root.query(button("Show more sessions")));
     }).pipe(Effect.provide(TestHost.layer())),
@@ -583,9 +583,9 @@ test(
   "an open session stays readable when it can't refresh, and Try again catches up",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(reader());
+      const { play, hub, told } = yield* openPage(reader());
       yield* hub.interrupt;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert(play.root.query(Locator.text("Couldn’t refresh this session.")));
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
 
@@ -601,11 +601,11 @@ test(
   "a reader partway through a session stays there after a refresh fails and recovers",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(reader());
+      const { play, hub, pass, told } = yield* openPage(reader());
       yield* play.expect(button("Show more")).toExist();
       yield* hub.interruptOnly("Conversation");
       yield* hub.addEvent;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(Locator.text("Couldn’t refresh this session.")).toExist();
 
       yield* hub.recover;
@@ -621,11 +621,11 @@ test(
   "an open session shows that a call failed once its activity says so, even with no new messages",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(reader());
+      const { play, hub, told } = yield* openPage(reader());
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
       assert.equal(play.root.query(button(/1 failed/)), undefined);
       yield* hub.recordFailure;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(button(/1 failed/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -635,11 +635,11 @@ test(
   "a reader at the end of a session sees new replies without asking for its outline twice",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(reader(500));
+      const { play, hub, told } = yield* openPage(reader(500));
       yield* play.expect(Locator.text("Ordered.")).toExist();
       const before = hub.requests.length;
       yield* hub.addEvent;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(Locator.text("Later reply 1.")).toExist();
 
       const tags = hub.requests.slice(before).map(({ tag }) => tag);
@@ -652,13 +652,13 @@ test(
   "matches that couldn't refresh when a session grew catch up by themselves",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, follow, pass } = yield* openPage(list);
+      const { play, hub, follow, pass, told } = yield* openPage(list);
       yield* play.type(searchBox, "sent. order");
       yield* pass("300 millis");
       yield* follow(link(/Which pump/));
       yield* hub.interruptOnly("SessionMatches");
       yield* hub.addEvent;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(Locator.text("Couldn’t refresh this session.")).toExist();
 
       yield* hub.recover;
@@ -692,10 +692,10 @@ test(
   "new replies that couldn't load appear once the hub answers again",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(reader(500));
+      const { play, hub, pass, told } = yield* openPage(reader(500));
       yield* hub.interruptConversationFrom(600);
       yield* hub.addEvent;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(Locator.text("Couldn’t load more of this session.")).toExist();
       yield* play.expect(Locator.text("Ordered.")).toExist();
 
@@ -776,10 +776,10 @@ test(
   "a reader stays in the copy they opened, which links to the latest and back to what only it holds",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass, follow, address } = yield* openPage(reader());
+      const { play, hub, told, follow, address } = yield* openPage(reader());
       yield* play.expect(link(/Open the latest copy/)).toBeAbsent();
       yield* hub.copyPump;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert.equal(address(), `/sessions/${pumpSession}`);
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
 
@@ -799,11 +799,11 @@ test(
   "a session stays open in the list when a later copy takes its place",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass, follow, address } = yield* openPage(list);
+      const { play, hub, told, follow, address } = yield* openPage(list);
       yield* play.click(button(/started by Which pump/));
       yield* play.expect(link(/Compare the valves/)).toExist();
       yield* hub.copyPump;
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.expect(link(/Compare the valves/)).toExist();
       yield* follow(link(/Which pump/));
       assert.equal(address(), `/sessions/${pumpCopy}`);
@@ -815,10 +815,10 @@ test(
   "an open session disappears after someone deletes it elsewhere",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass, address } = yield* openPage(reader());
+      const { play, hub, told, address } = yield* openPage(reader());
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
       yield* hub.purge(pumpSession);
-      yield* pass("5 seconds");
+      yield* told("sessions");
       yield* play.expect(Locator.text("This session isn’t available")).toExist();
       yield* play.expect(Locator.text("The diaphragm pump.")).toBeAbsent();
       assert.equal(address(), `/sessions/${pumpSession}`);
@@ -902,14 +902,14 @@ test(
   "a session that carries on keeps its place in the list until the latest are asked for",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list);
+      const { play, hub, pass, told } = yield* openPage(list);
       const pumpFirst = /Which pump.*Print a lid/s;
       const lidFirst = /Print a lid.*Which pump/s;
       const listedTitles = () => Locator.textOf(play.root.get(HtmlLocator.role("list")));
       assert.match(listedTitles(), pumpFirst);
 
       yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert.match(listedTitles(), pumpFirst);
 
       yield* play.click(button("Show latest"));
@@ -917,7 +917,7 @@ test(
       yield* play.expect(button("Show latest")).toBeAbsent();
 
       yield* hub.continueAt(pumpSession, "2026-09-01T06:00:00.000Z");
-      yield* pass("30 seconds");
+      yield* told("sessions");
       assert.match(listedTitles(), lidFirst);
 
       yield* TestHost.setVisible(false);
@@ -1204,9 +1204,9 @@ test(
   "a session with more than fifty beneath it offers the rest",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list);
+      const { play, hub, told } = yield* openPage(list);
       yield* hub.addLidHelpers(60);
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.click(button("60 sessions started by Print a lid"));
       yield* play.expect(link(/Lid helper 50$/)).toExist();
       yield* play.expect(link(/Lid helper 51$/)).toBeAbsent();
@@ -1223,11 +1223,11 @@ test(
   "a refused next page hides only the sessions beneath that one, through reopening and a retry",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list);
+      const { play, hub, told } = yield* openPage(list);
       const nested = link(/Lid helper 50$/);
       const toggle = button("60 sessions started by Print a lid");
       yield* hub.addLidHelpers(60);
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.click(toggle);
       yield* play.expect(nested).toExist();
 
@@ -1255,9 +1255,9 @@ test(
   "every session loaded beneath another is still there after reading one of them for a while",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, follow, pass } = yield* openPage(list);
+      const { play, hub, follow, pass, told } = yield* openPage(list);
       yield* hub.addLidHelpers(60);
-      yield* pass("30 seconds");
+      yield* told("sessions");
       yield* play.click(button("60 sessions started by Print a lid"));
       yield* play.click(button("Show more sessions"));
       yield* play.expect(link(/Lid helper 60$/)).toExist();

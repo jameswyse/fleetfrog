@@ -440,11 +440,9 @@ test(
   "an item deleted while it's open stays gone when the next check fails",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub } = yield* openPage(latest(2));
+      const { play, hub, change } = yield* openPage(latest(2));
       yield* play.expect(link("Download")).toExist();
-      yield* Ref.set(hub.items, orchardItems.slice(2));
-      yield* TestClock.adjust("30 seconds");
-      yield* TestHost.settle;
+      yield* change(orchardItems.slice(2));
       yield* play.expect(Locator.text("This item may have been deleted")).toExist();
       assert.equal(play.root.all(link("Download")).length, 0);
 
@@ -857,16 +855,16 @@ test(
   "a version added by hand is refused when a newer one was saved while the dialog was open",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub } = yield* openPage(latest(1));
+      const { play, hub, change } = yield* openPage(latest(1));
       yield* play.click(button("Add version"));
       yield* play.change(fileInput, { files: [chosenFile("lid.stl", 20)] });
 
-      yield* Ref.update(hub.items, (all) =>
-        all.map((item) => (item.item === itemId(1) ? withVersion(item, item.files) : item)),
+      yield* change(
+        orchardItems.map((item) =>
+          item.item === itemId(1) ? withVersion(item, item.files) : item,
+        ),
       );
 
-      yield* TestClock.adjust("30 seconds");
-      yield* TestHost.settle;
       yield* play.expect(Locator.text("· Version 8")).toExist();
       yield* play.submit(versionForm);
       yield* TestHost.settle;

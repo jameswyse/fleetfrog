@@ -5,6 +5,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { addedWorkingTime } from "./addedWorkingTime.ts";
@@ -191,7 +192,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
       as d(session uuid,title text,events integer,responded timestamptz,sender text,worked bigint)
     where h.owner=${owner} and h.session=d.session`;
 
-  yield* markWritersIn(owner, unread);
+  const foundWriters = yield* markWritersIn(owner, unread);
 
   const current = yield* sql`select distinct thread from history_threads
     where owner=${owner} and session=any(${sessions}::uuid[])`.pipe(Effect.flatMap(decodeThreads));
@@ -201,6 +202,8 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     sessions,
     [...replaced, ...current].map(({ thread }) => thread),
   );
+
+  return { foundWriters };
 });
 
 export class SessionDescriber extends Context.Service<
@@ -211,6 +214,7 @@ export class SessionDescriber extends Context.Service<
     SessionDescriber,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const notices = yield* ChangeNotices;
       const oneAtATime = yield* Semaphore.make(1);
 
       const describeNext = Effect.gen(function* () {
@@ -218,7 +222,11 @@ export class SessionDescriber extends Context.Service<
           where read_events<events limit 1`.pipe(Effect.flatMap(decodeOwners));
 
         if (next) {
-          yield* sql.withTransaction(describeSome(next.owner));
+          const { foundWriters } = yield* sql.withTransaction(describeSome(next.owner));
+          yield* notices.publish(next.owner, [
+            "sessions",
+            ...(foundWriters ? ["saves" as const] : []),
+          ]);
         }
 
         return next === undefined;
