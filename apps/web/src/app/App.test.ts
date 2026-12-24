@@ -1,5 +1,6 @@
 import { Context, Effect, Exit, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Story, TestHost } from "effect/ui/testing";
@@ -21,9 +22,10 @@ import { Hub, LiveFleet, LiveRuns, type HubState } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
+import { BatchId, type ActionBatch, type RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
-import { defaultAuthSettings, type Role } from "@fleetfrog/protocol/domain/user";
+import { defaultAuthSettings, UserId, type Role } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { App } from "./App.ts";
@@ -52,6 +54,12 @@ const dashboard = Effect.fnUntraced(function* (
     snapshot: { fleet, receivedAt: machine.pairedAt },
   });
 
+  const runs = yield* SubscriptionRef.make<RunsSnapshot>({
+    activeBatches: [],
+    active: [],
+    latest: [],
+  });
+
   const services = Layer.mergeAll(
     Router.memory({ ...routing, url: AppRoute.print(route) }),
     Layer.mock(OwnerClient, {}),
@@ -69,7 +77,7 @@ const dashboard = Effect.fnUntraced(function* (
     CurrentPolling.toLayer(() => Stream.never),
     SavePolling.toLayer(() => Effect.void),
     LiveFleet.toLayer(() => SubscriptionRef.changes(hubState)),
-    LiveRuns.toLayer(() => Stream.never),
+    LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
     DashboardVersion.toLayer(() => Stream.never),
     FileUpload.layer,
     CurrentLayout.toLayer(() =>
@@ -90,7 +98,16 @@ const dashboard = Effect.fnUntraced(function* (
     });
   }
 
-  return { play, session, hubState, requests, write, router: Context.get(context, Router.Router) };
+  return {
+    play,
+    session,
+    hubState,
+    runs,
+    requests,
+    write,
+    settle: TestHost.settle.pipe(Effect.provide(context)),
+    router: Context.get(context, Router.Router),
+  };
 });
 
 const passwords = HtmlLocator.role("switch", { name: "Email and password" });
@@ -199,10 +216,131 @@ test(
       yield* play.expect(HtmlLocator.role("dialog")).toHaveCount(1);
       yield* SubscriptionRef.update(hubState, (hub) => ({ ...hub, status: "Outdated" as const }));
       yield* play.expect(HtmlLocator.role("button", { name: "Reload" })).toExist();
-      assert(play.root.query(HtmlLocator.role("dialog")));
+      assert(play.root.query(HtmlLocator.role("dialog", { name: "Add a user" })));
     }),
   ),
 );
+
+const batch: ActionBatch = {
+  id: BatchId.make("bbbbbbbb-0000-4000-8000-000000000000"),
+  kind: "Fetch",
+  scope: { _tag: "Group", groupName: "Homelab", repositories: 3 },
+  requestedAt: machine.pairedAt,
+  finishedAt: null,
+  counts: {
+    Queued: 0,
+    Running: 3,
+    Succeeded: 0,
+    Failed: 0,
+    Skipped: 0,
+    Cancelled: 0,
+    Interrupted: 0,
+    MachineOffline: 0,
+  },
+  machineNames: ["Studio"],
+  requestedBy: { userId: admin.id, name: "Ada" },
+};
+
+const result = HtmlLocator.role("dialog", { name: "Fetch every repository in Homelab" });
+
+const slowFetch = Effect.fnUntraced(function* (started: Partial<ActionBatch> = {}) {
+  const app = yield* dashboard(AppRoute.Repositories(), signedIn("user"));
+  const active = { ...batch, ...started };
+  yield* SubscriptionRef.update(app.runs, (r) => ({ ...r, activeBatches: [active] }));
+  yield* app.settle;
+
+  const finish = Effect.fnUntraced(function* (counts: Partial<ActionBatch["counts"]>) {
+    yield* SubscriptionRef.update(app.runs, (r) => ({ ...r, activeBatches: [] }));
+    yield* app.settle;
+
+    const reads = (yield* Queue.clear(app.requests)).filter(({ tag }) => tag === "WatchBatch");
+
+    for (const { id } of reads) {
+      yield* app.write({
+        _tag: "Chunk",
+        clientId: 0,
+        requestId: id,
+        values: [
+          {
+            batch: {
+              ...active,
+              finishedAt: active.requestedAt,
+              counts: { ...active.counts, Running: 0, ...counts },
+            },
+            runs: [],
+          },
+        ],
+      });
+    }
+
+    yield* app.settle;
+  });
+
+  return { ...app, finish };
+});
+
+test(
+  "a failure stays after its author has left the page, until they open the details",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, router, settle, finish } = yield* slowFetch();
+      yield* router.navigate(AppRoute.Account.href());
+      yield* settle;
+      yield* finish({ Succeeded: 2, Failed: 1 });
+      yield* play.expect(result).toExist();
+      yield* TestClock.adjust("1 hour");
+      yield* play.expect(result).toExist();
+
+      yield* router.navigate(AppRoute.AuditLog.href({ search: { batch: batch.id } }));
+      yield* settle;
+      assert.equal(play.root.get(result).attrs?.["data-ending-style"], "");
+    }),
+  ),
+);
+
+test(
+  "a success leaves by itself",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, router, settle, finish } = yield* slowFetch();
+      yield* router.navigate(AppRoute.Account.href());
+      yield* settle;
+      yield* finish({ Succeeded: 3 });
+      yield* play.expect(result).toExist();
+      yield* TestClock.adjust("10 seconds");
+      assert.equal(play.root.get(result).attrs?.["data-ending-style"], "");
+    }),
+  ),
+);
+
+test(
+  "a result isn't repeated to someone still on the page that shows it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, finish } = yield* slowFetch();
+      yield* finish({ Failed: 3 });
+      assert.equal(play.root.query(result), undefined);
+    }),
+  ),
+);
+
+for (const [who, requestedBy] of [
+  ["another person", { userId: UserId.make(crypto.randomUUID()), name: "Grace" }],
+  ["the person's own agent", { userId: admin.id, name: "Ada", viaClient: true }],
+] as const) {
+  test(
+    `an action started by ${who} isn't reported`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, router, settle, finish } = yield* slowFetch({ requestedBy });
+        yield* router.navigate(AppRoute.Account.href());
+        yield* settle;
+        yield* finish({ Failed: 3 });
+        assert.equal(play.root.query(result), undefined);
+      }),
+    ),
+  );
+}
 
 const usage = { route: AppRoute.Usage({}), hash: "" };
 const story = () => Story.start(App, usage).loaded("session", signedIn("admin"));

@@ -537,6 +537,44 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
     padding-bottom: 6rem;
   }
 }
+.toasts {
+  inset: auto 1rem 1rem auto;
+  width: min(24rem, calc(100vw - 2rem));
+  margin: 0;
+  padding: 0;
+  overflow: visible;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.toasts:popover-open {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+}
+:root:has(.refresh-notice.floating-notice) .toasts {
+  bottom: 5rem;
+}
+.toast {
+  pointer-events: auto;
+  translate: var(--toast-swipe-movement-x, 0) 0;
+  transition: opacity 0.3s ease-out;
+}
+.toast[data-starting-style],
+.toast[data-ending-style] {
+  opacity: 0;
+}
+.toast[data-ending-style] {
+  transition-duration: 0.15s;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .toast {
+    transition-property: opacity, translate;
+  }
+  .toast[data-starting-style] {
+    translate: 0 0.75rem;
+  }
+}
 .project-saved {
   animation: floating-notice-hide 0.2s ease-out 2s forwards;
 }

@@ -10,11 +10,13 @@ import {
   SubscriptionRef,
 } from "effect";
 
+import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { fleetChanges } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
@@ -49,12 +51,16 @@ export class FleetFeed extends Context.Service<
       const agentUpdates = yield* AgentUpdates;
       const polling = yield* PollingStore;
       const cleanup = yield* CleanupStore;
+      const release = yield* ReleaseCheck;
+
+      const hubVersion = agentUpdates.targetVersion;
 
       const read = Effect.gen(function* () {
-        const { records, online, updates, ...settings } = yield* Effect.all({
+        const { records, online, updates, latest, ...settings } = yield* Effect.all({
           records: machines.all,
           online: sessions.online,
           updates: SubscriptionRef.get(agentUpdates.updates),
+          latest: SubscriptionRef.get(release.latest),
           groups: groups.all,
           polling: SubscriptionRef.get(polling.settings),
           cleanup: SubscriptionRef.get(cleanup.settings),
@@ -81,7 +87,8 @@ export class FleetFeed extends Context.Service<
 
         const parts: FleetParts = {
           ...settings,
-          hubVersion: agentUpdates.targetVersion,
+          hubVersion,
+          newerVersion: latest !== null && compareVersions(latest, hubVersion) > 0 ? latest : null,
           machines: new Map(known),
         };
 
@@ -112,6 +119,7 @@ export class FleetFeed extends Context.Service<
         [
           sessions.changes.pipe(Stream.as(undefined)),
           SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(release.latest).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
         ],

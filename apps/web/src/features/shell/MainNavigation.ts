@@ -10,14 +10,11 @@ import { Role } from "@fleetfrog/protocol/domain/user";
 
 const Message = UiSchema.TaggedEnum({ ChangedMenu: { open: Schema.Boolean } });
 
-const updatesAvailable = ", updates available";
-
 export const MainNavigation = Html.component({
   name: "MainNavigation",
   props: Schema.Struct({
     route: AppRoute,
     account: Schema.Union([Role, Schema.Literal("Open")]),
-    agentsBehind: Schema.Boolean,
   }),
   model: Schema.Struct({ open: Schema.Boolean }),
   message: Message,
@@ -25,18 +22,14 @@ export const MainNavigation = Html.component({
   init: () => ({ open: false }),
   update: { ChangedMenu: ($, { open }) => $.evolve({ open }) },
   view: (h, { open }) => {
-    const { route, account, agentsBehind } = h.props;
+    const { route, account } = h.props;
     const path = AppRoute.printPath(route);
     const signedIn = account !== "Open";
 
     const isCurrent = (href: string) => path === href || path.startsWith(href + "/");
 
     const sections = [
-      account !== "user" && {
-        href: AppRoute.Fleet.href(),
-        label: "Fleet",
-        notice: agentsBehind,
-      },
+      account !== "user" && { href: AppRoute.Fleet.href(), label: "Fleet" },
       signedIn && { href: AppRoute.Projects.href(), label: "Projects" },
       { href: AppRoute.Repositories.href(), label: "Repos" },
       signedIn && { href: AppRoute.Library.href(), label: "Library" },
@@ -45,30 +38,22 @@ export const MainNavigation = Html.component({
       { href: AppRoute.Settings.href(), label: "Settings" },
     ].filter((section) => section !== false);
 
-    const noticeDot = () =>
-      h.span.attr("aria-hidden", "true").class("size-1.5 shrink-0 rounded-full bg-changes");
-
     const nav = (listClass: string, linkClass: string) =>
       h.nav.attr("aria-label", "Main").children(
         h.ul.class(listClass).children(
-          sections.map(({ href, label, notice }) =>
+          sections.map(({ href, label }) =>
             h.li.key(href).children(
               h.a
                 .attrs({ href, "aria-current": isCurrent(href) ? "page" : undefined })
                 .on("click", Message.ChangedMenu({ open: false }))
                 .class(linkClass)
-                .children(
-                  label,
-                  notice && noticeDot(),
-                  notice && h.span.class("sr-only").children(updatesAvailable),
-                ),
+                .children(label),
             ),
           ),
         ),
       );
 
     const shown = sections.find(({ href }) => isCurrent(href))?.label;
-    const noticed = sections.some(({ notice }) => notice);
 
     return h.div.class("min-w-0 md:shrink-0").children(
       h.div
@@ -82,8 +67,7 @@ export const MainNavigation = Html.component({
       h.div.class("md:hidden").children(
         Menu(h, {
           key: "sections",
-          label:
-            (shown === undefined ? "Menu" : `${shown}, menu`) + (noticed ? updatesAvailable : ""),
+          label: shown === undefined ? "Menu" : `${shown}, menu`,
           open,
           onOpenChange: (next) => Message.ChangedMenu({ open: next }),
           align: "start",
@@ -91,7 +75,6 @@ export const MainNavigation = Html.component({
             "flex min-h-11 max-w-full items-center gap-1.5 rounded-md px-2 text-base font-semibold hover:bg-surface-raised",
           trigger: [
             h.span.class("truncate").children(shown ?? "Menu"),
-            noticed && noticeDot(),
             Icon(h, ChevronDown, "text-ink-muted"),
           ],
           content: [
