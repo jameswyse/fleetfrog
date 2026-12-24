@@ -46,7 +46,7 @@ import { machineFeatures } from "./0045_machineFeatures.ts";
 import { saveWriters } from "./0046_saveWriters.ts";
 import { optionalWorkarounds } from "./0047_optionalWorkarounds.ts";
 import { searchWithinSessions } from "./0048_searchWithinSessions.ts";
-import { wrappedPrompts } from "./0049_wrappedPrompts.ts";
+import { wrappedPrompts } from "./0050_wrappedPrompts.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -97,5 +97,5 @@ export const migrations = {
   "0046_saveWriters": saveWriters,
   "0047_optionalWorkarounds": optionalWorkarounds,
   "0048_searchWithinSessions": searchWithinSessions,
-  "0049_wrappedPrompts": wrappedPrompts,
+  "0050_wrappedPrompts": wrappedPrompts,
 };

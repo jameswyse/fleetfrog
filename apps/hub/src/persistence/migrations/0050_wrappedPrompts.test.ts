@@ -26,7 +26,7 @@ const minute = (value: number) =>
   DateTime.toDateUtc(DateTime.makeUnsafe({ year: 2026, month: 9, day: 1, minute: value }));
 
 const upgrade = upgradedTestDatabase(
-  "0049_wrappedPrompts",
+  "0050_wrappedPrompts",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
