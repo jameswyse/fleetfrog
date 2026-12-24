@@ -826,7 +826,7 @@ test(
 
       assert.deepEqual(
         tabs().map(({ text }) => text),
-        ["Overview", "Records", "Problems1", "Repos0", "Sessions", "Library", "Usage", "Resources"],
+        ["Overview", "Records", "Problems1", "Library", "Resources", "Repos0", "Sessions", "Usage"],
       );
 
       yield* visit(projectRoute(orchardId, { tab: "problems" }));

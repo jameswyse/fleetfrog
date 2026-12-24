@@ -61,6 +61,15 @@ Agents can record the decisions they make and the problems they hit, so the next
   <img alt="A project's page, with its latest records, problems, repos and sessions." src="docs/images/project-light.webp">
 </picture>
 
+## Repos
+
+See every Git repo on every computer, with its branch, uncommitted changes and commits to push or pull. You can fetch, pull and clone from here.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/repos-dark.webp">
+  <img alt="The Repos page. Repositories run down the side and machines across the top, with each copy's branch and changes in the grid." src="docs/images/repos-light.webp">
+</picture>
+
 ## Library
 
 Keep the things your agents make, such as documents, images, videos and 3D models. You can save files yourself too.
@@ -75,15 +84,6 @@ Open an item to view or download it. FleetFrog keeps every version and shows whi
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-item-dark.webp">
   <img alt="A Library item, with a document on the left and its project, session and versions on the right." src="docs/images/library-item-light.webp">
-</picture>
-
-## Usage
-
-See what your coding agents would cost at API prices, by project, machine, model or day, and how much of your Claude, Codex and Grok plans is left.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
-  <img alt="The Usage page, with plan limits at the top and a chart of daily cost by project below." src="docs/images/usage-light.webp">
 </picture>
 
 ## Sessions
@@ -102,13 +102,13 @@ Open a session to read the conversation, or see how long each prompt took and wh
   <img alt="A session, with its prompts listed on the left and the conversation on the right." src="docs/images/session-light.webp">
 </picture>
 
-## Repos
+## Usage
 
-See every Git repo on every computer, with its branch, uncommitted changes and commits to push or pull. You can fetch, pull and clone from here.
+See what your coding agents would cost at API prices, by project, machine, model or day, and how much of your Claude, Codex and Grok plans is left.
 
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="docs/images/repos-dark.webp">
-  <img alt="The Repos page. Repositories run down the side and machines across the top, with each copy's branch and changes in the grid." src="docs/images/repos-light.webp">
+  <source media="(prefers-color-scheme: dark)" srcset="docs/images/usage-dark.webp">
+  <img alt="The Usage page, with plan limits at the top and a chart of daily cost by project below." src="docs/images/usage-light.webp">
 </picture>
 
 ## Settings
