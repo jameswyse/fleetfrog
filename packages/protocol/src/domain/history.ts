@@ -255,6 +255,7 @@ export const SearchResults = Schema.Struct({
   before: Schema.NullOr(matchCursor),
 });
 
+export const mostSessionMatches = 10_000;
 export const SessionMatches = Schema.Array(Schema.Struct({ ordinal, offset }));
 
 export const SessionList = Schema.Struct({

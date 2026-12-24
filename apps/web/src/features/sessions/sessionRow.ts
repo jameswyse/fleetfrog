@@ -95,6 +95,10 @@ export function nestingAt(depth: number) {
 
 export const startedCount = (sessions: number) => `+${plural(sessions, "session")}`;
 
+export function placeOf({ ordinal, offset }: NonNullable<ListedSession["match"]>) {
+  return { at: ordinal, offset };
+}
+
 const excerptId = (session: string) => `match-${session}`;
 const starterId = (session: string) => `starter-${session}`;
 const copyId = (session: string) => `copy-${session}`;
@@ -289,7 +293,7 @@ export function sessionLink<M>(
     id: session,
     href: AppRoute.Session.href({
       params: { session },
-      search: { ...(match !== undefined && { at: match.ordinal }), ...openedFrom(project) },
+      search: { ...(match !== undefined && placeOf(match)), ...openedFrom(project) },
     }),
     label: sessionTitle(item),
     ...(describedBy !== "" && { describedBy }),

@@ -1,15 +1,22 @@
 import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { SessionCost, SessionOutline, SessionTimeline } from "@fleetfrog/protocol/domain/history";
+import {
+  SessionCost,
+  SessionId,
+  SessionOutline,
+  SessionTimeline,
+} from "@fleetfrog/protocol/domain/history";
 
-import { conversationSessions } from "../history/copies/conversationCopies.ts";
+import {
+  conversationRecordings,
+  conversationSessions,
+} from "../history/copies/conversationCopies.ts";
 import { readableBy, type HistoryReader } from "../history/visibleHistory.ts";
 import { pricedUsage } from "./pricedUsage.ts";
 
 import type { Statement } from "effect/sql";
 
-import type { SessionId } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const decodeTotals = Schema.decodeUnknownEffect(
@@ -22,6 +29,16 @@ const decodeTotals = Schema.decodeUnknownEffect(
       tokens: SessionTimeline.fields.total.fields.tokens,
     }),
   ]),
+);
+
+const decodeCosts = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      session: SessionId,
+      known: Schema.NullOr(SessionCost.fields.known),
+      complete: SessionCost.fields.complete,
+    }),
+  ),
 );
 
 const decodeTokens = Schema.decodeUnknownEffect(
@@ -101,4 +118,23 @@ export const sessionTotals = Effect.fnUntraced(function* (
   ).pipe(Effect.flatMap(decodeTotals));
 
   return { events, counted, tokens, complete, cost: known === null ? null : { known, complete } };
+});
+
+export const wholeCosts = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  sessions: ReadonlyArray<typeof SessionId.Type>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const costs = yield* familyTotals(
+    sql,
+    reader,
+    conversationRecordings(sql, reader, sql`s.session=any(${sessions}::uuid[])`),
+  ).pipe(Effect.flatMap(decodeCosts));
+
+  return new Map(
+    costs.flatMap(({ session, known, complete }) =>
+      known === null ? [] : [[session, { known, complete }]],
+    ),
+  );
 });

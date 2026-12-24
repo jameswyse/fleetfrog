@@ -18,7 +18,7 @@ import { addAmounts, axisTop, chartUsage } from "./usageView.ts";
 import type { Html } from "effect/ui/html";
 
 import type { UsageNames } from "./usageLabels.ts";
-import type { ChartSeries, ChartSlot, UsageMeasure, UsagePeriod } from "./usageView.ts";
+import type { ChartSeries, ChartSlot, ChartStep, UsageMeasure, UsagePeriod } from "./usageView.ts";
 
 const fills = [
   "fill-chart-1",
@@ -38,7 +38,13 @@ const swatches = [
   "bg-chart-6",
 ];
 
-const axisLabels = 5;
+const stepLabels = {
+  hour: "Hourly",
+  day: "Daily",
+  month: "Monthly",
+} satisfies Record<ChartStep, string>;
+
+const axisLabels = { hour: 5, day: 5, month: 4 } satisfies Record<ChartStep, number>;
 const widestBarShare = 0.74;
 const barSharePerSlot = 0.027;
 
@@ -94,11 +100,13 @@ function bar<M>(
   });
 }
 
-function timeAxis<M>(h: Html.H<M>, slots: ReadonlyArray<ChartSlot>) {
-  const shown = Math.min(axisLabels, slots.length);
+function timeAxis<M>(h: Html.H<M>, step: ChartStep, slots: ReadonlyArray<ChartSlot>) {
+  const every = Math.ceil(slots.length / axisLabels[step]);
+  const first = Math.floor(((slots.length - 1) % every) / 2);
 
-  const labelled = Array.from({ length: shown }, (_, index) =>
-    Math.round(((index + 0.5) * slots.length) / shown - 0.5),
+  const labelled = Array.from(
+    { length: Math.ceil(slots.length / every) },
+    (_, index) => first + index * every,
   );
 
   return h.svg
@@ -132,7 +140,7 @@ export function UsageChart<M>(
 ) {
   const { period, measure, names, colors, cursor, onPoint } = options;
   const { by } = period;
-  const { series, slots } = chartUsage(period, { colors, measure });
+  const { step, series, slots } = chartUsage(period, { colors, measure });
   const top = axisTop(Math.max(...slots.map(({ total }) => total.value)));
   const count = slots.length;
   const pointed = cursor === null ? null : Math.min(count - 1, Math.floor(cursor * count));
@@ -147,7 +155,7 @@ export function UsageChart<M>(
         ),
       );
 
-  const label = `${period.from === period.to ? "Hourly" : "Daily"} ${measureLabels[measure].toLowerCase()}`;
+  const label = `${stepLabels[step]} ${measureLabels[measure].toLowerCase()}`;
   const described = slot ?? slots.at(-1);
 
   return h.figure
@@ -240,7 +248,7 @@ export function UsageChart<M>(
                 .on("input", ({ value }) => onPoint((Number(value) + 0.5) / count))
                 .class("pointer-events-none absolute inset-0 size-full opacity-0"),
             ),
-          timeAxis(h, slots),
+          timeAxis(h, step, slots),
         ),
       by !== "day" &&
         h.ul

@@ -1,7 +1,9 @@
-import { Redacted, Schema } from "effect";
+import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 
-import { hasMatch, highlighted } from "./highlighted.ts";
+import { Count } from "@fleetfrog/protocol/domain/count";
+
+import { findIn, hasMatch, highlighted } from "./highlighted.ts";
 import { revealMatch } from "./revealMatch.ts";
 import { SearchText } from "./sessionQueries.ts";
 import { inputFields } from "./toolInput.ts";
@@ -29,22 +31,27 @@ export function toolOutput<M>(
 
 export const ToolInput = Html.component({
   name: "ToolInput",
-  props: Schema.Struct({ body: Schema.String, text: SearchText, wanted: Schema.Boolean }),
+  props: Schema.Struct({
+    body: Schema.String,
+    text: SearchText,
+    match: Schema.NullOr(Count),
+    wanted: Schema.Boolean,
+  }),
   model: Schema.Null,
   message: Schema.Never,
 }).make({
   init: () => null,
   update: () => null,
   view: (h) => {
-    const { body, text, wanted } = h.props;
-    const phrase = Redacted.value(text).trim();
+    const { body, text, match, wanted } = h.props;
+    const { phrase, current } = findIn(body, { text, match });
     const fields = inputFields(body);
 
     const hidesMatch =
       hasMatch(body, phrase) &&
       !fields?.some(({ name, value }) => hasMatch(name, phrase) || hasMatch(value, phrase));
 
-    return h.div.onMount(revealMatch({ wanted })).children(
+    return h.div.onMount(revealMatch({ wanted, text, current })).children(
       fields === null || hidesMatch
         ? toolOutput(h, { label: "Input", text: body, content: highlighted(h, body, phrase) })
         : h.dl.class("space-y-2 text-[0.8125rem]").children(

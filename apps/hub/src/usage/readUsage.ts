@@ -7,6 +7,7 @@ import { UsageGroup, UsageReport } from "@fleetfrog/protocol/domain/usage";
 import { latestCopy } from "../history/copies/conversationCopies.ts";
 import { readableBy, visibleHistory, type HistoryReader } from "../history/visibleHistory.ts";
 import { pricedUsage } from "./pricedUsage.ts";
+import { wholeCosts } from "./sessionTotals.ts";
 import { bucketMillis } from "./usageCounter.ts";
 
 import type { Statement } from "effect/sql";
@@ -150,12 +151,27 @@ const usageReport = Effect.fnUntraced(function* (
       found === name ? [name === "agent" ? { ...group, id: agent } : group] : [],
     );
 
+  const whole = yield* wholeCosts(
+    reader,
+    [...topSessions.cost, ...topSessions.tokens].map(({ session }) => session),
+  );
+
+  const withWholeCost = (sessions: typeof topSessions.cost) =>
+    sessions.map((item) => {
+      const wholeCost = whole.get(item.session);
+
+      return wholeCost === undefined ? item : { ...item, wholeCost };
+    });
+
   return yield* Schema.decodeUnknownEffect(UsageReport)({
     total: level("total")[0],
     agents: level("agent"),
     groups: level("group"),
     series,
-    topSessions,
+    topSessions: {
+      cost: withWholeCost(topSessions.cost),
+      tokens: withWholeCost(topSessions.tokens),
+    },
     uncounted,
     claudeUsageMayBeIncompleteBefore,
   });

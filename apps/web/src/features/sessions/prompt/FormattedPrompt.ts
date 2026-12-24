@@ -1,4 +1,4 @@
-import { Redacted, Schema } from "effect";
+import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 import { ChevronRight } from "lucide";
 
@@ -14,7 +14,7 @@ import {
 
 import { codeBlock } from "../../code/codeBlock.ts";
 import { inlineCodeClass } from "../../markdown/markdownViews.ts";
-import { mark, matchesOf, wordAt } from "../highlighted.ts";
+import { findIn, mark } from "../highlighted.ts";
 import { revealMatch } from "../revealMatch.ts";
 import { SearchText } from "../sessionQueries.ts";
 import { blockLabel } from "./blockLabel.ts";
@@ -430,18 +430,11 @@ export const FormattedPrompt = Html.component({
   update: () => null,
   view: (h) => {
     const { body, text, match, cut, place, wanted } = h.props;
-    const phrase = Redacted.value(text).trim();
-    const word = phrase === "" && match !== null ? wordAt(body, match) : null;
-
-    const reading = {
-      source: body,
-      matches: word === null ? matchesOf(body, phrase) : [word],
-      cut,
-    };
-
+    const { matches, current } = findIn(body, { text, match });
+    const reading = { source: body, matches, cut };
     const parts = promptParts(body, { cut });
 
-    return h.div.onMount(revealMatch({ wanted })).children(
+    return h.div.onMount(revealMatch({ wanted, text, current })).children(
       h.div
         .onMount(copySource({ source: body }))
         .class("space-y-3")

@@ -140,6 +140,31 @@ export function checkFacet<M, Value extends string | null>(
   );
 }
 
+export function dateField<M>(
+  h: Html.H<M>,
+  options: {
+    readonly label: string;
+    readonly value: string | undefined;
+    readonly min?: string | undefined;
+    readonly max?: string | undefined;
+    readonly onChange: (day: string | undefined) => M | undefined;
+  },
+) {
+  const { label, value = "", min, max = "9999-12-31", onChange } = options;
+
+  return h.label
+    .key(label)
+    .class("min-w-0 text-xs text-ink-muted")
+    .children(
+      label,
+      h.input
+        .attrs({ type: "date", min, max })
+        .class(dateInput)
+        .value(value)
+        .on("change", (event) => onChange(event.value || undefined)),
+    );
+}
+
 export function dateFacet<M>(
   h: Html.H<M>,
   options: {
@@ -151,26 +176,6 @@ export function dateFacet<M>(
 ) {
   const { id, legend, dates, onChange } = options;
   const { period, from, to } = dates;
-
-  const date = (
-    label: string,
-    value: string | undefined,
-    limits: { readonly min?: string | undefined; readonly max?: string | undefined },
-    change: (date?: string) => ChosenDates,
-  ) =>
-    h.label
-      .key(label)
-      .class("min-w-0 text-xs text-ink-muted")
-      .children(
-        label,
-        h.input
-          .attrs({ type: "date", min: limits.min, max: limits.max ?? "9999-12-31" })
-          .class(dateInput)
-          .value(period === undefined ? (value ?? "") : "")
-          .on("change", (event) =>
-            onChange({ ...change(event.value || undefined), period: undefined }),
-          ),
-      );
 
   return h.fieldset
     .key(id)
@@ -201,8 +206,18 @@ export function dateFacet<M>(
         }),
       ),
       h.div.class("grid gap-2 px-3 pb-3 sm:grid-cols-2").children(
-        date("From", from, { max: to }, (value) => ({ from: value })),
-        date("To", to, { min: from }, (value) => ({ to: value })),
+        dateField(h, {
+          label: "From",
+          value: period === undefined ? from : undefined,
+          max: to,
+          onChange: (day) => onChange({ from: day, period: undefined }),
+        }),
+        dateField(h, {
+          label: "To",
+          value: period === undefined ? to : undefined,
+          min: from,
+          onChange: (day) => onChange({ to: day, period: undefined }),
+        }),
       ),
     );
 }

@@ -486,7 +486,7 @@ test(
 );
 
 test(
-  "every match in one session comes back at once, in order, with where it starts",
+  "every place a phrase appears in one session comes back in order, starting where the search says",
   liveEffect(() =>
     Effect.gen(function* () {
       const { reader, record } = yield* sessionLibrary;
@@ -507,6 +507,28 @@ test(
         matches,
         Array.makeBy(60, (index) => ({ ordinal: index + 2, offset: index + 1 })),
       );
+
+      const [repeated] = yield* record([
+        { events: [say("İzmir 🌏 VALVE, valve and Valve"), say("no match"), say("valvevalve")] },
+      ]);
+
+      const places = yield* reader.client("SessionMatches", { text: "valve", session: repeated });
+
+      assert.deepEqual(places, [
+        { ordinal: 1, offset: 8 },
+        { ordinal: 1, offset: 15 },
+        { ordinal: 1, offset: 25 },
+        { ordinal: 3, offset: 0 },
+        { ordinal: 3, offset: 5 },
+      ]);
+
+      const { hits } = yield* reader.client("Search", { text: "valve", session: repeated });
+
+      assert.deepEqual(
+        hits.map(({ ordinal, offset }) => ({ ordinal, offset })),
+        places.filter(({ ordinal }, index) => places[index - 1]?.ordinal !== ordinal),
+      );
+
       assert.deepEqual(yield* reader.client("SessionMatches", { text: "gasket", session }), []);
     }),
   ),

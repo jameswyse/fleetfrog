@@ -5,8 +5,13 @@ import { assert, test } from "ubqtest";
 
 import { FormattedReply } from "./FormattedReply.ts";
 
-const open = (body: string, phrase = "") =>
-  HtmlScene.start(FormattedReply, { body, text: Redacted.make(phrase), wanted: false });
+const open = (body: string, phrase = "", match: number | null = null) =>
+  HtmlScene.start(FormattedReply, {
+    body,
+    text: Redacted.make(phrase),
+    match,
+    wanted: false,
+  });
 
 const links = HtmlLocator.role("link");
 const marks = Locator.tag("mark");
@@ -69,11 +74,22 @@ test("a search shows a match that is only in the address behind a link or image"
   assert.equal(scene.all(marks).length, 3);
 });
 
-test("a search opens a file's path only when the link's own text doesn't match", () => {
-  const isOpen = (body: string) => open(body, "pump").get(paths).attrs?.open !== undefined;
+test("a search shows an address that matches even when the link's own text does", () => {
+  const scene = open(
+    "[`pump.ts`](/srv/pump.ts:12) and the [pump](https://example.com/pump)",
+    "pump",
+  );
 
-  assert(isOpen("[app.ts](/srv/pump/app.ts:12)"));
-  assert(!isOpen("[`pump.ts`](/srv/pump/pump.ts:12)"));
+  assert.equal(scene.all(marks).length, 4);
+  assert.equal(scene.get(paths).attrs?.open, "");
+});
+
+test("a link to a place in a reply marks the words there without a search", () => {
+  const body = "A **pump** is loud. Fit a pump below the tank.";
+  const marked = (offset: number) => open(body, "", offset).all(marks).map(Locator.textOf);
+
+  assert.deepEqual(marked(body.indexOf("below")), ["below"]);
+  assert.deepEqual(marked(body.indexOf("pump below")), ["pump below"]);
 });
 
 test("a search marks a match in an image's caption", () => {

@@ -3,7 +3,14 @@ import { AppRoute } from "#/app/routes.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { sessionTitle } from "../sessions/sessionsView.ts";
 import { AmountFigure } from "./AmountFigure.ts";
-import { agentName, amountText, groupName, GroupPicture, shareText } from "./usageLabels.ts";
+import {
+  agentName,
+  amountText,
+  groupName,
+  GroupPicture,
+  shareText,
+  shortMoney,
+} from "./usageLabels.ts";
 import { amountOf, measuredAmount } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
@@ -17,6 +24,24 @@ const headings = {
   cost: "Sessions that cost the most",
   tokens: "Sessions with the most tokens",
 } satisfies Record<UsageMeasure, string>;
+
+function wholeFigure<M>(
+  h: Html.H<M>,
+  { cost, wholeCost }: UsagePeriod["topSessions"]["cost"][number],
+) {
+  if (wholeCost === undefined || shortMoney(wholeCost.known) === shortMoney(cost ?? 0)) {
+    return null;
+  }
+
+  return h.span
+    .key("whole")
+    .children(
+      !wholeCost.complete && h.span.class("sr-only").children("At least "),
+      shortMoney(wholeCost.known),
+      !wholeCost.complete && h.span.attr("aria-hidden", "true").children("+"),
+      " in all",
+    );
+}
 
 export function TopSessions<M>(
   h: Html.H<M>,
@@ -92,8 +117,13 @@ export function TopSessions<M>(
                         .attr("title", amountText(measure, amount))
                         .children(AmountFigure(h, { measure, amount })),
                       h.span
-                        .class("text-[0.8125rem] text-ink-muted")
-                        .children(shareText(amount, all)),
+                        .class(
+                          "flex flex-col text-[0.8125rem] text-ink-muted sm:flex-row sm:justify-end sm:gap-x-4",
+                        )
+                        .children(
+                          measure === "cost" && wholeFigure(h, item),
+                          h.span.key("share").children(shareText(amount, all)),
+                        ),
                     ),
                 ),
             );

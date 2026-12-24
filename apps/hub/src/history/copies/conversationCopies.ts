@@ -6,6 +6,8 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { containsText } from "../searchText.ts";
 import { readableBy } from "../visibleHistory.ts";
 
+import type { Statement } from "effect/sql";
+
 import type { HistoryReader } from "../visibleHistory.ts";
 
 type Sql = SqlClient.SqlClient;
@@ -78,26 +80,36 @@ export const readEarlierCopies = Effect.fnUntraced(function* (
   return copies.map((copy) => copy.session);
 });
 
-export const recordingsOfConversation = Effect.fnUntraced(function* (
+export function conversationRecordings(
+  sql: Sql,
   reader: HistoryReader,
-  session: typeof SessionId.Type,
+  chosen: Statement.Fragment,
 ) {
-  const sql = yield* SqlClient.SqlClient;
-
-  const recordings = yield* sql`with recursive recordings as (
-      select member.session,member.started_at
+  return sql`with recursive recordings as (
+      select s.session as root,member.session,member.started_at
       from retained_history_sessions s join retained_history_sessions member
         on member.owner=s.owner and member.session=any(${conversationSessions(sql, reader, "s")})
-      where s.session=${session} and ${readableBy(sql, reader, "s")}
+      where ${chosen} and ${readableBy(sql, reader, "s")}
       union
-      select member.session,member.started_at from recordings r
+      select r.root,member.session,member.started_at from recordings r
       join retained_history_sessions h on h.unplaced_fork_of=r.session
         and (h.started_at=r.started_at or h.started_at is null and h.events<h.target)
       join retained_history_sessions member
         on member.owner=h.owner and member.session=any(${conversationSessions(sql, reader, "h")})
       where ${readableBy(sql, reader, "h")}
     )
-    select session from recordings`.pipe(Effect.flatMap(decodeSessions));
+    select root,session from recordings`;
+}
+
+export const recordingsOfConversation = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  session: typeof SessionId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const recordings = yield* conversationRecordings(sql, reader, sql`s.session=${session}`).pipe(
+    Effect.flatMap(decodeSessions),
+  );
 
   return recordings.map((recording) => recording.session);
 });

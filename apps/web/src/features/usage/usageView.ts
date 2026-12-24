@@ -26,12 +26,21 @@ export const filterNames = [
 ] as const satisfies ReadonlyArray<keyof UsageFilters>;
 export type FilterName = (typeof filterNames)[number];
 
-export const rangeDays = {
+const rangeDays = {
   today: 1,
   week: 7,
   month: 30,
   quarter: 90,
 } satisfies Record<UsageRange, number>;
+
+export interface UsageDays {
+  readonly from: string;
+  readonly to: string;
+}
+
+export function daysIn(range: UsageRange, today: string): UsageDays {
+  return { from: addDays(today, 1 - rangeDays[range]), to: today };
+}
 
 export const UsageMeasure = Schema.Literals(["cost", "tokens"]);
 export type UsageMeasure = typeof UsageMeasure.Type;
@@ -144,8 +153,22 @@ export function assignColors(
   return colors;
 }
 
-function slotStarts({ from, to }: Pick<UsagePeriod, "from" | "to">) {
+const mostDailySlots = 124;
+
+export type ChartStep = "hour" | "day" | "month";
+
+function chartStep({ from, to }: UsageDays): ChartStep {
   if (from === to) {
+    return "hour";
+  }
+
+  return addDays(from, mostDailySlots) > to ? "day" : "month";
+}
+
+const monthOf = (day: string) => day.slice(0, 7);
+
+function slotStarts({ from, to }: UsageDays, step: ChartStep) {
+  if (step === "hour") {
     return Array.from({ length: 24 }, (_, hour) => `${from}T${String(hour).padStart(2, "0")}:00`);
   }
 
@@ -155,7 +178,7 @@ function slotStarts({ from, to }: Pick<UsagePeriod, "from" | "to">) {
     days.push(day);
   }
 
-  return days;
+  return step === "month" ? [...new Set(days.map(monthOf))] : days;
 }
 
 export function chartUsage(
@@ -182,15 +205,17 @@ export function chartUsage(
 
   const seriesOf = new Map(series.flatMap(({ ids }, index) => ids.map((id) => [id, index])));
 
+  const step = chartStep(period);
+
   const slots = new Map(
-    slotStarts(period).map((start) => [
+    slotStarts(period, step).map((start) => [
       start,
       { start, total: nothing, values: series.map(() => nothing) },
     ]),
   );
 
   for (const point of points) {
-    const slot = slots.get(point.start);
+    const slot = slots.get(step === "month" ? monthOf(point.start) : point.start);
     const index = seriesOf.get(point.id);
 
     if (slot && index !== undefined) {
@@ -200,7 +225,7 @@ export function chartUsage(
     }
   }
 
-  return { series, slots: [...slots.values()] satisfies ReadonlyArray<ChartSlot> };
+  return { step, series, slots: [...slots.values()] satisfies ReadonlyArray<ChartSlot> };
 }
 
 export function axisTop(peak: number) {

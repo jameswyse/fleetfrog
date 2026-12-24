@@ -35,10 +35,8 @@ export const markdownViews = <M>(phrase: string) =>
         .attr("dir", "ltr")
         .class(inlineCodeClass)
         .children(highlighted(h, value, phrase)),
-    Link: (h, { url, content: label }, content) => {
-      const matchesOnlyAddress =
-        hasMatch(url, phrase) &&
-        !label.some((inline) => "value" in inline && hasMatch(inline.value, phrase));
+    Link: (h, { url }, content) => {
+      const matchesAddress = hasMatch(url, phrase);
 
       return isWebAddress(url)
         ? h.span.children(
@@ -46,10 +44,10 @@ export const markdownViews = <M>(phrase: string) =>
               .attrs({ href: url, target: "_blank", rel: "noopener noreferrer" })
               .class("text-accent-text underline underline-offset-2")
               .children(content),
-            matchesOnlyAddress && [" ", address(h, url, phrase)],
+            matchesAddress && [" ", address(h, url, phrase)],
           )
         : h.details
-            .attr("open", matchesOnlyAddress ? "" : undefined)
+            .attr("open", matchesAddress ? "" : undefined)
             .class("inline not-open:details-content:hidden open:details-content:inline")
             .children(
               h.summary

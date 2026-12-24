@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue, Schema, Stream } from "effect";
+import { DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -17,6 +17,7 @@ import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
 import { formatDate } from "../sessions/sessionDates.ts";
+import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
@@ -95,6 +96,11 @@ const openRoute = Effect.fnUntraced(function* (
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
       LiveProjects.toLayer(() => Stream.make(live).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
+      Today.toLayer(() =>
+        Stream.make({ today: "2026-04-01", zone: DateTime.zoneMakeOffset(0) }).pipe(
+          Stream.concat(Stream.never),
+        ),
+      ),
       SavePreference.layer.pipe(Layer.provideMerge(preferences.layer)),
       Router.memory({ ...routing, history }),
     ),
@@ -189,6 +195,7 @@ test(
         title: "Prune the orchard",
         tokens: 20,
         cost: 10,
+        wholeCost: { known: 12.4, complete: true },
       };
 
       const lengthy = {
@@ -197,6 +204,7 @@ test(
         title: null,
         tokens: 80,
         cost: 2.5,
+        wholeCost: { known: 2.5, complete: true },
       };
 
       const { play } = yield* openPage(({ by }) =>
@@ -217,6 +225,10 @@ test(
       yield* play.expect(Locator.text(money(10)).pipe(Locator.inside(byCost))).toExist();
       assert.deepEqual(ranked(), paths);
       yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
+      yield* play
+        .expect(Locator.text(`${money(12.4)} in all`).pipe(Locator.inside(byCost)))
+        .toExist();
+      assert.equal(play.root.all(Locator.text(" in all")).length, 1);
 
       yield* play.click(showTokens);
       yield* play
@@ -224,6 +236,7 @@ test(
         .toExist();
       yield* play.expect(largestShare.pipe(Locator.inside(byTokens))).toExist();
       assert.deepEqual(ranked(), paths.toReversed());
+      assert.equal(play.root.query(Locator.text(" in all")), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -262,7 +275,8 @@ test(
       );
 
       yield* play.expect(HtmlLocator.role("alert")).toExist();
-      yield* play.change(HtmlLocator.role("combobox", { name: "Time range" }), "week");
+      yield* play.click(button(/^Time range/));
+      yield* play.click(button("Last 7 days"));
       yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
       yield* play.expect(Locator.text("Loading usage…")).toExist();
       assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
@@ -344,6 +358,32 @@ test(
 );
 
 test(
+  "a custom range starts from the days shown, and leaves out a half-typed or reversed one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, history } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+      const from = HtmlLocator.label("From");
+      const to = HtmlLocator.label("To");
+
+      yield* play.click(button("Time range, Last 30 days"));
+      yield* play.expect(from).toHaveValue("2026-03-03");
+      yield* play.expect(to).toHaveValue("2026-04-01");
+
+      yield* play.change(to, "2026-02-01");
+      yield* play.expectIgnored();
+      yield* play.change(from, "0002-01-20");
+      yield* play.expectIgnored();
+      assert.deepEqual(history.entries(), ["/usage"]);
+
+      yield* play.change(from, "2026-01-20");
+      yield* play.change(to, "2026-02-01");
+      yield* play.expect(button(/^Time range, .*2026/)).toExist();
+      assert.equal(history.entries().at(-1), "/usage?from=2026-01-20&to=2026-02-01");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "figures dim while another period's load, but not while the same ones refresh",
   testEffect(() =>
     Effect.gen(function* () {
@@ -362,7 +402,8 @@ test(
       assert.equal(reads, 2);
       assert.equal(play.root.query(outdated), undefined);
 
-      yield* play.change(HtmlLocator.role("combobox", { name: "Time range" }), "week");
+      yield* play.click(button(/^Time range/));
+      yield* play.click(button("Last 7 days"));
       yield* play.expect(figures.pipe(Locator.inside(outdated))).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),

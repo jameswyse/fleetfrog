@@ -1,8 +1,12 @@
-import { RegExp } from "effect";
+import { Redacted, RegExp } from "effect";
+
+import { minSearchLength } from "@fleetfrog/protocol/domain/history";
 
 import type { Html } from "effect/ui/html";
 
 import type { SourceRange } from "@fleetfrog/protocol/transcript/sourceLines";
+
+import type { SearchText } from "./sessionQueries.ts";
 
 const { RegExp: Pattern, escape } = RegExp;
 
@@ -32,7 +36,9 @@ export function nearMatch(snippet: string, phrase: string) {
 export const mark = <M>(h: Html.H<M>, key: string, text: string) =>
   h.mark
     .key(key)
-    .class("scroll-mt-32 scroll-mb-40 rounded-xs bg-changes-soft font-semibold text-changes")
+    .class(
+      "scroll-my-32 rounded-xs bg-changes-soft font-semibold text-changes data-current:bg-changes data-current:text-surface",
+    )
     .children(text);
 
 const marked = <M>(h: Html.H<M>, parts: ReadonlyArray<string>) =>
@@ -50,17 +56,38 @@ export function matchesOf(body: string, phrase: string): ReadonlyArray<SourceRan
       }));
 }
 
-export function wordAt(body: string, offset: number): SourceRange | null {
-  const from = Array.from(body).slice(0, offset).join("").length;
-  const word = body.slice(from).match(/^\S{1,80}/u)?.[0];
+function placeAt(body: string, from: number) {
+  const lead = body.slice(from).match(/^[^\p{L}\p{N}]{0,20}/u)?.[0].length ?? 0;
+  const plain = body.slice(from + lead).match(/^[^\n*_~`"|#<>()[\]{}\\]{1,80}/u)?.[0] ?? "";
+  const words = plain.trimEnd();
 
-  return word === undefined ? null : { from, to: from + word.length };
+  const phrases = Array.from(words.matchAll(/\S+/gu), ({ index, 0: word }) =>
+    words.slice(0, index + word.length),
+  );
+
+  return (
+    phrases.find((phrase) => matchesOf(body, phrase).length === 1) ??
+    (words.length < minSearchLength ? "" : words)
+  );
 }
 
-export function markedAt<M>(h: Html.H<M>, body: string, offset: number) {
-  const word = wordAt(body, offset);
+export function findIn(
+  body: string,
+  { text, match }: { readonly text: typeof SearchText.Type; readonly match: number | null },
+) {
+  const searched = Redacted.value(text).trim();
 
-  return word === null
-    ? [body]
-    : marked(h, [body.slice(0, word.from), body.slice(word.from, word.to), body.slice(word.to)]);
+  if (match === null) {
+    return { phrase: searched, matches: matchesOf(body, searched), current: null };
+  }
+
+  const from = Array.from(body).slice(0, match).join("").length;
+  const phrase = searched === "" ? placeAt(body, from) : searched;
+  const matches = matchesOf(body, phrase);
+
+  const current = matches.findIndex((found) =>
+    searched === "" ? found.from >= from : found.from === from,
+  );
+
+  return { phrase, matches, current: current === -1 ? null : current };
 }

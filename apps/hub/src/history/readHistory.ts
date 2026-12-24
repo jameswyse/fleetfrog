@@ -7,6 +7,7 @@ import {
   SessionPage,
   eventsPerWindow,
   historyPageSize,
+  mostSessionMatches,
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
@@ -107,14 +108,28 @@ export const findMatches = Effect.fnUntraced(function* (
   { session, text }: HistoryRead["SessionMatches"],
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const folded = (value: Statement.Fragment) => sql`lower(translate(${value},'İ','i'))`;
+  const phrase = sql`${text}::text`;
 
-  return yield* sql`select e.ordinal,e."offset" from (
-      select s.owner,s.session from retained_history_sessions s
-      where ${yield* visibleHistory(reader)} and s.session=${session} offset 0
-    ) s cross join lateral (
-      select e.ordinal,${matchedText(sql, text).offset} as "offset" from history_events e
-      where e.owner=s.owner and e.session=s.session and ${containsText(sql, text)} offset 0
-    ) e order by e.ordinal`.pipe(Effect.flatMap(decodeMatches), runSearch);
+  return yield* sql`select e.ordinal,m."offset" from (
+      select e.ordinal,e.body from (
+        select s.owner,s.session from retained_history_sessions s
+        where ${yield* visibleHistory(reader)} and s.session=${session} offset 0
+      ) s cross join lateral (
+        select e.ordinal,e.body from history_events e
+        where e.owner=s.owner and e.session=s.session and ${containsText(sql, text)} offset 0
+      ) e order by e.ordinal offset 0
+    ) e cross join lateral (
+      select before.part,count(*) over () as parts,
+        (sum(length(before.text)+length(${phrase})) over (order by before.part)
+          -length(${phrase}))::integer as "offset"
+      from unnest(string_to_array(${folded(sql`e.body`)},${folded(phrase)}))
+        with ordinality before(text,part)
+    ) m where m.part<m.parts
+    order by e.ordinal,m.part limit ${mostSessionMatches}`.pipe(
+    Effect.flatMap(decodeMatches),
+    runSearch,
+  );
 });
 
 export const readSession = Effect.fnUntraced(function* (
