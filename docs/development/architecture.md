@@ -50,6 +50,10 @@ Changing or removing something needs the revision the client last saw, so two pe
 
 A link in a project never grants access to anything.
 
+## Who is looking
+
+Work that runs more often while someone uses FleetFrog follows [`DashboardPresence`](../../apps/hub/src/dashboard/dashboardPresence.ts), which counts the dashboards that are on screen. A dashboard in a background tab doesn't count, and one that stops answering stops counting within a minute.
+
 ## The hub and the agent
 
 The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change.

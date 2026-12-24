@@ -40,8 +40,15 @@ const answerFor = (
   },
 });
 
-export function testGithub(token: string, repositories: Map<string, TestRepository>) {
-  const requests: Array<{ readonly url: string; readonly asked: ReadonlyArray<string> }> = [];
+export function testGithub(
+  tokenOwners: Map<string, string>,
+  repositories: Map<string, TestRepository>,
+) {
+  const requests: Array<{
+    readonly url: string;
+    readonly tokenOwner: string | undefined;
+    readonly asked: ReadonlyArray<string>;
+  }> = [];
 
   let refuse:
     | ((asked: ReadonlyArray<string>) => Response | Promise<Response | null> | null)
@@ -55,9 +62,13 @@ export function testGithub(token: string, repositories: Map<string, TestReposito
       .filter((name) => name.startsWith("owner"))
       .map((name) => `${variables[name]}/${variables[name.replace("owner", "name")]}`);
 
-    requests.push({ url: request.url, asked });
+    const tokenOwner = tokenOwners.get(
+      request.headers.get("authorization")?.replace("Bearer ", "") ?? "",
+    );
 
-    if (request.headers.get("authorization") !== `Bearer ${token}`) {
+    requests.push({ url: request.url, tokenOwner, asked });
+
+    if (tokenOwner === undefined) {
       return Response.json({ message: "Bad credentials" }, { status: 401 });
     }
 
@@ -71,8 +82,16 @@ export function testGithub(token: string, repositories: Map<string, TestReposito
       return refusal;
     }
 
+    const readable = (path: string) => {
+      const repository = repositories.get(path);
+
+      return repository?.private === false || path.startsWith(`${tokenOwner}/`)
+        ? repository
+        : undefined;
+    };
+
     const missing = asked.flatMap((path, index) =>
-      repositories.has(path)
+      readable(path)
         ? []
         : [{ type: "NOT_FOUND", path: [`repository${index}`], message: "Could not resolve" }],
     );
@@ -80,7 +99,7 @@ export function testGithub(token: string, repositories: Map<string, TestReposito
     return Response.json({
       data: Object.fromEntries(
         asked.map((path, index) => {
-          const repository = repositories.get(path);
+          const repository = readable(path);
 
           return [`repository${index}`, repository ? answerFor(path, repository) : null];
         }),
@@ -93,6 +112,7 @@ export function testGithub(token: string, repositories: Map<string, TestReposito
     fetch,
     requests,
     repositories,
+    tokenOwners,
     answerReadsWith: (next: typeof refuse) => {
       refuse = next;
     },

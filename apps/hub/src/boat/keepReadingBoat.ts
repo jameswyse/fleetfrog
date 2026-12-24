@@ -12,7 +12,7 @@ export const keepReadingBoat = Effect.gen(function* () {
   return yield* followConnection({
     connection,
     readings,
-    nothingRead,
+    readingsFrom: () => nothingRead,
     read: ({ key }) =>
       Effect.result(readSandboxes(key)).pipe(
         Effect.flatMap((outcome) =>
@@ -23,7 +23,7 @@ export const keepReadingBoat = Effect.gen(function* () {
           ),
         ),
       ),
-    interval: Effect.succeed(Duration.minutes(5)),
+    interval: Effect.succeed(Duration.seconds(10)),
     task: "Reading sandboxes from Boat",
   });
 });

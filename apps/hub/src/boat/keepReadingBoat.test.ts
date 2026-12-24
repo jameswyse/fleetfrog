@@ -47,7 +47,12 @@ const setUp = Effect.fnUntraced(function* () {
         Effect.andThen(SubscriptionRef.get(readings)),
       );
 
-    return { ...boat, connection, until, open: presence.watch };
+    return {
+      ...boat,
+      connection,
+      until,
+      open: Effect.forkScoped(Stream.runDrain(presence.watch)),
+    };
   }).pipe(Effect.provideContext(context));
 });
 
@@ -85,6 +90,42 @@ test(
 );
 
 test(
+  "a sandbox that starts while a dashboard is open shows within ten seconds",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, sandboxes, until } = yield* setUp();
+      yield* open;
+      yield* until(({ reading }) => reading !== null);
+
+      sandboxes.push({ name: "sprout", awakeSince: "2026-12-06T08:00:00Z", dollars: 0 });
+      yield* TestClock.adjust("10 seconds");
+      const { reading } = yield* until((current) => current.reading?.awake.length === 3);
+      assert.deepEqual(names(reading?.awake), ["seedling", "greenhouse", "sprout"]);
+    }),
+  ),
+);
+
+test(
+  "Boat gets a minute to recover from a failure",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerAgain, open, refuseWith, requests, until } = yield* setUp();
+      refuseWith(503, "service_unavailable", "/api/v1/sandboxes/costs");
+      yield* open;
+      yield* until(({ failure }) => failure !== null);
+      answerAgain();
+      const asked = requests.length;
+
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, asked);
+
+      yield* TestClock.adjust("1 second");
+      yield* until(({ failure }) => failure === null);
+    }),
+  ),
+);
+
+test(
   "a failure keeps the last answer and its age until Boat answers again",
   testEffect(() =>
     Effect.gen(function* () {
@@ -94,14 +135,14 @@ test(
 
       sandboxes.length = 0;
       refuseWith(503, "service_unavailable", "/api/v1/sandboxes/costs");
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("10 seconds");
       const failed = yield* until(({ failure }) => failure !== null);
 
       assert.deepEqual(names(failed.reading?.awake), ["seedling", "greenhouse"]);
       assert.deepEqual(failed.reading?.readAt, first.reading?.readAt);
 
       answerAgain();
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("1 minute");
       const recovered = yield* until(({ failure }) => failure === null);
       assert.deepEqual(recovered.reading?.awake, []);
     }),

@@ -6,6 +6,7 @@ import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
+import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { laptop, testCheckout, testFleet, testMachine } from "@fleetfrog/protocol/domain/testFleet";
@@ -15,19 +16,31 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { GithubReadings } from "./githubReadings.ts";
-import { GithubStore, type GithubConnection } from "./githubStore.ts";
+import { githubStatus } from "./githubStatus.ts";
+import { GithubStore } from "./githubStore.ts";
 import { keepReadingGithub } from "./keepReadingGithub.ts";
 import { testGithub } from "./testGithub.ts";
 
-const token = "github_pat_seed";
+import type { GithubConnection, GithubConnections } from "./githubStore.ts";
 
-const setUp = Effect.fnUntraced(function* (paths: ReadonlyArray<string>) {
-  const github = testGithub(token, new Map(paths.map((path) => [path, { open: [] }])));
+const connected = (owner: string, token = `github_pat_${owner}`): GithubConnection => ({
+  owner: GithubOwner.make(owner),
+  token,
+  login: "gardener",
+});
 
-  const connection = yield* SubscriptionRef.make<GithubConnection | null>({
-    token,
-    login: "gardener",
-  });
+const keyOf = (path: string) => RepositoryKey.make(`remote:github.com/${path}`);
+
+const setUp = Effect.fnUntraced(function* (
+  paths: ReadonlyArray<string>,
+  connections: GithubConnections = [connected("orchard")],
+) {
+  const github = testGithub(
+    new Map(["orchard", "gardener", "meadow"].map((owner) => [`github_pat_${owner}`, owner])),
+    new Map(paths.map((path) => [path, { open: [] }])),
+  );
+
+  const connection = yield* SubscriptionRef.make<GithubConnections | null>(connections);
 
   const fleet = buildFleet(
     testFleet([
@@ -38,15 +51,21 @@ const setUp = Effect.fnUntraced(function* (paths: ReadonlyArray<string>) {
     ]),
   );
 
+  const polling = yield* SubscriptionRef.make(defaultPollingSettings);
+
   const context = yield* Layer.build(
     Layer.mergeAll(
       GithubReadings.layer,
       DashboardPresence.layer,
-      Layer.mock(GithubStore, { connection }),
-      Layer.mock(FleetFeed, { current: () => Effect.succeed(fleet) }),
-      Layer.mock(PollingStore, {
-        settings: yield* SubscriptionRef.make(defaultPollingSettings),
+      Layer.mock(GithubStore, {
+        connection,
+        save: (change, recordChange) =>
+          SubscriptionRef.updateEffect(connection, (previous) =>
+            Effect.as(recordChange(previous), change(previous)),
+          ),
       }),
+      Layer.mock(FleetFeed, { current: () => Effect.succeed(fleet) }),
+      Layer.mock(PollingStore, { settings: polling }),
     ),
   );
 
@@ -69,16 +88,32 @@ const setUp = Effect.fnUntraced(function* (paths: ReadonlyArray<string>) {
         Effect.andThen(SubscriptionRef.get(readings)),
       );
 
-    const numbers = (path: string) =>
+    const reading = (path: string) =>
       SubscriptionRef.get(readings).pipe(
-        Effect.map(({ pullRequests }) =>
-          pullRequests
-            .get(RepositoryKey.make(`remote:github.com/${path}`))
-            ?.pullRequests.map(({ number }) => number),
-        ),
+        Effect.map(({ repositories }) => repositories.get(keyOf(path))?.pullRequests),
       );
 
-    return { ...github, connection, readings, settled, numbers, open: presence.watch };
+    const numbers = (path: string) =>
+      reading(path).pipe(Effect.map((read) => read?.pullRequests.map(({ number }) => number)));
+
+    const owners = Effect.gen(function* () {
+      const saved = yield* SubscriptionRef.get(connection);
+      assert(saved !== null);
+
+      return githubStatus(saved, yield* SubscriptionRef.get(readings)).owners;
+    });
+
+    return {
+      ...github,
+      connection,
+      polling,
+      readings,
+      settled,
+      reading,
+      numbers,
+      owners,
+      open: Effect.forkScoped(Stream.runDrain(presence.watch)),
+    };
   }).pipe(Effect.provideContext(context));
 });
 
@@ -96,6 +131,25 @@ test(
       assert.equal(requests.length, 1);
 
       yield* TestClock.adjust("1 minute");
+      yield* settled(2);
+      assert.equal(requests.length, 2);
+    }),
+  ),
+);
+
+test(
+  "GitHub is read at most once a minute, however short the saved interval",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, polling, requests, settled } = yield* setUp(["orchard/pump"]);
+      yield* SubscriptionRef.set(polling, { ...defaultPollingSettings, githubSeconds: 5 });
+      yield* open;
+      yield* settled(1);
+
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, 1);
+
+      yield* TestClock.adjust("1 second");
       yield* settled(2);
       assert.equal(requests.length, 2);
     }),
@@ -124,7 +178,7 @@ test(
   "a repository the token can't read keeps its last answer while the others update",
   testEffect(() =>
     Effect.gen(function* () {
-      const { numbers, open, repositories, settled } = yield* setUp([
+      const { numbers, open, owners, reading, repositories, settled } = yield* setUp([
         "orchard/gate",
         "orchard/pump",
       ]);
@@ -132,19 +186,18 @@ test(
       repositories.set("orchard/gate", { open: [{ number: 1, branch: "hinge" }] });
       repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
       yield* open;
-      const first = yield* settled(1);
+      yield* settled(1);
+      const first = yield* reading("orchard/gate");
 
       repositories.delete("orchard/gate");
       repositories.set("orchard/pump", { open: [{ number: 3, branch: "seal" }] });
       yield* TestClock.adjust("15 minutes");
 
-      const next = yield* settled(2);
-      assert.deepEqual([...next.unreadable], ["orchard/gate"]);
+      yield* settled(2);
+      assert.deepEqual((yield* owners)[0]?.unreadable, ["orchard/gate"]);
       assert.deepEqual(yield* numbers("orchard/gate"), [1]);
       assert.deepEqual(yield* numbers("orchard/pump"), [3]);
-
-      const gate = RepositoryKey.make("remote:github.com/orchard/gate");
-      assert.deepEqual(next.pullRequests.get(gate), first.pullRequests.get(gate));
+      assert.deepEqual(yield* reading("orchard/gate"), first);
     }),
   ),
 );
@@ -153,10 +206,14 @@ test(
   "an outage and then an expired token keep the last answers and when they were read",
   testEffect(() =>
     Effect.gen(function* () {
-      const { answerReadsWith, open, repositories, settled } = yield* setUp(["orchard/pump"]);
+      const { answerReadsWith, open, owners, reading, repositories, settled } = yield* setUp([
+        "orchard/pump",
+      ]);
+
       repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
       yield* open;
-      const { pullRequests, checkedAt } = yield* settled(1);
+      const { checkedAt } = yield* settled(1);
+      const read = yield* reading("orchard/pump");
 
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
       yield* TestClock.adjust("15 minutes");
@@ -166,8 +223,8 @@ test(
       answerReadsWith(() => Response.json({ message: "Bad credentials" }, { status: 401 }));
       yield* TestClock.adjust("15 minutes");
       const expired = yield* settled(3);
-      assert.equal(expired.failure?.reason, "TokenRejected");
-      assert.deepEqual(expired.pullRequests, pullRequests);
+      assert.equal((yield* owners)[0]?.token?.rejected, true);
+      assert.deepEqual(yield* reading("orchard/pump"), read);
       assert.deepEqual(expired.checkedAt, checkedAt);
     }),
   ),
@@ -213,9 +270,9 @@ test(
       yield* TestClock.adjust("15 minutes");
       yield* settled(4);
 
-      const { checkedAt, failure, pullRequests } = yield* SubscriptionRef.get(readings);
+      const { checkedAt, failure, repositories } = yield* SubscriptionRef.get(readings);
       assert.equal(failure?.reason, "Unavailable");
-      assert.equal(pullRequests.size, 25);
+      assert.equal(repositories.size, 25);
       assert(checkedAt !== null);
     }),
   ),
@@ -225,10 +282,10 @@ test(
   "other people's pull requests on public repositories are left out, and a fork's branch never looks like a local one",
   testEffect(() =>
     Effect.gen(function* () {
-      const { numbers, open, repositories, settled } = yield* setUp([
+      const { numbers, open, reading, repositories, settled } = yield* setUp([
         "orchard/pump",
+        "orchard/shared",
         "strangers/plough",
-        "strangers/shared",
       ]);
 
       repositories.set("orchard/pump", {
@@ -243,17 +300,17 @@ test(
           { number: 8, branch: "handle", fork: "gardener", mine: true },
         ],
       });
-      repositories.set("strangers/shared", {
+      repositories.set("orchard/shared", {
         permission: "READ",
         open: [{ number: 4, branch: "furrow" }],
       });
       yield* open;
 
-      const { pullRequests } = yield* settled(1);
+      yield* settled(1);
       assert.deepEqual(yield* numbers("strangers/plough"), [8]);
-      assert.deepEqual(yield* numbers("strangers/shared"), [4]);
+      assert.deepEqual(yield* numbers("orchard/shared"), [4]);
 
-      const pump = pullRequests.get(RepositoryKey.make("remote:github.com/orchard/pump"));
+      const pump = yield* reading("orchard/pump");
       assert.deepEqual(
         pump?.pullRequests.map(({ branch }) => branch),
         ["stranger:main"],
@@ -282,7 +339,7 @@ test(
       yield* Effect.promise(() => asked.promise);
 
       const shown = yield* SubscriptionRef.changes(readings).pipe(
-        Stream.map(({ pullRequests }) => pullRequests.size),
+        Stream.map((latest) => latest.repositories.size),
         Stream.takeUntil((size) => size > 0),
         Stream.runCollect,
         Effect.forkScoped,
@@ -295,6 +352,187 @@ test(
 
       assert.equal(shown.pollUnsafe(), undefined);
       assert.equal(requests.length, 1);
+    }),
+  ),
+);
+
+test(
+  "each owner's own token reads its repositories, and a refused one stops nobody else's",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { numbers, open, owners, repositories, requests, settled, tokenOwners } = yield* setUp(
+        ["gardener/shed", "meadow/hive", "orchard/pump", "strangers/plough"],
+        [connected("gardener"), connected("orchard")],
+      );
+
+      tokenOwners.delete("github_pat_gardener");
+      repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
+
+      repositories.set("strangers/plough", {
+        private: false,
+        open: [{ number: 9, branch: "share", mine: true }],
+      });
+      yield* open;
+      yield* settled(2);
+
+      assert.deepEqual(yield* numbers("orchard/pump"), [2]);
+      assert.deepEqual(yield* numbers("strangers/plough"), [9]);
+      assert.deepEqual<unknown>(yield* owners, [
+        {
+          owner: "gardener",
+          token: { login: "gardener", rejected: true },
+          read: 0,
+          unreadable: [],
+        },
+        { owner: "meadow", token: null, read: 0, unreadable: ["meadow/hive"] },
+        {
+          owner: "orchard",
+          token: { login: "gardener", rejected: false },
+          read: 1,
+          unreadable: [],
+        },
+      ]);
+      assert(
+        !requests.some(({ tokenOwner, asked }) => tokenOwner && asked.includes("gardener/shed")),
+      );
+    }),
+  ),
+);
+
+test(
+  "a token saved under the wrong owner moves to the one whose private repositories it reads",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { connection, numbers, open, owners, repositories } = yield* setUp(
+        ["gardener/shed", "orchard/pump"],
+        [connected("gardener", "github_pat_orchard")],
+      );
+
+      repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
+      yield* open;
+
+      yield* SubscriptionRef.changes(connection).pipe(
+        Stream.filter((saved) => saved?.[0].owner === "orchard"),
+        Stream.runHead,
+      );
+
+      assert.deepEqual(yield* numbers("orchard/pump"), [2]);
+      assert.deepEqual<unknown>(
+        (yield* owners).map(({ owner, token, unreadable }) => [owner, token !== null, unreadable]),
+        [
+          ["gardener", false, ["gardener/shed"]],
+          ["orchard", true, []],
+        ],
+      );
+    }),
+  ),
+);
+
+test(
+  "removing one owner's token forgets what it read and keeps the others' answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, connection, numbers, open, readings, repositories, settled } =
+        yield* setUp(["meadow/hive", "orchard/pump"], [connected("orchard"), connected("meadow")]);
+
+      repositories.set("meadow/hive", { open: [{ number: 5, branch: "queen" }] });
+      repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
+      yield* open;
+      yield* settled(2);
+      assert.deepEqual(yield* numbers("meadow/hive"), [5]);
+
+      answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
+      yield* SubscriptionRef.set(connection, [connected("orchard")]);
+
+      yield* SubscriptionRef.changes(readings).pipe(
+        Stream.filter(({ failure }) => failure !== null),
+        Stream.runHead,
+      );
+
+      assert.equal(yield* numbers("meadow/hive"), undefined);
+      assert.deepEqual(yield* numbers("orchard/pump"), [2]);
+    }),
+  ),
+);
+
+test(
+  "GitHub asking one owner's token to wait stops nobody else's, and the longest wait counts",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const {
+        answerReadsWith,
+        numbers,
+        open,
+        owners,
+        repositories,
+        requests,
+        settled,
+        tokenOwners,
+      } = yield* setUp(
+        ["gardener/shed", "meadow/hive", "orchard/pump"],
+        [connected("gardener"), connected("orchard"), connected("meadow")],
+      );
+
+      tokenOwners.delete("github_pat_meadow");
+      repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
+      answerReadsWith((asked) =>
+        asked.includes("gardener/shed")
+          ? new Response("", { status: 403, headers: { "retry-after": "3600" } })
+          : null,
+      );
+      yield* open;
+      const { failure } = yield* settled(3);
+
+      assert.equal(failure?.reason, "RateLimited");
+      assert.deepEqual(yield* numbers("orchard/pump"), [2]);
+      assert.deepEqual(
+        (yield* owners).map(({ token }) => token?.rejected),
+        [false, true, false],
+      );
+
+      answerReadsWith((asked) =>
+        asked.includes("gardener/shed")
+          ? new Response("", { status: 403, headers: { "retry-after": "3600" } })
+          : new Response("", { status: 502 }),
+      );
+      yield* TestClock.adjust("1 hour");
+      yield* settled(6);
+      yield* TestClock.adjust("59 minutes");
+      assert.equal(requests.length, 6);
+    }),
+  ),
+);
+
+test(
+  "a second token saved under the wrong owner moves too, and an unreadable repository keeps its last answer",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { connection, numbers, open, repositories, requests, settled } = yield* setUp(
+        ["gardener/shed", "orchard/pump", "strangers/plough"],
+        [connected("gardener"), connected("meadow", "github_pat_orchard")],
+      );
+
+      repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
+      repositories.set("strangers/plough", {
+        private: false,
+        open: [{ number: 9, branch: "share", mine: true }],
+      });
+      yield* open;
+
+      yield* SubscriptionRef.changes(connection).pipe(
+        Stream.filter((saved) => saved?.[1]?.owner === "orchard"),
+        Stream.runHead,
+      );
+
+      yield* settled(4);
+      assert.deepEqual(yield* numbers("orchard/pump"), [2]);
+      assert.deepEqual(yield* numbers("strangers/plough"), [9]);
+
+      repositories.delete("strangers/plough");
+      const before = requests.length;
+      yield* TestClock.adjust("15 minutes");
+      yield* settled(before + 2);
+      assert.deepEqual(yield* numbers("strangers/plough"), [9]);
     }),
   ),
 );

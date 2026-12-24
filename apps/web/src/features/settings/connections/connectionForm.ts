@@ -6,10 +6,16 @@ import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
-import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { TextField } from "#/ui/TextField.ts";
 
 import type { DashboardClient, DashboardError } from "#/rpc/dashboardClient.ts";
+
+const Props = Schema.Struct({
+  connected: Schema.Boolean,
+  account: Schema.NullOr(Schema.String),
+});
+
+const Events = UiSchema.TaggedEnum({ Saved: {} });
 
 export function connectionForm({
   service,
@@ -17,8 +23,7 @@ export function connectionForm({
   label,
   placeholder,
   invalid,
-  purpose,
-  advice,
+  explain,
   create,
   connect,
 }: {
@@ -27,12 +32,12 @@ export function connectionForm({
   readonly label: "Token" | "Key";
   readonly placeholder: string;
   readonly invalid: string;
-  readonly purpose: ReadonlyArray<string>;
-  readonly advice: string;
-  readonly create: { readonly text: string; readonly href: string };
+  readonly explain: (props: typeof Props.Type) => ReadonlyArray<string>;
+  readonly create: (account: string | null) => { readonly text: string; readonly href: string };
   readonly connect: (
     client: DashboardClient,
     secret: string,
+    account: string | null,
   ) => Effect.Effect<void, DashboardError>;
 }) {
   const noun = label.toLowerCase();
@@ -47,19 +52,21 @@ export function connectionForm({
   });
 
   class Connect extends Command.Service<Connect>()(`web/Connect${service}`, {
-    args: { secret: Secret },
+    args: { secret: Secret, account: Props.fields.account },
     success: SaveState,
   }) {
     static readonly layer = this.toLayer(
       Effect.map(
         Hub,
-        (hub) => (args) =>
-          save(hub.write((client) => connect(client, Redacted.value(args.secret)))),
+        (hub) =>
+          ({ secret: entered, account }) =>
+            save(hub.write((client) => connect(client, Redacted.value(entered), account))),
       ),
     );
   }
 
-  const focusInput = HtmlCommand.focus(input, () => Component.noop);
+  const focusInput = (account: string | null) =>
+    HtmlCommand.focus(input.at(account ?? ""), () => Component.noop);
 
   const submit = ({ fields }: Html.SubmitPayload) =>
     Schema.decodeOption(secret)(fields[noun] ?? "").pipe(
@@ -71,9 +78,10 @@ export function connectionForm({
 
   const Form = Html.component({
     name: `${service}Form`,
-    props: Schema.Struct({ connected: Schema.Boolean }),
+    props: Props,
     model: Schema.Struct({ refused: Schema.Boolean, state: SaveState, saves: Schema.Int }),
     message: Message,
+    events: Events,
   })
     .make({
       init: () => ({ refused: false, state: SaveState.Idle(), saves: 0 }),
@@ -82,73 +90,65 @@ export function connectionForm({
       update: {
         Disconnected: ($) =>
           ($.model.state._tag === "Saving" ? $ : $.evolve({ state: SaveState.Idle() })).run(
-            focusInput,
+            focusInput($.props.account),
           ),
-        Refused: ($) => $.evolve({ refused: true, state: SaveState.Idle() }).run(focusInput),
+        Refused: ($) =>
+          $.evolve({ refused: true, state: SaveState.Idle() }).run(focusInput($.props.account)),
         Submitted: ($, args) =>
           $.model.state._tag === "Saving"
             ? $.model
             : $.evolve({ refused: false, state: SaveState.Saving() }).run(
-                Connect.make({ secret: args.secret }).pipe(
+                Connect.make({ secret: args.secret, account: $.props.account }).pipe(
                   Command.map((state) => Message.Finished({ state })),
                 ),
               ),
         Finished: ($, { state }) =>
           state._tag === "Failed"
-            ? $.evolve({ state }).run(focusInput)
-            : $.evolve({ state, saves: $.model.saves + 1 }),
+            ? $.evolve({ state }).run(focusInput($.props.account))
+            : $.evolve({ state, saves: $.model.saves + 1 }).emit(Events.Saved()),
       },
       view: (h, { refused, state, saves }) => {
-        const { connected } = h.props;
+        const { connected, account } = h.props;
+        const { text, href } = create(account);
         const saving = state._tag === "Saving";
 
         return h.form
           .attrs({ novalidate: "", method: "post" })
+          .class("space-y-4")
           .on("submit", submit)
           .children(
-            SettingsSection(h, {
-              title: connected ? `Replace the ${noun}` : `Connect ${service}`,
-              children: [
-                h.div.class("space-y-4 px-5 py-4").children(
-                  h.div
-                    .class("space-y-2 text-sm text-ink-muted")
-                    .children(!connected && purpose.map((text) => h.p(text)), h.p(advice)),
-                  externalLink(h, create.text, create.href),
-                  h.div.key(String(saves)).children(
-                    TextField(h, {
-                      name: noun,
-                      label,
-                      error: refused
-                        ? invalid
-                        : state._tag === "Failed"
-                          ? state.message
-                          : undefined,
-                      element: h.input.ref(input).attrs({
-                        type: "password",
-                        autocomplete: "off",
-                        autocapitalize: "none",
-                        spellcheck: "false",
-                        placeholder,
-                        readonly: saving ? "" : undefined,
-                      }),
-                    }),
-                  ),
-                  h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-                    SaveStatus(h, {
-                      state: state._tag === "Saved" ? state : SaveState.Idle(),
-                    }),
-                    Button(h, {
-                      tone: "primary",
-                      type: "submit",
-                      disabled: saving,
-                      className: "ms-auto",
-                    }).children(
-                      saving ? `Checking the ${noun}…` : connected ? `Replace ${noun}` : "Connect",
-                    ),
-                  ),
-                ),
-              ],
-            }),
+            h.div
+              .class("space-y-2 text-sm text-ink-muted")
+              .children(explain(h.props).map((paragraph) => h.p(paragraph))),
+            externalLink(h, text, href),
+            h.div.key(String(saves)).children(
+              TextField(h, {
+                name: noun,
+                label,
+                error: refused ? invalid : state._tag === "Failed" ? state.message : undefined,
+                element: h.input.ref(input.at(account ?? "")).attrs({
+                  type: "password",
+                  autocomplete: "off",
+                  autocapitalize: "none",
+                  spellcheck: "false",
+                  placeholder,
+                  readonly: saving ? "" : undefined,
+                }),
+              }),
+            ),
+            h.div.class("flex flex-wrap items-center justify-between gap-3").children(
+              SaveStatus(h, {
+                state: state._tag === "Saved" ? state : SaveState.Idle(),
+              }),
+              Button(h, {
+                tone: "primary",
+                type: "submit",
+                disabled: saving,
+                className: "ms-auto",
+              }).children(
+                saving ? `Checking the ${noun}…` : connected ? `Replace ${noun}` : "Connect",
+              ),
+            ),
           );
       },
     })

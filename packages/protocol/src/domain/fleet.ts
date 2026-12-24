@@ -6,7 +6,7 @@ import { BackupFailure } from "./backup.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
 import { DiskFigure } from "./disk.ts";
-import { PullRequestReading } from "./github.ts";
+import { GithubOwner, PullRequestReading } from "./github.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
 import { MachineFeatures, MachinePurpose } from "./machineFeature.ts";
@@ -94,7 +94,7 @@ export const Fleet = Schema.Struct({
   groups: Schema.Array(MachineGroup),
   repositories: Schema.Array(Repository),
   archive: Schema.Array(Repository),
-  githubTokenRejected: Schema.Boolean,
+  rejectedGithubOwners: Schema.Array(GithubOwner),
   polling: PollingSettings,
   cleanup: CleanupSettings,
 });
