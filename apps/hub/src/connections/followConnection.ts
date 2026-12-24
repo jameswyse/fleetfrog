@@ -1,4 +1,4 @@
-import { Array, Duration, Effect, Stream, SubscriptionRef } from "effect";
+import { Duration, Effect, Stream, SubscriptionRef } from "effect";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
@@ -6,7 +6,7 @@ import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ConnectionFailure } from "./connectionFailure.ts";
 
-const shortestInterval = Duration.minutes(1);
+const shortestRetry = Duration.minutes(1);
 
 export const followConnection = Effect.fnUntraced(function* <
   Connection,
@@ -40,13 +40,9 @@ export const followConnection = Effect.fnUntraced(function* <
       yield* outliveFailures(read(connection), task);
       const { failure } = yield* SubscriptionRef.get(readings);
 
-      yield* Effect.sleep(
-        Array.reduce(
-          [yield* interval, failure?.wait ?? Duration.zero],
-          shortestInterval,
-          Duration.max,
-        ),
-      );
+      const pause = failure === null ? Duration.zero : Duration.max(failure.wait, shortestRetry);
+
+      yield* Effect.sleep(Duration.max(yield* interval, pause));
     }).pipe(Effect.forever);
 
   const untilReconnected = Effect.gen(function* () {
