@@ -212,6 +212,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     BackupsTurnedOff: () => "Turned off backups to a bucket",
     BackupFinished: ({ bytes }) => `Saved a ${formatBytes(bytes)} backup to the bucket`,
     BackupFailed: ({ reason }) => `Couldn’t save a backup. ${reason}`,
+    GithubConnected: ({ login }) => `Connected GitHub as ${login}`,
+    GithubDisconnected: () => "Disconnected GitHub",
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`

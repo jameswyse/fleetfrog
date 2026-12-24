@@ -54,6 +54,7 @@ import { diskReadings } from "./0053_diskReadings.ts";
 import { bucketBackups } from "./0054_bucketBackups.ts";
 import { machineLinks } from "./0055_machineLinks.ts";
 import { preparedCalls } from "./0056_preparedCalls.ts";
+import { githubConnection } from "./0057_githubConnection.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -112,4 +113,5 @@ export const migrations = {
   "0054_bucketBackups": bucketBackups,
   "0055_machineLinks": machineLinks,
   "0056_preparedCalls": preparedCalls,
+  "0057_githubConnection": githubConnection,
 };

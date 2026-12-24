@@ -8,6 +8,7 @@ import { DashboardServer } from "./dashboard/dashboardServer.ts";
 import { DemoFleet } from "./demo/demoFleet.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demo/demoVisitor.ts";
 import { DemoWork } from "./demo/demoWork.ts";
+import { keepReadingGithub } from "./github/keepReadingGithub.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
@@ -17,7 +18,9 @@ const BackUpToBucket = Layer.effectDiscard(
   BucketBackups.use(({ keepBackingUp }) => Effect.forkScoped(keepBackingUp)),
 );
 
-const PairedHub = Layer.mergeAll(AgentServer, DashboardServer, BackUpToBucket).pipe(
+const ReadGithub = Layer.effectDiscard(Effect.forkScoped(keepReadingGithub));
+
+const PairedHub = Layer.mergeAll(AgentServer, DashboardServer, BackUpToBucket, ReadGithub).pipe(
   Layer.provide(Layer.effectDiscard(announceAccess)),
 );
 
