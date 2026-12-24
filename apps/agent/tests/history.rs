@@ -77,23 +77,13 @@ async fn saved_record(world: &World, session: &str) -> PathBuf {
 
 #[tokio::test]
 async fn finds_every_home_and_uploads_each_session_once_with_the_newest_first() {
-    use ruzstd::encoding::{CompressionLevel, compress};
-
     let mut world = World::new().await;
     let longer = codex(ONE) + &codex_message("Only in the longer copy");
     let mut gzip = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::fast());
     gzip.write_all(longer.as_bytes()).unwrap();
-    let mut frames = Vec::new();
-    compress(
-        codex(THREE).as_bytes(),
-        &mut frames,
-        CompressionLevel::Fastest,
-    );
-    compress(
-        codex_message("From the second frame").as_bytes(),
-        &mut frames,
-        CompressionLevel::Fastest,
-    );
+    let frames = [codex(THREE), codex_message("From the second frame")]
+        .map(|text| zstd::encode_all(text.as_bytes(), 0).unwrap())
+        .concat();
 
     world.write(
         &format!(".codex/sessions/2026/12/{}", codex_name(ONE)),
@@ -1449,24 +1439,22 @@ async fn filters_secrets_and_private_content_and_keeps_calls_and_usage() {
 
 #[tokio::test]
 async fn deepseek_uploads_only_the_childs_own_work_across_compressed_frames() {
-    use ruzstd::encoding::{CompressionLevel, compress};
-
     let mut world = World::new().await;
     world.collect(&["deepseek"]);
     let folder = format!(".dsh/sessions/--orchard--/{ONE}");
     let header = json!({"type":"session","version":4,"id":ONE,"parentSession":TWO,"origin":"subagent","isSeeded":true,"cwd":"/orchard"});
-    let mut frames = Vec::new();
     let seed = format!(
         "{header}\n{}\n{}\n",
         json!({"type":"assistant/message","seq":0,"data":{"message":{"id":"old"},"usage":{"inputTokens":3,"outputTokens":5}}}),
         json!({"type":"session/end-seed","seq":1,"data":{"inherited":true}})
     );
-    compress(seed.as_bytes(), &mut frames, CompressionLevel::Fastest);
     let added = format!(
         "{}\n",
         json!({"type":"user/message","seq":2,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Count pears"}]}})
     );
-    compress(added.as_bytes(), &mut frames, CompressionLevel::Fastest);
+    let frames = [&seed, &added]
+        .map(|text| zstd::encode_all(text.as_bytes(), 0).unwrap())
+        .concat();
     world.write(&format!("{folder}/session.v4.jsonl.zstd"), frames, 10);
     let parent = format!(".dsh/sessions/--orchard--/{TWO}/session.v4.jsonl");
     world.write(

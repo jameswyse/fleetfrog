@@ -130,8 +130,6 @@ impl Upload {
 mod tests {
     use std::io::Write;
 
-    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
-
     use super::*;
     use crate::history::sources::session_file;
     use crate::protocol::{HistoryTool, Recording};
@@ -168,7 +166,7 @@ mod tests {
             gzip.write_all(text.as_bytes()).unwrap();
             gzip.finish().unwrap()
         };
-        let zstd = |text: &str| compress_to_vec(text.as_bytes(), CompressionLevel::Fastest);
+        let zstd = |text: &str| zstd::encode_all(text.as_bytes(), 0).unwrap();
         let long = CODEX.replace("failed Result_50%", &"kiwi 🥝 ".repeat(2000));
 
         for (name, tool, contents) in [
