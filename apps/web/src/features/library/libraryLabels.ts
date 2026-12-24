@@ -1,7 +1,9 @@
 import { Check, TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 
+import { kinds } from "./libraryTypes.ts";
 import { addedByHand, madeOn } from "./libraryView.ts";
 
 import type { Html } from "effect/ui/html";
@@ -11,6 +13,21 @@ import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
 
 export const versionLabel = (version: number) => `v${version}`;
+
+export const showsFileCount = ({ kind, files }: Pick<LibraryListing, "kind" | "files">) =>
+  files > 1 && kind !== "website";
+
+export function kindLabel(item: Pick<LibraryListing, "kind" | "files">) {
+  const { name } = kinds[item.kind];
+
+  if (!showsFileCount(item)) {
+    return name;
+  }
+
+  const count = plural(item.files, "file");
+
+  return item.kind === "file" ? count : `${name} · ${count}`;
+}
 
 export function makerName(
   places: SessionPlaces,

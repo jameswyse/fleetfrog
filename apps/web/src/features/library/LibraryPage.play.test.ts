@@ -141,6 +141,28 @@ test(
 );
 
 test(
+  "a document with several files says how many it has, and a website doesn't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { items } = report("");
+
+      const site = savedItem(2, {
+        title: "Pump site",
+        kind: "website",
+        files: [savedFile("index.html"), savedFile("site.css")],
+      });
+
+      const { play, follow } = yield* openPage(AppRoute.Library(), { items: [...items, site] });
+
+      assert(play.root.all(Locator.text("Document · 3 files", { exact: true })).length > 0);
+      assert(play.root.all(Locator.text("Website", { exact: true })).length > 0);
+      yield* follow(link("Pump report"));
+      assert(play.root.all(Locator.text("Document · 3 files · Version 2")).length > 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an item opened from a link steps through the whole Library",
   testEffect(() =>
     Effect.gen(function* () {
@@ -562,6 +584,7 @@ test(
       yield* TestHost.settle;
       assert.equal((yield* SubscriptionRef.get(preferences.state)).library.layout, "grid");
       yield* play.expect(HtmlLocator.role("list", { name: "Items" })).toExist();
+      yield* play.expect(Locator.text("2 files · v2", { exact: true })).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

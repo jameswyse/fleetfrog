@@ -2,6 +2,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { libraryFileAddress, libraryPreviewAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { excerptLines, type ExcerptLine } from "./excerptLines.ts";
+import { showsFileCount } from "./libraryLabels.ts";
 import { kinds } from "./libraryTypes.ts";
 
 import type { Html } from "effect/ui/html";
@@ -87,7 +88,7 @@ function lineHeight(line: ExcerptLine) {
   return line.kind === "heading" ? 13 : 11;
 }
 
-function excerptPage<M>(h: Html.H<M>, excerpt: string) {
+function excerptPage<M>(h: Html.H<M>, excerpt: string, pages: "one" | "several") {
   const lines = excerptLines(excerpt);
 
   const tops = lines.map((_, index) =>
@@ -98,10 +99,29 @@ function excerptPage<M>(h: Html.H<M>, excerpt: string) {
     .attrs({ viewBox: "0 0 180 108", preserveAspectRatio: "xMidYMin slice", "aria-hidden": "true" })
     .class("size-full")
     .children(
-      h.svg.attrs({ x: "30", y: "7", width: "120", height: "120" }).children(
-        h.rect.attrs({ width: "120", height: "120", rx: "2", fill: "#ffffff" }),
-        lines.map((line, index) => drawLine(h, line, index, tops[index] ?? 0)),
-      ),
+      pages === "several" &&
+        [
+          { inset: 40, top: 5 },
+          { inset: 35, top: 10 },
+          { inset: 30, top: 15 },
+        ].map(({ inset, top }) =>
+          h.rect.key(String(inset)).attrs({
+            x: String(inset),
+            y: String(top),
+            width: String(180 - 2 * inset),
+            height: "120",
+            rx: "2",
+            fill: "#ffffff",
+            stroke: paper.line,
+            "stroke-width": "0.75",
+          }),
+        ),
+      h.svg
+        .attrs({ x: "30", y: pages === "several" ? "15" : "7", width: "120", height: "120" })
+        .children(
+          h.rect.attrs({ width: "120", height: "120", rx: "2", fill: "#ffffff" }),
+          lines.map((line, index) => drawLine(h, line, index, tops[index] ?? 0)),
+        ),
     );
 }
 
@@ -124,7 +144,7 @@ export function libraryPicture<M>(
   }
 
   if (excerpt !== null && (kind === "document" || kind === "tasks")) {
-    return excerptPage(h, excerpt);
+    return excerptPage(h, excerpt, showsFileCount(item) ? "several" : "one");
   }
 
   if (readable && lead.mediaType.startsWith("image/") && lead.size <= largestThumbnail) {
