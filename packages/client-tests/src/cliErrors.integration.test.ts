@@ -1,9 +1,12 @@
+import path from "node:path";
+
 import { NodeServices } from "@effect/platform-node";
-import { Effect, Schema, Stream } from "effect";
+import { Effect, FileSystem, Schema, Stream } from "effect";
 import { ChildProcess } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation } from "@fleetfrog/hub/testInstallation";
+import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath } from "./testCli.ts";
@@ -47,6 +50,28 @@ test(
       }
 
       assert.contains(results[1]?.errors ?? "", "session: Required");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "too many files to save are refused without reading them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const folder = yield* fs.makeTempDirectoryScoped();
+
+      yield* Effect.forEach(
+        Array.from({ length: maximumFiles + 1 }, (_, index) => path.join(folder, `${index}.png`)),
+        (file) => fs.writeFileString(file, "", { mode: 0o000 }),
+        { concurrency: 50, discard: true },
+      );
+
+      const { output, exitCode, errors } = yield* run(["library-save", folder, "--title", "Heron"]);
+      assert.equal(output, "");
+      assert.notEqual<number>(exitCode, 0);
+      assert.contains(errors, '"reason":"Invalid"');
+      assert.contains(errors, String(maximumFiles));
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

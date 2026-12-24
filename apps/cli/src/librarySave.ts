@@ -1,7 +1,7 @@
 import { Console, Effect, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 
-import { invalidArguments, Unavailable } from "@fleetfrog/client-tools/clientFailure";
+import { invalid, invalidArguments, Unavailable } from "@fleetfrog/client-tools/clientFailure";
 import {
   libraryLink,
   SaveInput,
@@ -47,6 +47,12 @@ export const librarySave = Command.make(
   Effect.fnUntraced(function* ({ paths, ...details }) {
     yield* Console.error(JSON.stringify({ save: details.save }));
     const { files, leftOut } = yield* findFiles(paths);
+
+    if (files.length > maximumFiles) {
+      return yield* invalid([
+        { argument: null, message: `Save up to ${maximumFiles} files at a time` },
+      ]);
+    }
 
     const described = yield* Effect.forEach(
       files,
