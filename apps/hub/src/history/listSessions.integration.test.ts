@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { sentFromThread, wrappedForDeepSeek, wrappedForGrok } from "./apps/testT3Prompts.ts";
 import { readSessionCounts, readSessions } from "./listSessions.ts";
 import { findMatches, searchHistory } from "./readHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
@@ -167,6 +168,88 @@ test(
 
       yield* limitReader([otherProject]);
       assert.equal((yield* Effect.flip(read))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "sessions listed by last activity put a long conversation above a newer one, in every page",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const on = (day: number) => `2026-09-${String(day).padStart(2, "0")}T09:00:00Z`;
+      const pumping = (day: number) => [{ ...say("Pump"), at: on(day) }];
+
+      const [long, middle, undated, newest] = yield* record([
+        { at: on(1), events: pumping(24) },
+        { at: on(21), events: pumping(22) },
+        { at: null, events: [say("Pump")] },
+        { at: on(23) },
+      ]);
+
+      const read = Effect.fnUntraced(function* (text?: string) {
+        const listed = { ...(text && { text }), order: "active", limit: 1 } as const;
+        const sessions: string[] = [];
+        let page = yield* reader.client("Sessions", listed);
+
+        for (;;) {
+          sessions.push(...page.sessions.map(({ session }) => session));
+
+          if (page.before === null) {
+            return sessions;
+          }
+
+          page = yield* reader.client("Sessions", { ...listed, before: page.before });
+        }
+      });
+
+      assert.deepEqual<unknown>(yield* read(), [long, newest, middle, undated]);
+      assert.deepEqual<unknown>(yield* read("pump"), [long, middle, undated]);
+    }),
+  ),
+);
+
+test(
+  "sessions are listed on every day between their start and last activity, and their counts agree",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [long, short] = yield* record([
+        {
+          at: "2026-09-21T09:00:00Z",
+          events: [{ ...say("Still pumping"), at: "2026-09-24T09:00:00Z" }],
+        },
+        { at: "2026-09-22T00:00:00Z" },
+        { at: null },
+      ]);
+
+      for (const [day, expected] of [
+        [20, []],
+        [21, [long]],
+        [22, [long, short]],
+        [24, [long]],
+        [25, []],
+      ] as const) {
+        const dates = {
+          activeFrom: `2026-09-${day}T00:00:00.000Z`,
+          activeTo: `2026-09-${day + 1}T00:00:00.000Z`,
+        };
+
+        const { sessions } = yield* reader.client("Sessions", { ...dates, order: "active" });
+        const counts = yield* reader.client("SessionCounts", dates);
+
+        assert.deepEqual<unknown>(
+          sessions.map(({ session }) => session),
+          expected,
+          `on day ${day}`,
+        );
+        assert.deepEqual(
+          counts?.map((row) => row.sessions),
+          expected.length === 0 ? [] : [expected.length],
+          `counted on day ${day}`,
+        );
+      }
     }),
   ),
 );
@@ -812,6 +895,38 @@ test(
       assert.match(yield* hits("deck", "person"), [{ session: asked, snippet: "Sweep the deck" }]);
       assert.deepEqual(yield* hits("review", "agent"), []);
       assert.deepEqual(yield* hits("weekly", "person"), []);
+
+      for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
+        const typed = wrap("Mend the trellis");
+        const sent = wrap(sentFromThread("pond", "Prune the quince"));
+
+        const [wrapped] = yield* record([
+          {
+            events: [
+              { kind: "user", body: typed },
+              { kind: "user", body: sent },
+            ],
+          },
+        ]);
+
+        const found = (text: string, speaker: Speaker) =>
+          hits(text, speaker).pipe(
+            Effect.map((all) => all.filter(({ session: holder }) => holder === wrapped)),
+          );
+
+        assert.match(yield* found("trellis", "person"), [
+          { ordinal: 1, offset: typed.indexOf("trellis"), snippet: "Mend the trellis" },
+        ]);
+        assert.match(yield* found("quince", "agent"), [
+          { ordinal: 2, offset: sent.indexOf("quince"), snippet: "Prune the quince" },
+        ]);
+        assert.deepEqual(yield* found("quince", "person"), []);
+
+        for (const speaker of ["person", "agent"] as const) {
+          assert.deepEqual(yield* found("hinge", speaker), []);
+          assert.deepEqual(yield* found("greenhouse", speaker), []);
+        }
+      }
     }),
   ),
 );

@@ -391,13 +391,15 @@ pub struct Upstream {
 
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug, PartialEq, Eq)]
-#[serde(tag = "_tag")]
+#[serde(tag = "_tag", rename_all_fields = "camelCase")]
 pub enum Head {
     Branch {
         name: String,
         upstream: Option<Upstream>,
     },
-    Detached,
+    Detached {
+        unpushed_commits: Count,
+    },
     Unborn {
         name: String,
     },
@@ -408,7 +410,7 @@ impl Head {
     pub fn name(&self) -> Option<&str> {
         match self {
             Head::Branch { name, .. } | Head::Unborn { name } => Some(name),
-            Head::Detached => None,
+            Head::Detached { .. } => None,
         }
     }
 }

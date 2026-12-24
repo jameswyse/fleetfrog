@@ -4,6 +4,7 @@ import { mergeProof } from "../branches/branchTidying.ts";
 
 import type {
   Checkout,
+  Head,
   Operation,
   PullRequest,
   Upstream,
@@ -38,6 +39,16 @@ function trackingState(upstream: Upstream | null) {
   return upstream.gone ? "gone" : "tracking";
 }
 
+export function commitsToSync(head: Head) {
+  if (head._tag === "Detached") {
+    return { ahead: head.unpushedCommits ?? 0, behind: 0 };
+  }
+
+  const upstream = head._tag === "Branch" ? head.upstream : null;
+
+  return { ahead: upstream?.ahead ?? 0, behind: upstream?.behind ?? 0 };
+}
+
 export function summariseCheckout(checkout: Checkout): CheckoutSummary {
   if (checkout.status._tag === "Failed") {
     return { _tag: "Unreadable", message: checkout.status.message };
@@ -57,8 +68,7 @@ export function summariseCheckout(checkout: Checkout): CheckoutSummary {
     checkout.github.trackingSha !== null &&
     checkout.github.remoteSha !== checkout.github.trackingSha;
 
-  const ahead = upstream?.ahead ?? 0;
-  const behind = upstream?.behind ?? 0;
+  const { ahead, behind } = commitsToSync(head);
   const changed = git.changed.total;
   const untracked = git.untracked.total;
   const stashes = git.stashes.total;

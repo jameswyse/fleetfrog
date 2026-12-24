@@ -29,7 +29,7 @@ export type Upstream = typeof Upstream.Type;
 
 export const Head = Schema.TaggedUnion({
   Branch: { name: ReportedText, upstream: Schema.NullOr(Upstream) },
-  Detached: {},
+  Detached: { unpushedCommits: Schema.optionalKey(Count) },
   Unborn: { name: ReportedText },
 });
 export type Head = typeof Head.Type;

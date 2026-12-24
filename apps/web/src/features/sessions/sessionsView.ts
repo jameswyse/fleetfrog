@@ -15,7 +15,7 @@ import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 import { facetOptions, tally, type FacetOption } from "../overview/facetFields.ts";
 import { ungrouped, type GroupChoice, type GroupSelection } from "../overview/overviewSections.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
-import { formatDate, startedBetween } from "./sessionDates.ts";
+import { formatDate, chosenDays } from "./sessionDates.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
 
@@ -113,6 +113,15 @@ export function filterCount({ projects, machines, agents, period, from, to }: Se
   ].filter((value) => value !== undefined).length;
 }
 
+export function activeOn(search: SessionSearch, day: Day) {
+  const { from, to } = chosenDays(search, day);
+
+  return {
+    ...(from !== undefined && { activeFrom: from }),
+    ...(to !== undefined && { activeTo: to }),
+  };
+}
+
 export function sessionFilter(
   search: SessionSearch,
   places: SessionPlaces,
@@ -137,7 +146,7 @@ export function sessionFilter(
     ...(projects !== undefined && { projects }),
     ...(wantedMachines !== undefined && { machines: wantedMachines }),
     ...(tools !== undefined && { tools }),
-    ...startedBetween(search, day),
+    ...activeOn(search, day),
   };
 }
 
@@ -233,18 +242,14 @@ export function instant(at: string | null) {
   return at === null ? null : Option.getOrNull(DateTime.make(at));
 }
 
-export function startOf({ startedAt }: Pick<ListedSession, "startedAt">) {
-  return instant(startedAt);
-}
+export function dayOf(at: string | null, zone: DateTime.TimeZone) {
+  const time = instant(at);
 
-export function startDay(session: Pick<ListedSession, "startedAt">, zone: DateTime.TimeZone) {
-  const at = startOf(session);
-
-  return at === null ? null : calendarDay(at, zone);
+  return time === null ? null : calendarDay(time, zone);
 }
 
 export function describeSearched(searchedTo: string | null, zone: DateTime.TimeZone) {
-  const day = startDay({ startedAt: searchedTo }, zone);
+  const day = dayOf(searchedTo, zone);
 
   return day === null
     ? "Some sessions haven’t been searched yet."
@@ -265,10 +270,4 @@ export function starterText({ kind, session, title }: StartedBy) {
   const starter = title?.trim() || "a session with no opening prompt";
 
   return kind === "subagent" ? `Subagent of ${starter}` : `Started by ${starter}`;
-}
-
-export function sessionDays(sessions: ReadonlyArray<ListedSession>, { zone }: Day) {
-  const days = Map.groupBy(sessions, (session) => startDay(session, zone));
-
-  return [...days].map(([date, items]) => ({ date, items }));
 }

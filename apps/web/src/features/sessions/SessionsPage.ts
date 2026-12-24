@@ -11,17 +11,23 @@ import { SessionsPatch } from "./sessionFilterMenu.ts";
 import { noText } from "./sessionList.ts";
 import { isSearchable, Purges, SearchText } from "./sessionQueries.ts";
 import { SessionReader } from "./SessionReader.ts";
+import { HeldRows } from "./sessionRows.ts";
 import { SessionsOverview, SessionsRoute } from "./SessionsOverview.ts";
 
 export const SessionsPageRoute = AppRoute.subset(["Sessions", "Session"]);
 type SessionsPageRoute = typeof SessionsPageRoute.Type;
 
-const Model = Schema.Struct({ overview: SessionsRoute, text: SearchText });
+const Model = Schema.Struct({
+  overview: SessionsRoute,
+  text: SearchText,
+  held: Schema.NullOr(HeldRows),
+});
 
 const Message = UiSchema.TaggedEnum({
   LeftOverview: { overview: SessionsRoute },
   Searched: { text: SearchText },
   Narrowed: { search: SessionsPatch },
+  Held: { held: Schema.NullOr(HeldRows) },
 });
 
 function overviewRoute({ overview }: { overview: SessionsRoute }, route: SessionsPageRoute) {
@@ -53,6 +59,7 @@ export const SessionsPage = Html.component({
     init: ({ props }) => ({
       overview: overviewRoute({ overview: AppRoute.Sessions() }, props.route),
       text: noText,
+      held: null,
     }),
     onPropsChange: ({ route }, previous) =>
       route._tag !== "Sessions" && previous.route._tag === "Sessions"
@@ -65,8 +72,9 @@ export const SessionsPage = Html.component({
         $.props.route._tag === "Sessions"
           ? $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop))
           : $.model,
+      Held: ($, { held }) => $.evolve({ held }),
     },
-    view: (h, { overview, text }) => {
+    view: (h, { overview, text, held }) => {
       const { route, owner } = h.props;
       const { purges } = h.queries;
       const count = loadedValue(purges);
@@ -97,7 +105,11 @@ export const SessionsPage = Html.component({
 
       const { project } = route.search;
       const opened = project === undefined ? null : listedIn(project, "sessions", h.reads.open);
-      const typed = opened === null ? text : opened.text;
+
+      const listed =
+        opened === null
+          ? { overview, text, held }
+          : { overview: projectSessions(opened.route), text: opened.text, held: null };
 
       return page.children(
         SessionReader(h, {
@@ -106,8 +118,8 @@ export const SessionsPage = Html.component({
             owner,
             purges: count,
             route,
-            overview: opened === null ? overview : projectSessions(opened.route),
-            text: isSearchable(typed) ? typed : noText,
+            ...listed,
+            text: isSearchable(listed.text) ? listed.text : noText,
           },
         }),
       );

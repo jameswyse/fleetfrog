@@ -199,7 +199,7 @@ export function sessionBranch<M>(
   const { owner, purges, filter, text, view, depth, date, opened, project, onToggle } = branch;
   const { conversation, started } = item;
   const listId = `started-${conversation}`;
-  const nests = started > 0 && !isSearchable(text);
+  const nests = view.nested && started > 0 && !isSearchable(text);
   const expanded = nests && opened.includes(conversation);
 
   return h.li

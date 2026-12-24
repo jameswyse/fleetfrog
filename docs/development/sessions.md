@@ -4,11 +4,11 @@ How the agent collects sessions and how the hub stores, matches and titles them.
 
 ## Collecting
 
-1. The agent checks its own `sessions` permission and which tools the hub has turned on for the machine. Then it lists session files, newest first.
-2. It reads each file from where it stopped last time. It leaves out thinking and attachments and replaces credentials it recognises. When it withholds something, it records a gap.
-3. It sends `HistoryBatch` requests from the [agent protocol](../../packages/protocol/src/agent/rpcs.ts), one at a time.
+1. The agent checks its own `sessions` permission and which tools the hub has turned on for the machine. Then it lists session files every 15 seconds. Files that changed in the last 10 minutes go first, then the rest, newest first.
+2. It reads each file from where it stopped last time. It leaves out thinking and attachments and replaces credentials it recognises. When it withholds something, it records a gap. It keeps the beginning of a text over 8 MB and says how much it omitted.
+3. It sends `HistoryBatch` requests from the [agent protocol](../../packages/protocol/src/agent/rpcs.ts), one at a time. The [pace](../../apps/agent/src/history/pace.rs) sets each batch's size from how long the last reply took, so an upload never holds up the connection for long. A long upload stops at the next listing and carries on from the last batch the hub confirmed.
 4. In one transaction, the hub checks the machine's owner, the tool's switch, whether the session was deleted and the expected position, then saves the events. It confirms the batch after the commit.
-5. When a file no longer continues what the hub holds, the agent sends the session again from the start, and the hub overwrites its events in place. The hub refuses a replacement with fewer events.
+5. When a file no longer continues what the hub holds, the agent sends the session again from the start, and the hub overwrites its events in place. The hub refuses a replacement with fewer events. After an append, the agent compares only the last 64 KiB of what it had read, then reads the whole file once more when the session goes quiet, to find an earlier edit.
 
 A machine belongs to the account that created its pairing code, and so do its sessions. When two machines hold the same session, the first to upload it keeps it until that machine is removed.
 
@@ -38,7 +38,9 @@ Keep private data out of the fleet feed, which everyone on the hub can see.
 
 Search matches literal text with a PostgreSQL trigram index. Wildcards in the phrase count as ordinary characters. Words split across two uploaded parts of a result must still match, so the hub joins the parts before it indexes them.
 
-The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches the most recently started sessions first, a group at a time, and stops once it has a page. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
+The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches sessions in the order they're listed, a group at a time, and stops once it has a page. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
+
+Adding text to the index is the slowest part of storing it, and adding a lot at once costs little more than adding a little. PostgreSQL keeps new text in a list beside the index and reads that list on every search, so an event can be found as soon as it's stored. The [search indexer](../../apps/hub/src/history/searchIndexer.ts) moves the list into the index after every 3 MB of uploads, and once an upload pauses. The upload that reaches 3 MB waits for that to finish. Otherwise the list would keep growing, and each search would take longer to read it.
 
 ## Tool calls and Executor references
 
@@ -50,11 +52,11 @@ The hub checks the complete cleaned result when reading a page, including when t
 
 The hub reads references from unsuccessful calls and the error's call log. It ignores the returned value, approval links and diagnostic trace IDs. The agent redacts a whole result that holds a private key, including its references, before upload.
 
-## Titles and what started a session
+## Titles, starters and working time
 
-The hub works out each session's title and starter once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. A title can be missing or out of date until the describer reaches it. It reads the most recently active sessions first.
+The hub works out each session's title, starter and working time once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. They can be missing or out of date until the describer reaches that session. It reads the most recently active sessions first.
 
-A title is the opening of the first request, after removing the text an app or tool put in front of it. A title an agent gives its own session through an app replaces it.
+A title is the opening of the first request, after removing the text an app or tool put around it. A title an agent gives its own session through an app replaces it. So does the name a tool recorded, unless an app made that name up from its own ID, as T3 Code does for Grok Build.
 
 A session can start another in two ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
 
@@ -66,7 +68,7 @@ A prompt can name any thread, so the hub treats the name as a claim to check. It
 
 Otherwise the session stays at the top level with `startedBy.session` set to null. A later upload can supply the missing evidence. Someone who can't read the starter sees the same null, so a link never reveals a session or its title.
 
-Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 so the hub reads every session again.
+Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper, such as the instructions T3 Code puts around a request to DeepSeek or Grok Build, and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 so the hub reads every session again.
 
 ## What a session saved
 

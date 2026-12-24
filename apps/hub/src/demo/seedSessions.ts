@@ -109,7 +109,12 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
     const id = uuidFrom("session", machine, demo.repository, String(hoursAgo));
     const { tool } = demoAgents[agent];
     const place = placeOf(world, demo);
-    const startedAt = DateTime.subtract(now, { minutes: Math.round(hoursAgo * 60) + minutes });
+    const hoursAway = turns.reduce((sum, turn) => sum + (turn.hoursAway ?? 0), 0);
+
+    const startedAt = DateTime.subtract(now, {
+      minutes: Math.round((hoursAgo + hoursAway) * 60) + minutes,
+    });
+
     const recording = { machineId, tool, session: NativeSessionId.make(id) };
     const thread = handovers.length === 0 ? null : uuidFrom("thread", id);
     const copied = NativeSessionId.make(uuidFrom("copy", id));

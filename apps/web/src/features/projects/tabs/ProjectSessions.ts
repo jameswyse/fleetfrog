@@ -55,7 +55,7 @@ export const ProjectSessions = Html.component({
           purges,
           project,
         },
-        onEmit: (event) => event,
+        onEmit: (event) => (event._tag === "Held" ? undefined : event),
       });
     },
   })

@@ -138,7 +138,7 @@ pub async fn trash_checkout(
         identity: location.identity.clone(),
         directory_name: location.directory_name.clone(),
         branch: match status.head {
-            Head::Detached => None,
+            Head::Detached { .. } => None,
             head => head.name().map(String::from),
         },
         last_commit: status.last_commit,

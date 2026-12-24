@@ -239,7 +239,7 @@ async fn count_local_commits(
 
     let output = run_git(
         directory,
-        &["rev-list", "--count", sha, "--not", "--remotes"],
+        &["rev-list", "--count", sha, "--not", "--remotes", "--"],
     )
     .await?;
     let count = output.trim().parse().unwrap_or(0);
@@ -253,6 +253,27 @@ async fn count_local_commits(
     }
 
     Ok(count)
+}
+
+/// Counts the commits up to `sha` that no branch, tag, remote or ref in `other_refs` has.
+pub async fn count_commits_only_in(
+    directory: &str,
+    sha: &str,
+    other_refs: &[&str],
+) -> Result<Count, CommandFailed> {
+    let refs = ["--not", "--branches", "--tags", "--remotes"];
+    let args = [
+        &["rev-list", "--count", sha],
+        &refs[..],
+        other_refs,
+        &["--"],
+    ]
+    .concat();
+    let output = run_git(directory, &args).await?;
+
+    output.trim().parse().map_err(|_| CommandFailed {
+        message: "Git could not count the detached commits.".into(),
+    })
 }
 
 /// Adds to each branch where its tip is: in the default branch, on a remote, or only here. A tip is
@@ -481,10 +502,19 @@ pub async fn read_worktree_status(
     } else {
         Vec::new()
     };
+    let head = match (status.head, &status.commit) {
+        (Some(head), _) => head,
+        (None, Some(sha)) => Head::Detached {
+            unpushed_commits: count_commits_only_in(&location.path, sha, &[]).await?,
+        },
+        (None, None) => Head::Detached {
+            unpushed_commits: 0,
+        },
+    };
     let last_commit = match &status.commit {
         None => None,
         Some(sha) => match shared.tips.iter().find(|tip| tip.sha == *sha) {
-            Some(tip) if status.head != Head::Detached => Some(tip.clone()),
+            Some(tip) if !matches!(head, Head::Detached { .. }) => Some(tip.clone()),
             _ => Some(read_commit(&location.path).await?),
         },
     };
@@ -495,7 +525,7 @@ pub async fn read_worktree_status(
     } = shared;
 
     Ok(GitStatus {
-        head: status.head,
+        head,
         operation,
         last_commit,
         changed: status.changed,

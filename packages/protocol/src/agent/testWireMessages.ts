@@ -251,7 +251,10 @@ const checkouts = [
     status: tag("Read", {
       git: {
         ...fullGit,
-        head: operation === "merge" ? tag("Detached") : tag("Unborn", { name: branch }),
+        head:
+          operation === "merge"
+            ? tag("Detached", { unpushedCommits: 3 })
+            : tag("Unborn", { name: branch }),
         operation,
         changed: capped(...changedFiles),
       },

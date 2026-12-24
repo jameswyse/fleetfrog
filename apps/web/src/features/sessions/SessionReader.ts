@@ -28,13 +28,22 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
+import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { sessionsTab } from "../projects/OpenProjectList.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { listArgs, loadedPlaces, noPlaces, noText, settledText, typedArgs } from "./sessionList.ts";
+import {
+  listArgs,
+  loadedPlaces,
+  noPlaces,
+  noText,
+  savedView,
+  settledText,
+  typedArgs,
+} from "./sessionList.ts";
 import { describeCopies, SessionOptions } from "./SessionOptions.ts";
 import {
   FindInSession,
@@ -53,6 +62,7 @@ import {
   TypedText,
 } from "./sessionQueries.ts";
 import { incompleteNote, placeOf, projectLabel } from "./sessionRow.ts";
+import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
 import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
 import { SessionView, SessionViewSwitch, viewOf } from "./SessionViewSwitch.ts";
@@ -310,6 +320,19 @@ const refreshConversation = Command.make(
     invalidateConversation.pipe(Effect.as(readOn ? Message.ReadOn() : Component.noop)),
 );
 
+const listing = ({
+  props,
+  queries,
+}: {
+  readonly props: Omit<Parameters<typeof listArgs>[0], "route" | "project"> &
+    Parameters<typeof listRoute>[0];
+  readonly queries: Parameters<typeof listArgs>[1];
+}) =>
+  listArgs(
+    { ...props, route: props.overview, project: props.route.search.project ?? null },
+    queries,
+  );
+
 export const SessionReader = Html.component({
   name: "SessionReader",
   props: Schema.Struct({
@@ -318,6 +341,7 @@ export const SessionReader = Html.component({
     route: SessionRoute,
     overview: AppRoute.subset(["Sessions"]),
     text: SearchText,
+    held: Schema.NullOr(HeldRows),
   }),
   model: Schema.Struct({
     start: Schema.NullOr(Count),
@@ -334,17 +358,10 @@ export const SessionReader = Html.component({
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
+    preferences: { query: CurrentPreferences, args: () => ({}) },
     sessions: {
       query: ListSessions,
-      args: ({ props, queries }) =>
-        listArgs(
-          {
-            ...props,
-            route: props.overview,
-            project: props.route.search.project ?? null,
-          },
-          queries,
-        ),
+      args: listing,
     },
     outline: {
       query: ReadOutline,
@@ -559,7 +576,7 @@ export const SessionReader = Html.component({
     ],
     view: (h, { start, listed, refused, opened, notice, text }) => {
       const { owner, purges, route, overview } = h.props;
-      const { sessions, projects } = h.queries;
+      const { sessions, projects, preferences, day } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
       const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
       const found = keepLoaded(h.queries.found);
@@ -643,7 +660,17 @@ export const SessionReader = Html.component({
           ? null
           : DateTime.toEpochMillis(until) - DateTime.toEpochMillis(from);
 
-      const listedSessions = AsyncResult.isSuccess(sessions) ? sessions.value.items : [];
+      const held = holdRows(h.props.held, listing(h), sessions);
+
+      const { order } = held?.listing ?? savedView(preferences);
+
+      const listedSessions =
+        AsyncResult.isSuccess(sessions) && AsyncResult.isSuccess(day)
+          ? arrangeRows(held, sessions.value, order, day.value).sections.flatMap(
+              ({ items }) => items,
+            )
+          : [];
+
       const latest = session.latest ?? id;
 
       const position = listedSessions.findIndex(
@@ -773,7 +800,7 @@ export const SessionReader = Html.component({
       const facts = [
         `${agent} on ${machineName(places, session.machine)}`,
         from === null ? null : dateAndTime.format(DateTime.toEpochMillis(from)),
-        duration === null || duration < 1000 ? null : formatDuration(duration),
+        duration === null || duration < 1000 ? null : `Lasted ${formatDuration(duration)}`,
         plural(prompts.length, "prompt"),
         otherCopies === 0 ? null : describeCopies(otherCopies),
         tokens === null
@@ -897,8 +924,8 @@ export const SessionReader = Html.component({
                         .children(title),
                     ),
                   h.div.class("flex gap-1.5 sm:row-span-2").children(
-                    neighbour(-1, "Newer session"),
-                    neighbour(1, "Older session"),
+                    neighbour(-1, "Previous session"),
+                    neighbour(1, "Next session"),
                     SessionOptions(h, {
                       key: id,
                       props: {

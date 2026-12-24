@@ -27,7 +27,12 @@ const upgrade = upgradedTestDatabase(
 
     const store = Effect.fnUntraced(function* (
       session: typeof SessionId.Type,
-      { title, prompt, minute }: { title: string; prompt: string; minute: number },
+      {
+        title,
+        prompt,
+        minute,
+        sourceTitle,
+      }: { title: string; prompt: string; minute: number; sourceTitle?: string },
     ) {
       const bodies = Array.make(["session", "/pond"], ["user", prompt]);
       const at = DateTime.toDateUtc(DateTime.makeUnsafe({ year: 2026, month: 9, day: 1, minute }));
@@ -51,7 +56,13 @@ const upgrade = upgradedTestDatabase(
           kind,
           body,
           prompt: kind === "user",
-          details: JSON.stringify({ kind, at: null, model: null, turn: null }),
+          details: JSON.stringify({
+            kind,
+            at: null,
+            model: null,
+            turn: null,
+            ...(kind === "session" && { sourceTitle }),
+          }),
         })),
       )}`;
       yield* sql`update history_sessions set read_events=events,title=${title}
@@ -69,7 +80,12 @@ const upgrade = upgradedTestDatabase(
       prompt: "Check the pump\n<pasted_content>\n40 l/min\n</pasted_content>",
       minute: 3,
     });
-    yield* store(plain, { title: "A title already given", prompt: "Feed the fish.", minute: 1 });
+    yield* store(plain, {
+      title: "A title already given",
+      prompt: "Feed the fish.",
+      minute: 1,
+      sourceTitle: "A title already given",
+    });
   }),
 );
 
