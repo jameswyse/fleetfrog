@@ -4,6 +4,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { windowSize } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { EventText } from "./EventText.ts";
@@ -86,6 +87,27 @@ test(
 
       yield* play.expect(Locator.text("Drain the pond")).toExist();
       assert.equal(play.root.all(HtmlLocator.role("button")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a prompt whose next part fails to load asks for it again only when told to",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* testSessionHub;
+      yield* hub.interruptEventFrom(windowSize);
+      const context = yield* Layer.build(hub.layer);
+      const play = yield* HtmlPlay.make(Prompt, {}).pipe(Effect.provide(context));
+      yield* TestHost.settle;
+
+      const retry = HtmlLocator.role("button", { name: "Couldn’t load more. Try again" });
+      yield* play.expect(retry).toExist();
+      assert.equal(hub.requests.filter(({ tag }) => tag === "Event").length, 2);
+
+      yield* hub.recover;
+      yield* play.click(retry);
+      yield* play.expect(Locator.text("Drain the pond")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

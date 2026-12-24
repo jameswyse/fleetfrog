@@ -139,8 +139,10 @@ export const wrappedPrompt = {
   ordinal: 510,
   text:
     "<t3_code_instructions>\n" +
-    "Oil the hinge before you delegate.\n".repeat(260) +
-    "</t3_code_instructions>\n\n<user_request>\nDrain the pond\n</user_request>\n\n" +
+    "Oil the hinge before you delegate.\n".repeat(231) +
+    "</t3_code_instructions>\n\n<user_request>\n" +
+    '[T3 Code: the agent in T3 thread "greenhouse" sent this message, not the user.]\n\n' +
+    "Drain the pond\n</user_request>\n\n" +
     "<runtime_info>\nYou run in the greenhouse.\n</runtime_info>",
 };
 
@@ -742,6 +744,12 @@ export const makeTestHub = Effect.fnUntraced(function* (
         interrupted,
         (tag, payload) =>
           tag === "Conversation" && Predicate.isObject(payload) && payload.from === from,
+      ),
+    interruptEventFrom: (offset: number) =>
+      Ref.set(
+        interrupted,
+        (tag, payload) =>
+          tag === "Event" && Predicate.isObject(payload) && payload.offset === offset,
       ),
     recover: Effect.andThen(
       Ref.set(interrupted, () => false),

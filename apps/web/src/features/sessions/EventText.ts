@@ -8,7 +8,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { LineLoading } from "#/ui/Loading.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
-import { reachesPersonWords } from "@fleetfrog/protocol/transcript/personWords";
+import { opensWithSetup } from "@fleetfrog/protocol/transcript/personWords";
 
 import { FormattedReply } from "./FormattedReply.ts";
 import { findIn, highlighted, recordedText } from "./highlighted.ts";
@@ -42,7 +42,6 @@ const EventProps = Schema.Struct(eventProps);
 export type EventProps = typeof EventProps.Type;
 
 const matchLeadIn = 200;
-const mostWindowsOfSetup = 3;
 
 function windowFor(match: FoundText | null) {
   return match !== null && match.offset > windowSize / 2 ? match.offset - matchLeadIn : 0;
@@ -127,14 +126,17 @@ const EventWindows = Html.component({
     },
     update: {
       Loaded: ($) => {
-        const pages = loadedValue($.queries.event)?.pages ?? [];
+        const event = loadedValue($.queries.event);
+        const [opening, ...later] = event?.pages ?? [];
 
-        const onlySetup =
-          $.props.kind === "user" &&
+        return $.props.kind === "user" &&
           $.model.start === 0 &&
-          !reachesPersonWords(pages.map(({ body }) => body).join(""), { cut: true });
-
-        return onlySetup && pages.length < mostWindowsOfSetup ? $.loadMore("event") : $.model;
+          opening !== undefined &&
+          later.length === 0 &&
+          event?.more._tag === "Available" &&
+          opensWithSetup(opening.body)
+          ? $.loadMore("event")
+          : $.model;
       },
       RequestedMore: ($) => $.loadMore("event"),
       RequestedStart: () => ({ start: 0 }),
