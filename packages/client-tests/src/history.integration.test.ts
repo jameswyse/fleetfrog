@@ -92,7 +92,7 @@ const recordedSession = Effect.gen(function* () {
 
   const expected = {
     groups: [{ id: project, sessions: 1, ...tokens }],
-    topSessions: { cost: top, tokens: top },
+    topSessions: top,
     uncounted: 0,
   };
 
@@ -297,6 +297,13 @@ test(
         claudeUsageMayBeIncompleteBefore: "2026-06-10",
       });
 
+      const overTime = query("history-usage", { ...range, series: true });
+      assert.match((yield* overTime).structuredContent, {
+        ...expected,
+        series: [{ id: expected.groups[0]?.id, tokens: 60 }],
+      });
+      assert.notContains(JSON.stringify((yield* totals).structuredContent), '"series"');
+
       for (const report of ["history-activity", "history-failures"]) {
         assert.match((yield* query(report, range)).structuredContent, range);
       }
@@ -374,7 +381,7 @@ test(
 
       assert.match(JSON.parse(byProject), {
         groups: [{ name: "Orchard" }],
-        topSessions: { cost: [top], tokens: [top] },
+        topSessions: [top],
       });
       assert.match(JSON.parse(yield* report("machine")), {
         groups: [{ id: machineId, name: machine.label }],
