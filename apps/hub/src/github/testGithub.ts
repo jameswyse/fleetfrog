@@ -11,6 +11,7 @@ interface TestPullRequest {
   readonly number: number;
   readonly branch: string;
   readonly fork?: string;
+  readonly mine?: boolean;
 }
 
 interface TestRepository {
@@ -26,13 +27,14 @@ const answerFor = (
   isPrivate,
   viewerPermission: permission,
   pullRequests: {
-    nodes: open.map(({ number, branch, fork }) => ({
+    nodes: open.map(({ number, branch, fork, mine = false }) => ({
       number,
       title: `Pull request ${number}`,
       url: `https://github.com/${path}/pull/${number}`,
       headRefName: branch,
       isDraft: false,
       isCrossRepository: fork !== undefined,
+      viewerDidAuthor: mine,
       headRepositoryOwner: { login: fork ?? "orchard" },
     })),
   },
@@ -40,7 +42,10 @@ const answerFor = (
 
 export function testGithub(token: string, repositories: Map<string, TestRepository>) {
   const requests: Array<{ readonly url: string; readonly asked: ReadonlyArray<string> }> = [];
-  let refuse: (() => Response | Promise<Response>) | null = null;
+
+  let refuse:
+    | ((asked: ReadonlyArray<string>) => Response | Promise<Response | null> | null)
+    | null = null;
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
@@ -60,8 +65,10 @@ export function testGithub(token: string, repositories: Map<string, TestReposito
       return Response.json({ data: { viewer: { login: "gardener" } } });
     }
 
-    if (refuse !== null) {
-      return refuse();
+    const refusal = await refuse?.(asked);
+
+    if (refusal) {
+      return refusal;
     }
 
     const missing = asked.flatMap((path, index) =>

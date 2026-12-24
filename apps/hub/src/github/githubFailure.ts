@@ -11,7 +11,8 @@ export class GithubFailure extends Schema.TaggedError<
 
 export const tokenRejected = new GithubFailure({
   reason: "TokenRejected",
-  message: "GitHub doesn't accept this token. It may have expired or been deleted.",
+  message:
+    "GitHub doesn't accept this token. It may be incomplete, expired or deleted, so create a new one.",
   wait: Duration.zero,
 });
 

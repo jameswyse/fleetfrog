@@ -66,27 +66,26 @@ test(
       yield* dashboard.ConnectGithub({ token }, { headers: admin });
 
       for (const headers of [user, admin]) {
-        const fleet = yield* fleetOf(headers).pipe(
-          Stream.filter(({ pullRequests }) => pullRequests.length > 0),
+        const readings = yield* fleetOf(headers).pipe(
+          Stream.map(({ repositories }) => repositories.flatMap(({ github: read }) => read ?? [])),
+          Stream.filter((read) => read.length > 0),
           Stream.runHead,
           Effect.map(Option.getOrThrow),
         );
 
         assert.deepEqual<unknown>(
-          fleet.pullRequests.map(({ key, pullRequests }) => [
-            key,
-            pullRequests.map(({ number }) => number),
-          ]),
+          readings.map(({ key, pullRequests }) => [key, pullRequests.map(({ number }) => number)]),
           [["remote:github.com/orchard/pump", [2]]],
         );
       }
 
       assert(requests.every(({ asked }) => !asked.includes("orchard/cellar")));
 
-      yield* report(archived);
-
-      yield* fleetOf(user).pipe(
-        Stream.filter(({ pullRequests }) => pullRequests.length === 0),
+      yield* dashboard.WatchFleet(undefined, { headers: user }).pipe(
+        Stream.tap(({ changedPullRequests }) =>
+          changedPullRequests.length > 0 ? report(archived) : Effect.void,
+        ),
+        Stream.filter(({ removedPullRequests }) => removedPullRequests.length > 0),
         Stream.runHead,
       );
 

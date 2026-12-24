@@ -5,6 +5,7 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
+import { pullRequestFor } from "../githubSummary.ts";
 import { CheckoutActions } from "./CheckoutActions.ts";
 import { CountPill, sectionTitleClass } from "./ListSection.ts";
 import { Fact, Facts } from "./PanelSection.ts";
@@ -19,7 +20,6 @@ import type {
   Checkout,
   FileState,
   GitStatus,
-  PullRequest,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
@@ -171,7 +171,6 @@ export function WorkingTreeDetail<M>(
     repository,
     machine,
     receivedAt,
-    pullRequests,
     tree,
     checkout,
     onShowWorkingTree,
@@ -180,7 +179,6 @@ export function WorkingTreeDetail<M>(
     readonly repository: Repository;
     readonly machine: Machine;
     readonly receivedAt: DateTime.Utc;
-    readonly pullRequests: ReadonlyArray<PullRequest>;
     readonly tree: WorkingTree;
     readonly checkout: Checkout;
     readonly onShowWorkingTree: (path: string) => M;
@@ -189,12 +187,8 @@ export function WorkingTreeDetail<M>(
   const { git, problem } = tree;
   const head = git?.head ?? null;
 
-  const branch = head?._tag === "Branch" ? head.name : null;
-  const byMachine = checkout.github?.pullRequests.find((pull) => pull.branch === branch);
-
   const pullRequest =
-    pullRequests.find((pull) => pull.branch === branch || pull.number === byMachine?.number) ??
-    null;
+    head?._tag === "Branch" ? pullRequestFor(repository.github, checkout, head.name) : null;
 
   const files: ReadonlyArray<{ readonly path: string; readonly file: ChangedFile | null }> =
     git === null

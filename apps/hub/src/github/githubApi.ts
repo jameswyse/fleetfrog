@@ -5,9 +5,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { rateLimited, tokenRejected, unavailable } from "./githubFailure.ts";
 
-import type { Headers } from "effect/http";
-
-import type { PullRequest } from "@fleetfrog/protocol/domain/checkout";
+import type { PullRequestReading } from "@fleetfrog/protocol/domain/github";
 
 const endpoint = "https://api.github.com/graphql";
 
@@ -18,10 +16,7 @@ export interface GithubRepository {
   readonly name: string;
 }
 
-export type RepositoryAnswer =
-  | { readonly _tag: "Read"; readonly pullRequests: ReadonlyArray<PullRequest> }
-  | { readonly _tag: "Unreadable" }
-  | { readonly _tag: "NotTheirs" };
+export type RepositoryAnswer = Pick<PullRequestReading, "pullRequests" | "onlyOwn">;
 
 const Repository = Schema.Struct({
   isPrivate: Schema.Boolean,
@@ -36,6 +31,7 @@ const Repository = Schema.Struct({
           headRefName: Schema.String,
           isDraft: Schema.Boolean,
           isCrossRepository: Schema.Boolean,
+          viewerDidAuthor: Schema.Boolean,
           headRepositoryOwner: Schema.NullOr(Schema.Struct({ login: Schema.String })),
         }),
       ),
@@ -49,13 +45,16 @@ const openPullRequests = `fragment Open on Repository {
   viewerPermission
   pullRequests(states: OPEN, first: 100, orderBy: { field: UPDATED_AT, direction: DESC }) {
     nodes {
-      number title url headRefName isDraft isCrossRepository
+      number title url headRefName isDraft isCrossRepository viewerDidAuthor
       headRepositoryOwner { login }
     }
   }
 }`;
 
-const waitAskedFor = Effect.fnUntraced(function* (headers: Headers.Headers) {
+const waitAskedFor = Effect.fnUntraced(function* ({
+  status,
+  headers,
+}: HttpClientResponse.HttpClientResponse) {
   const now = yield* DateTime.now;
   const retryAfter = Number(headers["retry-after"]);
 
@@ -65,9 +64,11 @@ const waitAskedFor = Effect.fnUntraced(function* (headers: Headers.Headers) {
 
   const reset = Number(headers["x-ratelimit-reset"]) * 1000;
 
-  return headers["x-ratelimit-remaining"] === "0" && reset > 0
-    ? Duration.millis(Math.max(reset - now.epochMilliseconds, 0))
-    : null;
+  if (headers["x-ratelimit-remaining"] === "0" && reset > 0) {
+    return Duration.millis(Math.max(reset - now.epochMilliseconds, 0));
+  }
+
+  return status === 403 || status === 429 ? Duration.minutes(1) : null;
 });
 
 const ask = Effect.fn("GithubApi.ask")(
@@ -102,7 +103,7 @@ const ask = Effect.fn("GithubApi.ask")(
       return answered;
     }
 
-    const wait = yield* waitAskedFor(response.headers);
+    const wait = yield* waitAskedFor(response);
 
     return yield* wait === null
       ? unavailable(`GitHub couldn't answer (status ${response.status}).`)
@@ -124,29 +125,25 @@ export const readLogin = (token: string) =>
     Schema.Struct({ viewer: Schema.Struct({ login: Schema.String }) }),
   ).pipe(Effect.map(({ viewer }) => viewer.login));
 
-const isTheirs = ({ isPrivate, viewerPermission }: Repository) =>
-  isPrivate || (viewerPermission !== null && viewerPermission !== "READ");
-
-function answerFor(repository: Repository | null | undefined): RepositoryAnswer {
-  if (repository === null || repository === undefined) {
-    return { _tag: "Unreadable" };
-  }
-
-  if (!isTheirs(repository)) {
-    return { _tag: "NotTheirs" };
-  }
+function answerFor({ isPrivate, viewerPermission, pullRequests }: Repository): RepositoryAnswer {
+  const onlyOwn = !isPrivate && (viewerPermission === null || viewerPermission === "READ");
 
   return {
-    _tag: "Read",
-    pullRequests: repository.pullRequests.nodes
+    onlyOwn,
+    pullRequests: pullRequests.nodes
       .filter(Predicate.isNotNull)
-      .map(({ isCrossRepository, headRepositoryOwner, headRefName, isDraft, ...pull }) => ({
-        ...pull,
-        draft: isDraft,
-        branch: isCrossRepository
-          ? `${headRepositoryOwner?.login ?? "ghost"}:${headRefName}`
-          : headRefName,
-      })),
+      .filter(({ viewerDidAuthor }) => viewerDidAuthor || !onlyOwn)
+      .map(
+        ({ number, title, url, headRefName, headRepositoryOwner, isDraft, isCrossRepository }) => ({
+          number,
+          title,
+          url,
+          draft: isDraft,
+          branch: isCrossRepository
+            ? `${headRepositoryOwner?.login ?? "ghost"}:${headRefName}`
+            : headRefName,
+        }),
+      ),
   };
 }
 
@@ -177,8 +174,9 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
     Schema.Record(Schema.String, Schema.NullOr(Repository)),
   );
 
-  return Array.map(repositories, (repository, index) => ({
-    repository,
-    answer: answerFor(answered[`repository${index}`]),
-  }));
+  return Array.map(repositories, (repository, index) => {
+    const answer = answered[`repository${index}`];
+
+    return { repository, answer: Predicate.isNullish(answer) ? null : answerFor(answer) };
+  });
 });

@@ -31,13 +31,13 @@ export const GithubHandlers = GithubRpcs.toLayer(
           SubscriptionRef.changes(readings),
         ).pipe(
           Stream.map(
-            ([connection, { checkedAt, failure, unreadable, skipped }]) =>
+            ([connection, { pullRequests, checkedAt, failure, unreadable }]) =>
               connection && {
                 login: connection.login,
                 checkedAt,
                 failure: failure?.message ?? null,
-                unreadable,
-                skipped,
+                unreadable: [...unreadable],
+                onlyOwn: [...pullRequests.values()].filter(({ onlyOwn }) => onlyOwn).length,
               },
           ),
         ),

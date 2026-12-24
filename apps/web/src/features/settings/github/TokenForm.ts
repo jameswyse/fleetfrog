@@ -67,7 +67,9 @@ export const TokenForm = Html.component({
               ),
             ),
       Finished: ($, { state }) =>
-        $.evolve({ state, saves: $.model.saves + (state._tag === "Saved" ? 1 : 0) }),
+        state._tag === "Failed"
+          ? $.evolve({ state }).run(HtmlCommand.focus(tokenInput, () => Component.noop))
+          : $.evolve({ state, saves: $.model.saves + 1 }),
     },
     view: (h, { refused, state, saves }) => {
       const { connected } = h.props;
@@ -84,14 +86,16 @@ export const TokenForm = Html.component({
                 h.div
                   .class("space-y-2 text-sm text-ink-muted")
                   .children(
+                    !connected && [
+                      h.p(
+                        "The hub can read open pull requests from GitHub itself. People then see them in Repos when no machine has the branch, and while every machine is asleep.",
+                      ),
+                      h.p(
+                        "Everyone who can see a repository in FleetFrog will see its open pull requests, even if they can't open it on GitHub.",
+                      ),
+                    ],
                     h.p(
-                      "The hub can read open pull requests from GitHub itself. People then see them in Repos when no machine has the branch, and while every machine is asleep.",
-                    ),
-                    h.p(
-                      "Everyone who can see a repository in FleetFrog will see its open pull requests, even if they can't open it on GitHub.",
-                    ),
-                    h.p(
-                      "Use a fine-grained token that can only read pull requests. It covers the repositories of one person or organisation.",
+                      "Use a fine-grained token that can only read pull requests. It covers repositories of one person or organisation, and you choose which ones on GitHub.",
                     ),
                   ),
                 externalLink(h, "Create a token on GitHub", newToken),

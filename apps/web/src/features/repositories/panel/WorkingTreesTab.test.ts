@@ -1,9 +1,11 @@
+import { DateTime } from "effect";
 import { HtmlLocator, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Scene } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { admin } from "#/rpc/testDashboard.ts";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
@@ -22,13 +24,14 @@ import { WorkingTreesTab } from "./WorkingTreesTab.ts";
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 
+const anotherMachine = MachineId.make("5b0c7a1e-7a0e-4f3e-9d63-2f8f7a8d0a09");
+
 const props = {
   repository,
   machine,
   receivedAt: machine.pairedAt,
   selectedPath: checkout.path,
   ignoredBranches: [],
-  pullRequests: [],
 };
 
 const withFeature = (feature: typeof checkout) => ({
@@ -195,34 +198,53 @@ test("tidy keeps the linked worktree selected when the main checkout disappears"
   });
 });
 
-test("a branch pushed to a fork shows the pull request its machine found, with the hub's latest title", () => {
-  const pull = {
-    number: 12,
-    title: "Old title",
-    url: "https://github.com/acme/shop/pull/12",
-    branch: "current",
+test("a branch shows its own pull request, not one from another fork's branch of the same name", () => {
+  const pull = (number: number, title: string, branch: string) => ({
+    number,
+    title,
+    url: `https://github.com/acme/shop/pull/${number}`,
+    branch,
     draft: false,
-  };
+  });
 
-  const github = {
-    defaultBranch: "main",
-    remoteSha: "main-sha",
-    trackingSha: null,
-    pullRequests: [pull],
-    mergedPullRequests: [],
-    checkedAt: machine.pairedAt,
-  };
-
-  const scene = HtmlScene.start(WorkingTreesTab, {
-    ...props,
-    repository: {
-      ...repository,
-      checkouts: [{ machineId: machine.id, checkout: { ...checkout, github } }],
+  const checkedWith = (...pullRequests: ReadonlyArray<ReturnType<typeof pull>>) => ({
+    ...checkout,
+    github: {
+      defaultBranch: "main",
+      remoteSha: "main-sha",
+      trackingSha: null,
+      pullRequests,
+      mergedPullRequests: [],
+      checkedAt: machine.pairedAt,
     },
-    pullRequests: [{ ...pull, title: "New title", branch: "stranger:current" }],
-  })
-    .loaded("session", session)
-    .loaded("runs", runs);
+  });
 
-  assert(scene.query(HtmlLocator.role("link", { name: /New title/ })));
+  const show = (options: Partial<typeof repository>) =>
+    HtmlScene.start(WorkingTreesTab, { ...props, repository: { ...repository, ...options } })
+      .loaded("session", session)
+      .loaded("runs", runs);
+
+  const mine = checkedWith(pull(12, "Old title", "current"));
+
+  const read = show({
+    checkouts: [{ machineId: machine.id, checkout: mine }],
+    github: {
+      key: repository.key,
+      onlyOwn: false,
+      readAt: DateTime.add(machine.pairedAt, { minutes: 5 }),
+      pullRequests: [pull(13, "Theirs", "current"), pull(12, "New title", "gardener:current")],
+    },
+  });
+
+  assert(read.query(HtmlLocator.role("link", { name: /New title/ })));
+  assert.equal(read.query(HtmlLocator.role("link", { name: /Theirs/ })), undefined);
+
+  const unread = show({
+    checkouts: [
+      { machineId: machine.id, checkout: checkedWith() },
+      { machineId: anotherMachine, checkout: mine },
+    ],
+  });
+
+  assert.equal(unread.query(HtmlLocator.role("link", { name: /Old title/ })), undefined);
 });

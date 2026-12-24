@@ -8,7 +8,7 @@ import { makeTabs } from "#/ui/Tabs.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { cellFor, githubSummary } from "../cellSummary.ts";
+import { cellFor } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { RepositoryFleet } from "../repositoryFleet.ts";
 import { RepositorySelection } from "../RepositorySelection.ts";
@@ -129,7 +129,6 @@ export const CellPanel = Html.component({
                 machine,
                 receivedAt: h.props.receivedAt,
                 ignoredBranches,
-                pullRequests: githubSummary(fleet, repository).pullRequests,
                 selectedPath: entry.checkout.path,
               },
               onEmit: { ChosePath: (event) => event },

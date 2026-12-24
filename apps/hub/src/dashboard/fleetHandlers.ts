@@ -6,6 +6,7 @@ import {
   FleetRpcs,
   InvalidArchiveFolder,
   InvalidImage,
+  isSignedInAdmin,
   RefreshTarget,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -76,7 +77,14 @@ export const FleetHandlers = FleetRpcs.toLayer(
         Stream.unwrap(
           presence.watch.pipe(
             Effect.andThen(CurrentViewer),
-            Effect.map((viewer) => feed.changesFor(viewerRole(viewer))),
+            Effect.map((viewer) =>
+              feed.changesFor(viewerRole(viewer)).pipe(
+                Stream.map(({ githubTokenRejected, ...change }) => ({
+                  ...change,
+                  githubTokenRejected: githubTokenRejected && isSignedInAdmin(viewer),
+                })),
+              ),
+            ),
           ),
         ).pipe(streamStorage),
       Refresh: ({ target }) =>

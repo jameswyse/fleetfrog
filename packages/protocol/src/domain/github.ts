@@ -12,6 +12,7 @@ export const GithubToken = Schema.Trim.check(
 export const PullRequestReading = Schema.Struct({
   key: RepositoryKey,
   pullRequests: ReportedList(PullRequest),
+  onlyOwn: Schema.Boolean,
   readAt: Schema.DateTimeUtc,
 });
 export type PullRequestReading = typeof PullRequestReading.Type;
@@ -21,6 +22,6 @@ export const GithubStatus = Schema.Struct({
   checkedAt: Schema.NullOr(Schema.DateTimeUtc),
   failure: Schema.NullOr(Schema.String),
   unreadable: Schema.Array(Schema.String),
-  skipped: Count,
+  onlyOwn: Count,
 });
 export type GithubStatus = typeof GithubStatus.Type;

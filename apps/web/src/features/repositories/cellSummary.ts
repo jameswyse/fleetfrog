@@ -1,8 +1,7 @@
-import { DateTime } from "effect";
-
 import { summariseCheckout } from "./checkoutSummary.ts";
+import { pullRequestFor } from "./githubSummary.ts";
 
-import type { Fleet, MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { CheckoutSummary } from "./checkoutSummary.ts";
@@ -52,7 +51,10 @@ function problemOf(summaries: ReadonlyArray<CheckoutSummary>) {
     : null;
 }
 
-export function summariseCell(entries: ReadonlyArray<MachineCheckout>): CellSummary | null {
+export function summariseCell(
+  entries: ReadonlyArray<MachineCheckout>,
+  github?: Repository["github"],
+): CellSummary | null {
   const sorted = entries.toSorted(
     (left, right) =>
       Number(!isMain(left)) - Number(!isMain(right)) ||
@@ -90,39 +92,21 @@ export function summariseCell(entries: ReadonlyArray<MachineCheckout>): CellSumm
     worktrees: sorted.filter((entry) => !isMain(entry)).length,
     clones: sorted.filter(isMain).length,
     pullRequests: new Set(
-      read.flatMap(({ pullRequest }) => (pullRequest === null ? [] : [pullRequest.number])),
+      sorted.flatMap(({ checkout }) => {
+        const head = checkout.status._tag === "Read" ? checkout.status.git.head : null;
+
+        return head?._tag === "Branch"
+          ? (pullRequestFor(github, checkout, head.name)?.number ?? [])
+          : [];
+      }),
     ).size,
     problem: problemOf(summaries),
   };
 }
 
 export function cellFor(repository: Repository, machineId: MachineId): CellSummary | null {
-  return summariseCell(repository.checkouts.filter((entry) => entry.machineId === machineId));
-}
-
-export function githubSummary(
-  { pullRequests }: Pick<Fleet, "pullRequests">,
-  repository: Repository,
-) {
-  const byHub = pullRequests.find(({ key }) => key === repository.key);
-
-  const byMachines = repository.checkouts
-    .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
-    .toSorted((left, right) => DateTime.Order(right.checkedAt, left.checkedAt));
-
-  const sinceHub = byMachines.filter(
-    ({ checkedAt }) => byHub === undefined || DateTime.isGreaterThan(checkedAt, byHub.readAt),
+  return summariseCell(
+    repository.checkouts.filter((entry) => entry.machineId === machineId),
+    repository.github,
   );
-
-  const open = new Map(
-    [byHub, ...sinceHub.toReversed()].flatMap((source) =>
-      (source?.pullRequests ?? []).map((pull) => [pull.number, pull] as const),
-    ),
-  );
-
-  return {
-    defaultBranch: byMachines[0]?.defaultBranch ?? null,
-    checkedAt: byHub?.readAt ?? byMachines[0]?.checkedAt ?? null,
-    pullRequests: [...open.values()].toSorted((left, right) => right.number - left.number),
-  };
 }

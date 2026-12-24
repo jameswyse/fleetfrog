@@ -27,7 +27,7 @@ export const GithubConnection = Html.component({
     ClosedDisconnect: ($) => $.evolve({ disconnecting: false }),
   },
   view: (h, { disconnecting }) => {
-    const { login, checkedAt, failure, unreadable, skipped } = h.props.status;
+    const { login, checkedAt, failure, unreadable, onlyOwn } = h.props.status;
 
     const lastRead =
       checkedAt === null
@@ -77,11 +77,11 @@ export const GithubConnection = Html.component({
                 }),
               ],
             }),
-          skipped > 0 &&
+          onlyOwn > 0 &&
             h.p
               .class("px-5 py-4 text-sm text-ink-muted")
               .children(
-                `Leaves out ${plural(skipped, "public repository", "public repositories")} that ${login} can read but not change.`,
+                `From ${plural(onlyOwn, "public repository", "public repositories")} that ${login} can't push to, the hub adds only pull requests ${login} opened.`,
               ),
         ],
       }),

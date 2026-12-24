@@ -8,7 +8,8 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, activeRunOn } from "../../actions/runLookup.ts";
 import { CellContent } from "../CellContent.ts";
-import { cellFor, githubSummary } from "../cellSummary.ts";
+import { cellFor } from "../cellSummary.ts";
+import { githubSummary } from "../githubSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { PanelHeader } from "./PanelHeader.ts";
 import { Fact, Facts, PanelSection } from "./PanelSection.ts";
@@ -56,7 +57,7 @@ export function AcrossMachines<M>(
     readonly runs: RunsSnapshot;
   },
 ) {
-  const { defaultBranch, checkedAt, pullRequests } = githubSummary(fleet, repository);
+  const { defaultBranch, checkedAt, pullRequests } = githubSummary(repository);
 
   return [
     PanelHeader(h, {

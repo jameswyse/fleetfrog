@@ -29,28 +29,33 @@ function onGithub({
     return [];
   }
 
-  const [owner, name, ...rest] = identity.path.split("/");
+  const { path } = identity;
+  const [owner, name, ...rest] = path.split("/");
 
-  return owner && name && rest.length === 0 ? [{ key, owner, name }] : [];
+  return owner && name && rest.length === 0 ? [{ key, path, owner, name }] : [];
 }
 
 const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (token: string) {
   const readings = yield* GithubReadings;
   const { repositories } = yield* FleetFeed.use(({ current }) => current);
   const known = repositories.flatMap(onGithub);
-  const { pullRequests: earlier } = yield* SubscriptionRef.get(readings);
-
-  const read = new Map<RepositoryKey, PullRequestReading>(
-    known.flatMap(({ key }) => {
-      const reading = earlier.get(key);
-
-      return reading === undefined ? [] : [[key, reading]];
-    }),
-  );
-
-  const unreadable: Array<string> = [];
-  let skipped = 0;
+  const earlier = yield* SubscriptionRef.get(readings);
+  const read = new Map<RepositoryKey, PullRequestReading>();
+  const unreadable = new Set<string>();
+  let { checkedAt } = earlier;
   let failure: GithubFailure | null = null;
+
+  for (const { key, path } of known) {
+    const reading = earlier.pullRequests.get(key);
+
+    if (reading !== undefined) {
+      read.set(key, reading);
+    }
+
+    if (earlier.unreadable.has(path)) {
+      unreadable.add(path);
+    }
+  }
 
   for (const batch of Array.chunksOf(known, repositoriesPerRequest)) {
     const outcome = yield* Effect.result(readPullRequests(token, batch));
@@ -65,29 +70,27 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (t
       break;
     }
 
-    const readAt = yield* DateTime.now;
+    checkedAt = yield* DateTime.now;
 
-    for (const { repository, answer } of outcome.success) {
-      const { key, owner, name } = repository;
-
-      if (answer._tag === "Read") {
-        read.set(key, { key, pullRequests: answer.pullRequests, readAt });
-      } else if (answer._tag === "NotTheirs") {
-        read.delete(key);
-        skipped += 1;
+    for (const {
+      repository: { key, path },
+      answer,
+    } of outcome.success) {
+      if (answer === null) {
+        unreadable.add(path);
       } else {
-        unreadable.push(`${owner}/${name}`);
+        unreadable.delete(path);
+        read.set(key, { key, ...answer, readAt: checkedAt });
       }
     }
   }
 
-  const now = yield* DateTime.now;
-
-  yield* SubscriptionRef.update(readings, (last) =>
-    failure === null
-      ? { pullRequests: read, checkedAt: now, failure, unreadable, skipped }
-      : { ...last, pullRequests: read, failure },
-  );
+  yield* SubscriptionRef.set(readings, {
+    pullRequests: read,
+    checkedAt: failure === null ? yield* DateTime.now : checkedAt,
+    failure,
+    unreadable,
+  });
 });
 
 export const keepReadingGithub = Effect.gen(function* () {

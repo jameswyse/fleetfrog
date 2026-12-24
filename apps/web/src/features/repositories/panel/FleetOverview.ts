@@ -16,7 +16,8 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { Glyph, problemTones, problemWords } from "../CellContent.ts";
-import { cellFor, githubSummary } from "../cellSummary.ts";
+import { cellFor } from "../cellSummary.ts";
+import { githubSummary } from "../githubSummary.ts";
 import { selectionKey } from "../RepositorySelection.ts";
 import { PanelHeader } from "./PanelHeader.ts";
 import { PanelSection } from "./PanelSection.ts";
@@ -181,7 +182,7 @@ export function FleetOverview<M>(
     .toSorted((left, right) => right.cell.behind - left.cell.behind);
 
   const pullRequests = repositories.flatMap((repository) =>
-    githubSummary(fleet, repository).pullRequests.map((pull) => ({ repository, pull })),
+    githubSummary(repository).pullRequests.map((pull) => ({ repository, pull })),
   );
 
   const online = machines.filter(({ connection }) => connection._tag === "Online").length;

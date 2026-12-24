@@ -79,6 +79,7 @@ export const Repository = Schema.Struct({
   name: Schema.String,
   label: Schema.String,
   checkouts: Schema.Array(MachineCheckout),
+  github: Schema.optionalKey(PullRequestReading),
 });
 export type Repository = typeof Repository.Type;
 
@@ -89,7 +90,6 @@ export const Fleet = Schema.Struct({
   groups: Schema.Array(MachineGroup),
   repositories: Schema.Array(Repository),
   archive: Schema.Array(Repository),
-  pullRequests: Schema.Array(PullRequestReading),
   githubTokenRejected: Schema.Boolean,
   polling: PollingSettings,
   cleanup: CleanupSettings,

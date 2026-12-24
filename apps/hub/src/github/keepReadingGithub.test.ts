@@ -1,3 +1,5 @@
+import { setImmediate } from "node:timers/promises";
+
 import { Effect, Layer, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
@@ -137,7 +139,7 @@ test(
       yield* TestClock.adjust("15 minutes");
 
       const next = yield* settled(2);
-      assert.deepEqual(next.unreadable, ["orchard/gate"]);
+      assert.deepEqual([...next.unreadable], ["orchard/gate"]);
       assert.deepEqual(yield* numbers("orchard/gate"), [1]);
       assert.deepEqual(yield* numbers("orchard/pump"), [3]);
 
@@ -195,7 +197,32 @@ test(
 );
 
 test(
-  "only repositories the person works on are read, and a fork's branch never looks like a local one",
+  "a refusal without a time stops the pass for a minute, and an outage only skips its own batch",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const paths = Array.from({ length: 45 }, (_, index) => `orchard/tree-${index}`);
+      const { answerReadsWith, open, readings, requests, settled } = yield* setUp(paths);
+      answerReadsWith(() => new Response("{}", { status: 429 }));
+      yield* open;
+      assert.equal((yield* settled(1)).failure?.reason, "RateLimited");
+      assert.equal(requests.length, 1);
+
+      answerReadsWith((asked) =>
+        asked.includes("orchard/tree-0") ? new Response("", { status: 502 }) : null,
+      );
+      yield* TestClock.adjust("15 minutes");
+      yield* settled(4);
+
+      const { checkedAt, failure, pullRequests } = yield* SubscriptionRef.get(readings);
+      assert.equal(failure?.reason, "Unavailable");
+      assert.equal(pullRequests.size, 25);
+      assert(checkedAt !== null);
+    }),
+  ),
+);
+
+test(
+  "other people's pull requests on public repositories are left out, and a fork's branch never looks like a local one",
   testEffect(() =>
     Effect.gen(function* () {
       const { numbers, open, repositories, settled } = yield* setUp([
@@ -211,7 +238,10 @@ test(
       repositories.set("strangers/plough", {
         private: false,
         permission: "READ",
-        open: [{ number: 9, branch: "share" }],
+        open: [
+          { number: 9, branch: "share" },
+          { number: 8, branch: "handle", fork: "gardener", mine: true },
+        ],
       });
       repositories.set("strangers/shared", {
         permission: "READ",
@@ -219,9 +249,8 @@ test(
       });
       yield* open;
 
-      const { pullRequests, skipped } = yield* settled(1);
-      assert.equal(yield* numbers("strangers/plough"), undefined);
-      assert.equal(skipped, 1);
+      const { pullRequests } = yield* settled(1);
+      assert.deepEqual(yield* numbers("strangers/plough"), [8]);
       assert.deepEqual(yield* numbers("strangers/shared"), [4]);
 
       const pump = pullRequests.get(RepositoryKey.make("remote:github.com/orchard/pump"));
@@ -242,7 +271,7 @@ test(
       ]);
 
       repositories.set("orchard/pump", { open: [{ number: 2, branch: "valve" }] });
-      const held = Promise.withResolvers<Response>();
+      const held = Promise.withResolvers<null>();
       const asked = Promise.withResolvers<void>();
       answerReadsWith(() => {
         asked.resolve();
@@ -252,11 +281,19 @@ test(
       yield* open;
       yield* Effect.promise(() => asked.promise);
 
+      const shown = yield* SubscriptionRef.changes(readings).pipe(
+        Stream.map(({ pullRequests }) => pullRequests.size),
+        Stream.takeUntil((size) => size > 0),
+        Stream.runCollect,
+        Effect.forkScoped,
+      );
+
       yield* SubscriptionRef.set(connection, null);
-      held.resolve(Response.json({ data: {} }));
+      held.resolve(null);
+      yield* Effect.promise(() => setImmediate());
       yield* TestClock.adjust("1 day");
 
-      assert.equal((yield* SubscriptionRef.get(readings)).pullRequests.size, 0);
+      assert.equal(shown.pollUnsafe(), undefined);
       assert.equal(requests.length, 1);
     }),
   ),

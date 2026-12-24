@@ -131,15 +131,20 @@ const nothingShown = (): Shown => ({
   grouped: { repositories: [], archive: [] },
 });
 
-const changesCheckouts = ({ changedMachines, removedMachines }: FleetChange) =>
-  removedMachines.length > 0 ||
+const changesRepositories = ({
+  changedMachines,
+  removedMachines,
+  changedPullRequests,
+  removedPullRequests,
+}: FleetChange) =>
+  removedMachines.length + changedPullRequests.length + removedPullRequests.length > 0 ||
   changedMachines.some(
     ({ changedCheckouts, removedPaths }) => changedCheckouts.length > 0 || removedPaths.length > 0,
   );
 
 export const fleetsFrom = Stream.mapAccum(nothingShown, (shown, change: FleetChange) => {
   const parts = withChange(shown.known, change);
-  const grouped = changesCheckouts(change) ? groupCheckouts(parts.machines) : shown.grouped;
+  const grouped = changesRepositories(change) ? groupCheckouts(parts) : shown.grouped;
 
   return [{ known: parts, grouped }, [buildFleet(parts, grouped)]];
 });

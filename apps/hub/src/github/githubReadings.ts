@@ -11,16 +11,14 @@ interface Readings {
   readonly pullRequests: ReadonlyMap<RepositoryKey, PullRequestReading>;
   readonly checkedAt: DateTime.Utc | null;
   readonly failure: GithubFailure | null;
-  readonly unreadable: ReadonlyArray<string>;
-  readonly skipped: number;
+  readonly unreadable: ReadonlySet<string>;
 }
 
 export const nothingRead: Readings = {
   pullRequests: new Map(),
   checkedAt: null,
   failure: null,
-  unreadable: [],
-  skipped: 0,
+  unreadable: new Set(),
 };
 
 export class GithubReadings extends Context.Service<

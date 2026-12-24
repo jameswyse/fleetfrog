@@ -28,6 +28,9 @@ const states = [
   testFleet([testMachine(desktop), [pump]]),
 ];
 
+const github = (path: string) =>
+  testCheckout(`/work/${path}`, { _tag: "Remote", host: "github.com", path });
+
 const reading = (path: string, number: number) => {
   const key = RepositoryKey.make(`remote:github.com/${path}`);
 
@@ -39,7 +42,10 @@ const reading = (path: string, number: number) => {
     draft: false,
   };
 
-  return [key, { key, pullRequests: [pull], readAt: DateTime.makeUnsafe(number) }] as const;
+  return [
+    key,
+    { key, pullRequests: [pull], onlyOwn: false, readAt: DateTime.makeUnsafe(number) },
+  ] as const;
 };
 
 const Wire = Schema.fromJsonString(Schema.toCodecJson(FleetChange));
@@ -153,7 +159,7 @@ test(
       const pump3 = reading("orchard/pump", 3);
 
       const read = [[gate1, pump2], [gate1, pump3], [pump3], []].map((readings) => ({
-        ...testFleet(),
+        ...testFleet([testMachine(laptop), [github("orchard/gate"), github("orchard/pump")]]),
         pullRequests: new Map(readings),
       }));
 
@@ -161,8 +167,10 @@ test(
       const shown = yield* changes.pipe(fleetsFrom, Stream.runCollect);
 
       assert.deepEqual(
-        shown.map(({ pullRequests }) =>
-          pullRequests.flatMap((repository) => repository.pullRequests.map(({ number }) => number)),
+        shown.map(({ repositories }) =>
+          repositories.flatMap(({ github: latest }) =>
+            (latest?.pullRequests ?? []).map(({ number }) => number),
+          ),
         ),
         [[1, 2], [1, 3], [3], []],
       );
