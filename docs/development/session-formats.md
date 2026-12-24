@@ -85,7 +85,7 @@ Pi reaches models through many providers, and several gateways use the maker's o
 
 ## OpenCode
 
-The [sample sessions](../../apps/agent/tests/fixtures/activity/opencode.sql) came from [OpenCode](https://opencode.ai) 2.6.7, talking to a scripted model. FleetFrog reads the tables that OpenCode 2 writes. OpenCode 2 imports the sessions of version 1 the first time it starts, so FleetFrog doesn't read the older tables or JSON files.
+The [sample sessions](../../apps/agent/tests/fixtures/activity/opencode.sql) came from [OpenCode](https://opencode.ai) 2.6.7, talking to a scripted model. FleetFrog reads the tables that OpenCode 2 writes. OpenCode 2 imports the sessions of version 1 the first time it starts, so FleetFrog doesn't read the older tables or JSON files. An imported session with no messages has `-1` in `event_sequence`, and imported tool calls have no `time.ran`.
 
 Every session is in one SQLite database, `opencode.db`, in `$XDG_DATA_HOME/opencode`, normally `~/.local/share/opencode`. `OPENCODE_DB` can name another file, relative to that folder unless it's absolute. The agent reads that file as well, but only if its own environment has the variable.
 

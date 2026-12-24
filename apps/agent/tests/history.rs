@@ -2291,6 +2291,43 @@ async fn opencode_reads_an_older_copy_of_its_database_from_the_start() {
 }
 
 #[tokio::test]
+async fn opencode_reads_sessions_imported_from_version_1_beside_one_without_messages() {
+    let mut world = World::new().await;
+    world.collect(&["opencode"]);
+    world.state().takes_activity = true;
+    let db = opencode_database(&world, OPENCODE_DATABASE);
+    db.execute_batch(
+        "update session_message set data=json_remove(data,'$.time.streamed');
+         update session_part set data=json_remove(data,'$.time.ran');
+         insert into session_v2(id,project_id,slug,directory,version,time_created,time_updated)
+         values('empty','orchard','empty','/orchard','1.19.6',1,1);
+         insert into event_sequence values('empty',-1,null);",
+    )
+    .unwrap();
+    world.start();
+    let id = key("opencode", opencode_key(OPENCODE_SESSION), None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    world
+        .until("the tools are described", |state| {
+            !state.stored[&id].activity.rows.is_empty()
+        })
+        .await;
+    let stored = world.stored(&id);
+    let first = |rows: &[Value], kind: &str| {
+        rows.iter()
+            .find(|row| row["kind"] == kind)
+            .cloned()
+            .unwrap()
+    };
+    let call = first(&stored.events(), "call");
+    let tool = first(&stored.activity.rows, "tool");
+
+    assert_eq!(call["at"], "2026-12-24T17:55:36.487Z");
+    assert_eq!(tool["at"], "2026-12-24T17:55:36.487Z");
+    assert_eq!(tool["until"], "2026-12-24T17:55:36.637Z");
+}
+
+#[tokio::test]
 async fn opencode_reads_its_configured_database_and_skips_a_layout_it_does_not_know() {
     let mut world = World::new().await;
     world.collect(&["opencode"]);

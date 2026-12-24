@@ -20,7 +20,7 @@ const LONG_DATA: usize = 8 * 1024 * 1024;
 
 const SESSIONS: &str = "
     select s.id, s.parent_id, s.fork_session_id, s.directory, s.title, s.version,
-           s.time_updated, e.seq,
+           s.time_updated, e.seq + 1,
            (select m.time_created from session_message m
              where m.session_id = s.id order by m.seq desc limit 1)
       from session_v2 s join event_sequence e on e.aggregate_id = s.id";
@@ -59,7 +59,7 @@ pub(super) struct Session {
     pub folder: String,
     pub title: Option<String>,
     version: String,
-    revision: u64,
+    size: u64,
     changed: i64,
 }
 
@@ -75,7 +75,7 @@ fn session(database: &Path, row: &Row) -> rusqlite::Result<Session> {
         folder: row.get(3)?,
         title: row.get(4)?,
         version: row.get(5)?,
-        revision: row.get(7)?,
+        size: row.get(7)?,
         changed: last_message.map_or(updated, |last| last.max(updated)),
     })
 }
@@ -104,7 +104,7 @@ impl Session {
                     subagent: None,
                 },
             },
-            size: self.revision + 1,
+            size: self.size,
             modified: self.changed.saturating_mul(1_000_000),
             changed: 0,
             inode: 0,

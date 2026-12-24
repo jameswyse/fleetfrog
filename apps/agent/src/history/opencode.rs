@@ -47,13 +47,15 @@ pub(super) fn answered_at(data: &Value) -> Option<Utc> {
     let time = &data["time"];
 
     instant(&time["streamed"])
-        .or_else(|| tools(data).filter_map(ran_at).min())
+        .or_else(|| tools(data).filter_map(started_at).min())
         .or_else(|| instant(&time["completed"]))
         .or_else(|| instant(&time["created"]))
 }
 
-pub(super) fn ran_at(tool: &Value) -> Option<Utc> {
-    instant(&tool["time"]["ran"])
+pub(super) fn started_at(tool: &Value) -> Option<Utc> {
+    let time = &tool["time"];
+
+    instant(&time["ran"]).or_else(|| instant(&time["created"]))
 }
 
 pub(super) fn tool_call(tool: &Value) -> Option<String> {
@@ -227,7 +229,7 @@ impl Transcript {
                     send(usage(end, data), at, model)?;
                 }
                 for tool in tools(data) {
-                    send(call(tool), ran_at(tool).or(at), model)?;
+                    send(call(tool), started_at(tool).or(at), model)?;
                 }
 
                 let mut results: Vec<_> = tools(data)
