@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer, Result } from "effect";
+import { Effect, Fiber, Layer, Result } from "effect";
+import { Headers } from "effect/http";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -105,6 +106,36 @@ test(
         asAda,
       );
       assert.equal((yield* users.find(target.id)).role, "admin");
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "closes someone's open dashboard when their role changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(UserRpcs);
+      const auth = yield* AuthSettingsStore;
+      const sessions = yield* DashboardSessions;
+      const ada = yield* createUser("ada@example.com", "admin");
+      const bo = yield* createUser("bo@example.com", "admin");
+
+      yield* auth.update((settings) => ({ ...settings, passwords: true }));
+
+      const asAda = yield* signIn(ada.id);
+      const asBo = yield* signIn(bo.id);
+      const viewer = sessions.viewer(Headers.fromInput(asBo.headers));
+
+      const dashboard = yield* sessions
+        .connect(yield* viewer, Effect.never)
+        .pipe(Effect.forkScoped({ startImmediately: true }));
+
+      yield* client.UpdateUser(
+        { userId: bo.id, email: Email.make("bo@example.com"), displayName: "Bo", role: "user" },
+        asAda,
+      );
+      yield* Fiber.join(dashboard);
+      assert.equal((yield* Effect.flip(viewer))._tag, "NotSignedIn");
     }).pipe(Effect.provide(services)),
   ),
 );

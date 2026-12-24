@@ -1,12 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Layer } from "effect";
+import { DateTime, Effect, Layer, Queue, Stream } from "effect";
 import { RpcTest } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { FleetRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -24,6 +26,9 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { FleetHandlers } from "./fleetHandlers.ts";
+
+import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
 const dashboard = Layer.mergeAll(
   FleetHandlers,
@@ -169,6 +174,127 @@ test(
       assert.deepEqual(yield* shown, everything);
       yield* searchedNothing;
       assert.deepEqual(yield* shown, everything);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
+
+test(
+  "sends the trash, the archive, disks and load to admins only, at first and as they change",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(FleetRpcs);
+      const reports = yield* RpcTest.makeClient(AgentRpcs);
+      const user = yield* signIn("user");
+      const admin = yield* signIn("admin");
+      const { spec, now, agent } = yield* addMachine;
+
+      const reportAll = Effect.fnUntraced(function* (name: string) {
+        const checkout = (folder: string, placement: Checkout["placement"]): Checkout => ({
+          path: `/work/${folder}/${name}`,
+          identity: { _tag: "Remote", host: "example.test", path: `orchard/${folder}-${name}` },
+          originUrl: null,
+          directoryName: name,
+          worktree: { _tag: "Main" },
+          placement,
+          status: { _tag: "Failed", message: "Not read" },
+          github: null,
+          scannedAt: now,
+        });
+
+        yield* reports.Report(
+          {
+            report: {
+              _tag: "Trash",
+              items: [
+                {
+                  id: TrashId.make(randomUUID()),
+                  originalPath: `/work/${name}`,
+                  identity: { _tag: "Remote", host: "example.test", path: `orchard/${name}` },
+                  directoryName: name,
+                  branch: null,
+                  lastCommit: null,
+                  trashedAt: now,
+                  sizeBytes: 1,
+                  worktrees: [],
+                },
+              ],
+            },
+          },
+          agent,
+        );
+        yield* reports.ReportUsage({ usage: sampleUsage(spec, now) }, agent);
+        yield* reports.Report(
+          {
+            report: {
+              _tag: "Discovery",
+              roots: [{ path: "~/Code", status: "Folder" }],
+              completedAt: now,
+              checkouts: [
+                checkout("listed", { _tag: "Repositories" }),
+                checkout("archived", { _tag: "Archive", originalPath: null, archivedAt: null }),
+              ],
+            },
+          },
+          agent,
+        );
+      });
+
+      const watch = Effect.fnUntraced(function* (viewer: typeof user) {
+        const fleets = yield* Queue.unbounded<Fleet>();
+
+        yield* client.WatchFleet(undefined, viewer).pipe(
+          fleetsFrom,
+          Stream.runForEach((fleet) => Queue.offer(fleets, fleet)),
+          Effect.forkScoped,
+        );
+
+        return (name: string) =>
+          Queue.take(fleets).pipe(
+            Effect.map(({ machines, repositories, archive }) => ({
+              repositories: repositories.map((repository) => repository.name),
+              archive: archive.map((repository) => repository.name),
+              trash: machines.flatMap(({ trash }) => trash.map((item) => item.originalPath)),
+              load: machines.map(({ usage }) => usage !== null),
+              folders: machines.flatMap(({ discoveryRoots }) =>
+                discoveryRoots.map(({ path }) => path),
+              ),
+            })),
+            Effect.repeat({
+              until: ({ repositories }) => repositories.includes(`listed-${name}`),
+            }),
+          );
+      });
+
+      yield* reportAll("first");
+      const userSees = yield* watch(user);
+      const adminSees = yield* watch(admin);
+
+      const shownTo = (name: string) => ({
+        user: {
+          repositories: [`listed-${name}`],
+          archive: [],
+          trash: [],
+          load: [false],
+          folders: ["~/Code"],
+        },
+        admin: {
+          repositories: [`listed-${name}`],
+          archive: [`archived-${name}`],
+          trash: [`/work/${name}`],
+          load: [true],
+          folders: ["~/Code"],
+        },
+      });
+
+      assert.deepEqual(
+        { user: yield* userSees("first"), admin: yield* adminSees("first") },
+        shownTo("first"),
+      );
+      yield* reportAll("second");
+      assert.deepEqual(
+        { user: yield* userSees("second"), admin: yield* adminSees("second") },
+        shownTo("second"),
+      );
     }).pipe(Effect.provide(dashboard)),
   ),
 );
