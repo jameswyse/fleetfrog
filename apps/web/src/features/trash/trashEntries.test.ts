@@ -40,6 +40,7 @@ const machine: Machine = {
   diskFigure: { _tag: "AllDisks" },
   update: null,
   purpose: null,
+  links: [],
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   trash: [],
@@ -83,6 +84,7 @@ const git: GitStatus = {
 
 const fleet: Fleet = {
   hubVersion: "0.0.0",
+  newerVersion: null,
   groups: [],
   machines: [machine],
   repositories: [

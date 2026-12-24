@@ -13,6 +13,8 @@ import { LoginThrottle } from "./auth/loginThrottle.ts";
 import { OidcSignIn } from "./auth/oidcSignIn.ts";
 import { ProviderIconStore } from "./auth/providerIconStore.ts";
 import { UserStore } from "./auth/userStore.ts";
+import { BackupStore } from "./backups/backupStore.ts";
+import { BucketBackups } from "./backups/bucketBackups.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
@@ -20,6 +22,7 @@ import { CopyFinder } from "./history/copies/copyFinder.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
 import { SaveWriters } from "./history/saveWriters.ts";
 import { SessionDescriber } from "./history/sessionDescriber.ts";
+import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
@@ -45,6 +48,7 @@ const Stores = Layer.mergeAll(
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,
+  BackupStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -58,6 +62,7 @@ const Pairing = PairingOffers.layer.pipe(Layer.provideMerge(AgentCertificate.lay
 
 const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
+  Layer.provide(ReleaseCheck.layer),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(DashboardPresence.layer),
 );
@@ -75,7 +80,7 @@ const Requests = Layer.mergeAll(
 
 const Library = LibraryUpkeep.layer.pipe(Layer.provideMerge(folderStorage));
 
-export const StoredServices = Requests.pipe(
+export const StoredServices = Layer.merge(Requests, BucketBackups.layer).pipe(
   Layer.provideMerge(Library),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),

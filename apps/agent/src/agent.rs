@@ -285,6 +285,8 @@ impl Session {
 
         match command {
             HubCommand::Configure(next) => {
+                self.client.compress_up_to(next.decompressed_message_limit);
+
                 // Each of these changes where checkouts are found or what's reported about them, so
                 // discovery runs again at once.
                 let discovery_changed = {

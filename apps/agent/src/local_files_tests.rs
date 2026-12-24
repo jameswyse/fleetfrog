@@ -9,7 +9,10 @@ use crate::git::{CheckoutLocation, locate_checkout};
 use crate::inspect::{Fetch, inspect_checkout, inspect_worktree};
 use crate::output::ActionOutput;
 use crate::process::{Cancel, GitError};
-use crate::protocol::{ActionOutcome, ActionResult, SizedPath, SkipReason, WorktreeInspection};
+use crate::protocol::{
+    ActionOutcome, ActionResult, Inspection, RemoteCheck, SizedPath, SkipReason, UnpushedBranch,
+    WorktreeInspection,
+};
 use crate::test_support::{Sandbox, context, git, worktree_pair};
 
 fn paths(entries: &[SizedPath]) -> Vec<&str> {
@@ -221,6 +224,356 @@ async fn a_checkout_with_unique_work_needs_consent_to_delete() {
         }
     ));
     assert!(!Path::new(&checkout.path).exists());
+}
+
+async fn inspect_clone(checkout: &CheckoutLocation) -> Inspection {
+    inspect_checkout(checkout, Fetch::Allowed, &Cancel::new())
+        .await
+        .unwrap()
+}
+
+async fn delete(
+    checkout: &CheckoutLocation,
+    inspection: &Inspection,
+    discard_unique_work: bool,
+) -> ActionOutcome {
+    trash::delete_checkout(
+        checkout,
+        &inspection.fingerprint,
+        discard_unique_work,
+        Fetch::Allowed,
+        &context(),
+    )
+    .await
+    .unwrap()
+}
+
+#[tokio::test]
+async fn a_commit_its_remote_no_longer_has_needs_consent_to_delete() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    git(&checkout.path, &["switch", "-q", "-c", "work"]).await;
+    commit_file(&checkout.path, "work", "only here").await;
+    git(&checkout.path, &["push", "-q", "origin", "work"]).await;
+    git(
+        &checkout.path,
+        &[
+            "config",
+            "remote.origin.fetch",
+            "+refs/heads/main:refs/remotes/origin/main",
+        ],
+    )
+    .await;
+
+    assert!(inspect_clone(&checkout).await.nothing_unique());
+
+    git(&checkout.path, &["switch", "-q", "-c", "published", "main"]).await;
+    commit_file(&checkout.path, "published", "still there").await;
+    git(&checkout.path, &["push", "-q", "origin", "published"]).await;
+    git(&source.path, &["branch", "-D", "work"]).await;
+
+    let inspection = inspect_clone(&checkout).await;
+    let outcome = delete(&checkout, &inspection, false).await;
+
+    assert_eq!(inspection.unpushed_commits, 1);
+    assert_eq!(
+        inspection.unpushed_branches,
+        [UnpushedBranch {
+            name: "work".into(),
+            commits: 1
+        }]
+    );
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::UniqueWork
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(Path::new(&checkout.path).exists());
+}
+
+#[tokio::test]
+async fn a_remote_branch_deleted_after_the_inspection_stops_permanent_deletion() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    git(&checkout.path, &["switch", "-q", "-c", "work"]).await;
+    commit_file(&checkout.path, "work", "pushed").await;
+    git(&checkout.path, &["push", "-q", "origin", "work"]).await;
+    fs::write(home.path("clone/draft"), "can go").unwrap();
+
+    let inspection = inspect_clone(&checkout).await;
+
+    assert_eq!(inspection.unpushed_commits, 0);
+    git(&source.path, &["branch", "-D", "work"]).await;
+
+    let outcome = delete(&checkout, &inspection, true).await;
+
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::ChangedSinceInspection
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(Path::new(&home.path("clone/work")).exists());
+}
+
+#[tokio::test]
+async fn other_unpushed_work_than_was_reviewed_stops_permanent_deletion() {
+    for (kind, create) in [("heads", "branch"), ("tags", "tag")] {
+        let home = Sandbox::new();
+        let (source, _) = worktree_pair(&home).await;
+        let checkout = clone(&home, &source).await;
+
+        for name in ["disposable", "important"] {
+            git(&checkout.path, &["switch", "-q", "--detach", "main"]).await;
+            commit_file(&checkout.path, name, "content").await;
+            git(&checkout.path, &[create, name]).await;
+        }
+        git(&checkout.path, &["switch", "-q", "main"]).await;
+        git(&checkout.path, &["push", "-q", "origin", "important"]).await;
+
+        let inspection = inspect_clone(&checkout).await;
+
+        git(&checkout.path, &["push", "-q", "origin", "disposable"]).await;
+        git(
+            &source.path,
+            &["update-ref", "-d", &format!("refs/{kind}/important")],
+        )
+        .await;
+
+        let outcome = delete(&checkout, &inspection, true).await;
+
+        assert!(
+            matches!(
+                outcome,
+                ActionOutcome::Skipped {
+                    reason: SkipReason::ChangedSinceInspection
+                }
+            ),
+            "{kind}: {outcome:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn a_remote_branch_rewritten_after_the_inspection_stops_permanent_deletion() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    git(&checkout.path, &["switch", "-q", "-c", "side"]).await;
+    commit_file(&checkout.path, "side", "content").await;
+    git(&checkout.path, &["switch", "-q", "main"]).await;
+    commit_file(&checkout.path, "shared", "content").await;
+    git(&checkout.path, &["merge", "-q", "--no-edit", "side"]).await;
+    git(&checkout.path, &["branch", "-D", "side"]).await;
+    git(
+        &checkout.path,
+        &["push", "-q", "origin", "main^1:refs/heads/shared"],
+    )
+    .await;
+
+    let inspection = inspect_clone(&checkout).await;
+
+    git(
+        &checkout.path,
+        &[
+            "push",
+            "-q",
+            "--force",
+            "origin",
+            "main^2:refs/heads/shared",
+        ],
+    )
+    .await;
+
+    let unpushed_now = inspect_clone(&checkout).await.unpushed_commits;
+    let outcome = delete(&checkout, &inspection, true).await;
+
+    assert_eq!((inspection.unpushed_commits, unpushed_now), (2, 2));
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::ChangedSinceInspection
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(Path::new(&home.path("clone/shared")).exists());
+}
+
+#[tokio::test]
+async fn a_tag_its_remote_has_with_other_notes_needs_consent_to_delete() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+
+    git(&source.path, &["tag", "-a", "release", "-m", "first notes"]).await;
+
+    let checkout = clone(&home, &source).await;
+
+    assert!(inspect_clone(&checkout).await.nothing_unique());
+
+    git(
+        &checkout.path,
+        &["tag", "-f", "-a", "release", "-m", "new notes"],
+    )
+    .await;
+
+    let inspection = inspect_clone(&checkout).await;
+    let outcome = delete(&checkout, &inspection, false).await;
+
+    assert_eq!(inspection.unpushed_tags, 1);
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::UniqueWork
+            }
+        ),
+        "{outcome:?}"
+    );
+}
+
+#[tokio::test]
+async fn a_pushed_branch_the_checkout_does_not_fetch_is_on_its_remote() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    git(
+        &checkout.path,
+        &[
+            "config",
+            "remote.origin.fetch",
+            "+refs/heads/main:refs/remotes/origin/main",
+        ],
+    )
+    .await;
+    git(&checkout.path, &["switch", "-q", "-c", "new\u{a0}work"]).await;
+    commit_file(&checkout.path, "work", "pushed").await;
+    git(&checkout.path, &["push", "-q", "origin", "new\u{a0}work"]).await;
+
+    assert_eq!(inspect_clone(&checkout).await.unpushed_commits, 0);
+}
+
+#[tokio::test]
+async fn pull_requests_a_checkout_fetches_are_on_its_remote() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    git(&source.path, &["switch", "-q", "--detach"]).await;
+    commit_file(&source.path, "proposal", "content").await;
+    git(&source.path, &["update-ref", "refs/pull/1/head", "HEAD"]).await;
+    git(
+        &checkout.path,
+        &[
+            "config",
+            "--add",
+            "remote.origin.fetch",
+            "+refs/pull/*/head:refs/remotes/origin/pr/*",
+        ],
+    )
+    .await;
+
+    assert!(inspect_clone(&checkout).await.nothing_unique());
+}
+
+#[tokio::test]
+async fn an_edit_after_the_inspection_stops_permanent_deletion_but_not_the_trash() {
+    for edited in ["tracked", "draft", "notes/idea"] {
+        let home = Sandbox::new();
+        let (source, _) = worktree_pair(&home).await;
+
+        commit_file(&source.path, ".gitignore", "notes/\n").await;
+        commit_file(&source.path, "tracked", "committed").await;
+
+        let checkout = clone(&home, &source).await;
+        let file = Path::new(&checkout.path).join(edited);
+
+        fs::create_dir(home.path("clone/notes")).unwrap();
+        for name in ["tracked", "draft", "notes/idea"] {
+            fs::write(Path::new(&checkout.path).join(name), "reviewed").unwrap();
+        }
+
+        let inspection = inspect_clone(&checkout).await;
+
+        fs::write(&file, "rewrites").unwrap();
+        fs::File::open(&file)
+            .unwrap()
+            .set_modified(std::time::UNIX_EPOCH)
+            .unwrap();
+
+        let deleted = delete(&checkout, &inspection, true).await;
+
+        assert!(
+            matches!(
+                deleted,
+                ActionOutcome::Skipped {
+                    reason: SkipReason::ChangedSinceInspection
+                }
+            ),
+            "{edited}: {deleted:?}"
+        );
+        assert_eq!(fs::read_to_string(&file).unwrap(), "rewrites");
+
+        let trashed = trash::trash_checkout(
+            &checkout,
+            &inspection.fingerprint,
+            false,
+            &home.path("trash"),
+            &context(),
+        )
+        .await
+        .unwrap();
+
+        assert!(
+            matches!(
+                trashed,
+                ActionOutcome::Succeeded {
+                    result: ActionResult::Trashed { .. }
+                }
+            ),
+            "{edited}: {trashed:?}"
+        );
+    }
+}
+
+#[tokio::test]
+async fn an_ignored_file_edited_after_the_inspection_keeps_its_worktree() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+
+    commit_file(&linked.path, ".gitignore", ".env\n").await;
+    fs::write(home.path("linked/.env"), "reviewed").unwrap();
+
+    let inspection = inspect(&main, &linked).await;
+
+    fs::write(home.path("linked/.env"), "written after the review").unwrap();
+
+    let outcome = remove(&home, &main, &linked, &inspection).await.unwrap();
+
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::ChangedSinceInspection
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(Path::new(&home.path("linked/.env")).exists());
 }
 
 #[tokio::test]
@@ -599,11 +952,20 @@ async fn run_on_read(checkout: &str, tracked: &str, script: &str) {
         .unwrap();
 }
 
-async fn remove_while_saving(home: &Sandbox, save: &str) -> ActionOutcome {
+async fn remove_while_saving(home: &Sandbox, reviewed: Option<&str>, save: &str) -> ActionOutcome {
     let (main, linked) = worktree_pair(home).await;
 
     commit_file(&linked.path, ".gitignore", ".env\nnode_modules/\n").await;
     commit_file(&linked.path, "tracked", "committed").await;
+    commit_file(&linked.path, "settings", "committed").await;
+    git(
+        &linked.path,
+        &["update-index", "--skip-worktree", "settings"],
+    )
+    .await;
+    if let Some(file) = reviewed {
+        fs::write(Path::new(&linked.path).join(file), "reviewed").unwrap();
+    }
     fs::write(home.path("linked/tracked"), "changed").unwrap();
 
     let inspection = inspect(&main, &linked).await;
@@ -619,24 +981,31 @@ async fn remove_while_saving(home: &Sandbox, save: &str) -> ActionOutcome {
 }
 
 #[tokio::test]
-async fn an_ignored_file_saved_while_a_worktree_is_removed_stops_it() {
-    let home = Sandbox::new();
-    let outcome = remove_while_saving(&home, "echo secret > .env").await;
+async fn a_file_git_does_not_stash_stops_a_removal_when_it_is_saved_meanwhile() {
+    for (reviewed, saved) in [
+        (None, ".env"),
+        (Some(".env"), ".env"),
+        (Some("settings"), "settings"),
+    ] {
+        let home = Sandbox::new();
+        let outcome = remove_while_saving(&home, reviewed, &format!("echo secret > {saved}")).await;
 
-    assert!(
-        matches!(outcome, ActionOutcome::Failed { .. }),
-        "{outcome:?}"
-    );
-    assert_eq!(
-        fs::read_to_string(home.path("linked/.env")).unwrap(),
-        "secret\n"
-    );
+        assert!(
+            matches!(outcome, ActionOutcome::Failed { .. }),
+            "{saved}: {outcome:?}"
+        );
+        assert_eq!(
+            fs::read_to_string(Path::new(&home.path("linked")).join(saved)).unwrap(),
+            "secret\n"
+        );
+    }
 }
 
 #[tokio::test]
 async fn a_cache_written_while_a_worktree_is_removed_does_not_stop_it() {
     let home = Sandbox::new();
-    let outcome = remove_while_saving(&home, "mkdir node_modules; touch node_modules/new").await;
+    let outcome =
+        remove_while_saving(&home, None, "mkdir node_modules; touch node_modules/new").await;
 
     assert!(
         matches!(outcome, ActionOutcome::Succeeded { .. }),
@@ -699,6 +1068,38 @@ async fn an_edit_a_stash_would_lose_stops_it() {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[tokio::test]
+async fn an_edit_in_a_file_with_a_non_utf8_name_stops_a_stash_that_would_lose_it() {
+    use std::os::unix::ffi::OsStrExt;
+
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let name = std::ffi::OsStr::from_bytes(b"config-\xff");
+    let file = Path::new(&main.path).join(name);
+
+    fs::write(&file, "committed").unwrap();
+    git(&main.path, &["add", "--all"]).await;
+    git(&main.path, &["commit", "-m", "config"]).await;
+    commit_file(&main.path, "tracked", "committed").await;
+    assert!(
+        std::process::Command::new("git")
+            .current_dir(&main.path)
+            .args(["update-index", "--assume-unchanged"])
+            .arg(name)
+            .status()
+            .unwrap()
+            .success()
+    );
+    fs::write(&file, "local value").unwrap();
+    fs::write(home.path("main/tracked"), "changed").unwrap();
+
+    let result = stash_changes(&main, &context()).await;
+
+    assert!(matches!(result, Err(GitError::Failed(_))), "{result:?}");
+    assert_eq!(fs::read_to_string(&file).unwrap(), "local value");
+}
+
 #[tokio::test]
 async fn a_pull_stopped_before_it_merges_changes_nothing() {
     let home = Sandbox::new();
@@ -723,12 +1124,11 @@ async fn a_pull_stopped_before_it_merges_changes_nothing() {
 }
 
 #[tokio::test]
-async fn an_inspection_fails_when_a_remotes_tags_cannot_be_read() {
+async fn a_checkout_is_not_safe_to_delete_when_a_remote_cannot_be_asked() {
     let home = Sandbox::new();
     let (source, _) = worktree_pair(&home).await;
     let checkout = clone(&home, &source).await;
 
-    git(&checkout.path, &["tag", "local"]).await;
     git(
         &checkout.path,
         &["remote", "add", "gone", &home.path("missing")],
@@ -740,10 +1140,11 @@ async fn an_inspection_fails_when_a_remotes_tags_cannot_be_read() {
     )
     .await;
 
-    let inspection = inspect_checkout(&checkout, Fetch::Allowed, &Cancel::new()).await;
+    let inspection = inspect_clone(&checkout).await;
 
     assert!(
-        matches!(inspection, Err(GitError::Failed(_))),
+        matches!(inspection.remote, RemoteCheck::Unreachable { .. }),
         "{inspection:?}"
     );
+    assert!(!inspection.nothing_unique());
 }

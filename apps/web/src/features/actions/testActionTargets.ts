@@ -55,6 +55,7 @@ export const machine: RepositoryMachine = {
   diskFigure: { _tag: "AllDisks" },
   update: null,
   purpose: null,
+  links: [],
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   trash: [],
@@ -177,6 +178,7 @@ export const target = { repository, machine, checkout, git: mainGit };
 
 export const fleet: RepositoryFleet = {
   hubVersion: "1.0.0",
+  newerVersion: null,
   groups: [],
   machines: [machine],
   repositories: [repository],

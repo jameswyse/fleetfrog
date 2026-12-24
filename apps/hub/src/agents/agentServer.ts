@@ -18,6 +18,7 @@ import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { AgentAuthenticationLive } from "./agentAuthenticationLive.ts";
 import { AgentHandlers } from "./agentHandlers.ts";
+import { agentSerialization } from "./agentSerialization.ts";
 import { answerUnknownAgent } from "./answerUnknownAgent.ts";
 
 const maximumBodyBytes = ByteSize.kibibytes(64);
@@ -48,7 +49,7 @@ const agentProtocol = Layer.effect(RpcServer.Protocol)(
 
     return protocol;
   }),
-);
+).pipe(Layer.provide(Layer.succeed(RpcSerialization.RpcSerialization)(agentSerialization)));
 
 export const AgentRoutes = Layer.mergeAll(
   RpcServer.layerHttp({ group: PairingRpcs, path: "/pair", protocol: "http" }),

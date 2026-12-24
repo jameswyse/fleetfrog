@@ -27,6 +27,7 @@ const collecting = (enabled: boolean) =>
       {
         ...machine,
         purpose: null,
+        links: [],
         features: { repositories: true, sessions: true },
         sessionCollection: [
           { tool: "codex", enabled },

@@ -14,7 +14,6 @@ pub struct Batch {
     pub from: ActivityPosition,
     pub to: ActivityPosition,
     pub rows: Vec<Value>,
-    pub bytes: usize,
     pub checkpoint: Option<Checkpoint>,
 }
 
@@ -24,7 +23,6 @@ impl Batch {
             to: from.clone(),
             from,
             rows: Vec::new(),
-            bytes: 0,
             checkpoint: None,
         }
     }
@@ -60,6 +58,7 @@ impl ActivityUpload {
 
         let mut batch = Batch::starting(resume.clone());
         let mut size = None;
+        let mut bytes = 0;
         let mut unsaved = false;
         let send = |batch| {
             batches
@@ -96,7 +95,7 @@ impl ActivityUpload {
                 };
 
                 if !batch.rows.is_empty()
-                    && (batch.bytes + encoded > limit || batch.rows.len() == BATCH_ROWS)
+                    && (bytes + encoded > limit || batch.rows.len() == BATCH_ROWS)
                 {
                     batch.to.events = batch.to.events.min(end.events.saturating_sub(1));
 
@@ -104,10 +103,11 @@ impl ActivityUpload {
 
                     send(std::mem::replace(&mut batch, next))?;
                     size = None;
+                    bytes = 0;
                 }
 
                 batch.rows.push(row);
-                batch.bytes += encoded;
+                bytes += encoded;
                 batch.to.clone_from(after);
                 unsaved = true;
                 Ok(())

@@ -30,6 +30,7 @@ export const testMachine = (id: MachineId, customName: string | null = null): Ma
   customIcon: null,
   groupId: null,
   purpose: null,
+  links: [],
   features: { repositories: true, sessions: true },
   connection: { _tag: "Offline", lastSeenAt: null },
   discoveryRoots: [],
@@ -65,6 +66,7 @@ export const testFleet = (
   ...members: ReadonlyArray<readonly [machine: Machine, checkouts: ReadonlyArray<Checkout>]>
 ): FleetParts => ({
   hubVersion: "0.1.0",
+  newerVersion: null,
   groups: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,

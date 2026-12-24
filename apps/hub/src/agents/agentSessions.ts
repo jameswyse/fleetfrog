@@ -29,6 +29,7 @@ import { searchedFolders } from "../machines/searchedFolders.ts";
 import { outliveFailures, repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { decompressedMessageLimit } from "./agentSerialization.ts";
 
 import type { Cause, Scope } from "effect";
 
@@ -121,6 +122,7 @@ export class AgentSessions extends Context.Service<
             enabled && machine.features.sessions ? [tool] : [],
           ),
           limitTools: LimitTool.literals,
+          decompressedMessageLimit,
         });
       });
 

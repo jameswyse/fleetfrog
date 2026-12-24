@@ -5,10 +5,9 @@ import { forwardLink } from "#/ui/forwardLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { diskShare, diskUsedBytes } from "@fleetfrog/protocol/domain/disk";
 
 import { describeAgentUpdate } from "./AgentUpdate.ts";
-import { formatDiskSize, percent } from "./systemFormat.ts";
+import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -75,7 +74,7 @@ export function MachineNotices<M>(
           "disk:" + disk.name,
           TriangleAlert,
           "danger",
-          `${usage?.disks.length === 1 ? "Disk" : `Disk ${disk.name}`} is ${percent.format(diskShare(disk) ?? 0)} full, with ${formatDiskSize(disk.totalBytes - diskUsedBytes(disk))} free.`,
+          describeNearlyFullDisk(disk, usage?.disks.length ?? 1),
           disk.holdsHome ? forwardLink(h, AppRoute.Trash.href(), "Open Trash") : undefined,
         ),
       ),

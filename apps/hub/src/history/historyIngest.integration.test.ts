@@ -231,3 +231,38 @@ test(
     }),
   ),
 );
+
+test(
+  "stores the largest batch an agent sends, and refuses a larger one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, reader, position } = yield* setup;
+      const small = Array.from({ length: 2047 }, () => call);
+      const most = { ...key, position, target: 2048, pieces: [header, ...small] };
+      const stored = yield* history.append(machineId, most);
+      assert(stored._tag === "Position");
+      assert.equal(stored.position.pieces, 2048);
+
+      const text = "words ".repeat(600);
+      const long = `{"at":null,"body":"${text}","kind":"assistant","model":null,"turn":null}\n`;
+      const continued = { ...key, position: stored.position };
+      const full = Array.from({ length: 255 }, () => long);
+      const tooMany = { ...continued, target: 4097, pieces: [...small, call, call] };
+      const tooLarge = { ...continued, target: 2400, pieces: [...full, ...full] };
+      assert.equal((yield* history.append(machineId, tooMany))._tag, "Held");
+      assert.equal((yield* history.append(machineId, tooLarge))._tag, "Held");
+      assert.equal(
+        (yield* history.append(machineId, { ...continued, target: 2303, pieces: full }))._tag,
+        "Position",
+      );
+
+      const page = yield* reader.client("Session", {
+        session: key.session,
+        from: 2302,
+        window: { ordinal: 2302, offset: 0 },
+      });
+
+      assert.match(page.events.at(-1), { ordinal: 2302, event: { body: text } });
+    }),
+  ),
+);

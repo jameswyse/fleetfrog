@@ -62,6 +62,7 @@ export const machine: RepositoryMachine = {
   diskFigure: { _tag: "AllDisks" },
   update: null,
   purpose: null,
+  links: [],
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   trash: [],
@@ -75,6 +76,7 @@ export const offline = {
 
 export const fleet: RepositoryFleet = {
   hubVersion: "1.1.0",
+  newerVersion: null,
   machines: [machine],
   groups: [],
   repositories: [],
