@@ -23,7 +23,7 @@ export const keepReadingBoat = Effect.gen(function* () {
           ),
         ),
       ),
-    interval: Effect.succeed(Duration.minutes(5)),
+    interval: Effect.succeed(Duration.seconds(10)),
     task: "Reading sandboxes from Boat",
   });
 });
