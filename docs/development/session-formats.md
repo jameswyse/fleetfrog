@@ -65,7 +65,7 @@ The [sample session](../../apps/agent/tests/fixtures/activity/pi.jsonl) came fro
 
 Each session is one file, `sessions/--<folder>--/<time>_<id>.jsonl` under `$PI_CODING_AGENT_DIR`, normally `~/.pi/agent`. When `PI_CODING_AGENT_SESSION_DIR` is set, the files go straight into that folder. The agent finds it only if its own environment has the variable. It doesn't read the folder from Pi's settings or from `--session-dir`.
 
-An ID is a UUID unless someone chose one with `--session-id`. The same chosen ID can be used in several folders, so the agent makes a UUID from a hash of `fleetfrog:pi:<time>_<id>`, as it does for DeepSeek.
+Pi makes a version 7 UUID for each session. A person or an app can choose any other ID with `--session-id` and use it again in another folder, so the agent replaces a chosen ID with a UUID made from a hash of `fleetfrog:pi:<time>_<id>`, as it does for DeepSeek.
 
 The first row has the version, ID, time and working folder. Every other row is an entry with an eight-character ID, its parent's ID and a time. Entry IDs are too short to identify anything alone, so FleetFrog always joins one with its time.
 
@@ -79,6 +79,6 @@ A fork or clone is a new file that starts with copied entries. They keep their I
 
 ### Tokens and models
 
-Ordinary input, cache reads and cache writes are separate, and reasoning is part of output. A compaction, a branch summary and a tool result can report usage too. Pi doesn't record which model they used, so they count as tokens with no cost. Pi also adds a `usage` entry for work of its own, such as keeping the prompt cache warm. The agent marks all of these as `background`, which counts them in the session but not as a reply to a prompt. Pi's `/session` adds up the same entries. Its total for a fork is higher, because it includes the copied ones.
+Ordinary input, cache reads and cache writes are separate, and reasoning is part of output. A compaction, a branch summary and a tool result can report usage too. Pi doesn't record which model they used, so they count as tokens with no cost. Pi also adds a `usage` entry for work of its own, such as keeping the prompt cache warm. The agent marks all of these as `background`, which counts them in the session and in Usage, but not under a prompt. Pi's `/session` adds up the same entries. Its total for a fork is higher, because it includes the copied ones.
 
 Pi reaches models through many providers, and several gateways use the maker's own model names. FleetFrog has prices for Anthropic, Fireworks, OpenAI and xAI, so the agent sends a plain model name only for those. Any other provider goes in front of the name, as in `github-copilot/claude-opus-5-6`, which has no price.

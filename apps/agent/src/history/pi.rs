@@ -23,8 +23,12 @@ fn file_name(path: &Path) -> Option<&str> {
     path.file_name()?.to_str()
 }
 
+fn is_made_by_pi(id: &str) -> bool {
+    is_uuid(id) && id.as_bytes()[14] == b'7' && !id.bytes().any(|byte| byte.is_ascii_uppercase())
+}
+
 fn session_key(file: &str, id: &str) -> String {
-    if is_uuid(id) && !id.bytes().any(|byte| byte.is_ascii_uppercase()) {
+    if is_made_by_pi(id) {
         id.to_owned()
     } else {
         hashed_key(&format!("fleetfrog:pi:{file}"))

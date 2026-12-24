@@ -62,7 +62,11 @@ fn file(tool: HistoryTool, home: &Sandbox) -> SessionFile {
 
     let path = PathBuf::from(home.path(&format!("{}.jsonl", name(tool))));
     let recording = Recording {
-        session: "0f8fad5b-d9cb-469f-a165-70867728950e".to_owned(),
+        session: match tool {
+            HistoryTool::Pi => "0f8fad5b-d9cb-769f-a165-70867728950e",
+            _ => "0f8fad5b-d9cb-469f-a165-70867728950e",
+        }
+        .to_owned(),
         subagent: None,
     };
 
