@@ -20,7 +20,7 @@ import type { FleetView } from "@fleetfrog/protocol/domain/preferences";
 const usage: NonNullable<Machine["usage"]> = {
   cpuUsedShare: 0.2,
   memoryUsedBytes: null,
-  disk: null,
+  disks: [],
   loadAverage: [0, 0, 0],
   sampledAt: DateTime.makeUnsafe("2026-09-01T00:00:00Z"),
 };
@@ -96,9 +96,15 @@ test("a reading from before a machine disconnected doesn't count as current", ()
   );
 });
 
-test("a disk at 90% needs attention, and that filter combines with online and offline", () => {
+test("a disk at 90% needs attention beside a large empty one, and that filter combines with online and offline", () => {
   const disk = (freeBytes: number) => ({
-    usage: { ...usage, disk: { totalBytes: 100, freeBytes, purgeableBytes: 0 } },
+    usage: {
+      ...usage,
+      disks: [
+        { name: "/", holdsHome: true, totalBytes: 100, freeBytes, purgeableBytes: 0 },
+        { name: "crates", holdsHome: false, totalBytes: 9000, freeBytes: 9000, purgeableBytes: 0 },
+      ],
+    },
   });
 
   const full = named(3, "full", disk(10));

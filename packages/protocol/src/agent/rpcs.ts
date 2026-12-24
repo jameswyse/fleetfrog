@@ -7,12 +7,13 @@ import { Checkout } from "../domain/checkout.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
-import { ReportedMachineInfo, SystemUsage } from "../domain/machine.ts";
+import { ReportedMachineInfo } from "../domain/machine.ts";
 import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
 import { HistoryPositions, HistoryReply } from "./history.ts";
+import { ReportedUsage } from "./reportedUsage.ts";
 
 import type { MachineId } from "../domain/machine.ts";
 
@@ -86,7 +87,7 @@ export class AgentRpcs extends RpcGroup.make(
   Rpc.make("Advertise", { payload: { capabilities: AgentCapabilities } }),
   Rpc.make("ReportAction", { payload: { runId: RunId, update: ActionUpdate } }),
   Rpc.make("ReportFolder", { payload: { requestId: Schema.String, outcome: FolderOutcome } }),
-  Rpc.make("ReportUsage", { payload: { usage: SystemUsage } }),
+  Rpc.make("ReportUsage", { payload: { usage: ReportedUsage } }),
   Rpc.make("ReportInspection", {
     payload: { requestId: Schema.String, result: InspectionResult },
   }),

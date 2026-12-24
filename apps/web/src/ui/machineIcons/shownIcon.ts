@@ -35,6 +35,10 @@ export function detectedIcon({ platform, system }: Machine["info"]): ShownIcon {
     return { _tag: "Device", name: model?.[1] ?? appleKinds.get(kind) ?? "mac-mini" };
   }
 
+  if (system?.model?.name.startsWith("Raspberry Pi")) {
+    return { _tag: "Device", name: "sbc" };
+  }
+
   if (kind === "linux") {
     return { _tag: "Logo", name: "linux" };
   }

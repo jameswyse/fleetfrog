@@ -4,6 +4,7 @@ import { AgentCapabilities } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
+import { DiskFigure } from "./disk.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
 import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
@@ -55,6 +56,7 @@ export const Machine = Schema.Struct({
   lastStatusAt: Schema.NullOr(Schema.DateTimeUtc),
   pairedAt: Schema.DateTimeUtc,
   usage: Schema.NullOr(SystemUsage),
+  diskFigure: DiskFigure,
   trash: Schema.Array(TrashedCheckout),
   update: Schema.NullOr(AgentUpdate),
   sessionCollection: Schema.Array(SessionCollection),

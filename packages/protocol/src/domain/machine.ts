@@ -1,7 +1,8 @@
 import { Schema } from "effect";
 
-import { Count } from "./count.ts";
-import { ReportedText } from "./reported.ts";
+import { Amount, Count } from "./count.ts";
+import { Disk } from "./disk.ts";
+import { ReportedList, ReportedText } from "./reported.ts";
 
 export const MachineId = Schema.String.pipe(
   Schema.check(Schema.isUUID()),
@@ -18,7 +19,6 @@ export const GithubCli = Schema.TaggedUnion({
 });
 export type GithubCli = typeof GithubCli.Type;
 
-const Bytes = Schema.Finite.check(Schema.isGreaterThanOrEqualTo(0));
 export const Share = Schema.Finite.check(Schema.isBetween({ minimum: 0, maximum: 1 }));
 
 export const MachineKind = Schema.Literals([
@@ -44,7 +44,7 @@ export const SystemInfo = Schema.Struct({
   hypervisor: Schema.NullOr(ReportedText),
   architecture: ReportedText,
   cpu: Schema.Struct({ model: ReportedText, cores: Count }),
-  memoryBytes: Bytes,
+  memoryBytes: Amount,
   bootedAt: Schema.DateTimeUtc,
   versions: Schema.Struct({ git: Schema.NullOr(ReportedText) }),
 });
@@ -52,14 +52,8 @@ export type SystemInfo = typeof SystemInfo.Type;
 
 export const SystemUsage = Schema.Struct({
   cpuUsedShare: Schema.NullOr(Share),
-  disk: Schema.NullOr(
-    Schema.Struct({
-      totalBytes: Bytes,
-      freeBytes: Bytes,
-      purgeableBytes: Bytes,
-    }),
-  ),
-  memoryUsedBytes: Schema.NullOr(Bytes),
+  disks: ReportedList(Disk),
+  memoryUsedBytes: Schema.NullOr(Amount),
   loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
   sampledAt: Schema.DateTimeUtc,
 });

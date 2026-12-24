@@ -16,7 +16,10 @@ import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 const withDisk = (freeBytes: number): Machine["usage"] => ({
   cpuUsedShare: 0.2,
   memoryUsedBytes: null,
-  disk: { totalBytes: 100, freeBytes, purgeableBytes: 0 },
+  disks: [
+    { name: "/", holdsHome: true, totalBytes: 100, freeBytes, purgeableBytes: 0 },
+    { name: "crates", holdsHome: false, totalBytes: 9000, freeBytes: 9000, purgeableBytes: 0 },
+  ],
   loadAverage: [0, 0, 0],
   sampledAt: DateTime.makeUnsafe("2026-09-01T00:00:00Z"),
 });

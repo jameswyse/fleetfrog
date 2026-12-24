@@ -50,6 +50,7 @@ export const machine: Machine = {
   lastStatusAt: null,
   pairedAt: at("2026-09-01T00:00:00Z"),
   usage: null,
+  diskFigure: { _tag: "AllDisks" },
   update: null,
   sessionCollection: [],
   trash: [],

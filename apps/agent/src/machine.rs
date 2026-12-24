@@ -1,9 +1,11 @@
 use crate::cpu_usage::CpuUsage;
 use crate::discovery::root_path;
+use crate::disks::DiskReader;
 use crate::paths;
 use crate::process::run_tool;
+use crate::processor::processor_name;
 use crate::protocol::{
-    Cpu, Disk, GithubCli, MachineInfo, MachineModel, SystemInfo, SystemUsage, Versions,
+    Cpu, GithubCli, MachineInfo, MachineModel, SystemInfo, SystemUsage, Versions,
 };
 use crate::time::Utc;
 
@@ -147,17 +149,6 @@ pub fn parse_git_version(output: &str) -> Option<String> {
     Some(version).filter(|version| !version.is_empty())
 }
 
-const IMPORTANT_CAPACITY_SCRIPT: &str = "ObjC.import(\"Foundation\");
-function run(argv) {
-  const value = Ref();
-  $.NSURL.fileURLWithPath(argv[0]).getResourceValueForKeyError(value, $.NSURLVolumeAvailableCapacityForImportantUsageKey, null);
-  return ObjC.unwrap(value[0]);
-}";
-
-pub fn parse_important_capacity(output: &str) -> Option<u64> {
-    output.trim().parse().ok()
-}
-
 /// Memory in use from `vm_stat`, counted as Activity Monitor does: app memory (anonymous pages
 /// that can't be purged), wired memory and the compressor's pages. File caches don't count.
 pub fn parse_vm_stat(output: &str) -> Option<u64> {
@@ -208,6 +199,15 @@ pub fn parse_product_name(output: &str) -> Option<MachineModel> {
 
     Some(MachineModel {
         name: full.to_string(),
+        detail: None,
+    })
+}
+
+pub fn parse_device_tree_model(model: &str) -> Option<MachineModel> {
+    let name = model.trim_end_matches('\0').trim();
+
+    (!name.is_empty()).then(|| MachineModel {
+        name: name.to_string(),
         detail: None,
     })
 }
@@ -473,14 +473,7 @@ fn cpu_model() -> String {
     } else {
         std::fs::read_to_string("/proc/cpuinfo")
             .ok()
-            .and_then(|info| {
-                info.lines().find_map(|line| {
-                    let (key, value) = line.split_once(':')?;
-
-                    matches!(key.trim(), "model name" | "Processor" | "cpu model")
-                        .then(|| value.trim().to_string())
-                })
-            })
+            .and_then(|info| processor_name(&info))
     };
 
     model
@@ -538,7 +531,15 @@ pub async fn read_system_info() -> SystemInfo {
         .ok()
         .and_then(|output| parse_git_version(&output));
     let now = Utc::now();
-    // Apple silicon Macs name themselves; Linux has no dependable equivalent.
+    // It exits with a failure on a physical machine, which reads as no hypervisor.
+    let hypervisor = if is_mac() {
+        None
+    } else {
+        run_tool("systemd-detect-virt", &paths::home(), &["--vm"])
+            .await
+            .ok()
+            .and_then(|output| parse_hypervisor(&output))
+    };
     let model = if is_mac() {
         run_tool(
             "ioreg",
@@ -548,17 +549,12 @@ pub async fn read_system_info() -> SystemInfo {
         .await
         .ok()
         .and_then(|output| parse_product_name(&output))
-    } else {
-        None
-    };
-    // It exits with a failure on a physical machine, which reads as no hypervisor.
-    let hypervisor = if is_mac() {
-        None
-    } else {
-        run_tool("systemd-detect-virt", &paths::home(), &["--vm"])
-            .await
+    } else if hypervisor.is_none() {
+        std::fs::read_to_string("/proc/device-tree/model")
             .ok()
-            .and_then(|output| parse_hypervisor(&output))
+            .and_then(|model| parse_device_tree_model(&model))
+    } else {
+        None
     };
 
     SystemInfo {
@@ -594,48 +590,14 @@ async fn read_memory_used() -> Option<u64> {
     Some(meminfo("MemTotal")?.saturating_sub(meminfo("MemAvailable")?))
 }
 
-async fn read_purgeable(folder: &str, free_bytes: u64) -> u64 {
-    if !is_mac() {
-        return 0;
-    }
-
-    run_tool(
-        "osascript",
-        folder,
-        &["-l", "JavaScript", "-e", IMPORTANT_CAPACITY_SCRIPT, folder],
-    )
-    .await
-    .ok()
-    .and_then(|output| parse_important_capacity(&output))
-    .map_or(0, |available| available.saturating_sub(free_bytes))
+#[derive(Clone, Default)]
+pub struct UsageReader {
+    cpu: CpuUsage,
+    disks: DiskReader,
 }
 
-async fn read_disk(folder: &str) -> Option<Disk> {
-    let path = std::ffi::CString::new(folder).ok()?;
-
-    // SAFETY: `statvfs` fills the zeroed struct for the NUL-terminated path.
-    let stats = unsafe {
-        let mut stats: libc::statvfs = std::mem::zeroed();
-
-        if libc::statvfs(path.as_ptr(), &mut stats) != 0 {
-            return None;
-        }
-
-        stats
-    };
-    let block = stats.f_frsize as u64;
-    // Space an unprivileged user can use, which is what a clone or install can fill.
-    let free_bytes = stats.f_bavail as u64 * block;
-
-    Some(Disk {
-        total_bytes: stats.f_blocks as u64 * block,
-        free_bytes,
-        purgeable_bytes: read_purgeable(folder, free_bytes).await,
-    })
-}
-
-pub async fn read_system_usage(cpu: &CpuUsage) -> SystemUsage {
-    let cpu_used_share = cpu.share_since_last_read().await;
+pub async fn read_system_usage(reader: &UsageReader) -> SystemUsage {
+    let cpu_used_share = reader.cpu.share_since_last_read().await;
     let mut load = [0f64; 3];
 
     // SAFETY: `getloadavg` writes at most three samples.
@@ -645,7 +607,7 @@ pub async fn read_system_usage(cpu: &CpuUsage) -> SystemUsage {
 
     SystemUsage {
         cpu_used_share,
-        disk: read_disk(&paths::home()).await,
+        disks: reader.disks.read().await,
         memory_used_bytes: read_memory_used().await,
         load_average: load,
         sampled_at: Utc::now(),
@@ -680,6 +642,11 @@ mod tests {
                 detail: None
             })
         );
+        assert_eq!(
+            parse_device_tree_model("Raspberry Pi 4 Model B Rev 1.5\0").map(|model| model.name),
+            Some("Raspberry Pi 4 Model B Rev 1.5".into())
+        );
+        assert_eq!(parse_device_tree_model("\0"), None);
         assert_eq!(parse_hypervisor("kvm\n").as_deref(), Some("KVM"));
         assert_eq!(parse_hypervisor("none"), None);
         assert_eq!(
@@ -700,15 +667,5 @@ mod tests {
         let vm_stat = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 10.\nAnonymous pages: 100.\nPages purgeable: 10.\nPages wired down: 5.\n\"Pages occupied by compressor\": 3.\n";
 
         assert_eq!(parse_vm_stat(vm_stat), Some((90 + 5 + 3) * 16384));
-    }
-
-    #[test]
-    fn reads_the_capacity_macos_frees_for_important_use() {
-        assert_eq!(
-            parse_important_capacity("48079333913\n"),
-            Some(48_079_333_913)
-        );
-        assert_eq!(parse_important_capacity("\n"), None);
-        assert_eq!(parse_important_capacity("undefined\n"), None);
     }
 }

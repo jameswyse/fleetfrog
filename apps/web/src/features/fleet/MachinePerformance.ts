@@ -13,7 +13,7 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 
-import { currentReadings } from "./fleetView.ts";
+import { currentReadings, isNearlyFull } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { ReadMachineHistory, refreshMachineHistory } from "./machineHistory.ts";
 import { describeReading, ReadingChart } from "./ReadingChart.ts";
@@ -53,8 +53,8 @@ function metricButton(
   machine: Machine,
   { metric, chosen }: { metric: ReadingMetric; chosen: boolean },
 ) {
-  const { [metric]: share, diskNearlyFull } = currentReadings(machine);
-  const problem = metric === "disk" && diskNearlyFull;
+  const { [metric]: share } = currentReadings(machine);
+  const problem = metric === "disk" && isNearlyFull(share);
 
   return h.button
     .key(metric)
@@ -149,6 +149,7 @@ function freeFigure(h: Html.H<Message>, machine: Machine, metric: "memory" | "di
     h.span.children(
       figure(h, space.free),
       " free",
+      space.where && " " + space.where,
       space.purgeable && `, including ${space.purgeable} macOS can purge`,
     )
   );
@@ -267,7 +268,7 @@ export const MachinePerformance = Html.component({
                       history,
                       metric,
                       label,
-                      problem: metric === "disk" && currentReadings(machine).diskNearlyFull,
+                      problem: metric === "disk" && isNearlyFull(currentReadings(machine).disk),
                       cursor,
                       onPoint: (position) => Message.Pointed({ position }),
                     }),

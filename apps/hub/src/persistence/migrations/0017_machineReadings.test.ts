@@ -59,7 +59,14 @@ test(
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const machines = yield* MachineStore;
-      const kept = { ...usage, cpuUsedShare: null, sampledAt: DateTime.makeUnsafe(at) };
+      const { disk, ...readings } = usage;
+
+      const kept = {
+        ...readings,
+        disks: [{ name: "Disk", holdsHome: true, ...disk }],
+        cpuUsedShare: null,
+        sampledAt: DateTime.makeUnsafe(at),
+      };
 
       assert.deepEqual<unknown>((yield* machines.find(reported)).usage, kept);
       assert.equal((yield* machines.find(unreported)).usage, null);

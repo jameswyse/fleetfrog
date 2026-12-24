@@ -43,11 +43,15 @@ const measured = (memory: readonly [number, number], disk: readonly [number, num
     cpuUsedShare: null,
     loadAverage: [0, 0, 0] as const,
     memoryUsedBytes: memory[0] * 1024 ** 3,
-    disk: {
-      totalBytes: disk[1] * 1000 ** 4,
-      freeBytes: (disk[1] - disk[0]) * 1000 ** 4,
-      purgeableBytes: 0,
-    },
+    disks: [
+      {
+        name: "/",
+        holdsHome: true,
+        totalBytes: disk[1] * 1000 ** 4,
+        freeBytes: (disk[1] - disk[0]) * 1000 ** 4,
+        purgeableBytes: 0,
+      },
+    ],
     sampledAt: machine.pairedAt,
   },
 });
@@ -75,22 +79,60 @@ test("the amount used and the total are equally precise, and give a unit they sh
 test("free space is what the used amount leaves of the total, with the part macOS can purge", () => {
   const fixture = measured([48, 64], [1.5, 2]);
 
-  assert.deepEqual(freeSpace(fixture, "memory"), { free: "16 GB", purgeable: null });
-  assert.deepEqual(freeSpace(fixture, "disk"), { free: "500 GB", purgeable: null });
+  assert.deepEqual(freeSpace(fixture, "memory"), { free: "16 GB", purgeable: null, where: null });
+  assert.deepEqual(freeSpace(fixture, "disk"), { free: "500 GB", purgeable: null, where: null });
 
   const { usage } = fixture;
-  const disk = { ...usage.disk, freeBytes: 400 * 1000 ** 3, purgeableBytes: 100 * 1000 ** 3 };
 
-  assert.deepEqual(freeSpace({ ...fixture, usage: { ...usage, disk } }, "disk"), {
+  const disks = usage.disks.map((disk) => ({
+    ...disk,
+    freeBytes: 400 * 1000 ** 3,
+    purgeableBytes: 100 * 1000 ** 3,
+  }));
+
+  assert.deepEqual(freeSpace({ ...fixture, usage: { ...usage, disks } }, "disk"), {
     free: "500 GB",
     purgeable: "100 GB",
+    where: null,
+  });
+});
+
+test("a figure for some of a machine's disks says which, and one for all of them how many", () => {
+  const fixture = measured([48, 64], [1, 2]);
+
+  const crates = {
+    name: "crates",
+    holdsHome: false,
+    totalBytes: 6 * 1000 ** 4,
+    freeBytes: 2 * 1000 ** 4,
+    purgeableBytes: 0,
+  };
+
+  const several = {
+    ...fixture,
+    usage: { ...fixture.usage, disks: [...fixture.usage.disks, crates] },
+  };
+
+  const chosen = { ...several, diskFigure: { _tag: "OneDisk", name: "crates" } as const };
+
+  assert.equal(describeReadingAmount(several, "disk"), "5 of 8 TB");
+  assert.deepEqual(freeSpace(several, "disk"), {
+    free: "3 TB",
+    purgeable: null,
+    where: "across 2 disks",
+  });
+  assert.equal(describeReadingAmount(chosen, "disk"), "crates, 4 of 6 TB");
+  assert.deepEqual(freeSpace(chosen, "disk"), {
+    free: "2 TB",
+    purgeable: null,
+    where: "on crates",
   });
 });
 
 test("less than a gigabyte shows in megabytes, so a nearly full machine never reads 0 GB", () => {
   const fixture = measured([63.75, 64], [1.9996, 2]);
 
-  assert.deepEqual(freeSpace(fixture, "memory"), { free: "256 MB", purgeable: null });
-  assert.deepEqual(freeSpace(fixture, "disk"), { free: "400 MB", purgeable: null });
+  assert.deepEqual(freeSpace(fixture, "memory"), { free: "256 MB", purgeable: null, where: null });
+  assert.deepEqual(freeSpace(fixture, "disk"), { free: "400 MB", purgeable: null, where: null });
   assert.equal(formatMemory(512 * 1024 ** 2), "512 MB");
 });
