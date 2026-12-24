@@ -16,6 +16,8 @@ import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const session = SessionId.make(randomUUID());
 
+const oldFleet = { ...defaultPreferences.fleet, hiddenColumns: [] };
+
 const savedView = (hiddenColumns: readonly string[]) => ({
   ...defaultPreferences,
   sessions: { compact: true, hiddenColumns },
@@ -45,7 +47,7 @@ const upgrade = upgradedTestDatabase(
 
     const users = [
       ...views.map(({ id, saved }) => ({ id, saved })),
-      { id: owner, saved: Struct.omit(defaultPreferences, ["sessions"]) },
+      { id: owner, saved: { ...Struct.omit(defaultPreferences, ["sessions"]), fleet: oldFleet } },
     ];
 
     yield* Effect.forEach(

@@ -5,8 +5,6 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
-import { PickedIcon } from "#/ui/PickedIcon.ts";
-import { sharedElement } from "#/ui/sharedElement.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
 
@@ -18,6 +16,7 @@ import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
 import { Page, Snapshot, Submission } from "./directoryModel.ts";
 import { groupedProjects } from "./projectGroupCommands.ts";
+import { projectIdentity } from "./projectIdentity.ts";
 import { Menu, menuArea, projectMenu } from "./projectMenu.ts";
 import { describeProjects, projectSections, type OverviewProject } from "./projectsView.ts";
 
@@ -57,7 +56,12 @@ function groupOf(snapshot: Snapshot | null, projectId: string) {
 function projectLink(
   h: Html.H<Message>,
   item: OverviewProject,
-  { current, blocked, draggable }: { current: boolean; blocked: boolean; draggable: boolean },
+  {
+    current,
+    compact,
+    blocked,
+    draggable,
+  }: { current: boolean; compact: boolean; blocked: boolean; draggable: boolean },
 ) {
   const { projectId } = item.project;
 
@@ -71,27 +75,10 @@ function projectLink(
     })
     .on("click", Message.ChoseProject())
     .class(
-      "flex min-h-9 items-center gap-2.5 aria-disabled:opacity-70 " +
-        (current ? "font-semibold " : "") +
+      `group flex items-center aria-disabled:opacity-70 ${compact ? "min-h-9" : "min-h-13 py-1.5"} ` +
         sidebarList.row(current),
     )
-    .children(
-      h.span
-        .class("shared-element shrink-0")
-        .onMount(sharedElement({ name: "project-icon-" + projectId }))
-        .children(
-          PickedIcon(h, {
-            key: projectId,
-            icon: item.icon,
-            fallback: "project",
-            className: "size-5",
-          }),
-        ),
-      h.span
-        .class("shared-element min-w-0 truncate")
-        .onMount(sharedElement({ name: "project-name-" + projectId }))
-        .children(item.name),
-    );
+    .children(projectIdentity(h, item, compact));
 
   return h.li.key(projectId).children(
     menuArea(
@@ -254,6 +241,7 @@ export const ProjectSidebar = Html.component({
         items.map((item) =>
           projectLink(h, item, {
             current: item.project.projectId === projectId,
+            compact: view.compact,
             blocked,
             draggable: grouped,
           }),

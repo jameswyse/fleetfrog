@@ -70,6 +70,18 @@ function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
   return AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
 }
 
+const usualColumns = 6;
+
+const measuredWidths = [
+  { container: "", table: "" },
+  { container: "w-[calc(100%-144px)]", table: "w-[calc(100%+144px)]" },
+  { container: "w-[calc(100%-288px)]", table: "w-[calc(100%+288px)]" },
+] as const;
+
+function measuredWidth(columns: number) {
+  return measuredWidths[Math.max(0, columns - usualColumns)] ?? measuredWidths[2];
+}
+
 function addMachineLink(h: Html.H<Message>, labelClass = "") {
   return h.a
     .attr("href", AppRoute.Pair.href())
@@ -201,6 +213,8 @@ export const FleetOverview = Html.component({
 
       const columns = offeredColumns.filter(({ column }) => !view.hiddenColumns.includes(column));
 
+      const width = measuredWidth(columns.length);
+
       const choices = groupChoices(fleet.groups, machines, {
         hideEmptyGroups: view.hideEmptyGroups,
         others: "Other machines",
@@ -273,39 +287,42 @@ export const FleetOverview = Html.component({
           .children(narrowed && `${plural(found, "machine")} found`),
         saved._tag === "Failed" &&
           h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
-        h.div.class("@container space-y-5").children(
-          sections.map((section) =>
-            OverviewTable(h, {
-              kind: "machine",
-              section,
-              title:
-                section.group?.name ??
-                chosenGroup?.label ??
-                (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
-              columns,
-              hasColumn: ({ machine }, column) => hasColumn(machine, column),
-              sort: view.sort,
-              defaultSort: defaultFleetView.sort,
-              row: (machine) =>
-                machineRow(h, machine, {
-                  hubVersion: fleet.hubVersion,
-                  compact: view.compact,
-                  columns,
-                  costs,
-                }),
-              onSort: (sort) => changeView({ ...view, sort }),
-              onChooseMembers: (group) => Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
-            }),
+        h.div.class("@container " + width.container).children(
+          h.div.class("space-y-5 " + width.table).children(
+            sections.map((section) =>
+              OverviewTable(h, {
+                kind: "machine",
+                section,
+                title:
+                  section.group?.name ??
+                  chosenGroup?.label ??
+                  (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
+                columns,
+                hasColumn: ({ machine }, column) => hasColumn(machine, column),
+                sort: view.sort,
+                defaultSort: defaultFleetView.sort,
+                row: (machine) =>
+                  machineRow(h, machine, {
+                    hubVersion: fleet.hubVersion,
+                    compact: view.compact,
+                    columns,
+                    costs,
+                  }),
+                onSort: (sort) => changeView({ ...view, sort }),
+                onChooseMembers: (group) =>
+                  Message.OpenedDialog({ dialog: { _tag: "Edit", group } }),
+              }),
+            ),
+            sections.length === 0 &&
+              h.div
+                .class(
+                  "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
+                )
+                .children(
+                  "No machines match.",
+                  Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
+                ),
           ),
-          sections.length === 0 &&
-            h.div
-              .class(
-                "flex flex-col items-center gap-3 rounded-xl border border-line bg-surface px-4 py-12 text-sm text-ink-muted",
-              )
-              .children(
-                "No machines match.",
-                Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
-              ),
         ),
         sandboxes,
         GroupDialogs(h, {

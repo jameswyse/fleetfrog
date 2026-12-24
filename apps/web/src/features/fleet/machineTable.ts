@@ -2,9 +2,7 @@ import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { sharedElement } from "#/ui/sharedElement.ts";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
 
 import {
@@ -16,12 +14,12 @@ import {
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
-import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { isNearlyFull } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
+import { machineIdentity } from "./machineIdentity.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
-import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { describeReadingAmount, percent } from "./systemFormat.ts";
+import { networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
+import { describeReadingAmount, formatCelsius, formatSpeed, percent } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -43,6 +41,8 @@ export const machineColumns = [
   { column: "cpu", label: readingLabels.cpu, icon: readingIcons.cpu },
   { column: "memory", label: readingLabels.memory, icon: readingIcons.memory },
   { column: "disk", label: readingLabels.disk, icon: readingIcons.disk },
+  { column: "network", label: readingLabels.network, icon: readingIcons.network },
+  { column: "temperature", label: "Temperature", icon: readingIcons.temperature },
   { column: "repositories", label: "Repos", feature: "repositories" },
   { column: "cost", label: "Cost", feature: "sessions" },
 ] as const satisfies ReadonlyArray<MachineColumn>;
@@ -64,6 +64,92 @@ function nearlyFullNote({ machine, diskName, nearlyFullDisks }: FleetMachine) {
   return others.length === 0
     ? `${disk.name} is ${percent.format(diskShare(disk) ?? 0)} full`
     : `${listed.format(unnamed.map(({ name }) => name))} are nearly full`;
+}
+
+function noReading<M>(h: Html.H<M>, { online }: FleetMachine) {
+  return h.span
+    .class("text-ink-muted")
+    .children(
+      h.span.attr("aria-hidden", "true").children("–"),
+      h.span.class("sr-only").children(online ? "not reported" : "unknown while offline"),
+    );
+}
+
+function figureCell<M>(
+  h: Html.H<M>,
+  options: {
+    readonly metric: "network" | "temperature";
+    readonly className: string;
+    readonly figure: View.Content<M>;
+  },
+) {
+  const { metric, className, figure } = options;
+
+  return h.span
+    .key(metric)
+    .class(
+      overviewCell +
+        "flex items-baseline justify-between gap-x-2 tabular-nums @machines:block " +
+        className,
+    )
+    .children(
+      h.span
+        .class("self-center text-ink-muted @md:hidden")
+        .children(Icon(h, readingIcons[metric], "size-3.75")),
+      h.span
+        .class("text-ink-muted @max-md:sr-only @machines:sr-only")
+        .children(readingLabels[metric] + " "),
+      figure,
+    );
+}
+
+function networkCell<M>(h: Html.H<M>, machine: FleetMachine, compact: boolean) {
+  const { network } = machine;
+
+  const speeds = network && {
+    received: network.receivedBytesPerSecond,
+    sent: network.sentBytesPerSecond,
+  };
+
+  return figureCell(h, {
+    metric: "network",
+    className: "col-span-4",
+    figure:
+      speeds === null
+        ? noReading(h, machine)
+        : h.span
+            .class(
+              "flex min-w-0 flex-wrap gap-x-3 leading-snug @max-machines:justify-end " +
+                (compact ? "" : "@machines:flex-col"),
+            )
+            .children(
+              networkDirections.map(({ name, label, arrow }) =>
+                h.span
+                  .key(name)
+                  .class("flex items-center gap-1 font-medium whitespace-nowrap")
+                  .children(
+                    Icon(h, arrow, "size-3.25 shrink-0 text-ink-muted"),
+                    h.span.class("sr-only").children(label + " "),
+                    formatSpeed(speeds[name]) + " ",
+                  ),
+              ),
+            ),
+  });
+}
+
+function temperatureCell<M>(h: Html.H<M>, machine: FleetMachine) {
+  const { temperature } = machine;
+
+  return figureCell(h, {
+    metric: "temperature",
+    className: "col-span-2",
+    figure:
+      temperature === null
+        ? noReading(h, machine)
+        : h.span
+            .class("font-semibold @machines:text-[0.9375rem]")
+            .children(formatCelsius(temperature)),
+  });
 }
 
 function readingCell<M>(
@@ -99,14 +185,7 @@ function readingCell<M>(
             .class("text-ink-muted @max-md:sr-only @machines:sr-only")
             .children(readingLabels[reading] + " "),
           share === null
-            ? h.span
-                .class("text-ink-muted")
-                .children(
-                  h.span.attr("aria-hidden", "true").children("–"),
-                  h.span
-                    .class("sr-only")
-                    .children(machine.online ? "not reported yet" : "unknown while offline"),
-                )
+            ? noReading(h, machine)
             : h.span
                 .class(
                   "flex items-center gap-1 font-semibold tabular-nums @machines:text-[0.9375rem] " +
@@ -176,57 +255,6 @@ function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact:
     );
 }
 
-const updateTones = { changes: "text-changes", sync: "text-sync", danger: "text-danger" };
-
-function identity<M>(
-  h: Html.H<M>,
-  { machine, name, processor, online }: FleetMachine,
-  { hubVersion, compact }: { hubVersion: string; compact: boolean },
-) {
-  const update = describeAgentUpdate(machine, hubVersion);
-
-  return h.span
-    .class(overviewCell + "col-span-4 flex items-center " + (compact ? "gap-3" : "gap-3.5"))
-    .children(
-      h.span
-        .class("shared-element shrink-0")
-        .onMount(sharedElement({ name: "machine-art-" + machine.id }))
-        .children(
-          MachineArt(h, {
-            key: machine.id,
-            machine,
-            className:
-              "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
-              (compact ? "w-8 " : "w-11.25 ") +
-              (online ? "" : "grayscale"),
-          }),
-        ),
-      h.span
-        .class(
-          "min-w-0 " + (compact ? "@machines:flex @machines:items-baseline @machines:gap-3" : ""),
-        )
-        .children(
-          h.span
-            .onMount(sharedElement({ name: "machine-name-" + machine.id }))
-            .class(
-              "shared-element block w-fit max-w-full truncate leading-snug font-semibold group-hover:text-accent-text " +
-                (compact ? "text-[0.9375rem] " : "text-base ") +
-                (online ? "text-ink" : "text-ink-muted"),
-            )
-            .children(name),
-          h.span
-            .attr("id", "machine-note-" + machine.id)
-            .class(
-              update === null
-                ? detailNote(compact)
-                : "block truncate text-[0.8125rem] leading-snug font-medium " +
-                    updateTones[update.tone],
-            )
-            .children(update === null ? processor : update.label),
-        ),
-    );
-}
-
 function tallyCell(compact: boolean) {
   return (
     overviewCell +
@@ -257,6 +285,8 @@ export function machineRow<M>(
     cpu: () => readingCell(h, machine, { reading: "cpu", compact }),
     memory: () => readingCell(h, machine, { reading: "memory", compact }),
     disk: () => readingCell(h, machine, { reading: "disk", compact }),
+    network: () => networkCell(h, machine, compact),
+    temperature: () => temperatureCell(h, machine),
     repositories: () => RepositoryTallies(h, machine.repositories, tallyCell(compact)),
     cost: () => CostCell(h, { costs, id, compact }),
   } satisfies Record<FleetColumn, () => View.Content<M>>;
@@ -267,7 +297,9 @@ export function machineRow<M>(
     label: machine.name,
     describedBy: "machine-note-" + id,
     compact,
-    identity: identity(h, machine, { hubVersion, compact }),
+    identity: h.span
+      .class(overviewCell + "col-span-4")
+      .children(machineIdentity(h, machine, { hubVersion, compact })),
     cells: columns.map((column) =>
       hasColumn(machine.machine, column)
         ? cells[column.column]()

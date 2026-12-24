@@ -48,7 +48,7 @@ const value: Fleet = {
   repositories: [{ ...repository, checkouts: [{ machineId: machine.id, checkout: conflicted }] }],
 };
 
-const warning = Locator.text("disk nearly full, ");
+const warning = Locator.text(", disk nearly full");
 const overviewUrl = AppRoute.Fleet.href();
 
 const openMachine = (
@@ -157,10 +157,12 @@ test(
         overviewUrl,
       });
 
-      const description = play.root.get(link("nas")).attrs?.["aria-describedby"] ?? "";
+      const described = String(play.root.get(link("nas")).attrs?.["aria-describedby"]).split(" ");
 
       assert(
-        play.root.query(Locator.inside(Locator.attr("id", description), Locator.text("Offline"))),
+        described.some((id) =>
+          play.root.query(Locator.inside(Locator.attr("id", id), Locator.text("Offline"))),
+        ),
       );
     }).pipe(
       Effect.provide(

@@ -16,6 +16,7 @@ import { costRank } from "../usage/recentCosts.ts";
 import { shortProcessorName } from "./systemFormat.ts";
 
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
+import type { NetworkSpeed } from "@fleetfrog/protocol/domain/machine";
 import type { FleetColumn, FleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
@@ -31,6 +32,8 @@ interface CurrentReadings {
   readonly disk: number | null;
   readonly diskName: string | null;
   readonly nearlyFullDisks: ReadonlyArray<Disk>;
+  readonly network: NetworkSpeed | null;
+  readonly temperature: number | null;
 }
 
 export interface FleetMachine extends CurrentReadings {
@@ -71,6 +74,8 @@ export function currentReadings(machine: Machine): CurrentReadings {
     disk: shown && diskShare(shown),
     diskName: shown?.name ?? null,
     nearlyFullDisks: current?.disks.filter((disk) => isNearlyFull(diskShare(disk))) ?? [],
+    network: current?.networkSpeed ?? null,
+    temperature: current?.cpuCelsius ?? null,
   };
 }
 
@@ -142,6 +147,10 @@ function uptimeRank({ machine }: FleetMachine) {
   return system === null ? null : -DateTime.toEpochMillis(system.bootedAt);
 }
 
+function networkRank({ network }: FleetMachine) {
+  return network && network.receivedBytesPerSecond + network.sentBytesPerSecond;
+}
+
 function sortValue(machine: FleetMachine, by: FleetColumn, costs: RecentCosts | null) {
   switch (by) {
     case "status":
@@ -151,7 +160,10 @@ function sortValue(machine: FleetMachine, by: FleetColumn, costs: RecentCosts | 
     case "cpu":
     case "memory":
     case "disk":
+    case "temperature":
       return machine[by];
+    case "network":
+      return networkRank(machine);
     case "cost":
       return machine.machine.features.sessions ? costRank(costs, machine.machine.id) : null;
 

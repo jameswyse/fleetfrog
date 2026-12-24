@@ -139,7 +139,7 @@ test(
         yield* play.click(button("View options"));
         yield* play.click(groups);
         assert.deepEqual(yield* Queue.take(saves), {
-          fleet: { ...defaultFleetView, grouped: false },
+          fleet: { ...defaultFleetView, hiddenColumns: [], grouped: false },
         });
         yield* play.expect(heading).toBeAbsent();
 
@@ -243,6 +243,54 @@ test(
           assert(play.root.query(Locator.text("plums is 95% full")));
         }
       }),
+    ),
+  ),
+);
+
+test(
+  "network speed and temperature show once someone chooses them, with a dash where a machine reports neither",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          const speed = Locator.text("2.4 MB/s");
+
+          yield* play.expect(link("nas")).toExist();
+          yield* play.expect(speed).toBeAbsent();
+
+          yield* play.click(button("View options"));
+          yield* play.click(HtmlLocator.role("checkbox", { name: "Network" }));
+          yield* play.click(HtmlLocator.role("checkbox", { name: "Temperature" }));
+
+          yield* play.expect(Locator.inside(link("nas"), speed)).toExist();
+          assert(play.root.query(Locator.inside(link("nas"), Locator.text("61°C"))));
+          assert.equal(
+            play.root.all(Locator.inside(link("laptop"), Locator.text("not reported"))).length,
+            5,
+          );
+        }),
+      {
+        hiddenColumns: defaultFleetView.hiddenColumns,
+        shown: {
+          ...grouped,
+          machines: grouped.machines.map((each) =>
+            each.id === machine.id
+              ? {
+                  ...each,
+                  usage: {
+                    cpuUsedShare: 0.5,
+                    memoryUsedBytes: null,
+                    disks: [],
+                    loadAverage: [0, 0, 0],
+                    networkSpeed: { receivedBytesPerSecond: 2_400_000, sentBytesPerSecond: 48_000 },
+                    cpuCelsius: 61,
+                    sampledAt: DateTime.makeUnsafe("2026-09-01T00:00:00Z"),
+                  },
+                }
+              : each,
+          ),
+        },
+      },
     ),
   ),
 );
