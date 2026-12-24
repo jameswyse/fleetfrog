@@ -6,11 +6,20 @@ const pauseAfterDefect = "30 seconds";
 
 function describeDefect(defect: unknown) {
   return defect instanceof Error
-    ? { error: defect.name, at: defect.stack?.match(/^ {4}at .*$/m)?.[0].trim() }
+    ? {
+        error: defect.name,
+        at: defect.stack
+          ?.replace(defect.message, "")
+          .match(/^ {4}at .*$/m)?.[0]
+          .trim(),
+      }
     : { error: "Unknown" };
 }
 
-export function outliveFailures<R>(work: Effect.Effect<void, StorageError, R>, task: string) {
+export function outliveFailures<R>(
+  work: Effect.Effect<void, StorageError, R>,
+  task: string,
+): Effect.Effect<void, never, R> {
   return work.pipe(
     Effect.catch(logStorageFailure),
     Effect.catchCauseIf(
@@ -19,6 +28,7 @@ export function outliveFailures<R>(work: Effect.Effect<void, StorageError, R>, t
         Effect.logError(`${task} failed unexpectedly. Trying again soon.`).pipe(
           Effect.annotateLogs(describeDefect(Cause.squash(cause))),
           Effect.andThen(Effect.sleep(pauseAfterDefect)),
+          Effect.andThen(Effect.suspend(() => outliveFailures(work, task))),
         ),
     ),
   );

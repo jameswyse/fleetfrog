@@ -1,10 +1,10 @@
-import { Effect, Logger } from "effect";
+import { Effect, Logger, Schedule } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { repeatInBackground } from "./repeatInBackground.ts";
+import { outliveFailures } from "./repeatInBackground.ts";
 
 test(
   "background work starts again after an unexpected error, and stops with its scope",
@@ -17,23 +17,27 @@ test(
       attempts++;
 
       if (attempts === 1) {
-        throw new TypeError("private-title is not a session");
+        throw new TypeError("Not a session:\n    at private-title");
       }
     });
 
     return Effect.gen(function* () {
       yield* Effect.scoped(
         Effect.gen(function* () {
-          yield* repeatInBackground(work, "Counting frogs");
-          yield* TestClock.adjust("1 minute");
+          yield* outliveFailures(work, "Counting frogs").pipe(
+            Effect.repeat(Schedule.spaced("1 day")),
+            Effect.forkScoped,
+          );
+
+          yield* TestClock.adjust("29 seconds");
+          assert.equal(attempts, 1);
+          yield* TestClock.adjust("1 second");
+          assert.equal(attempts, 2);
         }),
       );
 
-      const attemptsWhileRunning = attempts;
-      assert(attemptsWhileRunning > 1);
-
-      yield* TestClock.adjust("1 minute");
-      assert.equal(attempts, attemptsWhileRunning);
+      yield* TestClock.adjust("2 days");
+      assert.equal(attempts, 2);
 
       const log = logs.join("");
       assert(log.includes("Counting frogs failed unexpectedly."));
