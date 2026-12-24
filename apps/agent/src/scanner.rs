@@ -14,6 +14,7 @@ use crate::discovery::{discover_checkouts, repository_checkouts, root_path};
 use crate::git::{self, CheckoutLocation, RepositoryRefs};
 use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
+use crate::process::look_behind_apple_git_launcher;
 use crate::protocol::{
     AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
     RepositoryIdentity, ScanReport,
@@ -282,6 +283,8 @@ impl Scanner {
         let Some(_pass) = self.begin(PassKind::Discovery).await else {
             return Ok(());
         };
+
+        look_behind_apple_git_launcher().await;
 
         let found = discover_checkouts(roots, archive_folder).await;
 
