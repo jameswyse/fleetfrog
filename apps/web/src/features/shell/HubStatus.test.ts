@@ -88,6 +88,7 @@ test(
     Effect.gen(function* () {
       const play = yield* status({
         newerVersion: "1.2.0",
+        failedBackup: { at: start, reason: "The bucket is full." },
         machines: [
           named(1, "Behind", outdated),
           named(2, "Failed", {
@@ -98,14 +99,15 @@ test(
         ],
       });
 
-      yield* play.click(button("Disk nearly full, and 3 more"));
+      yield* play.click(button("Disk nearly full, and 4 more"));
       yield* play
         .expect(HtmlLocator.role("list"))
-        .toHaveText(/Full.*Failed.*FleetFrog 1\.2\.0.*Behind/u);
+        .toHaveText(/Full.*The bucket is full\..*Failed.*FleetFrog 1\.2\.0.*Behind/u);
       assert.equal(
         play.root.get(link(/^Failed/)).attrs?.href,
         "/fleet/aaaaaaaa-0000-4000-8000-000000000002?tab=settings",
       );
+      assert.equal(play.root.get(link(/^The last backup failed/)).attrs?.href, "/settings/backups");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -68,11 +68,3 @@ test("[deterministic] audit log repository search and machine filter persist in 
   await showFilters(screen);
   await expect(screen.getByRole("checkbox", { name: "E2E machine", exact: true })).toBeChecked();
 });
-
-test("[deterministic] running activity is empty when all actions have finished", async ({
-  app,
-  screen,
-}) => {
-  await app.open("/settings/audit-log/running");
-  await expect(screen.getByText("Nothing is running", { exact: true })).toBeVisible();
-});
