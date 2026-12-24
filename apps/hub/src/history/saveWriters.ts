@@ -74,11 +74,13 @@ export const markWritersIn = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   for (const { session, read } of sessions) {
+    const sessionTime = (column: "started_at" | "active_at") =>
+      sql`(select ${sql(column)} from history_sessions where owner=${owner} and session=${session})`;
+
     yield* markWriters({
       owner,
       calls: sql`e.session=${session} and e.ordinal>=${read}`,
-      saves: sql`exists(select 1 from history_sessions h where h.owner=${owner}
-        and h.session=${session} and ${madeBetween(sql, sql`h.started_at`, sql`h.active_at`)})`,
+      saves: madeBetween(sql, sessionTime("started_at"), sessionTime("active_at")),
     });
   }
 });
