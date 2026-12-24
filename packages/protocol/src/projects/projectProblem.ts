@@ -20,12 +20,9 @@ export const ProblemReport = Schema.Struct({
   workaround: Schema.optionalKey(workaround),
   cost: Schema.optionalKey(cost),
 }).check(
-  Schema.makeFilter(
-    (report) =>
-      report.problem !== undefined ||
-      (report.title !== undefined && report.workaround !== undefined),
-    { expected: "title and workaround for a new problem, or problem for a known one" },
-  ),
+  Schema.makeFilter((report) => report.problem !== undefined || report.title !== undefined, {
+    expected: "title for a new problem, or problem for a known one",
+  }),
 );
 export type ProblemReport = typeof ProblemReport.Type;
 
@@ -41,7 +38,7 @@ export type ProblemClosing = typeof ProblemClosing.Type;
 export const ProjectProblem = Schema.Struct({
   problemId: Id,
   title,
-  workaround,
+  workaround: Schema.NullOr(workaround),
   cost: Schema.NullOr(cost),
   status: Schema.Literals(["open", ...ClosedAs.literals]),
   cameBack: Schema.Boolean,
@@ -59,3 +56,6 @@ export const ProjectProblem = Schema.Struct({
   ),
 });
 export type ProjectProblem = typeof ProjectProblem.Type;
+
+export const OpenProblems = Schema.Array(Schema.Struct({ projectId: Id, problems: Count }));
+export type OpenProblems = typeof OpenProblems.Type;

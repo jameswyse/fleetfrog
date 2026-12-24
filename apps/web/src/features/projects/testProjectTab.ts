@@ -1,11 +1,12 @@
 import { Effect, Layer, Schema } from "effect";
-import { Router, UiSchema } from "effect/ui";
+import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 
+import { OpenProjectLibrary } from "../library/OpenProjectLibrary.ts";
 import { orchard } from "../sessions/testSessions.ts";
 
 import type { View } from "effect/ui";
@@ -23,7 +24,10 @@ export const openProjectTab = Effect.fnUntraced(function* <Services>(
   tab: (
     h: Html.H<Message>,
     route: ProjectRoute,
-  ) => View.Content<Message, Services | Router.PatchSearch | Router.Push>,
+  ) => View.Content<
+    Message,
+    Services | Router.PatchSearch | Router.Push | Component.Shared<"OpenProjectLibrary">
+  >,
 ) {
   const route = AppRoute.Project({ params: { projectId: orchard }, search });
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -33,14 +37,26 @@ export const openProjectTab = Effect.fnUntraced(function* <Services>(
     props: Schema.Struct({ route: OpenRoute }),
     model: OpenRoute,
     message: Message,
-  }).make({
-    init: ($) => $.props.route,
-    update: { ChangedRoute: ($, { route: next }) => $.set(next) },
-    subscriptions: ({ model }) => [
-      Router.subscription(OpenRoute, model, (next) => Message.ChangedRoute({ route: next })),
-    ],
-    view: (h, current) => h.main.children(tab(h, current)),
-  });
+  })
+    .make({
+      init: ($) => $.props.route,
+      update: { ChangedRoute: ($, { route: next }) => $.set(next) },
+      subscriptions: ({ model }) => [
+        Router.subscription(OpenRoute, model, (next) => Message.ChangedRoute({ route: next })),
+      ],
+      view: (h, current) => h.main.children(tab(h, current)),
+    })
+    .pipe(
+      Component.provide([
+        {
+          provider: OpenProjectLibrary,
+          props: (_: { readonly route: ProjectRoute }, current: ProjectRoute) => ({
+            owner: "tester",
+            route: current,
+          }),
+        },
+      ]),
+    );
 
   const play = yield* HtmlPlay.make(RoutedTab, { route }).pipe(
     Effect.provide(

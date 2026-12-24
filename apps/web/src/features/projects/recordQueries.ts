@@ -3,7 +3,12 @@ import { Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
-import { ProjectProblem, ProjectRecord, RecordTarget } from "@fleetfrog/protocol/projects";
+import {
+  OpenProblems,
+  ProjectProblem,
+  ProjectRecord,
+  RecordTarget,
+} from "@fleetfrog/protocol/projects";
 
 export const recordsOf = { owner: Schema.String, projectId: RecordTarget.fields.projectId };
 
@@ -37,6 +42,18 @@ export class ReadProblems extends Query.Service<ReadProblems>()("Projects/proble
       OwnerClient.use((api) =>
         api.request(owner, (client) => client("ReadProblems", { projectId })),
       ),
+    ),
+  );
+}
+
+export class CountOpenProblems extends Query.Service<CountOpenProblems>()("Projects/openProblems", {
+  ...options,
+  args: { owner: Schema.String },
+  success: OpenProblems,
+}) {
+  static readonly layer = this.toLayer(
+    stayRefused(({ owner }) =>
+      OwnerClient.use((api) => api.request(owner, (client) => client("OpenProblems", {}))),
     ),
   );
 }

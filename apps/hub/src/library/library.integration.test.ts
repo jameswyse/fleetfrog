@@ -631,18 +631,27 @@ test(
         "LibraryVersionMissing",
       );
       assert.match(yield* dashboard("LibraryTrash", {}), [{ item, version: 1, versions: 1 }]);
+      const inTrash = yield* dashboard("LibraryItem", only);
+      assert.match(inTrash, { trashedVersion: { version: 1 }, versions: [{ version: 2 }] });
+      assert.equal(inTrash.versions.length, 1);
+      assert.equal((yield* download(saved, "report.md")).status, 200);
+
+      const asReader = {
+        headers: { authorization: `Bearer ${reader.env.FLEETFROG_PROJECTS_TOKEN}` },
+      };
+
+      assert.equal((yield* download(saved, "report.md", asReader)).status, 404);
       yield* dashboard("RestoreToLibrary", only);
       assert.equal((yield* dashboard("LibraryItem", { item })).versions.length, 2);
 
       const whole = { item, version: null };
-      const headers = { authorization: `Bearer ${reader.env.FLEETFROG_PROJECTS_TOKEN}` };
       yield* dashboard("TrashFromLibrary", whole);
       assert.deepEqual((yield* reader.client("LibraryItems", list)).items, []);
       assert.equal(
         (yield* Effect.flip(reader.client("LibraryItem", { item })))._tag,
         "LibraryItemMissing",
       );
-      assert.equal((yield* download(saved, "report.md", { headers })).status, 404);
+      assert.equal((yield* download(saved, "report.md", asReader)).status, 404);
       assert.equal((yield* download(saved, "report.md")).status, 200);
       assert((yield* dashboard("LibraryItem", { item })).trashedAt);
       assert.match(

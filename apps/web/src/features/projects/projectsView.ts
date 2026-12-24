@@ -10,12 +10,18 @@ import { serviceKind } from "./referenceDraft.ts";
 import type { Commit } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { ProjectColumn, ProjectsView } from "@fleetfrog/protocol/domain/preferences";
-import type { Project } from "@fleetfrog/protocol/projects";
+import type { OpenProblems, Project } from "@fleetfrog/protocol/projects";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { Snapshot } from "./directoryModel.ts";
 
-export const ProjectFilter = Schema.Literals(["uncommitted", "toPush", "toPull", "problems"]);
+export const ProjectFilter = Schema.Literals([
+  "openProblems",
+  "uncommitted",
+  "toPush",
+  "toPull",
+  "problems",
+]);
 export type ProjectFilter = typeof ProjectFilter.Type;
 
 type ServiceKind = ReturnType<typeof serviceKind>;
@@ -33,6 +39,7 @@ export interface OverviewProject {
   readonly icon: string | null;
   readonly repositoryNames: ReadonlyArray<string>;
   readonly repositories: RepositoryTotals | null;
+  readonly openProblems: number | null;
   readonly machines: ReadonlyArray<ProjectMachine>;
   readonly services: ReadonlyArray<ServiceKind>;
   readonly lastCommit: Commit | null;
@@ -62,11 +69,14 @@ function newestCommit(cells: ReadonlyArray<CellSummary>) {
 export function describeProjects(
   snapshot: Snapshot,
   fleet: Fleet | null,
+  openProblems: OpenProblems | null,
 ): ReadonlyArray<OverviewProject> {
   const appearances = new Map(snapshot.directory.appearances.map((item) => [item.projectId, item]));
   const labels = new Map(snapshot.machines.map(({ machineId, label }) => [machineId, label]));
   const machines = new Map<string, Machine>(fleet?.machines.map((item) => [item.id, item]));
   const repositories = new Map<string, Repository>(fleet?.repositories.map((r) => [r.key, r]));
+
+  const problems = new Map(openProblems?.map((count) => [count.projectId, count.problems]));
 
   return snapshot.projects.map((project) => {
     const { links, references } = project;
@@ -92,6 +102,7 @@ export function describeProjects(
       icon,
       repositoryNames: links.map(repositoryTitle),
       repositories: fleet && repositoryTotals(linked),
+      openProblems: openProblems && (problems.get(project.projectId) ?? 0),
       machines: [...machineIds]
         .map((id) => ({
           id,
@@ -109,8 +120,16 @@ export function describeProjects(
   });
 }
 
-export const passesFilter = ({ repositories }: OverviewProject, filter: ProjectFilter) =>
-  repositories !== null && repositories[filter] > 0;
+const filterCount = ({ repositories, openProblems }: OverviewProject, filter: ProjectFilter) =>
+  filter === "openProblems" ? openProblems : repositories && repositories[filter];
+
+const passesFilter = (item: OverviewProject, filter: ProjectFilter) =>
+  (filterCount(item, filter) ?? 0) > 0;
+
+export const countPassing = (projects: ReadonlyArray<OverviewProject>, filter: ProjectFilter) =>
+  projects.some((item) => filterCount(item, filter) === null)
+    ? null
+    : projects.filter((item) => passesFilter(item, filter)).length;
 
 const searchedWords = ({ repositoryNames, services, machines, project }: OverviewProject) => [
   ...repositoryNames,

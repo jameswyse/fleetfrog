@@ -260,6 +260,7 @@ const decodeVersions = Schema.decodeUnknownEffect(
       size: Schema.Finite,
       lead: Schema.Int,
       save: Schema.String,
+      trashed: Schema.Boolean,
       details: Schema.Record(Schema.String, Schema.Unknown),
     }),
   ),
@@ -289,17 +290,24 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
     return yield* new LibraryItemMissing();
   }
 
-  const versions = yield* sql`select v.number as version,v.lead,v.save_id as save,t.size,
+  const inTrash =
+    reader.trash && input.version !== undefined ? sql`or v.number=${input.version}` : sql``;
+
+  const found = yield* sql`select v.number as version,v.lead,v.save_id as save,t.size,
+      v.trashed_at is not null as trashed,
       json_build_object(${describeVersion(sql, yield* versionSource())},
         'results',(select coalesce(json_agg(r order by r.sequence desc),'[]')
           from (${resultsFor(sql, reader.projects, sql`s.save_id=v.save_id`)}) r)) as details
     from library_versions v join library_items i on i.id=v.item_id ${versionTotals(sql)}
-    where v.item_id=${input.item} and v.number is not null and v.trashed_at is null
+    where v.item_id=${input.item} and v.number is not null and (v.trashed_at is null ${inTrash})
     order by v.number desc`.pipe(Effect.flatMap(decodeVersions));
 
-  const shown = versions.find(
-    ({ version }) => input.version === undefined || version === input.version,
-  );
+  const versions = found.filter(({ trashed }) => !trashed);
+
+  const shown =
+    input.version === undefined
+      ? versions[0]
+      : found.find(({ version }) => version === input.version);
 
   if (!shown) {
     return yield* new LibraryVersionMissing();
@@ -318,6 +326,7 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
     ...item,
     size: versions.reduce((sum, { size }) => sum + size, 0),
     versions: versions.map(({ details }) => details),
+    ...(shown.trashed && { trashedVersion: shown.details }),
     shown: {
       version: shown.version,
       lead: { path: lead.path, size: lead.size, mediaType: lead.mediaType },

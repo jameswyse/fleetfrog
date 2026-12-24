@@ -231,7 +231,7 @@ export const ProjectSidebar = Html.component({
 
       const listedSections = projectSections(
         snapshot,
-        describeProjects(snapshot, currentFleet(h.queries.fleet)),
+        describeProjects(snapshot, currentFleet(h.queries.fleet), null),
         {
           selection: null,
           search,

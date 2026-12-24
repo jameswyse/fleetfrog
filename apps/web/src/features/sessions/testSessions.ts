@@ -31,7 +31,7 @@ import type {
   SessionOutline,
   ToolStep,
 } from "@fleetfrog/protocol/domain/history";
-import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import type { LibraryCounts, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import type {
   ProblemClosing,
   ProblemReport,
@@ -386,10 +386,17 @@ export const makeTestHub = Effect.fnUntraced(function* (
         }),
       ),
       ReadProblems: () => Effect.succeed([...problems]),
+      OpenProblems: () =>
+        Effect.succeed([
+          {
+            projectId: orchard,
+            problems: problems.filter(({ status }) => status === "open").length,
+          },
+        ]),
       ReportProblem: answer(
         "ReportProblem",
         Effect.fnUntraced(function* (report: ProblemReport) {
-          const { projectId, commandId, problem, title = "", workaround = "" } = report;
+          const { projectId, commandId, problem, title = "", workaround = null } = report;
           const recordId = crypto.randomUUID();
           const index = problems.findIndex(({ problemId }) => problemId === problem);
           const found = problems[index];
@@ -736,11 +743,15 @@ export const makeTestHub = Effect.fnUntraced(function* (
   };
 });
 
-export const sessionHubWithLibrary = (items: ReadonlyArray<LibraryListing>) =>
+export const sessionHubWithLibrary = (
+  items: ReadonlyArray<LibraryListing>,
+  counts: typeof LibraryCounts.Type = [],
+) =>
   makeTestHub(
     LibraryRpcs.toLayer({
       ...noLibrary,
       LibraryItems: () => Effect.succeed({ items, next: null }),
+      LibraryCounts: () => Effect.succeed(counts),
       LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
     }),
   );

@@ -252,7 +252,6 @@ test(
       const { recordId } = yield* editor.client("ReportProblem", {
         ...problem,
         commandId: randomUUID(),
-        workaround: "Run it with --no-spool",
       });
 
       const reported = yield* upload([start, called(0, program(problem.title))]);
