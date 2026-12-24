@@ -6,7 +6,7 @@ You can search, filter and sort the list, choose which columns to show, and orga
 
 ## Add a machine
 
-The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. The computer needs Git, curl and OpenSSH. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
+The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. The computer needs Git, curl and OpenSSH, and Linux needs systemd. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
 
 1. Choose **Add machine**, pick what the computer is for, then choose **Create pairing code**.
 2. Within 10 minutes, run the command it gives you on that computer. Use the account that owns your repos.

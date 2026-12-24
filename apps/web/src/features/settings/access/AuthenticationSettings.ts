@@ -18,6 +18,8 @@ import { LiveAuth } from "./liveAccess.ts";
 import { Method, MethodDialog } from "./MethodDialog.ts";
 import { UserDialog } from "./UserDialog.ts";
 
+import type { AuthSettingsView } from "@fleetfrog/protocol/domain/user";
+
 const Message = UiSchema.TaggedEnum({
   RequestedSetup: {},
   RequestedChange: { method: Method },
@@ -34,6 +36,16 @@ class SaveGravatar extends Command.Service<SaveGravatar>()("web/SaveGravatar", {
   static readonly layer = this.toLayer(
     Effect.map(Hub, (hub) => (input) => save(hub.write((client) => client.SetGravatar(input)))),
   );
+}
+
+function describeProvider({ oidc, provider }: AuthSettingsView) {
+  if (oidc === null) {
+    return "Set up a sign-in provider such as Authentik.";
+  }
+
+  return provider
+    ? `People sign in through ${oidc.providerName}.`
+    : `Turn on to let people sign in through ${oidc.providerName}.`;
 }
 
 export const AuthenticationSettings = Html.component({
@@ -143,12 +155,7 @@ export const AuthenticationSettings = Html.component({
               }),
               SettingsRow(h, {
                 title: "OpenID Connect",
-                description:
-                  only && provider
-                    ? keptOn
-                    : oidc === null
-                      ? "Set up a sign-in provider such as Authentik."
-                      : `People sign in through ${oidc.providerName}.`,
+                description: only && provider ? keptOn : describeProvider(settings),
                 htmlFor: "provider",
                 control: h.div.class("flex items-center gap-4").children(
                   oidc !== null &&
