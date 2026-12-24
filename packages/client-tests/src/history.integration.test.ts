@@ -296,6 +296,10 @@ test(
         ...expected,
         claudeUsageMayBeIncompleteBefore: "2026-06-10",
       });
+
+      for (const report of ["history-activity", "history-failures"]) {
+        assert.match((yield* query(report, range)).structuredContent, range);
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

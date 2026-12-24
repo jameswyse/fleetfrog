@@ -74,7 +74,7 @@ fleetfrog-cli plan-limits
 
 `history-sessions` finds sessions, and `history-search` finds each match inside one. Lists come back a page at a time. To get the next page, pass the `before` or `after` value from the last one. If an answer includes `searchedTo`, older sessions haven't been searched yet, so pass `before` to keep looking, even if the page is empty.
 
-`history-activity` counts failed, denied and repeated calls. Add `--count turns` to see how turns ended and how often conversations compact. `history-failures` lists the failed calls with what they returned.
+`history-activity` counts failed, denied and repeated calls. Add `--count turns` to see how turns ended and how often conversations compact. `history-failures` lists the failed calls with what they returned. These reports use the days of your computer's time zone, or of `--time-zone`.
 
 ## Library
 
