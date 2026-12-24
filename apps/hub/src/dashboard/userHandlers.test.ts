@@ -239,6 +239,7 @@ test(
 
       const owner = {
         _tag: "Owner",
+        role: "admin",
         owner: userId,
         projects: Effect.succeed("all" as const),
         history: Effect.succeed("all" as const),
@@ -294,6 +295,7 @@ test(
 
       const owner = {
         _tag: "Owner",
+        role: "admin",
         owner: bo.id,
         projects: Effect.succeed("all" as const),
         history: Effect.succeed("all" as const),

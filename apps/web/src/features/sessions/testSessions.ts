@@ -755,6 +755,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const authentication = Layer.succeed(ClientAuthentication, (effect) =>
     Effect.provideService(effect, CurrentCaller, {
       _tag: "Owner",
+      role: "admin",
       owner,
       projects: Effect.succeed("all" as const),
       history: Effect.succeed("all" as const),

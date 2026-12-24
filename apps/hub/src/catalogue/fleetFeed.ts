@@ -42,8 +42,8 @@ export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
-    readonly current: Effect.Effect<Fleet, StorageError>;
-    readonly watch: Stream.Stream<Fleet, StorageError>;
+    readonly current: (role: Role) => Effect.Effect<Fleet, StorageError>;
+    readonly watch: (role: Role) => Stream.Stream<Fleet, StorageError>;
     readonly changesFor: (role: Role) => Stream.Stream<FleetChange, StorageError>;
   }
 >()("fleetfrog/FleetFeed") {
@@ -113,12 +113,17 @@ export class FleetFeed extends Context.Service<
           githubTokenRejected: fromGithub.failure?.reason === "TokenRejected",
         };
 
+        const partsFor = {
+          admin: Effect.succeed(parts),
+          user: yield* Effect.cached(Effect.sync(() => fleetForUsers(parts))),
+        };
+
         return {
-          parts: {
-            admin: Effect.succeed(parts),
-            user: yield* Effect.cached(Effect.sync(() => fleetForUsers(parts))),
+          parts: partsFor,
+          fleet: {
+            admin: yield* Effect.cached(Effect.map(partsFor.admin, (seen) => buildFleet(seen))),
+            user: yield* Effect.cached(Effect.map(partsFor.user, (seen) => buildFleet(seen))),
           },
-          fleet: yield* Effect.cached(Effect.sync(() => buildFleet(parts))),
         };
       });
 
@@ -169,8 +174,8 @@ export class FleetFeed extends Context.Service<
 
       return {
         invalidate,
-        current: Effect.flatMap(latest, ({ fleet }) => fleet),
-        watch: Stream.mapEffect(states, ({ fleet }) => fleet),
+        current: (role) => Effect.flatMap(latest, ({ fleet }) => fleet[role]),
+        watch: (role) => Stream.mapEffect(states, ({ fleet }) => fleet[role]),
         changesFor: (role) =>
           states.pipe(
             Stream.mapEffect(({ parts }) => parts[role]),

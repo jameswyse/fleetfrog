@@ -26,8 +26,8 @@ test(
       const project = randomUUID();
       const other = randomUUID();
 
-      const create = (projectId: string, name: string) =>
-        execute(client, {
+      const create = (projectId: string, name: string, editor = client) =>
+        execute(editor, {
           _tag: "Create",
           commandId: randomUUID(),
           projectId,
@@ -74,8 +74,8 @@ test(
 
       yield* create(other, "Personal");
 
-      const link = (projectId: string, purpose: string) =>
-        execute(client, {
+      const link = (projectId: string, purpose: string, editor = client) =>
+        execute(editor, {
           _tag: "Link",
           commandId: randomUUID(),
           projectId,
@@ -125,6 +125,15 @@ test(
       assert.match(yield* reader("ReadProjects", {}), {
         projects: [{ projectId: project, links: [{ copies: [{ archived: true, machineId }] }] }],
         repositories: [{ key: "remote:example.test/personal", label: "personal" }],
+      });
+      const { client: user } = yield* grant(yield* signIn("user", "user"), "edit");
+      const usersProject = randomUUID();
+      yield* create(usersProject, "Orchard", user);
+      yield* link(usersProject, "", user);
+      const unlisted = { projects: [{ projectId: usersProject, links: [{ copies: [] }] }] };
+      assert.match(yield* user("ReadProjects", {}), unlisted);
+      assert.match(yield* user("WatchProjects", {}).pipe(Stream.runHead), {
+        value: unlisted,
       });
 
       const update = {

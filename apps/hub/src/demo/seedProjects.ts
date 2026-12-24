@@ -21,6 +21,7 @@ export const seedProjects = Effect.fn("seedProjects")(function* (world: DemoWorl
 
   const visitor = {
     _tag: "Owner",
+    role: "admin",
     owner,
     projects: everything,
     history: everything,

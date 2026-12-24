@@ -39,6 +39,7 @@ const backend = {
 
 const caller: Owner = {
   _tag: "Owner",
+  role: "admin",
   owner,
   projects: Effect.succeed("all"),
   history: Effect.succeed("all"),

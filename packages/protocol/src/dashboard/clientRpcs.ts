@@ -83,7 +83,7 @@ import { DirectoryChange, DirectoryReceipt, ProjectDirectory } from "./projectDi
 
 import type { Effect } from "effect";
 
-import type { UserId } from "../domain/user.ts";
+import type { Role, UserId } from "../domain/user.ts";
 import type { ProjectSelection } from "./clientGrants.ts";
 
 export class Denied extends Schema.TaggedError<Denied, { readonly brand: unique symbol }>()(
@@ -123,6 +123,7 @@ export class CurrentCaller extends Context.Service<
   CurrentCaller,
   {
     readonly owner: UserId;
+    readonly role: Role;
     readonly projects: Check<ProjectSelection>;
     readonly history: Check<ProjectSelection>;
   } & (

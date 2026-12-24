@@ -85,7 +85,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
     const read = Effect.gen(function* () {
       const caller = yield* CurrentCaller;
       const saved = yield* store.list(caller.owner);
-      const fleet = yield* feed.current;
+      const fleet = yield* feed.current(caller.role);
       const selection = yield* caller.projects;
 
       return { fleet, selection, snapshot: projectSnapshot(saved, fleet, selection) };
@@ -137,7 +137,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
         Stream.unwrap(
           Effect.gen(function* () {
             const caller = yield* CurrentCaller;
-            const { owner } = caller;
+            const { owner, role } = caller;
 
             const subscription = yield* PubSub.subscribe(changes);
 
@@ -146,7 +146,7 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
               Stream.prepend([owner]),
             );
 
-            return Stream.zipLatestAll(store.watch(owner), feed.watch, updates).pipe(
+            return Stream.zipLatestAll(store.watch(owner), feed.watch(role), updates).pipe(
               Stream.mapEffect(
                 Effect.fnUntraced(function* ([saved, fleet]) {
                   const directory = caller._tag === "Owner" ? yield* readDirectory(owner) : null;

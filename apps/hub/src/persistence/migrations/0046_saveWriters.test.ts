@@ -77,6 +77,7 @@ test(
 
       const caller = CurrentCaller.of({
         _tag: "Owner",
+        role: "admin",
         owner,
         projects: Effect.succeed("all"),
         history: Effect.succeed("all"),

@@ -37,7 +37,7 @@ function onGithub({
 
 const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (token: string) {
   const readings = yield* GithubReadings;
-  const { repositories } = yield* FleetFeed.use(({ current }) => current);
+  const { repositories } = yield* FleetFeed.use(({ current }) => current("admin"));
   const known = repositories.flatMap(onGithub);
   const earlier = yield* SubscriptionRef.get(readings);
   const read = new Map<RepositoryKey, PullRequestReading>();
