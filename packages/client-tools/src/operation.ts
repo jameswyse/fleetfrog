@@ -5,6 +5,7 @@ import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 
 import {
   invalidArguments,
+  NoAnswer,
   Rejected,
   Unavailable,
   type ClientFailure,
@@ -140,7 +141,11 @@ export function answeringOperation<const Name extends string, A>(
 
     const { client, origin } = yield* connection;
 
-    return yield* handle(client, input, origin);
+    return yield* handle(client, input, origin).pipe(
+      Effect.catchTag("Unavailable", (error) =>
+        Effect.fail(newIds.length === 0 ? new NoAnswer({ hub: origin }) : error),
+      ),
+    );
   }, Effect.scoped);
 
   return { name, newIds, description, schema, run };

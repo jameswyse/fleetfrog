@@ -13,6 +13,7 @@ import {
 import { LimitTool, PlanLimits } from "@fleetfrog/protocol/domain/limits";
 import { UsageFilters, UsageRead } from "@fleetfrog/protocol/domain/usage";
 import {
+  hasLocalWork,
   locateProjects,
   Project,
   ProjectClue,
@@ -114,6 +115,37 @@ export const operations = [
           return name === undefined
             ? { machines, projects: summaries, repositories }
             : { projects: summaries.filter((project) => project.name === name) };
+        }),
+      ),
+  ),
+  operation(
+    "repos",
+    [],
+    "Show the copies of repositories with work that isn't committed or pushed, on every machine. Supply a machineId to see one machine. In state, uncommitted counts changed and untracked files, and ahead and behind count commits against the upstream branch, null when there isn't one. stashes and unpushedBranches cover the whole clone, so linked worktrees leave them out. A null state means Git couldn't be read. An offline machine keeps its last state, from observedAt. clean counts the copies left out, which may still be behind. For one project's copies, clean ones too, call read.",
+    Schema.Struct({ machineId: Schema.optionalKey(VisibleMachine.fields.machineId) }),
+    (client, { machineId }) =>
+      client("ReadRepositories", {}).pipe(
+        requestResult,
+        Effect.map((repositories) => {
+          const copies = repositories.flatMap((repository) =>
+            repository.copies.filter(
+              (copy) => machineId === undefined || copy.machineId === machineId,
+            ),
+          );
+
+          const unfinished = new Set(
+            copies.filter(({ state }) => state === null || hasLocalWork(state)),
+          );
+
+          return {
+            repositories: repositories
+              .map((repository) => ({
+                ...repository,
+                copies: repository.copies.filter((copy) => unfinished.has(copy)),
+              }))
+              .filter((repository) => repository.copies.length > 0),
+            clean: copies.length - unfinished.size,
+          };
         }),
       ),
   ),
@@ -405,19 +437,51 @@ export const operations = [
       ...dayFields,
       by: Schema.optionalKey(UsageRead.fields.by),
     }),
-    Effect.fnUntraced(function* (client, input) {
+    Effect.fnUntraced(function* (client, input, origin) {
       const { timeZone = DateTime.zoneMakeLocal() } = input;
       const { to = calendarDay(yield* DateTime.now, timeZone) } = input;
 
-      const report = yield* client("Usage", {
-        by: "project",
-        from: addDays(to, -29),
-        ...input,
-        timeZone: timeZone.id,
-        to,
-      }).pipe(requestResult);
+      const { by = "project" } = input;
 
-      return report.total.sessions === 0 ? { ...report, total: null } : report;
+      const { report, names } = yield* Effect.all(
+        {
+          report: client("Usage", {
+            from: addDays(to, -29),
+            ...input,
+            by,
+            timeZone: timeZone.id,
+            to,
+          }),
+          names: readNames(client),
+        },
+        { concurrency: 2 },
+      ).pipe(requestResult);
+
+      const { total, groups, topSessions } = report;
+
+      const describe = (session: (typeof topSessions.cost)[number]) => ({
+        ...session,
+        ...names(session),
+        link: sessionLink(origin, session.session),
+      });
+
+      const named = {
+        project: (id: string | null) => names({ project: id, machine: null }).projectName,
+        machine: (id: string | null) => names({ project: null, machine: id }).machineName,
+      };
+
+      return {
+        ...report,
+        total: total.sessions === 0 ? null : total,
+        groups:
+          by === "project" || by === "machine"
+            ? groups.map((group) => ({ name: named[by](group.id), ...group }))
+            : groups,
+        topSessions: {
+          cost: topSessions.cost.map(describe),
+          tokens: topSessions.tokens.map(describe),
+        },
+      };
     }),
   ),
   ...libraryOperations,

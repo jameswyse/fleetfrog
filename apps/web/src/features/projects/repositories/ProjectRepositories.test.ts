@@ -232,6 +232,7 @@ test(
         archived: true,
         online: true,
         observedAt: "2026-07-01T00:00:00.000Z",
+        state: null,
       };
 
       const linkTo = (name: string, copies: Project["links"][number]["copies"]) => ({

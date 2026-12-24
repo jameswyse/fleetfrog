@@ -1,13 +1,14 @@
 #!/usr/bin/env node
 import { NodeRuntime, NodeServices } from "@effect/platform-node";
-import { Console, Effect, Predicate, Record, Schema, SchemaAST, String } from "effect";
-import { CliError, Command, Flag } from "effect/cli";
+import { Console, Effect, Layer, Predicate, Record, Schema, SchemaAST, String } from "effect";
+import { CliError, CliOutput, Command, Flag } from "effect/cli";
 
 import { clientFailure, internalError } from "@fleetfrog/client-tools/clientFailure";
 import { operations } from "@fleetfrog/client-tools/operations";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import packageJson from "../package.json" with { type: "json" };
+import { groupCommands, summarize } from "./groupCommands.ts";
 import { hubConnection } from "./hubConnection.ts";
 import { libraryDownload } from "./libraryDownload.ts";
 import { librarySave } from "./librarySave.ts";
@@ -24,6 +25,10 @@ const help = new Map<string, string>([
     " This command only describes an image. Use library-download, then open the file to see it.",
   ],
 ]);
+
+const startMcp = Command.make("mcp", {}, () => mcp).pipe(
+  Command.withDescription("Start the MCP server on standard input and output."),
+);
 
 const commands = operations.map(({ name, newIds, description, schema, run }) => {
   const flags = Record.map(schema.fields, (field, key) => {
@@ -81,22 +86,27 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
 
       yield* Console.log(Predicate.isString(result) ? result : JSON.stringify(result, null, 2));
     }),
-  ).pipe(Command.withDescription(description + (help.get(name) ?? "")));
+  ).pipe(Command.withDescription(description + (help.get(name) ?? "")), summarize);
+});
+
+const quietPresenter = CliOutput.layerPresenter({
+  present: (event) =>
+    event._tag === "InvalidInvocation" ? Effect.void : CliOutput.defaultPresenter.present(event),
 });
 
 Command.make("fleetfrog-cli").pipe(
   Command.withDescription(
-    "Manage FleetFrog projects, read history, and save and find files in the Library. Set FLEETFROG_HUB_URL and FLEETFROG_PROJECTS_TOKEN.",
+    "Read your FleetFrog projects, sessions, usage and Library. Set FLEETFROG_HUB_URL to your hub's address and FLEETFROG_PROJECTS_TOKEN to a token from Settings › Clients. Run fleetfrog-cli <command> --help for everything a command can do.",
   ),
-  Command.withSubcommands([
-    ...commands,
-    librarySave,
-    libraryDownload,
-    Command.make("mcp", {}, () => mcp).pipe(
-      Command.withDescription("Start the MCP server on standard input and output."),
-    ),
-  ]),
-  Command.run({ version: packageJson.version, renderErrors: false }),
+  Command.withSubcommands(
+    groupCommands([
+      ...commands,
+      summarize(librarySave),
+      summarize(libraryDownload),
+      summarize(startMcp),
+    ]),
+  ),
+  Command.run({ version: packageJson.version }),
   Effect.catchTag("ShowHelp", (shown) =>
     shown.errors.length > 0 ? Effect.fail(shown) : Effect.void,
   ),
@@ -108,6 +118,6 @@ Command.make("fleetfrog-cli").pipe(
     ),
   ),
   Effect.tapDefect(() => Console.error(JSON.stringify(internalError))),
-  Effect.provide(NodeServices.layer),
+  Effect.provide(Layer.merge(NodeServices.layer, quietPresenter)),
   NodeRuntime.runMain({ disableErrorReporting: true }),
 );
