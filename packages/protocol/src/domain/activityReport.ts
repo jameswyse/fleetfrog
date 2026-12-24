@@ -47,7 +47,9 @@ const period = {
 
 const callFilters = {
   tool: Schema.optionalKey(ToolCall.fields.name),
-  program: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,32}$/))),
+  program: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,32}( [a-z0-9-]{1,32})?$/)),
+  ),
   model: Schema.optionalKey(Usage.fields.model),
   ...period,
 };
@@ -69,7 +71,9 @@ export const TurnsRead = Schema.Struct({
 });
 export type TurnsRead = typeof TurnsRead.Type;
 
-export const ActivityRead = Schema.Union([CallsRead, TurnsRead]);
+export const ActivityRead = Schema.Union([CallsRead, TurnsRead]).check(
+  Schema.makeFilter(({ by, split }) => split !== by, { expected: "split to differ from by" }),
+);
 export type ActivityRead = typeof ActivityRead.Type;
 
 const CallCounts = Schema.Struct({
@@ -162,7 +166,7 @@ const FailedCall = Schema.Struct({
   at: Schema.String,
   model: Usage.fields.model,
   tool: ToolCall.fields.name,
-  program: Schema.NullOr(Schema.String),
+  programs: Schema.Array(Schema.String),
   input: Schema.String,
   outcome: ToolFailure.fields.outcome,
   exitCode: ToolFailure.fields.exitCode,
