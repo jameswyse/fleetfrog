@@ -6,7 +6,7 @@ import { SessionCost, SessionTimeline, StartedTotals } from "@fleetfrog/protocol
 import { conversations, familyTotals } from "../../usage/sessionTotals.ts";
 import { conversationSessions, isEarlierCopy } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
-import { isoTime, startedCount } from "../sessionHeader.ts";
+import { isoTime, startedSessions } from "../sessionHeader.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { costOf } from "./runTotals.ts";
 
@@ -57,10 +57,11 @@ export const readStartedSessions = Effect.fnUntraced(function* (
   return yield* sql`select s.session,s.title,s.tool,s.machine,
       case when s.parent is null then 'app' else 'subagent' end as kind,
       ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",${isoTime(sql, sql`s.active_at`)} as "activeAt",
-      ${startedCount(sql, reader, readableBy(sql, reader, "c"))},t.known,t.complete,t.tokens
+      started_sessions.*,t.known,t.complete,t.tokens
     from (${familyTotals(sql, reader, conversations(sql, reader, wasStartedBy(sql, reader, starters)))}) t
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=t.session
     join ${startedBeneath(sql, reader, starters)} beneath on beneath.session=s.session
+    cross join ${startedSessions(sql, reader, readableBy(sql, reader, "c"))}
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 });
 

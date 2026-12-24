@@ -279,6 +279,7 @@ const Session = Schema.Struct({
   ...lineage,
   latest,
   started: Count,
+  startedTools: Schema.Array(HistoryTool),
 });
 
 const about = {
@@ -501,6 +502,7 @@ export const StartedTotals = Schema.Array(
     startedAt: common.at,
     activeAt: common.at,
     started: Count,
+    startedTools: Schema.Array(HistoryTool),
     cost: Schema.NullOr(SessionCost),
   }),
 );

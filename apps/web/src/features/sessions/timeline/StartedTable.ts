@@ -6,6 +6,7 @@ import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { plural } from "#/ui/plural.ts";
 
+import { providersOn } from "../otherProviders.ts";
 import { startedCount } from "../sessionRow.ts";
 import { machineName, sessionTitle } from "../sessionsView.ts";
 import { clockTicks } from "./axisTicks.ts";
@@ -151,7 +152,7 @@ function startedRow<M>(
   const title = sessionTitle(started);
   const time = ran && lengthOf(ran);
   const periods = ran === null ? [] : [ran];
-  const agent = kind === "subagent" ? `${agentNames[tool]} subagent` : agentNames[tool];
+  const provider = kind === "subagent" ? `${agentNames[tool]} subagent` : agentNames[tool];
   const params = { session };
 
   return h.tr
@@ -187,7 +188,9 @@ function startedRow<M>(
                 .children(startedCount(count)),
           ),
           " ",
-          h.span.class(whereLine).children(`${agent} on ${machineName(places, machine)}`),
+          h.span
+            .class(whereLine)
+            .children(providersOn(h, started, { provider, machine: machineName(places, machine) })),
         ),
       laneCell(h, group, periods, "fill-chart-2 stroke-chart-2"),
       h.td

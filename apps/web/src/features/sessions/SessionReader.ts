@@ -34,6 +34,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
 import { movedPlace, numbered } from "./eventPlace.ts";
+import { providersOn } from "./otherProviders.ts";
 import { listPrompts, openingText } from "./outline/promptDays.ts";
 import { PromptsSidebar } from "./outline/PromptsSidebar.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
@@ -848,7 +849,6 @@ export const SessionReader = Html.component({
       const project = projectLabel(h, "project", projectOf(places, session.project));
 
       const facts = [
-        `${agent} on ${machineName(places, session.machine)}`,
         from === null ? null : dateAndTime.format(DateTime.toEpochMillis(from)),
         duration === null || duration < 1000 ? null : `Lasted ${formatDuration(duration)}`,
         plural(prompts.length, "prompt"),
@@ -944,6 +944,11 @@ export const SessionReader = Html.component({
                               )
                               .children(project)
                           : project,
+                        h.span.key("providers").children(
+                          providersOn(h, session, {
+                            machine: machineName(places, session.machine),
+                          }),
+                        ),
                         facts.map((fact) => h.span.key(fact).children(fact)),
                         session.started > 0 &&
                           h.a
