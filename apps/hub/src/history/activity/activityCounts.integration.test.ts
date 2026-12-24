@@ -12,7 +12,11 @@ import { common, header, line, origin, setup } from "../testHistory.ts";
 
 import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
-import type { CallsRead, TurnsRead } from "@fleetfrog/protocol/domain/activityReport";
+import type {
+  CallsRead,
+  FailedCallsRead,
+  TurnsRead,
+} from "@fleetfrog/protocol/domain/activityReport";
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 
@@ -43,6 +47,9 @@ const countCalls = (client: Client, read: Partial<CallsRead> = {}) =>
       return report;
     }),
   );
+
+const listFailures = (client: Client, read: Partial<FailedCallsRead> = {}) =>
+  client("FailedCalls", { ...month, ...read });
 
 const countTurns = (client: Client, read: Partial<TurnsRead> = {}) =>
   client("Activity", { count: "turns", by: "agent", ...month, ...read }).pipe(
@@ -183,6 +190,74 @@ test(
 );
 
 test(
+  "failed calls are listed newest first, with what they ran, how they ended and what came back",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+      const flood = `Starting\n${"drip ".repeat(400)}\nThe pump stopped`;
+
+      const { session } = yield* upload({
+        events: [
+          said("user", 0),
+          ...ran("one", "pnpm test", minute(1), flood),
+          ...ran("two", "pnpm build", minute(2)),
+          ...ran("three", "git push", minute(3), "Permission denied"),
+          ...ran("four", "cargo build", minute(4), "No answer"),
+        ],
+        rows: [
+          failed("one", 2),
+          { kind: "tool", key: "three", event: 6, outcome: "denied" },
+          { kind: "tool", key: "four", event: 8, outcome: "timed-out", error: "NO_ANSWER" },
+        ],
+      });
+
+      const unprepared = yield* listFailures(reader.client);
+      assert.deepEqual(unprepared, { calls: [], before: null, uncounted: 1 });
+      yield* prepare;
+
+      const newest = yield* listFailures(reader.client, { limit: 2 });
+      assert.match(newest.calls, [
+        {
+          session,
+          ordinal: 8,
+          tool: "Bash",
+          program: "cargo",
+          outcome: "timed-out",
+          error: "NO_ANSWER",
+        },
+        {
+          ordinal: 6,
+          at: minute(3),
+          input: "git push",
+          outcome: "denied",
+          exitCode: null,
+          error: null,
+          output: "Permission denied",
+        },
+      ]);
+      assert(newest.before);
+
+      const rest = yield* listFailures(reader.client, { limit: 2, before: newest.before });
+      assert.match(rest, { calls: [{ ordinal: 2, exitCode: 1 }], before: null, uncounted: 0 });
+
+      const output = rest.calls[0]?.output;
+      assert(output);
+      assert.match(output, /^Starting\n[^]*\n…\n[^]*The pump stopped$/);
+      assert.lessThan(output.length, 700);
+
+      const only = (read: Partial<FailedCallsRead>) =>
+        listFailures(reader.client, read).pipe(
+          Effect.map(({ calls }) => calls.map(({ ordinal }) => ordinal)),
+        );
+
+      assert.deepEqual(yield* only({ outcome: "denied" }), [6]);
+      assert.deepEqual(yield* only({ program: "pnpm" }), [2]);
+      assert.deepEqual(yield* only({ to: "2026-06-09" }), []);
+    }),
+  ),
+);
+
+test(
   "groups split again, narrow to one model or program, and say how many were left out",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -303,6 +378,9 @@ for (const tool of ["claude-code", "pi"] as const) {
             { id: "ls", calls: 1 },
           ],
         });
+        assert.match((yield* listFailures(reader.client, { agent: tool })).calls, [
+          { session: original.session, agent: tool, ordinal: 2, project },
+        ]);
 
         yield* inDatabase(
           SqlClient.SqlClient.use(
@@ -325,6 +403,13 @@ for (const tool of ["claude-code", "pi"] as const) {
         });
         assert.equal(
           (yield* Effect.flip(countCalls(reader.client, { project: elsewhere })))._tag,
+          "Denied",
+        );
+        assert.match((yield* listFailures(reader.client)).calls, [
+          { session: fork.session, ordinal: 2, project },
+        ]);
+        assert.equal(
+          (yield* Effect.flip(listFailures(reader.client, { project: elsewhere })))._tag,
           "Denied",
         );
         assert.equal(

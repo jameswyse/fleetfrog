@@ -11,6 +11,7 @@ import {
   RunsSnapshot,
 } from "../domain/activity.ts";
 import { BackupInput, BackupStatus } from "../domain/backup.ts";
+import { BoatKey, BoatStatus } from "../domain/boat.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
@@ -474,6 +475,19 @@ export const GithubRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
+export class BoatRejected extends Schema.TaggedError<
+  BoatRejected,
+  { readonly brand: unique symbol }
+>()("BoatRejected", { message: Schema.String }) {}
+
+export const BoatRpcs = RpcGroup.make(
+  Rpc.make("WatchBoat", { success: Schema.NullOr(BoatStatus), stream: true }),
+  Rpc.make("ConnectBoat", { payload: { key: BoatKey }, error: BoatRejected }),
+  Rpc.make("DisconnectBoat"),
+)
+  .annotateRpcs(Access, "signedInAdmin")
+  .middleware(DashboardAuthentication);
+
 export class DashboardRpcs extends FleetRpcs.merge(
   ActivityRpcs,
   AccountRpcs,
@@ -482,4 +496,5 @@ export class DashboardRpcs extends FleetRpcs.merge(
   LibrarySettingsRpcs,
   BackupRpcs,
   GithubRpcs,
+  BoatRpcs,
 ) {}

@@ -1,13 +1,18 @@
-import { Array, DateTime, Duration, Effect, Predicate, Redacted, Schema } from "effect";
-import { FetchHttpClient, HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { Array, DateTime, Duration, Effect, Predicate, Schema } from "effect";
+import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
 
-import { rateLimited, tokenRejected, unavailable } from "./githubFailure.ts";
+import { callService, giveUpAfter20Seconds } from "../connections/callService.ts";
+import { rateLimited, tokenRejected, unavailable } from "../connections/connectionFailure.ts";
 
 import type { PullRequestReading } from "@fleetfrog/protocol/domain/github";
 
 const endpoint = "https://api.github.com/graphql";
+
+const refusedToken = tokenRejected(
+  "GitHub doesn't accept this token. It may be incomplete, expired or deleted, so create a new one.",
+);
 
 export const repositoriesPerRequest = 20;
 
@@ -71,52 +76,40 @@ const waitAskedFor = Effect.fnUntraced(function* ({
   return status < 500 ? Duration.minutes(1) : null;
 });
 
-const ask = Effect.fn("GithubApi.ask")(
-  function* <Data extends Schema.Constraint>(
-    token: string,
-    body: { readonly query: string; readonly variables: Readonly<Record<string, string>> },
-    data: Data,
-  ) {
-    const response = yield* HttpClientRequest.post(endpoint).pipe(
-      HttpClientRequest.bearerToken(Redacted.make(token)),
-      HttpClientRequest.acceptJson,
-      HttpClientRequest.setHeader("user-agent", "FleetFrog"),
-      HttpClientRequest.bodyJsonUnsafe(body),
-      HttpClient.execute,
-      Effect.mapError(() => unavailable("The hub couldn't reach GitHub.")),
-    );
+const ask = Effect.fn("GithubApi.ask")(function* <Data extends Schema.Constraint>(
+  token: string,
+  body: { readonly query: string; readonly variables: Readonly<Record<string, string>> },
+  data: Data,
+) {
+  const response = yield* callService(
+    "GitHub",
+    token,
+    HttpClientRequest.post(endpoint).pipe(HttpClientRequest.bodyJsonUnsafe(body)),
+  );
 
-    if (response.status === 401) {
-      return yield* tokenRejected;
-    }
+  if (response.status === 401) {
+    return yield* refusedToken;
+  }
 
-    const answered =
-      response.status === 200
-        ? (yield* HttpClientResponse.schemaBodyJson(
-            Schema.Struct({ data: Schema.optionalKey(Schema.NullOr(data)) }),
-          )(response).pipe(
-            Effect.mapError(() => unavailable("GitHub's answer wasn't one the hub understands.")),
-          )).data
-        : null;
+  const answered =
+    response.status === 200
+      ? (yield* HttpClientResponse.schemaBodyJson(
+          Schema.Struct({ data: Schema.optionalKey(Schema.NullOr(data)) }),
+        )(response).pipe(
+          Effect.mapError(() => unavailable("GitHub's answer wasn't one the hub understands.")),
+        )).data
+      : null;
 
-    if (answered !== undefined && answered !== null) {
-      return answered;
-    }
+  if (answered !== undefined && answered !== null) {
+    return answered;
+  }
 
-    const wait = yield* waitAskedFor(response);
+  const wait = yield* waitAskedFor(response);
 
-    return yield* wait === null
-      ? unavailable(`GitHub couldn't answer (status ${response.status}).`)
-      : rateLimited(wait);
-  },
-  Effect.timeoutOrElse({
-    duration: "20 seconds",
-    orElse: () => Effect.fail(unavailable("GitHub took too long to answer.")),
-  }),
-  Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
-  Effect.provideService(HttpClient.TracerPropagationEnabled, false),
-  Effect.provide(FetchHttpClient.layer),
-);
+  return yield* wait === null
+    ? unavailable(`GitHub couldn't answer (status ${response.status}).`)
+    : rateLimited("GitHub", wait);
+}, giveUpAfter20Seconds("GitHub"));
 
 export const readLogin = (token: string) =>
   ask(

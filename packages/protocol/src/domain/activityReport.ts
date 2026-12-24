@@ -1,7 +1,17 @@
 import { Schema } from "effect";
 
 import { Count } from "./count.ts";
-import { HistoryTool, ordinal, ProjectId, SessionId, ToolCall, Usage } from "./history.ts";
+import {
+  HistoryTool,
+  matchCursor,
+  ordinal,
+  ProjectId,
+  SessionId,
+  SessionSource,
+  ToolCall,
+  ToolFailure,
+  Usage,
+} from "./history.ts";
 import { MachineId } from "./machine.ts";
 import { UsageRead } from "./usage.ts";
 
@@ -34,15 +44,19 @@ const period = {
   limit: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: 25 })),
 };
 
+const callFilters = {
+  tool: Schema.optionalKey(ToolCall.fields.name),
+  program: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,32}$/))),
+  model: Schema.optionalKey(Usage.fields.model),
+  ...period,
+};
+
 export const CallsRead = Schema.Struct({
   count: Schema.Literal("calls"),
   by: CallGrouping,
   split: Schema.optionalKey(CallGrouping),
   order: CallOrder,
-  tool: Schema.optionalKey(ToolCall.fields.name),
-  program: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,32}$/))),
-  model: Schema.optionalKey(Usage.fields.model),
-  ...period,
+  ...callFilters,
 });
 export type CallsRead = typeof CallsRead.Type;
 
@@ -127,3 +141,36 @@ export type TurnsReport = typeof TurnsReport.Type;
 
 export const ActivityReport = Schema.Union([CallsReport, TurnsReport]);
 export type ActivityReport = typeof ActivityReport.Type;
+
+export const FailedCallsRead = Schema.Struct({
+  outcome: Schema.optionalKey(ToolFailure.fields.outcome),
+  before: Schema.optionalKey(matchCursor),
+  ...callFilters,
+});
+export type FailedCallsRead = typeof FailedCallsRead.Type;
+
+const FailedCall = Schema.Struct({
+  session: SessionId,
+  title: Schema.NullOr(Schema.String),
+  agent: HistoryTool,
+  project: Schema.NullOr(ProjectId),
+  machine: Schema.String,
+  ordinal,
+  numbering: SessionSource.fields.numbering,
+  at: Schema.String,
+  model: Usage.fields.model,
+  tool: ToolCall.fields.name,
+  program: Schema.NullOr(Schema.String),
+  input: Schema.String,
+  outcome: ToolFailure.fields.outcome,
+  exitCode: ToolFailure.fields.exitCode,
+  error: Schema.NullOr(Schema.String),
+  output: Schema.NullOr(Schema.String),
+});
+
+export const FailedCalls = Schema.Struct({
+  calls: Schema.Array(FailedCall),
+  before: Schema.NullOr(matchCursor),
+  uncounted: Count,
+});
+export type FailedCalls = typeof FailedCalls.Type;

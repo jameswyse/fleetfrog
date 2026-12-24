@@ -95,6 +95,7 @@ test("a signed-in owner can open projects, sessions and usage without administra
     "/settings/library",
     "/settings/backups",
     "/settings/github",
+    "/settings/boat",
     "/settings/sessions",
   ]) {
     assert.equal(redirectFor(parse(path), "admin"), null);
@@ -105,6 +106,7 @@ test("a signed-in owner can open projects, sessions and usage without administra
     "/settings/library",
     "/settings/backups",
     "/settings/github",
+    "/settings/boat",
     "/settings/sessions",
     "/settings/scanning",
     "/settings/authentication/users",

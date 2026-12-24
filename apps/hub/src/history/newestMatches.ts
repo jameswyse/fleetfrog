@@ -100,7 +100,9 @@ const matchesWithin = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const lookups = Array.chunksOf(sessions, sessionsPerLookup).map(
-    (chunk) => sql`select e.owner,e.session,e.ordinal,e.kind,e.prompt,e.body from history_events e
+    (
+      chunk,
+    ) => sql`select e.owner,e.session,e.ordinal,e.kind,e.prompt,e.details,e.body from history_events e
       where ${inSessions(
         sql,
         chunk.map(({ session }) => session),
