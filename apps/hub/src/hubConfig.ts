@@ -27,6 +27,7 @@ export class HubConfig extends Context.Service<
     readonly dashboardSocket: string | null;
     readonly webRoot: string | null;
     readonly authModeOverride: "none" | null;
+    readonly checkForReleases: boolean;
     readonly projects: "memory" | "cluster";
     readonly demo: boolean;
   }
@@ -50,6 +51,9 @@ export class HubConfig extends Context.Service<
         authModeOverride: Config.Literals(["none"], "FLEETFROG_AUTH_MODE").pipe(
           Config.withDefault(null),
         ),
+        checkForReleases: Config.Boolean("FLEETFROG_CHECK_FOR_RELEASES").pipe(
+          Config.withDefault(true),
+        ),
         demo: Config.Boolean("FLEETFROG_DEMO").pipe(Config.withDefault(false)),
       });
 
@@ -60,7 +64,13 @@ export class HubConfig extends Context.Service<
           prefix: "fleetfrog-library-",
         });
 
-        return { ...config, libraryDirectory, projects: "memory" as const, authModeOverride: null };
+        return {
+          ...config,
+          libraryDirectory,
+          projects: "memory" as const,
+          authModeOverride: null,
+          checkForReleases: false,
+        };
       }
 
       return {

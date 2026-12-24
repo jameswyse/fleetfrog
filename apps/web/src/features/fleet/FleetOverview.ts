@@ -229,6 +229,7 @@ export const FleetOverview = Html.component({
               dialog: managingGroups({ hasGroups: fleet.groups.length > 0 }),
             }),
           },
+          lead: UpdateAllAgents(h, { key: "updates", props: { fleet } }),
           find: several
             ? {
                 inputRef: searchRef,
@@ -301,9 +302,6 @@ export const FleetOverview = Html.component({
                 Button(h, { onPress: Message.ShowedAll() }).children("Show all machines"),
               ),
         ),
-        h.div
-          .class("flex flex-wrap justify-end gap-2 empty:hidden")
-          .children(UpdateAllAgents(h, { key: "updates", props: { fleet } })),
         GroupDialogs(h, {
           dialog,
           kind: "machine",

@@ -66,6 +66,7 @@ export const testFleet = (
   ...members: ReadonlyArray<readonly [machine: Machine, checkouts: ReadonlyArray<Checkout>]>
 ): FleetParts => ({
   hubVersion: "0.1.0",
+  newerVersion: null,
   groups: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,

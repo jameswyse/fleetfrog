@@ -135,6 +135,7 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
       readonly onChoose: (selection: Selection | null) => M;
       readonly onManage?: M;
     };
+    readonly lead?: View.Content<M, R>;
     readonly find: {
       readonly inputRef: Renderer.Ref<HTMLInputElement>;
       readonly label: string;
@@ -176,6 +177,7 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
             }),
           )
       : h.div.key("ungrouped").class("flex-1 max-md:hidden"),
+    options.lead,
     find !== null && [
       SearchBox(h, {
         inputRef: find.inputRef,

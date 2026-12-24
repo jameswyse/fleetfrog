@@ -17,6 +17,7 @@ import {
 
 import { describeBatch, describeCounts } from "../../actions/actionCopy.ts";
 import { RunStateText } from "../../actions/RunStateText.ts";
+import { showsResult } from "../../actions/shownResult.ts";
 import { BatchCancellation, RunCancellation, runLabels } from "./CancelButton.ts";
 import { LiveBatch } from "./liveActivity.ts";
 
@@ -78,6 +79,7 @@ function batchDetails<M>(h: Html.H<M>, { batch, runs }: BatchDetail) {
   const labelFor = runLabels(actions);
 
   return h.div
+    .attrs(showsResult(batch.id))
     .class("space-y-4")
     .children(
       h.div

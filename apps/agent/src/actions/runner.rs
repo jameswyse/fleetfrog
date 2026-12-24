@@ -413,12 +413,12 @@ impl ActionRunner {
                 fingerprint: fingerprint.clone(),
                 remove_caches: *remove_caches,
             }),
-            // Unless unique work may go, deleting inspects the checkout again, fetching first.
+            // Deleting inspects the checkout again, fetching first.
             ActionRequest::Delete {
                 path,
                 fingerprint,
                 discard_unique_work,
-            } => with_location(path, !discard_unique_work, &|location| Work::Delete {
+            } => with_location(path, true, &|location| Work::Delete {
                 location,
                 fingerprint: fingerprint.clone(),
                 discard_unique_work: *discard_unique_work,

@@ -26,6 +26,7 @@ import { ready, submission } from "../../actions/ActionForm.ts";
 import { DiscardDialog } from "../../actions/DiscardDialog.ts";
 import { activeRunFor, recentRunFor } from "../../actions/runLookup.ts";
 import { RunStateText } from "../../actions/RunStateText.ts";
+import { showsResult } from "../../actions/shownResult.ts";
 import { batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { StashDialog } from "../../actions/StashDialog.ts";
 import { planArchive, type ArchivePlan } from "../../archive/archiveAvailability.ts";
@@ -344,14 +345,20 @@ export const CheckoutActions = Html.component({
               error !== null
                 ? h.span.class("text-danger").children(error.message)
                 : shown !== undefined &&
-                    h.span.class("flex flex-wrap items-baseline gap-x-2").children(
-                      h.span.class("text-ink-muted").children(shown.request._tag, ":"),
-                      RunStateText(h, { run: shown }),
-                      h.a
-                        .attr("href", AppRoute.AuditLog.href({ search: { batch: shown.batchId } }))
-                        .class("text-accent-text underline-offset-2 hover:underline")
-                        .children("View in the audit log"),
-                    ),
+                    h.span
+                      .attrs(showsResult(shown.id))
+                      .class("flex flex-wrap items-baseline gap-x-2")
+                      .children(
+                        h.span.class("text-ink-muted").children(shown.request._tag, ":"),
+                        RunStateText(h, { run: shown }),
+                        h.a
+                          .attr(
+                            "href",
+                            AppRoute.AuditLog.href({ search: { batch: shown.batchId } }),
+                          )
+                          .class("text-accent-text underline-offset-2 hover:underline")
+                          .children("View in the audit log"),
+                      ),
             ),
           dialog !== null && confirmation(h, dialog, h.props, () => CheckoutMessage.ClosedDialog()),
         );

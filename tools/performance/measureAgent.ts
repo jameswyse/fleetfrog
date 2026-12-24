@@ -102,6 +102,7 @@ const hubEnvironment = {
   ...environment,
   FLEETFROG_HOST: "127.0.0.1",
   FLEETFROG_AGENT_TLS: "none",
+  FLEETFROG_CHECK_FOR_RELEASES: "false",
   FLEETFROG_DATA_DIR: path.join(directory, "hub"),
   FLEETFROG_DASHBOARD_PORT: String(dashboardPort),
   FLEETFROG_AGENT_PORT: String(agentPort),

@@ -51,6 +51,7 @@ import { wrappedPrompts } from "./0050_wrappedPrompts.ts";
 import { sessionActivityOrder } from "./0051_sessionActivityOrder.ts";
 import { sessionActivity } from "./0052_sessionActivity.ts";
 import { diskReadings } from "./0053_diskReadings.ts";
+import { bucketBackups } from "./0054_bucketBackups.ts";
 import { machineLinks } from "./0055_machineLinks.ts";
 
 export const migrations = {
@@ -107,5 +108,6 @@ export const migrations = {
   "0051_sessionActivityOrder": sessionActivityOrder,
   "0052_sessionActivity": sessionActivity,
   "0053_diskReadings": diskReadings,
+  "0054_bucketBackups": bucketBackups,
   "0055_machineLinks": machineLinks,
 };

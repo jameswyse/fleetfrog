@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { RunId, type ActionRun } from "@fleetfrog/protocol/domain/activity";
 import { cloneSource, suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
 import { machineLabel, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
@@ -22,13 +23,12 @@ import {
 import { CloneDestinationField, destinationRef } from "../../actions/CloneDestinationField.ts";
 import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, latestCloneFor } from "../../actions/runLookup.ts";
+import { showsResult } from "../../actions/shownResult.ts";
 import { StartBatch, startBatch, batchResults } from "../../actions/StartBatch.ts";
 import { RepositoryFleet } from "../repositoryFleet.ts";
 import { focusPanel } from "./PanelHeader.ts";
 import { panelQueries, runsOf } from "./panelQueries.ts";
 import { PanelSection } from "./PanelSection.ts";
-
-import type { ActionRun } from "@fleetfrog/protocol/domain/activity";
 
 const names = new Intl.ListFormat("en", { type: "conjunction" });
 
@@ -102,7 +102,7 @@ const focusDestination = HtmlCommand.focus(destinationRef.at(inputId), () => Com
 const CloneFormProps = Schema.Struct({
   ...targetProps,
   source: Schema.String,
-  lastFailure: Schema.NullOr(Schema.String),
+  lastFailure: Schema.NullOr(Schema.Struct({ runId: RunId, reason: Schema.String })),
 });
 
 function suggestedDraft({ fleet, machine, repository }: typeof CloneFormProps.Type) {
@@ -178,12 +178,13 @@ export const CloneForm = Html.component({
         .children(
           lastFailure !== null &&
             h.p
+              .attrs(showsResult(lastFailure.runId))
               .class("flex items-start gap-2 rounded-lg bg-danger-soft px-2.5 py-2 text-danger")
               .children(
                 Icon(h, TriangleAlert, "mt-0.5"),
                 h.span
                   .class("min-w-0 break-words")
-                  .children("The last clone failed: ", lastFailure),
+                  .children("The last clone failed: ", lastFailure.reason),
               ),
           h.div.children(
             h.p.class("text-ink-muted").children("From"),
@@ -247,7 +248,7 @@ export const CloneSections = Html.component({
 
     const lastOutcome =
       last?.state._tag === "Finished" && last.state.outcome._tag !== "Succeeded"
-        ? describeOutcome(last.state.outcome)
+        ? { runId: last.id, ...describeOutcome(last.state.outcome) }
         : null;
 
     const source = cloneSource(repository);
@@ -282,7 +283,13 @@ export const CloneSections = Html.component({
             repository,
             machine,
             source,
-            lastFailure: lastOutcome === null ? null : (lastOutcome.detail ?? lastOutcome.summary),
+            lastFailure:
+              lastOutcome === null
+                ? null
+                : {
+                    runId: lastOutcome.runId,
+                    reason: lastOutcome.detail ?? lastOutcome.summary,
+                  },
           },
         });
       }

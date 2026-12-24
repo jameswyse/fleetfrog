@@ -11,6 +11,7 @@ import {
 import { purposeLabels } from "../../fleet/PurposeSelect.ts";
 
 import type { ActivityEntry } from "@fleetfrog/protocol/domain/activity";
+import type { BackupField } from "@fleetfrog/protocol/domain/backup";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
 type EventEntry = Extract<ActivityEntry, { _tag: "Event" }>;
@@ -35,6 +36,18 @@ const oidcFields = {
   adminGroup: "admin group",
   requiredGroup: "sign-in group",
 } satisfies Record<OidcField, string>;
+
+const backupFields = {
+  endpoint: "endpoint",
+  region: "region",
+  bucket: "bucket",
+  folder: "folder",
+  accessKeyId: "access key ID",
+  secretAccessKey: "secret access key",
+  hour: "time",
+  timeZone: "time zone",
+  keep: "number to keep",
+} satisfies Record<BackupField, string>;
 
 const signInMethods = {
   passwords: "password sign-in",
@@ -194,6 +207,11 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         : `Stopped collecting ${agentNames[tool]} sessions from ${machineName}`,
     LibrarySettingsChanged: ({ maximumFileBytes }) =>
       `Set the maximum upload size to ${formatBytes(maximumFileBytes)}`,
+    BackupSettingsChanged: ({ fields }) =>
+      `Changed the backup ${list.format(fields.map((field) => backupFields[field]))}`,
+    BackupsTurnedOff: () => "Turned off backups to a bucket",
+    BackupFinished: ({ bytes }) => `Saved a ${formatBytes(bytes)} backup to the bucket`,
+    BackupFailed: ({ reason }) => `Couldn’t save a backup. ${reason}`,
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`

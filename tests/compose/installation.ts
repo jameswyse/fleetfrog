@@ -9,6 +9,8 @@ import { freePort, runCommand } from "../../tools/e2e/environment.ts";
 
 export type Installation = ReturnType<typeof installation>;
 
+export const storageKey = { accessKeyId: "gardener", secretAccessKey: "gardener-secret" };
+
 interface BundleFile {
   readonly file: string;
   readonly text: string;
@@ -44,12 +46,22 @@ function installation({
     `services:
   hub:
     image: ${image}
+    environment:
+      FLEETFROG_CHECK_FOR_RELEASES: "false"
     ports: !override
       - "127.0.0.1:${ports.dashboard}:7420"
       - "127.0.0.1:${ports.agents}:7421"
     volumes:
       - hub:/data
-${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}`,
+${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}  storage:
+    image: versity/versitygw:v1.12.0
+    profiles: [storage]
+    command: [posix, /storage]
+    environment:
+      ROOT_ACCESS_KEY: ${storageKey.accessKeyId}
+      ROOT_SECRET_KEY: ${storageKey.secretAccessKey}
+    tmpfs: /storage
+`,
   );
 
   const project = ["compose", "--project-name", name, "--file", composeFile, "--file", override];
@@ -82,7 +94,7 @@ ${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}`,
     agentUrl: `wss://127.0.0.1:${ports.agents}`,
     compose,
     start,
-    remove: () => compose(["down", "--volumes", "--timeout", "5"]),
+    remove: () => compose(["--profile", "*", "down", "--volumes", "--timeout", "5"]),
   };
 }
 

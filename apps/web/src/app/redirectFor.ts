@@ -9,6 +9,7 @@ const signedInAdminPages: ReadonlyArray<AppRoute["_tag"]> = [
   "Users",
   "Oidc",
   "LibrarySettings",
+  "BackupSettings",
   "SessionSettings",
 ];
 
@@ -30,6 +31,10 @@ const adminPath = /^\/(settings|fleet|repos\/archive)(\/|$)/u;
 
 export function startPage(access: Role | "Open") {
   return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
+}
+
+export function settingsPage(access: Role | "Open") {
+  return access === "user" ? AppRoute.ClientSettings.href() : AppRoute.Scanning.href();
 }
 
 function sessionsAddress(route: AppRoute) {
@@ -127,7 +132,7 @@ export function redirectFor(
   }
 
   if (route._tag === "Settings") {
-    return access === "user" ? AppRoute.ClientSettings.href() : AppRoute.Scanning.href();
+    return settingsPage(access);
   }
 
   const path = AppRoute.printPath(route);

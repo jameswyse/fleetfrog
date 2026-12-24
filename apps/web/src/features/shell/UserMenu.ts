@@ -6,6 +6,7 @@ import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut, Trash2 } from 
 import { AppRoute } from "#/app/routes.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Avatar } from "#/ui/Avatar.ts";
+import { releaseNotes } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { saveFailure } from "#/ui/SaveState.ts";
@@ -167,7 +168,7 @@ export const UserMenu = Html.component({
             h.div.class("mt-1 border-t border-line pt-1").children(
               h.a
                 .attrs({
-                  href: "https://github.com/jameswyse/fleetfrog/releases/tag/v" + version,
+                  href: releaseNotes(version),
                   target: "_blank",
                   rel: "noreferrer",
                 })

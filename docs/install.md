@@ -62,6 +62,6 @@ docker compose up -d --wait
 
 The hub saves a copy of the database before it changes how data is stored. That can take several minutes with a large database, and the dashboard shows a message until it's ready.
 
-Then update the agents. Use the update button in Fleet, or run `fleetfrog update` on each computer.
+Then update the agents. Use the update button at the top of Fleet, or run `fleetfrog update` on each computer.
 
 If something goes wrong, you can [go back to the previous version](backups.md#go-back-to-the-previous-version).

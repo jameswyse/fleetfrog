@@ -1,7 +1,8 @@
 import { Cause, Effect, Result, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ArrowUpRight } from "lucide";
+import { ToastProvider } from "effect/ui/kit";
+import { ArrowUpRight, Download } from "lucide";
 
 import { Hub, requestError } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
@@ -124,6 +125,8 @@ function describeVersion(machine: Machine, hubVersion: string) {
   return `Runs ${agentVersion}. The hub runs ${hubVersion}, which the agent should match.`;
 }
 
+const updateFailure = "update-agents";
+
 const updatableMachines = (fleet: Fleet) =>
   fleet.machines.filter((machine) => canUpdateAgent(machine, fleet.hubVersion));
 
@@ -201,60 +204,59 @@ export function describeAgentUpdate(machine: Machine, hubVersion: string) {
     return null;
   }
 
-  if (machine.update === null) {
-    return { label: "Agent update available", tone: "changes" } as const;
+  if (machine.update !== null) {
+    return machine.update._tag === "Updating"
+      ? ({ state: "updating", label: "Updating agent", tone: "sync" } as const)
+      : ({ state: "failed", label: "Agent update failed", tone: "danger" } as const);
   }
 
-  return machine.update._tag === "Updating"
-    ? ({ label: "Updating agent", tone: "sync" } as const)
-    : ({ label: "Agent update failed", tone: "danger" } as const);
+  return canUpdateAgent(machine, hubVersion)
+    ? ({ state: "available", label: "Agent update available", tone: "changes" } as const)
+    : ({ state: "blocked", label: "Agent out of date", tone: "changes" } as const);
 }
 
 export const UpdateAllAgents = Html.component({
   name: "UpdateAllAgents",
   props: Schema.Struct({ fleet: Fleet }),
-  model: Schema.Struct({ pending: Schema.Boolean, error: Schema.String }),
+  model: Schema.Struct({ pending: Schema.Boolean }),
   message: UpdateAllAgentsMessage,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ pending: false, error: "" }),
+    init: () => ({ pending: false }),
     update: {
       RequestedUpdateAll: ($) =>
         $.model.pending
           ? $.model
-          : $.evolve({ pending: true }).run(
-              UpdateAgents.make({
-                machineIds: updatableMachines($.props.fleet).map((machine) => machine.id),
-              }),
-            ),
-      SucceededUpdateAgents: ($) => $.evolve({ pending: false, error: "" }),
+          : $.evolve({ pending: true })
+              .send(ToastProvider, { _tag: "RequestedClose", id: updateFailure })
+              .run(
+                UpdateAgents.make({
+                  machineIds: updatableMachines($.props.fleet).map((machine) => machine.id),
+                }),
+              ),
+      SucceededUpdateAgents: ($) => $.evolve({ pending: false }),
       FailedUpdateAgents: ($, { message }) =>
-        $.evolve({
-          pending: false,
-          error: message,
+        $.evolve({ pending: false }).send(ToastProvider, {
+          _tag: "RequestedAdd",
+          toast: { id: updateFailure, title: message, type: "error", timeout: 0 },
         }),
     },
     view: (h, model) => {
-      const { fleet } = h.props;
-      const updatable = updatableMachines(fleet);
+      const updatable = updatableMachines(h.props.fleet).length;
 
-      if (updatable.length === 0 && model.error === "") {
-        return h.text("");
-      }
-
-      return h.div.class("contents").children(
-        updatable.length > 0 &&
-          Button(h, {
+      return updatable === 0
+        ? h.text("")
+        : Button(h, {
+            className: "shrink-0 max-lg:px-2.5",
             disabled: model.pending,
             onPress: UpdateAllAgentsMessage.RequestedUpdateAll(),
           }).children(
-            model.pending
-              ? "Updating…"
-              : `Update ${plural(updatable.length, "agent", "agents")} to ${fleet.hubVersion}`,
-          ),
-        model.error !== "" &&
-          h.p.attr("role", "status").class("basis-full text-sm text-danger").children(model.error),
-      );
+            Icon(h, Download),
+            h.span
+              .class("max-lg:sr-only")
+              .children(model.pending ? "Updating…" : `Update ${plural(updatable, "agent")}`),
+          );
     },
   })
   .pipe(Component.provide(UpdateAgents.layer));
