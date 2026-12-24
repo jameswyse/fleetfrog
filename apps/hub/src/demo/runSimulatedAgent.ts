@@ -81,6 +81,7 @@ export const runSimulatedAgent = Effect.fn("runSimulatedAgent")(function* (optio
 
   const publish = Effect.gen(function* () {
     const now = yield* DateTime.now;
+
     const folders = [
       ...(roots ?? []),
       ...(machine.archiveFolder === null ? [] : [machine.archiveFolder]),
