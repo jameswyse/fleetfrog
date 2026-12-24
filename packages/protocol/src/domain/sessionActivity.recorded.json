@@ -703,6 +703,14 @@
       "until": "2026-12-20T10:00:33.000Z"
     },
     {
+      "event": 10,
+      "key": "grok:7",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "run-2",
+      "until": "2026-12-20T10:00:34.000Z"
+    },
+    {
       "at": "2026-12-20T10:00:31.000Z",
       "error": "model_unavailable",
       "key": "run-2",

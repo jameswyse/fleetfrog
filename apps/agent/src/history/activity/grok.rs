@@ -40,7 +40,7 @@ fn first<'a>(arguments: &'a Value, names: &[&str]) -> &'a Value {
         .unwrap_or(&Value::Null)
 }
 
-fn anchor(arguments: &Value) -> Option<String> {
+fn anchor(name: &Value, arguments: &Value) -> Option<String> {
     let has = |name: &str| !arguments[name].is_null();
     let anchor = if has("command") {
         json!(["shell", arguments["command"]])
@@ -57,12 +57,14 @@ fn anchor(arguments: &Value) -> Option<String> {
             arguments["path"],
             arguments["glob"]
         ])
-    } else if has("path")
-        && !["new_string", "old_string", "contents"]
-            .into_iter()
-            .any(has)
-    {
-        json!(["read", arguments["path"]])
+    } else if has("path") {
+        let tool = match name.as_str()?.to_ascii_lowercase().as_str() {
+            "read" => "read",
+            "edit" | "strreplace" => "edit",
+            _ => return None,
+        };
+
+        json!([tool, arguments["path"]])
     } else {
         return None;
     };
@@ -148,7 +150,7 @@ impl<'a> Reader<'a> {
         });
 
         for (block, call) in inputs.zip(&emitted.calls) {
-            if let Some(anchor) = anchor(&block["input"]) {
+            if let Some(anchor) = anchor(&block["name"], &block["input"]) {
                 self.calls.entry(anchor).or_default().push_back(Anchored {
                     call: call.id.clone(),
                     event: call.event,
@@ -231,7 +233,7 @@ impl<'a> Reader<'a> {
             let has_result = result.is_object();
             let call = calls.entry(id.clone()).or_insert_with(|| Started {
                 at: at.filter(|_| !has_result),
-                anchored: anchor(arguments)
+                anchored: anchor(&message["name"], arguments)
                     .and_then(|anchor| self.calls.get_mut(&anchor))
                     .and_then(VecDeque::pop_front),
                 finished: false,
