@@ -1,6 +1,6 @@
 import { assert, test } from "ubqtest";
 
-import { assignColors, axisTop, chartUsage, sortGroups } from "./usageView.ts";
+import { assignColors, axisTop, chartedColors, chartUsage, sortGroups } from "./usageView.ts";
 
 import type { UsageGroup } from "@fleetfrog/protocol/domain/usage";
 
@@ -137,7 +137,17 @@ test("a model left over alone keeps its provider's colour, and two or more share
   const colorsOf = (groups: typeof models) =>
     assignColors({}, period(groups, { by: "model" }), "tokens");
 
-  assert.equal(colorsOf(models)["grok-4.7"], "xai-1");
+  const held = colorsOf(models);
+  const wider = period([...models, group("grok-4.6", 20)], { by: "model" });
+
+  assert.equal(held["grok-4.7"], "xai-1");
+  assert.deepEqual(
+    chartUsage(wider, {
+      colors: chartedColors(held, wider, "tokens"),
+      measure: "tokens",
+    }).series.at(-1)?.ids,
+    ["grok-4.7", "grok-4.6"],
+  );
   assert.equal(colorsOf([...models, group("grok-4.6", 20)])["grok-4.7"], undefined);
 });
 

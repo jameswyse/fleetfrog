@@ -7,9 +7,8 @@
  *
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
- * problem, and green is clean. Status colours always travel with a symbol or a label. Code is one
- * exception: its strings, keywords, numbers and changed lines borrow the hues, but never blue.
- * Providers are the other: each keeps the colour people know it by, beside its icon or its name.
+ * problem, and green is clean. Status colours always travel with a symbol or a label. Providers and
+ * code are the exceptions: providers keep their own colours, and code borrows any hue but blue.
  */
 :root {
   color-scheme: light dark;
@@ -104,7 +103,7 @@
   --anthropic-2: light-dark(#7a2a08, #983d1d);
   --anthropic-3: light-dark(#ee9374, #fdcaba);
   --openai-1: light-dark(#049373, #3fc8a1);
-  --openai-2: light-dark(#034f3c, #0b6e56);
+  --openai-2: light-dark(#034f3c, #0d745b);
   --openai-3: light-dark(#63b89c, #9ff3d8);
   --deepseek-1: light-dark(#4d6bfe, #6988fe);
   --deepseek-2: light-dark(#222ba5, #3b51bc);

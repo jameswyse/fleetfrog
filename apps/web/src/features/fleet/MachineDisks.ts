@@ -19,6 +19,7 @@ import {
   describeDiskAmount,
   describeDiskChange,
   describeForecast,
+  describeReadingAmount,
   freeSpace,
   percent,
 } from "./systemFormat.ts";
@@ -126,10 +127,16 @@ export const MachineDisks = Html.component({
         .attr("aria-labelledby", "disks-title")
         .class("space-y-2")
         .children(
-          h.h3
-            .attr("id", "disks-title")
-            .class(sectionTitle)
-            .children(disks.length === 1 ? "Disk" : "Disks"),
+          h.div.class("flex items-baseline gap-2.5").children(
+            h.h3
+              .attr("id", "disks-title")
+              .class(sectionTitle)
+              .children(disks.length === 1 ? "Disk" : "Disks"),
+            disks.length > 1 &&
+              h.span
+                .class("text-[0.8125rem] text-ink-muted tabular-nums")
+                .children(`${describeReadingAmount(machine, "disk")} used`),
+          ),
           h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
             disks.map((disk) =>
               diskRow(h, disk, {

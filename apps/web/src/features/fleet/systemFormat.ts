@@ -131,7 +131,9 @@ export function describeForecast(daysUntilFull: number) {
   const length =
     days <= longestInDays ? plural(days, "day") : plural(Math.round(daysUntilFull / 7), "week");
 
-  return days <= 1 ? "Full within a day at this rate" : `Full in about ${length} at this rate`;
+  return days <= 1
+    ? "Full within a day at its usual rate"
+    : `Full in about ${length} at its usual rate`;
 }
 
 export function formatLoad(load: number): string {

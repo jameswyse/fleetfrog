@@ -35,6 +35,7 @@ import { UsageTable } from "./UsageTable.ts";
 import { UsageToolbar } from "./UsageToolbar.ts";
 import {
   assignColors,
+  chartedColors,
   defaultGrouping,
   defaultMeasure,
   defaultRange,
@@ -370,7 +371,7 @@ export const UsageView = Html.component({
 
     const { total, uncounted, claudeUsageMayBeIncompleteBefore } = period;
     const measure = shownMeasure(period, route.search.measure);
-    const colors = assignColors(period.by === colored ? held : {}, period, measure);
+    const colors = chartedColors(period.by === colored ? held : {}, period, measure);
     const sorting = sortOf(route, measure);
 
     const drillable =

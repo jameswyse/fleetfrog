@@ -36,14 +36,32 @@ test("a disk that fills a little every day says when it will be full", () => {
   assert.equal(Math.round(trend?.daysUntilFull ?? 0), 10);
 });
 
-test("a single large copy counts as change, and doesn't predict a full disk", () => {
-  const trend = diskTrend(
+test("a single large copy counts as change, and doesn't predict a full disk whenever it happened", () => {
+  for (const copiedAfter of [0.5, 1, 2.2, 3.5, 5, 6.5]) {
+    const trend = diskTrend(
+      backups,
+      hourly(169, (day) => (day < copiedAfter ? 700 : 900)),
+    );
+
+    assert.equal((trend?.addedBytes ?? 0) / gigabyte, 200);
+    assert.equal(trend?.daysUntilFull, null);
+  }
+});
+
+test("a disk that was just cleaned up, or is already full, predicts nothing", () => {
+  const cleaned = diskTrend(
     backups,
-    hourly(169, (day) => (day < 5 ? 700 : 900)),
+    hourly(169, (day) => (day < 7 ? 830 + 10 * day : 815)),
   );
 
-  assert.equal((trend?.addedBytes ?? 0) / gigabyte, 200);
-  assert.equal(trend?.daysUntilFull, null);
+  const full = diskTrend(
+    { ...backups, freeBytes: 0 },
+    hourly(169, (day) => 930 + 10 * day),
+  );
+
+  assert.equal((cleaned?.addedBytes ?? 0) / gigabyte, -15);
+  assert.equal(cleaned?.daysUntilFull, null);
+  assert.equal(full?.daysUntilFull, null);
 });
 
 test("a nightly build that comes and goes predicts nothing", () => {
@@ -79,6 +97,17 @@ test("a change too small to matter counts as none", () => {
     )?.addedBytes,
     0,
   );
+});
+
+test("a prediction needs four whole days of history", () => {
+  const after = (hours: number) =>
+    diskTrend(
+      backups,
+      hourly(hours + 1, (day) => 850 + 10 * day),
+    )?.daysUntilFull ?? null;
+
+  assert.equal(after(95), null);
+  assert.equal(Math.round(after(96) ?? 0), 10);
 });
 
 test("a short history shows its own length without a prediction, and a disk without one shows nothing", () => {

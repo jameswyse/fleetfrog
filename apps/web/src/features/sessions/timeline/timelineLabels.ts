@@ -11,7 +11,7 @@ type RowKind = TimelineRow["item"]["kind"];
 
 export const rowColors = {
   reply: { swatch: "bg-chart-1", bar: "fill-chart-1 stroke-chart-1" },
-  tool: { swatch: "bg-chart-3", bar: "fill-chart-3 stroke-chart-3" },
+  tool: { swatch: "bg-chart-6", bar: "fill-chart-6 stroke-chart-6" },
   subagent: { swatch: "bg-chart-2", bar: "fill-chart-2 stroke-chart-2" },
 } satisfies Record<RowKind, { swatch: string; bar: string }>;
 

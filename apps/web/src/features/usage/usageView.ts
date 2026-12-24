@@ -174,6 +174,18 @@ export function assignColors(
   return Object.fromEntries([...holders].map(([color, key]) => [key, color]));
 }
 
+export function chartedColors(
+  held: SeriesColors,
+  period: Pick<UsagePeriod, "by" | "groups">,
+  measure: UsageMeasure,
+): SeriesColors {
+  const charted = chartedKeys(period, measure);
+
+  return Object.fromEntries(
+    Object.entries(assignColors(held, period, measure)).filter(([key]) => charted.has(key)),
+  );
+}
+
 const mostDailySlots = 124;
 
 export type ChartStep = "hour" | "day" | "month";

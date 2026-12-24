@@ -11,52 +11,45 @@ export interface DiskTrend {
   readonly daysUntilFull: number | null;
 }
 
-const fewestDaysToForecast = 4;
+const fewestDailyChanges = 4;
 const furthestForecastDays = 90;
-const steadyHalf = 0.25;
 const noticeableShare = 0.001;
 const dayLength = Duration.toMillis(Duration.days(1));
 
 const average = (values: ReadonlyArray<number>) =>
   values.reduce((sum, value) => sum + value, 0) / values.length;
 
-function dailyAverages(readings: DiskReadings["readings"], latest: number) {
+function dailyChanges(readings: DiskReadings["readings"], latest: number) {
   const daysBefore = ({ at }: { readonly at: DateTime.Utc }) =>
     (latest - DateTime.toEpochMillis(at)) / dayLength;
 
-  return [...Map.groupBy(readings, (reading) => Math.floor(daysBefore(reading))).values()].map(
-    (day) => ({
-      daysAgo: average(day.map(daysBefore)),
-      usedBytes: average(day.map(({ usedBytes }) => usedBytes)),
-    }),
-  );
+  const days = [
+    ...Map.groupBy(readings, (reading) => Math.floor(daysBefore(reading))).values(),
+  ].map((day) => ({
+    daysAgo: average(day.map(daysBefore)),
+    usedBytes: average(day.map(({ usedBytes }) => usedBytes)),
+  }));
+
+  return days
+    .slice(1)
+    .map((day, index) => {
+      const before = days[index] ?? day;
+
+      return (day.usedBytes - before.usedBytes) / (before.daysAgo - day.daysAgo);
+    })
+    .toSorted((left, right) => left - right);
 }
 
-function daysUntilFull(disk: Disk, readings: DiskReadings["readings"], latest: number) {
-  const days = dailyAverages(readings, latest);
-  const [first] = days;
-  const last = days.at(-1);
-  const middle = days[Math.floor(days.length / 2)];
+function daysUntilFull(disk: Disk, changes: ReadonlyArray<number>) {
+  const typicalChange = changes[Math.floor((changes.length - 1) / 2)] ?? 0;
+  const remaining = (disk.totalBytes - diskUsedBytes(disk)) / typicalChange;
 
-  if (!first || !last || !middle || days.length < fewestDaysToForecast) {
-    return null;
-  }
-
-  const growth = last.usedBytes - first.usedBytes;
-
-  const slowerHalf = Math.min(
-    middle.usedBytes - first.usedBytes,
-    last.usedBytes - middle.usedBytes,
-  );
-
-  if (growth <= 0 || slowerHalf < growth * steadyHalf) {
-    return null;
-  }
-
-  const perDay = growth / (first.daysAgo - last.daysAgo);
-  const remaining = Math.max(0, disk.totalBytes - diskUsedBytes(disk)) / perDay;
-
-  return remaining <= furthestForecastDays ? remaining : null;
+  return changes.length >= fewestDailyChanges &&
+    typicalChange > 0 &&
+    remaining > 0 &&
+    remaining <= furthestForecastDays
+    ? remaining
+    : null;
 }
 
 export function diskTrend(disk: Disk, history: ReadonlyArray<DiskReadings>): DiskTrend | null {
@@ -70,13 +63,14 @@ export function diskTrend(disk: Disk, history: ReadonlyArray<DiskReadings>): Dis
 
   const latest = DateTime.toEpochMillis(last.at);
   const days = Math.round((latest - DateTime.toEpochMillis(first.at)) / dayLength);
-  const addedBytes = last.usedBytes - first.usedBytes;
+  const change = last.usedBytes - first.usedBytes;
+  const addedBytes = Math.abs(change) < disk.totalBytes * noticeableShare ? 0 : change;
 
   return days === 0
     ? null
     : {
         days,
-        addedBytes: Math.abs(addedBytes) < disk.totalBytes * noticeableShare ? 0 : addedBytes,
-        daysUntilFull: daysUntilFull(disk, readings, latest),
+        addedBytes,
+        daysUntilFull: addedBytes > 0 ? daysUntilFull(disk, dailyChanges(readings, latest)) : null,
       };
 }

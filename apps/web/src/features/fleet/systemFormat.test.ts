@@ -130,7 +130,7 @@ test("a disk's change and forecast read as whole sentences in units that suit th
   assert.equal(change(-800e6, 1), "800 MB freed in 1 day");
   assert.equal(change(0), "No real change in 7 days");
 
-  assert.equal(describeForecast(0.4), "Full within a day at this rate");
-  assert.equal(describeForecast(9.2), "Full in about 10 days at this rate");
-  assert.equal(describeForecast(26), "Full in about 4 weeks at this rate");
+  assert.equal(describeForecast(0.4), "Full within a day at its usual rate");
+  assert.equal(describeForecast(9.2), "Full in about 10 days at its usual rate");
+  assert.equal(describeForecast(26), "Full in about 4 weeks at its usual rate");
 });

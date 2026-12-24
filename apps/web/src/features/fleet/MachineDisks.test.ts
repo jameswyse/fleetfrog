@@ -39,6 +39,7 @@ test(
       yield* Effect.gen(function* () {
         const play = yield* HtmlPlay.make(MachineDisks, { machine: measured });
         yield* play.expect(HtmlLocator.role("heading", { name: "Disks" })).toExist();
+        yield* play.expect(Locator.text("1.4 of 2 TB used")).toExist();
         yield* play.expect(Locator.text("140 GB free")).toExist();
         yield* play.expect(Locator.text("500 GB free")).toExist();
 
@@ -71,7 +72,7 @@ test(
         yield* TestHost.settle;
 
         yield* play.expect(Locator.text("70 GB added in 7 days")).toExist();
-        yield* play.expect(Locator.text("Full in about 14 days at this rate")).toExist();
+        yield* play.expect(Locator.text("Full in about 14 days at its usual rate")).toExist();
         yield* play.expect(Locator.text("No real change in 7 days")).toBeAbsent();
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),

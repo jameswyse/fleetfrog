@@ -104,7 +104,7 @@ function WindowFact<M>(
     h.div.class("relative").children(
       Gauge(h, {
         share: over ? 0 : Math.min(1, window.usedPercent / 100),
-        problem,
+        problem: false,
         fill: brandPaint(agentBrands[tool]).fill,
         ticks: false,
       }),

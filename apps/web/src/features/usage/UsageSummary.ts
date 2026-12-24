@@ -15,6 +15,7 @@ import { countingText, refreshFailureText } from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import {
   assignColors,
+  chartedColors,
   defaultMeasure,
   SeriesColors,
   shownMeasure,
@@ -124,7 +125,7 @@ export const UsageSummary = Html.component({
               period,
               measure,
               names: { snapshot: null, fleet: null },
-              colors: assignColors(colors, period, measure),
+              colors: chartedColors(colors, period, measure),
               outdated: isOutdated([usage]),
             },
             onEmit: (event) => event,
