@@ -4,6 +4,7 @@ import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 import { ActionRequest, ActionUpdate, AgentCapabilities } from "../domain/action.ts";
 import { RunId } from "../domain/activity.ts";
 import { Checkout } from "../domain/checkout.ts";
+import { Count } from "../domain/count.ts";
 import { FolderOutcome, FolderStatus } from "../domain/fleet.ts";
 import { HistoryTool, CollectionCounts } from "../domain/history.ts";
 import { HomeLimits, LimitsTurn, LimitTool } from "../domain/limits.ts";
@@ -44,6 +45,7 @@ export const HubCommand = Schema.TaggedUnion({
     archiveFolder: Schema.NullOr(Schema.String),
     collectSessions: Schema.Array(HistoryTool),
     limitTools: Schema.Array(LimitTool),
+    decompressedMessageLimit: Schema.optionalKey(Count),
   },
   Refresh: {},
   RefreshLimits: {},

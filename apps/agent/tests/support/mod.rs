@@ -26,7 +26,7 @@ pub struct Stored {
     pub activity: Activity,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Activity {
     pub position: Value,
     pub rows: Vec<Value>,
@@ -90,6 +90,7 @@ pub struct State {
     pub activity_answers: VecDeque<Option<Answer>>,
     pub connections: usize,
     pub bytes_per_second: Option<u64>,
+    pub bytes_received: usize,
     pub configuration: Value,
 }
 
@@ -106,6 +107,36 @@ fn payload_key(tool: &Value, recording: &Value) -> String {
 }
 
 impl State {
+    fn decompressed_message_limit(&self) -> Option<usize> {
+        self.configuration["decompressedMessageLimit"]
+            .as_u64()
+            .map(|limit| limit as usize)
+    }
+
+    fn most_bytes(&self) -> usize {
+        match self.decompressed_message_limit() {
+            Some(_) => 1024 * 1024,
+            None => 240 * 1024,
+        }
+    }
+
+    fn read(&mut self, frame: Message) -> Option<String> {
+        self.bytes_received += frame.len();
+
+        match frame {
+            Message::Text(text) => Some(text.to_string()),
+            Message::Binary(compressed) => {
+                let limit = self
+                    .decompressed_message_limit()
+                    .expect("only a hub that asks for compressed messages gets them");
+                let text = zstd::bulk::decompress(&compressed, limit).unwrap();
+
+                Some(String::from_utf8(text).unwrap())
+            }
+            _ => None,
+        }
+    }
+
     fn positions(&mut self, payload: &Value) -> Answer {
         assert_eq!(payload["version"], 4);
         if let Some(answer) = self.positions_answers.pop_front() {
@@ -141,7 +172,7 @@ impl State {
 
     fn save_activity(&mut self, request: &Value) -> Answer {
         assert!(self.takes_activity);
-        assert!(request.to_string().len() <= 240 * 1024);
+        assert!(request.to_string().len() <= self.most_bytes());
         self.activity.push(request.clone());
         if let Some(Some(answer)) = self.activity_answers.pop_front() {
             return answer;
@@ -171,7 +202,11 @@ impl State {
     }
 
     fn append(&mut self, batch: &Value) -> Answer {
-        assert!(batch.to_string().len() <= 240 * 1024);
+        let most_pieces = match self.decompressed_message_limit() {
+            Some(_) => 2048,
+            None => 64,
+        };
+        assert!(batch.to_string().len() <= self.most_bytes());
         self.batches.push(batch.clone());
         if let Some(Some(answer)) = self.batch_answers.pop_front() {
             return answer;
@@ -196,7 +231,7 @@ impl State {
             return held();
         }
         let pieces = batch["pieces"].as_array().unwrap();
-        assert!((1..=64).contains(&pieces.len()));
+        assert!((1..=most_pieces).contains(&pieces.len()));
         for piece in pieces {
             let piece = piece.as_str().unwrap();
             assert!((1..=4096).contains(&piece.len()));
@@ -490,13 +525,17 @@ async fn serve(
                 continue;
             }
         };
-        let Some(Ok(Message::Text(text))) = frame else {
+        let Some(Ok(frame)) = frame else {
             return;
         };
+        let bytes = frame.len() as u64;
         let speed = state.lock().unwrap().bytes_per_second;
         if let Some(speed) = speed {
-            tokio::time::sleep(Duration::from_millis(text.len() as u64 * 1000 / speed)).await;
+            tokio::time::sleep(Duration::from_millis(bytes * 1000 / speed)).await;
         }
+        let Some(text) = state.lock().unwrap().read(frame) else {
+            return;
+        };
         let request: Value = serde_json::from_str(&text).unwrap();
         let reply = match request["_tag"].as_str().unwrap() {
             "Ping" => json!({"_tag":"Pong"}),

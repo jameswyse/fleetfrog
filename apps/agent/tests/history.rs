@@ -948,6 +948,47 @@ async fn activity_the_hub_refuses_does_not_hold_up_the_session() {
 }
 
 #[tokio::test]
+async fn a_hub_that_reads_compressed_messages_gets_the_same_session_in_far_fewer_bytes() {
+    let mut world = World::new().await;
+    let id = key("codex", ONE, None);
+    let messages: String = (0..6000)
+        .map(|number| codex_message(&format!("{number} {}", "mango ".repeat(number % 40))))
+        .collect();
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE) + &messages + &changed_many_files(0..60),
+        60,
+    );
+    world.state().takes_activity = true;
+    world.start();
+    world
+        .until("the session and its activity arrive", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+    let plain = std::mem::take(&mut *world.state());
+    world.stop().await;
+    world.collect(&["codex"]);
+    {
+        let mut state = world.state();
+        state.takes_activity = true;
+        state.configuration["decompressedMessageLimit"] = json!(2 * 1024 * 1024);
+    }
+    world.start();
+    world
+        .until("the session and its activity arrive again", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+
+    let compressed = world.state();
+    assert_eq!(compressed.stored[&id].activity, plain.stored[&id].activity);
+    assert_eq!(compressed.stored[&id].text, plain.stored[&id].text);
+    assert!(compressed.bytes_received * 4 < plain.bytes_received);
+    assert!(compressed.batches.len() * 4 < plain.batches.len());
+}
+
+#[tokio::test]
 async fn a_session_that_no_longer_reads_as_its_record_says_is_read_again() {
     let mut world = World::new().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
