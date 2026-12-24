@@ -10,7 +10,7 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { dateField } from "../overview/facetFields.ts";
 import { menuDivider, menuLegend } from "../overview/overviewMenus.ts";
 import { describeDates, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
-import { filterNames, groupKey, UsageRange } from "./usageView.ts";
+import { daysIn, filterNames, groupKey, UsageRange } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -113,16 +113,16 @@ function rangeMenu<M>(
   options: {
     readonly range: UsageRange;
     readonly chosen: UsageDays | null;
-    readonly shown: UsageDays | null;
+    readonly today: string | null;
     readonly open: boolean;
     readonly onOpenChange: (open: boolean) => M;
     readonly onRange: (range: UsageRange) => M;
     readonly onDays: (days: UsageDays) => M;
   },
 ) {
-  const { range, chosen, shown, open, onOpenChange, onRange, onDays } = options;
+  const { range, chosen, today, open, onOpenChange, onRange, onDays } = options;
   const label = chosen === null ? rangeLabels[range] : describeDates(chosen);
-  const days = chosen ?? shown;
+  const days = chosen ?? (today === null ? null : daysIn(range, today));
 
   const changeTo = (next: UsageDays) =>
     isUsageDay(next.from) && isUsageDay(next.to) && next.from <= next.to ? onDays(next) : undefined;

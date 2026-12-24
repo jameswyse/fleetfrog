@@ -24,6 +24,7 @@ import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
+import { Today } from "../sessions/sessionQueries.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
@@ -149,6 +150,7 @@ export const UsageView = Html.component({
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
+    day: { query: Today, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
     usage: {
       query: ReadUsage,
@@ -292,7 +294,7 @@ export const UsageView = Html.component({
         range: {
           range,
           chosen: chosenDays(route),
-          shown: period,
+          today: loadedValue(h.queries.day)?.today ?? null,
           open: menu === "range",
           onOpenChange: toggle("range"),
           onRange: (next) => Message.ChoseRange({ range: next }),
@@ -443,6 +445,7 @@ export const UsagePage = UsageView.pipe(
     ReadLimits.layer,
     RefreshLimits.layer,
     LiveProjects.layer,
+    Today.layer,
     SavePreference.layer,
   ]),
 );

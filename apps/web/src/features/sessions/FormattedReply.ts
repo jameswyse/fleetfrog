@@ -25,7 +25,7 @@ export const FormattedReply = Html.component({
     const { body, text, match, wanted } = h.props;
     const { document } = MarkdownParser.parseMarkdownLenient(body, { islands: {} });
     const { phrase, matches, current } = findIn(body, { text, match });
-    const highlighter = countingHighlighter(phrase);
+    const highlighter = countingHighlighter(phrase, (line) => body.includes(line));
 
     const formatted = Markdown.view(h, document, { views: markdownViews(highlighter) })
       .attr("dir", "auto")
@@ -33,6 +33,6 @@ export const FormattedReply = Html.component({
 
     return h.div
       .onMount(revealMatch({ wanted, text, current }))
-      .children(highlighter.shown() === matches.length ? formatted : recordedText(h, body, phrase));
+      .children(highlighter.showsAll(matches) ? formatted : recordedText(h, body, phrase));
   },
 });

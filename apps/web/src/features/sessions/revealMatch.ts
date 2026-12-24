@@ -34,13 +34,10 @@ export const revealMatch = Mount.make(
           nextFrame,
           Effect.sync(() => {
             const marks = Array.from(body.querySelectorAll("mark"));
-            let match = -1;
             let found: Element | undefined;
 
             for (const mark of marks) {
-              match += mark.hasAttribute("data-continued") ? 0 : 1;
-
-              const isCurrent = wanted && match === current;
+              const isCurrent = wanted && mark.dataset["match"] === String(current);
               mark.toggleAttribute("data-current", isCurrent);
               found ??= isCurrent ? mark : undefined;
             }

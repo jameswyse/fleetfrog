@@ -184,9 +184,39 @@ test(
       yield* play.type(readerSearch, "or");
       yield* play.expect(Locator.tag("mark")).toBeAbsent();
       assert.equal(address(), `/sessions/${pumpSession}?at=502`);
+      yield* play.expect(button("Show from the start")).toExist();
 
       yield* follow(link(/All sessions/));
       assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a longer search loads the rest of a match that the loaded text cuts off",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list);
+
+      yield* Ref.set(hub.matches, [
+        { ordinal: 502, offset: 6 },
+        { ordinal: 502, offset: 8184 },
+      ]);
+
+      yield* follow(link(/Which pump/));
+      yield* play.type(readerSearch, "ord");
+      yield* pass("300 millis");
+      yield* play.keydown(readerSearch, "Enter");
+      yield* play.click(button("Next match"));
+      yield* play.expect(Locator.text("Match 2 of 2")).toExist();
+      yield* play.expect(button("Show from the start")).toBeAbsent();
+
+      const windowsRead = () => hub.requests.filter(({ tag }) => tag === "Event").length;
+      const before = windowsRead();
+      yield* play.type(readerSearch, "order the pump");
+      yield* pass("300 millis");
+      yield* play.expect(button("Show from the start")).toExist();
+      assert.equal(windowsRead(), before + 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

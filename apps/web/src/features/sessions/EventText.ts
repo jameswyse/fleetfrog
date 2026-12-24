@@ -1,4 +1,4 @@
-import { Array, Redacted, Schema, Struct } from "effect";
+import { Array, Equal, Redacted, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -108,8 +108,13 @@ const EventWindows = Html.component({
 })
   .make({
     init: ({ props }) => ({ start: windowFor(props.match) }),
-    onPropsChange: ({ wanted, match }, previous) =>
-      !wanted || (previous.wanted && match === previous.match) ? undefined : Message.Targeted(),
+    onPropsChange: ({ wanted, match, text }, previous) => {
+      const stays =
+        previous.wanted &&
+        (match === null || (match === previous.match && Equal.equals(text, previous.text)));
+
+      return wanted && !stays ? Message.Targeted() : undefined;
+    },
     update: {
       RequestedMore: ($) => $.loadMore("event"),
       RequestedStart: () => ({ start: 0 }),

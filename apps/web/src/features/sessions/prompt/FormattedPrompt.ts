@@ -27,7 +27,7 @@ import type { SourceRange } from "@fleetfrog/protocol/transcript/sourceLines";
 interface Reading {
   readonly source: string;
   readonly matches: ReadonlyArray<SourceRange>;
-  readonly shown: Set<SourceRange>;
+  readonly shown: Set<number>;
   readonly cut: boolean;
 }
 
@@ -47,19 +47,16 @@ function leaf<M>(
   const pieces: Array<string | View.Content<M>> = [];
   let cursor = range.from;
 
-  for (const match of matches) {
+  for (const [index, match] of matches.entries()) {
     if (overlaps(match, range)) {
       const from = Math.max(match.from, cursor);
       const to = Math.min(match.to, range.to);
 
       pieces.push(
         source.slice(cursor, from),
-        mark(h, String(from), source.slice(from, to)).attr(
-          "data-continued",
-          shown.has(match) ? "" : undefined,
-        ),
+        mark(h, { key: String(from), match: index, text: source.slice(from, to) }),
       );
-      shown.add(match);
+      shown.add(index);
       cursor = to;
     }
   }
@@ -178,11 +175,11 @@ function labelled<M>(
   className = "",
 ) {
   const opening = { from: part.from, to: part.body.from };
-  const found = matches.find((match) => overlaps(match, opening));
+  const found = matches.findIndex((match) => overlaps(match, opening));
   const label = blockLabel(part.name);
   const name = tellingName(part.attributes);
 
-  if (found !== undefined) {
+  if (found !== -1) {
     shown.add(found);
   }
 
@@ -195,7 +192,9 @@ function labelled<M>(
     })
     .class("min-w-0 wrap-anywhere text-ink-muted " + className)
     .children(
-      h.span.class("font-medium").children(found === undefined ? label : mark(h, "label", label)),
+      h.span
+        .class("font-medium")
+        .children(found === -1 ? label : mark(h, { key: "label", match: found, text: label })),
       name !== null && h.bdi.key("name").class("ms-2 text-ink").children(name),
     );
 }
@@ -445,7 +444,7 @@ export const FormattedPrompt = Html.component({
   view: (h) => {
     const { body, text, match, cut, place, wanted } = h.props;
     const { phrase, matches, current } = findIn(body, { text, match });
-    const reading = { source: body, matches, shown: new Set<SourceRange>(), cut };
+    const reading = { source: body, matches, shown: new Set<number>(), cut };
     const parts = promptParts(body, { cut });
 
     const formatted = h.div

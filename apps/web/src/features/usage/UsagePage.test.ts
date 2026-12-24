@@ -1,4 +1,4 @@
-import { Effect, Layer, Queue, Schema, Stream } from "effect";
+import { DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -17,6 +17,7 @@ import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
 import { formatDate } from "../sessions/sessionDates.ts";
+import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
@@ -95,6 +96,11 @@ const openRoute = Effect.fnUntraced(function* (
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
       LiveProjects.toLayer(() => Stream.make(live).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
+      Today.toLayer(() =>
+        Stream.make({ today: "2026-04-01", zone: DateTime.zoneMakeOffset(0) }).pipe(
+          Stream.concat(Stream.never),
+        ),
+      ),
       SavePreference.layer.pipe(Layer.provideMerge(preferences.layer)),
       Router.memory({ ...routing, history }),
     ),
@@ -286,6 +292,7 @@ test(
 
       yield* play.expect(HtmlLocator.role("alert")).toExist();
       yield* play.click(button(/^Time range/));
+      yield* play.expect(HtmlLocator.label("From")).toHaveValue("2026-03-03");
       yield* play.click(button("Last 7 days"));
       yield* play.expect(HtmlLocator.role("alert")).toBeAbsent();
       yield* play.expect(Locator.text("Loading usage…")).toExist();
@@ -376,7 +383,7 @@ test(
       const to = HtmlLocator.label("To");
 
       yield* play.click(button("Time range, Last 30 days"));
-      yield* play.expect(from).toHaveValue("2026-03-30");
+      yield* play.expect(from).toHaveValue("2026-03-03");
       yield* play.expect(to).toHaveValue("2026-04-01");
 
       yield* play.change(to, "2026-02-01");

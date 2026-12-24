@@ -91,6 +91,7 @@ for (const [name, body, phrase, expected] of [
   ["an escaped character", "Salt &amp; an amp", "amp", 2],
   ["a phrase that starts inside bold text", "A **loud** pump and **loud** pumps", "loud** pump", 2],
   ["a dotted capital", "İzmir and izmir", "izmir", 2],
+  ["a decoded character", "Salt &amp; then &#97;mp and an amp", "amp", 2],
 ] as const) {
   test(`a search marks every place the recorded text matches: ${name}`, () => {
     assert.equal(open(body, phrase).all(marks).length, expected);
@@ -98,14 +99,21 @@ for (const [name, body, phrase, expected] of [
 }
 
 for (const [name, body, wanted, expected] of [
-  ["a unique word", "A **pump** is loud. Fit a pump below the tank.", "below", "below"],
-  ["a repeated word", "A **pump** is loud. Fit a pump below the tank.", "pump below", "pump below"],
-  ["a name with an underscore", "Use `x_id` or `x_name`.", "x_name", "x_name"],
-  ["punctuation", "Look for ... trailing dots.", "...", "..."],
+  ["a unique word", "A **pump** is loud. Fit a pump below the tank.", "below", ["below"]],
+  [
+    "a repeated word",
+    "A **pump** is loud. Fit a pump below the tank.",
+    "pump below",
+    ["pump below"],
+  ],
+  ["a name with an underscore", "Use `x_id` or `x_name`.", "x_name", ["x_name"]],
+  ["the end of two names", "Use `user_id` or `order_id`.", "_id", ["_id", "_id"]],
+  ["punctuation", "Look for ... trailing dots.", "...", ["..."]],
+  ["a closing code fence", "```\nlift()\n```\n\nAfter.", "```\n\n", ["```", "```"]],
 ] as const) {
   test(`a link to a place in a reply marks the words there without a search: ${name}`, () => {
     const scene = open(body, "", body.indexOf(wanted));
-    assert.deepEqual(scene.all(marks).map(Locator.textOf), [expected]);
+    assert.deepEqual(scene.all(marks).map(Locator.textOf), [...expected]);
   });
 }
 

@@ -26,7 +26,7 @@ export const filterNames = [
 ] as const satisfies ReadonlyArray<keyof UsageFilters>;
 export type FilterName = (typeof filterNames)[number];
 
-export const rangeDays = {
+const rangeDays = {
   today: 1,
   week: 7,
   month: 30,
@@ -36,6 +36,10 @@ export const rangeDays = {
 export interface UsageDays {
   readonly from: string;
   readonly to: string;
+}
+
+export function daysIn(range: UsageRange, today: string): UsageDays {
+  return { from: addDays(today, 1 - rangeDays[range]), to: today };
 }
 
 export const UsageMeasure = Schema.Literals(["cost", "tokens"]);

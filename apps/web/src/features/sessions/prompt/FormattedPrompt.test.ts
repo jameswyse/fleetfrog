@@ -67,6 +67,16 @@ test("a search for a word in a closing tag shows the recorded prompt", () => {
   assert.equal(scene.all(marks).length, 3);
 });
 
+test("each part of a match says which match it belongs to, whatever holds it", () => {
+  const matchesShown = (body: string, phrase: string) =>
+    open(body, { phrase })
+      .all(marks)
+      .map(({ attrs }) => attrs?.["data-match"]);
+
+  assert.deepEqual(matchesShown("# Check\n\n# Check", "# Check"), ["0", "0", "1", "1"]);
+  assert.deepEqual(matchesShown("<rule>\nFit\nit\n</rule>", "rule>"), ["0", "1"]);
+});
+
 test("a prompt can hold several code blocks", () => {
   const scene = open("```ts\nlift();\n```\n\nthen\n\n```ts\ndrain();\n```");
 
