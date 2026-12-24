@@ -57,6 +57,10 @@ const initial = { region: "us-east-1", hour: 3, keep: 7 };
 const accepts = (field: Typed, value: unknown) =>
   Option.isSome(Schema.decodeUnknownOption(BackupInput.fields[field])(value));
 
+function scheduleZone(saved: BackupSummary | null) {
+  return saved?.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
+}
+
 function submit({ fields }: Html.SubmitPayload, saved: BackupSummary | null) {
   const secret = fields.secretAccessKey ?? "";
 
@@ -68,7 +72,7 @@ function submit({ fields }: Html.SubmitPayload, saved: BackupSummary | null) {
     folder: fields.folder?.trim() || null,
     secretAccessKey: secret === "" && saved !== null ? null : secret,
     hour: Number(fields.hour),
-    timeZone: saved?.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone,
+    timeZone: scheduleZone(saved),
     keep: Number(fields.keep),
   };
 
@@ -257,7 +261,7 @@ export const BucketForm = Html.component({
                     element: h.select.key(String(current.hour)).attrs({
                       id: "backup-hour",
                       name: "hour",
-                      "aria-describedby": saved === null ? undefined : "backup-hour-zone",
+                      "aria-describedby": "backup-hour-zone",
                     }),
                     children: hours.map(({ hour, label }) =>
                       h.option
@@ -269,11 +273,10 @@ export const BucketForm = Html.component({
                         .children(label),
                     ),
                   }),
-                  saved !== null &&
-                    h.p
-                      .attr("id", "backup-hour-zone")
-                      .class("text-sm text-ink-muted")
-                      .children(`${saved.timeZone.replaceAll("_", " ")} time`),
+                  h.p
+                    .attr("id", "backup-hour-zone")
+                    .class("text-sm text-ink-muted")
+                    .children(`${scheduleZone(saved).replaceAll("_", " ")} time`),
                 ),
                 TextField(h, {
                   ...text("keep"),

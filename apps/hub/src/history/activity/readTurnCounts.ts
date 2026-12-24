@@ -101,7 +101,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
         from history_activity c join retained_history_sessions p using(owner,session)
         where c.source='log' and c.kind=${kind} and c.reader>0 and ${readableBy(sql, reader, "p")}
       )
-      select kind,session,event,happened,details->>'trigger' as trigger,
+      select kind,owner,session,event,happened,details->>'trigger' as trigger,
         ${isFirstCopy(sql, sameEvent, place)} as original,
         first_value(outcome) over (partition by ${sameEvent}
           order by array_position(array['unknown','none'],outcome) nulls first,${place}) as outcome
@@ -109,10 +109,14 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
     )`;
   };
 
-  const originals = (kind: "turn" | "compaction", outcome: Statement.Fragment) =>
+  const originals = (
+    kind: "turn" | "compaction",
+    outcome: Statement.Fragment,
+    counted: Statement.Fragment,
+  ) =>
     sql`select a.kind,${placed(period.localTime(sql`a.happened`))},a.outcome,a.trigger,
-        ${conversation} as conversation,a.happened as at,a.session,a.event
-      from ${everyCopy(kind, outcome)} a join retained_history_sessions s using(session)
+        ${counted} as conversation,a.happened as at,a.session,a.event
+      from ${everyCopy(kind, outcome)} a join retained_history_sessions s using(owner,session)
       where ${sql.and([
         sql`a.original`,
         period.holds(sql`a.happened`),
@@ -121,8 +125,8 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
         ...chosen,
       ])}`;
 
-  const facts = sql`${originals("turn", sql`c.details->>'outcome'`)}
-    union all ${originals("compaction", outcomeAfterCompaction)}
+  const facts = sql`${originals("turn", sql`c.details->>'outcome'`, sql`null::uuid`)}
+    union all ${originals("compaction", outcomeAfterCompaction, conversation)}
     union all
     select 'conversation',${placed(sql`days.day`)},null,null,${conversation},
       coalesce(s.started_at,'-infinity'),s.session,null
@@ -147,7 +151,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
       count("compactions", sql`kind='compaction'`),
       count("automatic", sql`trigger='automatic'`),
       count("requested", sql`trigger='requested'`),
-      sql`(count(distinct conversation) filter (where kind<>'turn'))::int as conversations`,
+      sql`count(distinct conversation)::int as conversations`,
       sql`(count(distinct conversation) filter (where kind='compaction'))::int as compacted`,
       count("nextFinished", sql`kind='compaction' and outcome='finished'`),
       count("nextInterrupted", sql`kind='compaction' and outcome='interrupted'`),

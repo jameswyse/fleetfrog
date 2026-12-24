@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { focusNewRows } from "#/ui/focusNewRows.ts";
+import { focusNewRows, rowControls } from "#/ui/focusNewRows.ts";
 
 const limit = 8;
 const Expanded = UiSchema.TaggedEnum({ Expanded: {} });
@@ -31,7 +31,7 @@ const ExpandableList = Html.component({
     return h.div.class("contents").children(
       h.ul.class(listClassName).children(h.slots.first, expanded && h.slots.rest),
       !expanded && length > limit
-        ? (movesFocus ? h.button.onMount(focusNewRows({})) : h.button)
+        ? (movesFocus ? h.button.onMount(focusNewRows({ rows: rowControls })) : h.button)
             .attr("type", "button")
             .on("click", Expanded.Expanded())
             .class(
