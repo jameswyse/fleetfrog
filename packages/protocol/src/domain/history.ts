@@ -72,6 +72,7 @@ export const Usage = Schema.Struct({
   claude: Schema.optionalKey(ResponseCounts),
   response: Schema.optionalKey(ResponseCounts),
   responseId: Schema.optionalKey(identifier),
+  background: Schema.optionalKey(Schema.Literal(true)),
   last: Schema.NullOr(Counts),
   total: Schema.NullOr(Counts),
 });

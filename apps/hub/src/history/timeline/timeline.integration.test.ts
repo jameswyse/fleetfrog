@@ -338,19 +338,30 @@ test(
 );
 
 test(
-  "tokens Pi spent on a compaction count towards the prompt without looking like a reply",
+  "tokens Pi spent in the background count in the session without looking like a reply to a prompt",
   liveEffect(() =>
     Effect.gen(function* () {
       const { client, session } = yield* openRecording(recorded.pi);
-      const { entries } = yield* client("Conversation", { session, from: 0 });
-      const prompts = entries.filter(({ kind }) => kind === "user");
-      const { runs } = yield* client("PromptSteps", { session, at: prompts[1]?.ordinal ?? 0 });
+      const { cost } = yield* client("Outline", { session });
+      const totals = yield* client("PromptTotals", { session });
 
-      assert.deepEqual(
-        runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
-        ["reply", "edit", "bash", "read", "reply", "compaction"],
+      const steps = yield* Effect.forEach([totals.at(1), totals.at(-1)], (prompt) =>
+        client("PromptSteps", { session, at: prompt?.ordinal ?? 0 }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
       );
-      assert.match(runs[0].cost, { complete: false });
+
+      assert.deepEqual(steps, [
+        ["reply", "edit", "bash", "read", "reply", "compaction"],
+        ["reply"],
+      ]);
+      assert.deepEqual(
+        totals.filter((total) => total.cost?.complete === false),
+        [],
+      );
+      assert.match(cost, { complete: false });
     }),
   ),
 );

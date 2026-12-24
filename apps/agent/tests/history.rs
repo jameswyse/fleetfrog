@@ -15,6 +15,8 @@ const ONE: &str = "11111111-1111-4111-8111-111111111111";
 const TWO: &str = "22222222-2222-4222-8222-222222222222";
 const THREE: &str = "33333333-3333-4333-8333-333333333333";
 const FOUR: &str = "44444444-4444-4444-8444-444444444444";
+const FIVE: &str = "55555555-5555-4555-8555-555555555555";
+const SIX: &str = "66666666-6666-4666-8666-666666666666";
 
 fn codex_name(id: &str) -> String {
     format!("rollout-2026-12-20T00-00-00-{id}.jsonl")
@@ -1723,7 +1725,7 @@ fn reported_output(events: &[Value]) -> Vec<&Value> {
 }
 
 #[tokio::test]
-async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_gone() {
+async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_not_collected() {
     let mut world = World::new().await;
     world.collect(&["pi"]);
     let original = pi_file("orchard", FIXTURE_ID);
@@ -1738,6 +1740,16 @@ async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_gone
         pi_fork(TWO, world.text_path(&pi_file("orchard", THREE))),
         10,
     );
+    let older = pi_file("orchard", FIVE);
+    let written = PI
+        .replacen("\"version\":3", "\"version\":2", 1)
+        .replace(FIXTURE_ID, FIVE);
+    world.write(&older, written, 30);
+    world.write(
+        &pi_file("mill", SIX),
+        pi_fork(SIX, world.text_path(&older)),
+        10,
+    );
     world.write(
         &pi_file("orchard", FOUR),
         pi_prompt(
@@ -1747,9 +1759,9 @@ async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_gone
         5,
     );
     world.start();
-    let keys = [FIXTURE_ID, ONE, TWO, FOUR].map(|id| key("pi", id, None));
+    let keys = [FIXTURE_ID, ONE, TWO, SIX, FOUR].map(|id| key("pi", id, None));
     world.until_collected(&keys).await;
-    let [first, fork, orphan, beside] = keys.map(|key| world.stored(&key));
+    let [first, fork, orphan, upgraded, beside] = keys.map(|key| world.stored(&key));
 
     assert_eq!(first.origin["folder"], "/orchard");
     assert_eq!(first.origin["forkedFrom"], Value::Null);
@@ -1760,6 +1772,7 @@ async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_gone
     assert!(bodies(&fork.events()).contains(&"There are 42 mangoes."));
     assert_eq!(reported_output(&fork.events()), [3]);
     assert_eq!(reported_output(&orphan.events()), [21, 22, 3]);
+    assert_eq!(reported_output(&upgraded.events()), [21, 22, 3]);
 }
 
 #[tokio::test]
@@ -1767,9 +1780,20 @@ async fn pi_tells_named_sessions_apart_and_skips_a_version_it_does_not_know() {
     let mut world = World::new().await;
     world.collect(&["pi"]);
     let header = pi_header("picking", PI_STARTED, None);
-    for (folder, text) in [("orchard", "In the orchard"), ("mill", "At the mill")] {
+    for (file, text) in [
+        (
+            ".pi/agent/sessions/--orchard--/2026-12-24T16-08-51-546Z",
+            "In the orchard",
+        ),
+        (
+            ".pi/agent/sessions/--mill--/2026-12-24T16-09-51-546Z",
+            "At the mill",
+        ),
+        ("harvest/2026-12-24T16-10-51-546Z", "In a shared folder"),
+        ("harvest/2026-12-24T16-11-51-546Z", "In the same folder"),
+    ] {
         world.write(
-            &pi_file(folder, "picking"),
+            &format!("{file}_picking.jsonl"),
             pi_prompt(header.clone(), text),
             10,
         );
@@ -1777,15 +1801,10 @@ async fn pi_tells_named_sessions_apart_and_skips_a_version_it_does_not_know() {
     let mut later = pi_header(ONE, PI_STARTED, None);
     later["version"] = json!(4);
     world.write(&pi_file("orchard", ONE), pi_prompt(later, "Unknown"), 10);
-    world.write(
-        "harvest/2026-12-24T16-08-51-546Z_picking.jsonl",
-        pi_prompt(header, "In a folder of its own"),
-        10,
-    );
-    world.start_with("PI_CODING_AGENT_SESSION_DIR", "harvest");
+    world.start_with("PI_CODING_AGENT_SESSION_DIR", "~/harvest");
     world
         .until("every named session", |state| {
-            state.counts == json!([{"tool":"pi","found":4,"collected":3}])
+            state.counts == json!([{"tool":"pi","found":5,"collected":4}])
         })
         .await;
 }
@@ -1862,6 +1881,7 @@ async fn pi_leaves_out_private_content_and_names_the_provider_a_model_was_reache
     assert_eq!(events[4]["call"], events[5]["call"]);
     assert!(events[6]["model"].is_null());
     assert_eq!(events[6]["response"]["output"], 1);
+    assert_eq!(events[6]["background"], true);
 }
 
 const GROK: &str = include_str!("fixtures/grok-build.jsonl");

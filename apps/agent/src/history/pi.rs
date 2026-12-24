@@ -7,6 +7,7 @@ use serde_json::{Value, json};
 use super::content::{call_id, clean, content, identifier, tokens};
 use super::origin;
 use super::sources::hashed_key;
+use super::transcript::{open, read_line};
 use crate::config::is_uuid;
 use crate::protocol::{HistoryOrigin, Recording};
 use crate::time::Utc;
@@ -22,20 +23,23 @@ fn file_name(path: &Path) -> Option<&str> {
     path.file_name()?.to_str()
 }
 
-fn session_key(path: &Path, id: &str) -> String {
+fn session_key(file: &str, id: &str) -> String {
     if is_uuid(id) && !id.bytes().any(|byte| byte.is_ascii_uppercase()) {
-        return id.to_owned();
+        id.to_owned()
+    } else {
+        hashed_key(&format!("fleetfrog:pi:{file}"))
     }
+}
 
-    let folder = project_folder(path.parent().and_then(file_name)).unwrap_or_default();
-
-    hashed_key(&format!("fleetfrog:pi:{folder}/{id}"))
+fn file_stem(path: &Path) -> Option<&str> {
+    file_name(path)?.strip_suffix(".jsonl")
 }
 
 fn key_of(path: &Path) -> Option<String> {
-    let (_, id) = file_name(path)?.strip_suffix(".jsonl")?.split_once('_')?;
+    let file = file_stem(path)?;
+    let (_, id) = file.split_once('_')?;
 
-    (!id.is_empty()).then(|| session_key(path, id))
+    (!id.is_empty()).then(|| session_key(file, id))
 }
 
 pub(super) fn recording(relative: &Path) -> Option<Recording> {
@@ -64,9 +68,22 @@ fn sessions_folder(file: &Path) -> Option<&Path> {
     }
 }
 
+fn is_supported(header: &Value) -> bool {
+    header["type"] == "session" && header["version"] == VERSION
+}
+
+fn has_supported_header(path: &Path) -> bool {
+    path.to_str()
+        .and_then(|path| read_line(&mut open(path, 0).ok()?, &mut Vec::new()).ok()?)
+        .and_then(|line| line.row)
+        .is_some_and(|header| is_supported(&header))
+}
+
 fn is_collected_with(original: &str, copy: &Path) -> bool {
     Path::new(original).canonicalize().is_ok_and(|original| {
-        key_of(&original).is_some() && sessions_folder(&original) == sessions_folder(copy)
+        key_of(&original).is_some()
+            && sessions_folder(&original) == sessions_folder(copy)
+            && has_supported_header(&original)
     })
 }
 
@@ -129,6 +146,13 @@ fn usage(entry: &Value, counts: &Value) -> Value {
     })
 }
 
+fn background_usage(entry: &Value, counts: &Value) -> Value {
+    let mut event = usage(entry, counts);
+
+    event["background"] = json!(true);
+    event
+}
+
 fn said(kind: &str, value: &Value) -> Value {
     match (content(value), value.as_array()) {
         (Some(body), _) => json!({"kind":kind,"body":body}),
@@ -162,11 +186,12 @@ pub(super) struct Transcript {
 
 impl Transcript {
     fn read_header(&mut self, row: &Value, session: &str, path: &Path) -> io::Result<()> {
+        let file = file_stem(path).unwrap_or_default();
         let belongs = row["id"]
             .as_str()
-            .is_some_and(|id| session_key(path, id) == session);
+            .is_some_and(|id| session_key(file, id) == session);
 
-        if row["type"] != "session" || row["version"] != VERSION || !belongs {
+        if !is_supported(row) || !belongs {
             return Err(io::ErrorKind::InvalidData.into());
         }
 
@@ -259,7 +284,9 @@ impl Transcript {
             (Some("compaction"), _) => send(said("compaction", &row["summary"]), None)?,
             (Some("branch_summary"), _) => send(said("developer", &row["summary"]), None)?,
             (Some("custom_message"), _) => send(said("developer", &row["content"]), None)?,
-            (Some("usage"), _) => send(usage(row, &row["usage"]), model(row).as_deref())?,
+            (Some("usage"), _) => {
+                send(background_usage(row, &row["usage"]), model(row).as_deref())?;
+            }
             (None, _) => send(json!({"kind":"gap"}), None)?,
             _ => (),
         }
@@ -271,7 +298,7 @@ impl Transcript {
         };
 
         if unnamed.is_object() {
-            send(usage(row, unnamed), None)?;
+            send(background_usage(row, unnamed), None)?;
         }
         Ok(())
     }

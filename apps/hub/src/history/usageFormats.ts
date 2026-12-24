@@ -18,7 +18,8 @@ const sessionUsageTools = HistoryTool.literals.filter(
 );
 
 export function belongsToPrompt(sql: SqlClient.SqlClient) {
-  return sql`(e.kind<>'usage' or s.tool<>all(${sessionUsageTools}::text[]))`;
+  return sql`(e.kind<>'usage' or s.tool<>all(${sessionUsageTools}::text[])
+    and e.details::json->'background' is null)`;
 }
 
 export function promptEvents(sql: SqlClient.SqlClient) {

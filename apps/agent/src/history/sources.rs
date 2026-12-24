@@ -98,6 +98,15 @@ impl ToolHome {
     }
 }
 
+fn folder_setting(variable: &str) -> Option<PathBuf> {
+    let folder = std::env::var_os(variable).filter(|folder| !folder.is_empty())?;
+
+    Some(match folder.to_str() {
+        Some(folder) => paths::expand_home(folder, &paths::home()).into(),
+        None => folder.into(),
+    })
+}
+
 fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
     let Layout { variable, home, .. } = layout(tool);
     let user = PathBuf::from(paths::home());
@@ -116,9 +125,7 @@ fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
         });
 
     variable
-        .and_then(std::env::var_os)
-        .filter(|path| !path.is_empty())
-        .map(PathBuf::from)
+        .and_then(folder_setting)
         .into_iter()
         .chain([user.join(home)])
         .chain(siblings.map(|entry| entry.path()))
@@ -127,9 +134,9 @@ fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
 
 fn separate_session_folder(tool: HistoryTool) -> Option<PathBuf> {
     (tool == HistoryTool::Pi)
-        .then(|| std::env::var_os("PI_CODING_AGENT_SESSION_DIR"))
+        .then(|| folder_setting("PI_CODING_AGENT_SESSION_DIR"))
         .flatten()
-        .and_then(|folder| Path::new(&folder).canonicalize().ok())
+        .and_then(|folder| folder.canonicalize().ok())
         .filter(|folder| folder.is_dir())
 }
 

@@ -696,7 +696,8 @@
         "reasoning": null,
         "uncached": 105
       },
-      "total": null
+      "total": null,
+      "background": true
     },
     {
       "at": "2026-12-24T16:08:51.813Z",
@@ -753,7 +754,8 @@
         "reasoning": null,
         "uncached": 107
       },
-      "total": null
+      "total": null,
+      "background": true
     },
     {
       "at": "2026-12-24T16:08:51.852Z",
@@ -919,7 +921,8 @@
         "reasoning": null,
         "uncached": 30
       },
-      "total": null
+      "total": null,
+      "background": true
     }
   ]
 }
