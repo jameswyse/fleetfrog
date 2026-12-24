@@ -51,6 +51,7 @@ import { wrappedPrompts } from "./0050_wrappedPrompts.ts";
 import { sessionActivityOrder } from "./0051_sessionActivityOrder.ts";
 import { sessionActivity } from "./0052_sessionActivity.ts";
 import { diskReadings } from "./0053_diskReadings.ts";
+import { libraryWithoutTextIndex } from "./0058_libraryWithoutTextIndex.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -106,4 +107,5 @@ export const migrations = {
   "0051_sessionActivityOrder": sessionActivityOrder,
   "0052_sessionActivity": sessionActivity,
   "0053_diskReadings": diskReadings,
+  "0058_libraryWithoutTextIndex": libraryWithoutTextIndex,
 };
