@@ -164,6 +164,7 @@ const FailedCall = Schema.Struct({
   input: Schema.String,
   outcome: ToolFailure.fields.outcome,
   exitCode: ToolFailure.fields.exitCode,
+  error: Schema.NullOr(Schema.String),
   output: Schema.NullOr(Schema.String),
 });
 

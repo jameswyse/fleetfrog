@@ -207,21 +207,31 @@ test(
         rows: [
           failed("one", 2),
           { kind: "tool", key: "three", event: 6, outcome: "denied" },
-          { kind: "tool", key: "four", event: 8, outcome: "timed-out" },
+          { kind: "tool", key: "four", event: 8, outcome: "timed-out", error: "NO_ANSWER" },
         ],
       });
 
+      const unprepared = yield* listFailures(reader.client);
+      assert.deepEqual(unprepared, { calls: [], before: null, uncounted: 1 });
       yield* prepare;
 
       const newest = yield* listFailures(reader.client, { limit: 2 });
       assert.match(newest.calls, [
-        { session, ordinal: 8, tool: "Bash", program: "cargo", outcome: "timed-out" },
+        {
+          session,
+          ordinal: 8,
+          tool: "Bash",
+          program: "cargo",
+          outcome: "timed-out",
+          error: "NO_ANSWER",
+        },
         {
           ordinal: 6,
           at: minute(3),
           input: "git push",
           outcome: "denied",
           exitCode: null,
+          error: null,
           output: "Permission denied",
         },
       ]);
