@@ -35,6 +35,7 @@ import { sessionsTab } from "../projects/OpenProjectList.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
+import { movedPlace, numbered } from "./eventPlace.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
   listArgs,
@@ -207,7 +208,7 @@ function earlierCopiesList<M>(
             : "Earlier copies",
         ),
       h.ul.class("mt-1 max-h-60 max-w-prose space-y-1.5 overflow-y-auto ps-4").children(
-        copies.map(({ session, activeAt, prompts, onlyHere }) =>
+        copies.map(({ session, numbering, activeAt, prompts, onlyHere }) =>
           h.li.key(session).children(
             h.a
               .attr(
@@ -232,7 +233,7 @@ function earlierCopiesList<M>(
                       .attrs({
                         href: AppRoute.Session.href({
                           params: { session },
-                          search: { ...search, at: ordinal },
+                          search: { ...search, at: ordinal, ...numbered(numbering) },
                         }),
                         dir: "auto",
                       })
@@ -459,13 +460,24 @@ export const SessionReader = Html.component({
     update: {
       Outlined: ($, { _tag: _, ...latest }) => {
         const outline = loadedValue($.queries.outline);
-        const { at } = $.props.route.search;
+        const { route } = $.props;
         const { start, known } = $.model;
+        const moved = outline && movedPlace(route.search, outline);
+        const at = moved?.at ?? route.search.at;
 
-        const next = $.evolve({
+        const placed = $.evolve({
           known: latest,
-          ...(start === null && outline !== null && { start: startFor(outline.prompts, at ?? 0) }),
+          ...((start === null || moved !== null) &&
+            outline !== null && { start: startFor(outline.prompts, at ?? 0) }),
         });
+
+        const next = moved
+          ? placed.run(
+              Router.patchSearch(AppRoute, route, moved, { history: "replace" }).pipe(
+                Command.asNoop,
+              ),
+            )
+          : placed;
 
         if (known === null) {
           return at === undefined ? next.run(focusHeading) : next;
@@ -553,7 +565,15 @@ export const SessionReader = Html.component({
       Opened: ($, { at, match, keepFocus }) => {
         const { route } = $.props;
         const next = $.evolve({ listed: false, keepFocus });
-        const patch = { at, ...(match ?? noMatch), step: undefined, subagent: undefined };
+        const { numbering } = loadedValue($.queries.outline)?.session ?? {};
+
+        const patch = {
+          at,
+          numbering: numbering || undefined,
+          ...(match ?? noMatch),
+          step: undefined,
+          subagent: undefined,
+        };
 
         const open = (changes: typeof patch & { readonly view?: "timeline" }) =>
           Router.patchSearch(AppRoute, route, changes, {
@@ -719,7 +739,7 @@ export const SessionReader = Html.component({
                 params: { session: item.session },
                 search: {
                   ...within,
-                  ...(item.match !== undefined && placeOf(item.match, h.props.text)),
+                  ...placeOf(item, h.props.text),
                   ...(shown !== "conversation" && { view: shown }),
                 },
               }),
@@ -1045,6 +1065,7 @@ export const SessionReader = Html.component({
                     purges,
                     route,
                     at: current?.ordinal ?? 0,
+                    numbering: session.numbering ?? 0,
                     position: current?.number
                       ? `Prompt ${whole.format(current.number)} of ${whole.format(prompts.length)}`
                       : null,

@@ -18,11 +18,16 @@ import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-const { Position, Held, Denied } = HistoryActivityReply.cases;
+const { Position, Held, Denied, Unavailable } = HistoryActivityReply.cases;
 
 const decodeProgress = Schema.decodeUnknownEffect(
   Schema.Array(
-    Schema.Struct({ transcript: HistoryPosition, events: Count, activity: ActivityPosition }),
+    Schema.Struct({
+      transcript: HistoryPosition,
+      events: Count,
+      activity: ActivityPosition,
+      replacing: Schema.Boolean,
+    }),
   ),
 );
 
@@ -101,10 +106,16 @@ export const saveActivity = Effect.fnUntraced(function* (
   const [stored] = yield* sql`select
       json_build_object('pieces',pieces,'chain',chain) as transcript,events,
       json_build_object('reader',activity_reader,'events',activity_events,'rows',activity_rows,
-        'chain',activity_chain) as activity
-    from history_sessions
+        'chain',activity_chain) as activity,
+      exists(select 1 from history_replacements r where r.owner=h.owner and r.session=h.session)
+        as replacing
+    from history_sessions h
     where owner=${owner} and session=${session} and machine=${machine} and not purged
     for update`.pipe(Effect.flatMap(decodeProgress));
+
+  if (stored?.replacing) {
+    return Unavailable.make({});
+  }
 
   if (
     !continues ||

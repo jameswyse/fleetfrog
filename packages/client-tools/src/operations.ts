@@ -107,21 +107,31 @@ const withKnown = <Found extends { readonly projectId: typeof ProjectId.Type }>(
     ),
   );
 
-const sessionLink = (
+interface EventPlace {
+  readonly ordinal: number;
+  readonly numbering: number | undefined;
+}
+
+const eventPlace = ({ ordinal, numbering }: EventPlace) =>
+  `at=${ordinal}${numbering ? `&numbering=${numbering}` : ""}`;
+
+const sessionLink = (origin: string, session: string) => `${origin}/sessions/${session}`;
+
+const eventLink = (
   origin: string,
   session: string,
-  place?: { readonly ordinal: number; readonly offset: number },
-) => `${origin}/sessions/${session}${place ? `?at=${place.ordinal}&offset=${place.offset}` : ""}`;
+  place: EventPlace & { readonly offset: number },
+) => `${sessionLink(origin, session)}?${eventPlace(place)}&offset=${place.offset}`;
 
 const matchLink = (
   origin: string,
   session: string,
-  match: { readonly ordinal: number; readonly offset: number },
+  match: Parameters<typeof eventLink>[2],
   text: string,
-) => `${sessionLink(origin, session, match)}&length=${Array.from(text).length}`;
+) => `${eventLink(origin, session, match)}&length=${Array.from(text).length}`;
 
-const timelineLink = (origin: string, session: string, ordinal: number) =>
-  `${sessionLink(origin, session)}?view=timeline&at=${ordinal}`;
+const timelineLink = (origin: string, session: string, place: EventPlace) =>
+  `${sessionLink(origin, session)}?view=timeline&${eventPlace(place)}`;
 
 function withNextOffset(event: (typeof SessionPage.Type.events)[number], start: number) {
   const next = start + windowSize;
@@ -365,7 +375,12 @@ export const operations = [
           link:
             session.match === undefined || input.text === undefined
               ? sessionLink(origin, session.session)
-              : matchLink(origin, session.session, session.match, input.text),
+              : matchLink(
+                  origin,
+                  session.session,
+                  { ...session.match, numbering: session.numbering },
+                  input.text,
+                ),
         })),
         ...Struct.pick(found, ["before", "searchedTo"]),
       };
@@ -387,10 +402,10 @@ export const operations = [
       ).pipe(requestResult);
 
       return {
-        hits: found.hits.map((hit) => ({
+        hits: found.hits.map(({ numbering, ...hit }) => ({
           ...hit,
           ...names(hit),
-          link: matchLink(origin, hit.session, hit, input.text),
+          link: matchLink(origin, hit.session, { ...hit, numbering }, input.text),
         })),
         ...Struct.pick(found, ["before", "searchedTo"]),
       };
@@ -415,16 +430,20 @@ export const operations = [
         }),
       }).pipe(
         requestResult,
-        Effect.map((page) => ({
+        Effect.map(({ session: { numbering, ...about }, ...page }) => ({
           ...page,
+          session: about,
           events: page.events.map((event) =>
             withNextOffset(event, event.ordinal === from ? (offset ?? 0) : 0),
           ),
-          link: sessionLink(
-            origin,
-            session,
-            from > 0 || offset ? { ordinal: from, offset: offset ?? 0 } : undefined,
-          ),
+          link:
+            from > 0 || offset
+              ? eventLink(origin, session, {
+                  ordinal: from,
+                  numbering,
+                  offset: offset ?? 0,
+                })
+              : sessionLink(origin, session),
         })),
       ),
   ),
@@ -440,12 +459,12 @@ export const operations = [
     (client, input, origin) =>
       client("Timeline", { order: "cost", limit: defaultLimit, ...input }).pipe(
         requestResult,
-        Effect.map(({ total, prompts, after, latest }) => ({
+        Effect.map(({ total, prompts, after, latest, numbering }) => ({
           total,
           prompts: prompts.map(({ duration, ...prompt }) => ({
             ...prompt,
             durationMs: duration,
-            link: timelineLink(origin, input.session, prompt.ordinal),
+            link: timelineLink(origin, input.session, { ordinal: prompt.ordinal, numbering }),
           })),
           after,
           latest: latest ?? null,

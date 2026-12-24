@@ -340,12 +340,13 @@ test(
           tool: "codex",
           machine: "bench",
           from: 42,
+          numbering: 1,
         },
       });
 
       const { play } = yield* open([saved]);
       const link = play.root.get(HtmlLocator.role("link", { name: "Fit the pump" }));
-      assert.match(String(link.attrs?.href), /[?&]at=42\b/);
+      assert.match(String(link.attrs?.href), /[?&]at=42&numbering=1\b/);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -107,6 +107,45 @@ test(
 );
 
 test(
+  "a link made before events were added in front of its event opens at that event, and so does what it leads to",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, address } = yield* openPage(
+        AppRoute.Session({ params: { session: pumpSession }, search: { at: 492, offset: 6 } }),
+        (prepared) => prepared.renumber,
+      );
+
+      yield* play.expect(Locator.text("from event 502")).toExist();
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&numbering=1&offset=6`);
+      assert.deepEqual(
+        hub.requests.filter(({ tag }) => tag === "Conversation"),
+        [{ tag: "Conversation", payload: { session: pumpSession, from: 500 } }],
+      );
+
+      yield* play.click(button(/Order the spare valves/));
+      assert.equal(address(), `/sessions/${pumpSession}?at=500&numbering=1`);
+      yield* follow(link(/^Timeline$/));
+      assert.equal(address(), `/sessions/${pumpSession}?at=500&numbering=1&view=timeline`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a reader stays at their event when events are added in front of it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass, address } = yield* openPage(reader(490));
+      yield* play.expect(Locator.text("Which pump suits the orchard?")).toExist();
+      yield* hub.renumber;
+      yield* hub.addEvent;
+      yield* pass("30 seconds");
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      assert.equal(address(), `/sessions/${pumpSession}?at=500&numbering=1`);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a conversation opened at its first prompt can go back to what came before it",
   testEffect(() =>
     Effect.gen(function* () {

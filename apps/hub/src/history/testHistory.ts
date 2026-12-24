@@ -62,6 +62,7 @@ const unread = { reader: 1, events: 0, rows: 0, chain: "" };
 
 function uploads(ingest: HistoryIngest["Service"]) {
   return {
+    positions: ingest.positions,
     activity: (
       machine: MachineId,
       { from = unread, chain = "a".repeat(32), events, ...work }: Work,

@@ -152,6 +152,20 @@
       "speed": "fast",
       "total": null,
       "turn": null
+    },
+    {
+      "at": "2026-12-20T10:03:00.000Z",
+      "body": "Count the plums too.",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-20T10:04:00.000Z",
+      "body": "The mango is on row 42.",
+      "kind": "compaction",
+      "model": null,
+      "turn": null
     }
   ],
   "codex": [
@@ -294,6 +308,12 @@
     },
     {
       "at": null,
+      "kind": "gap",
+      "model": "example",
+      "turn": "turn_one"
+    },
+    {
+      "at": null,
       "kind": "usage",
       "last": {
         "cacheWrite": 1,
@@ -312,7 +332,8 @@
         "output": 2,
         "reasoning": null
       },
-      "turn": "turn_one"
+      "turn": "turn_one",
+      "responseId": "resp_1"
     }
   ],
   "deepseek": [
@@ -435,7 +456,7 @@
       "kind": "call",
       "call": "grok:1",
       "name": "read",
-      "body": "{\"file\":\"lemons.txt\"}"
+      "body": "{\"path\":\"lemons.txt\"}"
     },
     {
       "at": null,
@@ -445,6 +466,14 @@
       "call": "grok:2",
       "name": "write",
       "body": "{\"password\":\"[redacted]\"}"
+    },
+    {
+      "at": null,
+      "kind": "result",
+      "model": null,
+      "turn": null,
+      "call": "grok:1",
+      "body": "[omitted]"
     },
     {
       "at": null,

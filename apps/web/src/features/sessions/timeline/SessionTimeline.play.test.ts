@@ -29,6 +29,33 @@ const timelineOf = (
     search: { at, view: "timeline", ...selected },
   });
 
+for (const [name, at] of [
+  ["events were added in front of it", 490],
+  ["a queued prompt was added between its prompt and the step", 0],
+] as const) {
+  test(
+    `a link to a step made before ${name} selects the same step`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, follow, address } = yield* openPage(
+          timelineOf(at, { step: "tool-491" }),
+          (hub) => hub.renumber,
+        );
+
+        yield* play.expect(details).toExist();
+        yield* play.expect(Locator.text("Failed with exit code 2")).toExist();
+        assert.equal(
+          address(),
+          `/sessions/${pumpSession}?at=500&numbering=1&view=timeline&step=tool-501`,
+        );
+
+        yield* follow(link("Open in conversation"));
+        assert.equal(address(), `/sessions/${pumpSession}?at=501&numbering=1`);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
 test(
   "a failed tool call found in the timeline opens at the same place in the conversation",
   testEffect(() =>

@@ -66,7 +66,8 @@ export const receiptSource = Effect.fnUntraced(function* (
 
   const earliest = sql`fork_seen_at nulls first,active_at nulls first,session`;
 
-  return sql`(select json_build_object('session',s.session,'title',s.title,'tool',s.tool,'machine',s.machine,'from',saved.ordinal)
+  return sql`(select json_build_object('session',s.session,'title',s.title,'tool',s.tool,'machine',s.machine,'from',saved.ordinal,
+      'numbering',s.numbering)
     from (
       select (array_agg(session order by ${earliest}))[1] as session,
         (array_agg(ordinal order by ${earliest}))[1] as ordinal

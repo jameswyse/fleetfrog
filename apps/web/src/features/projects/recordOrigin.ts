@@ -1,6 +1,7 @@
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 
+import { numbered } from "../sessions/eventPlace.ts";
 import { machineName, sessionTitle } from "../sessions/sessionsView.ts";
 
 import type { Html } from "effect/ui/html";
@@ -52,7 +53,7 @@ export function recordOrigin<M>(
             "href",
             AppRoute.Session.href({
               params: { session: source.session },
-              search: { project, at: source.from },
+              search: { project, at: source.from, ...numbered(source.numbering) },
             }),
           )
           .class(

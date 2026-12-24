@@ -21,7 +21,7 @@ interface EventTime {
 
 type StepEvent = EventTime &
   (
-    | { readonly kind: "user" | "developer" | "system" | "gap" }
+    | { readonly kind: "user" | "developer" | "system" | "compaction" | "gap" }
     | { readonly kind: "usage"; readonly model: string | null; readonly claimsLaterCalls: boolean }
     | { readonly kind: "assistant"; readonly model: string | null; readonly text: string }
     | {
@@ -132,7 +132,8 @@ export function buildSteps(
   };
 
   for (const event of events) {
-    const compaction = compactionAt(event.ordinal);
+    const compaction =
+      compactionAt(event.ordinal) ?? (event.kind === "compaction" ? {} : undefined);
 
     if (compaction) {
       steps.add({
@@ -202,6 +203,7 @@ export function buildSteps(
       case "system":
         ready = later(ready, event.at);
         break;
+      case "compaction":
       case "gap":
         break;
 

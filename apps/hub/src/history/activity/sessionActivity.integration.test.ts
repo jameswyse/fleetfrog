@@ -178,6 +178,49 @@ test(
 );
 
 test(
+  "a compaction the transcript names isn't a prompt, even when the hub has no activity for it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, describer, reader } = yield* setup;
+      const { session } = key;
+      const continued = line({ ...common, at, kind: "compaction", body: summary });
+
+      yield* history.append(machineId, {
+        ...key,
+        position,
+        target: 5,
+        pieces: [
+          header,
+          continued,
+          said("user", "Fill the pond."),
+          continued,
+          said("assistant", "The pond is full."),
+        ],
+      });
+      yield* describer.describeUnread;
+
+      assert.match(yield* reader.client("Outline", { session }), {
+        session: { title: "Fill the pond" },
+        prompts: [{ ordinal: 2 }],
+      });
+      assert.match((yield* reader.client("Sessions", {})).sessions, [{ prompts: 1 }]);
+
+      const { entries } = yield* reader.client("Conversation", { session, from: 0 });
+      const compacted = { kind: "compaction", at, hasSummary: true } as const;
+      assert.deepEqual(entries.slice(0, 1), [{ ...compacted, ordinal: 1 }]);
+      assert.deepEqual(entries.slice(2, 3), [{ ...compacted, ordinal: 3 }]);
+
+      const { runs } = yield* reader.client("PromptSteps", { session, at: 2 });
+      assert.match(runs[0].steps, [{ kind: "compaction", ordinal: 3 }, { kind: "reply" }]);
+
+      const search = { text: "continues an earlier" };
+      assert.equal((yield* reader.client("Search", search)).hits.length, 2);
+      assert.deepEqual((yield* reader.client("Search", { ...search, saidBy: "person" })).hits, []);
+    }),
+  ),
+);
+
+test(
   "a compaction counts as work, and activity doesn't change when a session was last active",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -371,7 +414,7 @@ test(
 );
 
 test(
-  "a transcript that starts again keeps its activity without applying it to the new events",
+  "activity stays stored but unused when a new transcript changes one of its calls",
   liveEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, recording, start, conversation, failures, stored } =
@@ -383,7 +426,8 @@ test(
 
       const blocked = { kind: "tool", key: "valve", event: valve, outcome: "failed" } as const;
       yield* history.activity(machineId, { ...recording, rows: [...work, blocked] });
-      const rewritten = [...pieces, said("user", "Drain the pond.")];
+      const drained = line({ ...common, kind: "call", call: "pump", name: "shell", body: "drain" });
+      const rewritten = pieces.map((piece, event) => (event === pump ? drained : piece));
 
       const again = yield* history.append(machineId, {
         ...start,

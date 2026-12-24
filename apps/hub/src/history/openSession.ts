@@ -23,7 +23,7 @@ export const openSession = Effect.fnUntraced(function* (
 
   const [header] =
     yield* sql`select project,matched_project as "matchedProject",tool,native_session as "nativeSession",
-     coalesce(required_projects,'{}') as "requiredProjects",machine,events,events<target as incomplete,
+     coalesce(required_projects,'{}') as "requiredProjects",machine,events,numbering,events<target as incomplete,
      title,${latestCopy(sql, reader, "s")} as latest,${startedBy(sql, reader)},${startedCount(sql, reader, readableBy(sql, reader, "c"))}
    from retained_history_sessions s where ${visible} and s.session=${session} for share`.pipe(
       Effect.flatMap(decodeSessions),
