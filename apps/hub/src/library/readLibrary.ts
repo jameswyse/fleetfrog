@@ -33,7 +33,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 import type { LibraryReader } from "./libraryAccess.ts";
 
 const excerptLength = 600;
-const shortestTextInFiles = 3;
+const shortestFileSearch = 3;
 
 const decodeCounts = Schema.decodeUnknownEffect(LibraryCounts);
 const decodeNeighbours = Schema.decodeUnknownEffect(Schema.Tuple([LibraryNeighbours]));
@@ -84,7 +84,7 @@ function containing(
   const inTitles = titles.map((title) => sql`${title} ilike ${pattern}`);
 
   return sql.or(
-    text.length < shortestTextInFiles
+    text.length < shortestFileSearch
       ? inTitles
       : [
           ...inTitles,
