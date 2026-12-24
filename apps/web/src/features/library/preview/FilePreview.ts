@@ -27,7 +27,8 @@ const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
   ChoseFile: { path: Schema.String },
   Retried: {},
-  ToggledSource: {},
+  ShowedSource: { path: Schema.String },
+  ShowedPage: {},
   ChangedScreen: { filled: Schema.Boolean },
 });
 type Message = typeof Message.Type;
@@ -109,23 +110,25 @@ export const FilePreview = Html.component({
     available: Schema.Boolean,
     wantsPicture: Schema.Boolean,
   }),
-  model: Schema.Struct({ filled: Schema.Boolean, showsSource: Schema.Boolean }),
+  model: Schema.Struct({ filled: Schema.Boolean, sourceOf: Schema.NullOr(Schema.String) }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ filled: false, showsSource: false }),
+  init: () => ({ filled: false, sourceOf: null }),
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
     Retried: ($) => $.run(refreshItem.make({})),
-    ToggledSource: ($) => $.evolve({ showsSource: !$.model.showsSource }),
+    ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
+    ShowedPage: ($) => $.evolve({ sourceOf: null }),
     ChangedScreen: ($, { filled }) => $.evolve({ filled }),
   },
-  view: (h, { filled, showsSource }) => {
+  view: (h, { filled, sourceOf }) => {
     const { item, title, kind, version, path, files, available, wantsPicture } = h.props;
     const folder = libraryFolderAddress(item, version);
     const file = files.find((other) => other.path === path) ?? files[0];
     const images = files.filter((other) => previewKind(other) === "image");
+    const showsSource = sourceOf === file.path;
     const isPage = available && !file.missing && previewKind(file) === "page";
     const position = images.findIndex((other) => other.path === file.path);
 
@@ -154,7 +157,10 @@ export const FilePreview = Html.component({
                   "aria-label": showsSource ? "Show the page" : "Show the source",
                   title: showsSource ? "Show the page" : "Show the source",
                 })
-                .on("click", Message.ToggledSource())
+                .on(
+                  "click",
+                  showsSource ? Message.ShowedPage() : Message.ShowedSource({ path: file.path }),
+                )
                 .class(barButton)
                 .children(Icon(h, showsSource ? AppWindow : CodeXml)),
             h.button

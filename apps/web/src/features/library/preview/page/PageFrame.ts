@@ -69,6 +69,7 @@ export const PageFrame = Html.component({
           .attrs({
             src: address,
             sandbox: pageSandbox(scripts),
+            allow: "picture-in-picture 'none'",
             referrerpolicy: "no-referrer",
             title,
           })

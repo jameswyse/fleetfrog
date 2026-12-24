@@ -619,6 +619,11 @@ test(
       yield* play.expect(Locator.text("<h2>Orchard</h2>")).toExist();
       assert.equal(play.root.all(pageFrame).length, 0);
 
+      yield* play.click(button(/^prices\.html/u));
+      yield* TestHost.settle;
+      yield* play.expect(pageFrame).toExist();
+
+      yield* play.click(button("Show the source"));
       yield* play.click(button("Show the page"));
       yield* play.expect(pageFrame).toExist();
     }).pipe(Effect.provide(TestHost.layer())),

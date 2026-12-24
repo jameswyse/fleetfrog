@@ -1,6 +1,8 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+export const scriptsNoteId = "scripts-note";
+
 export const scriptsNote = <M>(h: Html.H<M>, text: string, action?: View.Content<M>) =>
   h.div
     .key("scripts")
@@ -9,7 +11,7 @@ export const scriptsNote = <M>(h: Html.H<M>, text: string, action?: View.Content
     )
     .children(
       h.p
-        .attr("role", "status")
+        .attrs({ id: scriptsNoteId, role: "status" })
         .class("min-w-0 flex-1 basis-60 text-[0.8125rem] text-ink-muted")
         .children(text),
       action,

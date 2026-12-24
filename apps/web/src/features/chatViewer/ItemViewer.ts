@@ -37,6 +37,11 @@ type Trouble = typeof Trouble.Type;
 
 const State = UiSchema.TaggedEnum({ Opening: {}, Showing: {}, Troubled: { trouble: Trouble } });
 
+const untroubled = (state: typeof State.Type) => ({
+  reopened: false,
+  state: state._tag === "Opening" ? state : State.Showing(),
+});
+
 const Message = UiSchema.TaggedEnum({
   OpenedFiles: { files: ShownFiles },
   FailedToOpen: { filesTool: Schema.String, trouble: Trouble },
@@ -165,14 +170,13 @@ export const ItemViewer = Html.component({
         ? $.evolve({ state: State.Troubled({ trouble: Trouble.Unshown() }) })
         : $.evolve({ reopened: true, state: State.Opening() }).run(openFiles($.props)),
     ChoseFile: ($, { path }) =>
-      $.model.state._tag === "Opening"
-        ? $.evolve({ path, reopened: false })
-        : $.evolve({ path, reopened: false, state: State.Showing() }),
+      $.evolve({ ...untroubled($.model.state), path, showsSource: false }),
     Retried: ($) =>
       $.model.files === null
         ? $.evolve({ state: State.Opening() }).run(openFiles($.props))
         : $.evolve({ reopened: false, state: State.Showing() }),
-    ToggledSource: ($) => $.evolve({ showsSource: !$.model.showsSource }),
+    ToggledSource: ($) =>
+      $.evolve({ ...untroubled($.model.state), showsSource: !$.model.showsSource }),
     ChangedScreen: ($, { filled }) => $.run(FillScreen.make({ filled })),
     Measured: ($, { height }) =>
       $.run(

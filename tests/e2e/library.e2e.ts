@@ -334,7 +334,7 @@ testOwner(
         "index.html": `<!doctype html><link rel="stylesheet" href="site.css">
           <h1>Pumps</h1><img alt="Pump" src="pump.svg"><img alt="Tracker" src="${otherSite.url}/tracker">
           <p class="styled">Not styled</p>
-          <a href="about.html">About</a> <a href="${otherSite.url}/link">The maker</a>
+          <a href="about.html">About</a> <a href="flow.txt">Flow</a> <a href="${otherSite.url}/link">The maker</a>
           <script src="app.js"></script>`,
         "about.html": "<h1>About</h1>",
         "site.css": ".styled { display: none }",
@@ -350,6 +350,10 @@ testOwner(
       await expect(heading).toHaveText("Pumps");
       await expect(page.getByRole("img", { name: "Pump" })).toBeVisible();
       await expect(page.getByText("Not styled")).toBeHidden();
+
+      await page.getByRole("link", { name: "Flow" }).click();
+      await expect(page.getByText("40 metres")).toBeVisible();
+      await browser.reload();
 
       await page.getByRole("link", { name: "About" }).click();
       await expect(heading).toHaveText("About");

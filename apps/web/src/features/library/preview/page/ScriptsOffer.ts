@@ -8,7 +8,7 @@ import { Button } from "#/ui/Button.ts";
 import { save, SaveState } from "#/ui/SaveState.ts";
 
 import { OpenPage } from "./OpenPage.ts";
-import { scriptsNote } from "./scriptsNote.ts";
+import { scriptsNote, scriptsNoteId } from "./scriptsNote.ts";
 
 const Message = UiSchema.TaggedEnum({
   EnabledScripts: {},
@@ -63,7 +63,9 @@ export const ScriptsOffer = Html.component({
           disabled: state._tag === "Saving",
           focusableWhenDisabled: true,
           onPress: Message.EnabledScripts(),
-        }).children("Enable scripts"),
+        })
+          .attr("aria-describedby", scriptsNoteId)
+          .children("Enable scripts"),
       );
     },
   })

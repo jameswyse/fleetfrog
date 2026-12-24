@@ -71,7 +71,7 @@ test(
   "a page opens in a frame with its own files, cut off from the hub and every other address",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { url, openInDashboard, inFrame } = yield* setup;
+      const { url, request, openInDashboard, inFrame } = yield* setup;
       const { address, scripts } = yield* openInDashboard();
       assert.equal(scripts, "off");
 
@@ -101,10 +101,33 @@ test(
         ["app.js", "text/javascript; charset=utf-8"],
         ["drawing.svg", "image/svg+xml; charset=utf-8"],
       ] as const) {
-        const file = yield* inFrame(address.replace("index.html", path));
+        const file = yield* request(address.replace("index.html", path), {
+          headers: { "sec-fetch-dest": "empty", origin: "null" },
+        });
+
         assert.equal(file.headers.get("content-type"), type);
         assert.equal(file.headers.get("access-control-allow-origin"), "*");
         assert.match(file.headers.get("content-disposition") ?? "", /^attachment/u);
+      }
+    }),
+  ),
+);
+
+test(
+  "a link in a page opens a saved text file as text, but never a drawing that could contact another site",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { openInDashboard, inFrame } = yield* setup;
+      const { address } = yield* openInDashboard();
+
+      for (const [path, type, shown] of [
+        ["app.js", "text/plain; charset=utf-8", "inline"],
+        ["drawing.svg", "image/svg+xml; charset=utf-8", "attachment"],
+      ] as const) {
+        const { headers } = yield* inFrame(address.replace("index.html", path));
+        assert.equal(headers.get("content-type"), type);
+        assert.equal(headers.get("content-disposition")?.split(";")[0], shown);
+        assert.contains(headers.get("content-security-policy") ?? "", "sandbox");
       }
     }),
   ),

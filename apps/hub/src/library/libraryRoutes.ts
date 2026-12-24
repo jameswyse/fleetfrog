@@ -264,13 +264,19 @@ const servePage = Effect.gen(function* () {
   }
 
   const { file, version, holder } = requested;
+  const inFrame = isShownInFrame(yield* HttpServerRequest.HttpServerRequest);
 
   if (!isPage(file)) {
-    return yield* sendFile(file, { contentType: servedType(file.path), attached: true });
+    const contentType = servedType(file.path);
+    const opensByLink = inFrame && mediaTypeOf(file.path) !== "image/svg+xml";
+
+    return yield* sendFile(
+      file,
+      opensByLink ? delivery(file.path, false) : { contentType, attached: true },
+    );
   }
 
-  return yield* isShownInFrame(yield* HttpServerRequest.HttpServerRequest) &&
-  file.size <= largestPage
+  return yield* inFrame && file.size <= largestPage
     ? renderSavedPage(file, version, holder)
     : sendFile(file, delivery(file.path, false));
 });
