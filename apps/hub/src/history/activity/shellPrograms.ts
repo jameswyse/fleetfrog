@@ -15,7 +15,7 @@ const knownPrograms = new Set(
 );
 
 const packageCommands =
-  "add build check dev dlx exec fix format install lint remove run start test typecheck update why";
+  "add audit build check ci create dev dlx exec fix format init install lint list outdated publish remove run start test typecheck update why";
 
 const wordsIn = (list: string) => new Set(list.split(/\s+/));
 
