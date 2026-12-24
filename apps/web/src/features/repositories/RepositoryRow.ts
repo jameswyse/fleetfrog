@@ -141,7 +141,7 @@ export function RepositoryRow<R>(
               cellButton(0)
                 .attr("title", identity)
                 .class(
-                  `group flex min-w-0 flex-1 items-center gap-2 self-stretch px-4 py-1 max-sm:px-1.5 text-start aria-[current=true]:text-accent-text ${rowSelected ? "outline-hidden" : focusRing}`,
+                  `group flex min-w-0 flex-1 items-center gap-2 self-stretch px-4 py-1 max-sm:px-1.5 text-start aria-[current=true]:text-accent-text ${focusRing}`,
                 )
                 .children(
                   HostIcon(h, host, "text-ink-muted max-sm:hidden"),
@@ -194,7 +194,7 @@ export function RepositoryRow<R>(
           .children(
             cellButton(index + 1)
               .class(
-                `flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 text-center hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset ${offline ? "opacity-75" : ""}`,
+                `flex h-full min-h-[3.375rem] w-52 max-sm:w-40 max-sm:px-2 min-w-full flex-col items-center justify-center px-3 py-2 text-center hover:bg-surface-raised ${focusRing} aria-[current=true]:ring-2 aria-[current=true]:ring-accent aria-[current=true]:ring-inset aria-[current=true]:focus-visible:ring-4 ${offline ? "opacity-75" : ""}`,
               )
               .children(
                 machineCell(h, {

@@ -312,6 +312,12 @@ export const SessionsOverview = Html.component({
       const more = list?.more ?? { _tag: "End" as const };
       const searching = searchable && (h.queries.typed.waiting || sessions.waiting);
 
+      const requested = listing(h);
+
+      const answersEarlierRequest =
+        (searchable && h.queries.typed.waiting) ||
+        (requested !== undefined && !Equal.equals(list?.pages[0]?.listing, requested));
+
       const searchedTo = list?.pages.at(-1)?.searchedTo;
 
       const paused =
@@ -436,8 +442,8 @@ export const SessionsOverview = Html.component({
           purges !== null &&
           h.div
             .key("sessions")
-            .attr("aria-busy", sessions.waiting ? "true" : undefined)
-            .class("@container space-y-5")
+            .attr("aria-busy", answersEarlierRequest ? "true" : undefined)
+            .class("@container space-y-5 transition-opacity aria-busy:opacity-50")
             .children(
               sections.map((section, index) =>
                 sessionDaySection(h, section, {

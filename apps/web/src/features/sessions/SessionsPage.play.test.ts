@@ -461,6 +461,40 @@ test(
 );
 
 test(
+  "sessions found by an earlier search look out of date until the next search answers, and a refresh leaves them alone",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      const outOfDate = link(/Which pump/).pipe(Locator.inside(Locator.attr("aria-busy", "true")));
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(link(/Which pump/)).toExist();
+      yield* play.expect(outOfDate).toBeAbsent();
+
+      const refresh = yield* hub.hold("Sessions");
+      const asked = hub.requests.length;
+      yield* TestHost.setVisible(false);
+      yield* pass("30 seconds");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert.equal(hub.requests.length > asked, true);
+      yield* play.expect(outOfDate).toBeAbsent();
+      yield* refresh.release;
+      yield* TestHost.settle;
+
+      const search = yield* hub.hold("Sessions");
+      yield* play.type(searchBox, "sent. orders");
+      yield* play.expect(outOfDate).toExist();
+      yield* pass("300 millis");
+      yield* play.expect(outOfDate).toExist();
+      yield* search.release;
+      yield* TestHost.settle;
+      yield* play.expect(outOfDate).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a list with older sessions still offers them after a failed refresh",
   testEffect(() =>
     Effect.gen(function* () {
