@@ -2,6 +2,7 @@ import { CalendarDays } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { sectionBody, sectionHeading } from "#/ui/sectionBand.ts";
 
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
 import { dayName } from "./sessionDates.ts";
@@ -44,9 +45,8 @@ export function sessionDaySection<M>(
   return h.section
     .key(id)
     .attr("aria-labelledby", id)
-    .class("space-y-1.5")
     .children(
-      h.div.class(overviewGrids.wideName + " items-center border-x border-transparent").children(
+      h.div.class(`${overviewGrids.wideName} ${sectionHeading}`).children(
         h.div
           .class(overviewCell + sessionNameWidth + "col-span-6 flex min-h-9 items-center gap-2.5")
           .children(
@@ -69,7 +69,7 @@ export function sessionDaySection<M>(
           ),
       ),
       h.ul
-        .class("overflow-hidden rounded-xl border border-line bg-surface")
+        .class(sectionBody)
         .children(
           items.map((item) =>
             sessionBranch(h, item, { ...branch, depth: 0, date, zone: day.zone }),
