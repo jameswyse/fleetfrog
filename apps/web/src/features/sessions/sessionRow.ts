@@ -263,7 +263,11 @@ export function sessionLink<M>(
     agent: () =>
       h.span
         .key("agent")
-        .class("flex min-w-0 items-center gap-1.5 " + sessionColumnWidths.agent + "text-ink-muted")
+        .class(
+          "flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-0.5 " +
+            sessionColumnWidths.agent +
+            "text-ink-muted",
+        )
         .children(
           AgentIcon(h, item.tool),
           h.span.class("truncate").children(agentNames[item.tool]),

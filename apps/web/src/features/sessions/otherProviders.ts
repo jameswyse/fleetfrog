@@ -7,8 +7,6 @@ import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
 type Family = Pick<ListedSession, "tool" | "startedTools">;
 
-const iconSlots = 3;
-
 const listed = new Intl.ListFormat(undefined, { type: "conjunction" });
 
 export function otherProviders<M>(h: Html.H<M>, { tool, startedTools }: Family) {
@@ -18,7 +16,6 @@ export function otherProviders<M>(h: Html.H<M>, { tool, startedTools }: Family) 
     return false;
   }
 
-  const drawn = others.length > iconSlots ? others.slice(0, iconSlots - 1) : others;
   const names = `Also used ${listed.format(others.map((other) => agentNames[other]))}`;
 
   return h.span
@@ -27,13 +24,7 @@ export function otherProviders<M>(h: Html.H<M>, { tool, startedTools }: Family) 
     .class("relative z-[1] inline-flex shrink-0 items-center gap-1 align-middle leading-none")
     .children(
       h.span.class("sr-only").children(` ${names}`),
-      drawn.map((other) => AgentIcon(h, other, "size-3.5").key(other)),
-      drawn.length < others.length &&
-        h.span
-          .key("more")
-          .attr("aria-hidden", "true")
-          .class("text-xs tabular-nums")
-          .children(`+${others.length - drawn.length}`),
+      others.map((other) => AgentIcon(h, other, "size-3.5").key(other)),
     );
 }
 
