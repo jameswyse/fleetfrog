@@ -6,7 +6,14 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { checkout, fleet, machine, repository } from "#/features/actions/testActionTargets.ts";
+import { IsResultShown, resultAttribute } from "#/features/actions/shownResult.ts";
+import {
+  checkout,
+  featureCheckout,
+  fleet,
+  machine,
+  repository,
+} from "#/features/actions/testActionTargets.ts";
 import { FileUpload } from "#/features/library/adding/FileUpload.ts";
 import {
   CurrentPreferences,
@@ -22,7 +29,14 @@ import { Hub, LiveFleet, LiveRuns, type HubState } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
-import { BatchId, type ActionBatch, type RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
+import {
+  BatchId,
+  RunId,
+  type ActionBatch,
+  type ActionRun,
+  type RunsSnapshot,
+} from "@fleetfrog/protocol/domain/activity";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { defaultAuthSettings, UserId, type Role } from "@fleetfrog/protocol/domain/user";
@@ -60,7 +74,10 @@ const dashboard = Effect.fnUntraced(function* (
     latest: [],
   });
 
+  let isOnPage = (_: Locator.Locator) => false;
+
   const services = Layer.mergeAll(
+    Layer.succeed(IsResultShown, (id) => isOnPage(Locator.attr(resultAttribute, id))),
     Router.memory({ ...routing, url: AppRoute.print(route) }),
     Layer.mock(OwnerClient, {}),
     FetchHttpClient.layer,
@@ -87,6 +104,7 @@ const dashboard = Effect.fnUntraced(function* (
 
   const context = yield* Layer.build(services);
   const play = yield* HtmlPlay.make(App, { route, hash: "" }).pipe(Effect.provide(context));
+  isOnPage = (locator) => play.root.query(locator) !== undefined;
 
   if (route._tag === "Authentication") {
     const auth = yield* Queue.take(requests);
@@ -248,7 +266,12 @@ const slowFetch = Effect.fnUntraced(function* (
   {
     from = AppRoute.Repositories(),
     batches = [batch.id],
-  }: { readonly from?: AppRoute; readonly batches?: ReadonlyArray<BatchId> } = {},
+    actions = [],
+  }: {
+    readonly from?: AppRoute;
+    readonly batches?: ReadonlyArray<BatchId>;
+    readonly actions?: ReadonlyArray<ActionRun>;
+  } = {},
 ) {
   const app = yield* dashboard(from, signedIn("admin"));
   const active = { ...batch, ...started };
@@ -261,7 +284,12 @@ const slowFetch = Effect.fnUntraced(function* (
   yield* app.settle;
 
   const finish = Effect.fnUntraced(function* (counts: Partial<ActionBatch["counts"]>) {
-    yield* SubscriptionRef.update(app.runs, (r) => ({ ...r, activeBatches: [] }));
+    yield* SubscriptionRef.update(app.runs, (r) => ({
+      ...r,
+      activeBatches: [],
+      latest: actions,
+    }));
+
     yield* app.settle;
 
     const reads = (yield* Queue.clear(app.requests)).filter(({ tag }) => tag === "WatchBatch");
@@ -279,7 +307,7 @@ const slowFetch = Effect.fnUntraced(function* (
               finishedAt: active.requestedAt,
               counts: { ...active.counts, Running: 0, ...counts },
             },
-            runs: [],
+            runs: actions.map((run) => ({ run, output: [] })),
           },
         ],
       });
@@ -325,67 +353,119 @@ test(
   ),
 );
 
-const panel = (shown: { readonly path?: string; readonly tab?: "about" } = {}) =>
-  AppRoute.Repositories({ search: { repo: repository.key, machine: machine.id, ...shown } });
-
-const onCheckout: Partial<ActionBatch> = {
-  kind: "Pull",
-  scope: {
-    _tag: "Checkout",
-    machineName: "Studio",
-    repositoryName: repository.label,
-    path: checkout.path,
-  },
+const mini = {
+  ...machine,
+  id: MachineId.make("cccccccc-0000-4000-8000-000000000000"),
+  customName: "mini",
 };
+
+const origin = "https://github.com/acme/shop";
+
+const cloneable = {
+  ...repository,
+  checkouts: repository.checkouts.map((entry) => ({
+    ...entry,
+    checkout: { ...entry.checkout, originUrl: origin },
+  })),
+};
+
+const failed = (
+  target: Pick<ActionRun, "path" | "request"> & { readonly machineId?: MachineId },
+): ActionRun => ({
+  id: RunId.make(crypto.randomUUID()),
+  batchId: batch.id,
+  machineId: machine.id,
+  machineName: "studio",
+  repositoryKey: repository.key,
+  repositoryName: repository.name,
+  state: {
+    _tag: "Finished",
+    startedAt: machine.pairedAt,
+    finishedAt: machine.pairedAt,
+    outcome: { _tag: "Failed", message: "Access denied" },
+  },
+  ...target,
+});
+
+const pullOf = (path: string) =>
+  failed({ path, request: { _tag: "Pull", path, repositoryKey: repository.key } });
+
+const cloneToMini = failed({
+  machineId: mini.id,
+  path: "/work/shop",
+  request: {
+    _tag: "Clone",
+    url: origin,
+    destination: "/work/shop",
+  },
+});
+
+const panel = (shown: { readonly machine?: MachineId; readonly tab?: "about" } = {}) =>
+  AppRoute.Repositories({ search: { repo: repository.key, machine: machine.id, ...shown } });
 
 const anyResult = HtmlLocator.role("button", { name: "Dismiss" });
 
-for (const { who, started, from, to, shown } of [
+for (const { who, actions, on, reported } of [
   {
-    who: "someone whose panel still shows the checkout",
-    started: onCheckout,
-    from: panel(),
-    to: panel(),
-    shown: false,
+    who: "someone whose panel shows how the pull ended",
+    actions: [pullOf(checkout.path)],
+    on: panel(),
+    reported: false,
   },
   {
-    who: "someone who opened another checkout",
-    started: onCheckout,
-    from: panel(),
-    to: panel({ path: "/somewhere/else" }),
-    shown: true,
+    who: "someone whose panel shows why the clone failed",
+    actions: [cloneToMini],
+    on: panel({ machine: mini.id }),
+    reported: false,
   },
   {
     who: "someone who opened the panel's About tab",
-    started: onCheckout,
-    from: panel(),
-    to: panel({ tab: "about" }),
-    shown: true,
+    actions: [pullOf(checkout.path)],
+    on: panel({ tab: "about" }),
+    reported: true,
+  },
+  {
+    who: "someone whose panel shows another worktree",
+    actions: [pullOf(featureCheckout.path)],
+    on: panel(),
+    reported: true,
+  },
+  {
+    who: "someone whose panel shows another machine",
+    actions: [cloneToMini],
+    on: panel(),
+    reported: true,
+  },
+  {
+    who: "someone whose panel shows only one of the repositories",
+    actions: [pullOf(checkout.path), pullOf(featureCheckout.path)],
+    on: panel(),
+    reported: true,
   },
   {
     who: "someone who stayed on Repos, which only shows running work",
-    started: {},
-    from: AppRoute.Repositories(),
-    to: AppRoute.Repositories(),
-    shown: true,
-  },
-  {
-    who: "someone who fetched a group beside an open panel",
-    started: {},
-    from: panel(),
-    to: panel(),
-    shown: true,
+    actions: [pullOf(checkout.path)],
+    on: AppRoute.Repositories(),
+    reported: true,
   },
 ]) {
   test(
-    `a result ${shown ? "reaches" : "isn't repeated to"} ${who}`,
+    `a result ${reported ? "reaches" : "isn't repeated to"} ${who}`,
     testEffect(() =>
       Effect.gen(function* () {
-        const { play, router, settle, finish } = yield* slowFetch(started, { from });
-        yield* router.navigate(AppRoute.print(to));
+        const { play, hubState, settle, finish } = yield* slowFetch({}, { from: on, actions });
+
+        yield* SubscriptionRef.update(hubState, (hub) => ({
+          ...hub,
+          snapshot: {
+            fleet: { ...fleet, machines: [machine, mini], repositories: [cloneable] },
+            receivedAt: machine.pairedAt,
+          },
+        }));
+
         yield* settle;
-        yield* finish({ Failed: 1 });
-        assert.equal(play.root.query(anyResult) !== undefined, shown);
+        yield* finish({ Failed: actions.length });
+        assert.equal(play.root.query(anyResult) !== undefined, reported);
       }),
     ),
   );
@@ -424,28 +504,40 @@ test(
   ),
 );
 
-for (const { where, route, shown } of [
-  { where: "Running, which drops it", route: AppRoute.Running({ search: {} }), shown: true },
-  {
-    where: "a filtered audit log, which may leave it out",
-    route: AppRoute.AuditLog({ search: { outcomes: ["Cancelled"] } }),
-    shown: true,
-  },
-  {
-    where: "the audit log, which lists it",
-    route: AppRoute.AuditLog({ search: {} }),
-    shown: false,
-  },
-]) {
+test(
+  "a result reaches someone on Running, which drops the action when it ends",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, finish } = yield* slowFetch({}, { from: AppRoute.Running({ search: {} }) });
+      yield* finish({ Failed: 3 });
+      assert(play.root.query(result));
+    }),
+  ),
+);
+
+for (const listed of [true, false]) {
   test(
-    `a result ${shown ? "reaches" : "isn't repeated to"} someone on ${where}`,
+    `a result ${listed ? "isn't repeated to someone whose audit log lists it" : "reaches someone whose audit log leaves it out"}`,
     testEffect(() =>
       Effect.gen(function* () {
-        const { play, router, settle, finish } = yield* slowFetch();
-        yield* router.navigate(AppRoute.print(route));
+        const { play, requests, write, settle, finish } = yield* slowFetch(
+          {},
+          { from: AppRoute.AuditLog({ search: { outcomes: ["Failed"] } }) },
+        );
+
+        const activity = (yield* Queue.clear(requests)).find(({ tag }) => tag === "WatchActivity");
+        assert(activity);
+
+        yield* write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: activity.id,
+          values: [{ entries: listed ? [{ _tag: "Batch", batch }] : [], hasMore: false }],
+        });
+
         yield* settle;
         yield* finish({ Failed: 3 });
-        assert.equal(play.root.query(result) !== undefined, shown);
+        assert.equal(play.root.query(result) === undefined, listed);
       }),
     ),
   );

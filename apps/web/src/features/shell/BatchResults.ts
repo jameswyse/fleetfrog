@@ -6,16 +6,21 @@ import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Hub, LiveRuns } from "#/rpc/Hub.ts";
-import { ActionBatch, BatchId, type Actor } from "@fleetfrog/protocol/domain/activity";
+import {
+  ActionBatch,
+  BatchId,
+  type Actor,
+  type BatchDetail,
+} from "@fleetfrog/protocol/domain/activity";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { describeBatch, describeCounts } from "../actions/actionCopy.ts";
-import { isFiltered } from "../settings/auditLog/auditLogFilter.ts";
+import { IsResultShown } from "../actions/shownResult.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedActiveBatches: { active: Schema.Array(ActionBatch) },
   ReadResult: { batch: ActionBatch },
-  FailedToReadResult: {},
+  ResultNotNeeded: {},
   ChangedPage: {},
 });
 
@@ -24,59 +29,38 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
   success: Message,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) => (input) =>
+    Effect.gen(function* () {
+      const hub = yield* Hub;
+      const isShown = yield* IsResultShown;
+
+      const isOnPage = ({ batch, runs }: BatchDetail) =>
+        isShown(batch.id) || (runs.length > 0 && runs.every(({ run }) => isShown(run.id)));
+
+      return (input) =>
         hub
           .watch((client) => client.WatchBatch(input))
           .pipe(
             Stream.filter((result) => result._tag === "Ready" || !result.retrying),
             Stream.runHead,
             Effect.map((result) =>
-              result._tag === "Some" && result.value._tag === "Ready"
+              result._tag === "Some" &&
+              result.value._tag === "Ready" &&
+              !isOnPage(result.value.value)
                 ? Message.ReadResult({ batch: result.value.value.batch })
-                : Message.FailedToReadResult(),
+                : Message.ResultNotNeeded(),
             ),
-          ),
-    ),
+          );
+    }),
   );
 }
 
 const startedBy = (userId: UserId | null, by: Actor) =>
   by === null ? userId === null : by.userId === userId && by.viaClient === undefined;
 
-const Started = Schema.Struct({ id: BatchId, panel: Schema.NullOr(Schema.String) });
-
-function openPanel(route: AppRoute) {
-  if (route._tag !== "Repositories" && route._tag !== "Project") {
-    return null;
-  }
-
-  const { repo, machine, path = "", tab = "" } = route.search;
-
-  return repo === undefined || machine === undefined
-    ? null
-    : [AppRoute.printPath(route), repo, machine, path, tab].join("|");
-}
-
-const endsInPanel = ({ kind, scope }: ActionBatch) =>
-  scope._tag === "Checkout" || (kind === "Clone" && scope._tag === "Repository");
-
-function showsResult(route: AppRoute, { id, panel }: typeof Started.Type) {
-  if (route._tag !== "Running" && route._tag !== "AuditLog") {
-    return panel !== null && panel === openPanel(route);
-  }
-
-  const listsEverything =
-    route._tag === "AuditLog" && !isFiltered(route.search) && route.search.before === undefined;
-
-  return listsEverything || route.search.batch === id;
-}
-
 export const BatchResults = Html.component({
   name: "BatchResults",
   props: Schema.Struct({ route: AppRoute, userId: Schema.NullOr(UserId) }),
-  model: Schema.Array(Started),
+  model: Schema.Array(BatchId),
   message: Message,
   reads: { toasts: ToastProvider },
   queries: {
@@ -96,23 +80,11 @@ export const BatchResults = Html.component({
       route === previous.route ? undefined : Message.ChangedPage(),
     update: {
       ChangedActiveBatches: ($, { active }) => {
-        const { route, userId } = $.props;
-        const panel = openPanel(route);
-        const isActive = ({ id }: { readonly id: BatchId }) => active.some((b) => b.id === id);
-        const finished = $.model.filter((started) => !isActive(started));
+        const own = active.filter(({ requestedBy }) => startedBy($.props.userId, requestedBy));
+        const finished = $.model.filter((id) => !active.some((batch) => batch.id === id));
 
-        const added = active.filter(
-          ({ id, requestedBy }) =>
-            startedBy(userId, requestedBy) && !$.model.some((started) => started.id === id),
-        );
-
-        return $.set([
-          ...$.model.filter(isActive),
-          ...added.map((batch) => ({ id: batch.id, panel: endsInPanel(batch) ? panel : null })),
-        ]).run(
-          ...finished
-            .filter((started) => !showsResult(route, started))
-            .map(({ id }) => ReadResult.make({ batchId: id })),
+        return $.set(own.map(({ id }) => id)).run(
+          ...finished.map((batchId) => ReadResult.make({ batchId })),
         );
       },
       ReadResult: ($, { batch }) => {
@@ -136,7 +108,7 @@ export const BatchResults = Html.component({
           },
         });
       },
-      FailedToReadResult: ($) => $.model,
+      ResultNotNeeded: ($) => $.model,
       ChangedPage: ($) => {
         const { route } = $.props;
 

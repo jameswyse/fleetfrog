@@ -13,6 +13,7 @@ import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { ready, submission } from "../actions/ActionForm.ts";
+import { showsResult } from "../actions/shownResult.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { LiveBatch } from "../settings/auditLog/liveActivity.ts";
 import { Inspections, InspectWorktrees } from "./InspectWorktrees.ts";
@@ -182,7 +183,10 @@ export const CleanUpWorktreesDialog = Html.component({
           h.div.class("space-y-4 text-sm").children(
             batchId === null && reviewList(h, machineLabel(h.props.machine), review),
             h.div
-              .attr("role", "status")
+              .attrs({
+                role: "status",
+                ...(batchId !== null && snapshot?._tag !== "Failed" && showsResult(batchId)),
+              })
               .children(
                 running &&
                   h.p
