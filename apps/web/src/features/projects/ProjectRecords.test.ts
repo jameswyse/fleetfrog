@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { listing, savedFile, savedItem } from "../library/testLibrary.ts";
-import { orchard, sessionHubWithLibrary, snapshot } from "../sessions/testSessions.ts";
+import { orchard, pumpSession, sessionHubWithLibrary, snapshot } from "../sessions/testSessions.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
 import { testRecord } from "./testProjects.ts";
 import { openProjectTab } from "./testProjectTab.ts";
@@ -325,6 +325,28 @@ test(
       const { play } = yield* open([current, earlier], [], { record: earlier.recordId });
       yield* play.expect(chosen).toHaveText(/Revision seven fits.*Revision six fits/su);
       assert.equal(play.root.all(rows).length, 2);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a record's session link opens where the record was saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const saved = testRecord("Revision seven fits", {
+        source: {
+          session: pumpSession,
+          title: "Fit the pump",
+          tool: "codex",
+          machine: "bench",
+          from: 42,
+          numbering: 1,
+        },
+      });
+
+      const { play } = yield* open([saved]);
+      const link = play.root.get(HtmlLocator.role("link", { name: "Fit the pump" }));
+      assert.match(String(link.attrs?.href), /[?&]at=42&numbering=1\b/);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

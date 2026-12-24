@@ -17,6 +17,10 @@ const decodeSessions = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId })),
 );
 
+export function comparedKind(sql: Sql, event: string) {
+  return sql`case ${sql(event)}.kind when 'compaction' then 'user' else ${sql(event)}.kind end`;
+}
+
 export function latestCopy(sql: Sql, reader: HistoryReader, session: string) {
   return reader.projects === "all"
     ? sql`${sql(session)}.copy_of`
@@ -53,7 +57,7 @@ const isLaterCopy = (sql: Sql, reader: HistoryReader) =>
 export function inNoLaterCopy(sql: Sql, reader: HistoryReader) {
   return sql`not exists(
     select 1 from retained_history_sessions other cross join history_events f
-    where ${isLaterCopy(sql, reader)} and f.kind=e.kind and f.body=e.body
+    where ${isLaterCopy(sql, reader)} and ${comparedKind(sql, "f")}=${comparedKind(sql, "e")} and f.body=e.body
   )`;
 }
 

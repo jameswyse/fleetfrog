@@ -1130,6 +1130,8 @@ pub enum HistoryPositions {
         positions: Vec<Option<HistoryPosition>>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         activity: Option<Vec<Option<ActivityPosition>>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        events: Option<u32>,
     },
     Denied,
     Unavailable,

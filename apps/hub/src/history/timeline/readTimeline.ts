@@ -105,7 +105,7 @@ export const readTimeline = Effect.fnUntraced(function* (
   { session, order, after, limit = historyPageSize }: HistoryRead["Timeline"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const { tool, latest } = yield* openSession(reader, session);
+  const { tool, latest, numbering } = yield* openSession(reader, session);
   const { prompts, runs, totals } = yield* measurePrompts(reader, session);
 
   const recordings = [session, ...(yield* readEarlierCopies(reader, session))];
@@ -172,6 +172,7 @@ export const readTimeline = Effect.fnUntraced(function* (
     prompts: page,
     after: from + limit < ordered.length ? (page.at(-1)?.ordinal ?? null) : null,
     latest,
+    ...(numbering !== undefined && { numbering }),
     earlierCopies: [],
   } satisfies SessionTimeline;
 });

@@ -595,8 +595,13 @@ test(
         outcome: "finished",
       } as const;
 
-      const compaction = (key: string) =>
-        ({ kind: "compaction", key, at: minute(3), trigger: "requested" }) as const;
+      const compaction = (key: string, second: number) =>
+        ({
+          kind: "compaction",
+          key,
+          at: minute(3).replace("00.000", `0${second}.000`),
+          trigger: "requested",
+        }) as const;
 
       const nextTurn = {
         kind: "turn",
@@ -608,39 +613,43 @@ test(
 
       yield* upload({
         events: [...compacted, said("user", 4)],
-        rows: [before, { ...compaction("failing"), event: 3 }, { ...nextTurn, outcome: "failed" }],
+        rows: [
+          before,
+          { ...compaction("failing", 1), event: 3 },
+          { ...nextTurn, outcome: "failed" },
+        ],
       });
       yield* upload({
         events: [...compacted, said("user", 4), said("assistant", 5)],
-        rows: [before, { ...compaction("unfinished"), event: 3 }],
+        rows: [before, { ...compaction("unfinished", 2), event: 3 }],
       });
-      yield* upload({ events: compacted, rows: [compaction("unplaced")] });
+      yield* upload({ events: compacted, rows: [compaction("unplaced", 3)] });
       yield* upload({
         events: [...compacted, said("user", 4)],
-        rows: [before, { ...compaction("unanswered"), event: 3 }],
+        rows: [before, { ...compaction("unanswered", 4), event: 3 }],
       });
       yield* upload({
         events: [...compacted, said("assistant", 3), said("user", 4), said("assistant", 5)],
         rows: [
           before,
-          { ...compaction("unrecorded"), event: 3 },
+          { ...compaction("unrecorded", 5), event: 3 },
           { ...nextTurn, event: 5, outcome: "finished" },
         ],
       });
 
-      for (const [key, ending] of [
-        ["copied", []],
-        ["copied-while-answering", [said("user", 4)]],
+      for (const [key, second, ending] of [
+        ["copied", 6, []],
+        ["copied-while-answering", 7, [said("user", 4)]],
       ] as const) {
         const original = yield* upload({
           events: [...compacted, ...ending],
-          rows: [before, { ...compaction(key), event: 3 }],
+          rows: [before, { ...compaction(key, second), event: 3 }],
         });
 
         yield* upload({
           events: [...compacted, said("user", 4), said("assistant", 5)],
           rows: [
-            { ...compaction(key), event: 3 },
+            { ...compaction(`${key}-again`, second), event: 3 },
             { ...nextTurn, outcome: "finished" },
           ],
           place: { forkedFrom: original.native },
@@ -654,6 +663,84 @@ test(
             next: { finished: 2, interrupted: 0, failed: 1, unknown: 4, none: 0 },
           },
         },
+      });
+    }),
+  ),
+);
+
+test(
+  "a client learns how a compaction carried on only from copies it can read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader, editor, create, owner, rpc, project } = yield* countedHub;
+      yield* create(randomUUID(), editor.client, "remote:example.test/hidden");
+
+      const events = [
+        said("user", 0),
+        said("assistant", 1),
+        said("user", 3, "This session continues an earlier one"),
+      ];
+
+      const compaction = { kind: "compaction", at: minute(3), event: 3 } as const;
+      const original = yield* upload({ events, rows: [{ ...compaction, key: "compacted" }] });
+
+      yield* upload({
+        events: [...events, said("user", 4), said("assistant", 5)],
+        rows: [
+          { ...compaction, key: "compacted-again" },
+          { kind: "turn", key: "next", at: minute(4), event: 4, outcome: "finished" },
+        ],
+        place: {
+          forkedFrom: original.native,
+          repository: { _tag: "Remote", host: "example.test", path: "hidden" },
+        },
+      });
+
+      assert.match(yield* countTurns(reader.client), {
+        total: { compactions: { count: 1, next: { finished: 1, none: 0 } } },
+      });
+
+      const narrow = { _tag: "Update", id: reader.id, label: "Planner", historyRead: true };
+      const change = { ...narrow, revision: 2, projects: [project] };
+      assert.equal((yield* rpc(owner, change)).outcome, "Success");
+
+      assert.match(yield* countTurns(reader.client), {
+        total: { turns: 0, compactions: { count: 1, next: { finished: 0, none: 1 } } },
+      });
+    }),
+  ),
+);
+
+test(
+  "a Codex turn copied without its start counts once, on the day it first ended",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader } = yield* countedHub;
+
+      const recording = (day: number) => {
+        const ended = `2026-06-${day}T10:00:00.000Z`;
+
+        return {
+          tool: "codex",
+          events: [
+            said("user", 0),
+            line({ ...common, at: ended, kind: "assistant", body: "The pond leaks." }),
+          ],
+          rows: [{ kind: "turn", key: "turn", until: ended, outcome: "failed" }],
+        } as const;
+      };
+
+      const original = yield* upload(recording(11));
+      yield* upload({ ...recording(13), place: { forkedFrom: original.native } });
+
+      const { total, groups } = yield* countTurns(reader.client, { by: "day" });
+      assert.equal(total.turns, 1);
+      assert.match(
+        groups.filter(({ turns }) => turns > 0),
+        [{ id: "2026-06-11", failed: 1 }],
+      );
+      assert.match(yield* countTurns(reader.client, { from: "2026-06-13" }), {
+        total: { turns: 0 },
       });
     }),
   ),

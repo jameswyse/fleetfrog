@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import {
   ActivityPosition,
+  eventVersion,
   HistoryActivity,
   HistoryActivityReply,
   HistoryBatch,
@@ -20,13 +21,14 @@ import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
-import { detachActivity, saveActivity } from "./activity/saveActivity.ts";
+import { saveActivity } from "./activity/saveActivity.ts";
 import { joinConversation } from "./conversationProject.ts";
 import { lockCollectionOwner } from "./lockCollectionOwner.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
 import { receiptKeys } from "./receiptSources.ts";
 import { hubSessionId } from "./recordingId.ts";
+import { TranscriptReplacer } from "./replacements/transcriptReplacer.ts";
 import { SearchIndexer } from "./searchIndexer.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
@@ -42,21 +44,41 @@ const unavailable = HistoryReply.cases.Unavailable.make({});
 const empty = { pieces: 0, chain: "" };
 const position = (value: HistoryPosition) => HistoryReply.cases.Position.make({ position: value });
 
-const StoredSession = Schema.Struct({
-  ...HistoryPosition.fields,
-  session: SessionId,
-  purged: Schema.Boolean,
-  elsewhere: Schema.Boolean,
-});
+const unread = { reader: 0, events: 0, rows: 0, chain: "" };
 
 const decodeStored = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ ...StoredSession.fields, activity: ActivityPosition })),
+  Schema.Array(
+    Schema.Struct({
+      ...HistoryPosition.fields,
+      session: SessionId,
+      purged: Schema.Boolean,
+      elsewhere: Schema.Boolean,
+      activity: ActivityPosition,
+      replacement: Schema.NullOr(HistoryPosition),
+    }),
+  ),
 );
+
+const decodeCollecting = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ replacing: Schema.Boolean })),
+);
+
+const transcripts = {
+  progress: "history_sessions",
+  events: "history_events",
+  parts: "history_parts",
+} as const;
+
+const replacements = {
+  progress: "history_replacements",
+  events: "history_replacement_events",
+  parts: "history_replacement_parts",
+} as const;
 
 const decodeProgress = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
-      ...StoredSession.fields,
+      ...HistoryPosition.fields,
       events: Count,
       target: Count,
       pending: Count,
@@ -112,10 +134,11 @@ const readPositions = Effect.fnUntraced(function* (
       h.machine is distinct from ${machine} as elsewhere,
       json_build_object('reader',h.activity_reader,'events',h.activity_events,
         'rows',h.activity_rows,'chain',h.activity_chain)
-        as activity
-    from history_sessions h where h.owner=${owner} and ${sql.in("h.session", ids)}`.pipe(
-    Effect.flatMap(decodeStored),
-  );
+        as activity,
+      case when r.session is not null
+        then json_build_object('pieces',r.pieces,'chain',r.chain) end as replacement
+    from history_sessions h left join history_replacements r using(owner,session)
+    where h.owner=${owner} and ${sql.in("h.session", ids)}`.pipe(Effect.flatMap(decodeStored));
 
   const bySession = new Map(stored.map((row) => [row.session, row]));
 
@@ -123,17 +146,22 @@ const readPositions = Effect.fnUntraced(function* (
     const row = bySession.get(id);
 
     if (row === undefined) {
-      return { transcript: empty, activity: { reader: 0, events: 0, rows: 0, chain: "" } };
+      return { transcript: empty, activity: unread };
     }
 
-    return row.purged || row.elsewhere
-      ? { transcript: null, activity: null }
+    if (row.purged || row.elsewhere) {
+      return { transcript: null, activity: null };
+    }
+
+    return row.replacement
+      ? { transcript: row.replacement, activity: unread }
       : { transcript: { pieces: row.pieces, chain: row.chain }, activity: row.activity };
   });
 
   return HistoryPositions.cases.Positions.make({
     positions: stands.map(({ transcript }) => transcript),
     activity: stands.map(({ activity }) => activity),
+    events: eventVersion,
   });
 });
 
@@ -187,7 +215,23 @@ const restart = Effect.fnUntraced(function* (
       on conflict do nothing`;
   }
 
-  const place = { machine, target, subagent, parent, folder: origin.folder };
+  const read = {
+    target,
+    parent,
+    folder: origin.folder,
+    repository: origin.repository && repositoryKey(origin.repository),
+  };
+
+  yield* sql`delete from history_replacements where owner=${owner} and session=${session}`;
+
+  const collected = yield* sql`select 1 from history_sessions
+    where owner=${owner} and session=${session} and events>0`;
+
+  if (collected.length > 0) {
+    yield* sql`insert into history_replacements ${sql.insert({ owner, session, ...read })}`;
+
+    return undefined;
+  }
 
   const copiedFrom = tool === "claude-code" ? forkedFrom : null;
 
@@ -206,32 +250,17 @@ const restart = Effect.fnUntraced(function* (
     fork_seen_at: forkedFrom ? "now" : null,
     source_tool: sourceTool,
     source_session: sourceSession,
-    ...place,
-    repository: origin.repository && repositoryKey(origin.repository),
+    machine,
+    subagent,
+    ...read,
   })} on conflict(owner,session) do update set ${sql.update({
-    ...place,
+    ...read,
     pieces: 0,
     chain: "",
-    events: 0,
-    read_events: 0,
-    compared_events: 0,
     pending: 0,
-    started_at: null,
-    active_at: null,
-    prompts: 0,
-    title: null,
-    reply: null,
-    activity_reader: 0,
-    activity_events: 0,
-    activity_rows: 0,
-    activity_chain: "",
-  })},repository=case
-      when excluded.folder is not distinct from history_sessions.folder
-      then coalesce(history_sessions.repository,excluded.repository)
-      else excluded.repository end`;
+  })}`;
 
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
-  yield* detachActivity(owner, session);
 
   yield* matchSession(owner, session);
   yield* joinConversation(owner, session);
@@ -255,16 +284,27 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     yield* restart(machine, owner, session, batch);
   }
 
-  const [row] = yield* sql`select h.session,h.pieces,h.chain,h.purged,h.events,h.target,h.pending,
-      h.machine is distinct from ${machine} as elsewhere,h.prompts,h.reply,
-      ${isoTime(sql, sql`h.started_at`)} as "startedAt",
-      ${isoTime(sql, sql`h.active_at`)} as "activeAt"
-    from history_sessions h where h.owner=${owner} and h.session=${session} for update`.pipe(
+  const [collecting] = yield* sql`select exists(
+        select 1 from history_replacements r where r.owner=h.owner and r.session=h.session
+      ) as replacing
+    from history_sessions h
+    where h.owner=${owner} and h.session=${session} and h.machine=${machine} and not h.purged
+    for update`.pipe(Effect.flatMap(decodeCollecting));
+
+  const tables = collecting?.replacing ? replacements : transcripts;
+
+  const [row] = yield* sql`select pieces,chain,events,target,pending,prompts,reply,
+      ${isoTime(sql, sql`started_at`)} as "startedAt",${isoTime(sql, sql`active_at`)} as "activeAt"
+    from ${sql(tables.progress)} where owner=${owner} and session=${session}`.pipe(
     Effect.flatMap(decodeProgress),
   );
 
-  if (!row || row.purged || row.elsewhere) {
+  if (!collecting) {
     return held;
+  }
+
+  if (!row) {
+    return unavailable;
   }
 
   const start = batch._tag === "Start" ? empty : batch.position;
@@ -306,7 +346,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
 
     if (events.length === 0 && row.pending > 0) {
       const [stored] = yield* sql`with taken as (
-          delete from history_parts where owner=${owner} and session=${session} returning piece,data
+          delete from ${sql(tables.parts)} where owner=${owner} and session=${session} returning piece,data
         ) select coalesce(string_agg(data,'' order by piece),'') as prefix from taken`.pipe(
         Effect.flatMap(
           Schema.decodeUnknownEffect(Schema.Array(Schema.Struct({ prefix: Schema.String }))),
@@ -369,7 +409,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
       };
     });
 
-    yield* sql`insert into history_events as e ${sql.insert(rows)}
+    yield* sql`insert into ${sql(tables.events)} as e ${sql.insert(rows)}
       on conflict(owner,session,ordinal) do update
       set kind=excluded.kind,body=excluded.body,prompt=excluded.prompt,details=excluded.details,
           record_receipts=excluded.record_receipts
@@ -380,14 +420,14 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
   if (Array.isArrayNonEmpty(parts)) {
     const first = end.pieces - parts.length + 1;
 
-    yield* sql`insert into history_parts ${sql.insert(
+    yield* sql`insert into ${sql(tables.parts)} ${sql.insert(
       Array.map(parts, (data, index) => ({ owner, session, piece: first + index, data })),
     )}`;
   }
 
   const summary = summarise(row, events);
 
-  yield* sql`update history_sessions set ${sql.update({
+  yield* sql`update ${sql(tables.progress)} set ${sql.update({
     ...end,
     target,
     pending,
@@ -396,6 +436,7 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
     active_at: summary.activeAt,
     prompts: summary.prompts,
     reply: summary.reply,
+    ...(tables === replacements && { updated_at: "now" }),
   })} where owner=${owner} and session=${session}`;
 
   return position(end);
@@ -445,6 +486,7 @@ export class HistoryIngest extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const auth = yield* AuthSettingsStore;
       const indexer = yield* SearchIndexer;
+      const replacer = yield* TranscriptReplacer;
       const permits = yield* Semaphore.make(2);
 
       const transact = <A, E>(
@@ -485,6 +527,7 @@ export class HistoryIngest extends Context.Service<
             }
 
             return yield* transact(append(machine, batch)).pipe(
+              Effect.tap(() => replacer.finish(machine, hubSessionId(batch.tool, batch))),
               Effect.tap(() => indexer.textAdded(textBytes(batch))),
             );
           },
@@ -520,5 +563,5 @@ export class HistoryIngest extends Context.Service<
         ),
       });
     }),
-  ).pipe(Layer.provide(SearchIndexer.layer));
+  ).pipe(Layer.provide([SearchIndexer.layer, TranscriptReplacer.layer]));
 }

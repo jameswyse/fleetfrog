@@ -98,7 +98,7 @@ function writeGrokSession(home: string, folder: string, index: number) {
     pragma wal_autocheckpoint=0;
     create table agents(agent_id text primary key, name text, workspace_ref text, created_at text, updated_at text);
     create table runs(agent_id text, run_id text primary key, turn_number integer, model text, started_at text, finished_at text, usage_json text, result text);
-    create table run_events(run_id text, seq integer, payload_json text);
+    create table run_events(run_id text, seq integer, payload_json text, created_at text);
   `);
   database
     .prepare("insert into agents values (?, 'Lemon harvest', ?, ?, ?)")
@@ -109,9 +109,9 @@ function writeGrokSession(home: string, folder: string, index: number) {
   database
     .prepare(
       `with recursive event(seq) as (select 1 union all select seq + 1 from event where seq < 350)
-        insert into run_events select ?, seq, ? from event`,
+        insert into run_events select ?, seq, ?, ? from event`,
     )
-    .run(`run-${id}`, prose(index, 4_000));
+    .run(`run-${id}`, prose(index, 4_000), at);
 
   const finishedAt = new Date(start);
 

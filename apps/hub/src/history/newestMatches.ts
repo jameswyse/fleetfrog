@@ -24,7 +24,7 @@ const millisPerLimit = 500;
 const longestWithMatches = 1500;
 const longestWithoutMatches = 5000;
 
-const Match = Schema.Struct({ session: SessionId, ordinal: Schema.Int });
+const Match = Schema.Struct({ session: SessionId, ordinal: Schema.Int, numbering: Schema.Int });
 type Match = typeof Match.Type;
 
 const decodeMatches = Schema.decodeUnknownEffect(Schema.Array(Match));
@@ -61,9 +61,12 @@ export function listedAfter(
     : sql`(${at} is null and ${next})`;
 }
 
-export function matchRows(sql: Sql, matches: readonly Match[]) {
-  return sql`unnest(${matches.map(({ session }) => session)}::uuid[],
-    ${matches.map(({ ordinal }) => ordinal)}::integer[])`;
+export function matchRows(sql: Sql, owner: UserId, matches: readonly Match[]) {
+  return sql`(select session,ordinal
+    from unnest(${matches.map(({ session }) => session)}::uuid[],
+      ${matches.map(({ ordinal }) => ordinal)}::integer[],
+      ${matches.map(({ numbering }) => numbering)}::integer[]) found(session,ordinal,numbering)
+    join retained_history_sessions s using(session,numbering) where s.owner=${owner})`;
 }
 
 interface Searched {
@@ -105,8 +108,8 @@ const matchesWithin = Effect.fnUntraced(function* (
       )} and ${containsText(sql, text)}`,
   );
 
-  return yield* sql`select session,ordinal from (
-      select s.session,s.${sql(orderedBy[order])},e.ordinal,row_number() over (partition by s.session order by e.ordinal) as place
+  return yield* sql`select session,ordinal,numbering from (
+      select s.session,s.numbering,s.${sql(orderedBy[order])},e.ordinal,row_number() over (partition by s.session order by e.ordinal) as place
       from (${sql.join(" union all ", false)(lookups)}) e
         join retained_history_sessions s using(owner,session)
       where s.owner=${owner} and ${remaining.events}
@@ -186,5 +189,7 @@ export const countableMatches = Effect.fnUntraced(function* (searched: Searched)
     limit: maxCountedEvents,
   });
 
-  return stoppedAfter || matches.length >= maxCountedEvents ? null : matchRows(sql, matches);
+  return stoppedAfter || matches.length >= maxCountedEvents
+    ? null
+    : matchRows(sql, searched.owner, matches);
 });

@@ -308,12 +308,13 @@ test(
   ),
 );
 
+const notice = line({ ...common, at: time(6), kind: "system", body: "Interrupted" });
+
 const interrupted = Effect.gen(function* () {
   const hub = yield* recordings;
   const { record } = hub;
   const lost = prompt("Check the heron nest");
   const older = yield* record([...turns(2), lost]);
-  const notice = line({ ...common, at: time(6), kind: "system", body: "Interrupted" });
   const newer = yield* record([...turns(2), lost, notice], { from: older });
   const latest = yield* record(turns(3), { from: newer });
 
@@ -345,6 +346,46 @@ test(
       assert.match((yield* client("Search", { ...search, session: older.id })).hits, [
         { session: older.id, ordinal: 9 },
       ]);
+    }),
+  ),
+);
+
+test(
+  "what only an earlier copy holds is still named when events are added in front of it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, upload, newer, latest } = yield* interrupted;
+      const queued = line({ ...common, at: time(1), kind: "user", body: "Question 1b" });
+      const [opening = start, ...rest] = turns(2);
+
+      yield* upload([opening, queued, queued, ...rest, prompt("Check the heron nest"), notice], {
+        native: newer.native,
+      });
+
+      const { earlierCopies } = yield* reader.client("Outline", { session: latest.id });
+      assert.match(earlierCopies[0], {
+        session: newer.id,
+        onlyHere: [{ ordinal: 11, text: "Check the heron nest" }],
+      });
+    }),
+  ),
+);
+
+test(
+  "an earlier copy collected before compactions had their own kind holds nothing the latest lacks",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const summary = "This session continues an earlier one";
+      const first = yield* record([...turns(1), prompt(summary), ...turn(2)]);
+      const compaction = line({ ...common, kind: "compaction", body: summary });
+
+      const second = yield* record([...turns(1), compaction, ...turn(2), ...turn(3)], {
+        from: first,
+      });
+
+      const { earlierCopies } = yield* reader.client("Outline", { session: second.id });
+      assert.match(earlierCopies, [{ session: first.id, onlyHere: [] }]);
     }),
   ),
 );
@@ -425,7 +466,6 @@ test(
       const { client } = reader;
       const lost = prompt("Check the heron nest");
       const older = yield* record([...turns(2), lost]);
-      const notice = line({ ...common, at: time(6), kind: "system", body: "Interrupted" });
       const middle = yield* record([...turns(2), lost, notice], { from: older });
       yield* record(turns(3), { from: middle });
       const own = [reply(30, "Two eggs")];

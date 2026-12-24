@@ -7,6 +7,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
 
+import { numbered } from "../sessions/eventPlace.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import { makerName, missingNote, versionLabel } from "./libraryLabels.ts";
@@ -66,7 +67,10 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "ite
     : [
         h.a
           .attrs({
-            href: AppRoute.Session.href({ params: { session: source.session }, search }),
+            href: AppRoute.Session.href({
+              params: { session: source.session },
+              search: { ...search, at: source.from, ...numbered(source.numbering) },
+            }),
             dir: "auto",
           })
           .class("line-clamp-3 " + link)

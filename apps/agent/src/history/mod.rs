@@ -6,6 +6,7 @@ mod deepseek;
 #[cfg(test)]
 mod event_examples;
 mod grok;
+mod grok_calls;
 mod long_rows;
 mod origin;
 mod pace;
@@ -15,6 +16,7 @@ mod transcript;
 mod upload;
 
 use std::collections::{HashMap, HashSet};
+use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -36,7 +38,7 @@ use origin::{Repositories, read_origin};
 use pace::Pace;
 use record::{Record, Scan};
 use sources::{SessionFile, SessionKey};
-use transcript::{Checkpoint, read};
+use transcript::{Checkpoint, EventForm, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(15);
@@ -483,7 +485,7 @@ impl Collector {
         held: ActivityPosition,
         rereading: &mut Duration,
     ) -> Result<(), Interruption> {
-        let beginning = Checkpoint::start(file.key.tool);
+        let beginning = end.beginning(file.key.tool);
 
         if held.reader == activity::READER {
             let described = self
@@ -642,7 +644,10 @@ impl Collector {
                 Some(HistoryPositions::Positions {
                     positions,
                     activity,
+                    events,
                 }) if positions.len() == keys.len() => {
+                    self.progress.record.form = EventForm::read_by(events);
+
                     let mut activity = activity.map(Vec::into_iter);
                     let held = positions.into_iter().map(|transcript| {
                         let activity = match &mut activity {
@@ -747,10 +752,11 @@ impl Collector {
         let earlier = self.progress.record.grown_from(file).cloned();
         let stopping = self.client.stop_retries.clone();
         let scanned = file.clone();
+        let form = self.progress.record.form;
         let result = in_background(move || {
             let earlier = earlier.filter(|earlier| earlier.precedes(&scanned));
             let continued = earlier.is_some();
-            let from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool));
+            let from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool, form));
 
             read(
                 &scanned,
@@ -769,6 +775,7 @@ impl Collector {
                 self.progress.record.insert(file, scan);
                 self.progress.unsaved = true;
             }
+            Err(error) if error.kind() == io::ErrorKind::ResourceBusy => (),
             Err(_) => {
                 self.unreadable
                     .insert(file.path.clone(), (file.size, file.modified, file.changed));
@@ -801,10 +808,12 @@ impl Collector {
             return Ok(());
         }
 
-        let beginning = Checkpoint::start(file.key.tool).without_activity();
+        let beginning = end.beginning(file.key.tool).without_activity();
         let end = end.without_activity();
 
-        if (1..end.position.pieces).contains(&position.pieces) {
+        if (1..end.position.pieces).contains(&position.pieces)
+            && self.progress.record.can_resume(file, &position)
+        {
             let sent = self
                 .progress
                 .record

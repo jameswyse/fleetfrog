@@ -42,6 +42,7 @@ import { keepReadingGithub } from "../github/keepReadingGithub.ts";
 import { CallPreparer } from "../history/activity/callPreparer.ts";
 import { CopyFinder } from "../history/copies/copyFinder.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
+import { TranscriptReplacer } from "../history/replacements/transcriptReplacer.ts";
 import { SaveWriters } from "../history/saveWriters.ts";
 import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { StoredServices } from "../hubServices.ts";
@@ -270,6 +271,7 @@ function* serveInstallation(
     callPreparer: Context.get(context, CallPreparer),
     copyFinder: Context.get(context, CopyFinder),
     saveWriters: Context.get(context, SaveWriters),
+    transcriptReplacer: Context.get(context, TranscriptReplacer),
     usageCounter: Context.get(context, UsageCounter),
     machines: Context.get(context, MachineStore),
     agents: Context.get(context, AgentSessions),

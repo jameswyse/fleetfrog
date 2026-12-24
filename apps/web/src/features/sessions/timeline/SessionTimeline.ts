@@ -64,12 +64,16 @@ function selectionOf({ params, search }: TimelineRoute): RowPlace | null {
     : { session: search.subagent ?? params.session, step: search.step };
 }
 
-function select(route: TimelineRoute, place: RowPlace | null, history: "push" | "replace") {
+function select(
+  { route, numbering }: { readonly route: TimelineRoute; readonly numbering: number },
+  place: RowPlace | null,
+  history: "push" | "replace",
+) {
   const subagent = place?.session === route.params.session ? undefined : place?.session;
 
-  return Router.patchSearch(AppRoute, route, { step: place?.step, subagent }, { history }).pipe(
-    Command.asNoop,
-  );
+  const changes = { step: place?.step, subagent, numbering: numbering || undefined };
+
+  return Router.patchSearch(AppRoute, route, changes, { history }).pipe(Command.asNoop);
 }
 
 function shownSteps(
@@ -158,6 +162,7 @@ export const SessionTimeline = Html.component({
     purges: Count,
     route: TimelineRoute,
     at: Count,
+    numbering: Count,
     position: Schema.NullOr(Schema.String),
   }),
   model: Model,
@@ -212,7 +217,7 @@ export const SessionTimeline = Html.component({
         });
 
         return selected !== undefined && isWithin(selected, key)
-          ? next.run(select(route, place, "replace"))
+          ? next.run(select($.props, place, "replace"))
           : next;
       };
 
@@ -220,7 +225,7 @@ export const SessionTimeline = Html.component({
         selected === undefined || key === undefined
           ? $.model
           : $.evolve({ opened: [...open], focused: key })
-              .run(select(route, null, "replace"))
+              .run(select($.props, null, "replace"))
               .run(focusRow(key));
 
       return Message.match(message, {
@@ -230,7 +235,7 @@ export const SessionTimeline = Html.component({
 
           return key === selected?.key
             ? next
-            : next.run(select(route, place, selected === undefined ? "push" : "replace"));
+            : next.run(select($.props, place, selected === undefined ? "push" : "replace"));
         },
         Pressed: ({ key, name }) => {
           const index = shown.findIndex((row) => row.key === key);
@@ -270,7 +275,7 @@ export const SessionTimeline = Html.component({
 
           return row === undefined || selected === undefined || key !== $.model.focused
             ? $.model
-            : $.run(select(route, row.place, "replace"));
+            : $.run(select($.props, row.place, "replace"));
         },
         Toggled: ({ key }) => {
           const row = rows.find((candidate) => candidate.key === key);
@@ -290,7 +295,7 @@ export const SessionTimeline = Html.component({
       });
     },
     view: (h, model) => {
-      const { owner, purges, route, position } = h.props;
+      const { owner, purges, route, numbering, position } = h.props;
       const result = keepLoaded(h.queries.steps);
       const steps = AsyncResult.isSuccess(result) ? result.value : null;
       const { rows, shown, open, selected } = shownSteps(steps, model, route);
@@ -363,6 +368,7 @@ export const SessionTimeline = Html.component({
             StepDetails(h, {
               row: selected,
               opened: route.params.session,
+              numbering,
               within: openedFrom(route.search.project),
               event: { owner, purges, text: noText },
               onClose: Message.Closed(),

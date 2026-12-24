@@ -25,6 +25,7 @@ import { GithubStore } from "./github/githubStore.ts";
 import { CallPreparer } from "./history/activity/callPreparer.ts";
 import { CopyFinder } from "./history/copies/copyFinder.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
+import { TranscriptReplacer } from "./history/replacements/transcriptReplacer.ts";
 import { SaveWriters } from "./history/saveWriters.ts";
 import { SessionDescriber } from "./history/sessionDescriber.ts";
 import { ReleaseCheck } from "./installation/releaseCheck.ts";
@@ -78,6 +79,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
 
 const Requests = Layer.mergeAll(
   HistoryIngest.layer,
+  TranscriptReplacer.layer,
   SessionDescriber.layer,
   CopyFinder.layer,
   CallPreparer.layer,

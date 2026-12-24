@@ -24,18 +24,22 @@ export const ProjectsAnswer = Schema.Struct({
 
 export const locatedProblem = ["problemId", "title", "workaround", "reports", "status"] as const;
 
+const known = {
+  records: Schema.Array(ProjectRecord),
+  libraryItems: Count,
+  problems: Schema.Array(Schema.Struct(Struct.pick(ProjectProblem.fields, locatedProblem))),
+  moreProblems: Count,
+};
+
+export const ProjectAnswer = Schema.Struct({ ...Project.fields, ...known });
+
 export const LocateAnswer = Schema.Struct({
   matches: Schema.Array(
     Schema.Struct({
       ...Struct.pick(Project.fields, ["projectId", "name"]),
       links: Schema.optionalKey(Project.fields.links),
       references: Schema.optionalKey(Project.fields.references),
-      records: Schema.optionalKey(Schema.Array(ProjectRecord)),
-      libraryItems: Schema.optionalKey(Count),
-      problems: Schema.optionalKey(
-        Schema.Array(Schema.Struct(Struct.pick(ProjectProblem.fields, locatedProblem))),
-      ),
-      moreProblems: Schema.optionalKey(Count),
+      ...Struct.map(known, Schema.optionalKey),
     }),
   ),
 });
@@ -75,7 +79,12 @@ export const SessionsAnswer = Schema.Struct({
 });
 
 export const SearchAnswer = Schema.Struct({
-  hits: Schema.Array(Schema.Struct({ ...SearchResults.fields.hits.value.fields, ...place })),
+  hits: Schema.Array(
+    Schema.Struct({
+      ...Struct.omit(SearchResults.fields.hits.value.fields, ["numbering"]),
+      ...place,
+    }),
+  ),
   before: SearchResults.fields.before,
   searchedTo: SearchResults.fields.searchedTo,
 });
@@ -92,6 +101,7 @@ const SessionEvent = Schema.Struct({
     "system",
     "call",
     "result",
+    "compaction",
     "gap",
     "notice",
     "usage",
@@ -106,6 +116,7 @@ const SessionEvent = Schema.Struct({
 
 export const SessionAnswer = Schema.Struct({
   ...SessionPage.fields,
+  session: SessionPage.fields.session.mapFields(Struct.omit(["numbering"])),
   events: Schema.Array(
     Schema.Struct({
       ...SessionPage.fields.events.value.fields,

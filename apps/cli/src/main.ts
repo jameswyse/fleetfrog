@@ -24,6 +24,16 @@ function largest(field: Schema.Constraint) {
   return Predicate.isNumber(maximum) && maximum < Number.MAX_SAFE_INTEGER ? maximum : null;
 }
 
+const either = new Intl.ListFormat("en-AU", { type: "disjunction" });
+
+function choices(type: SchemaAST.AST) {
+  const options = SchemaAST.isUnion(type) ? type.types : [type];
+
+  return options.every(SchemaAST.isLiteral)
+    ? [`Use ${either.format(options.map(({ literal }) => `${literal}`))}.`]
+    : [];
+}
+
 const help = new Map<string, string>([
   ["history-session", " Without --offset, events come back whole."],
   [
@@ -73,14 +83,17 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
         ? Flag.Int(flagName)
         : Flag.String(flagName);
 
-    if (!SchemaAST.isOptional(type)) {
-      return Flag.withDescription(flag, "Required.");
-    }
-
+    const required = !SchemaAST.isOptional(type);
     const most = key === "limit" ? largest(field) : null;
-    const optional = Flag.withDefault(flag, undefined);
 
-    return most === null ? optional : Flag.withDescription(optional, `At most ${most}.`);
+    return Flag.withDescription(
+      required ? flag : Flag.withDefault(flag, undefined),
+      [
+        ...(required ? ["Required."] : []),
+        ...choices(type),
+        ...(most === null ? [] : [`At most ${most}.`]),
+      ].join(" "),
+    );
   });
 
   return Command.make(name, flags, (args) =>

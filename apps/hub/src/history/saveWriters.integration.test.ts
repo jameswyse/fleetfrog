@@ -126,6 +126,30 @@ for (const [text, written] of [
 }
 
 test(
+  "a link found from the text opens the last call that wrote it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, called, upload, record, settle, reader, project } = yield* recording;
+      yield* record();
+      const calls = [called(-8, script({ title }), "Write"), called(0, program(title))];
+
+      const from = reader
+        .client("ReadRecords", { projectId: project })
+        .pipe(Effect.map(([saved]) => [saved?.source?.from, saved?.source?.numbering]));
+
+      const native = randomUUID();
+      yield* upload([start, ...calls], { native });
+      yield* settle;
+      assert.deepEqual(yield* from, [2, 0]);
+
+      yield* upload([start, line({ ...common, kind: "user", body: "Wait" }), ...calls], { native });
+      yield* settle;
+      assert.deepEqual(yield* from, [3, 1]);
+    }),
+  ),
+);
+
+test(
   "text that isn't a tool call from shortly before the save proves nothing",
   liveEffect(() =>
     Effect.gen(function* () {

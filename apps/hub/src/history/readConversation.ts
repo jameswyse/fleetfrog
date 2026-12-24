@@ -41,6 +41,10 @@ const decodeHeaders = Schema.decodeUnknownEffect(
   ),
 );
 
+const decodeMoves = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ moves: SessionOutline.fields.moves })]),
+);
+
 const decodePrompts = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ ordinal: Schema.Int, body: Schema.String })),
 );
@@ -112,7 +116,7 @@ const describeEarlierCopies = Effect.fnUntraced(function* (
         row_number() over (partition by session order by ordinal) as position
       from onlyhere
     )
-    select s.session,s.prompts,${isoTime(sql, sql`s.active_at`)} as "activeAt",
+    select s.session,s.numbering,s.prompts,${isoTime(sql, sql`s.active_at`)} as "activeAt",
       coalesce((select json_agg(json_build_object('ordinal',p.ordinal,'text',p.text) order by p.ordinal)
         from placed p where p.session=s.session and (p.prompt or not p.prompted and p.position=1)
       ),'[]') as "onlyHere"
@@ -142,6 +146,9 @@ export const readOutline = Effect.fnUntraced(function* (
     Effect.flatMap(decodeHeaders),
   );
 
+  const [{ moves }] = yield* sql`select moves from history_sessions
+    where owner=${owner} and session=${session}`.pipe(Effect.flatMap(decodeMoves));
+
   const prompts = yield* sql`select ordinal,${promptBody(sql)} as body
     from history_events where owner=${owner} and session=${session} and prompt
     order by ordinal`.pipe(Effect.flatMap(decodePrompts));
@@ -163,6 +170,7 @@ export const readOutline = Effect.fnUntraced(function* (
 
   return {
     session: { ...header, ...about },
+    moves,
     tokens,
     cost,
     prompts: prompts.flatMap(({ ordinal, body }) => {
@@ -202,7 +210,7 @@ export const readConversation = Effect.fnUntraced(function* (
         case when e.kind='call' then ${callSummary(sql)} end as summary,
         e.body is not null as "hasSummary"
       from history_events e where e.owner=${owner} and e.session=${session} and e.ordinal>=${from}
-        and (e.kind in ('user','assistant','developer','system','call','result')
+        and (e.kind in ('user','assistant','developer','system','call','result','compaction')
           or e.ordinal=any(${compacted}::integer[]))
       order by e.ordinal limit ${entriesPerPage + 1}
     ), measured as (

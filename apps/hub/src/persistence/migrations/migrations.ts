@@ -55,6 +55,8 @@ import { bucketBackups } from "./0054_bucketBackups.ts";
 import { machineLinks } from "./0055_machineLinks.ts";
 import { preparedCalls } from "./0056_preparedCalls.ts";
 import { githubConnection } from "./0057_githubConnection.ts";
+import { unusedIndexes } from "./0058_unusedIndexes.ts";
+import { sessionReplacements } from "./0059_sessionReplacements.ts";
 import { boatConnection } from "./0060_boatConnection.ts";
 
 export const migrations = {
@@ -115,5 +117,7 @@ export const migrations = {
   "0055_machineLinks": machineLinks,
   "0056_preparedCalls": preparedCalls,
   "0057_githubConnection": githubConnection,
+  "0058_unusedIndexes": unusedIndexes,
+  "0059_sessionReplacements": sessionReplacements,
   "0060_boatConnection": boatConnection,
 };

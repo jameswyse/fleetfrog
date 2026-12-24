@@ -8,11 +8,19 @@ How the agent collects sessions and how the hub stores, matches and titles them.
 2. It reads each file from where it stopped last time. It leaves out thinking and attachments and replaces credentials it recognises. When it withholds something, it records a gap. It keeps the beginning of a text over 8 MB and says how much it omitted.
 3. It sends `HistoryBatch` requests from the [agent protocol](../../packages/protocol/src/agent/rpcs.ts), one at a time. The [pace](../../apps/agent/src/history/pace.rs) sets each batch's size from how long the last reply took, so an upload never holds up the connection for long. When the hub says it can read compressed messages, the agent compresses them with [zstd](https://github.com/facebook/zstd), so each batch holds more text. A long upload stops at the next listing and carries on from the last batch the hub confirmed.
 4. In one transaction, the hub checks the machine's owner, the tool's switch, whether the session was deleted and the expected position, then saves the events. It confirms the batch after the commit.
-5. When a file no longer continues what the hub holds, the agent sends the session again from the start, and the hub overwrites its events in place. The hub refuses a replacement with fewer events. After an append, the agent compares only the last 64 KiB of what it had read, then reads the whole file once more when the session goes quiet, to find an earlier edit.
+5. When a file no longer continues what the hub holds, the agent sends the session again from the start. The hub refuses a replacement with fewer events, and keeps the transcript it has until the [new one has arrived](#replacing-a-transcript). After an append, the agent compares only the last 64 KiB of what it had read, then reads the whole file once more when the session goes quiet, to find an earlier edit.
 
 A machine belongs to the account that created its pairing code, and so do its sessions. When two machines hold the same session, the first to upload it keeps it until that machine is removed.
 
-When you change how the agent reads or filters sessions, raise `PARSER_VERSION` in [`record.rs`](../../apps/agent/src/history/record.rs) so it reads every file again.
+When you change how the agent reads or filters sessions, raise `PARSER_VERSION` in [`record.rs`](../../apps/agent/src/history/record.rs) so it reads every file again. It sends only the sessions whose events changed.
+
+When you add an event kind or field that an older hub would refuse, raise `eventVersion` in [`history.ts`](../../packages/protocol/src/agent/history.ts). The hub sends it with the positions it holds, and [`EventForm`](../../apps/agent/src/history/transcript.rs) writes events in a form that hub can read. After the hub is updated, the agent sends the sessions that differ.
+
+## Replacing a transcript
+
+The hub saves a transcript sent again in `history_replacements` and its tables, where nothing reads it. An interrupted upload continues there. Once every event has arrived, the [transcript replacer](../../apps/hub/src/history/replacements/transcriptReplacer.ts) swaps it in with one transaction, which also marks the session's title and copies to be worked out again, and asks the agent for its activity again. Until that arrives, the activity the hub has moves with the events it describes. If the new transcript doesn't have those events at their new places, the hub stops using that activity. The hub makes one swap at a time. The upload waits up to 15 seconds for its swap, which carries on after that. A replacement that gets nothing for a day is removed.
+
+New events can push later ones along. The swap compares the two transcripts and saves [how far each part moved](../../apps/hub/src/history/replacements/findMoves.ts) in `history_sessions.moves`, a list with an entry for each time events moved. Its length is the session's `numbering`. A link includes the numbering it was made with, and [`currentOrdinal`](../../packages/protocol/src/domain/eventMoves.ts) turns its position into the current one. A link without a numbering uses the first.
 
 ## Activity
 
@@ -21,11 +29,13 @@ Beside the transcript, the agent reads how the coding agent worked: turns, respo
 - **Rows.** A row has a kind and a key from the log, such as a call ID, so sending it again replaces it. `event` points at the transcript event it describes. The agent sends a row once its facts are final.
 - **What has no row.** A row holds only what the transcript doesn't. A call whose result is in the transcript, and which finished normally, has no row. When the log doesn't say how a call went, the agent sends a row without an outcome.
 - **Position.** The agent and hub agree on how many transcript events the activity covers, how many rows have been sent and a hash of them. A row can only join the transcript the hub holds, so activity waits until the transcript is up to date.
-- **Rewritten logs.** When a session's transcript starts again, the hub removes `event` from its rows and ignores them until the agent sends them again, because the same call ID could now name a different call.
+- **Rewritten logs.** When a session's transcript starts again, the agent sends its activity again from the start. [Replacing a transcript](#replacing-a-transcript) explains what happens to the earlier rows. When the hub stops using a row, it removes `event`, because the same call ID could now name a different call.
 - **Rereading.** When you change what a reader records, raise `READER` in [`activity/mod.rs`](../../apps/agent/src/history/activity/mod.rs). The agent reads the logs again a few at a time and sends only their activity. The hub keeps the old rows until the new ones have all arrived, and keeps them for good when the log is gone.
 - **New row types.** A row type the reader doesn't know becomes an `unread` row with its name and the tool's version, and nothing else from it.
 
-Conversation, Timeline and the `history` tools ask activity whether a call failed. A call without a row succeeded when activity covers its result. Otherwise, or when its row has no outcome, the hub [guesses from the result's text](../../apps/hub/src/history/toolFailure.ts). `recorded` on a failure tells the two apart. A compaction's summary arrives as a prompt, and stops counting as one when its activity arrives.
+Conversation, Timeline and the `history` tools ask activity whether a call failed. A call without a row succeeded when activity covers its result. Otherwise, or when its row has no outcome, the hub [guesses from the result's text](../../apps/hub/src/history/toolFailure.ts). `recorded` on a failure tells the two apart.
+
+The summary a compaction leaves is a `compaction` event, which never counts as a prompt. Older agents send it as `user`, and it stops counting as a prompt when its activity arrives.
 
 `history-activity` counts calls from `history_tool_calls`, which the hub [prepares in the background](../../apps/hub/src/history/activity/callPreparer.ts) from the transcript and its activity. Changing either makes a session's rows stale, and the answer leaves it out and counts it in `uncounted` until it's prepared again. The rows don't say who can read them or which calls are copies. Each question decides both, so nobody learns that a session they can't open exists. A shell command is stored only as the name of a [program in a fixed list](../../apps/hub/src/history/activity/shellProgram.ts), because anything else could be private. When you change that list or what a row holds, add a migration that clears `calls_prepared_from`.
 
@@ -65,7 +75,7 @@ The [hub](../../apps/hub/src/history/executorCalls.ts) also looks for [Executor 
 
 The hub checks the complete cleaned result when reading a page, including when the reader opens a later part of that result. It recognises [completed responses](https://github.com/UsefulSoftwareCo/executor/blob/82cc06225e2a56a38892c08d249442578b7a91c6/packages/mcp/src/contracts/execute.ts#L202-L257) up to 512 KiB with at most 100 tool calls. This limits the extra text the hub reads from Postgres to 10 MiB per 20-event page. It skips the [Codex timing header](https://github.com/openai/codex/blob/rust-v0.179.0/codex-rs/core/src/tools/context.rs#L240-L259) when reading the response. The recording and search offsets stay unchanged.
 
-The hub reads references from unsuccessful calls and the error's call log. It ignores the returned value, approval links and diagnostic trace IDs. The agent redacts a whole result that holds a private key, including its references, before upload.
+The hub reads references from unsuccessful calls and the error's call log. It ignores the returned value, approval links and diagnostic trace IDs. The agent removes a private key from a result and keeps the text around it, including any references.
 
 ## Titles, starters and working time
 
@@ -87,7 +97,7 @@ Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sess
 
 ## What a session saved
 
-The hub links a record, a problem report or a Library version to the session whose tool result holds the save's receipt. An agent that saves from a script often hides the receipt, so [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) also looks for a tool call that wrote the same text just before the save. The view `client_saves` says what text to look for.
+The hub links a record, a problem report or a Library version to the session whose tool result holds the save's receipt. An agent that saves from a script often hides the receipt, so [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) also looks for a tool call that wrote the same text just before the save. `source.from` is the place of that result or call in the session, and `history-session` takes it as `from`. The view `client_saves` says what text to look for.
 
 A wrong link is worse than none, so keep the evidence strict. An ID alone isn't enough, because later sessions read the same item or problem, so a match on an ID also needs a word that only the saving call has. A call with no recorded time never matches, which leaves out Grok Build.
 

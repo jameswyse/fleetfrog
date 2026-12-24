@@ -173,7 +173,7 @@ test(
       yield* history.append(machineId, { ...batch, target: 3, pieces });
 
       const linked = {
-        source: { session: key.session, tool: "codex", machine: machineId },
+        source: { session: key.session, tool: "codex", machine: machineId, from: 2 },
       } as const;
 
       assert.match(yield* reader.client("LibraryItems", { ...list, machines: [machineId] }), {

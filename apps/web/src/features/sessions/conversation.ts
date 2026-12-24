@@ -17,6 +17,7 @@ import type { View } from "effect/ui";
 import type { Message, Turn } from "./sessionTurns.ts";
 
 export const conversationEvent = Html.ref("Session event", "div");
+export const conversationEvents = "section > [tabindex='-1']";
 
 const anchorClass = "scroll-mt-32 rounded-lg ";
 
@@ -126,9 +127,11 @@ export function conversationTurn<M>(
         const ordinal = ordinalOf(item);
 
         if (item.kind === "steps") {
-          return anchor(h, ordinal).children(
-            SessionSteps(h, { key: String(ordinal), props: { ...event, steps: item.steps } }),
-          );
+          return anchor(h, ordinal)
+            .attr("data-through", String(item.steps.at(-1)?.ordinal))
+            .children(
+              SessionSteps(h, { key: String(ordinal), props: { ...event, steps: item.steps } }),
+            );
         }
 
         if (item.kind === "compaction") {

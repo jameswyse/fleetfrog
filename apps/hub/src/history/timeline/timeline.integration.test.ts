@@ -285,7 +285,7 @@ test(
         totals.map(({ ordinal, cost }) => [ordinal, cost]),
         [
           [2, null],
-          [7, null],
+          [8, null],
         ],
       );
 
@@ -1092,6 +1092,7 @@ test(
       assert.deepEqual([first.prompts, first.after], [[pump, valve], 5]);
       assert.deepEqual(yield* read({ limit: 2, after: 5 }), {
         total,
+        numbering: 0,
         prompts: [thanks],
         after: null,
         latest: null,

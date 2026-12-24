@@ -158,6 +158,7 @@ export const AppRoute = Route.union({
     params: { session: SessionId },
     search: {
       at: Schema.optionalKey(BodyWindow.fields.ordinal),
+      numbering: Schema.optionalKey(Count),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
       length: Schema.optionalKey(Count.check(Schema.isLessThanOrEqualTo(maxSearchLength))),
       view: Schema.optionalKey(Schema.Literals(["timeline", "sessions"])),

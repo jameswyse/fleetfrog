@@ -6,7 +6,7 @@ use tokio::sync::mpsc;
 
 use super::super::grok;
 use super::super::sources::{SessionFile, session_file};
-use super::super::transcript::{Checkpoint, Reading, read};
+use super::super::transcript::{Checkpoint, EventForm, Reading, read};
 use super::super::upload::Ended;
 use super::upload::{ActivityUpload, Batch};
 use super::{beginning, shortened};
@@ -99,7 +99,7 @@ fn readers_record_the_activity_the_hub_is_tested_with() {
         .into_iter()
         .map(|tool| {
             let file = file(tool, &home);
-            let (facts, _) = facts_from(&file, &Checkpoint::start(tool), None);
+            let (facts, _) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);
 
             (name(tool), Value::Array(facts))
         })
@@ -136,14 +136,18 @@ fn stopping_after_any_row_and_saving_the_checkpoint_changes_nothing() {
         HistoryTool::Deepseek,
     ] {
         let file = file(tool, &home);
-        let (whole, end) = facts_from(&file, &Checkpoint::start(tool), None);
+        let (whole, end) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);
         let text = std::fs::read_to_string(&file.path).unwrap();
         let mut offset = 0;
 
         for line in text.split_inclusive('\n') {
             offset += line.len() as u64;
 
-            let (mut facts, stopped) = facts_from(&file, &Checkpoint::start(tool), Some(offset));
+            let (mut facts, stopped) = facts_from(
+                &file,
+                &Checkpoint::start(tool, EventForm::Extended),
+                Some(offset),
+            );
             let saved = serde_json::from_str(&serde_json::to_string(&stopped).unwrap()).unwrap();
             let (rest, resumed) = facts_from(&file, &saved, None);
 
@@ -176,7 +180,7 @@ fn an_upload_resumed_after_any_batch_sends_exactly_the_rest() {
 
     for tool in TOOLS {
         let file = file(tool, &home);
-        let start = Checkpoint::start(tool);
+        let start = Checkpoint::start(tool, EventForm::Extended);
         let (facts, end) = facts_from(&file, &start, None);
         let upload = |from: &Checkpoint, resume| {
             uploaded(ActivityUpload {

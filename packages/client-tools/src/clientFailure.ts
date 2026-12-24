@@ -225,7 +225,7 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
   if (reason._tag === "NoAnswer") {
     return {
       reason: reason._tag,
-      message: `The hub at ${reason.hub} couldn't answer. Check the address and that the hub is running, then try again.`,
+      message: `The hub at ${reason.hub} didn't answer. If you asked about a lot, try fewer days or add a filter. Otherwise, check the address and that the hub is running.`,
     };
   }
 

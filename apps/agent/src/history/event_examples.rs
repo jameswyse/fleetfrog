@@ -28,12 +28,15 @@ fn read_codex() -> io::Result<Vec<Value>> {
     let usage = json!({"type":"event_msg","payload":{
         "type":"token_count","info":{"total_token_usage":counts,"last_token_usage":counts}
     }});
+    let record =
+        json!({"type":"token_usage_record","payload":{"response_id":"resp_1","usage":counts}});
     let later = [
         message("developer"),
         message("system"),
         settings("default"),
         usage.clone(),
         settings("ultrafast"),
+        record,
         usage,
     ];
     let mut transcript = codex::Transcript::default();
@@ -54,9 +57,15 @@ fn read_claude() -> io::Result<Vec<Value>> {
             "cache_creation":{"ephemeral_1h_input_tokens":5}
         }
     }});
+    let queued = json!({"type":"attachment","timestamp":"2026-12-20T10:03:00.000Z","attachment":{
+        "type":"queued_command","commandMode":"prompt","prompt":"Count the plums too."
+    }});
+    let summary = json!({"type":"user","timestamp":"2026-12-20T10:04:00.000Z","isCompactSummary":true,
+        "message":{"role":"user","content":"The mango is on row 42."}
+    });
     let mut transcript = claude::Transcript::default();
     let mut events = Vec::new();
-    for row in rows(CLAUDE).chain([reply]) {
+    for row in rows(CLAUDE).chain([reply, queued, summary]) {
         transcript.visit(Some(&row), true, |event| {
             events.push(event);
             Ok(())

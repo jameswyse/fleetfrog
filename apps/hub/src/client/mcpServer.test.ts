@@ -270,6 +270,34 @@ for (const protocol of protocols) {
 }
 
 test(
+  "a link an agent is given says which reading of the session it counts events in",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, reader, url } = yield* setup;
+
+      const upload = (pieces: readonly string[]) =>
+        history.append(machineId, { ...key, position, target: pieces.length, pieces });
+
+      const queued = line({ ...common, kind: "user", body: "Check the lid too" });
+
+      yield* upload([header, correction]);
+      yield* upload([header, queued, correction]);
+
+      const { call } = yield* connect(reader.env);
+      const link = `${url}/sessions/${key.session}`;
+      const found = reply(yield* call("history-search", { text: "Corrected" }));
+      assert.match(found, {
+        hits: [{ ordinal: 2, link: `${link}?at=2&numbering=1&offset=0&length=9` }],
+      });
+      assert.equal(JSON.stringify(found).includes('"numbering"'), false);
+
+      const read = yield* call("history-session", { session: key.session, from: 2 });
+      assert.match(reply(read), { link: `${link}?at=2&numbering=1&offset=0` });
+    }),
+  ),
+);
+
+test(
   "an agent reads one long event from its search hit, then the correction after it",
   liveEffect(() =>
     Effect.gen(function* () {
