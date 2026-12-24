@@ -59,7 +59,7 @@ fleetfrog-cli problems --project-id "$project"
 
 ## Sessions and usage
 
-These need a token that can [read sessions](mcp.md#choose-what-a-client-can-do).
+These need a token that can [read sessions](mcp.md#use-a-token-instead). `plan-limits` also needs one for **All projects**.
 
 ```sh
 fleetfrog-cli history-sessions --text 'connector clearance' --from 2026-12-01

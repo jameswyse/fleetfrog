@@ -61,7 +61,7 @@ A backup can bring back people, machines and clients you've since removed, acces
 
 1. Before you start the hub, change its ports in `compose.yaml` to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, so only that machine can reach it.
 2. Start the hub and open `http://127.0.0.1:17420`. From another computer, run `ssh -L 17420:127.0.0.1:17420 <hub machine>` first.
-3. Remove people and change passwords in **Settings › Authentication › Users**, and remove machines in **Fleet**. Only the person who connected a client can remove or restrict it, in **Settings › Clients**. If one of theirs is on the list, have them do it through the tunnel in step 2, or tell them it works again until they do.
+3. Remove people and change passwords in **Settings › Authentication › Users**, and remove machines in **Fleet**. Only the person who connected a client can remove or restrict it, in **Settings › Clients**. If one of theirs is on the list, have them do it through the tunnel in step 2 before you go on.
 4. Change the ports back and run `docker compose up -d --wait`.
 
 If you can only sign in through a provider, add `http://127.0.0.1:17420/auth/oidc/callback` there as a redirect URI until you've finished.

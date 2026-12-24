@@ -114,7 +114,7 @@ Use a token for a client that can't sign in, or to limit a client to some of you
 1. Open **Settings › Clients** and choose **Create token**.
 2. Name the client and choose **All projects** or **Selected projects**.
 3. Choose **Create token**, copy it and keep it somewhere safe. You won't see it again.
-4. To let the client read sessions, choose **Edit** and turn on **Allow reading sessions**.
+4. To let the client read sessions, choose **Edit** and turn on **Allow reading sessions**. Plan limits also need **All projects**.
 
 Create a separate token for each client, so you can revoke them one at a time. The client sends it with each request:
 

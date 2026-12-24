@@ -41,7 +41,7 @@ On the hub's machine, in the folder with `compose.yaml`, get a new set-up code:
 docker compose exec hub fleetfrog-hub set-up-code
 ```
 
-Open `http://<hub machine>:7420/set-up` and enter the code with your email address and a new password. That account becomes an admin, and password sign-in turns on.
+Add `/set-up` to the address you open the dashboard with, such as `https://fleetfrog.example.com/set-up`. Enter the code with your email address and a new password. That account becomes an admin, and password sign-in turns on.
 
 ## Turn sign-in off
 
