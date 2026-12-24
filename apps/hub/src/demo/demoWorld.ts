@@ -677,11 +677,13 @@ export function sampleUsage(spec: DemoMachine, now: DateTime.Utc): SystemUsage {
 
   return {
     cpuUsedShare: latestLoad / spec.cpu.cores,
-    disk: {
-      totalBytes: spec.disk.totalGiB * gibibyte,
-      freeBytes: spec.disk.freeGiB * gibibyte,
-      purgeableBytes: spec.disk.purgeableGiB * gibibyte,
-    },
+    disks: spec.disks.map(({ name, totalGiB, freeGiB, purgeableGiB = 0 }, index) => ({
+      name,
+      holdsHome: index === 0,
+      totalBytes: totalGiB * gibibyte,
+      freeBytes: freeGiB * gibibyte,
+      purgeableBytes: purgeableGiB * gibibyte,
+    })),
     memoryUsedBytes: Math.round(
       (spec.memoryUsedGiB + wobble(7) * 0.6 + wobble(300) * 1.2) * gibibyte,
     ),

@@ -59,6 +59,7 @@ export const machine: RepositoryMachine = {
   lastStatusAt: null,
   pairedAt: at,
   usage: null,
+  diskFigure: { _tag: "AllDisks" },
   update: null,
   purpose: null,
   features: { repositories: true, sessions: true },

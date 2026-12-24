@@ -39,6 +39,7 @@ const hardware = [
   [info("linux", { kind: "laptop" }), "laptop"],
   [info("linux", { kind: "cloud", hypervisor: "KVM" }), "vm"],
   [info("linux", { kind: "cloud", hypervisor: "Amazon EC2" }), "cloud"],
+  [info("linux", model("Raspberry Pi 5 Model B Rev 1.0")), "sbc"],
   [info("linux", {}), "server"],
 ] as const;
 

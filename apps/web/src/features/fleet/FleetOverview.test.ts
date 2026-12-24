@@ -1,4 +1,4 @@
-import { Effect, Queue, Ref, Schema, SubscriptionRef } from "effect";
+import { DateTime, Effect, Queue, Ref, Schema, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -199,6 +199,50 @@ test(
           assert.deepEqual(history.entries(), [AppRoute.Fleet.href()]);
         }),
       { route: AppRoute.Fleet({ search: { group: homelab.id, q: "nas", filters: ["offline"] } }) },
+    ),
+  ),
+);
+
+test(
+  "a row names the disk its figure is for, and any other disk that is nearly full, in both densities",
+  testEffect(() =>
+    withFleet(({ play, dashboard, preferences }) =>
+      Effect.gen(function* () {
+        const disk = { holdsHome: false, totalBytes: 4e12, purgeableBytes: 0 };
+
+        yield* SubscriptionRef.set(
+          dashboard.state,
+          live({
+            ...fleet,
+            machines: [
+              {
+                ...machine,
+                diskFigure: { _tag: "OneDisk", name: "crates" },
+                usage: {
+                  cpuUsedShare: null,
+                  memoryUsedBytes: null,
+                  disks: [
+                    { ...disk, name: "crates", freeBytes: 2e12 },
+                    { ...disk, name: "plums", freeBytes: 2e11 },
+                  ],
+                  loadAverage: [0, 0, 0],
+                  sampledAt: DateTime.makeUnsafe("2026-09-01T00:00:00Z"),
+                },
+              },
+            ],
+          }),
+        );
+
+        for (const compact of [false, true]) {
+          yield* SubscriptionRef.update(preferences.state, (saved) => ({
+            ...saved,
+            fleet: { ...saved.fleet, compact },
+          }));
+          yield* TestHost.settle;
+          assert(play.root.query(Locator.text("crates, 2 of 4 TB")));
+          assert(play.root.query(Locator.text("plums is 95% full")));
+        }
+      }),
     ),
   ),
 );

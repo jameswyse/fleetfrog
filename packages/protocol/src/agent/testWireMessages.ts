@@ -477,7 +477,10 @@ export const wireMessages = {
     {
       usage: {
         cpuUsedShare: 0.375,
-        disk: { totalBytes: 100, freeBytes: 50, purgeableBytes: 10 },
+        disks: [
+          { name: "/", holdsHome: true, totalBytes: 100, freeBytes: 50, purgeableBytes: 10 },
+          { name: "crates", holdsHome: false, totalBytes: 400, freeBytes: 20, purgeableBytes: 0 },
+        ],
         memoryUsedBytes: 300,
         loadAverage: [1.25, 0.5, 0.25],
         sampledAt: at,
@@ -486,7 +489,7 @@ export const wireMessages = {
     {
       usage: {
         cpuUsedShare: null,
-        disk: null,
+        disks: [],
         memoryUsedBytes: null,
         loadAverage: [1.25, 0.5, 0.25],
         sampledAt: at,

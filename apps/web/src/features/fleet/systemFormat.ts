@@ -1,6 +1,7 @@
 import { plural } from "#/ui/plural.ts";
-import { diskUsedBytes } from "@fleetfrog/protocol/domain/usageShares";
+import { diskUsedBytes, shownDisk } from "@fleetfrog/protocol/domain/disk";
 
+import type { Disk, ShownDisk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
 
@@ -49,6 +50,9 @@ function diskSize(bytes: number): Size {
 
 export const formatDiskSize = (bytes: number) => formatSize(diskSize(bytes));
 
+export const describeDiskAmount = (disk: Disk | ShownDisk) =>
+  formatShare(diskSize(diskUsedBytes(disk)), diskSize(disk.totalBytes));
+
 const trademarks = /\((?:R|TM)\)/gi;
 const clockSpeed = /\s+CPU\s+@\s+[\d.]+\s*GHz$/i;
 const coreCountSuffix = /\s+(?:\d+-Core )?Processor$/i;
@@ -70,11 +74,15 @@ export function describeProcessorCount(system: SystemInfo): string {
   return plural(cores, unit);
 }
 
-export function describeReadingAmount(
-  { usage, info: { system } }: Machine,
-  metric: ReadingMetric,
-): string | null {
-  const disk = usage?.disk ?? null;
+const shownDiskOf = ({ usage, diskFigure }: Machine) => usage && shownDisk(usage.disks, diskFigure);
+
+export function describeReadingAmount(machine: Machine, metric: ReadingMetric): string | null {
+  const {
+    usage,
+    info: { system },
+  } = machine;
+
+  const disk = shownDiskOf(machine);
   const memoryUsedBytes = usage?.memoryUsedBytes ?? null;
 
   return {
@@ -83,11 +91,16 @@ export function describeReadingAmount(
       system && memoryUsedBytes !== null
         ? formatShare(memorySize(memoryUsedBytes), memorySize(system.memoryBytes))
         : null,
-    disk: disk && formatShare(diskSize(diskUsedBytes(disk)), diskSize(disk.totalBytes)),
+    disk: disk && [disk.name, describeDiskAmount(disk)].filter((part) => part !== null).join(", "),
   }[metric];
 }
 
-export function freeSpace({ usage, info: { system } }: Machine, metric: "memory" | "disk") {
+export function freeSpace(machine: Machine, metric: "memory" | "disk") {
+  const {
+    usage,
+    info: { system },
+  } = machine;
+
   if (metric === "memory") {
     const usedBytes = usage?.memoryUsedBytes ?? null;
 
@@ -95,16 +108,19 @@ export function freeSpace({ usage, info: { system } }: Machine, metric: "memory"
       ? {
           free: formatSize(memorySize(Math.max(0, system.memoryBytes - usedBytes))),
           purgeable: null,
+          where: null,
         }
       : null;
   }
 
-  const disk = usage?.disk ?? null;
+  const disk = shownDiskOf(machine);
+  const count = usage?.disks.length ?? 0;
 
   return (
     disk && {
       free: formatSize(diskSize(disk.totalBytes - diskUsedBytes(disk))),
       purgeable: disk.purgeableBytes > 0 ? formatSize(diskSize(disk.purgeableBytes)) : null,
+      where: disk.name === null ? (count > 1 ? `across ${count} disks` : null) : `on ${disk.name}`,
     }
   );
 }

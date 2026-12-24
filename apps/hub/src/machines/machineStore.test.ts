@@ -43,7 +43,7 @@ const info: MachineInfo = {
 
 const usage: SystemUsage = {
   cpuUsedShare: 0.5,
-  disk: { totalBytes: 100, freeBytes: 15, purgeableBytes: 10 },
+  disks: [{ name: "/", holdsHome: true, totalBytes: 100, freeBytes: 15, purgeableBytes: 10 }],
   memoryUsedBytes: 16,
   loadAverage: [1, 2, 3],
   sampledAt: wrongAgentClock,
@@ -133,6 +133,49 @@ test(
         ["1970-01-01T23:40:00.000Z", null, 0.25],
       ]);
       assert.equal((yield* machines.readings({ machineId, range: "hour" })).readings.length, 3);
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);
+
+test(
+  "a disk reading records the figure chosen when it arrived, and earlier readings keep theirs",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const machineId = MachineId.make(randomUUID());
+
+      const disks = [
+        ...usage.disks,
+        { name: "crates", holdsHome: false, totalBytes: 900, freeBytes: 900, purgeableBytes: 0 },
+      ];
+
+      const report = Effect.gen(function* () {
+        yield* TestClock.adjust({ minutes: 1 });
+        yield* machines.recordUsage({ machineId, usage: { ...usage, disks } });
+      });
+
+      yield* machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: machineId,
+        tokenHash: machineId,
+        info,
+        discoveryRoots: [],
+        pairedAt,
+      });
+      yield* report;
+      yield* machines.setDiskFigure({ machineId, figure: { _tag: "FullestDisk" } });
+      yield* report;
+      yield* machines.setDiskFigure({ machineId, figure: { _tag: "OneDisk", name: "crates" } });
+      yield* report;
+
+      const { readings } = yield* machines.readings({ machineId, range: "hour" });
+
+      assert.deepEqual(
+        readings.map(({ disk }) => disk?.toFixed(3)),
+        ["0.075", "0.750", "0.000"],
+      );
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );

@@ -14,6 +14,7 @@ import type { DateTime } from "effect";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
 
@@ -26,6 +27,12 @@ function describeModel({ model, hypervisor }: SystemInfo) {
 }
 
 type Fact<M> = readonly [string, View.Children<M, never>[number]];
+
+function describeDisks(disks: ReadonlyArray<Disk>) {
+  const size = formatDiskSize(disks.reduce((total, { totalBytes }) => total + totalBytes, 0));
+
+  return disks.length === 1 ? size : `${disks.length} disks, ${size}`;
+}
 
 function FactTable<M>(h: Html.H<M>, title: string, facts: ReadonlyArray<Fact<M>>) {
   return h.section
@@ -91,6 +98,7 @@ function repositoryFacts<M>(
 export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
   const { info, usage } = machine;
   const { system } = info;
+  const disks = usage?.disks ?? [];
 
   return h.div.class("grid gap-x-7 gap-y-6 @min-[52rem]:grid-cols-2").children(
     FactTable(h, "System", [
@@ -104,7 +112,7 @@ export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: M
             .children(`${shortProcessorName(system.cpu.model)}, ${describeProcessorCount(system)}`),
       ],
       ["Memory", system && formatMemory(system.memoryBytes)],
-      ["Disk", usage?.disk ? formatDiskSize(usage.disk.totalBytes) : null],
+      [disks.length > 1 ? "Disks" : "Disk", disks.length > 0 && describeDisks(disks)],
       ["Operating system", system && `${system.os}, ${system.architecture}`],
     ]),
     FactTable(h, "FleetFrog agent", [

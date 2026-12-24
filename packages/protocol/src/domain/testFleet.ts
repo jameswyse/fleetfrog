@@ -34,6 +34,7 @@ export const testMachine = (id: MachineId, customName: string | null = null): Ma
   connection: { _tag: "Offline", lastSeenAt: null },
   discoveryRoots: [],
   usage: null,
+  diskFigure: { _tag: "AllDisks" },
   archiveFolder: null,
   archiveFolderStatus: null,
   trash: [],

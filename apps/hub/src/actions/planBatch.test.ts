@@ -50,6 +50,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     lastStatusAt: now,
     pairedAt: now,
     usage: null,
+    diskFigure: { _tag: "AllDisks" },
     archiveFolder: null,
     archiveFolderStatus: null,
     trash: [],

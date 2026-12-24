@@ -134,6 +134,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
             ...update,
           });
         }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+      SetMachineDiskFigure: (update) =>
+        machines.setDiskFigure(update).pipe(commitMachineChange(), rpcStorage),
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       DeleteMachineGroup: ({ groupId }) =>
         groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),

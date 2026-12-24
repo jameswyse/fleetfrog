@@ -798,6 +798,8 @@ pub struct SystemInfo {
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct Disk {
+    pub name: String,
+    pub holds_home: bool,
     pub total_bytes: u64,
     pub free_bytes: u64,
     pub purgeable_bytes: u64,
@@ -808,7 +810,7 @@ pub struct Disk {
 #[serde(rename_all = "camelCase")]
 pub struct SystemUsage {
     pub cpu_used_share: Option<f64>,
-    pub disk: Option<Disk>,
+    pub disks: Vec<Disk>,
     pub memory_used_bytes: Option<u64>,
     pub load_average: [f64; 3],
     pub sampled_at: Utc,
