@@ -1,17 +1,24 @@
-import { Effect, Schema, Stream } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { CloudOff, RefreshCw } from "lucide";
 
 import { HubState } from "#/rpc/Hub.ts";
-import { Spinner } from "#/ui/Button.ts";
+import { Button, Spinner } from "#/ui/Button.ts";
 import { externalLink, guideLink, releaseNotes } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
+import {
+  clearUpdateFailure,
+  reportUpdateFailure,
+  UpdateAgents,
+  updateEveryAgent,
+} from "../fleet/AgentUpdate.ts";
 import { fleetNotices, type FleetNotice } from "../fleet/fleetNotices.ts";
 
 import type { View } from "effect/ui";
@@ -19,6 +26,9 @@ import type { View } from "effect/ui";
 const Message = UiSchema.TaggedEnum({
   ChangedMenu: { open: Schema.Boolean },
   ChangedAnnouncement: { active: Schema.Boolean },
+  RequestedUpdateAll: {},
+  SucceededUpdateAgents: {},
+  FailedUpdateAgents: { message: Schema.String },
 });
 type Message = typeof Message.Type;
 
@@ -49,7 +59,7 @@ const noticeTones = { danger: "text-danger", changes: "text-changes", sync: "tex
 
 const rowClass = "flex items-start gap-2.5 rounded px-3 py-2 text-sm";
 
-function noticeRow(h: Html.H<Message>, notice: FleetNotice) {
+function noticeRow(h: Html.H<Message>, notice: FleetNotice, updating: boolean) {
   const { kind, icon, tone, title, detail } = notice;
 
   const text = [
@@ -82,6 +92,16 @@ function noticeRow(h: Html.H<Message>, notice: FleetNotice) {
           .on("click", Message.ChangedMenu({ open: false }))
           .class(rowClass + " hover:bg-surface-raised")
           .children(symbol, h.span.class("min-w-0").children(text)),
+    kind === "agentUpdates" &&
+      h.div.class("ps-9.5 pe-3 pt-0.5 pb-2").children(
+        Button(h, {
+          tone: "primary",
+          size: "compact",
+          className: "pointer-coarse:min-h-10",
+          disabled: updating,
+          onPress: Message.RequestedUpdateAll(),
+        }).children(`Update to ${notice.version}`),
+      ),
   );
 }
 
@@ -95,12 +115,22 @@ export const HubStatus = Html.component({
   model: Schema.Struct({ open: Schema.Boolean, announcing: Schema.Boolean }),
   message: Message,
   queries: { now: { query: Now, args: () => ({}) } },
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
     init: () => ({ open: false, announcing: false }),
     update: {
       ChangedMenu: ($, { open }) => $.evolve({ open }),
       ChangedAnnouncement: ($, { active }) => $.evolve({ announcing: active }),
+      RequestedUpdateAll: ($) =>
+        $.props.fleet === null
+          ? $.model
+          : $.evolve({ open: false })
+              .send(ToastProvider, clearUpdateFailure)
+              .run(updateEveryAgent($.props.fleet)),
+      SucceededUpdateAgents: ($) => $.model,
+      FailedUpdateAgents: ($, { message }) =>
+        $.evolve({}).send(ToastProvider, reportUpdateFailure(message)),
     },
     subscriptions: ({ props }) => [
       props.stale !== null &&
@@ -192,7 +222,11 @@ export const HubStatus = Html.component({
           ],
           content:
             notices.length > 0
-              ? [h.ul.children(notices.map((notice) => noticeRow(h, notice)))]
+              ? [
+                  h.ul.children(
+                    notices.map((notice) => noticeRow(h, notice, h.isRunning(UpdateAgents))),
+                  ),
+                ]
               : [
                   h.p
                     .class("px-3 py-2 text-sm")
@@ -216,4 +250,4 @@ export const HubStatus = Html.component({
       );
     },
   })
-  .pipe(Component.provide(Now.layer));
+  .pipe(Component.provide(Layer.mergeAll(Now.layer, UpdateAgents.layer)));
