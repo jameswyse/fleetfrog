@@ -5,7 +5,7 @@ import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
-import { missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
+import { showsFileCount, missingNote, resultNote, versionLabel } from "./libraryLabels.ts";
 import { libraryPicture } from "./libraryPicture.ts";
 import { kinds } from "./libraryTypes.ts";
 
@@ -61,7 +61,8 @@ export function libraryCard<M>(
                 "absolute end-2.5 bottom-2.5 rounded-md border border-line bg-surface px-1.5 py-0.5 text-xs text-ink tabular-nums",
               )
               .children(
-                item.kind === "gallery" ? plural(item.files, "file") : versionLabel(item.version),
+                showsFileCount(item) && `${plural(item.files, "file")} · `,
+                versionLabel(item.version),
               ),
           ),
         h.span.class("min-w-0 space-y-1 px-3.5 py-3").children(

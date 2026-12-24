@@ -28,7 +28,7 @@ These steps restore a backup into a new installation.
    docker compose run --rm -T hub fleetfrog-hub restore < fleetfrog.tar
    ```
 
-3. The command ends with a list of the people, machines and clients that can connect. Check it for any you've removed or restricted since the backup, and for old passwords that work again. If you find one, [fix it before others can reach the hub](#remove-access-that-a-backup-brings-back).
+3. The command ends with a list of the people, machines and clients that can connect. A backup can bring back ones you've removed and passwords you've changed. If it has, put `127.0.0.1:` before both ports in `compose.yaml` until you've fixed them, so only this machine can reach the hub.
 
 4. Start the hub.
 
@@ -37,8 +37,6 @@ These steps restore a backup into a new installation.
    ```
 
 Everyone has to sign in again. Your machines reconnect by themselves if the address they use hasn't changed.
-
-Sessions you deleted after the backup can come back, so delete them again.
 
 ### Restore over an existing installation
 
@@ -54,17 +52,6 @@ Check the list it prints, as in step 3 of [Restore](#restore), then start the hu
 ```sh
 docker compose up -d --wait
 ```
-
-### Remove access that a backup brings back
-
-A backup can bring back people, machines and clients you've since removed, access you've since restricted, and old passwords. To fix that before anyone can use them:
-
-1. Before you start the hub, change its ports in `compose.yaml` to `127.0.0.1:17420:7420` and `127.0.0.1:17421:7421`, so only that machine can reach it.
-2. Start the hub and open `http://127.0.0.1:17420`. From another computer, run `ssh -L 17420:127.0.0.1:17420 <hub machine>` first.
-3. Remove people and change passwords in **Settings › Authentication › Users**, and remove machines in **Fleet**. Only the person who connected a client can remove or restrict it, in **Settings › Clients**. If one of theirs is on the list, have them do it through the tunnel in step 2 before you go on.
-4. Change the ports back and run `docker compose up -d --wait`.
-
-If you can only sign in through a provider, add `http://127.0.0.1:17420/auth/oidc/callback` there as a redirect URI until you've finished.
 
 ### Restore only the Library's files
 
@@ -100,7 +87,7 @@ If the addresses are the same, point the DNS record at the new machine and you'r
 
 - **Machines**: if the address agents use has changed, open each machine in **Fleet**, choose **Pair again** in its settings and run the command on that machine. It keeps its name, settings and history.
 - **Agents over MCP**: change the address in each client and sign in again. [Tokens](mcp.md#use-a-token-instead) keep working.
-- **Sign-in provider**: add `https://<new address>/auth/oidc/callback` as a redirect URI. If the provider gives people a different ID for each address, called a pairwise subject identifier, make it keep the same IDs.
+- **Sign-in provider**: add `https://<new address>/auth/oidc/callback` as a redirect URI.
 
 When everything works, run `docker compose down --volumes` in the old folder to delete the old data.
 

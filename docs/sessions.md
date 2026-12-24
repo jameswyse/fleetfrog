@@ -27,7 +27,7 @@ From the menu on a session, you can move it to another project or delete it. A d
 | DeepSeek Harness | `~/.dsh`, `DSH_HOME` and folders such as `~/.dsh-work`                                 |
 | Grok Build       | `~/.cursor/projects`, which includes sessions started in T3 Code but not in a terminal |
 
-FleetFrog collects prompts, replies, tool calls and their results. It leaves out attachments and the agent's private reasoning. Grok Build mixes its reasoning with the text between steps, so FleetFrog keeps only its final answers.
+FleetFrog collects prompts, replies, tool calls and their results. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers.
 
 Before anything leaves the computer, the FleetFrog agent removes passwords, tokens and keys that it recognises. It can miss some, so treat your sessions as private.
 
