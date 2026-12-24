@@ -35,11 +35,9 @@ export function testBoat(key: string, sandboxes: Array<TestSandbox>) {
     );
 
     const ordered =
-      searchParams.get("orderBy") !== "awakeSince"
-        ? kept
-        : searchParams.get("sort") === "asc"
-          ? longestAwakeFirst
-          : longestAwakeFirst.toReversed();
+      searchParams.get("orderBy") === "awakeSince" && searchParams.get("sort") === "asc"
+        ? longestAwakeFirst
+        : kept;
 
     return Response.json({
       ok: true,
