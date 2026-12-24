@@ -24,7 +24,7 @@ export function otherProviders<M>(h: Html.H<M>, { tool, startedTools }: Family) 
   return h.span
     .key("other-providers")
     .attr("title", names)
-    .class("inline-flex shrink-0 items-center gap-1 align-[-0.1875em]")
+    .class("inline-flex shrink-0 items-center gap-1 align-middle leading-none")
     .children(
       h.span.class("sr-only").children(` ${names}`),
       drawn.map((other) => AgentIcon(h, other, "size-3.5").key(other)),
