@@ -399,6 +399,9 @@ test(
 
       assert.match(JSON.parse(output), {
         ...expected,
+        from: "2026-06-03",
+        to: "2026-07-02",
+        timeZone: "UTC",
         claudeUsageMayBeIncompleteBefore: "2026-06-10",
       });
     }).pipe(Effect.provide(NodeServices.layer)),

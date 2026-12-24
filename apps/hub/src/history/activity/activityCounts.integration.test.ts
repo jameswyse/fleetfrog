@@ -252,6 +252,8 @@ test(
 
       assert.deepEqual(yield* only({ outcome: "denied" }), [6]);
       assert.deepEqual(yield* only({ program: "pnpm" }), [2]);
+      assert.deepEqual(yield* only({ text: "GIT push" }), [6]);
+      assert.deepEqual(yield* only({ text: "Permission" }), []);
       assert.deepEqual(yield* only({ to: "2026-06-09" }), []);
     }),
   ),

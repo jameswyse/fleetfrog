@@ -68,7 +68,7 @@ fleetfrog-cli history-session --session "$session"
 fleetfrog-cli history-timeline --session "$session"
 fleetfrog-cli history-usage --by model
 fleetfrog-cli history-activity --by program --split week
-fleetfrog-cli history-failures --program git --from 2026-12-01
+fleetfrog-cli history-failures --text 'git push' --from 2026-12-01
 fleetfrog-cli plan-limits
 ```
 

@@ -1,7 +1,7 @@
 import { Array as Arr, DateTime, Effect, Schema, Struct } from "effect";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import { addDays, calendarDay, wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
+import { wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
 import {
   BodyWindow,
   HistoryRead,
@@ -25,6 +25,7 @@ import { activityOperations } from "./activityOperations.ts";
 import { PlanLimitsDenied, Unconfirmed } from "./clientFailure.ts";
 import { countLibraryItems, libraryOperations } from "./libraryOperations.ts";
 import {
+  chosenDays,
   dayFields,
   defaultLimit,
   machineFilter,
@@ -465,20 +466,12 @@ export const operations = [
       by: Schema.optionalKey(UsageRead.fields.by),
     }),
     Effect.fnUntraced(function* (client, input, origin) {
-      const { timeZone = DateTime.zoneMakeLocal() } = input;
-      const { to = calendarDay(yield* DateTime.now, timeZone) } = input;
-
       const { by = "project" } = input;
+      const days = yield* chosenDays(input);
 
       const { report, names } = yield* Effect.all(
         {
-          report: client("Usage", {
-            from: addDays(to, -29),
-            ...input,
-            by,
-            timeZone: timeZone.id,
-            to,
-          }),
+          report: client("Usage", { ...input, by, ...days }),
           names: readNames(client, input.project),
         },
         { concurrency: 2 },
@@ -498,6 +491,7 @@ export const operations = [
       };
 
       return {
+        ...days,
         ...report,
         total: total.sessions === 0 ? null : total,
         groups:

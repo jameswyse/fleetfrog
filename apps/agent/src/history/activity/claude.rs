@@ -119,6 +119,8 @@ fn failure(text: &str) -> (Outcome, Option<i64>) {
 
     if opening.starts_with("[Request interrupted by user") {
         (Outcome::Cancelled, code)
+    } else if opening.starts_with("The user doesn't want to proceed with this tool use") {
+        (Outcome::Denied, code)
     } else if opening.contains("timed out after") {
         (Outcome::TimedOut, code)
     } else {

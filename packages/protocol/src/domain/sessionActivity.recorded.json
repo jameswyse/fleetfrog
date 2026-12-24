@@ -266,6 +266,15 @@
       "key": "boundary-2",
       "kind": "compaction",
       "trigger": "requested"
+    },
+    {
+      "at": "2026-12-20T10:01:12.000Z",
+      "event": 40,
+      "key": "graft",
+      "kind": "tool",
+      "outcome": "denied",
+      "turn": "turn-5",
+      "until": "2026-12-20T10:01:14.000Z"
     }
   ],
   "codex": [

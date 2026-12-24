@@ -1,6 +1,7 @@
-import { Effect, Schema } from "effect";
+import { DateTime, Effect, Schema } from "effect";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { addDays, calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 
@@ -35,6 +36,20 @@ export const dayFields = {
     UsageRead.fields.timeZone.pipe(Schema.decodeTo(Schema.TimeZoneNamedFromString)),
   ),
 };
+
+export const chosenDays = Effect.fnUntraced(function* ({
+  from,
+  to,
+  timeZone = DateTime.zoneMakeLocal(),
+}: {
+  readonly from?: string;
+  readonly to?: string;
+  readonly timeZone?: DateTime.TimeZone.Named;
+}) {
+  const last = to ?? calendarDay(yield* DateTime.now, timeZone);
+
+  return { from: from ?? addDays(last, -29), to: last, timeZone: timeZone.id };
+});
 
 export const machineFilter = Schema.optionalKey(MachineId.check(Schema.isLowercased()));
 
