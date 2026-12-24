@@ -101,11 +101,8 @@ testOwner(
       });
     }
 
-    await browser.goto(`${fleet.url}/history?view=sources`);
-    await waitUntilCollected(
-      browser,
-      screen.getByRole("row").filter({ hasText: `${onePage + 2} collected` }),
-    );
+    await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
+    await waitUntilCollected(browser, screen.getByText(`${onePage + 2} sessions`, { exact: true }));
     await browser.goto(`${fleet.url}/sessions`);
     const more = screen.getByRole("button", { name: /^Show more sessions/ });
     const rows = screen.getByRole("link", { name: /Prune row/ });
