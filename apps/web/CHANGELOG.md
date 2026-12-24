@@ -1,5 +1,69 @@
 # @fleetfrog/web
 
+## 1.1.0
+
+### Minor Changes
+
+- See which Boat.dev sandboxes are still awake in Fleet, and what they've cost this month. An admin connects Boat in **Settings › Boat** with a key that can only read sandboxes. ([#315](https://github.com/jameswyse/fleetfrog/pull/315))
+- Back up to a bucket every day. Choose one on any S3-compatible storage in **Settings › Backups**, and see when the last backup finished, how big it was and why one failed. ([#304](https://github.com/jameswyse/fleetfrog/pull/304))
+- See how a fetch, pull, clone or other action ended, even after you leave the page you started it from. ([#302](https://github.com/jameswyse/fleetfrog/pull/302))
+- A machine's page lists every disk and ZFS pool it has, and a pool shows its usable space instead of one dataset. Fleet adds a machine's disks together. To show the fullest disk or a particular one, change **Disk use** in the machine's settings. A disk that is nearly full is named, even when the machine has plenty of space elsewhere. In the output of `machines`, `usage.disks` replaces `usage.disk`. ([#268](https://github.com/jameswyse/fleetfrog/pull/268))
+- Tell admins at the top of every page when the last backup to a bucket failed. ([#308](https://github.com/jameswyse/fleetfrog/pull/308))
+- Searching sessions is much faster with a large history, usually under two seconds. When a search would take longer, it shows what it has found and how far back it looked, and **Search older sessions** carries on. For agents, `history-sessions` and `history-search` return `searchedTo` when that happens. The first start after this update can take several minutes if you have a large history, while the hub rebuilds its search index. ([#282](https://github.com/jameswyse/fleetfrog/pull/282))
+- A record's or Library item's link to its session now opens at the moment an agent saved it. On a phone, the audit log names the filters in use while they're hidden, and a machine's repos show their full paths. Setting up backups shows which time zone the hour is in. Pressing Show more for the last time in a session or a long output keeps keyboard focus there. ([#312](https://github.com/jameswyse/fleetfrog/pull/312))
+- See open pull requests in Repos even when no machine has the branch or every machine is asleep. An admin connects GitHub in **Settings › GitHub** with a token that can only read pull requests. ([#311](https://github.com/jameswyse/fleetfrog/pull/311))
+- Add a new version to a Library item yourself with **Add version** on the item's page. Links to the item then open your new version. ([#279](https://github.com/jameswyse/fleetfrog/pull/279))
+- See new versions, agent updates, nearly full disks and offline servers from the status at the top of every page. ([#302](https://github.com/jameswyse/fleetfrog/pull/302))
+- Choose what FleetFrog does with each machine. Turn off **Repositories** or **Agent sessions** in a machine's settings, and the machine leaves the pages, columns and lists for that feature. Its collected sessions and saved folders stay. You can also give a machine a purpose, such as Server or Storage. When you add a machine, its purpose turns the features on or off for you. ([#272](https://github.com/jameswyse/fleetfrog/pull/272))
+- Add links to a machine, such as its page in Beszel or Proxmox, its router or a runbook. Add them under **Links** in the machine's settings, and open them from the top of its page. Agents see them too. ([#305](https://github.com/jameswyse/fleetfrog/pull/305))
+- You can add a problem without a workaround, and agents can report one before they've found a way past it. In Projects, **Filter** now finds projects with open problems. The filter that was called **Problems** is now **Repo problems**, because it finds repositories that need attention. Update `fleetfrog-cli` along with the hub, because the earlier version can't read a project that has a problem without a workaround. ([#279](https://github.com/jameswyse/fleetfrog/pull/279))
+- Find and read your OpenCode sessions, and count them in Usage, as with your other agents. ([#325](https://github.com/jameswyse/fleetfrog/pull/325))
+- Find and read your Pi Coding Agent sessions, and count them in Usage, as with your other agents. ([#319](https://github.com/jameswyse/fleetfrog/pull/319))
+- Conversation and Timeline show which tool calls failed, were denied, were cancelled or timed out, and where the agent compacted the conversation. A compaction's summary no longer counts as one of your prompts. Agents send this for existing sessions too, in the background after they update. ([#299](https://github.com/jameswyse/fleetfrog/pull/299))
+- **Sessions** lists the sessions that were active most recently first, so a long conversation you used today is under Today. The date filter finds every session that was under way on the dates you choose. **View** can order the list by when sessions started, show the sessions agents started as rows of their own, and add columns for how long each session lasted and how long the agent worked. ([#296](https://github.com/jameswyse/fleetfrog/pull/296))
+- When a machine sends a session again, you can keep reading the earlier version until the new one has fully arrived, and links to a message still open it if it has moved. The summary Claude Code writes when it compacts a conversation no longer counts as a prompt. ([#316](https://github.com/jameswyse/fleetfrog/pull/316))
+- When T3 Code has copied a conversation, the Timeline tab and `history-timeline` show what each prompt used across every copy, and the total matches Usage. ([#280](https://github.com/jameswyse/fleetfrog/pull/280))
+
+### Patch Changes
+
+- Going back to Repos from Archived keeps your search and filter. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- On a phone, open filters no longer push the audit log's entries off the screen. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- **Show older** in the audit log keeps your place instead of jumping back to the newest entries. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- Reorder the main menu to Fleet, Projects, Repos, Library, Sessions, Usage and Settings. A project's tabs are now Overview, Records, Problems, Library, Resources, Repos, Sessions and Usage. ([#271](https://github.com/jameswyse/fleetfrog/pull/271))
+- **Settings › Sessions** shows the dates of collected sessions on phones too. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- Compact rows in the Library show a tick next to items with a confirmed result. ([#301](https://github.com/jameswyse/fleetfrog/pull/301))
+- Update every agent with the button at the top of Fleet. ([#302](https://github.com/jameswyse/fleetfrog/pull/302))
+- A deleted version in Trash opens that version, so you can check it before you restore it. ([#279](https://github.com/jameswyse/fleetfrog/pull/279))
+- Repos and the `repos` tool no longer call a copy clean when a detached HEAD holds commits that no branch, tag or remote has. They count as commits to push. Machines report them once their agent updates. ([#291](https://github.com/jameswyse/fleetfrog/pull/291))
+- Show how full each disk is on a machine's page, how much it changed in the last week and when it would fill, instead of a chart of disk use. The hub starts recording each disk when you update it, so the forecast needs four days to appear. ([#294](https://github.com/jameswyse/fleetfrog/pull/294))
+- Link to the rewritten documentation from the dashboard and the hub's messages. ([#269](https://github.com/jameswyse/fleetfrog/pull/269))
+- The counts in the Fleet and Projects filters follow the group and search you've chosen. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- The first sessions from a new machine appear within a few seconds instead of up to 30. The empty Sessions page explains whose sessions it shows. Opening Repos or a settings page moves keyboard focus to it. ([#327](https://github.com/jameswyse/fleetfrog/pull/327))
+- Choosing another machine in the Fleet sidebar keeps the chart and time range you picked, and a machine without Repos opens on its Overview. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- The hub no longer sends the archive or the repos trash to the dashboards of people who aren't admins. They no longer see repos that are only in the archive in the Audit log's **Repository** filter. ([#295](https://github.com/jameswyse/fleetfrog/pull/295))
+- After you close a panel in Repos, Sessions or the audit log, the browser's Back button no longer opens it again. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- On a phone, the Library's list shows an item's result, and moving through a page's tabs with the keyboard keeps the selected tab in view. ([#279](https://github.com/jameswyse/fleetfrog/pull/279))
+- When you open an item from a project's Library, Previous and Next step through what you searched and filtered, and going back keeps the search. The tab also shows how many items the project has. ([#279](https://github.com/jameswyse/fleetfrog/pull/279))
+- Going back from a session to a project's **Sessions** tab keeps your search and filters. ([#301](https://github.com/jameswyse/fleetfrog/pull/301))
+- Give each provider its own colour in icons, charts and plan limits, and widen the bars in short Usage charts. ([#294](https://github.com/jameswyse/fleetfrog/pull/294))
+- Items in the Library with several files show how many they have, except websites, and a document or task list with several files looks like a stack of pages. A gallery's card also shows its version. ([#273](https://github.com/jameswyse/fleetfrog/pull/273))
+- Searching sessions in the dashboard is quicker, most of all on a small server, because the hub no longer repeats the search to count what it found. A search for a common word with a project and an agent filter no longer runs out of time. ([#309](https://github.com/jameswyse/fleetfrog/pull/309))
+- A Raspberry Pi shows its model, picture and processor instead of "Unknown". Other ARM boards show their model and processor too. ([#268](https://github.com/jameswyse/fleetfrog/pull/268))
+- Stashes no longer count towards **Has changes** in Repos. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- The summary of every machine beside Repos now opens on phones and other narrow screens, from **Summary** above the grid. ([#281](https://github.com/jameswyse/fleetfrog/pull/281))
+- The Repos toolbar no longer flashes its wide layout while the page loads on a phone. ([#301](https://github.com/jameswyse/fleetfrog/pull/301))
+- Search inside an open session, and step through every place the text appears. The count now includes each place, not each message. A search result opened in a new tab, or reloaded, keeps the matching words highlighted, and so does a link an agent gives you to something it found. A session's own page shows its whole title. ([#284](https://github.com/jameswyse/fleetfrog/pull/284))
+- Records, problems and Library versions link to the session that saved them more often. When an agent saves from a script and hides the reply, FleetFrog now finds the session by the text it wrote. Things saved before this update get their links too. When FleetFrog can't tell which session saved a Library item, the item now says so. ([#275](https://github.com/jameswyse/fleetfrog/pull/275))
+- **Show more** in Sessions, the Library and the Repos summary moves keyboard focus to the first new row when nothing is left to show, instead of losing it. ([#301](https://github.com/jameswyse/fleetfrog/pull/301))
+- Show which cell of the Repos grid has keyboard focus, sort Usage by its extra columns on a phone, and dim the sessions an earlier search found until the next one answers. ([#323](https://github.com/jameswyse/fleetfrog/pull/323))
+- Closing a repo you opened from the Repos summary returns keyboard focus to the row you opened. ([#301](https://github.com/jameswyse/fleetfrog/pull/301))
+- Turning on Tailscale sign-in links your Tailscale login to the account you're using, and shows you the login first. Signing in through Tailscale no longer joins an account that's linked to a sign-in provider. It says to sign in the way you did before. People who already sign in through Tailscale see no change. ([#300](https://github.com/jameswyse/fleetfrog/pull/300))
+- Settings says when OpenID Connect is set up but turned off. ([#292](https://github.com/jameswyse/fleetfrog/pull/292))
+- Choose any dates in Usage's **Time range**. A range longer than about four months is charted by month. ([#284](https://github.com/jameswyse/fleetfrog/pull/284))
+- On a phone, Usage's table shows the extra columns under each row, so nothing covers the numbers. ([#284](https://github.com/jameswyse/fleetfrog/pull/284))
+- In Usage, a session that cost more over its whole life than in the chosen dates shows both amounts. `history-usage` returns the whole cost as `wholeCost`. ([#284](https://github.com/jameswyse/fleetfrog/pull/284))
+- DeepSeek and Grok Build sessions that T3 Code started now sit beneath the session that started them, with a title from their task. Conversation shows the task without **Show more**. ([#290](https://github.com/jameswyse/fleetfrog/pull/290))
+
 ## 1.0.0
 
 ### Major Changes

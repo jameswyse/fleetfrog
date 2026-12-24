@@ -1,5 +1,25 @@
 # @fleetfrog/agent
 
+## 1.1.0
+
+### Minor Changes
+
+- Upload sessions over slow and unreliable connections. A new session arrives while older ones upload, an interrupted upload carries on where it stopped, and a very large message no longer stops the agent. ([#289](https://github.com/jameswyse/fleetfrog/pull/289))
+- Collect sessions about three times faster over a slow connection. The agent now compresses what it sends, once the hub and the agent are both updated. ([#306](https://github.com/jameswyse/fleetfrog/pull/306))
+- A machine's page lists every disk and ZFS pool it has, and a pool shows its usable space instead of one dataset. Fleet adds a machine's disks together. To show the fullest disk or a particular one, change **Disk use** in the machine's settings. A disk that is nearly full is named, even when the machine has plenty of space elsewhere. In the output of `machines`, `usage.disks` replaces `usage.disk`. ([#268](https://github.com/jameswyse/fleetfrog/pull/268))
+- Find and read your OpenCode sessions, and count them in Usage, as with your other agents. ([#325](https://github.com/jameswyse/fleetfrog/pull/325))
+- Find and read your Pi Coding Agent sessions, and count them in Usage, as with your other agents. ([#319](https://github.com/jameswyse/fleetfrog/pull/319))
+- Conversation and Timeline show which tool calls failed, were denied, were cancelled or timed out, and where the agent compacted the conversation. A compaction's summary no longer counts as one of your prompts. Agents send this for existing sessions too, in the background after they update. ([#299](https://github.com/jameswyse/fleetfrog/pull/299))
+- Sessions show more of what happened. Messages you send while Claude Code is working now appear, and so do the output of Grok Build's commands and its final answers. When the agent finds a private key, it removes the key and keeps the text around it. After the update, each machine sends the sessions this changes again, once. ([#316](https://github.com/jameswyse/fleetfrog/pull/316))
+
+### Patch Changes
+
+- FleetFrog checks more before it deletes work for good. A commit or tag counts as safe only if a remote has it now, not when the machine last heard about it. Permanent deletion stops when a file outside a cache was saved after you reviewed the copy, and so does removing a worktree when an ignored file was. Stashing refuses, instead of losing the edit, when Git hides a change in a file with an unusual name. ([#303](https://github.com/jameswyse/fleetfrog/pull/303))
+- Repos and the `repos` tool no longer call a copy clean when a detached HEAD holds commits that no branch, tag or remote has. They count as commits to push. Machines report them once their agent updates. ([#291](https://github.com/jameswyse/fleetfrog/pull/291))
+- The agent checks repositories with fewer Git commands. On a Mac that uses Apple's Git, a check took less than half the processor time in our tests. ([#297](https://github.com/jameswyse/fleetfrog/pull/297))
+- A Raspberry Pi shows its model, picture and processor instead of "Unknown". Other ARM boards show their model and processor too. ([#268](https://github.com/jameswyse/fleetfrog/pull/268))
+- A machine's memory use no longer counts the ZFS cache, which the system gives back when programs need it. ([#277](https://github.com/jameswyse/fleetfrog/pull/277))
+
 ## 1.0.0
 
 ### Major Changes
