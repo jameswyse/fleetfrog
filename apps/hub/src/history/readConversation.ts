@@ -37,17 +37,7 @@ const { repository, startedAt, activeAt, folder, title, reply, subagent, started
 
 const decodeHeaders = Schema.decodeUnknownEffect(
   Schema.NonEmptyArray(
-    Schema.Struct({
-      repository,
-      startedAt,
-      activeAt,
-      folder,
-      title,
-      reply,
-      subagent,
-      startedBy,
-      activityVersion: SessionOutline.fields.activityVersion,
-    }),
+    Schema.Struct({ repository, startedAt, activeAt, folder, title, reply, subagent, startedBy }),
   ),
 );
 
@@ -147,11 +137,10 @@ export const readOutline = Effect.fnUntraced(function* (
   const { owner } = reader;
   const header = yield* openSession(reader, session);
 
-  const [{ activityVersion, ...about }] = yield* sql`select s.repository,
-      concat_ws(' ',a.activity_events,a.activity_chain) as "activityVersion",
-      ${sessionHeader(sql, reader)}
-    from retained_history_sessions s join history_sessions a using(owner,session)
-    where s.owner=${owner} and s.session=${session}`.pipe(Effect.flatMap(decodeHeaders));
+  const [about] = yield* sql`select s.repository,${sessionHeader(sql, reader)}
+    from retained_history_sessions s where s.owner=${owner} and s.session=${session}`.pipe(
+    Effect.flatMap(decodeHeaders),
+  );
 
   const prompts = yield* sql`select ordinal,${promptBody(sql)} as body
     from history_events where owner=${owner} and session=${session} and prompt
@@ -165,7 +154,7 @@ export const readOutline = Effect.fnUntraced(function* (
     Effect.flatMap(decodeCount),
   );
 
-  const { events, counted, cost } = yield* sessionTotals(reader, recordings);
+  const { events, activityVersion, counted, cost } = yield* sessionTotals(reader, recordings);
 
   const tokens =
     recordings.length === 1

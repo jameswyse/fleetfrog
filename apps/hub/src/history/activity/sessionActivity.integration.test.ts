@@ -10,7 +10,7 @@ import recorded from "@fleetfrog/protocol/domain/sessionActivity.recorded.json" 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { hubSessionId } from "../recordingId.ts";
-import { common, header, line, setup } from "../testHistory.ts";
+import { common, header, line, origin, setup } from "../testHistory.ts";
 
 import type { ToolFailure } from "@fleetfrog/protocol/domain/history";
 
@@ -297,6 +297,34 @@ test(
       yield* history.activity(machineId, late);
 
       assert.match((yield* failures)[3], { outcome: "cancelled" });
+      assert.notEqual(yield* version, before);
+    }),
+  ),
+);
+
+test(
+  "a subagent's activity changes the outline of the session that started it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, claude, reader, session, position } = yield* uploaded;
+      const helper = { ...claude, subagent: "a1b2c3" };
+
+      const saved = yield* history.append(machineId, {
+        ...helper,
+        position,
+        target: 3,
+        pieces: [header, ...shell("rake", "Exit code 1\nis what the manual says.")],
+        origin: { ...origin, parent: claude.session },
+      });
+
+      assert(saved._tag === "Position");
+
+      const version = reader
+        .client("Outline", { session })
+        .pipe(Effect.map(({ activityVersion }) => activityVersion));
+
+      const before = yield* version;
+      yield* history.activity(machineId, { ...helper, transcript: saved.position, rows: [] });
       assert.notEqual(yield* version, before);
     }),
   ),
