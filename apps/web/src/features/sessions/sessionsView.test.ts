@@ -51,6 +51,26 @@ test("each filter counts what choosing it would show alongside the other filters
   });
 });
 
+test("until sessions load, only machines that collect them are offered, then every machine that has some", () => {
+  const server = "4fb1a9b0-0000-4000-8000-3f1c5a0a7d11";
+
+  const withServer = sessionPlaces({
+    ...snapshot,
+    machines: [
+      ...snapshot.machines,
+      { machineId: server, label: "Server", features: { repositories: true, sessions: false } },
+    ],
+  });
+
+  const offered = (loaded: Parameters<typeof describeCounts>[0]) =>
+    describeCounts(loaded, {}, withServer, null).machines.map(({ label }) => label);
+
+  assert.deepEqual(offered(null), ["Studio"]);
+  assert.deepEqual(offered([{ project: orchard, machine: server, tool: "codex", sessions: 1 }]), [
+    "Server",
+  ]);
+});
+
 test("groups count every session, and only known projects belong to one", () => {
   const { groups } = describeCounts(rows, { agents: ["codex"] }, places, null);
   assert.deepEqual(counts(groups), { All: 62, Garden: 6, "Other projects": 8 });

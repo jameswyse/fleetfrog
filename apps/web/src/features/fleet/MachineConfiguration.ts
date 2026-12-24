@@ -8,14 +8,14 @@ import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
-import { ArchiveFolderField } from "./ArchiveFolderField.ts";
 import { MachineDiskField } from "./MachineDiskField.ts";
 import { MachineGroupField } from "./MachineGroupField.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
-import { RepositoryFolders } from "./RepositoryFolders.ts";
+import { MachinePurposeField } from "./MachinePurposeField.ts";
+import { saveSummary } from "./saveSummary.ts";
 import { afterReport, latest } from "./submittedValues.ts";
 
-const Field = Schema.Literals(["name", "icon", "group", "disk", "roots", "archive"]);
+const Field = Schema.Literals(["name", "icon", "group", "purpose", "disk"]);
 
 const input = Html.ref("display-name", "input");
 
@@ -46,25 +46,13 @@ const Saves = Schema.Struct({
   name: SaveState,
   icon: SaveState,
   group: SaveState,
+  purpose: SaveState,
   disk: SaveState,
-  roots: SaveState,
-  archive: SaveState,
 });
-
-function status(saves: typeof Saves.Type) {
-  const values = Object.values(saves);
-
-  return (
-    values.find((state) => state._tag === "Failed") ??
-    values.find((state) => state._tag === "Saving") ??
-    values.find((state) => state._tag === "Saved") ??
-    SaveState.Idle()
-  );
-}
 
 export const MachineConfiguration = Html.component({
   name: "MachineConfiguration",
-  props: Schema.Struct({ machine: Machine, fleet: Fleet, receivedAt: Schema.DateTimeUtc }),
+  props: Schema.Struct({ machine: Machine, fleet: Fleet }),
   model: Schema.Struct({
     name: Schema.NullOr(Schema.String),
     submitted: Schema.Array(Schema.String),
@@ -80,9 +68,8 @@ export const MachineConfiguration = Html.component({
         name: SaveState.Idle(),
         icon: SaveState.Idle(),
         group: SaveState.Idle(),
+        purpose: SaveState.Idle(),
         disk: SaveState.Idle(),
-        roots: SaveState.Idle(),
-        archive: SaveState.Idle(),
       },
     }),
     onPropsChange: (props, prev) =>
@@ -128,22 +115,14 @@ export const MachineConfiguration = Html.component({
       const { machine, fleet } = h.props;
       const nameId = "name-" + machine.id;
       const groupId = "group-" + machine.id;
+      const purposeId = "purpose-" + machine.id;
       const diskId = "disk-" + machine.id;
       const disks = machine.usage?.disks ?? [];
-      const id = "archive-" + machine.id;
       const computerName = machine.info.prettyName ?? machine.info.hostname;
-
-      const repositoryPaths = fleet.repositories
-        .map(({ checkouts }) =>
-          checkouts.flatMap(({ machineId, checkout }) =>
-            machineId === machine.id ? [checkout.path] : [],
-          ),
-        )
-        .filter((paths) => paths.length > 0);
 
       return SettingsSection(h, {
         title: "Configuration",
-        status: SaveStatus(h, { state: status(model.saves) }),
+        status: SaveStatus(h, { state: saveSummary(model.saves) }),
         children: [
           SettingsRow(h, {
             title: "Display name",
@@ -186,6 +165,15 @@ export const MachineConfiguration = Html.component({
                 onEmit: (state) => Message.ChangedSave({ field: "group", state }),
               }),
             }),
+          SettingsRow(h, {
+            title: "Purpose",
+            htmlFor: purposeId,
+            control: MachinePurposeField(h, {
+              key: "purpose",
+              props: { id: purposeId, machineId: machine.id, purpose: machine.purpose },
+              onEmit: (state) => Message.ChangedSave({ field: "purpose", state }),
+            }),
+          }),
           disks.length > 1 &&
             SettingsRow(h, {
               title: "Disk use",
@@ -198,29 +186,6 @@ export const MachineConfiguration = Html.component({
                 onEmit: (state) => Message.ChangedSave({ field: "disk", state }),
               }),
             }),
-          SettingsRow(h, {
-            title: "Repository folders",
-            description: "The agent searches up to 5 levels deep.",
-            children: [
-              RepositoryFolders(h, {
-                key: "roots",
-                props: { machine, repositoryPaths, receivedAt: h.props.receivedAt },
-                onEmit: (state) => Message.ChangedSave({ field: "roots", state }),
-              }),
-            ],
-          }),
-          SettingsRow(h, {
-            title: "Archive folder",
-            description: "Leave blank to turn off archiving.",
-            htmlFor: id,
-            children: [
-              ArchiveFolderField(h, {
-                key: "archive",
-                props: { machine, id, receivedAt: h.props.receivedAt },
-                onEmit: (state) => Message.ChangedSave({ field: "archive", state }),
-              }),
-            ],
-          }),
         ],
       });
     },

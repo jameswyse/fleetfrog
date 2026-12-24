@@ -4,8 +4,10 @@ import { test } from "@e2e-dev/web";
 import { expect } from "e2e";
 import { Effect } from "effect";
 
+import { machineLabel } from "../../packages/protocol/src/domain/fleet.ts";
 import { MachineGroupId } from "../../packages/protocol/src/domain/machineGroup.ts";
 import { dashboardUrl, withDashboard } from "../../tools/e2e/dashboard.ts";
+import { fleetSnapshot } from "./testFleet.ts";
 
 const groups = ["Cloud", "Homelab", "Workstations"].map((name) => ({
   id: MachineGroupId.make(randomUUID()),
@@ -42,6 +44,70 @@ test("[deterministic] a group let go outside the list in Manage groups moves to 
   } finally {
     await withDashboard(dashboardUrl(), (client) =>
       Effect.forEach(groups, ({ id }) => client.DeleteMachineGroup({ groupId: id })),
+    );
+  }
+});
+
+test("[deterministic] a machine leaves Repos while its features are off, and returns with its folders", async ({
+  app,
+  screen,
+}) => {
+  const name = "E2E clone machine";
+
+  const current = async () => {
+    const { machines, repositories } = await fleetSnapshot();
+    const machine = machines.find((each) => machineLabel(each) === name);
+
+    if (machine === undefined) {
+      throw new Error(`${name} isn't paired.`);
+    }
+
+    return {
+      id: machine.id,
+      folders: machine.discoveryRoots.map(({ path }) => path),
+      copies: repositories.flatMap(({ checkouts }) =>
+        checkouts.filter(({ machineId }) => machineId === machine.id),
+      ).length,
+    };
+  };
+
+  const { id, folders } = await current();
+  const repositories = screen.getByRole("switch", { name: "Repositories", exact: true });
+  const sessions = screen.getByRole("switch", { name: "Agent sessions", exact: true });
+  const folder = screen.getByRole("textbox", { name: "New repository folder" });
+  const tabs = screen.getByRole("navigation", { name: "Machine", exact: true });
+  const counts = screen.getByText(/^\d+ repos?$|^No repos$/);
+
+  try {
+    await app.open("/fleet");
+    await expect(counts).toHaveCount(2);
+    await app.open("/repos");
+    await expect(screen.getByRole("button", { name: `${name}, online` })).toHaveCount(1);
+
+    await app.open(`/fleet/${id}?tab=settings`);
+    await expect(folder).toBeVisible();
+    await repositories.click();
+    await sessions.click();
+    await expect(folder).toBeHidden();
+    await expect(tabs.getByRole("link")).toHaveText(["Overview", "Settings"]);
+    await expect.poll(current).toEqual({ id, folders: [], copies: 0 });
+
+    await app.open("/fleet");
+    await expect(screen.getByRole("link", { name, exact: true })).toBeVisible();
+    await expect(counts).toHaveCount(1);
+    await app.open("/repos");
+    await expect(screen.getByRole("button", { name: "E2E machine, online" })).toHaveCount(1);
+    await expect(screen.getByRole("button", { name: `${name}, online` })).toHaveCount(0);
+
+    await app.open(`/fleet/${id}?tab=settings`);
+    await repositories.click();
+    await expect(folder).toBeVisible();
+    await expect.poll(async () => (await current()).folders).toEqual(folders);
+  } finally {
+    await withDashboard(dashboardUrl(), (client) =>
+      Effect.forEach(["repositories", "sessions"] as const, (feature) =>
+        client.SetMachineFeature({ machineId: id, feature, enabled: true }),
+      ),
     );
   }
 });

@@ -28,6 +28,8 @@ const studio = MachineId.make("aaaaaaaa-0000-4000-8000-000000000000");
 const pairStudio = MachineStore.use((machines) =>
   machines.create({
     owner: null,
+    purpose: null,
+    features: { repositories: true, sessions: true },
     id: studio,
     tokenHash: "hash",
     info: {
@@ -105,6 +107,51 @@ describe("AgentSessions", () => {
           sent.map((command) => (command._tag === "Configure" ? command.collectSessions : command)),
           [["codex", "claude-code"], ["claude-code"]],
         );
+      }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
+    ),
+  );
+
+  test(
+    "a machine whose features are off is asked for nothing, and gets its folders and agents back",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const machines = yield* MachineStore;
+        const sessions = yield* AgentSessions;
+        yield* pairStudio;
+        yield* machines.setDiscoveryRoots({ machineId: studio, roots: ["~/Projects"] });
+        yield* machines.setArchiveFolder({ machineId: studio, folder: "~/Archive" });
+        yield* machines.setSessionCollection({ machineId: studio, tool: "codex", enabled: false });
+        const commands = yield* connectPairedStudio;
+
+        for (const enabled of [false, true]) {
+          yield* machines.setFeature({ machineId: studio, feature: "repositories", enabled });
+          yield* sessions.reconfigure(studio);
+          yield* machines.setFeature({ machineId: studio, feature: "sessions", enabled });
+          yield* sessions.reconfigure(studio);
+        }
+
+        yield* sessions.disconnect(studio);
+
+        const [original, noRepositories, neither, noSessions, restored] =
+          yield* Stream.runCollect(commands);
+
+        assert.match(original, {
+          discoveryRoots: ["~/Projects"],
+          archiveFolder: "~/Archive",
+          collectSessions: ["claude-code"],
+        });
+        assert.match(noRepositories, {
+          discoveryRoots: [],
+          archiveFolder: null,
+          collectSessions: ["claude-code"],
+        });
+        assert.match(neither, {
+          discoveryRoots: [],
+          archiveFolder: null,
+          collectSessions: [],
+        });
+        assert.match(noSessions, { discoveryRoots: ["~/Projects"], collectSessions: [] });
+        assert.deepEqual(restored, original);
       }).pipe(Effect.scoped, Effect.provide(TestAgentSessions)),
     ),
   );

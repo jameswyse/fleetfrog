@@ -129,6 +129,7 @@ export function describeSkip(reason: SkipReason): string {
     NotAllowed: ({ tier }) =>
       `${capitalised(tierNames[tier])} actions are turned off on this machine. Run fleetfrog allow ${tier} on it to turn them on`,
     AgentOutdated: () => "The agent didn’t support this action",
+    RepositoriesOff: () => "Repositories are turned off in this machine's settings",
   });
 }
 

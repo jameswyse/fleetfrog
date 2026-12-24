@@ -68,6 +68,8 @@ const pairDemoMachines = Effect.gen(function* () {
       tokenHash,
       info: machineInfo(machine.spec, now, targetVersion),
       discoveryRoots: [machine.spec.roots.repositories, machine.spec.roots.work],
+      purpose: machine.spec.purpose,
+      features: machine.spec.features,
       pairedAt: DateTime.subtract(now, { days: machine.spec.pairedDaysAgo }),
     });
     yield* machines.setArchiveFolder({ machineId, folder: machine.spec.archive });

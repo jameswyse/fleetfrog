@@ -319,6 +319,7 @@ const reasons = [
   "ChangedSinceInspection",
   "UniqueWork",
   "AgentOutdated",
+  "RepositoriesOff",
 ]
   .map((name) => tag(name))
   .concat([

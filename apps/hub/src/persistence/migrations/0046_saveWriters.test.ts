@@ -23,7 +23,7 @@ const drawing = "Drawing of the pump's lid";
 const savedAt = "2026-09-01T10:00:00Z";
 
 const upgrade = upgradedTestDatabase(
-  "0045_saveWriters",
+  "0046_saveWriters",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)

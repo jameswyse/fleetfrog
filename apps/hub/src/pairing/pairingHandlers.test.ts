@@ -78,11 +78,22 @@ test(
     Effect.gen(function* () {
       const machines = yield* MachineStore;
       const owner = yield* addUser("owner");
-      const first = yield* pair({ kind: "NewMachine", createdBy: owner });
+
+      const first = yield* pair({
+        kind: "NewMachine",
+        createdBy: owner,
+        settings: { purpose: "server", features: { repositories: true, sessions: false } },
+      });
+
       const { machineId } = first;
       yield* machines.rename({ machineId, customName: "Kit's Mac" });
       yield* machines.setDiscoveryRoots({ machineId, roots: ["/chosen"] });
       const before = yield* machines.find(machineId);
+
+      assert.match(before, {
+        purpose: "server",
+        features: { repositories: true, sessions: false },
+      });
 
       yield* TestClock.adjust("1 minute");
       const second = yield* pair({ kind: "KnownMachine", machineId, createdBy: null });
@@ -107,7 +118,12 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const sessions = yield* AgentSessions;
-      const { machineId } = yield* pair({ kind: "NewMachine", createdBy: null });
+
+      const { machineId } = yield* pair({
+        kind: "NewMachine",
+        createdBy: null,
+        settings: { purpose: null, features: { repositories: true, sessions: true } },
+      });
 
       const commands = yield* sessions.connect({
         machineId,
@@ -127,7 +143,13 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const machines = yield* MachineStore;
-      const { machineId } = yield* pair({ kind: "NewMachine", createdBy: null });
+
+      const { machineId } = yield* pair({
+        kind: "NewMachine",
+        createdBy: null,
+        settings: { purpose: null, features: { repositories: true, sessions: true } },
+      });
+
       yield* machines.remove(machineId);
 
       const refused = yield* Effect.flip(

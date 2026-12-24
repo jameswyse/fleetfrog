@@ -2,7 +2,6 @@ import { Effect, Schema } from "effect";
 import { Command } from "effect/ui";
 
 import { HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
-import { Fleet, type Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey, RepositoryIdentity } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import {
   RepositoryGroup,
@@ -19,15 +18,18 @@ import {
   setCollapsed,
   setPinned,
 } from "./layoutChanges.ts";
+import { RepositoryFleet } from "./repositoryFleet.ts";
 import { arrangeRepositories } from "./repositoryLayout.ts";
 import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
+
+import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import type { ArrangedSection } from "./repositoryLayout.ts";
 
 export const Filter = Schema.Literals(["all", "changes", "out-of-sync"]);
 
 export const GridOptions = Schema.Struct({
-  fleet: Fleet,
+  fleet: RepositoryFleet,
   layout: RepositoryLayout,
   live: Schema.Boolean,
   filter: Filter,

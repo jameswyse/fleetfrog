@@ -42,7 +42,8 @@ import { sessionCopies } from "./0041_sessionCopies.ts";
 import { providerAddress } from "./0042_providerAddress.ts";
 import { removeHistoryQuarantine } from "./0043_removeHistoryQuarantine.ts";
 import { everyDisk } from "./0044_everyDisk.ts";
-import { saveWriters } from "./0045_saveWriters.ts";
+import { machineFeatures } from "./0045_machineFeatures.ts";
+import { saveWriters } from "./0046_saveWriters.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -89,5 +90,6 @@ export const migrations = {
   "0042_providerAddress": providerAddress,
   "0043_removeHistoryQuarantine": removeHistoryQuarantine,
   "0044_everyDisk": everyDisk,
-  "0045_saveWriters": saveWriters,
+  "0045_machineFeatures": machineFeatures,
+  "0046_saveWriters": saveWriters,
 };

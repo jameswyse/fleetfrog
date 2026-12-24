@@ -10,7 +10,7 @@ export function visibleMachines(
 ): ReadonlyArray<VisibleMachine> {
   const labels = new Map(snapshot.machines.map(({ machineId, label }) => [machineId, label]));
 
-  return machines.flatMap(({ id: machineId, info, connection, usage }) => {
+  return machines.flatMap(({ id: machineId, info, connection, usage, purpose, features }) => {
     const label = labels.get(machineId);
 
     return label === undefined
@@ -19,6 +19,8 @@ export function visibleMachines(
           {
             machineId,
             label,
+            purpose,
+            features,
             ...Struct.pick(info, ["hostname", "platform", "system"]),
             connection: Connection.match(connection, {
               Online: Struct.omit(["capabilities"]),

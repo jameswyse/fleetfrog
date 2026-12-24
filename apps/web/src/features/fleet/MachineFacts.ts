@@ -26,17 +26,15 @@ function describeModel({ model, hypervisor }: SystemInfo) {
     : [model.name, model.detail].filter(Boolean).join(", ");
 }
 
+type Fact<M> = readonly [string, View.Children<M, never>[number]];
+
 function describeDisks(disks: ReadonlyArray<Disk>) {
   const size = formatDiskSize(disks.reduce((total, { totalBytes }) => total + totalBytes, 0));
 
   return disks.length === 1 ? size : `${disks.length} disks, ${size}`;
 }
 
-function FactTable<M>(
-  h: Html.H<M>,
-  title: string,
-  facts: ReadonlyArray<readonly [string, View.Children<M, never>[number]]>,
-) {
+function FactTable<M>(h: Html.H<M>, title: string, facts: ReadonlyArray<Fact<M>>) {
   return h.section
     .key(title)
     .class("min-w-0 space-y-2")
@@ -64,9 +62,42 @@ function when<M>(h: Html.H<M>, key: string, at: DateTime.Utc | null) {
   return at === null ? "Not yet" : RelativeTime(h, { key, props: { at } });
 }
 
+function repositoryFacts<M>(
+  h: Html.H<M>,
+  { info: { system, githubCli }, lastStatusAt, lastDiscoveryAt }: Machine,
+): ReadonlyArray<Fact<M>> {
+  return [
+    ["Last scan", when(h, "status", lastStatusAt)],
+    ["Last folder search", when(h, "discovery", lastDiscoveryAt)],
+    ["Git", system?.versions.git],
+    [
+      "GitHub CLI",
+      githubCli._tag === "Unavailable"
+        ? "Not available"
+        : h.span.children(
+            "Signed in as ",
+            h.a
+              .attrs({
+                href: "https://github.com/" + encodeURIComponent(githubCli.login),
+                target: "_blank",
+                rel: "noreferrer",
+              })
+              .class(
+                "inline-flex items-center gap-0.5 text-accent-text underline-offset-2 hover:underline",
+              )
+              .children(
+                h.span.attr("data-personal", "").children(githubCli.login),
+                Icon(h, ArrowUpRight, "size-3.5"),
+                h.span.class("sr-only").children(" (opens in a new tab)"),
+              ),
+          ),
+    ],
+  ];
+}
+
 export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
-  const { info, usage, lastStatusAt, lastDiscoveryAt } = machine;
-  const { system, githubCli } = info;
+  const { info, usage } = machine;
+  const { system } = info;
   const disks = usage?.disks ?? [];
 
   return h.div.class("grid gap-x-7 gap-y-6 @min-[52rem]:grid-cols-2").children(
@@ -86,31 +117,7 @@ export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: M
     ]),
     FactTable(h, "FleetFrog agent", [
       ["Version", info.agentVersion],
-      ["Last scan", when(h, "status", lastStatusAt)],
-      ["Last folder search", when(h, "discovery", lastDiscoveryAt)],
-      ["Git", system?.versions.git],
-      [
-        "GitHub CLI",
-        githubCli._tag === "Unavailable"
-          ? "Not available"
-          : h.span.children(
-              "Signed in as ",
-              h.a
-                .attrs({
-                  href: "https://github.com/" + encodeURIComponent(githubCli.login),
-                  target: "_blank",
-                  rel: "noreferrer",
-                })
-                .class(
-                  "inline-flex items-center gap-0.5 text-accent-text underline-offset-2 hover:underline",
-                )
-                .children(
-                  h.span.attr("data-personal", "").children(githubCli.login),
-                  Icon(h, ArrowUpRight, "size-3.5"),
-                  h.span.class("sr-only").children(" (opens in a new tab)"),
-                ),
-            ),
-      ],
+      ...(machine.features.repositories ? repositoryFacts(h, machine) : []),
     ]),
   );
 }

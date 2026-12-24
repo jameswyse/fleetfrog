@@ -10,14 +10,18 @@ import { HubConfig } from "../hubConfig.ts";
 import { AgentCertificate } from "./agentCertificate.ts";
 import { readTailnetAgentUrl } from "./readTailnetAgentUrl.ts";
 
-import type { PairingOffer, TailscaleServeUnavailable } from "@fleetfrog/protocol/dashboard/rpcs";
+import type {
+  NewMachineSettings,
+  PairingOffer,
+  TailscaleServeUnavailable,
+} from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 const offerLifetime = Duration.minutes(pairingCodeLifetimeMinutes);
 
 export type PairingTarget = { readonly createdBy: UserId | null } & (
-  | { readonly kind: "NewMachine" }
+  | { readonly kind: "NewMachine"; readonly settings: NewMachineSettings }
   | { readonly kind: "KnownMachine"; readonly machineId: MachineId }
 );
 

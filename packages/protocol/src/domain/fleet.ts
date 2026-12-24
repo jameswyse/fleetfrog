@@ -7,6 +7,7 @@ import { CleanupSettings } from "./cleanup.ts";
 import { DiskFigure } from "./disk.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
+import { MachineFeatures, MachinePurpose } from "./machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
 import { MachineIcon } from "./machineIcon.ts";
 import { PollingSettings } from "./polling.ts";
@@ -48,6 +49,8 @@ export const Machine = Schema.Struct({
   customName: Schema.NullOr(Schema.String),
   customIcon: Schema.NullOr(MachineIcon),
   groupId: Schema.NullOr(MachineGroupId),
+  purpose: Schema.NullOr(MachinePurpose),
+  features: MachineFeatures,
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),
   archiveFolder: Schema.NullOr(Schema.String),

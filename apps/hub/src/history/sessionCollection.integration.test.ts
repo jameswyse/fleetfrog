@@ -114,6 +114,26 @@ test(
 );
 
 test(
+  "turning sessions off for a machine refuses every agent's uploads, keeps its history and its choices",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machines, machineId, key, claude, start, reader } = yield* collected;
+      const sessions = { machineId, feature: "sessions" } as const;
+
+      yield* machines.setSessionCollection({ machineId, tool: "claude-code", enabled: false });
+      yield* machines.setFeature({ ...sessions, enabled: false });
+      assert.equal((yield* history.append(machineId, start))._tag, "Denied");
+      assert.equal((yield* history.position(machineId, key))._tag, "Denied");
+      assert.equal((yield* reader.client("Search", { text: "--revision=1" })).hits.length, 1);
+
+      yield* machines.setFeature({ ...sessions, enabled: true });
+      assert.equal((yield* history.append(machineId, start))._tag, "Position");
+      assert.equal((yield* history.position(machineId, claude))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
   "turning an agent off while an upload waits refuses that upload",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -627,6 +647,8 @@ const secondMachine = Effect.fnUntraced(function* ({ machines, now }: Hub) {
     pairedAt: now,
     discoveryRoots: [],
     owner: null,
+    purpose: null,
+    features: { repositories: true, sessions: true },
   });
 
   return second;

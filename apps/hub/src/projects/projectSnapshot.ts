@@ -89,6 +89,7 @@ export function projectSnapshot(
       .map((machine) => ({
         machineId: machine.id,
         label: machineLabel(machine),
+        features: machine.features,
       })),
     repositories: allowed
       ? Array.from(repositories.values())

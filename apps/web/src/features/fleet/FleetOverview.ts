@@ -29,7 +29,7 @@ import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
 import { describeFleet, fleetSections, MachineFilter, passesFilter } from "./fleetView.ts";
 import { groupedMachines, machineGroupCommands } from "./machineGroupCommands.ts";
-import { machineColumns, machineRow } from "./machineTable.ts";
+import { hasColumn, machineColumns, machineRow } from "./machineTable.ts";
 
 export const OverviewRoute = AppRoute.subset(["Fleet"]);
 export type OverviewRoute = typeof OverviewRoute.Type;
@@ -189,7 +189,9 @@ export const FleetOverview = Html.component({
       const costs = recentCosts(h.queries.usage);
 
       const offeredColumns = machineColumns.filter(
-        ({ column }) => column !== "cost" || h.props.owner !== null,
+        (column) =>
+          (column.column !== "cost" || h.props.owner !== null) &&
+          fleet.machines.some((machine) => hasColumn(machine, column)),
       );
 
       const columns = offeredColumns.filter(({ column }) => !view.hiddenColumns.includes(column));
@@ -274,6 +276,7 @@ export const FleetOverview = Html.component({
                 chosenGroup?.label ??
                 (view.grouped && choices.length > 0 ? "Other machines" : "Machines"),
               columns,
+              hasColumn: ({ machine }, column) => hasColumn(machine, column),
               sort: view.sort,
               defaultSort: defaultFleetView.sort,
               row: (machine) =>

@@ -27,7 +27,12 @@ export const inProject = <Search extends object>(
   project: SessionListing["project"],
 ) => (project === null ? search : { ...search, projects: [project] });
 
-export const noPlaces: SessionPlaces = { groups: [], projects: new Map(), machines: new Map() };
+export const noPlaces: SessionPlaces = {
+  groups: [],
+  projects: new Map(),
+  machines: new Map(),
+  collecting: [],
+};
 
 export function loadedPlaces(result: AsyncResult.AsyncResult<Snapshot | null, unknown>) {
   return AsyncResult.isSuccess(result)

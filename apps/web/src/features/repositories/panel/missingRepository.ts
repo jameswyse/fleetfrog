@@ -2,12 +2,17 @@ import { AppRoute } from "#/app/routes.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+
+import type { RepositoryFleet } from "../repositoryFleet.ts";
 
 export function missingRepository<M>(
   h: Html.H<M>,
-  options: { readonly fleet: Fleet; readonly repository: RepositoryKey; readonly admin: boolean },
+  options: {
+    readonly fleet: RepositoryFleet;
+    readonly repository: RepositoryKey;
+    readonly admin: boolean;
+  },
 ) {
   const { fleet, repository, admin } = options;
   const archived = fleet.archive.some(({ key }) => key === repository);

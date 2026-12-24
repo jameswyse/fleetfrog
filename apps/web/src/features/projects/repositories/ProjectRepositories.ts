@@ -15,6 +15,7 @@ import { repositoryMatches } from "../../repositories/checkoutSummary.ts";
 import { Filter } from "../../repositories/gridLayout.ts";
 import { missingRepository } from "../../repositories/panel/missingRepository.ts";
 import { panelQueries, runsOf } from "../../repositories/panel/panelQueries.ts";
+import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
 import { RepositorySelection, selectionKey } from "../../repositories/RepositorySelection.ts";
 import { addTo } from "../addTo.ts";
 import { Page } from "../directoryModel.ts";
@@ -143,7 +144,8 @@ export const ProjectRepositories = Html.component({
         return waitingForHub(h, hub, "pane");
       }
 
-      const { fleet, receivedAt } = snapshot;
+      const { receivedAt } = snapshot;
+      const fleet = repositoryFleet(snapshot.fleet);
       const link = links.find(({ key }) => key === repo);
       const repository = fleet.repositories.find(({ key }) => key === repo);
 
@@ -231,7 +233,7 @@ export const ProjectRepositories = Html.component({
       return waitingForHub(h, hub, "pane");
     }
 
-    const { fleet } = snapshot;
+    const fleet = repositoryFleet(snapshot.fleet);
     const chosen = filter ?? "all";
     const { repositories } = projectRepositories(links, fleet);
     const shown = attentionFirst(repositories.filter(isShown(chosen)));

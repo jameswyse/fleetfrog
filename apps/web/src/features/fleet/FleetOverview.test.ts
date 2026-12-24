@@ -25,10 +25,14 @@ import {
   testPreferences,
 } from "./testFleet.ts";
 
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const link = (name: string) => HtmlLocator.role("link", { name });
 
 const laptopId = MachineId.make("eeeeeeee-0000-4000-8000-000000000000");
+
+const noFeatures = { repositories: false, sessions: false };
 
 const grouped = {
   ...fleet,
@@ -80,12 +84,14 @@ const withFleet = <A, E, R>(
     hiddenColumns = [],
     costs = {},
     costsFail = false,
+    shown = grouped,
   }: {
     readonly route?: typeof FleetRoute.Type;
     readonly owner?: string | null;
     readonly hiddenColumns?: FleetView["hiddenColumns"];
     readonly costs?: Parameters<typeof usageCosting>[0];
     readonly costsFail?: boolean;
+    readonly shown?: Fleet;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -103,7 +109,7 @@ const withFleet = <A, E, R>(
       yield* sessions.interruptOnly("Usage");
     }
 
-    yield* SubscriptionRef.set(dashboard.state, live(grouped));
+    yield* SubscriptionRef.set(dashboard.state, live(shown));
 
     const history = Router.memoryHistory(AppRoute.print(route));
 
@@ -471,6 +477,58 @@ test(
           assert.equal(play.root.query(HtmlLocator.role("checkbox", { name: "Cost" })), undefined);
         }),
       { owner: null },
+    ),
+  ),
+);
+
+test(
+  "a section whose machines have neither feature drops their headings and cells, and the others keep theirs",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.expect(link("nas")).toExist();
+          assert.equal(play.root.all(button("Sort by CPU")).length, 2);
+          assert.equal(play.root.all(button("Sort by Repos")).length, 1);
+          assert.equal(play.root.all(button("Sort by Cost")).length, 1);
+          assert.equal(play.root.all(Locator.text("No repos")).length, 1);
+          assert.equal(play.root.query(Locator.text("$5.00")), undefined);
+        }),
+      {
+        costs,
+        shown: {
+          ...grouped,
+          machines: grouped.machines.map((each) =>
+            each.id === machine.id ? { ...each, features: noFeatures } : each,
+          ),
+        },
+      },
+    ),
+  ),
+);
+
+test(
+  "a fleet with no sessions anywhere offers no Cost column or sort",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          yield* play.click(button("View options"));
+          yield* play.expect(HtmlLocator.role("checkbox", { name: "Repos" })).toExist();
+          assert.equal(play.root.query(HtmlLocator.role("checkbox", { name: "Cost" })), undefined);
+          assert.equal(play.root.query(button("Sort by Cost")), undefined);
+          assert.equal(play.root.query(HtmlLocator.role("option", { name: "Cost" })), undefined);
+        }),
+      {
+        costs,
+        shown: {
+          ...grouped,
+          machines: grouped.machines.map((each) => ({
+            ...each,
+            features: { repositories: true, sessions: false },
+          })),
+        },
+      },
     ),
   ),
 );

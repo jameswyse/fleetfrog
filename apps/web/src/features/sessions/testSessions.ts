@@ -58,7 +58,9 @@ export const snapshot = {
     { projectId: orchard, name: "Orchard", revision: 1, links: [], references: [] },
     { projectId: workshop, name: "Workshop", revision: 1, links: [], references: [] },
   ],
-  machines: [{ machineId: studio, label: "Studio" }],
+  machines: [
+    { machineId: studio, label: "Studio", features: { repositories: true, sessions: true } },
+  ],
   repositories: [],
 };
 

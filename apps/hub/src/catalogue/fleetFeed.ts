@@ -23,10 +23,13 @@ import { CheckoutStore } from "./checkoutStore.ts";
 import { fleetMachine } from "./fleetMachine.ts";
 
 import type { FleetParts } from "@fleetfrog/protocol/domain/buildFleet";
+import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { FleetChange } from "@fleetfrog/protocol/domain/fleetChange";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
+
+const noCheckouts: ReadonlyMap<string, Checkout> = new Map();
 
 export class FleetFeed extends Context.Service<
   FleetFeed,
@@ -63,7 +66,15 @@ export class FleetFeed extends Context.Service<
             const { id } = record;
             const machine = fleetMachine(record, online.get(id), updates.get(id) ?? null);
 
-            return [id, { machine, checkouts: yield* checkouts.onMachine(id) }] as const;
+            return [
+              id,
+              {
+                machine,
+                checkouts: machine.features.repositories
+                  ? yield* checkouts.onMachine(id)
+                  : noCheckouts,
+              },
+            ] as const;
           }),
           { concurrency: 4 },
         );

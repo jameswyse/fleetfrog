@@ -11,7 +11,7 @@ How it fits together:
 - The hub never sends commands. It asks for a named action on a checkout the agent reported, and the agent decides whether to run it. Each machine's owner can deny Git actions, cleanup, updates or session collection, and the agent keeps a local audit log the hub can't change.
 - `docker compose exec hub fleetfrog-hub set-up-code` prints a set-up code on the hub's machine. Enter it in the dashboard to create the first admin account. The hub supports email and password and OpenID Connect.
 
-Follow the [installation guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/install.md) to set it up and the [backup guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/backups.md) for backups, restores and moves. Use the same release for the hub, dashboard and agents. Open Fleet › Add machine, create a pairing code and run the command it gives you on that machine. The command installs the agent, pairs it and starts it.
+Follow the [installation guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/install.md) to set it up and the [backup guide](https://github.com/jameswyse/fleetfrog/blob/website/docs/backups.md) for backups, restores and moves. Use the same release for the hub, dashboard and agents. Open Fleet › Add machine, pick what the machine is for, create a pairing code and run the command it gives you on that machine. The command installs the agent, pairs it and starts it.
 
 To try a simulated fleet, run `pnpm install --frozen-lockfile` and `pnpm demo` from a checkout with pnpm, Rustup and Docker. The demo starts a temporary PostgreSQL database and prints a local dashboard address.
 

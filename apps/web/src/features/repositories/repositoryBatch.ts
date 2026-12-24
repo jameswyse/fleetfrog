@@ -9,8 +9,10 @@ import { GroupCloneDialog } from "./GroupCloneDialog.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+
+import type { RepositoryFleet } from "./repositoryFleet.ts";
 
 export const BatchDialog = Schema.Literals(["Pull", "Clone"]);
 
@@ -26,7 +28,7 @@ export function repositoriesScope(title: string, keys: ReadonlyArray<RepositoryK
       };
 }
 
-export function canCloneAny(fleet: Fleet, repositories: ReadonlyArray<Repository>) {
+export function canCloneAny(fleet: RepositoryFleet, repositories: ReadonlyArray<Repository>) {
   return fleet.machines.some(
     (machine) =>
       cloneBlocker(machine) === null &&
@@ -42,7 +44,7 @@ export function batchDialog<M>(
   h: Html.H<M>,
   options: {
     readonly dialog: typeof BatchDialog.Type;
-    readonly fleet: Fleet;
+    readonly fleet: RepositoryFleet;
     readonly title: string;
     readonly keys: ReadonlyArray<RepositoryKey>;
     readonly close: () => M;

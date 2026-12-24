@@ -9,7 +9,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { plural } from "#/ui/plural.ts";
-import { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
+import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { canFetch, canPull } from "../../actions/actionAvailability.ts";
@@ -21,6 +21,7 @@ import {
   canCloneAny,
   repositoriesScope,
 } from "../../repositories/repositoryBatch.ts";
+import { RepositoryFleet } from "../../repositories/repositoryFleet.ts";
 
 const more = Html.ref("More repo actions", "button");
 
@@ -37,7 +38,7 @@ const named = (label: string) => ({ "aria-label": label, title: label });
 export const RepositoryBatchActions = Html.component({
   name: "RepositoryBatchActions",
   props: Schema.Struct({
-    fleet: Fleet,
+    fleet: RepositoryFleet,
     live: Schema.Boolean,
     title: Schema.String,
     repositories: Schema.Array(Repository),

@@ -5,7 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Button } from "#/ui/Button.ts";
 import { plural } from "#/ui/plural.ts";
 import { RepositoryClone } from "@fleetfrog/protocol/domain/activity";
-import { Fleet, Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import { cloneBlocker } from "../actions/actionAvailability.ts";
@@ -17,12 +17,13 @@ import {
   rowsFor,
   selectedDestinations,
 } from "./groupCloneDestinations.ts";
+import { RepositoryFleet } from "./repositoryFleet.ts";
 
 const focusDestination = (key: RepositoryKey) =>
   HtmlCommand.focus(destinationRef.at(`destination-${key}`), () => Component.noop);
 
 const Props = Schema.Struct({
-  fleet: Fleet,
+  fleet: RepositoryFleet,
   pending: Schema.Boolean,
   machine: Machine,
   repositories: Schema.Array(Repository),

@@ -15,6 +15,7 @@ import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 
 import { CollectedSessions, collectedText } from "./collectedText.ts";
 import { CollectionSwitch, collectionSwitchId } from "./CollectionSwitch.ts";
@@ -101,6 +102,7 @@ export const Collection = Html.component({
         return waitingForHub(h, h.queries.fleet, "settings");
       }
 
+      const machines = machinesWith(fleet.machines, "sessions");
       const counts = loadedValue(h.queries.counts);
 
       const cell =
@@ -120,15 +122,26 @@ export const Collection = Html.component({
             title: "Machines and agents",
             description: "Stopping collection keeps existing sessions.",
           }),
-          fleet.machines.length === 0
+          machines.length === 0
             ? h.p
                 .class("px-5 py-4 text-sm text-ink-muted")
                 .children(
-                  "No machines yet. ",
-                  h.a
-                    .attr("href", AppRoute.Pair.href())
-                    .class("text-accent-text hover:underline")
-                    .children("Add a machine"),
+                  ...(fleet.machines.length === 0
+                    ? [
+                        "No machines yet. ",
+                        h.a
+                          .attr("href", AppRoute.Pair.href())
+                          .class("text-accent-text hover:underline")
+                          .children("Add a machine"),
+                      ]
+                    : [
+                        "No machine has agent sessions turned on. Choose a machine in ",
+                        h.a
+                          .attr("href", AppRoute.Fleet.href())
+                          .class("text-accent-text hover:underline")
+                          .children("Fleet"),
+                        " and turn them on in its settings.",
+                      ]),
                 )
             : h.div.class("@container").children(
                 h.table.class("w-full table-fixed text-sm @max-2xl:block").children(
@@ -151,7 +164,7 @@ export const Collection = Html.component({
                   h.tbody
                     .class("divide-y divide-line border-t border-line @max-2xl:block")
                     .children(
-                      fleet.machines.map((machine) =>
+                      machines.map((machine) =>
                         h.tr
                           .key(machine.id)
                           .class("@max-2xl:block @max-2xl:py-2")

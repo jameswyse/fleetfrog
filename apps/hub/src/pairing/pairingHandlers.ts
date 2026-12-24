@@ -46,6 +46,7 @@ export const PairingHandlers = PairingRpcs.toLayer(
                       discoveryRoots: suggestedRoots,
                       pairedAt,
                       owner: target.createdBy,
+                      ...target.settings,
                     });
 
                 yield* audit.record(

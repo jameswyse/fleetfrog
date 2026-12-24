@@ -36,6 +36,8 @@ const pairMachine = Effect.fnUntraced(function* () {
   yield* MachineStore.use(({ create }) =>
     create({
       owner: null,
+      purpose: null,
+      features: { repositories: true, sessions: true },
       id,
       tokenHash: id,
       info: {

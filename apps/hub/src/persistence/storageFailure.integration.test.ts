@@ -166,7 +166,12 @@ test(
 
 const pairingInput = Effect.gen(function* () {
   const dashboard = yield* RpcTest.makeClient(DashboardRpcs);
-  const { code } = yield* dashboard.CreatePairingOffer();
+
+  const { code } = yield* dashboard.CreatePairingOffer({
+    purpose: null,
+    features: { repositories: true, sessions: true },
+  });
+
   const [machine] = demoMachines;
   assert(machine);
 

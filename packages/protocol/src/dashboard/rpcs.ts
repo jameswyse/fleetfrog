@@ -17,6 +17,7 @@ import { FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import { HistoryTool } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
+import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineReadings, ReadingRange } from "../domain/machineReading.ts";
@@ -223,6 +224,12 @@ export const AgentEndpoint = Schema.TaggedUnion({
 });
 export type AgentEndpoint = typeof AgentEndpoint.Type;
 
+export const NewMachineSettings = Schema.Struct({
+  purpose: Schema.NullOr(MachinePurpose),
+  features: MachineFeatures,
+});
+export type NewMachineSettings = typeof NewMachineSettings.Type;
+
 export const PairingOffer = Schema.Struct({
   code: Schema.String,
   certificateFingerprint: Schema.NullOr(Schema.String),
@@ -253,6 +260,14 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetMachineGroup", {
     payload: { machineId: MachineId, groupId: Schema.NullOr(MachineGroupId) },
+    error: MachineNotFound,
+  }),
+  Rpc.make("SetMachinePurpose", {
+    payload: { machineId: MachineId, purpose: Schema.NullOr(MachinePurpose) },
+    error: MachineNotFound,
+  }),
+  Rpc.make("SetMachineFeature", {
+    payload: { machineId: MachineId, feature: MachineFeature, enabled: Schema.Boolean },
     error: MachineNotFound,
   }),
   Rpc.make("SetMachineDiskFigure", {
@@ -294,7 +309,11 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId, folder: Schema.NullOr(Schema.NonEmptyString) },
     error: Schema.Union([MachineNotFound, InvalidArchiveFolder]),
   }),
-  Rpc.make("CreatePairingOffer", { success: PairingOffer, error: TailscaleServeUnavailable }),
+  Rpc.make("CreatePairingOffer", {
+    payload: NewMachineSettings,
+    success: PairingOffer,
+    error: TailscaleServeUnavailable,
+  }),
   Rpc.make("CreatePairingOfferFor", {
     payload: { machineId: MachineId },
     success: PairingOffer,

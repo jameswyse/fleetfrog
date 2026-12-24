@@ -12,8 +12,9 @@ import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
+import type { RepositoryFleet } from "./repositoryFleet.ts";
 import type { RepositorySelection } from "./RepositorySelection.ts";
 
 type GridView = Html.H<typeof Message.Type>;
@@ -38,7 +39,7 @@ export function columnBackground(machine: Machine) {
 export function RepositoryRow<R>(
   h: GridView,
   options: {
-    fleet: Fleet;
+    fleet: RepositoryFleet;
     actions: View.Child<typeof Message.Type, R> | null;
     rows: ReadonlyArray<Repository>;
     row: number;
