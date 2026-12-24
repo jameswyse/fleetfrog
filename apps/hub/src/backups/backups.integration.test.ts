@@ -181,7 +181,8 @@ test(
         sql,
       } = yield* setup;
 
-      yield* save();
+      const halfADayFromNow = DateTime.add(yield* DateTime.now, { hours: 12 });
+      yield* save({ hour: DateTime.getPartUtc(halfADayFromNow, "hour"), timeZone: "UTC" });
 
       const key = "garden/interrupted.tar";
       yield* openBucket(location)

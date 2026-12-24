@@ -10,6 +10,12 @@ export function isoTime(sql: SqlClient.SqlClient, time: Statement.Fragment) {
   return sql`to_char(${time} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
 }
 
+export function recordedAt(sql: SqlClient.SqlClient, event: string) {
+  const at = sql`${sql(event)}.details::json->>'at'`;
+
+  return sql`case when pg_input_is_valid(${at},'timestamptz') then (${at})::timestamptz end`;
+}
+
 const wrappedOpening = "^\\s*(<|# AGENTS|# Context from my IDE)";
 const promptSample = 8 * excerptLength;
 

@@ -1,7 +1,12 @@
 import { Context, Schema, Struct } from "effect";
 import { Rpc, RpcGroup, RpcMiddleware } from "effect/rpc";
 
-import { ActivityRead, ActivityReport } from "../domain/activityReport.ts";
+import {
+  ActivityRead,
+  ActivityReport,
+  FailedCalls,
+  FailedCallsRead,
+} from "../domain/activityReport.ts";
 import { Count } from "../domain/count.ts";
 import {
   ConversationPage,
@@ -341,6 +346,7 @@ export const HistoryRpcs = RpcGroup.make(
     success: UsageReport,
   }),
   Rpc.make("Activity", { payload: ActivityRead, success: ActivityReport }),
+  Rpc.make("FailedCalls", { payload: FailedCallsRead, success: FailedCalls }),
   Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),
   Rpc.make("Move", {
     payload: HistoryChange.Move,

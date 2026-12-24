@@ -4,17 +4,14 @@ import { SqlClient } from "effect/sql";
 import { CallsReport } from "@fleetfrog/protocol/domain/activityReport";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
-import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
 import {
   groupFields,
-  isFirstCopy,
   latestExample,
   nestGroups,
-  periodOf,
-  placeInTime,
   rankedGroups,
   sessionGroupings,
 } from "./activityGroups.ts";
+import { chosenCalls } from "./chosenCalls.ts";
 
 import type { CallsRead } from "@fleetfrog/protocol/domain/activityReport";
 
@@ -36,12 +33,11 @@ const decodeGroups = Schema.decodeUnknownEffect(
 
 export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader, read: CallsRead) {
   const sql = yield* SqlClient.SqlClient;
-  const { by, split, order, tool, program, model } = read;
-  const visible = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
-  const period = periodOf(sql, read);
+  const { by, split, order } = read;
+  const { from, areChosen, localTime, uncounted } = yield* chosenCalls(reader, read, sql`true`);
 
   const groupings = {
-    ...sessionGroupings(sql, period.localTime(sql`c.at`)),
+    ...sessionGroupings(sql, localTime(sql`c.at`)),
     tool: sql`c.tool`,
     program: sql`c.program`,
     model: sql`c.model`,
@@ -57,28 +53,10 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
     repeated: sql`repeated`,
   };
 
-  const chosen = chosenSessions(sql, read);
-
-  const everyCall = sql`select c.*,
-      c.identity is null
-        or ${isFirstCopy(sql, sql`c.identity`, sql`${placeInTime(sql, "p", sql`c.at`)},c.ordinal`)} as original
-    from history_tool_calls c join retained_history_sessions p using(owner,session)
-    where p.calls_prepared and ${readableBy(sql, reader, "p")}`;
-
   const calls = sql`select ${groupings[by]} as first,${split ? groupings[split] : sql`null`} as second,
       c.outcome,c.repeated,c.at,c.session,c.ordinal as event
-    from (${everyCall}) c join retained_history_sessions s using(owner,session)
-    where ${sql.and([
-      sql`c.original`,
-      period.holds(sql`c.at`),
-      period.overlaps,
-      visible,
-      ...chosen,
-      ...(by === "program" || split === "program" ? [sql`c.program is not null`] : []),
-      ...(tool === undefined ? [] : [sql`c.tool=${tool}`]),
-      ...(program === undefined ? [] : [sql`c.program=${program}`]),
-      ...(model === undefined ? [] : [sql`c.model is not distinct from ${model}::text`]),
-    ])}`;
+    from ${from} where ${areChosen}
+      ${by === "program" || split === "program" ? sql`and c.program is not null` : sql``}`;
 
   const columns = Object.entries(outcomes).map(
     ([name, matches]) => sql`(count(*) filter (where ${matches}))::int as ${sql(name)}`,
@@ -90,7 +68,7 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
     calls,
     sql.csv([...columns, latestExample(sql, outcomes[order])]),
     sql`${sql(order)} desc,calls desc`,
-    sql.and([visible, period.overlaps, sql`not s.calls_prepared`, ...chosen]),
+    uncounted,
   ).pipe(Effect.flatMap(decodeGroups));
 
   const report = nestGroups(

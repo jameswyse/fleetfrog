@@ -90,7 +90,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `report-problem`, `problems`, `fix-problem`           | Report, list and fix problems                             |
 | `history-sessions`, `history-search`                  | Find sessions, and find text in them                      |
 | `history-session`, `history-timeline`                 | Read a session, and see which prompts were slow or costly |
-| `history-activity`                                    | Counts what failed, was denied or repeated                |
+| `history-activity`, `history-failures`                | Count what failed or repeated, and list failed calls      |
 | `history-usage`, `plan-limits`                        | Show usage and plan limits                                |
 | `machines`, `repos`                                   | List your machines, and copies of repos with local work   |
 | `library-search`, `library-read`, `library-show`      | Find, read and show Library items                         |

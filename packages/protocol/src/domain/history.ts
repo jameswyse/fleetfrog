@@ -109,7 +109,7 @@ const sessionCursor = Schema.String.check(
   ),
 );
 
-const matchCursor = Schema.String.check(
+export const matchCursor = Schema.String.check(
   Schema.isPattern(
     /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
     fromPreviousPage,
@@ -211,6 +211,8 @@ export const HistoryRead = {
     saidBy: Schema.optionalKey(Speaker),
     project: Schema.optionalKey(ProjectId),
     session: Schema.optionalKey(SessionId),
+    from: Schema.optionalKey(instant),
+    to: Schema.optionalKey(instant),
     order: Schema.optionalKey(Schema.Literal("newest")),
     before: Schema.optionalKey(matchCursor),
     limit: pageSize,
