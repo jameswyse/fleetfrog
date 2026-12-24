@@ -90,7 +90,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
 
   const everyCopy = (kind: "turn" | "compaction", outcome: Statement.Fragment) => {
     const sameEvent = sql`tool,case when tool='codex' or kind='turn' then key end,
-      case when tool<>'codex' then at end`;
+      case when tool<>'codex' then happened end`;
 
     const place = placeInTime(sql, "copies", sql`happened`);
 
