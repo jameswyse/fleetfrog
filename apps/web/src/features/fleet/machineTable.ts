@@ -9,6 +9,7 @@ import { diskShare } from "@fleetfrog/protocol/domain/disk";
 
 import {
   detailNote,
+  emptyOverviewCell,
   overviewCell,
   OverviewRow,
   type OverviewColumn,
@@ -25,20 +26,30 @@ import { describeReadingAmount, percent } from "./systemFormat.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { FleetMachine } from "./fleetView.ts";
 import type { ReadingMetric } from "./readingSeries.ts";
 
+interface MachineColumn extends OverviewColumn<FleetColumn> {
+  readonly feature?: MachineFeature;
+}
+
 export const machineColumns = [
   { column: "status", label: "Status" },
   { column: "cpu", label: readingLabels.cpu, icon: readingIcons.cpu },
   { column: "memory", label: readingLabels.memory, icon: readingIcons.memory },
   { column: "disk", label: readingLabels.disk, icon: readingIcons.disk },
-  { column: "repositories", label: "Repos" },
-  { column: "cost", label: "Cost" },
-] as const satisfies ReadonlyArray<OverviewColumn<FleetColumn>>;
+  { column: "repositories", label: "Repos", feature: "repositories" },
+  { column: "cost", label: "Cost", feature: "sessions" },
+] as const satisfies ReadonlyArray<MachineColumn>;
+
+export function hasColumn({ features }: Machine, { feature }: MachineColumn) {
+  return feature === undefined || features[feature];
+}
 
 const listed = new Intl.ListFormat(undefined, { type: "conjunction" });
 
@@ -235,7 +246,7 @@ export function machineRow<M>(
   }: {
     readonly hubVersion: string;
     readonly compact: boolean;
-    readonly columns: ReadonlyArray<OverviewColumn<FleetColumn>>;
+    readonly columns: ReadonlyArray<MachineColumn>;
     readonly costs: RecentCosts | null;
   },
 ) {
@@ -257,6 +268,10 @@ export function machineRow<M>(
     describedBy: "machine-note-" + id,
     compact,
     identity: identity(h, machine, { hubVersion, compact }),
-    cells: columns.map(({ column }) => cells[column]()),
+    cells: columns.map((column) =>
+      hasColumn(machine.machine, column)
+        ? cells[column.column]()
+        : emptyOverviewCell(h, column.column),
+    ),
   });
 }

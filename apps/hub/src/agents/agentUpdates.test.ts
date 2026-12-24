@@ -32,6 +32,8 @@ const connectStudio = Effect.fnUntraced(function* (options: {
 
   yield* machines.create({
     owner: null,
+    purpose: null,
+    features: { repositories: true, sessions: true },
     id: studio,
     tokenHash: "hash",
     info: {

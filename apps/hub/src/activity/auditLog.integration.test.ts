@@ -216,7 +216,12 @@ test(
       const [machine] = demoMachines;
       assert(machine);
       const info = machineInfo(machine, yield* DateTime.now, "1.0.0");
-      const first = yield* dashboard.CreatePairingOffer(undefined, as(admin));
+
+      const first = yield* dashboard.CreatePairingOffer(
+        { purpose: null, features: { repositories: true, sessions: true } },
+        as(admin),
+      );
+
       const { machineId } = yield* pairing.Pair({ code: first.code, info, suggestedRoots: [] });
       const again = yield* dashboard.CreatePairingOfferFor({ machineId }, as(admin));
       yield* pairing.Pair({ code: again.code, info, suggestedRoots: [] });
@@ -306,6 +311,26 @@ test(
         { event: "SessionCollectionChanged", by: "grace", detail: null },
       ]);
       assert.deepEqual(events(yield* readActivity(owner)), []);
+    }),
+  ),
+);
+
+test(
+  "a machine's purpose and features are recorded for everyone, once for each change",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, machineId, readActivity, owner, admin, as } = yield* setup;
+      const purpose = { machineId, purpose: "network" } as const;
+      const sessionsOff = { machineId, feature: "sessions", enabled: false } as const;
+      yield* dashboard.SetMachinePurpose(purpose, as(admin));
+      yield* dashboard.SetMachinePurpose(purpose, as(admin));
+      yield* dashboard.SetMachineFeature(sessionsOff, as(admin));
+      yield* dashboard.SetMachineFeature(sessionsOff, as(admin));
+
+      assert.deepEqual(events(yield* readActivity(owner)), [
+        { event: "MachineFeatureChanged", by: "grace", detail: null },
+        { event: "MachinePurposeChanged", by: "grace", detail: null },
+      ]);
     }),
   ),
 );

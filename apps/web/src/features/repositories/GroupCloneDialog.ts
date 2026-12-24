@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 
 import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
-import { Fleet, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { cloneBlocker } from "../actions/actionAvailability.ts";
@@ -12,9 +12,10 @@ import { ActionEvents, ready, submission } from "../actions/ActionForm.ts";
 import { StartBatch, startBatch, batchResults } from "../actions/StartBatch.ts";
 import { missingOn } from "./groupCloneDestinations.ts";
 import { MachineClones, cloneEvents } from "./MachineClones.ts";
+import { RepositoryFleet } from "./repositoryFleet.ts";
 
 const Props = Schema.Struct({
-  fleet: Fleet,
+  fleet: RepositoryFleet,
   groupName: Schema.String,
   repositories: Schema.Array(Repository),
 });

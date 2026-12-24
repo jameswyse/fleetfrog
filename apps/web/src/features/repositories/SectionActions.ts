@@ -16,7 +16,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
 import { plural } from "#/ui/plural.ts";
-import { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
+import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroup, RepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 
@@ -26,13 +26,14 @@ import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { EditGrid, layoutFailure } from "./gridLayout.ts";
 import { GroupAction } from "./gridMessages.ts";
 import { batchDialog, BatchDialog, canCloneAny, repositoriesScope } from "./repositoryBatch.ts";
+import { RepositoryFleet } from "./repositoryFleet.ts";
 
 const trigger = Html.ref("Section actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
 const Events = UiSchema.TaggedEnum({ OpenedGroup: { dialog: GroupAction } });
 
 const Props = Schema.Struct({
-  fleet: Fleet,
+  fleet: RepositoryFleet,
   group: Schema.NullOr(RepositoryGroup),
   title: Schema.String,
   repositories: Schema.Array(Repository),

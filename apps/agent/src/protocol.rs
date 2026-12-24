@@ -224,6 +224,7 @@ pub enum SkipReason {
     UniqueWork,
     NotAllowed { tier: Tier },
     AgentOutdated,
+    RepositoriesOff,
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]

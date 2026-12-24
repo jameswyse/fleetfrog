@@ -48,15 +48,21 @@ export const AgentHandlers = AgentRpcs.toLayer(
           const { id } = yield* CurrentMachine;
 
           yield* ScanReport.match(report, {
-            Discovery: ({ checkouts: inventory, roots, completedAt }) =>
-              checkouts
-                .replace({ machineId: id, checkouts: inventory })
-                .pipe(
-                  Effect.andThen(machines.recordRootStatuses({ machineId: id, roots })),
-                  Effect.andThen(
-                    machines.recordScan({ machineId: id, kind: "discovery", completedAt }),
-                  ),
-                ),
+            Discovery: Effect.fnUntraced(
+              function* ({ checkouts: inventory, roots, completedAt }) {
+                const { discoveryRoots, archiveFolder } = yield* machines.find(id);
+                const hasFolders = discoveryRoots.length > 0 || archiveFolder !== null;
+
+                if (roots.length === 0 && hasFolders) {
+                  return;
+                }
+
+                yield* checkouts.replace({ machineId: id, checkouts: inventory });
+                yield* machines.recordRootStatuses({ machineId: id, roots });
+                yield* machines.recordScan({ machineId: id, kind: "discovery", completedAt });
+              },
+              Effect.catchTag("MachineNotFound", () => Effect.void),
+            ),
             Trash: ({ items }) => machines.recordTrash({ machineId: id, items }),
             Status: ({ changed, removedPaths, completedAt }) =>
               checkouts

@@ -147,7 +147,11 @@ export async function pairMachine(
 
   const { code, certificateFingerprint } = await withDashboard(
     url,
-    (client) => client.CreatePairingOffer(),
+    (client) =>
+      client.CreatePairingOffer({
+        purpose: null,
+        features: { repositories: true, sessions: true },
+      }),
     { cookie },
   );
 

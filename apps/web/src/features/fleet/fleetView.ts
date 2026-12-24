@@ -141,13 +141,13 @@ function sortValue(machine: FleetMachine, by: FleetColumn, costs: RecentCosts | 
     case "status":
       return machine.online ? uptimeRank(machine) : null;
     case "repositories":
-      return machine.repositories.total;
+      return machine.machine.features.repositories ? machine.repositories.total : null;
     case "cpu":
     case "memory":
     case "disk":
       return machine[by];
     case "cost":
-      return costRank(costs, machine.machine.id);
+      return machine.machine.features.sessions ? costRank(costs, machine.machine.id) : null;
 
     default: {
       const _exhaustive: never = by;

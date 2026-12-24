@@ -3,6 +3,7 @@ import { Schema, Struct } from "effect";
 import { CleanupChange, CleanupSettings } from "./cleanup.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
+import { MachineFeature, MachinePurpose } from "./machineFeature.ts";
 import { PollingPatch } from "./polling.ts";
 import { Role, UserId } from "./user.ts";
 
@@ -75,6 +76,17 @@ export const HubEvent = Schema.TaggedUnion({
     machineName: Schema.String,
     version: Schema.String,
   },
+  MachineFeatureChanged: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    feature: MachineFeature,
+    enabled: Schema.Boolean,
+  },
+  MachinePurposeChanged: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    purpose: Schema.NullOr(MachinePurpose),
+  },
   SessionCollectionChanged: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -144,6 +156,8 @@ const eventRules = {
   MachineRenamed: { kind: "Machines", audience: "Everyone" },
   DiscoveryRootsChanged: { kind: "Machines", audience: "Everyone" },
   ArchiveFolderChanged: { kind: "Machines", audience: "Everyone" },
+  MachineFeatureChanged: { kind: "Machines", audience: "Everyone" },
+  MachinePurposeChanged: { kind: "Machines", audience: "Everyone" },
   RepositoryFolderCreated: { kind: "Machines", audience: "Everyone" },
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },

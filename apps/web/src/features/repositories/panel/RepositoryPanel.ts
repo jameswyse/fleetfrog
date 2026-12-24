@@ -2,8 +2,8 @@ import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 
 import { isAdmin } from "#/rpc/viewerRole.ts";
-import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
+import { RepositoryFleet } from "../repositoryFleet.ts";
 import { RepositorySelection, selectionKey } from "../RepositorySelection.ts";
 import { AcrossMachines } from "./AcrossMachines.ts";
 import { CellPanel, CellTab, PanelEvents } from "./CellPanel.ts";
@@ -17,7 +17,7 @@ export const repositoryPanelId = "repository-panel";
 export const RepositoryPanel = Html.component({
   name: "RepositoryPanel",
   props: Schema.Struct({
-    fleet: Fleet,
+    fleet: RepositoryFleet,
     receivedAt: Schema.DateTimeUtc,
     selection: Schema.NullOr(RepositorySelection),
     path: Schema.NullOr(Schema.String),

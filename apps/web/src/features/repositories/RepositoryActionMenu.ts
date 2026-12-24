@@ -17,7 +17,7 @@ import {
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
-import { Fleet, Repository } from "@fleetfrog/protocol/domain/fleet";
+import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
@@ -26,12 +26,13 @@ import { ready, submission } from "../actions/ActionForm.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { LayoutError, layoutFailure } from "./gridLayout.ts";
 import { moveToGroup, setPinned } from "./layoutChanges.ts";
+import { RepositoryFleet } from "./repositoryFleet.ts";
 import { groupOf } from "./repositoryLayout.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
 const trigger = Html.ref("Repository actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
-export const RepositoryTarget = Schema.Struct({ fleet: Fleet, repository: Repository });
+export const RepositoryTarget = Schema.Struct({ fleet: RepositoryFleet, repository: Repository });
 
 const Change = Schema.TaggedUnion({
   Pin: { pinned: Schema.Boolean },

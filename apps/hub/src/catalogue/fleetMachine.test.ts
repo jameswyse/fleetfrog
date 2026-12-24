@@ -34,6 +34,8 @@ const record: MachineRecord = {
   lastSeenAt: at,
   lastDiscoveryAt: null,
   lastStatusAt: null,
+  purpose: null,
+  features: { repositories: true, sessions: true },
   sessionCollection: [],
 };
 

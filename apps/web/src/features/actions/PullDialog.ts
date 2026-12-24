@@ -2,8 +2,9 @@ import { Schema } from "effect";
 
 import { plural } from "#/ui/plural.ts";
 import { ActionScope } from "@fleetfrog/protocol/domain/activity";
-import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
+import { RepositoryFleet } from "../repositories/repositoryFleet.ts";
 import { pullTargets } from "./actionAvailability.ts";
 import { confirmation } from "./confirmation.ts";
 
@@ -16,7 +17,7 @@ const PullScope = Schema.Union([
 
 export const PullDialog = confirmation(
   "PullDialog",
-  Schema.Struct({ fleet: Fleet, scope: PullScope }),
+  Schema.Struct({ fleet: RepositoryFleet, scope: PullScope }),
   (h, { fleet, scope }) => {
     const targets = pullTargets(fleet, scope);
     const runnable = targets.filter(({ skip }) => skip === null);

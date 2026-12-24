@@ -48,7 +48,11 @@ const jiraProject = {
 } as const;
 
 const snapshot: ProjectSnapshot = {
-  machines: [machineId, otherMachine].map((id) => ({ machineId: id, label: "Desktop" })),
+  machines: [machineId, otherMachine].map((id) => ({
+    machineId: id,
+    label: "Desktop",
+    features: { repositories: true, sessions: true },
+  })),
   repositories: [],
   projects: [
     { projectId: orchard, name: "Sensors", revision: 4, references: [folder], links: [link] },
@@ -97,7 +101,13 @@ test("matching a path is exact about machine, case, spaces and path segments", (
 
 test("a saved folder survives a removed machine and an empty inventory path matches nothing", () => {
   const saved: ProjectSnapshot = {
-    machines: [{ machineId: otherMachine, label: "Laptop" }],
+    machines: [
+      {
+        machineId: otherMachine,
+        label: "Laptop",
+        features: { repositories: true, sessions: true },
+      },
+    ],
     repositories: [],
     projects: [
       {

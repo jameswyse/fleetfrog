@@ -39,6 +39,8 @@ const machine: Machine = {
   usage: null,
   diskFigure: { _tag: "AllDisks" },
   update: null,
+  purpose: null,
+  features: { repositories: true, sessions: true },
   sessionCollection: [],
   trash: [],
 };

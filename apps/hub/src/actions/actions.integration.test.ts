@@ -103,7 +103,11 @@ const connected = Effect.gen(function* () {
   assert(machine);
   const [checkout] = renderCheckouts(machine, now);
   assert(checkout);
-  const { code } = yield* dashboard.CreatePairingOffer();
+
+  const { code } = yield* dashboard.CreatePairingOffer({
+    purpose: null,
+    features: { repositories: true, sessions: true },
+  });
 
   const { machineId, token } = yield* pairing.Pair({
     code,

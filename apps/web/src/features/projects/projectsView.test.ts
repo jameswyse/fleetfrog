@@ -145,7 +145,9 @@ test("a search finds a project by its repositories, services and machines", () =
   const snapshot = {
     ...empty,
     projects: [shop, linked("Docs", [])],
-    machines: [{ machineId: machine.id, label: "Studio" }],
+    machines: [
+      { machineId: machine.id, label: "Studio", features: { repositories: true, sessions: true } },
+    ],
   };
 
   for (const search of ["storefront", "sentry", "designs", "STUDIO"]) {

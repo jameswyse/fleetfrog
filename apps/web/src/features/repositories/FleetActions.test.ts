@@ -17,7 +17,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { checkoutWith, fleet, machine, mainGit, repository } from "../actions/testActionTargets.ts";
 import { FleetActions } from "./FleetActions.ts";
 
-import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { RepositoryMachine } from "./repositoryFleet.ts";
 
 const fleetTrigger = HtmlLocator.role("button", { name: "Fleet actions" });
 const onlineMachineTrigger = HtmlLocator.role("button", { name: "studio, online" });
@@ -64,7 +64,7 @@ const pullableFleet = {
   ],
 };
 
-const offlineMachine: Machine = {
+const offlineMachine: RepositoryMachine = {
   ...machine,
   connection: { _tag: "Offline", lastSeenAt: null },
 };

@@ -29,6 +29,8 @@ export const testMachine = (id: MachineId, customName: string | null = null): Ma
   customName,
   customIcon: null,
   groupId: null,
+  purpose: null,
+  features: { repositories: true, sessions: true },
   connection: { _tag: "Offline", lastSeenAt: null },
   discoveryRoots: [],
   usage: null,

@@ -197,9 +197,7 @@ test(
         },
       });
 
-      assert(
-        play.root.query(Locator.text("That machine is no longer in the fleet. Choose another.")),
-      );
+      assert(play.root.query(Locator.text("That copy isn't available. Choose another.")));
       assert.equal(play.root.query(HtmlLocator.role("region", { name: /^clean on / })), undefined);
       assert.equal(play.root.get(copyOn(/garage/)).attrs?.["aria-current"], undefined);
     }).pipe(Effect.provide(TestHost.layer())),

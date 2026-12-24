@@ -39,6 +39,10 @@ export function detailNote(compact: boolean) {
   );
 }
 
+export function emptyOverviewCell<M>(h: Html.H<M>, column: string) {
+  return h.span.key(column).class("hidden @machines:block");
+}
+
 const densities = {
   regular: "gap-y-3 py-3 @machines:min-h-17 @machines:py-2",
   compact: "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1",
@@ -149,13 +153,14 @@ export function sortButton<M, By extends string>(
     );
 }
 
-export function OverviewTable<M, Item, Column extends string>(
+export function OverviewTable<M, Item, Column extends string, Shown extends OverviewColumn<Column>>(
   h: Html.H<M>,
   options: {
     readonly kind: MemberKind;
     readonly section: OverviewSection<Item>;
     readonly title: string;
-    readonly columns: ReadonlyArray<OverviewColumn<Column>>;
+    readonly columns: ReadonlyArray<Shown>;
+    readonly hasColumn?: (item: Item, column: Shown) => boolean;
     readonly sort: OverviewView<Column>["sort"];
     readonly defaultSort: OverviewView<Column>["sort"];
     readonly row: (item: Item) => View.Content<M>;
@@ -163,8 +168,18 @@ export function OverviewTable<M, Item, Column extends string>(
     readonly onChooseMembers: (group: Group) => M;
   },
 ) {
-  const { kind, section, title, columns, sort, defaultSort, row, onSort, onChooseMembers } =
-    options;
+  const {
+    kind,
+    section,
+    title,
+    columns,
+    hasColumn = () => true,
+    sort,
+    defaultSort,
+    row,
+    onSort,
+    onChooseMembers,
+  } = options;
 
   const { group, items } = section;
   const words = memberWords[kind];
@@ -193,7 +208,9 @@ export function OverviewTable<M, Item, Column extends string>(
         ),
         items.length > 0 &&
           columns.map((column) =>
-            sortButton<M, Column | "name">(h, { column, sort, defaultSort, onSort }),
+            items.some((item) => hasColumn(item, column))
+              ? sortButton<M, Column | "name">(h, { column, sort, defaultSort, onSort })
+              : emptyOverviewCell(h, column.column),
           ),
       ),
       items.length === 0 && group !== null

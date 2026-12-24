@@ -43,6 +43,8 @@ const rename = Effect.gen(function* () {
   assert(machine);
   yield* machines.create({
     owner: null,
+    purpose: null,
+    features: { repositories: true, sessions: true },
     id,
     tokenHash: "private-hash",
     info: machineInfo(machine, now, "1.0.0"),

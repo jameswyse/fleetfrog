@@ -13,6 +13,7 @@ import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
+import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 import {
   defaultUsageColumns,
   defaultUsageView,
@@ -165,6 +166,11 @@ export const UsageView = Html.component({
       args: ({ props: { owner, route }, model: { menu } }) =>
         menu === "filter" ? { owner, ...periodOf(route), by: "model" as const } : undefined,
     },
+    machines: {
+      query: ReadUsage,
+      args: ({ props: { owner, route }, model: { menu } }) =>
+        menu === "filter" ? { owner, ...periodOf(route), by: "machine" as const } : undefined,
+    },
   },
 }).make({
   init: () => ({
@@ -259,7 +265,7 @@ export const UsageView = Html.component({
   view: (h, { menu, colored, colors: held, saved, refined }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
-    const { projects, models, preferences } = h.queries;
+    const { projects, models, machines, preferences } = h.queries;
     const usage = keepLoaded(h.queries.usage);
     const filters = filtersOf(route);
     const filtering = Object.keys(filters).length > 0;
@@ -289,7 +295,17 @@ export const UsageView = Html.component({
           filters,
           choices: {
             project: [...(snapshot?.projects.map(({ projectId }) => projectId) ?? []), null],
-            machine: snapshot?.machines.map(({ machineId }) => machineId) ?? [],
+            machine: [
+              ...new Set([
+                ...machinesWith(snapshot?.machines ?? [], "sessions").map(
+                  ({ machineId }) => machineId,
+                ),
+                ...(AsyncResult.isSuccess(machines)
+                  ? machines.value.groups.flatMap(({ id }) => id ?? [])
+                  : []),
+                ...(filters.machine === undefined ? [] : [filters.machine]),
+              ]),
+            ],
             model: [
               ...new Set([
                 ...(AsyncResult.isSuccess(models) ? models.value.groups.map(({ id }) => id) : []),

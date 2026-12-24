@@ -55,6 +55,8 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     archiveFolderStatus: null,
     trash: [],
     update: null,
+    purpose: null,
+    features: { repositories: true, sessions: true },
     sessionCollection: [],
   } satisfies Machine;
 }
@@ -126,6 +128,10 @@ function outcomeName(outcome: ActionOutcome | null) {
   }
 
   return outcome._tag === "Skipped" ? outcome.reason._tag : outcome._tag;
+}
+
+function withoutRepositories(from: Machine): Machine {
+  return { ...from, features: { ...from.features, repositories: false } };
 }
 
 describe("planBatch", () => {
@@ -263,6 +269,35 @@ describe("planBatch", () => {
               },
             },
           ],
+        );
+      }),
+    ),
+  );
+
+  test(
+    "clones nothing onto a machine whose repositories are off, even while it is offline",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const fleet = fleetWith([{ machineId: online.id, checkout: checkout("/a") }]);
+
+        const plan = yield* planBatch(
+          {
+            _tag: "Clone",
+            repositoryKey: shopKey,
+            targets: [
+              { machineId: locked.id, destination: "~/Code/shop" },
+              { machineId: offline.id, destination: "~/Code/shop" },
+            ],
+          },
+          {
+            ...fleet,
+            machines: [online, ...[locked, offline].map(withoutRepositories)],
+          },
+        );
+
+        assert.deepEqual(
+          plan.runs.map(({ outcome }) => outcomeName(outcome)),
+          ["RepositoriesOff", "RepositoriesOff"],
         );
       }),
     ),
@@ -547,6 +582,53 @@ describe("planBatch", () => {
             ["/home/dev/Projects/old", "old", "NotAllowed"],
           ],
         );
+      }),
+    ),
+  );
+
+  test(
+    "trash on a machine whose repositories are off can be deleted but not restored",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const id = TrashId.make("11111111-1111-4111-8111-111111111111");
+
+        const cleaner = machine("eeeeeeee-0000-4000-8000-000000000000", {
+          capabilities: { ...everything, allowedTiers: ["git", "cleanup"] },
+        });
+
+        const fleet: Fleet = {
+          ...fleetWith([]),
+          machines: [
+            {
+              ...withoutRepositories(cleaner),
+              trash: [
+                {
+                  id,
+                  originalPath: "/home/dev/Projects/old",
+                  identity: { _tag: "RootCommit", sha: "abc" },
+                  directoryName: "old",
+                  branch: "main",
+                  lastCommit: null,
+                  trashedAt: now,
+                  sizeBytes: 0,
+                  worktrees: [],
+                },
+              ],
+            },
+          ],
+        };
+
+        const outcomeOf = (request: TargetedRun["request"]) =>
+          planBatch({ _tag: "Targeted", runs: [{ machineId: cleaner.id, request }] }, fleet).pipe(
+            Effect.map(({ runs }) => runs.map(({ outcome }) => outcomeName(outcome))),
+          );
+
+        assert.deepEqual(yield* outcomeOf({ _tag: "Restore", target: { _tag: "Checkout", id } }), [
+          "RepositoriesOff",
+        ]);
+        assert.deepEqual(yield* outcomeOf({ _tag: "Purge", target: { _tag: "Checkout", id } }), [
+          null,
+        ]);
       }),
     ),
   );

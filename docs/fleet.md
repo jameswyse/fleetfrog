@@ -8,7 +8,7 @@ You can search, filter and sort the list, choose which columns to show, and orga
 
 The agent runs on Linux (x86-64 or ARM64) and on Macs with Apple silicon. The computer needs Git, curl and OpenSSH. If the GitHub CLI, `gh`, is installed and signed in, FleetFrog also shows pull requests.
 
-1. Choose **Add machine**, then **Create pairing code**.
+1. Choose **Add machine**, pick what the computer is for, then choose **Create pairing code**.
 2. Within 10 minutes, run the command it gives you on that computer. Use the account that owns your repos.
 
 The command installs the agent in `~/.local/bin`, pairs it with your hub and starts it in the background. On Linux, run `loginctl enable-linger` too if the agent should keep running after you log out.
@@ -23,7 +23,11 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 
 - **Overview** has charts of CPU, memory and disk use, with the machine's projects and usage.
 - **Repos** lists the repos on the machine.
-- **Settings** has its name, group, icon, folders and which disk to show.
+- **Settings** has its name, group, icon, purpose, features, folders and which disk to show.
+
+### Turn off what a machine doesn't need
+
+If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.
 
 ### Choose which disk Fleet shows
 

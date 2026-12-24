@@ -24,9 +24,10 @@ import { ShortList } from "./ShortList.ts";
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import type { CellSummary } from "../cellSummary.ts";
+import type { RepositoryFleet } from "../repositoryFleet.ts";
 import type { RepositorySelection } from "../RepositorySelection.ts";
 
 interface FleetCell {
@@ -35,7 +36,7 @@ interface FleetCell {
   readonly cell: CellSummary;
 }
 
-function fleetCells(fleet: Fleet) {
+function fleetCells(fleet: RepositoryFleet) {
   return fleet.repositories.flatMap((repository) =>
     fleet.machines.flatMap((machine) => {
       const cell = cellFor(repository, machine.id);
@@ -86,7 +87,11 @@ function CellRow<M>(
 
 function MachineRow<M>(
   h: Html.H<M>,
-  { fleet, machine, admin }: { admin: boolean; readonly fleet: Fleet; readonly machine: Machine },
+  {
+    fleet,
+    machine,
+    admin,
+  }: { admin: boolean; readonly fleet: RepositoryFleet; readonly machine: Machine },
 ) {
   const { connection } = machine;
   const online = connection._tag === "Online";
@@ -142,7 +147,7 @@ export function FleetOverview<M>(
     admin,
   }: {
     readonly admin: boolean;
-    readonly fleet: Fleet;
+    readonly fleet: RepositoryFleet;
     readonly onSelect: (selection: RepositorySelection) => M;
   },
 ) {

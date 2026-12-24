@@ -26,7 +26,8 @@ export const lockCollectionOwner = Effect.fnUntraced(function* (
   yield* sql`select id from users where id=(select owner from machines where id=${machine}) for share`;
 
   const [row] = yield* sql`select m.owner from machines m
-    where m.id=${machine} and m.owner is not null and not ${tool}=any(m.uncollected_tools)
+    where m.id=${machine} and m.owner is not null and m.has_sessions
+        and not ${tool}=any(m.uncollected_tools)
       for share`.pipe(Effect.flatMap(decodeOwner));
 
   return row?.owner ?? null;

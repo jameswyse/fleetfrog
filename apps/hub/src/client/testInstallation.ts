@@ -285,6 +285,8 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
   assert(machine);
   yield* machines.create({
     owner: null,
+    purpose: null,
+    features: { repositories: true, sessions: true },
     id: machineId,
     tokenHash: randomUUID(),
     info: machineInfo(machine, now, "1.0.0"),

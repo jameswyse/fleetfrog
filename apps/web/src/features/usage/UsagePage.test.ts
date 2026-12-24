@@ -26,6 +26,7 @@ import { UsageView } from "./UsagePage.ts";
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
+import type { Snapshot } from "../projects/directoryModel.ts";
 import type { UsagePeriod } from "./usageView.ts";
 
 const orchard = {
@@ -82,6 +83,7 @@ const RoutedUsage = Html.component({
 const openRoute = Effect.fnUntraced(function* (
   route: typeof UsageRoute.Type,
   usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
+  live: Snapshot = orchard,
 ) {
   const preferences = yield* testPreferences;
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -91,7 +93,7 @@ const openRoute = Effect.fnUntraced(function* (
       usage,
       ReadLimits.toLayer(() => Effect.succeed([])),
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
-      LiveProjects.toLayer(() => Stream.make(orchard).pipe(Stream.concat(Stream.never))),
+      LiveProjects.toLayer(() => Stream.make(live).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
       SavePreference.layer.pipe(Layer.provideMerge(preferences.layer)),
       Router.memory({ ...routing, history }),
@@ -480,6 +482,44 @@ test(
         "Orchard",
         "No project",
       ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the machine filter leaves out machines without sessions, except those the period still counts",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const former = "2c9f1c58-0000-4000-8000-6a1f5a0e7d42";
+      const off = { repositories: true, sessions: false };
+
+      const { play } = yield* openRoute(
+        AppRoute.Usage(),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+          Effect.succeed({
+            ...report(by),
+            ...(by === "machine" && { groups: [{ ...counts, id: former }] }),
+            scope,
+          }),
+        ),
+        {
+          ...orchard,
+          machines: [
+            {
+              machineId: "5e0c7a34-0000-4000-8000-7d3b9f1a2c60",
+              label: "Studio",
+              features: { repositories: true, sessions: true },
+            },
+            { machineId: former, label: "Former", features: off },
+            { machineId: "91b7d6f4-0000-4000-8000-0c2e4b8a5d10", label: "Server", features: off },
+          ],
+        },
+      );
+
+      yield* play.click(button("Filter"));
+      yield* play.expect(HtmlLocator.role("option", { name: "Former" })).toExist();
+      yield* play.expect(HtmlLocator.role("option", { name: "Studio" })).toExist();
+      assert.equal(play.root.query(HtmlLocator.role("option", { name: "Server" })), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

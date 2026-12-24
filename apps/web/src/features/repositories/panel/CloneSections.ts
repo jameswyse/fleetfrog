@@ -8,7 +8,7 @@ import { isAdmin } from "#/rpc/viewerRole.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { cloneSource, suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
-import { machineLabel, Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import { machineLabel, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import { checkoutPaths, cloneBlocker } from "../../actions/actionAvailability.ts";
 import { describeOutcome } from "../../actions/actionCopy.ts";
@@ -23,6 +23,7 @@ import { CloneDestinationField, destinationRef } from "../../actions/CloneDestin
 import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, latestCloneFor } from "../../actions/runLookup.ts";
 import { StartBatch, startBatch, batchResults } from "../../actions/StartBatch.ts";
+import { RepositoryFleet } from "../repositoryFleet.ts";
 import { focusPanel } from "./PanelHeader.ts";
 import { panelQueries, runsOf } from "./panelQueries.ts";
 import { PanelSection } from "./PanelSection.ts";
@@ -38,7 +39,7 @@ function Whereabouts<M>(
     repository,
     machine,
   }: {
-    readonly fleet: Fleet;
+    readonly fleet: RepositoryFleet;
     readonly repository: Repository;
     readonly machine: Machine;
   },
@@ -86,7 +87,7 @@ function Cloning<M>(h: Html.H<M>, { run }: { readonly run: ActionRun }) {
     );
 }
 
-const targetProps = { fleet: Fleet, repository: Repository, machine: Machine };
+const targetProps = { fleet: RepositoryFleet, repository: Repository, machine: Machine };
 
 const Message = UiSchema.TaggedEnum({
   ...batchResults,

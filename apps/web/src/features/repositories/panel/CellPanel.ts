@@ -6,10 +6,11 @@ import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { makeTabs } from "#/ui/Tabs.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
-import { Fleet, Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Machine, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { cellFor } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
+import { RepositoryFleet } from "../repositoryFleet.ts";
 import { RepositorySelection } from "../RepositorySelection.ts";
 import { outlineCell } from "../workingTrees.ts";
 import { AboutTab } from "./AboutTab.ts";
@@ -36,7 +37,7 @@ export const PanelEvents = UiSchema.TaggedEnum({
 export const CellPanel = Html.component({
   name: "CellPanel",
   props: Schema.Struct({
-    fleet: Fleet,
+    fleet: RepositoryFleet,
     receivedAt: Schema.DateTimeUtc,
     repository: Repository,
     machine: Machine,

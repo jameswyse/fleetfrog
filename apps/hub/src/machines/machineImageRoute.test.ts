@@ -22,6 +22,8 @@ test(
       const machineId = MachineId.make(randomUUID());
       yield* machines.create({
         owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
         id: machineId,
         tokenHash: "hash",
         info: {

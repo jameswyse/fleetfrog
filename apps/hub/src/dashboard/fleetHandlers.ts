@@ -20,6 +20,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { searchedFolders } from "../machines/searchedFolders.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
@@ -103,6 +104,36 @@ export const FleetHandlers = FleetRpcs.toLayer(
         groups.arrange(groupIds).pipe(commitMachineChange(), rpcStorage),
       SetMachineGroup: (update) =>
         machines.setGroup(update).pipe(commitMachineChange(), rpcStorage),
+      SetMachinePurpose: (update) =>
+        Effect.gen(function* () {
+          const machine = yield* machines.find(update.machineId);
+
+          if (machine.purpose === update.purpose) {
+            return;
+          }
+
+          yield* machines.setPurpose(update);
+          yield* recordChange({
+            _tag: "MachinePurposeChanged",
+            machineName: machineLabel(machine),
+            ...update,
+          });
+        }).pipe(commitMachineChange(), rpcStorage),
+      SetMachineFeature: (update) =>
+        Effect.gen(function* () {
+          const machine = yield* machines.find(update.machineId);
+
+          if (machine.features[update.feature] === update.enabled) {
+            return;
+          }
+
+          yield* machines.setFeature(update);
+          yield* recordChange({
+            _tag: "MachineFeatureChanged",
+            machineName: machineLabel(machine),
+            ...update,
+          });
+        }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       SetMachineDiskFigure: (update) =>
         machines.setDiskFigure(update).pipe(commitMachineChange(), rpcStorage),
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
@@ -142,8 +173,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
       CreateRepositoryFolder: ({ machineId, path }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);
+          const { discoveryRoots, archiveFolder } = searchedFolders(machine);
 
-          if (!machine.discoveryRoots.includes(path) && machine.archiveFolder !== path) {
+          if (!discoveryRoots.includes(path) && archiveFolder !== path) {
             return FolderOutcome.cases.Failed.make({
               message: `${path} isn't one of ${machineLabel(machine)}'s repository folders or its Archive folder.`,
             });
@@ -228,9 +260,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
             folder: trimmed,
           });
         }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
-      CreatePairingOffer: () =>
+      CreatePairingOffer: (settings) =>
         viewerId.pipe(
-          Effect.flatMap((createdBy) => offers.create({ kind: "NewMachine", createdBy })),
+          Effect.flatMap((createdBy) => offers.create({ kind: "NewMachine", createdBy, settings })),
         ),
       CreatePairingOfferFor: ({ machineId }) =>
         Effect.gen(function* () {

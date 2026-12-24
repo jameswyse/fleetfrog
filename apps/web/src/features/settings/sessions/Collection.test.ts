@@ -26,6 +26,8 @@ const collecting = (enabled: boolean) =>
     machines: [
       {
         ...machine,
+        purpose: null,
+        features: { repositories: true, sessions: true },
         sessionCollection: [
           { tool: "codex", enabled },
           { tool: "claude-code", enabled: true },
