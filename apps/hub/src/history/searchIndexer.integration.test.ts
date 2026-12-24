@@ -92,7 +92,7 @@ const storeText = Effect.gen(function* () {
 });
 
 test(
-  "what an upload leaves is indexed once no more arrives, however little it is",
+  "what an upload or a linked record leaves is indexed once no more arrives",
   testEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -116,6 +116,11 @@ test(
       assert(yield* takeUnindexedPages);
 
       yield* store(1000);
+      yield* indexAfterPause;
+      yield* indexAfterPause;
+      assert.equal(yield* takeUnindexedPages, 0);
+
+      yield* sql`update history_events set record_receipts=array['receipt'] where ordinal=0`;
       yield* indexAfterPause;
       yield* indexAfterPause;
       assert.equal(yield* takeUnindexedPages, 0);

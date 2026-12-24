@@ -49,7 +49,7 @@ export class SearchIndexer extends Context.Service<
         const paused = waiting === lastSeen;
         lastSeen = waiting;
 
-        return paused ? indexOver(1) : Effect.void;
+        return paused ? indexOver(0) : Effect.void;
       });
 
       yield* repeatInBackground(indexAfterPause, "Adding sessions to the search index");
