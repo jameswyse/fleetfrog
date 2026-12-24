@@ -14,7 +14,14 @@ import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clien
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
-import { BodyWindow, HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { Count } from "@fleetfrog/protocol/domain/count";
+import {
+  BodyWindow,
+  HistoryTool,
+  ProjectId,
+  SessionId,
+  maxSearchLength,
+} from "@fleetfrog/protocol/domain/history";
 import { ActivityKind } from "@fleetfrog/protocol/domain/hubEvent";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
@@ -152,6 +159,7 @@ export const AppRoute = Route.union({
     search: {
       at: Schema.optionalKey(BodyWindow.fields.ordinal),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
+      length: Schema.optionalKey(Count.check(Schema.isLessThanOrEqualTo(maxSearchLength))),
       view: Schema.optionalKey(Schema.Literals(["timeline", "sessions"])),
       step: Schema.optionalKey(StepName),
       subagent: Schema.optionalKey(SessionId),

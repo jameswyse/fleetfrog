@@ -1028,3 +1028,36 @@ test(
     }),
   ),
 );
+
+test(
+  "a top session's whole cost is what its page shows, with days, copies and forks outside the period",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload, usageCounter } = yield* recordings;
+      const { client } = reader;
+
+      const spent = (message: string, at: string) =>
+        claudeResponse(message, at, 20).replace("heron", "claude-sonnet-4-5");
+
+      const nextDay = "2026-06-04";
+      const first = yield* record([...turns(1), spent("one", time(3))]);
+      yield* record([start, spent("helper", time(4))], { parent: first, native: "helper" });
+
+      const second = yield* record([...turns(2), spent("two", `${nextDay}T10:00:00Z`)], {
+        from: first,
+      });
+
+      yield* upload([...turns(1), spent("three", time(5))], { from: second });
+      yield* usageCounter.countStale;
+
+      const usage = yield* client("Usage", { ...usageRead, from: nextDay, to: nextDay });
+      const [top] = usage.topSessions.cost;
+      const { cost } = yield* client("Outline", { session: second.id });
+
+      assert(top !== undefined && top.cost !== null && cost !== null);
+      assert.equal(top.session, second.id);
+      assert.deepEqual(top.wholeCost, cost);
+      assert.equal(Math.round(cost.known / top.cost), 4);
+    }),
+  ),
+);

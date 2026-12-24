@@ -4,9 +4,11 @@ import { Square, SquareCheck } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 
 import { codeBlock } from "../code/codeBlock.ts";
-import { hasMatch, highlighted, matchesOf } from "../sessions/highlighted.ts";
+import { hasMatch, matchesOf } from "../sessions/highlighted.ts";
 
 import type { Html, Markdown } from "effect/ui/html";
+
+import type { Highlighter } from "../sessions/highlighted.ts";
 
 const isWebAddress = (url: string) => /^https?:\/\//i.test(url);
 
@@ -19,26 +21,23 @@ const alignments = {
   Right: "text-end",
 } satisfies Record<Markdown.Alignment, string>;
 
-function address<M>(h: Html.H<M>, url: string, phrase: string) {
+function address<M>(h: Html.H<M>, url: string, { highlight }: Highlighter) {
   return h.span
     .attr("dir", "ltr")
     .class("wrap-anywhere text-ink-muted")
-    .children("(", highlighted(h, url, phrase), ")");
+    .children("(", highlight(h, url), ")");
 }
 
-export const markdownViews = <M>(phrase: string) =>
-  ({
-    Text: (h, { value }) =>
-      phrase === "" ? value : h.span.children(highlighted(h, value, phrase)),
+export function markdownViews<M>(highlighter: Highlighter) {
+  const { phrase, highlight } = highlighter;
+
+  return {
+    Text: (h, { value }) => (phrase === "" ? value : h.span.children(highlight(h, value))),
     InlineCode: (h, { value }) =>
-      h.code
-        .attr("dir", "ltr")
-        .class(inlineCodeClass)
-        .children(highlighted(h, value, phrase)),
-    Link: (h, { url, content: label }, content) => {
-      const matchesOnlyAddress =
-        hasMatch(url, phrase) &&
-        !label.some((inline) => "value" in inline && hasMatch(inline.value, phrase));
+      h.code.attr("dir", "ltr").class(inlineCodeClass).children(highlight(h, value)),
+    Link: (h, { url, content: [words] }, content) => {
+      const isBare = words?._tag === "Text" && words.value === url;
+      const matchesAddress = !isBare && hasMatch(url, phrase);
 
       return isWebAddress(url)
         ? h.span.children(
@@ -46,10 +45,10 @@ export const markdownViews = <M>(phrase: string) =>
               .attrs({ href: url, target: "_blank", rel: "noopener noreferrer" })
               .class("text-accent-text underline underline-offset-2")
               .children(content),
-            matchesOnlyAddress && [" ", address(h, url, phrase)],
+            matchesAddress && [" ", address(h, url, highlighter)],
           )
         : h.details
-            .attr("open", matchesOnlyAddress ? "" : undefined)
+            .attr("open", matchesAddress ? "" : undefined)
             .class("inline not-open:details-content:hidden open:details-content:inline")
             .children(
               h.summary
@@ -58,14 +57,14 @@ export const markdownViews = <M>(phrase: string) =>
                 )
                 .children(content),
               " ",
-              address(h, url, phrase),
+              address(h, url, highlighter),
             );
     },
     Image: (h, { alt, url }) =>
       h.span.children(
         "Image: ",
-        highlighted(h, alt || url, phrase),
-        alt !== "" && [" ", address(h, url, phrase)],
+        highlight(h, alt || url),
+        alt !== "" && [" ", address(h, url, highlighter)],
       ),
     Heading: (h, { level }, content) =>
       (level === 1 ? h.h4 : level === 2 ? h.h5 : h.h6)
@@ -80,13 +79,14 @@ export const markdownViews = <M>(phrase: string) =>
           language: Option.getOrNull(language),
           info: Option.match(language, {
             onNone: () => null,
-            onSome: (name) => [name, ...Option.toArray(meta)].join(" "),
+            onSome: (name) =>
+              h.span.children(highlight(h, [name, ...Option.toArray(meta)].join(" "))),
           }),
           key: `code-${occurrence}`,
           matches: matchesOf(value, phrase),
           background: "surface",
         },
-        highlighted(h, value, phrase),
+        highlight(h, value),
       ),
     List: (h, { isOrdered, startNumber }, items) =>
       isOrdered
@@ -125,4 +125,5 @@ export const markdownViews = <M>(phrase: string) =>
           `py-1.5 pe-4 align-top ${alignments[alignment]} ${isHeader ? "font-semibold" : "border-t border-line"}`,
         )
         .children(content),
-  }) satisfies Partial<Markdown.Views<M>>;
+  } satisfies Partial<Markdown.Views<M>>;
+}

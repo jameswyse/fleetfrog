@@ -33,31 +33,61 @@ import type { UsagePeriod, UsageSort } from "./usageView.ts";
 const cell =
   "px-1.5 sm:px-3 py-2 text-end whitespace-nowrap tabular-nums last:pe-3 sm:last:pe-4 sm:ps-4 xl:ps-8 ";
 
-const pinned = "max-lg:sticky max-lg:start-0 max-lg:z-1 ";
+const wideOnly = "max-lg:hidden ";
+const lastWhenNarrow = "max-lg:pe-3 sm:max-lg:pe-4 ";
 
-function columnCell<M>(h: Html.H<M>, column: UsageColumn, row: UsageTotal) {
+function columnFigure<M>(h: Html.H<M>, column: UsageColumn, row: UsageTotal) {
   const { [column]: amount } = row;
 
-  if (column === "cacheSaving") {
-    return h.td
-      .key(column)
-      .class(cell + "text-ink-muted")
-      .attr("title", amount === null ? undefined : money(amount))
-      .children(amount === null ? "Unpriced" : shortMoney(amount));
+  if (amount === null) {
+    return {
+      title: undefined,
+      figure:
+        column === "cacheSaving"
+          ? "Unpriced"
+          : [
+              h.span.attr("aria-hidden", "true").children("–"),
+              h.span.class("sr-only").children("Not reported"),
+            ],
+    };
   }
 
-  return h.td
-    .key(column)
-    .class(cell + "text-ink-muted")
-    .attr("title", amount === null ? undefined : wholeNumber.format(amount))
-    .children(
-      amount === null
-        ? [
-            h.span.attr("aria-hidden", "true").children("–"),
-            h.span.class("sr-only").children("Not reported"),
-          ]
-        : compactNumber.format(amount),
-    );
+  return column === "cacheSaving"
+    ? { title: money(amount), figure: shortMoney(amount) }
+    : { title: wholeNumber.format(amount), figure: compactNumber.format(amount) };
+}
+
+function detailRow<M>(h: Html.H<M>, columns: ReadonlyArray<UsageColumn>, row: UsageTotal) {
+  return (
+    columns.length > 0 &&
+    h.tr
+      .key("details")
+      .class("lg:hidden")
+      .children(
+        h.td
+          .attr("colspan", "5")
+          .class("px-3 pb-2.5 sm:px-4")
+          .children(
+            h.dl
+              .class(
+                "flex flex-wrap gap-x-4 gap-y-1 text-xs font-normal text-ink-muted tabular-nums",
+              )
+              .children(
+                columns.map((column) => {
+                  const { title, figure } = columnFigure(h, column, row);
+
+                  return h.div
+                    .key(column)
+                    .class("flex gap-1.5")
+                    .children(
+                      h.dt.children(columnLabels[column]),
+                      h.dd.attr("title", title).class("text-ink").children(figure),
+                    );
+                }),
+              ),
+          ),
+      )
+  );
 }
 
 export function UsageTable<M>(
@@ -88,7 +118,6 @@ export function UsageTable<M>(
       })
       .class(
         visibility +
-          (column === "name" ? pinned + "max-lg:bg-surface " : "") +
           "px-1.5 py-1 text-end font-normal first:w-full first:ps-3 first:text-start last:pe-3 sm:px-3 sm:ps-4 xl:ps-8 sm:first:ps-4 sm:last:pe-4",
       )
       .children(
@@ -123,9 +152,17 @@ export function UsageTable<M>(
   const rest = (row: UsageTotal) => [
     h.td
       .key("sessions")
-      .class(cell + "text-ink-muted")
+      .class(cell + lastWhenNarrow + "text-ink-muted")
       .children(wholeNumber.format(row.sessions)),
-    ...columns.map((column) => columnCell(h, column, row)),
+    ...columns.map((column) => {
+      const { title, figure } = columnFigure(h, column, row);
+
+      return h.td
+        .key(column)
+        .class(cell + wideOnly + "text-ink-muted")
+        .attr("title", title)
+        .children(figure);
+    }),
   ];
 
   const ordered = sortGroups(groups, {
@@ -136,9 +173,7 @@ export function UsageTable<M>(
 
   const table = h.div
     .attrs({ tabindex: "0", role: "region", "aria-label": `Usage by ${label.toLowerCase()}` })
-    .class(
-      "overflow-x-auto max-sm:scroll-ps-48 sm:max-lg:scroll-ps-64 max-lg:scroll-pe-20 rounded-xl border border-line bg-surface",
-    )
+    .class("overflow-x-auto rounded-xl border border-line bg-surface")
     .children(
       h.table.class("w-full text-sm").children(
         h.thead(
@@ -159,35 +194,34 @@ export function UsageTable<M>(
                   .class("max-sm:sr-only")
                   .children(` of ${measureLabels[measure].toLowerCase()}`),
               ),
-            heading("sessions", "Sessions"),
-            columns.map((column) => heading(column, columnLabels[column])),
+            heading("sessions", "Sessions", lastWhenNarrow),
+            columns.map((column) => heading(column, columnLabels[column], wideOnly)),
           ),
         ),
-        h.tbody.children(
-          ordered.map((group) => {
-            const { id } = group;
-            const name = groupName(by, id, names);
-            const amount = amountOf(measure, group);
-            const share = all === 0 ? 0 : amount.value / all;
-            const color = colors.indexOf(groupKey(id));
+        ordered.map((group) => {
+          const { id } = group;
+          const name = groupName(by, id, names);
+          const amount = amountOf(measure, group);
+          const share = all === 0 ? 0 : amount.value / all;
+          const color = colors.indexOf(groupKey(id));
 
-            const row = h.tr
-              .key(groupKey(id))
-              .class(
-                "relative border-t border-line " +
-                  (onDrill === null ? "" : "group cursor-pointer hover:bg-surface-raised"),
-              );
+          const row = h.tbody
+            .key(groupKey(id))
+            .class(
+              "relative border-t border-line " +
+                (onDrill === null ? "" : "group cursor-pointer hover:bg-surface-raised"),
+            );
 
-            return (onDrill === null ? row : row.on("click", onDrill(id))).children(
+          return (onDrill === null ? row : row.on("click", onDrill(id))).children(
+            h.tr.key("amounts").children(
               h.th
                 .attr("scope", "row")
                 .class(
-                  pinned +
-                    "max-w-64 max-lg:bg-surface max-lg:group-hover:bg-surface-raised py-1.5 ps-3 pe-2 text-start font-semibold sm:max-w-none sm:ps-4 sm:pe-3",
+                  "max-w-64 py-1.5 ps-3 pe-2 text-start font-semibold sm:max-w-none sm:ps-4 sm:pe-3",
                 )
                 .children(
                   h.span
-                    .class("flex min-h-8 min-w-30 sm:min-w-36 items-center gap-2 sm:gap-3")
+                    .class("flex min-h-8 min-w-24 sm:min-w-36 items-center gap-2 sm:gap-3")
                     .children(
                       by !== "day" &&
                         h.span
@@ -227,22 +261,27 @@ export function UsageTable<M>(
                   ),
                 ),
               rest(group),
-            );
-          }),
-        ),
-        h.tfoot(
-          h.tr.class("border-t border-line bg-surface-raised font-semibold").children(
-            h.th
-              .attr("scope", "row")
-              .class(
-                pinned + "max-lg:bg-surface-raised py-2.5 ps-3 pe-2 text-start sm:ps-4 sm:pe-3",
-              )
-              .children("Total"),
-            amounts(total, ""),
-            h.td.key("share").class(cell),
-            rest(total),
+            ),
+            detailRow(h, columns, group),
+          );
+        }),
+        h.tfoot
+          .class("border-t border-line bg-surface-raised")
+          .children(
+            h.tr
+              .key("amounts")
+              .class("font-semibold")
+              .children(
+                h.th
+                  .attr("scope", "row")
+                  .class("py-2.5 ps-3 pe-2 text-start sm:ps-4 sm:pe-3")
+                  .children("Total"),
+                amounts(total, ""),
+                h.td.key("share").class(cell),
+                rest(total),
+              ),
+            detailRow(h, columns, total),
           ),
-        ),
       ),
     );
 

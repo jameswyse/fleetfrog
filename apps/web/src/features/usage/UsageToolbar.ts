@@ -1,13 +1,16 @@
-import { CalendarRange, ListFilter, Settings2, X } from "lucide";
+import { Schema } from "effect";
+import { CalendarRange, Check, ChevronDown, ListFilter, Settings2, X } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
-import { Menu } from "#/ui/Menu.ts";
+import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { Select } from "#/ui/Select.ts";
 import { usageColumns } from "@fleetfrog/protocol/domain/preferences";
-import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
-import { describeDays, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
-import { filterNames, groupKey, UsageRange } from "./usageView.ts";
+import { dateField } from "../overview/facetFields.ts";
+import { menuDivider, menuLegend } from "../overview/overviewMenus.ts";
+import { describeDates, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
+import { daysIn, filterNames, groupKey, UsageRange } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -16,7 +19,7 @@ import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
-import type { FilterName } from "./usageView.ts";
+import type { FilterName, UsageDays } from "./usageView.ts";
 
 const rangeLabels = {
   today: "Today",
@@ -103,11 +106,80 @@ function filterMenu<M>(
   });
 }
 
-export function UsageToolbar<M>(
+const isUsageDay = Schema.is(UsageDay);
+
+function rangeMenu<M>(
   h: Html.H<M>,
   options: {
     readonly range: UsageRange;
-    readonly days: { readonly from: string; readonly to: string } | null;
+    readonly chosen: UsageDays | null;
+    readonly today: string | null;
+    readonly open: boolean;
+    readonly onOpenChange: (open: boolean) => M;
+    readonly onRange: (range: UsageRange) => M;
+    readonly onDays: (days: UsageDays) => M;
+  },
+) {
+  const { range, chosen, today, open, onOpenChange, onRange, onDays } = options;
+  const label = chosen === null ? rangeLabels[range] : describeDates(chosen);
+  const days = chosen ?? (today === null ? null : daysIn(range, today));
+
+  const changeTo = (next: UsageDays) =>
+    isUsageDay(next.from) && isUsageDay(next.to) && next.from <= next.to ? onDays(next) : undefined;
+
+  return Menu(h, {
+    key: "range",
+    label: `Time range, ${label}`,
+    open,
+    onOpenChange,
+    align: "start",
+    triggerClass: toolClass(false) + " min-w-37 tabular-nums pointer-coarse:text-base md:min-w-64",
+    trigger: [
+      Icon(h, CalendarRange, "text-ink-muted max-md:hidden"),
+      label,
+      Icon(h, ChevronDown, "ms-auto text-ink-muted"),
+    ],
+    content: [
+      ...UsageRange.literals.map((literal) => {
+        const current = chosen === null && literal === range;
+
+        return h.button
+          .key(literal)
+          .attrs({ type: "button", "aria-pressed": current ? "true" : "false" })
+          .on("click", onRange(literal))
+          .class(menuItemClass)
+          .children(rangeLabels[literal], current && Icon(h, Check, "ms-auto text-accent-text"));
+      }),
+      days !== null &&
+        h.fieldset
+          .key("days")
+          .class(menuDivider)
+          .children(
+            h.legend.class("float-start w-full " + menuLegend).children("Custom range"),
+            h.div.class("clear-both grid gap-2 px-3 pb-3 sm:grid-cols-2").children(
+              dateField(h, {
+                label: "From",
+                value: days.from,
+                min: "2000-01-01",
+                max: days.to,
+                onChange: (from = "") => changeTo({ ...days, from }),
+              }),
+              dateField(h, {
+                label: "To",
+                value: days.to,
+                min: days.from,
+                onChange: (to = "") => changeTo({ ...days, to }),
+              }),
+            ),
+          ),
+    ],
+  });
+}
+
+export function UsageToolbar<M>(
+  h: Html.H<M>,
+  options: {
+    readonly range: Parameters<typeof rangeMenu<M>>[1];
     readonly by: UsageGrouping;
     readonly filter: Parameters<typeof filterMenu<M>>[1];
     readonly view: {
@@ -116,40 +188,16 @@ export function UsageToolbar<M>(
       readonly onOpenChange: (open: boolean) => M;
       readonly onChange: (columns: ReadonlyArray<UsageColumn>) => M;
     };
-    readonly onRange: (range: UsageRange) => M;
     readonly onGroup: (by: UsageGrouping) => M;
   },
 ) {
-  const { range, days, by, filter, view, onRange, onGroup } = options;
+  const { range, by, filter, view, onGroup } = options;
   const { filters, names, onFilter } = filter;
   const chips = filterNames.filter((name) => filters[name] !== undefined);
-  const chosenDays = "chosen";
 
   return h.div.class("space-y-2").children(
     h.div.class("flex flex-wrap items-center gap-2 max-md:gap-1").children(
-      h.span.class("relative").children(
-        Icon(
-          h,
-          CalendarRange,
-          "pointer-events-none absolute start-2.5 top-1/2 z-1 -translate-y-1/2 text-ink-muted max-md:hidden",
-        ),
-        Select(h, {
-          tone: "soft",
-          className: compactSelect + "md:[&_select]:ps-8.5",
-          element: h.select
-            .attr("aria-label", "Time range")
-            .value(days ? chosenDays : range)
-            .on("change", ({ value }) =>
-              onRange(UsageRange.literals.find((literal) => literal === value) ?? range),
-            ),
-          children: [
-            days && h.option.key(chosenDays).attr("value", chosenDays).children(describeDays(days)),
-            ...UsageRange.literals.map((literal) =>
-              h.option.key(literal).attr("value", literal).children(rangeLabels[literal]),
-            ),
-          ],
-        }),
-      ),
+      rangeMenu(h, range),
       h.div
         .attrs({ role: "group", "aria-label": "Group by" })
         .class("flex gap-0.5 max-lg:hidden")

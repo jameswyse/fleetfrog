@@ -5,8 +5,15 @@ import { assert, test } from "ubqtest";
 
 import { FormattedReply } from "./FormattedReply.ts";
 
-const open = (body: string, phrase = "") =>
-  HtmlScene.start(FormattedReply, { body, text: Redacted.make(phrase), wanted: false });
+import type { FoundText } from "./sessionQueries.ts";
+
+const open = (body: string, phrase = "", match: FoundText | null = null) =>
+  HtmlScene.start(FormattedReply, {
+    body,
+    text: Redacted.make(phrase),
+    match,
+    wanted: false,
+  });
 
 const links = HtmlLocator.role("link");
 const marks = Locator.tag("mark");
@@ -69,12 +76,51 @@ test("a search shows a match that is only in the address behind a link or image"
   assert.equal(scene.all(marks).length, 3);
 });
 
-test("a search opens a file's path only when the link's own text doesn't match", () => {
-  const isOpen = (body: string) => open(body, "pump").get(paths).attrs?.open !== undefined;
+test("a search shows an address that matches even when the link's own text does", () => {
+  const scene = open(
+    "[`pump.ts`](/srv/pump.ts:12) and the [pump](https://example.com/pump)",
+    "pump",
+  );
 
-  assert(isOpen("[app.ts](/srv/pump/app.ts:12)"));
-  assert(!isOpen("[`pump.ts`](/srv/pump/pump.ts:12)"));
+  assert.equal(scene.all(marks).length, 4);
+  assert.equal(scene.get(paths).attrs?.open, "");
 });
+
+for (const [name, body, phrase, expected] of [
+  ["a bare address once", "See <https://example.com/pump>, then the pump.", "pump", 2],
+  ["a code block's language", '```json\n{ "json": 1 }\n```\n\nThat json.', "json", 3],
+  ["a link's title", '[Lift](https://example.com "pump") and a pump', "pump", 2],
+  ["an escaped character", "Salt &amp; an amp", "amp", 2],
+  ["a phrase that starts inside bold text", "A **loud** pump and **loud** pumps", "loud** pump", 2],
+  ["a dotted capital", "İzmir and izmir", "izmir", 2],
+  ["a decoded character", "Salt &amp; then &#97;mp and an amp", "amp", 2],
+] as const) {
+  test(`a search marks every place the recorded text matches: ${name}`, () => {
+    assert.equal(open(body, phrase).all(marks).length, expected);
+  });
+}
+
+test("a search shows character codes as recorded, so a decoded one can't pass for a match", () => {
+  const body = "Salt &amp; pepper\n\n&#97;mp\n\namp";
+
+  assert.equal(Locator.textOf(open(body, "amp").root), body);
+  assert.equal(Locator.textOf(open(body, "tank").root).includes("&"), true);
+  assert.equal(Locator.textOf(open(body, "tank").root).includes("&#97;"), false);
+});
+
+for (const [name, body, wanted, expected] of [
+  ["a phrase", "Run npm install before the build.", "npm install", ["npm install"]],
+  ["a phrase found again in bold", "Fit a pump. The **pump** lifts.", "pump", ["pump", "pump"]],
+  ["part of a path", "Open end_50%/pump.ts, then lift.", "_50%/pu", ["_50%/pu"]],
+  ["text after an emoji", "Lift 🐸🐸 the pump.", "the pump", ["the pump"]],
+  ["a closing code fence", "```\nlift()\n```\n\nAfter.", "```\n\nAfter", ["```\n\nAfter"]],
+] as const) {
+  test(`a link to a match in a reply marks all of it without a search: ${name}`, () => {
+    const offset = Array.from(body.split(wanted, 1).join("")).length;
+    const scene = open(body, "", { offset, length: Array.from(wanted).length });
+    assert.deepEqual(scene.all(marks).map(Locator.textOf), [...expected]);
+  });
+}
 
 test("a search marks a match in an image's caption", () => {
   const scene = open("![Pump](https://example.com/lid.png)", "pump");

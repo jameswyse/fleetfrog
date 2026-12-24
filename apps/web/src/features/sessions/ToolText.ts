@@ -1,9 +1,9 @@
-import { Redacted, Schema } from "effect";
+import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 
-import { hasMatch, highlighted } from "./highlighted.ts";
+import { countingHighlighter, findIn, highlighted } from "./highlighted.ts";
 import { revealMatch } from "./revealMatch.ts";
-import { SearchText } from "./sessionQueries.ts";
+import { FoundText, SearchText } from "./sessionQueries.ts";
 import { inputFields } from "./toolInput.ts";
 
 import type { View } from "effect/ui";
@@ -29,49 +29,53 @@ export function toolOutput<M>(
 
 export const ToolInput = Html.component({
   name: "ToolInput",
-  props: Schema.Struct({ body: Schema.String, text: SearchText, wanted: Schema.Boolean }),
+  props: Schema.Struct({
+    body: Schema.String,
+    text: SearchText,
+    match: Schema.NullOr(FoundText),
+    wanted: Schema.Boolean,
+  }),
   model: Schema.Null,
   message: Schema.Never,
 }).make({
   init: () => null,
   update: () => null,
   view: (h) => {
-    const { body, text, wanted } = h.props;
-    const phrase = Redacted.value(text).trim();
+    const { body, text, match, wanted } = h.props;
+    const { phrase, matches, current } = findIn(body, { text, match });
+    const { highlight, shown } = countingHighlighter(phrase);
+
     const fields = inputFields(body);
 
-    const hidesMatch =
-      hasMatch(body, phrase) &&
-      !fields?.some(({ name, value }) => hasMatch(name, phrase) || hasMatch(value, phrase));
-
-    return h.div.onMount(revealMatch({ wanted })).children(
-      fields === null || hidesMatch
-        ? toolOutput(h, { label: "Input", text: body, content: highlighted(h, body, phrase) })
-        : h.dl.class("space-y-2 text-[0.8125rem]").children(
-            fields.map(({ name, value, short }) =>
-              h.div
-                .key(name)
-                .class(short ? "flex flex-wrap gap-x-3" : "space-y-1")
-                .children(
-                  h.dt
-                    .attr("dir", "ltr")
-                    .class("font-mono text-ink-muted")
-                    .children(highlighted(h, name, phrase)),
-                  h.dd.class("min-w-0").children(
-                    short
-                      ? h.span
-                          .attr("dir", "auto")
-                          .class("font-mono wrap-anywhere whitespace-pre-wrap")
-                          .children(value === "" ? "Empty" : highlighted(h, value, phrase))
-                      : toolOutput(h, {
-                          label: name,
-                          text: value,
-                          content: highlighted(h, value, phrase),
-                        }),
-                  ),
-                ),
+    const formatted = h.dl.class("space-y-2 text-[0.8125rem]").children(
+      fields?.map(({ name, value, short }) =>
+        h.div
+          .key(name)
+          .class(short ? "flex flex-wrap gap-x-3" : "space-y-1")
+          .children(
+            h.dt.attr("dir", "ltr").class("font-mono text-ink-muted").children(highlight(h, name)),
+            h.dd.class("min-w-0").children(
+              short
+                ? h.span
+                    .attr("dir", "auto")
+                    .class("font-mono wrap-anywhere whitespace-pre-wrap")
+                    .children(value === "" ? "Empty" : highlight(h, value))
+                : toolOutput(h, {
+                    label: name,
+                    text: value,
+                    content: highlight(h, value),
+                  }),
             ),
           ),
+      ),
     );
+
+    return h.div
+      .onMount(revealMatch({ wanted, text, current }))
+      .children(
+        fields !== null && shown() === matches.length
+          ? formatted
+          : toolOutput(h, { label: "Input", text: body, content: highlighted(h, body, phrase) }),
+      );
   },
 });
