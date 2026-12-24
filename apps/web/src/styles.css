@@ -522,10 +522,7 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   --heading-color: var(--group-color, var(--section));
   --ink-muted: color-mix(in srgb, var(--heading-color) 25%, var(--ink));
   --accent-text: var(--section-link);
-  --line: light-dark(
-    color-mix(in srgb, var(--heading-color) 30%, var(--surface)),
-    color-mix(in srgb, var(--heading-color) 34%, var(--surface))
-  );
+  --line: color-mix(in srgb, var(--heading-color) 30%, var(--surface));
   background-color: light-dark(
     color-mix(in srgb, var(--heading-color) 12%, var(--surface)),
     color-mix(in srgb, var(--heading-color) 16%, var(--surface))
