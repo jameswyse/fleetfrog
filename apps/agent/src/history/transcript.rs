@@ -4,7 +4,6 @@ use std::os::unix::fs::{FileExt, OpenOptionsExt};
 use std::path::Path;
 
 use aws_lc_rs::digest::{Context, SHA256};
-use ruzstd::decoding::{FrameDecoder, StreamingDecoder};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
@@ -19,31 +18,6 @@ const LONG_LINE: u64 = 8 * 1024 * 1024;
 const MAX_EVENT: usize = 64 * 1024 * 1024;
 const PIECE_BYTES: usize = 4096;
 const TAIL_BYTES: u64 = 64 * 1024;
-
-struct Zstd(StreamingDecoder<BufReader<File>, FrameDecoder>);
-
-impl Read for Zstd {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        loop {
-            let read = self.0.read(buf)?;
-            if read > 0 || buf.is_empty() {
-                return Ok(read);
-            }
-            if let Some(expected) = self.0.decoder.get_checksum_from_data()
-                && self.0.decoder.get_calculated_checksum() != Some(expected)
-            {
-                return Err(io::ErrorKind::InvalidData.into());
-            }
-            if self.0.get_mut().fill_buf()?.is_empty() {
-                return Ok(0);
-            }
-            let mut next = FrameDecoder::new();
-            next.init(self.0.get_mut())
-                .map_err(|_| io::ErrorKind::InvalidData)?;
-            self.0.decoder = next;
-        }
-    }
-}
 
 fn open_file(path: &str) -> io::Result<File> {
     let file = OpenOptions::new()
@@ -62,9 +36,7 @@ pub(super) fn open(path: &str, offset: u64) -> io::Result<BufReader<Box<dyn Read
     let mut file = open_file(path)?;
     let mut input: Box<dyn Read> = match Path::new(path).extension().and_then(|s| s.to_str()) {
         Some("gz") => Box::new(flate2::read::MultiGzDecoder::new(file)),
-        Some("zst" | "zstd") => Box::new(Zstd(
-            StreamingDecoder::new(BufReader::new(file)).map_err(|_| io::ErrorKind::InvalidData)?,
-        )),
+        Some("zst" | "zstd") => Box::new(zstd::Decoder::new(file)?),
         _ => {
             file.seek(SeekFrom::Start(offset))?;
             return Ok(BufReader::with_capacity(64 * 1024, Box::new(file)));
@@ -386,4 +358,48 @@ pub fn read(
 
     end.cover_events();
     Ok(end)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use super::open;
+    use crate::test_support::Sandbox;
+
+    #[test]
+    fn a_damaged_zstd_file_never_reads_as_a_shorter_session() {
+        let home = Sandbox::new();
+        let path = home.path("session.jsonl.zst");
+        let text = |fruit: &str| -> String {
+            (0..20_000)
+                .map(|number| format!("{{\"row\":{number},\"fruit\":\"{fruit}\"}}\n"))
+                .collect()
+        };
+        let frame = |text: &str| {
+            let mut encoder = zstd::Encoder::new(Vec::new(), 3).unwrap();
+            encoder.include_checksum(true).unwrap();
+            std::io::copy(&mut text.as_bytes(), &mut encoder).unwrap();
+            encoder.finish().unwrap()
+        };
+        let read = |contents: &[u8]| {
+            std::fs::write(&path, contents).unwrap();
+            let mut text = String::new();
+            open(&path, 0)?.read_to_string(&mut text).map(|_| text)
+        };
+        let (mango, kiwi) = (text("mango"), text("kiwi"));
+        let whole = [frame(&mango), frame(&kiwi)].concat();
+        let end = whole.len();
+        let mut wrong_checksum = whole.clone();
+        wrong_checksum[end - 1] ^= 1;
+
+        assert_eq!(read(&whole).unwrap(), mango + &kiwi);
+        assert!(read(&wrong_checksum).is_err());
+        assert!(read(&[&whole[..], b"not a frame"].concat()).is_err());
+        assert!(read(&[]).is_err());
+
+        for length in [2, 100, end / 2 + 100, end - 2] {
+            assert!(read(&whole[..length]).is_err(), "{length} of {end}");
+        }
+    }
 }
