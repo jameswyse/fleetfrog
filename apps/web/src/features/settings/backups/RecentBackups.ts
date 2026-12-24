@@ -64,9 +64,7 @@ export const RecentBackups = Html.component({
         focusableWhenDisabled: true,
       }).children("Back up now");
 
-      const turnOff = Button(h, { tone: "quiet", onPress: Message.PressedTurnOff() }).children(
-        "Turn off backups",
-      );
+      const turnOff = Button(h, { onPress: Message.PressedTurnOff() }).children("Turn off backups");
 
       const announced =
         running === null ? failed !== null && "The last backup failed" : "Backing up";
