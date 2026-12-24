@@ -292,17 +292,18 @@ test(
         groups: [],
         claudeUsageMayBeIncompleteBefore: null,
       });
-      assert.match((yield* totals).structuredContent, {
-        ...expected,
-        claudeUsageMayBeIncompleteBefore: "2026-06-10",
-      });
+      const summary = (yield* totals).structuredContent;
+      assert.match(summary, { ...expected, claudeUsageMayBeIncompleteBefore: "2026-06-10" });
+      assert.deepEqual(
+        Object.keys(summary ?? {}).filter((key) => ["agents", "series"].includes(key)),
+        [],
+      );
 
       const overTime = query("history-usage", { ...range, series: true });
       assert.match((yield* overTime).structuredContent, {
         ...expected,
         series: [{ id: expected.groups[0]?.id, tokens: 60 }],
       });
-      assert.notContains(JSON.stringify((yield* totals).structuredContent), '"series"');
 
       for (const report of ["history-activity", "history-failures"]) {
         assert.match((yield* query(report, range)).structuredContent, range);
