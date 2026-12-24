@@ -33,10 +33,6 @@ const decodeGroups = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ ...groupFields, ...counts })),
 );
 
-const decodeUncounted = Schema.decodeUnknownEffect(
-  Schema.Tuple([Schema.Struct({ uncounted: Count })]),
-);
-
 export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader, read: CallsRead) {
   const sql = yield* SqlClient.SqlClient;
   const { by, split, order, tool, program, model } = read;
@@ -94,18 +90,10 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
     calls,
     sql.csv([...columns, latestExample(sql, outcomes[order])]),
     sql`${sql(order)} desc,calls desc`,
+    sql.and([visible, period.overlaps, sql`not s.calls_prepared`, ...chosen]),
   ).pipe(Effect.flatMap(decodeGroups));
 
-  const [{ uncounted }] = yield* sql`select count(*)::int as uncounted
-    from retained_history_sessions s
-    where ${sql.and([visible, period.overlaps, sql`not s.calls_prepared`, ...chosen])}`.pipe(
-    Effect.flatMap(decodeUncounted),
-  );
-
-  const {
-    total: [total],
-    ...nested
-  } = nestGroups(
+  const report = nestGroups(
     read,
     groups.map((group) => {
       const counted = Struct.pick(group, Struct.keys(counts));
@@ -124,8 +112,6 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
 
   return yield* Schema.decodeUnknownEffect(CallsReport)({
     count: "calls",
-    total,
-    ...nested,
-    uncounted,
+    ...report,
   });
 });

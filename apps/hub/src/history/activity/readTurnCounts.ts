@@ -4,7 +4,6 @@ import { SqlClient } from "effect/sql";
 import { TurnsReport } from "@fleetfrog/protocol/domain/activityReport";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
-import { latestCopy } from "../copies/conversationCopies.ts";
 import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
 import {
   groupFields,
@@ -44,10 +43,6 @@ const decodeGroups = Schema.decodeUnknownEffect(
   ),
 );
 
-const decodeUncounted = Schema.decodeUnknownEffect(
-  Schema.Tuple([Schema.Struct({ uncounted: Count })]),
-);
-
 const recordsCompactions = ["claude-code", "codex"];
 
 export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader, read: TurnsRead) {
@@ -56,7 +51,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
   const visible = yield* visibleHistory(reader, read.project ? [read.project] : undefined);
   const period = periodOf(sql, read);
   const chosen = chosenSessions(sql, read);
-  const conversation = sql`coalesce(${latestCopy(sql, reader, "s")},s.session)`;
+  const conversation = sql`coalesce(s.copy_of,s.session)`;
 
   const placed = (localTime: Statement.Fragment) => {
     const groupings = sessionGroupings(sql, localTime);
@@ -88,26 +83,39 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
       sql`not ${isCopy(kind, sql`o.key=case when s.tool='codex' then a.key end`)}`,
     ]);
 
-  const worked = sql`e.owner=a.owner and e.session=a.session and e.kind in ('assistant','call')`;
+  const worked = sql`e.owner=c.owner and e.session=c.session and e.kind in ('assistant','call')`;
 
-  const nextOutcome = sql`coalesce(
+  const outcomeAfterCompaction = sql`case when c.event is null then 'unknown' else coalesce(
     (select case when exists(
-        select 1 from history_events e where e.owner=a.owner and e.session=a.session and e.prompt
-          and e.ordinal>a.event and e.ordinal<t.event
+        select 1 from history_events e where e.owner=c.owner and e.session=c.session and e.prompt
+          and e.ordinal>c.event and e.ordinal<t.event
       ) then 'unknown' else coalesce(t.outcome,'unknown') end
       from (
-        select n.event,n.details->>'outcome' as outcome,
-          coalesce(lead(n.event) over (order by n.event),s.events) as until
-        from history_activity n where n.owner=a.owner and n.session=a.session and n.source='log'
+        select n.event,n.until as ended,n.details->>'outcome' as outcome,
+          coalesce(lead(n.event) over (order by n.event),p.events) as until
+        from history_activity n where n.owner=c.owner and n.session=c.session and n.source='log'
           and n.kind='turn' and n.reader>0 and n.event is not null
       ) t
-      where t.until>a.event and exists(
-        select 1 from history_events e
-        where ${worked} and e.ordinal>greatest(a.event,t.event) and e.ordinal<t.until
+      where t.until>c.event and coalesce(t.ended>=c.at,true) and (
+        exists(
+          select 1 from history_events e
+          where ${worked} and e.ordinal>greatest(c.event,t.event) and e.ordinal<t.until
+        )
+        or (t.outcome in ('interrupted','failed') and (t.event>c.event or t.ended>=c.at))
       )
       order by t.event limit 1),
-    case when exists(select 1 from history_events e where ${worked} and e.ordinal>a.event)
+    case when exists(select 1 from history_events e where ${worked} and e.ordinal>c.event)
       then 'unknown' else 'none' end
+  ) end`;
+
+  const nextOutcome = sql`(
+    select next.outcome
+    from history_activity c join retained_history_sessions p using(owner,session)
+      cross join lateral (select ${outcomeAfterCompaction} as outcome) next
+    where c.owner=a.owner and c.source='log' and c.kind='compaction' and c.key=a.key and c.reader>0
+      and (c.session=a.session or (p.tool=s.tool and (s.tool='codex' or c.at=a.at)
+        and ${readableBy(sql, reader, "p")}))
+    order by next.outcome='none',${placeInTime(sql, "p", happenedAt("c", "p"))} limit 1
   )`;
 
   const facts = sql`select 'turn' as kind,${placed(period.localTime(at))},
@@ -119,16 +127,12 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
     select 'compaction',${placed(period.localTime(at))},
       ${nextOutcome},a.details->>'trigger',${conversation},${at},a.session,a.event
     from history_activity a join retained_history_sessions s using(owner,session)
-    where a.event is not null and ${recorded("compaction")}
+    where ${recorded("compaction")}
     union all
-    select 'conversation',${placed(sql`days.day`)},null,null,${conversation},null,null,null
+    select 'conversation',${placed(sql`days.day`)},null,null,${conversation},
+      coalesce(s.started_at,'-infinity'),s.session,null
     from retained_history_sessions s cross join lateral ${
-      groupsByPeriod(read)
-        ? sql`generate_series(
-            date_trunc('day',${period.localTime(sql`greatest(s.started_at,${period.start})`)}),
-            ${period.localTime(sql`least(s.active_at,${period.end}-interval '1 millisecond')`)},
-            interval '1 day')`
-        : sql`(values(null::timestamp))`
+      groupsByPeriod(read) ? period.daysOverlapped : sql`(values(null::timestamp))`
     } as days(day)
     where s.has_activity and s.tool=any(${recordsCompactions}::text[])
       and ${sql.and([visible, period.overlaps, ...chosen])}`;
@@ -157,18 +161,10 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
       latestExample(sql, sql`kind='turn'`),
     ]),
     sql`turns desc,compactions desc`,
+    sql.and([visible, period.overlaps, sql`not s.has_activity`, ...chosen]),
   ).pipe(Effect.flatMap(decodeGroups));
 
-  const [{ uncounted }] = yield* sql`select count(*)::int as uncounted
-    from retained_history_sessions s
-    where ${sql.and([visible, period.overlaps, sql`not s.has_activity`, ...chosen])}`.pipe(
-    Effect.flatMap(decodeUncounted),
-  );
-
-  const {
-    total: [total],
-    ...nested
-  } = nestGroups(
+  const report = nestGroups(
     read,
     groups.map((group) => {
       const { turns, finished, interrupted, failed, compactions } = group;
@@ -206,8 +202,6 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
 
   return yield* Schema.decodeUnknownEffect(TurnsReport)({
     count: "turns",
-    total,
-    ...nested,
-    uncounted,
+    ...report,
   });
 });

@@ -247,6 +247,13 @@ test(
         total: { calls: 1 },
         groups: [{ id: "2026-06-10", calls: 1 }],
       });
+
+      const bothMidnights = ["2025-11-02T04:30:00.000Z", "2025-11-02T05:30:00.000Z"];
+      yield* upload({ events: bothMidnights.flatMap((at) => ran(at, "ls", at)) });
+      yield* prepare;
+
+      const clocksGoBack = { from: "2025-11-02", to: "2025-11-02", timeZone: "America/Havana" };
+      assert.match(yield* countCalls(reader.client, clocksGoBack), { total: { calls: 2 } });
     }),
   ),
 );
@@ -257,6 +264,7 @@ test(
     Effect.gen(function* () {
       const hub = yield* countedHub;
       const { upload, prepare, reader, editor, create, owner, rpc, project, inDatabase } = hub;
+      const { copyFinder } = hub;
       const elsewhere = randomUUID();
       yield* create(elsewhere, editor.client, "remote:example.test/elsewhere");
 
@@ -295,10 +303,25 @@ test(
         ],
       });
 
+      const conversation = [said("user", 10), said("assistant", 11), said("assistant", 12)];
+      yield* upload({ events: conversation.slice(0, 2), rows: [] });
+      yield* upload({ events: conversation, rows: [] });
+
+      const fullest = yield* upload({
+        events: [...conversation, said("assistant", 13)],
+        rows: [],
+      });
+
+      yield* copyFinder.findCopies;
+      yield* prepare;
+      assert.match(yield* countTurns(reader.client), {
+        total: { compactions: { conversations: 2 } },
+      });
+
       yield* inDatabase(
         SqlClient.SqlClient.use(
           (sql) => sql`update history_sessions set project=${elsewhere}
-            where session=${original.session}`,
+            where ${sql.in("session", [original.session, fullest.session])}`,
         ),
       );
 
@@ -313,6 +336,9 @@ test(
         total: { calls: 3, failed: 1 },
         groups: [{ id: "pnpm", example: { session: fork.session } }, { id: "ls" }],
         uncounted: 0,
+      });
+      assert.match(yield* countTurns(reader.client), {
+        total: { compactions: { conversations: 2 } },
       });
       assert.equal(
         (yield* Effect.flip(countCalls(reader.client, { project: elsewhere })))._tag,
@@ -478,7 +504,7 @@ test(
           tool: "grok-build",
           events: [said("user", 0), ...ran("grok:0", "ls", null).slice(0, 1)],
           rows: [
-            { ...failed("grok:0", 2), at: minute(at) },
+            { ...failed("grok:0", 2), until: "2026-06-11T10:00:00.000Z" },
             { kind: "turn", key: "1", at: minute(at), outcome: "failed" },
           ],
         });
@@ -487,7 +513,10 @@ test(
       yield* upload({ tool: "grok-build", events: ran("grok:0", "ls", null).slice(0, 1) });
       yield* prepare;
 
-      assert.match(yield* countCalls(reader.client), { total: { calls: 2, failed: 2 } });
+      assert.match(yield* countCalls(reader.client, { by: "day" }), {
+        total: { calls: 2, failed: 2 },
+        groups: [{ id: "2026-06-11" }],
+      });
       assert.match(yield* countTurns(reader.client), {
         total: { turns: 2, failed: 2, compactions: null },
         uncounted: 1,
@@ -559,6 +588,88 @@ test(
       });
       assert.match(yield* countTurns(reader.client, { by: "day" }), {
         groups: [{ id: "2026-06-10", ...answer }],
+      });
+    }),
+  ),
+);
+
+test(
+  "the turn after a compaction can fail at once, be unfinished or carry on in a copy",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader } = yield* countedHub;
+
+      const compacted = [
+        said("user", 0),
+        said("assistant", 1),
+        said("user", 3, "This session continues an earlier one"),
+      ];
+
+      const before = {
+        kind: "turn",
+        key: "before",
+        at: minute(0),
+        until: minute(1),
+        event: 1,
+        outcome: "finished",
+      } as const;
+
+      const compaction = (key: string) =>
+        ({ kind: "compaction", key, at: minute(3), trigger: "requested" }) as const;
+
+      const nextTurn = {
+        kind: "turn",
+        key: "next",
+        at: minute(4),
+        until: minute(5),
+        event: 4,
+      } as const;
+
+      yield* upload({
+        events: [...compacted, said("user", 4)],
+        rows: [before, { ...compaction("failing"), event: 3 }, { ...nextTurn, outcome: "failed" }],
+      });
+      yield* upload({
+        events: [...compacted, said("user", 4), said("assistant", 5)],
+        rows: [before, { ...compaction("unfinished"), event: 3 }],
+      });
+      yield* upload({ events: compacted, rows: [compaction("unplaced")] });
+
+      const original = yield* upload({
+        events: compacted,
+        rows: [before, { ...compaction("copied"), event: 3 }],
+      });
+
+      yield* upload({
+        events: [...compacted, said("user", 4), said("assistant", 5)],
+        rows: [
+          { ...compaction("copied"), event: 3 },
+          { ...nextTurn, outcome: "finished" },
+        ],
+        place: { forkedFrom: original.native },
+      });
+
+      assert.match(yield* countTurns(reader.client), {
+        total: {
+          compactions: {
+            count: 4,
+            next: { finished: 1, interrupted: 0, failed: 1, unknown: 2, none: 0 },
+          },
+        },
+      });
+    }),
+  ),
+);
+
+test(
+  "a period in which a conversation only ran tools still has an example",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader } = yield* countedHub;
+      const { session } = yield* upload({ events: ran("one", "ls", minute(1)), rows: [] });
+
+      assert.match(yield* countTurns(reader.client, { by: "day" }), {
+        groups: [{ id: "2026-06-10", turns: 0, example: { session, from: 0 } }],
       });
     }),
   ),

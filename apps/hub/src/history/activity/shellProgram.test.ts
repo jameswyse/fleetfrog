@@ -32,6 +32,7 @@ describe("a shell command counts under the program it runs", () => {
 test("a command that runs different programs counts as several", () => {
   assert.equal(bash("pnpm build && git push"), "several");
   assert.equal(bash("ls\ncargo test"), "several");
+  assert.equal(bash("pnpm test |\n  python3 report.py"), bash("pnpm test | python3 report.py"));
 });
 
 test("a name that isn't a well-known program counts as other, so it's never stored", () => {
@@ -73,6 +74,7 @@ test("each agent's way of writing a command is read", () => {
 test("a call that runs no shell command has no program", () => {
   assert.equal(shellProgram("Read", JSON.stringify({ file_path: "git" })), null);
   assert.equal(shellProgram("exec", "await tools.update_plan({})"), null);
+  assert.equal(shellProgram("exec", 'await tools.mcp__pond__pump({ command: "start" })'), null);
 });
 
 test("a long command that never closes what it opens is still read", () => {
@@ -80,5 +82,5 @@ test("a long command that never closes what it opens is still read", () => {
     assert.equal(bash(`git log ${part.repeat(1500)}`), "git");
   }
 
-  assert.equal(shellProgram("exec", "cmd: `".repeat(2000)), "other");
+  assert.equal(shellProgram("exec", "exec_command cmd: `".repeat(500)), "other");
 });

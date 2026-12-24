@@ -57,15 +57,14 @@ function resultOf(events: readonly CallEvent[], call: CallEvent) {
 }
 
 function identityOf(agent: HistoryTool, call: string, at: string | null) {
+  const canBeCopied = agent === "codex" || (agent === "claude-code" && at !== null);
   const copiesKeepTheirTime = agent !== "codex";
 
-  if (copiesKeepTheirTime && at === null) {
-    return null;
-  }
-
-  return createHash("md5")
-    .update(JSON.stringify([agent, call, copiesKeepTheirTime ? at : null]))
-    .digest("hex");
+  return canBeCopied
+    ? createHash("md5")
+        .update(JSON.stringify([agent, call, copiesKeepTheirTime ? at : null]))
+        .digest("hex")
+    : null;
 }
 
 function preparedCalls({ agent, covered, startedAt }: Recording, events: readonly CallEvent[]) {
@@ -133,7 +132,7 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
       case when e.kind='call' then md5(e.body) end as input,
       case when e.details->>'name'=any(${shellTools}::text[]) then left(e.body,65536) end as command,
       a.key is not null as "hasRow",a.event as "describedEvent",
-      ${isoTime(sql, sql`a.at`)} as "describedAt",a.details->>'outcome' as outcome
+      ${isoTime(sql, sql`coalesce(a.at,a.until)`)} as "describedAt",a.details->>'outcome' as outcome
     from events e left join history_activity a on e.kind='call' and a.owner=${owner}
       and a.session=${session} and a.source='log' and a.kind='tool' and a.key=e.details->>'call'
       and a.reader>0

@@ -107,7 +107,10 @@ function commandsIn(text: string) {
     const character = script.charAt(at);
 
     if (character === "\n") {
-      endCommand();
+      if (words.length > 0) {
+        endCommand();
+      }
+
       at = heredoc === null ? at + 1 : heredocEnd(script, at + 1, heredoc);
       heredoc = null;
     } else if (/\s/.test(character)) {
@@ -231,11 +234,13 @@ const decodeCommand = Schema.decodeUnknownOption(
   ),
 );
 
+const scriptedShell = /\b(?:exec_command|shell_command|shell)\b/;
+
 const scriptedCommand =
   /\b(?:cmd|command)["']?\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`)/g;
 
 function scriptedCommands(body: string) {
-  return body.length > maxScriptLength
+  return body.length > maxScriptLength || !scriptedShell.test(body)
     ? []
     : Array.fromIterable(body.matchAll(scriptedCommand)).map(([, text = ""]) =>
         text

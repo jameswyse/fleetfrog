@@ -21,16 +21,17 @@ export function groupsByPeriod({ by, split }: Pick<ActivityRead, "by" | "split">
 }
 
 export function periodOf(sql: Sql, { from, to, timeZone }: Period) {
-  const start = sql`(${from}::date::timestamp at time zone ${timeZone}::text)`;
-  const end = sql`((${to}::date+1)::timestamp at time zone ${timeZone}::text)`;
+  const localTime = (at: Statement.Fragment) => sql`(${at} at time zone ${timeZone}::text)`;
+  const started = sql`coalesce(${localTime(sql`s.started_at`)}::date,'-infinity')`;
+  const active = sql`coalesce(${localTime(sql`s.active_at`)}::date,'infinity')`;
 
   return {
-    start,
-    end,
-    localTime: (at: Statement.Fragment) => sql`(${at} at time zone ${timeZone}::text)`,
-    holds: (at: Statement.Fragment) => sql`(${at}>=${start} and ${at}<${end})`,
-    overlaps: sql`(coalesce(s.started_at,'-infinity')<${end}
-      and coalesce(s.active_at,'infinity')>=${start})`,
+    localTime,
+    holds: (at: Statement.Fragment) =>
+      sql`(${localTime(at)}::date between ${from}::date and ${to}::date)`,
+    overlaps: sql`(${started}<=${to}::date and ${active}>=${from}::date)`,
+    daysOverlapped: sql`generate_series(greatest(${started},${from}::date),
+      least(${active},${to}::date),interval '1 day')`,
   };
 }
 
@@ -54,6 +55,7 @@ export function rankedGroups(
   facts: Statement.Fragment,
   counts: Statement.Fragment,
   largestFirst: Statement.Fragment,
+  uncountedSessions: Statement.Fragment,
 ) {
   const kept = (grouping: CallGrouping | undefined, most: number) =>
     isPeriod(grouping) ? mostPeriods : most;
@@ -64,7 +66,8 @@ export function rankedGroups(
   return sql`with facts as (${facts}),
     counted as (
       select ${split ? sql`2-grouping(first)-grouping(second)` : sql`1-grouping(first)`} as depth,
-        first,${split ? sql`second` : sql`null::text as second`},${counts}
+        first,${split ? sql`second` : sql`null::text as second`},${counts},
+        (select count(*)::int from retained_history_sessions s where ${uncountedSessions}) as uncounted
       from facts group by grouping sets ((),(first)${split ? sql`,(first,second)` : sql``})
     ), outer_groups as (
       select *,row_number() over (order by ${order(by, sql`first`)}) as place,
@@ -98,6 +101,7 @@ export const groupFields = {
   first: Schema.NullOr(Schema.String),
   second: Schema.NullOr(Schema.String),
   siblings: Schema.Int,
+  uncounted: Schema.Int,
   example: Schema.NullOr(Schema.Struct({ session: SessionId, from: Schema.Int })),
 };
 
@@ -106,6 +110,7 @@ interface Group<Counts> {
   readonly first: string | null;
   readonly second: string | null;
   readonly siblings: number;
+  readonly uncounted: number;
   readonly example: { readonly session: typeof SessionId.Type; readonly from: number } | null;
   readonly counts: Counts;
 }
@@ -119,11 +124,12 @@ export function nestGroups<Counts>(
 
   const at = (depth: Group<Counts>["depth"]) => rows.filter((row) => row.depth === depth);
   const within = Map.groupBy(at(2), ({ first }) => first);
+  const [total] = at(0);
   const outer = at(1);
   const left = (kept: readonly Group<Counts>[]) => (kept[0]?.siblings ?? 0) - kept.length;
 
   return {
-    total: at(0).map(({ counts }) => counts),
+    total: total?.counts,
     groups: inReadingOrder(by, outer).map(({ first, counts, example }) => {
       const inner = within.get(first) ?? [];
 
@@ -142,5 +148,6 @@ export function nestGroups<Counts>(
       };
     }),
     more: left(outer),
+    uncounted: total?.uncounted,
   };
 }
