@@ -312,6 +312,26 @@ test(
 );
 
 test(
+  "opening a dashboard waits for the interval while GitHub refuses requests",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { answerReadsWith, open, requests, settled } = yield* setUp(["orchard/pump"]);
+      answerReadsWith(() => Response.json({ errors: [{ message: "Secondary rate limit" }] }));
+      yield* open;
+      yield* settled(1);
+
+      yield* TestClock.adjust("14 minutes");
+      yield* open;
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, 1);
+
+      yield* TestClock.adjust("1 second");
+      yield* settled(2);
+    }),
+  ),
+);
+
+test(
   "a refusal without a time stops the pass for a minute, and an outage only skips its own batch",
   testEffect(() =>
     Effect.gen(function* () {

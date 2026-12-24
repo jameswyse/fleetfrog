@@ -204,7 +204,9 @@ export const keepReadingGithub = Effect.gen(function* () {
       ),
     ),
     freshFor: SubscriptionRef.get(readings).pipe(
-      Effect.map(({ nearLimit }) => (nearLimit ? Duration.infinity : shortestInterval)),
+      Effect.map(({ failure, nearLimit }) =>
+        nearLimit || failure?.reason === "RateLimited" ? Duration.infinity : shortestInterval,
+      ),
     ),
     task: "Reading pull requests from GitHub",
   });
