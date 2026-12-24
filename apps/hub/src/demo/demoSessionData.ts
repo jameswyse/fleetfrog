@@ -29,6 +29,7 @@ export type DemoStep = DemoStepResult &
   );
 
 export interface DemoTurn {
+  readonly hoursAway?: number;
   readonly prompt: string;
   readonly steps?: ReadonlyArray<DemoStep>;
   readonly reply: string;
@@ -272,6 +273,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
           "Checkout has three steps, and the summary stays beside them on wide screens and above them on phones.\n\nEach step has its own address, such as `/checkout/delivery`, so Back returns to the previous step with everything still filled in.",
       },
       {
+        hoursAway: 44,
         prompt: "Validate addresses as you leave each field instead of on submit.",
         steps: [
           {
@@ -349,6 +351,18 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
         ],
         reply:
           "`stacks/immich` now targets a VM with 12 GB of memory. The library stays on the NAS, so only the database and thumbnails move.\n\nTo switch over: stop the old stack, copy the Postgres volume, then start the new one.",
+      },
+      {
+        hoursAway: 74,
+        prompt: "It's been on the new VM for three days. Has it come close to running out?",
+        steps: [
+          {
+            command: "docker stats --no-stream immich-ml",
+            output: "immich-ml   38.2%   6.94GiB / 12GiB   57.8%",
+          },
+        ],
+        reply:
+          "No. The highest reading in three days was 8.3 GB of the 12 GB, during the first full scan. It has stayed under 7 GB since.",
       },
     ],
   },

@@ -64,7 +64,7 @@ export const snapshot = {
   repositories: [],
 };
 
-function listed(
+export function listed(
   changes: Pick<ListedSession, "session" | "title" | "project"> & Partial<ListedSession>,
 ): ListedSession {
   return {
@@ -82,6 +82,7 @@ function listed(
     startedBy: null,
     started: 0,
     prompts: 2,
+    worked: 840_000,
     ...changes,
   };
 }
@@ -113,7 +114,7 @@ const sessions = [
 
 const pageSize = 50;
 
-const lidHelper = (index: number) =>
+export const lidHelper = (index: number) =>
   listed({
     session: SessionId.make(`a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c1${String(index).padStart(3, "0")}`),
     title: `Lid helper ${index}`,
@@ -289,6 +290,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const counted = yield* Ref.make(true);
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const copied = yield* Ref.make(false);
+  const continued = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const held = new Map<string, Deferred.Deferred<void>>();
 
   const answer =
@@ -344,6 +346,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
     const count = yield* Ref.get(helpers);
     const front = (yield* Ref.get(copied)) ? pumpCopy : pumpSession;
 
+    const latest = yield* Ref.get(continued);
+
     return [
       ...sessions.map((item) =>
         item.session === lidSession
@@ -353,7 +357,11 @@ export const makeTestHub = Effect.fnUntraced(function* (
             : item,
       ),
       ...Array.from({ length: count }, (_, index) => lidHelper(index + 1)),
-    ].filter(({ session }) => !gone.includes(session));
+    ].flatMap((item) =>
+      gone.includes(item.session)
+        ? []
+        : [{ ...item, activeAt: latest.get(item.session) ?? item.activeAt }],
+    );
   });
 
   const allowed = Effect.gen(function* () {
@@ -542,9 +550,12 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
         return (yield* Ref.get(purged)).length;
       }),
-      Sessions: answer("Sessions", ({ text, startedBy, before }) =>
+      Sessions: answer("Sessions", ({ text, startedBy, before, order }) =>
         Effect.gen(function* () {
-          const items = yield* allowed;
+          const items = (yield* allowed).toSorted((one, other) =>
+            order === "active" ? (other.activeAt ?? "").localeCompare(one.activeAt ?? "") : 0,
+          );
+
           const more = yield* Ref.get(older);
 
           if (text !== undefined && before === undefined && (yield* Ref.get(pausesSearches))) {
@@ -564,12 +575,20 @@ export const makeTestHub = Effect.fnUntraced(function* (
             };
           }
 
-          const beneath = items.filter((item) => (item.startedBy?.session ?? null) === startedBy);
+          const beneath = items.filter(
+            (item) => startedBy === undefined || (item.startedBy?.session ?? null) === startedBy,
+          );
+
           const from = before === undefined ? 0 : pageSize;
 
+          const page = beneath.slice(from, from + pageSize);
+          const last = page.at(-1);
+          const at = order === "active" ? last?.activeAt : last?.startedAt;
+
           return {
-            sessions: beneath.slice(from, from + pageSize),
-            before: more || beneath.length > from + pageSize ? `/${pumpSession}` : null,
+            sessions: page,
+            before:
+              more || beneath.length > from + pageSize ? `${at ?? ""}/${last?.session}` : null,
           };
         }),
       ),
@@ -758,6 +777,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
     keepOlder: Ref.set(older, true),
     pauseSearches: Ref.set(pausesSearches, true),
     addLidHelpers: (count: number) => Ref.set(helpers, count),
+    continueAt: (session: typeof SessionId.Type, at: string) =>
+      Ref.update(continued, (latest) => new Map(latest).set(session, at)),
     addEvent: Ref.update(added, (count) => count + 1),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),

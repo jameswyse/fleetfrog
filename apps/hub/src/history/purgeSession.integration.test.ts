@@ -1,11 +1,13 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { setup, header } from "./testHistory.ts";
+import { sessionLibrary } from "./testSessions.ts";
 
 const purgedSession = Effect.gen(function* () {
   const hub = yield* setup;
@@ -75,6 +77,40 @@ test(
         (yield* history.append(machineId, { ...start, session: randomUUID() }))._tag,
         "Position",
       );
+    }),
+  ),
+);
+
+test(
+  "a purged session's marker holds no more than one for a session that was never uploaded",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, owner, reader, rpc, database } = yield* sessionLibrary;
+      const time = (minute: number) => `2026-09-01T10:0${minute}:00.000Z`;
+
+      const [session] = yield* record([
+        {
+          at: time(0),
+          events: [
+            { kind: "user", at: time(1), body: "Which pump?" },
+            { kind: "assistant", at: time(5), body: "The blue one." },
+          ],
+        },
+      ]);
+
+      const { sessions } = yield* reader.client("Sessions", {});
+      assert.match(sessions, [{ session, worked: 240_000 }]);
+
+      for (const purged of [session, randomUUID()]) {
+        const purge = { _tag: "Purge", session: purged, otherCopies: 0 };
+        assert.equal((yield* rpc(owner, purge)).outcome, "Success");
+      }
+
+      const markers = yield* SqlClient.SqlClient.use(
+        (sql) => sql`select distinct to_jsonb(h)-'session' as marker from history_sessions h`,
+      ).pipe(Effect.provide(database));
+
+      assert.equal(markers.length, 1, JSON.stringify(markers));
     }),
   ),
 );

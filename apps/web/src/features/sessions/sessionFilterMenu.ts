@@ -90,7 +90,7 @@ export function sessionFilterMenu<M>(
         active: search.agents,
         onChange: (agents) => onChange({ agents }),
       }),
-      dateFacet(h, { id: "sessions-period", legend: "Started", dates: search, onChange }),
+      dateFacet(h, { id: "sessions-period", legend: "Active", dates: search, onChange }),
     ],
   });
 }

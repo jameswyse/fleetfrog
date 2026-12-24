@@ -139,6 +139,8 @@ const instant = Schema.String.check(
 const listed = {
   from: Schema.optionalKey(instant),
   to: Schema.optionalKey(instant),
+  activeFrom: Schema.optionalKey(instant),
+  activeTo: Schema.optionalKey(instant),
   text: Schema.optionalKey(phrase),
 };
 
@@ -162,9 +164,13 @@ export const BodyWindow = Schema.Struct({
 export const Speaker = Schema.Literals(["person", "agent", "tool"]);
 export type Speaker = typeof Speaker.Type;
 
+export const SessionOrder = Schema.Literals(["active", "started"]);
+export type SessionOrder = typeof SessionOrder.Type;
+
 export const HistoryRead = {
   Sessions: Schema.Struct({
     ...listed,
+    order: Schema.optionalKey(SessionOrder),
     saidBy: Schema.optionalKey(Speaker),
     projects: chosen(Schema.NullOr(ProjectId), 2000),
     machines: chosen(MachineId, 256),
@@ -277,6 +283,7 @@ export const SessionList = Schema.Struct({
       session: SessionId,
       conversation: SessionId,
       prompts: Count,
+      worked: Count,
       match: Schema.optionalKey(
         Schema.Struct({ ordinal, kind: Schema.String, offset, snippet: Schema.String }),
       ),
