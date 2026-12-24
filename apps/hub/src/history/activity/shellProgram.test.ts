@@ -32,7 +32,13 @@ describe("a shell command counts under the program it runs", () => {
 test("a command that runs different programs counts as several", () => {
   assert.equal(bash("pnpm build && git push"), "several");
   assert.equal(bash("ls\ncargo test"), "several");
-  assert.equal(bash("pnpm test |\n  python3 report.py"), "pnpm");
+});
+
+test("a pipe counts every program in it, except those that only trim what's printed", () => {
+  assert.equal(bash("git log | rg valve"), "several");
+  assert.equal(bash("git log |\n  rg valve"), "several");
+  assert.equal(bash("pnpm test |\n  tail -5"), "pnpm");
+  assert.equal(bash("pnpm test |& sort | uniq -c | /usr/bin/head"), "pnpm");
 });
 
 test("a name that isn't a well-known program counts as other, so it's never stored", () => {

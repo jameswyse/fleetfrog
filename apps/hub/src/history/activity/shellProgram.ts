@@ -16,6 +16,7 @@ const knownPrograms = new Set(
 
 const shells = new Set(["bash", "sh", "zsh"]);
 const helpers = new Set(["cd", "echo", "export", "printf", "pwd", "sleep", "source"]);
+const outputTrimmers = new Set("cat cut head nl sort tail tee tr uniq wc".split(" "));
 const wrappers = new Set(["command", "env", "exec", "nice", "nohup", "sudo", "time", "timeout"]);
 const openings = new Set(["!", "do", "elif", "else", "if", "then", "until", "while", "{"]);
 
@@ -82,6 +83,14 @@ function heredocEnd(script: string, start: number, delimiter: string) {
   return script.length;
 }
 
+function unquoted(word: string) {
+  return word.replace(/^(["'])([^]*)\1$/, "$2");
+}
+
+function programName(word = "") {
+  return unquoted(word).replace(/^.*\//s, "");
+}
+
 function commandsIn(text: string) {
   if (text.length > maxScriptLength) {
     return [["other"]];
@@ -95,7 +104,7 @@ function commandsIn(text: string) {
   let at = 0;
 
   const endCommand = (pipes = false) => {
-    if (!takesPipe && words.length > 0) {
+    if (words.length > 0 && !(takesPipe && outputTrimmers.has(programName(words[0])))) {
       commands.push(words);
     }
 
@@ -149,10 +158,6 @@ function commandsIn(text: string) {
   return commands;
 }
 
-function unquoted(word: string) {
-  return word.replace(/^(["'])([^]*)\1$/, "$2");
-}
-
 type Run =
   | { readonly kind: "program"; readonly program: string }
   | { readonly kind: "script"; readonly script: string };
@@ -175,7 +180,7 @@ function runOf(words: readonly string[]): Run | null {
     }
   }
 
-  const program = unquoted(words[at] ?? "").replace(/^.*\//s, "");
+  const program = programName(words[at]);
 
   if (program === "" || withoutProgram.has(program)) {
     return null;
