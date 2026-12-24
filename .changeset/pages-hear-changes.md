@@ -3,4 +3,4 @@
 "@fleetfrog/web": minor
 ---
 
-Project records, problems and the Library update within about two seconds when an agent, or another of your devices, changes them. Settings › Clients shows a client as soon as it signs in or out.
+Project records, problems and the Library usually update within two seconds when an agent, or another of your devices, changes them. Settings › Clients updates when a client signs in or out.
