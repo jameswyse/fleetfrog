@@ -81,8 +81,15 @@ const read = (client: Client) => client("ReadProjects", {}).pipe(requestResult);
 const sessionLink = (
   origin: string,
   session: string,
-  match?: { readonly ordinal: number; readonly offset: number },
-) => `${origin}/sessions/${session}${match ? `?at=${match.ordinal}&offset=${match.offset}` : ""}`;
+  place?: { readonly ordinal: number; readonly offset: number },
+) => `${origin}/sessions/${session}${place ? `?at=${place.ordinal}&offset=${place.offset}` : ""}`;
+
+const matchLink = (
+  origin: string,
+  session: string,
+  match: { readonly ordinal: number; readonly offset: number },
+  text: string,
+) => `${sessionLink(origin, session, match)}&length=${Array.from(text).length}`;
 
 const timelineLink = (origin: string, session: string, ordinal: number) =>
   `${sessionLink(origin, session)}?view=timeline&at=${ordinal}`;
@@ -344,7 +351,10 @@ export const operations = [
         sessions: found.sessions.map((session) => ({
           ...Struct.pick(session, listedSession),
           ...names(session),
-          link: sessionLink(origin, session.session, session.match),
+          link:
+            session.match === undefined || input.text === undefined
+              ? sessionLink(origin, session.session)
+              : matchLink(origin, session.session, session.match, input.text),
         })),
         ...Struct.pick(found, ["before", "searchedTo"]),
       };
@@ -369,7 +379,7 @@ export const operations = [
         hits: found.hits.map((hit) => ({
           ...hit,
           ...names(hit),
-          link: sessionLink(origin, hit.session, hit),
+          link: matchLink(origin, hit.session, hit, input.text),
         })),
         ...Struct.pick(found, ["before", "searchedTo"]),
       };

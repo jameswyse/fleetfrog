@@ -5,7 +5,9 @@ import { assert, test } from "ubqtest";
 
 import { FormattedPrompt } from "./FormattedPrompt.ts";
 
-const open = (body: string, { phrase = "", match }: { phrase?: string; match?: number } = {}) =>
+import type { FoundText } from "../sessionQueries.ts";
+
+const open = (body: string, { phrase = "", match }: { phrase?: string; match?: FoundText } = {}) =>
   HtmlScene.start(FormattedPrompt, {
     body,
     text: Redacted.make(phrase),
@@ -34,7 +36,9 @@ test("a long block a program added stays closed until a search finds something i
 });
 
 test("a link to one place in a prompt opens the block around it", () => {
-  const scene = open(reminder, { match: reminder.indexOf("Rule 17") });
+  const scene = open(reminder, {
+    match: { offset: reminder.indexOf("Rule 17"), length: "Rule 17".length },
+  });
 
   assert.equal(scene.get(blocks).attrs?.open, "");
   assert.equal(scene.all(marks).length, 1);

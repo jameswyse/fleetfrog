@@ -33,7 +33,7 @@ function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
   const label = kind === "user" ? "Prompt" : "Reply";
   const { text, target } = event;
   const wanted = target?.ordinal === ordinal;
-  const match = wanted ? target.offset : null;
+  const match = wanted ? target.match : null;
   const key = String(ordinal);
 
   if (length > windowSize) {

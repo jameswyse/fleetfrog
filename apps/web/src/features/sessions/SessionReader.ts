@@ -37,7 +37,9 @@ import { listArgs, loadedPlaces, noPlaces, noText, settledText, typedArgs } from
 import { describeCopies, SessionOptions } from "./SessionOptions.ts";
 import {
   FindInSession,
+  FoundText,
   isSearchable,
+  lengthOf,
   ListSessions,
   ReadConversation,
   ReadOutline,
@@ -82,7 +84,7 @@ const Message = UiSchema.TaggedEnum({
   Outlined: KnownOutline.fields,
   ReadOn: {},
   Loaded: { refused: Schema.Boolean },
-  Opened: { at: Count, offset: Schema.UndefinedOr(Count), keepFocus: Schema.Boolean },
+  Opened: { at: Count, match: Schema.NullOr(FoundText), keepFocus: Schema.Boolean },
   Searched: { text: SearchText },
   RequestedSearch: {},
   ClearedSearch: {},
@@ -113,14 +115,12 @@ function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
 const searchRef = Html.ref("Search this session", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop, { preventScroll: true });
 
+const noMatch = { offset: undefined, length: undefined };
+
 function leavePlace(route: SessionRoute, text: typeof SearchText.Type) {
   return isSearchable(text) || route.search.offset === undefined
     ? []
-    : [
-        Router.patchSearch(AppRoute, route, { offset: undefined }, { history: "replace" }).pipe(
-          Command.asNoop,
-        ),
-      ];
+    : [Router.patchSearch(AppRoute, route, noMatch, { history: "replace" }).pipe(Command.asNoop)];
 }
 
 const promptHeading = Html.ref("Timeline prompt", "h2");
@@ -256,10 +256,10 @@ type Match = (typeof SessionMatches.Type)[number];
 
 function matchesAround(
   matches: ReadonlyArray<Match>,
-  place: { readonly ordinal: number; readonly offset: number | null } | null,
+  place: { readonly ordinal: number; readonly match: FoundText | null } | null,
 ) {
   const at = place?.ordinal ?? -1;
-  const offset = place?.offset ?? -1;
+  const offset = place?.match?.offset ?? -1;
 
   const reached = matches.findLastIndex(
     (match) => match.ordinal < at || (match.ordinal === at && match.offset <= offset),
@@ -500,10 +500,10 @@ export const SessionReader = Html.component({
           ? next.loadMore("conversation")
           : next;
       },
-      Opened: ($, { at, offset, keepFocus }) => {
+      Opened: ($, { at, match, keepFocus }) => {
         const { route } = $.props;
         const next = $.evolve({ listed: false, keepFocus });
-        const patch = { at, offset, step: undefined, subagent: undefined };
+        const patch = { at, ...(match ?? noMatch), step: undefined, subagent: undefined };
 
         const open = (changes: typeof patch & { readonly view?: "timeline" }) =>
           Router.patchSearch(AppRoute, route, changes, {
@@ -514,7 +514,9 @@ export const SessionReader = Html.component({
           return next.evolve({ locating: true }).run(open({ ...patch, view: "timeline" }));
         }
 
-        const moved = offset !== undefined && offset !== route.search.offset;
+        const moved =
+          match !== null &&
+          (match.offset !== route.search.offset || match.length !== route.search.length);
 
         if (route.search.at !== at || moved) {
           return next.run(open(patch));
@@ -657,7 +659,7 @@ export const SessionReader = Html.component({
                 params: { session: item.session },
                 search: {
                   ...within,
-                  ...(item.match !== undefined && placeOf(item.match)),
+                  ...(item.match !== undefined && placeOf(item.match, h.props.text)),
                   ...(shown !== "conversation" && { view: shown }),
                 },
               }),
@@ -673,19 +675,25 @@ export const SessionReader = Html.component({
       const isSettled = Redacted.value(settledText(h.queries.typed)).trim() === typedText;
       const hits = isSettled && AsyncResult.isSuccess(found) ? found.value : null;
 
+      const { offset = hits?.find(({ ordinal }) => ordinal === at)?.offset } = route.search;
+
       const target =
         at === undefined
           ? null
           : {
               ordinal: at,
-              offset:
-                route.search.offset ?? hits?.find(({ ordinal }) => ordinal === at)?.offset ?? null,
+              match: offset === undefined ? null : { offset, length: route.search.length ?? 0 },
             };
 
       const { current: currentMatch, previous, next } = matchesAround(hits ?? [], target);
 
       const openMatch = (match: Match | undefined) =>
-        match && Message.Opened({ at: match.ordinal, offset: match.offset, keepFocus: true });
+        match &&
+        Message.Opened({
+          at: match.ordinal,
+          match: { offset: match.offset, length: lengthOf(text) },
+          keepFocus: true,
+        });
 
       const step = (label: string, match: Match | undefined, icon: typeof ChevronUp) => {
         const onPress = openMatch(match);
@@ -832,7 +840,7 @@ export const SessionReader = Html.component({
                           })
                           .on(
                             "click",
-                            Message.Opened({ at: ordinal, offset: undefined, keepFocus: false }),
+                            Message.Opened({ at: ordinal, match: null, keepFocus: false }),
                           )
                           .class(
                             sidebarList.row(ordinal === current?.ordinal) + " flex gap-2.5 py-2",
@@ -1007,7 +1015,7 @@ export const SessionReader = Html.component({
             Button(h, {
               onPress: Message.Opened({
                 at: earlier?.ordinal ?? 0,
-                offset: undefined,
+                match: null,
                 keepFocus: false,
               }),
             })

@@ -31,7 +31,7 @@ test(
       assert.equal(address(), "/sessions");
 
       yield* follow(link(/Which pump/));
-      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6`);
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6&length=11`);
       yield* play.expect(Locator.text("Match 1 of 1")).toExist();
       yield* play.expect(Locator.text("from event 502")).toExist();
 
@@ -51,16 +51,19 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, address, follow } = yield* openPage(
-        AppRoute.Session({ params: { session: pumpSession }, search: { at: 502, offset: 48_000 } }),
+        AppRoute.Session({
+          params: { session: pumpSession },
+          search: { at: 502, offset: 48_000, length: 12 },
+        }),
       );
 
       yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
-      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare");
+      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare valves");
       yield* follow(link(/^Timeline$/));
       yield* play.expect(Locator.tag("mark")).toBeAbsent();
       yield* follow(link(/^Conversation$/));
       yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
-      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare");
+      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare valves");
       yield* play.click(button(/Order the spare valves/));
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
     }).pipe(Effect.provide(TestHost.layer())),
@@ -126,7 +129,7 @@ test(
       yield* play.expect(Locator.text("Match 50 of 51")).toExist();
       yield* play.click(button("Next match"));
       yield* play.expect(Locator.text("Match 51 of 51")).toExist();
-      assert.equal(address(), `/sessions/${pumpSession}?at=503&offset=0`);
+      assert.equal(address(), `/sessions/${pumpSession}?at=503&offset=0&length=11`);
       yield* back;
       yield* play.expect(link(/Which pump/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
@@ -157,12 +160,12 @@ test(
 
       yield* play.keydown(readerSearch, "Enter");
       yield* play.expect(Locator.text("Match 1 of 4")).toExist();
-      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6`);
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6&length=5`);
 
       yield* play.type(readerSearch, "gasket");
       yield* play.keydown(readerSearch, "Enter");
       yield* play.expectIgnored();
-      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6`);
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6&length=5`);
       yield* play.type(readerSearch, "order");
       yield* pass("300 millis");
 
@@ -179,7 +182,7 @@ test(
       yield* play.expect(Locator.text("Match 4 of 4")).toExist();
       yield* play.keydown(readerSearch, "Enter", { shift: true });
       yield* play.expect(Locator.text("Match 3 of 4")).toExist();
-      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=40000`);
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=40000&length=5`);
 
       yield* play.type(readerSearch, "or");
       yield* play.expect(Locator.tag("mark")).toBeAbsent();

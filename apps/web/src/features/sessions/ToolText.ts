@@ -1,11 +1,9 @@
 import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 
-import { Count } from "@fleetfrog/protocol/domain/count";
-
 import { countingHighlighter, findIn, highlighted } from "./highlighted.ts";
 import { revealMatch } from "./revealMatch.ts";
-import { SearchText } from "./sessionQueries.ts";
+import { FoundText, SearchText } from "./sessionQueries.ts";
 import { inputFields } from "./toolInput.ts";
 
 import type { View } from "effect/ui";
@@ -34,7 +32,7 @@ export const ToolInput = Html.component({
   props: Schema.Struct({
     body: Schema.String,
     text: SearchText,
-    match: Schema.NullOr(Count),
+    match: Schema.NullOr(FoundText),
     wanted: Schema.Boolean,
   }),
   model: Schema.Null,

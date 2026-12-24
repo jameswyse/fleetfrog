@@ -1,4 +1,4 @@
-import { Array, Equal, Redacted, Schema, Struct } from "effect";
+import { Array, Equal, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -13,7 +13,7 @@ import { FormattedReply } from "./FormattedReply.ts";
 import { findIn, highlighted, recordedText } from "./highlighted.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
 import { revealMatch } from "./revealMatch.ts";
-import { ReadEvent, SearchText } from "./sessionQueries.ts";
+import { FoundText, lengthOf, ReadEvent, SearchText } from "./sessionQueries.ts";
 import { ToolInput, toolOutput } from "./ToolText.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -26,7 +26,7 @@ const TextKind = Schema.Literals(["user", "assistant", "setup", "input", "output
 
 const Opening = Schema.Struct({ body: Schema.String, length: Count });
 
-const Target = Schema.Struct({ ordinal: Count, offset: Schema.NullOr(Count) });
+const Target = Schema.Struct({ ordinal: Count, match: Schema.NullOr(FoundText) });
 
 export const eventProps = {
   owner: Schema.String,
@@ -41,18 +41,22 @@ export type EventProps = typeof EventProps.Type;
 
 const matchLeadIn = 200;
 
-function windowFor(match: number | null) {
-  return match !== null && match > windowSize / 2 ? match - matchLeadIn : 0;
+function windowFor(match: FoundText | null) {
+  return match !== null && match.offset > windowSize / 2 ? match.offset - matchLeadIn : 0;
 }
 
 function holds(
   { start, windows }: { readonly start: number; readonly windows: number },
-  match: number | null,
+  match: FoundText | null,
   text: typeof SearchText.Type,
 ) {
-  const end = (match ?? 0) + Array.fromIterable(Redacted.value(text).trim() || " ").length;
+  if (match === null) {
+    return start === 0;
+  }
 
-  return match === null ? start === 0 : match >= start && end <= start + windows * windowSize;
+  const end = match.offset + (lengthOf(text) || match.length || 1);
+
+  return match.offset >= start && end <= start + windows * windowSize;
 }
 
 function executorReferences<M>(h: Html.H<M>, ids: ReadonlyArray<string>) {
@@ -85,7 +89,7 @@ const EventWindows = Html.component({
   props: Schema.Struct({
     ...Struct.omit(eventProps, ["target"]),
     ordinal: Count,
-    match: Schema.NullOr(Count),
+    match: Schema.NullOr(FoundText),
     wanted: Schema.Boolean,
     label: Schema.String,
     kind: TextKind,
@@ -111,7 +115,8 @@ const EventWindows = Html.component({
     onPropsChange: ({ wanted, match, text }, previous) => {
       const stays =
         previous.wanted &&
-        (match === null || (match === previous.match && Equal.equals(text, previous.text)));
+        (match === null ||
+          (Equal.equals(match, previous.match) && Equal.equals(text, previous.text)));
 
       return wanted && !stays ? Message.Targeted() : undefined;
     },
@@ -154,7 +159,7 @@ const EventWindows = Html.component({
       const ids = [...new Set(loaded?.pages.flatMap(({ executorCalls = [] }) => executorCalls))];
 
       const wanted = h.props.wanted && holds({ start, windows: pages.length }, match, text);
-      const place = wanted && match !== null ? match - start : null;
+      const place = wanted && match !== null ? { ...match, offset: match.offset - start } : null;
       const { phrase, current } = findIn(body, { text, match: place });
       const reveal = () => revealMatch({ wanted, text, current });
       const left = length - start - pages.length * windowSize;
@@ -243,7 +248,7 @@ export function EventText<M>(
   },
 ) {
   const wanted = target?.ordinal === options.ordinal;
-  const match = wanted ? target.offset : null;
+  const match = wanted ? target.match : null;
 
   return EventWindows(h, {
     key: String(options.ordinal),

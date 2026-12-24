@@ -23,7 +23,7 @@ const Reply = Html.component({
       purges: 0,
       session: pumpSession,
       text: Redacted.make(""),
-      target: { ordinal: longReply.ordinal, offset: h.props.offset },
+      target: { ordinal: longReply.ordinal, match: { offset: h.props.offset, length: 0 } },
       ordinal: longReply.ordinal,
       label: "Reply",
       kind: "assistant",

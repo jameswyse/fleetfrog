@@ -4,7 +4,7 @@ import type { Html } from "effect/ui/html";
 
 import type { SourceRange } from "@fleetfrog/protocol/transcript/sourceLines";
 
-import type { SearchText } from "./sessionQueries.ts";
+import type { FoundText, SearchText } from "./sessionQueries.ts";
 
 const { RegExp: Pattern, escape } = RegExp;
 
@@ -87,31 +87,9 @@ export const recordedText = <M>(h: Html.H<M>, body: string, phrase: string) =>
     .class("wrap-anywhere whitespace-pre-wrap")
     .children(highlighted(h, body, phrase));
 
-function placeAt(body: string, from: number) {
-  const words =
-    body
-      .slice(from)
-      .match(
-        /^[^\s\p{L}\p{N}]*[\p{L}\p{N}_]*(?:[^\n*_~`"|#<>()[\]{}\\]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}])){0,80}/u,
-      )?.[0]
-      .trimEnd() ?? "";
-
-  const phrases = Array.from(words.matchAll(/\S+/gu), ({ index, 0: word }) =>
-    words.slice(0, index + word.length),
-  );
-
-  const found = phrases
-    .map((phrase) => ({ phrase, matches: matchesOf(body, phrase) }))
-    .filter(({ matches }) => matches.some((match) => match.from === from));
-
-  const best = found.find(({ matches }) => matches.length === 1) ?? found.at(-1);
-
-  return best?.phrase ?? words.match(/^[^\s\p{L}\p{N}]*[\p{L}\p{N}_]+/u)?.[0] ?? "";
-}
-
 export function findIn(
   body: string,
-  { text, match }: { readonly text: typeof SearchText.Type; readonly match: number | null },
+  { text, match }: { readonly text: typeof SearchText.Type; readonly match: FoundText | null },
 ) {
   const searched = Redacted.value(text).trim();
 
@@ -119,8 +97,10 @@ export function findIn(
     return { phrase: searched, matches: matchesOf(body, searched), current: null };
   }
 
-  const from = Array.from(body).slice(0, match).join("").length;
-  const phrase = searched === "" ? placeAt(body, from) : searched;
+  const { offset, length } = match;
+  const characters = Array.from(body);
+  const from = characters.slice(0, offset).join("").length;
+  const phrase = searched || characters.slice(offset, offset + length).join("");
   const matches = matchesOf(body, phrase);
 
   const current = matches.findIndex((found) => found.from === from);

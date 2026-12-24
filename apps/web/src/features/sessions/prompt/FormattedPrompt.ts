@@ -4,7 +4,6 @@ import { ChevronRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
-import { Count } from "@fleetfrog/protocol/domain/count";
 import { holdsOwnWords } from "@fleetfrog/protocol/transcript/personWords";
 import {
   promptParts,
@@ -16,7 +15,7 @@ import { codeBlock } from "../../code/codeBlock.ts";
 import { inlineCodeClass } from "../../markdown/markdownViews.ts";
 import { findIn, mark, recordedText } from "../highlighted.ts";
 import { revealMatch } from "../revealMatch.ts";
-import { SearchText } from "../sessionQueries.ts";
+import { FoundText, SearchText } from "../sessionQueries.ts";
 import { blockLabel } from "./blockLabel.ts";
 import { copySource } from "./copySource.ts";
 
@@ -431,7 +430,7 @@ export const FormattedPrompt = Html.component({
   props: Schema.Struct({
     body: Schema.String,
     text: SearchText,
-    match: Schema.NullOr(Count),
+    match: Schema.NullOr(FoundText),
     cut: Schema.Boolean,
     place: Schema.Literals(["prompt", "setup"]),
     wanted: Schema.Boolean,

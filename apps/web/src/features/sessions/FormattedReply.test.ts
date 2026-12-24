@@ -5,7 +5,9 @@ import { assert, test } from "ubqtest";
 
 import { FormattedReply } from "./FormattedReply.ts";
 
-const open = (body: string, phrase = "", match: number | null = null) =>
+import type { FoundText } from "./sessionQueries.ts";
+
+const open = (body: string, phrase = "", match: FoundText | null = null) =>
   HtmlScene.start(FormattedReply, {
     body,
     text: Redacted.make(phrase),
@@ -107,23 +109,15 @@ test("a search shows character codes as recorded, so a decoded one can't pass fo
 });
 
 for (const [name, body, wanted, expected] of [
-  ["a unique word", "A **pump** is loud. Fit a pump below the tank.", "below", ["below"]],
-  [
-    "a repeated word",
-    "A **pump** is loud. Fit a pump below the tank.",
-    "pump below",
-    ["pump below"],
-  ],
-  ["a name with an underscore", "Use `x_id` or `x_name`.", "x_name", ["x_name"]],
-  ["the end of two names", "Use `user_id` or `order_id`.", "_id", ["_id", "_id"]],
-  ["a whole path", "Open end_50%/pump.ts, then lift.", "end_50%", ["end_50%/pump.ts,"]],
-  ["punctuation", "Look for ... trailing dots.", "...", ["..."]],
-  ["a word repeated three times", "Run run run", "run run", ["Run", "run", "run"]],
-  ["a word repeated without spaces", "Run:run:run", "run:run", ["Run", "run", "run"]],
-  ["a closing code fence", "```\nlift()\n```\n\nAfter.", "```\n\n", ["```", "```"]],
+  ["a phrase", "Run npm install before the build.", "npm install", ["npm install"]],
+  ["a phrase found again in bold", "Fit a pump. The **pump** lifts.", "pump", ["pump", "pump"]],
+  ["part of a path", "Open end_50%/pump.ts, then lift.", "_50%/pu", ["_50%/pu"]],
+  ["text after an emoji", "Lift 🐸🐸 the pump.", "the pump", ["the pump"]],
+  ["a closing code fence", "```\nlift()\n```\n\nAfter.", "```\n\nAfter", ["```\n\nAfter"]],
 ] as const) {
-  test(`a link to a place in a reply marks the words there without a search: ${name}`, () => {
-    const scene = open(body, "", body.indexOf(wanted));
+  test(`a link to a match in a reply marks all of it without a search: ${name}`, () => {
+    const offset = Array.from(body.split(wanted, 1).join("")).length;
+    const scene = open(body, "", { offset, length: Array.from(wanted).length });
     assert.deepEqual(scene.all(marks).map(Locator.textOf), [...expected]);
   });
 }
