@@ -11,6 +11,7 @@ import { MachineId, MachineInfo, SystemUsage } from "./machine.ts";
 import { MachineFeatures, MachinePurpose } from "./machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "./machineGroup.ts";
 import { MachineIcon } from "./machineIcon.ts";
+import { MachineLinks } from "./machineLink.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
@@ -51,6 +52,7 @@ export const Machine = Schema.Struct({
   customIcon: Schema.NullOr(MachineIcon),
   groupId: Schema.NullOr(MachineGroupId),
   purpose: Schema.NullOr(MachinePurpose),
+  links: MachineLinks,
   features: MachineFeatures,
   connection: Connection,
   discoveryRoots: Schema.Array(DiscoveryRoot),

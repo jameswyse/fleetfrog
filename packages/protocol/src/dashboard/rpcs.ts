@@ -22,6 +22,7 @@ import { MachineId } from "../domain/machine.ts";
 import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
+import { MachineLinks } from "../domain/machineLink.ts";
 import { DiskReadings, MachineReadings, ReadingRange } from "../domain/machineReading.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
@@ -266,6 +267,10 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("SetMachinePurpose", {
     payload: { machineId: MachineId, purpose: Schema.NullOr(MachinePurpose) },
+    error: MachineNotFound,
+  }),
+  Rpc.make("SetMachineLinks", {
+    payload: { machineId: MachineId, links: MachineLinks },
     error: MachineNotFound,
   }),
   Rpc.make("SetMachineFeature", {
