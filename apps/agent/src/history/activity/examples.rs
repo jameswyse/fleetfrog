@@ -8,8 +8,8 @@ use super::super::grok;
 use super::super::sources::{SessionFile, session_file};
 use super::super::transcript::{Checkpoint, Reading, read};
 use super::super::upload::Ended;
-use super::beginning;
 use super::upload::{ActivityUpload, Batch};
+use super::{beginning, shortened};
 use crate::protocol::{HistoryTool, Recording};
 use crate::test_support::Sandbox;
 
@@ -44,15 +44,18 @@ fn file(tool: HistoryTool, home: &Sandbox) -> SessionFile {
         let agent = "agent-11111111-1111-4111-8111-111111111111";
         let project = PathBuf::from(home.path("projects/orchard"));
         let transcripts = project.join("agent-transcripts").join(agent);
-        let store = project.join("sdk-agent-store/store");
 
         std::fs::create_dir_all(&transcripts).unwrap();
-        std::fs::create_dir_all(&store).unwrap();
         std::fs::write(transcripts.join(format!("{agent}.jsonl")), log).unwrap();
-        Connection::open(store.join("index.db"))
-            .unwrap()
-            .execute_batch(&fixture("grok-build.sql"))
-            .unwrap();
+        for store in ["store", "resumed-elsewhere"] {
+            let store = project.join("sdk-agent-store").join(store);
+
+            std::fs::create_dir_all(&store).unwrap();
+            Connection::open(store.join("index.db"))
+                .unwrap()
+                .execute_batch(&fixture("grok-build.sql"))
+                .unwrap();
+        }
         return grok::list(Path::new(&home.path("projects"))).remove(0);
     }
 
@@ -113,6 +116,14 @@ fn readers_record_the_activity_the_hub_is_tested_with() {
         serde_json::from_str(&std::fs::read_to_string(RECORDED).unwrap()).unwrap();
 
     assert_eq!(recorded, expected);
+}
+
+#[test]
+fn a_credential_that_ends_far_past_the_preview_never_shows() {
+    let secret = "s3cret ".repeat(300);
+    let command = format!("water --password \"{secret}\"");
+
+    assert!(!shortened(&command).contains("s3cret"));
 }
 
 #[test]
@@ -201,6 +212,10 @@ fn an_upload_resumed_after_any_batch_sends_exactly_the_rest() {
                 assert_eq!(ended, Ended::Complete);
                 assert_eq!(rows(&rest), rows(&batches[index + 1..]));
             }
+        }
+
+        for batch in &batches[..batches.len() - 1] {
+            assert!(batch.to.events < end.events);
         }
 
         let mut elsewhere = batches[0].to.clone();

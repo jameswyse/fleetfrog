@@ -98,6 +98,8 @@ impl ActivityUpload {
                 if !batch.rows.is_empty()
                     && (batch.bytes + encoded > limit || batch.rows.len() == BATCH_ROWS)
                 {
+                    batch.to.events = batch.to.events.min(end.events.saturating_sub(1));
+
                     let next = Batch::starting(batch.to.clone());
 
                     send(std::mem::replace(&mut batch, next))?;

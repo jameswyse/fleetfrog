@@ -413,10 +413,11 @@ impl Collector {
             return None;
         };
         let (file, end) = self.longest(session)?;
-        let is_described = end
-            .activity
-            .as_ref()
-            .is_some_and(|activity| activity.position == *held);
+        let is_described = held.reader == activity::READER
+            && end
+                .activity
+                .as_ref()
+                .is_some_and(|activity| activity.position == *held);
 
         (!is_described
             && held.reader <= activity::READER
@@ -519,6 +520,7 @@ impl Collector {
     ) -> Result<Ended, Interruption> {
         let file = upload.file.clone();
         let transcript = upload.end.position.clone();
+        let resumed = upload.resume.clone();
         let stopping = self.client.stop_retries.clone();
         let (sizes, requested) = mpsc::channel(1);
         let (sender, mut batches) = mpsc::channel(1);
@@ -539,6 +541,11 @@ impl Collector {
 
             if !self.collected_tools().contains(&file.key.tool) {
                 return Err(Interruption::TurnedOff);
+            }
+            if batch.from != resumed
+                && (Instant::now() > self.turn_ends || *rereading >= REREADING_PER_PASS)
+            {
+                return Err(Interruption::TurnOver);
             }
 
             let request = AgentRequest::HistoryActivity(HistoryActivity {
@@ -572,10 +579,6 @@ impl Collector {
             if let Some(checkpoint) = batch.checkpoint {
                 self.progress.record.describe(&file, checkpoint);
                 self.progress.unsaved = true;
-
-                if Instant::now() > self.turn_ends || *rereading >= REREADING_PER_PASS {
-                    return Err(Interruption::TurnOver);
-                }
             }
 
             reading_since = Instant::now();

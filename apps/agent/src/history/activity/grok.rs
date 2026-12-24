@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 
 use rusqlite::Connection;
 use serde_json::{Value, json};
@@ -12,6 +12,12 @@ use crate::time::Utc;
 struct Anchored {
     call: String,
     event: u64,
+}
+
+struct Started {
+    at: Option<Utc>,
+    anchored: Option<Anchored>,
+    finished: bool,
 }
 
 pub(in super::super) struct Reader<'a> {
@@ -171,8 +177,10 @@ impl<'a> Reader<'a> {
                 facts.push(settings.fact(at).into_value());
             }
             if let Some(id) = &run.id {
+                let mut calls = HashMap::new();
+
                 for index in &indexes {
-                    self.tools(index, id, facts)?;
+                    self.tools(index, id, &mut calls, facts)?;
                 }
                 facts.push(turn(run, id).into_value());
             }
@@ -184,6 +192,7 @@ impl<'a> Reader<'a> {
         &mut self,
         index: &Connection,
         run: &str,
+        calls: &mut HashMap<String, Started>,
         facts: &mut Vec<Value>,
     ) -> rusqlite::Result<()> {
         let recorded = index
@@ -198,7 +207,6 @@ impl<'a> Reader<'a> {
             "select payload_json,created_at from run_events where run_id=? order by seq",
         )?;
         let mut rows = query.query([run])?;
-        let mut started = BTreeMap::new();
 
         while let Some(row) = rows.next()? {
             let Some(text) = row.get_ref(0)?.as_str().ok() else {
@@ -219,22 +227,26 @@ impl<'a> Reader<'a> {
             let Some(id) = message["call_id"].as_str().map(call_id) else {
                 continue;
             };
-            let result = &message["result"];
+            let (arguments, result) = (&message["args"], &message["result"]);
+            let has_result = result.is_object();
+            let call = calls.entry(id.clone()).or_insert_with(|| Started {
+                at: at.filter(|_| !has_result),
+                anchored: anchor(arguments)
+                    .and_then(|anchor| self.calls.get_mut(&anchor))
+                    .and_then(VecDeque::pop_front),
+                finished: false,
+            });
 
-            if !result.is_object() {
-                started.insert(id, at);
+            if !has_result || std::mem::replace(&mut call.finished, true) {
                 continue;
             }
 
-            let arguments = &message["args"];
             let value = &result["value"];
-            let call = anchor(arguments)
-                .and_then(|anchor| self.calls.get_mut(&anchor))
-                .and_then(VecDeque::pop_front);
-            let key = call.as_ref().map_or(&id, |call| &call.call);
-            let unmatched = call.is_none();
-            let fact = Fact::new("tool", key, started.remove(&id).flatten())
-                .with("event", call.as_ref().map(|call| call.event))
+            let anchored = call.anchored.as_ref();
+            let unmatched = anchored.is_none();
+            let key = anchored.map_or(&id, |anchored| &anchored.call);
+            let fact = Fact::new("tool", key, call.at)
+                .with("event", anchored.map(|anchored| anchored.event))
                 .time("until", at)
                 .with("turn", run)
                 .outcome(outcome(result))

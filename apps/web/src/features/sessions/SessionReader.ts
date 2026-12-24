@@ -76,6 +76,7 @@ type SessionRoute = typeof SessionRoute.Type;
 const KnownOutline = Schema.Struct({
   events: Count,
   eventsWithSubagents: Count,
+  eventsWithActivity: Count,
   counted: Schema.Boolean,
   cost: Schema.NullOr(SessionCost),
 });
@@ -352,6 +353,7 @@ export const SessionReader = Html.component({
           ? Message.Outlined({
               events: result.value.session.events,
               eventsWithSubagents: result.value.eventsWithSubagents,
+              eventsWithActivity: result.value.eventsWithActivity,
               counted: result.value.counted,
               cost: result.value.cost,
             })
@@ -431,7 +433,8 @@ export const SessionReader = Html.component({
 
         const changed =
           viewOf($.props.route) === "conversation"
-            ? known.events !== latest.events
+            ? known.events !== latest.events ||
+              known.eventsWithActivity !== latest.eventsWithActivity
             : !Equal.equals(known, latest);
 
         return !changed && !failed

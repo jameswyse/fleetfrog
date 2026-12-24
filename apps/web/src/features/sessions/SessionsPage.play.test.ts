@@ -484,6 +484,20 @@ test(
 );
 
 test(
+  "an open session shows a failed call once its activity arrives, even with no new messages",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(reader());
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      assert.equal(play.root.query(button(/1 failed/)), undefined);
+      yield* hub.recordActivity(4);
+      yield* pass("30 seconds");
+      yield* play.expect(button(/1 failed/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a reader at the end of a session sees new replies without asking for its outline twice",
   testEffect(() =>
     Effect.gen(function* () {

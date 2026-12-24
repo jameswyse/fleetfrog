@@ -45,6 +45,10 @@ const decodePrompts = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ ordinal: Schema.Int, body: Schema.String })),
 );
 
+const decodeCovered = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ covered: SessionOutline.fields.eventsWithActivity })]),
+);
+
 const decodeCount = Schema.decodeUnknownEffect(
   Schema.Tuple([Schema.Struct({ subagents: SessionOutline.fields.subagents })]),
 );
@@ -156,6 +160,9 @@ export const readOutline = Effect.fnUntraced(function* (
 
   const { events, counted, cost } = yield* sessionTotals(reader, recordings);
 
+  const [{ covered }] = yield* sql`select activity_events as covered from history_sessions
+    where owner=${owner} and session=${session}`.pipe(Effect.flatMap(decodeCovered));
+
   const tokens =
     recordings.length === 1
       ? knownTokens(yield* sessionUsage(owner, session))
@@ -174,6 +181,7 @@ export const readOutline = Effect.fnUntraced(function* (
     otherCopies: recordings.length - 1,
     earlierCopies: yield* describeEarlierCopies(reader, session),
     eventsWithSubagents: events,
+    eventsWithActivity: covered,
     counted,
   };
 });

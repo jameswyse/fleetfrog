@@ -345,7 +345,7 @@
       "until": "2026-12-20T10:00:09.000Z"
     },
     {
-      "at": "2026-12-20T10:00:10.500Z",
+      "at": "2026-12-20T10:00:11.000Z",
       "call": "call-3",
       "key": "exec-3",
       "kind": "tool",
@@ -358,7 +358,6 @@
       "event": 14,
       "key": "call-3",
       "kind": "tool",
-      "outcome": "failed",
       "until": "2026-12-20T10:00:12.000Z"
     },
     {
@@ -367,6 +366,41 @@
       "key": "call-4",
       "kind": "tool",
       "until": "2026-12-20T10:00:12.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.100Z",
+      "event": 19,
+      "key": "serve-1",
+      "kind": "tool",
+      "until": "2026-12-20T10:00:12.200Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.110Z",
+      "exitCode": 143,
+      "key": "exec-5",
+      "kind": "tool",
+      "name": "command",
+      "outcome": "failed",
+      "target": "serve orchard",
+      "turn": "turn-1",
+      "until": "2026-12-20T10:00:12.500Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.310Z",
+      "call": "stop-1",
+      "key": "exec-6",
+      "kind": "tool",
+      "name": "command",
+      "outcome": "ok",
+      "until": "2026-12-20T10:00:12.600Z"
+    },
+    {
+      "at": "2026-12-20T10:00:12.800Z",
+      "event": 25,
+      "key": "fell-1",
+      "kind": "tool",
+      "outcome": "denied",
+      "until": "2026-12-20T10:00:12.950Z"
     },
     {
       "at": "2026-12-20T10:00:12.500Z",
@@ -400,7 +434,7 @@
       "at": "2026-12-20T10:00:14.500Z",
       "call": "spawn-1",
       "effort": "low",
-      "event": 22,
+      "event": 31,
       "key": "scout",
       "kind": "subagent",
       "model": "example-mini",
@@ -410,7 +444,7 @@
       "at": "2026-12-20T10:00:14.500Z",
       "call": "spawn-1",
       "effort": "low",
-      "event": 22,
+      "event": 31,
       "key": "scout",
       "kind": "subagent",
       "model": "example-mini",
@@ -421,7 +455,7 @@
     {
       "at": "2026-12-20T10:00:18.000Z",
       "before": 250000,
-      "event": 26,
+      "event": 35,
       "key": "resp-2",
       "kind": "compaction",
       "turn": "turn-1"
@@ -438,7 +472,7 @@
     {
       "at": "2026-12-20T10:00:20.000Z",
       "error": "interrupted",
-      "event": 28,
+      "event": 37,
       "key": "turn-2",
       "kind": "turn",
       "outcome": "interrupted",
@@ -447,7 +481,7 @@
     {
       "at": "2026-12-20T10:00:22.000Z",
       "error": "server_overloaded",
-      "event": 30,
+      "event": 39,
       "key": "turn-3",
       "kind": "turn",
       "outcome": "failed",
@@ -455,7 +489,7 @@
     },
     {
       "at": "2026-12-20T10:00:24.000Z",
-      "event": 32,
+      "event": 41,
       "key": "turn-4",
       "kind": "turn"
     },
@@ -547,10 +581,8 @@
     {
       "at": "2026-12-20T10:00:10.000Z",
       "event": 12,
-      "exitCode": 1,
       "key": "old",
       "kind": "tool",
-      "outcome": "failed",
       "turn": "1",
       "until": "2026-12-20T10:00:10.000Z"
     },
@@ -659,6 +691,16 @@
       "outcome": "finished",
       "request": "request-1",
       "until": "2026-12-20T10:00:30.000Z"
+    },
+    {
+      "at": "2026-12-20T10:00:32.000Z",
+      "event": 8,
+      "exitCode": 2,
+      "key": "grok:5",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "run-2",
+      "until": "2026-12-20T10:00:33.000Z"
     },
     {
       "at": "2026-12-20T10:00:31.000Z",

@@ -245,6 +245,22 @@ test(
 );
 
 test(
+  "activity sent again from the start replaces everything sent before",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, recording, failures, stored } = yield* uploaded;
+      yield* history.activity(machineId, { ...recording, rows: work });
+
+      const rows = work.filter(({ key }) => key !== "pump");
+      yield* history.activity(machineId, { ...recording, rows, chain: half });
+
+      assert.deepEqual(yield* failures, [null, null, recordedLeaking, stuck]);
+      assert.equal((yield* stored).length, rows.length);
+    }),
+  ),
+);
+
+test(
   "a transcript that starts again keeps its activity without applying it to the new events",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -255,7 +271,8 @@ test(
         Effect.map((entries) => entries.some(({ kind }) => kind === "compaction")),
       );
 
-      yield* history.activity(machineId, { ...recording, rows: work });
+      const blocked = { kind: "tool", key: "valve", event: valve, outcome: "failed" } as const;
+      yield* history.activity(machineId, { ...recording, rows: [...work, blocked] });
       const rewritten = [...pieces, said("user", "Drain the pond.")];
 
       const again = yield* history.append(machineId, {
@@ -265,7 +282,7 @@ test(
       });
 
       assert(again._tag === "Position");
-      assert.equal((yield* stored).length, work.length);
+      assert.equal((yield* stored).length, work.length + 1);
       assert.deepEqual(yield* failures, guessed);
       assert(!(yield* isCompacted));
 
@@ -273,6 +290,7 @@ test(
       yield* history.activity(machineId, { ...recording, transcript: again.position, rows });
       assert.deepEqual(yield* failures, [null, null, recordedLeaking, stuck]);
       assert(yield* isCompacted);
+      assert.equal((yield* stored).length, rows.length);
     }),
   ),
 );

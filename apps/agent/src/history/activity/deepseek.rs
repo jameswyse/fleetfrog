@@ -252,19 +252,22 @@ impl Reader {
         let job = call.as_ref().map_or(&Job::None, |call| &call.job);
         let running = *job == Job::Running;
         let (outcome, code) = match (message["isError"] == true, job) {
-            (true, _) => (error_outcome(error), printed_exit_code(&message["content"])),
-            (false, Job::Settled { killed, code }) => (job_outcome(*killed, *code), *code),
+            (true, _) => (
+                Some(error_outcome(error)),
+                printed_exit_code(&message["content"]),
+            ),
+            (false, Job::Settled { killed, code }) => (Some(job_outcome(*killed, *code)), *code),
             (false, _) => {
-                let code = printed_exit_code(&message["content"]);
+                let failure = printed_exit_code(&message["content"]).filter(|code| *code != 0);
 
-                (job_outcome(false, code), code)
+                (failure.is_none().then_some(Outcome::Ok), None)
             }
         };
         let fact = Fact::new("tool", &id, call.as_ref().and_then(|call| call.at))
             .with("event", call.as_ref().map(|call| call.event))
             .time("until", (!running).then_some(at).flatten())
             .with("turn", self.turn_id())
-            .with("outcome", (!running).then_some(outcome.name()))
+            .with("outcome", outcome.filter(|_| !running).map(Outcome::name))
             .with("error", error)
             .exit_code(code)
             .with(

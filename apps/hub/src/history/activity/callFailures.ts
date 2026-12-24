@@ -55,7 +55,7 @@ export const recordedFailures = Effect.fnUntraced(function* (
           as c(session uuid,call text)
         join history_sessions s on s.owner=${owner} and s.session=c.session
         left join history_activity a on a.owner=${owner} and a.session=c.session and a.source='log'
-          and a.kind='tool' and a.key=c.call`.pipe(Effect.flatMap(decodeRecords))
+          and a.kind='tool' and a.key=c.call and a.reader>0`.pipe(Effect.flatMap(decodeRecords))
     : [];
 
   const recorded = new Map(records.map((record) => [nameOf(record), record]));

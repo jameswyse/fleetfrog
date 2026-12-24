@@ -20,7 +20,6 @@ use crate::time::Utc;
 pub const READER: u32 = 1;
 
 const TARGET_CHARACTERS: usize = 200;
-const CLEANED_CHARACTERS: usize = 1_000;
 const CALL_CHARACTERS: usize = 8_000;
 const NAME_CHARACTERS: usize = 50;
 const PATH_CHARACTERS: usize = 512;
@@ -28,7 +27,7 @@ const MAXIMUM_FILES: usize = 50;
 const RECORDED_TIMES: RangeInclusive<i64> = 0..=253_402_300_799_999;
 const CHAIN_LENGTH: usize = 32;
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) enum Outcome {
     Ok,
     Failed,
@@ -251,7 +250,7 @@ impl Unread {
 }
 
 pub(super) fn shortened(text: &str) -> String {
-    cut(&clean(cut(text, CLEANED_CHARACTERS)), TARGET_CHARACTERS).to_owned()
+    cut(&clean(text), TARGET_CHARACTERS).to_owned()
 }
 
 fn cut(text: &str, characters: usize) -> &str {
@@ -291,7 +290,7 @@ struct Files(Vec<Value>);
 impl Files {
     fn add(&mut self, path: &str, added: u64, removed: u64) {
         if self.0.len() < MAXIMUM_FILES {
-            let path = clean(cut(path, CLEANED_CHARACTERS));
+            let path = clean(path);
 
             self.0
                 .push(json!({"path":cut(&path, PATH_CHARACTERS),"added":added,"removed":removed}));

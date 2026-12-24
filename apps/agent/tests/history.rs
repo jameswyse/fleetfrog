@@ -800,6 +800,47 @@ async fn activity_reaches_a_hub_that_gained_it_without_sending_the_sessions_agai
 }
 
 #[tokio::test]
+async fn activity_an_older_reader_recorded_is_read_again_from_an_unchanged_log() {
+    let mut world = World::new().await;
+    let id = key("codex", ONE, None);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE) + &worked(0..3),
+        60,
+    );
+    world.state().takes_activity = true;
+    world.start();
+    world
+        .until("the activity arrives", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+    world.stop().await;
+
+    let record = saved_record(&world, ONE).await;
+    let mut saved: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    for file in saved["files"].as_object_mut().unwrap().values_mut() {
+        file["end"]["activity"]["position"]["reader"] = json!(0);
+    }
+    fs::write(&record, saved.to_string()).unwrap();
+    let batches = {
+        let mut state = world.state();
+        let stored = state.stored.get_mut(&id).unwrap();
+        stored.activity.position["reader"] = json!(0);
+        state.batches.len()
+    };
+
+    world.start();
+    world
+        .until("the activity is sent again", |state| {
+            state.stored[&id].activity.position["reader"] != 0
+        })
+        .await;
+    assert_eq!(called(&world.stored(&id)), call_names(0..3));
+    assert_eq!(world.state().batches.len(), batches);
+}
+
+#[tokio::test]
 async fn activity_carries_on_where_the_hub_has_it_after_the_agent_is_killed() {
     let mut world = World::new().await;
     let id = key("codex", ONE, None);

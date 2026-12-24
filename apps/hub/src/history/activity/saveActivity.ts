@@ -65,6 +65,16 @@ const stopCountingSummaries = Effect.fnUntraced(function* (
     where owner=${owner} and session=${session} and exists(select 1 from corrected)`;
 });
 
+export const detachActivity = Effect.fnUntraced(function* (
+  owner: UserId,
+  session: typeof SessionId.Type,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`update history_activity set event=null,reader=0
+    where owner=${owner} and session=${session} and reader>0`;
+});
+
 export const saveActivity = Effect.fnUntraced(function* (
   machine: MachineId,
   activity: HistoryActivity,
@@ -110,6 +120,10 @@ export const saveActivity = Effect.fnUntraced(function* (
     return Position.make({ position: stored.activity });
   }
 
+  if (startsAgain && to.reader === stored.activity.reader && stored.activity.rows > 0) {
+    yield* detachActivity(owner, session);
+  }
+
   const latest = new Map(rows.map((row) => [`${row.kind} ${row.key}`, row]));
 
   yield* sql`insert into history_activity as a
@@ -139,14 +153,4 @@ export const saveActivity = Effect.fnUntraced(function* (
     where owner=${owner} and session=${session}`;
 
   return Position.make({ position: to });
-});
-
-export const detachActivity = Effect.fnUntraced(function* (
-  owner: UserId,
-  session: typeof SessionId.Type,
-) {
-  const sql = yield* SqlClient.SqlClient;
-
-  yield* sql`update history_activity set event=null
-    where owner=${owner} and session=${session} and event is not null`;
 });

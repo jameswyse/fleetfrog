@@ -75,23 +75,19 @@ struct Call {
     event: u64,
     at: Option<Utc>,
     text: String,
-    work: Work,
+    ended: Option<Ended>,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-enum Work {
-    #[default]
-    Unknown,
-    Succeeded,
-    Failed(Option<i64>),
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Ended {
+    outcome: Outcome,
+    code: Option<i64>,
 }
 
-impl Work {
-    fn and(self, outcome: Outcome, code: Option<i64>) -> Self {
-        match (self, outcome) {
-            (Self::Failed(_), _) => self,
-            (_, Outcome::Ok) => Self::Succeeded,
-            _ => Self::Failed(code),
+impl Call {
+    fn finish(&mut self, work: Ended) {
+        if self.ended.is_none_or(|ended| ended.outcome == Outcome::Ok) {
+            self.ended = Some(work);
         }
     }
 }
@@ -156,14 +152,18 @@ fn changed_files(changes: &Value) -> Option<Vec<Value>> {
     files.into_option()
 }
 
-fn item_outcome(item: &Value) -> Outcome {
-    match item["status"].as_str() {
+fn ended(item: &Value) -> Ended {
+    let code = item["exit_code"].as_i64();
+    let outcome = match item["status"].as_str() {
         Some("declined") => Outcome::Denied,
         Some("failed") => Outcome::Failed,
-        _ if item["result"]["isError"] == true || item["exit_code"].as_i64().unwrap_or(0) != 0 => {
-            Outcome::Failed
-        }
+        _ if item["result"]["isError"] == true || code.unwrap_or(0) != 0 => Outcome::Failed,
         _ => Outcome::Ok,
+    };
+
+    Ended {
+        outcome,
+        code: code.filter(|_| outcome != Outcome::Denied),
     }
 }
 
@@ -328,7 +328,7 @@ impl Reader {
                     event: *event,
                     at,
                     text: text.clone(),
-                    work: Work::Unknown,
+                    ended: None,
                 },
             );
         }
@@ -339,22 +339,18 @@ impl Reader {
                     return;
                 };
                 let call = self.calls.remove(id);
-                let work = call.as_ref().map_or(Work::Unknown, |call| call.work);
-                let (outcome, code) = match work {
-                    Work::Unknown => (None, None),
-                    Work::Succeeded if opening(&payload["output"]).starts_with("Script failed") => {
-                        (Some(Outcome::Failed), None)
-                    }
-                    Work::Succeeded => (Some(Outcome::Ok), None),
-                    Work::Failed(code) => (Some(Outcome::Failed), code),
-                };
+                let script_failed = opening(&payload["output"]).starts_with("Script failed");
+                let ended = call
+                    .as_ref()
+                    .and_then(|call| call.ended)
+                    .filter(|ended| ended.outcome != Outcome::Ok || !script_failed);
 
                 facts.push(
                     Fact::new("tool", id, call.as_ref().and_then(|call| call.at))
                         .with("event", call.as_ref().map(|call| call.event))
                         .time("until", at)
-                        .with("outcome", outcome.map(Outcome::name))
-                        .exit_code(code)
+                        .with("outcome", ended.map(|ended| ended.outcome.name()))
+                        .exit_code(ended.and_then(|ended| ended.code))
                         .into_value(),
                 );
             }
@@ -373,7 +369,7 @@ impl Reader {
             return;
         };
         let started = millis(&payload["started_at_ms"]).or(at);
-        let ended = millis(&payload["completed_at_ms"]).or(at);
+        let completed = millis(&payload["completed_at_ms"]).or(at);
         let turn = identifier(&payload["turn_id"]);
         let (name, target) = match item["type"].as_str() {
             Some("CommandExecution") => {
@@ -394,13 +390,15 @@ impl Reader {
                 Some("image-view".to_owned()),
                 item["path"].as_str().map(shortened),
             ),
-            Some("SubAgentActivity") => return self.subagent(item, turn, started, ended, facts),
+            Some("SubAgentActivity") => {
+                return self.subagent(item, turn, started, completed, facts);
+            }
             Some("UserMessage") => {
                 self.messages += 1;
                 if self.messages > 1 {
                     facts.push(
                         Fact::new("message", id, started)
-                            .time("until", ended)
+                            .time("until", completed)
                             .with("turn", turn)
                             .with("outcome", "delivered")
                             .into_value(),
@@ -410,7 +408,7 @@ impl Reader {
             }
             Some(kind) if KNOWN_ITEMS.contains(&kind) => {
                 if let Some(call) = self.calls.get_mut(id) {
-                    call.work = call.work.and(item_outcome(item), None);
+                    call.finish(ended(item));
                 }
                 return;
             }
@@ -418,18 +416,20 @@ impl Reader {
                 return self.unread(&[&Value::from("item_completed"), &item["type"]], at, facts);
             }
         };
-        let outcome = item_outcome(item);
-        let code = item["exit_code"].as_i64();
+        let work = ended(item);
         let parent = if self.calls.contains_key(id) {
             Some(id.to_owned())
         } else if self.calls.len() == 1 {
-            self.calls.keys().next().cloned()
+            self.calls
+                .iter()
+                .find(|(_, call)| started >= call.at)
+                .map(|(id, _)| id.clone())
         } else {
             None
         };
 
         if let Some(call) = parent.as_ref().and_then(|id| self.calls.get_mut(id)) {
-            call.work = call.work.and(outcome, code);
+            call.finish(work);
         }
         if parent.as_deref() == Some(id) {
             return;
@@ -444,13 +444,13 @@ impl Reader {
 
         facts.push(
             Fact::new("tool", id, started)
-                .time("until", ended)
+                .time("until", completed)
                 .with("turn", turn.filter(|_| parent.is_none()))
                 .with("name", name)
                 .with("target", target.filter(|target| !shown(target)))
                 .with("call", &parent)
-                .outcome(outcome)
-                .exit_code(code)
+                .outcome(work.outcome)
+                .exit_code(work.code)
                 .with("files", changed_files(&item["changes"]))
                 .into_value(),
         );
@@ -461,7 +461,7 @@ impl Reader {
         item: &Value,
         turn: Option<&str>,
         started: Option<Utc>,
-        ended: Option<Utc>,
+        completed: Option<Utc>,
         facts: &mut Vec<Value>,
     ) {
         let Some(agent) = identifier(&item["agent_thread_id"]) else {
@@ -497,7 +497,7 @@ impl Reader {
                     .unwrap_or_else(|| Fact::new("subagent", agent, None).with("turn", turn));
 
                 facts.push(
-                    fact.time("until", ended)
+                    fact.time("until", completed)
                         .with("outcome", "finished")
                         .into_value(),
                 );
@@ -506,7 +506,10 @@ impl Reader {
         }
 
         if let Some(call) = identifier(&item["id"]).and_then(|id| self.calls.get_mut(id)) {
-            call.work = call.work.and(Outcome::Ok, None);
+            call.finish(Ended {
+                outcome: Outcome::Ok,
+                code: None,
+            });
         }
     }
 }
