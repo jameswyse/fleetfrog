@@ -30,12 +30,8 @@
   --neutral-23: #1b1c1b;
   --neutral-22: #181b18;
   --neutral-18: #111311;
-  --teal-92: #dce9e7;
-  --teal-89: #cce1df;
-  --teal-81: #b3c6c3;
-  --teal-48: #506361;
-  --teal-40: #304e4f;
-  --teal-36: #2c4040;
+  --teal-73: #93b0ab;
+  --teal-45: #2f5f59;
   --blue-95: #e7f1fe;
   --blue-75: #7eb1f3;
   --blue-70: #6ea0e1;
@@ -89,9 +85,7 @@
   --accent-text: light-dark(var(--blue-52), var(--blue-70));
   /* The tint behind a selection. Opaque, so pinned cells still cover what scrolls beneath them. */
   --accent-soft: light-dark(var(--blue-95), var(--blue-28));
-  --section: light-dark(var(--teal-92), var(--teal-36));
-  --section-ink: light-dark(var(--teal-40), var(--teal-89));
-  --section-line: light-dark(var(--teal-81), var(--teal-48));
+  --section: light-dark(var(--teal-45), var(--teal-73));
   --section-link: light-dark(var(--blue-47), var(--blue-75));
   --changes: light-dark(var(--amber-53), var(--amber-79));
   --changes-soft: light-dark(var(--amber-96), var(--amber-28));
@@ -525,11 +519,18 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 }
 
 .section-heading {
-  --ink-muted: var(--section-ink);
+  --heading-color: var(--group-color, var(--section));
+  --ink-muted: color-mix(in srgb, var(--heading-color) 25%, var(--ink));
   --accent-text: var(--section-link);
-  --line: var(--section-line);
-  background-color: var(--section);
-  color: var(--section-ink);
+  --line: light-dark(
+    color-mix(in srgb, var(--heading-color) 30%, var(--surface)),
+    color-mix(in srgb, var(--heading-color) 34%, var(--surface))
+  );
+  background-color: light-dark(
+    color-mix(in srgb, var(--heading-color) 12%, var(--surface)),
+    color-mix(in srgb, var(--heading-color) 16%, var(--surface))
+  );
+  color: var(--ink-muted);
 }
 
 .group-band {
