@@ -2,7 +2,6 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -13,20 +12,20 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 
-import { currentReadings, isNearlyFull } from "./fleetView.ts";
+import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { ReadMachineHistory, refreshMachineHistory } from "./machineHistory.ts";
 import { describeReading, ReadingChart } from "./ReadingChart.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { pointNear, ReadingMetric, readingMetrics, readingSeries } from "./readingSeries.ts";
-import { describeReadingAmount, formatLoad, freeSpace, percent } from "./systemFormat.ts";
+import { ChartedMetric, chartedMetrics, pointNear, readingSeries } from "./readingSeries.ts";
+import { describeReadingAmount, formatLoad, freeMemory, percent } from "./systemFormat.ts";
 
 import type { SystemUsage } from "@fleetfrog/protocol/domain/machine";
 
 import type { MachineHistory } from "./machineHistory.ts";
 
 const Message = UiSchema.TaggedEnum({
-  ChoseMetric: { metric: ReadingMetric },
+  ChoseMetric: { metric: ChartedMetric },
   ChoseRange: { range: ReadingRange },
   Pointed: { position: Schema.NullOr(Schema.Finite) },
   Retried: {},
@@ -51,10 +50,9 @@ const peakLabels = {
 function metricButton(
   h: Html.H<Message>,
   machine: Machine,
-  { metric, chosen }: { metric: ReadingMetric; chosen: boolean },
+  { metric, chosen }: { metric: ChartedMetric; chosen: boolean },
 ) {
   const { [metric]: share } = currentReadings(machine);
-  const problem = metric === "disk" && isNearlyFull(share);
 
   return h.button
     .key(metric)
@@ -73,18 +71,14 @@ function metricButton(
             .class("min-w-0 truncate text-[0.8125rem] text-ink-muted")
             .children(describeReadingAmount(machine, metric)),
           h.span
-            .class(
-              "ms-auto inline-flex shrink-0 items-center gap-1 text-[0.9375rem] font-semibold tabular-nums " +
-                (problem ? "text-danger" : ""),
-            )
+            .class("ms-auto shrink-0 text-[0.9375rem] font-semibold tabular-nums")
             .children(
-              problem && Icon(h, TriangleAlert, "size-3.5"),
               share === null
                 ? h.span.class("font-normal text-ink-muted").children("–")
                 : percent.format(share),
             ),
         ),
-      Gauge(h, { share: share ?? 0, problem, ticks: false }),
+      Gauge(h, { share: share ?? 0, problem: false, ticks: false }),
     );
 }
 
@@ -110,7 +104,7 @@ function rangeButtons(h: Html.H<Message>, chosen: ReadingRange) {
     );
 }
 
-function readout(history: MachineHistory, metric: ReadingMetric, cursor: number | null) {
+function readout(history: MachineHistory, metric: ChartedMetric, cursor: number | null) {
   const points = readingSeries(history, metric);
 
   if (cursor !== null) {
@@ -141,21 +135,9 @@ function loadAverages(h: Html.H<Message>, [one, five, fifteen]: SystemUsage["loa
   ];
 }
 
-function freeFigure(h: Html.H<Message>, machine: Machine, metric: "memory" | "disk") {
-  const space = freeSpace(machine, metric);
+function footnote(h: Html.H<Message>, machine: Machine, metric: ChartedMetric) {
+  const free = freeMemory(machine);
 
-  return (
-    space &&
-    h.span.children(
-      figure(h, space.free),
-      " free",
-      space.where && " " + space.where,
-      space.purgeable && `, including ${space.purgeable} macOS can purge`,
-    )
-  );
-}
-
-function footnote(h: Html.H<Message>, machine: Machine, metric: ReadingMetric) {
   return h.p
     .class(
       "flex min-h-5 flex-wrap content-start gap-x-4 text-[0.8125rem] leading-5 text-ink-muted @max-[28rem]:min-h-10",
@@ -163,7 +145,7 @@ function footnote(h: Html.H<Message>, machine: Machine, metric: ReadingMetric) {
     .children(
       metric === "cpu"
         ? machine.usage && loadAverages(h, machine.usage.loadAverage)
-        : freeFigure(h, machine, metric),
+        : free !== null && h.span.children(figure(h, free), " free"),
     );
 }
 
@@ -233,9 +215,9 @@ export const MachinePerformance = Html.component({
         .children(
           h.div
             .attrs({ role: "group", "aria-label": "Show in chart" })
-            .class("grid content-stretch gap-1")
+            .class("grid content-start gap-1")
             .children(
-              readingMetrics.map((item) =>
+              chartedMetrics.map((item) =>
                 metricButton(h, machine, { metric: item, chosen: item === metric }),
               ),
             ),
@@ -268,7 +250,6 @@ export const MachinePerformance = Html.component({
                       history,
                       metric,
                       label,
-                      problem: metric === "disk" && isNearlyFull(currentReadings(machine).disk),
                       cursor,
                       onPoint: (position) => Message.Pointed({ position }),
                     }),

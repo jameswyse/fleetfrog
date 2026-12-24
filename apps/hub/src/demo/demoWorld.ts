@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { DateTime } from "effect";
+import { DateTime, Duration } from "effect";
 
 import { CheckoutStatus, Head, Placement, Worktree } from "@fleetfrog/protocol/domain/checkout";
 import { GithubCli } from "@fleetfrog/protocol/domain/machine";
@@ -666,7 +666,12 @@ export function machineInfo(
 
 const minutesInDay = 24 * 60;
 
-export function sampleUsage(spec: DemoMachine, now: DateTime.Utc): SystemUsage {
+export function sampleUsage(
+  spec: DemoMachine,
+  now: DateTime.Utc,
+  { until = now }: { readonly until?: DateTime.Utc } = {},
+): SystemUsage {
+  const daysEarlier = Duration.toDays(DateTime.distance(now, until));
   const minutes = DateTime.toEpochMillis(now) / 60_000;
   const wobble = (period: number) => Math.sin(minutes / period + spec.load);
   const load = (base: number) => Math.max(0.05, Math.round(base * 100) / 100);
@@ -677,13 +682,15 @@ export function sampleUsage(spec: DemoMachine, now: DateTime.Utc): SystemUsage {
 
   return {
     cpuUsedShare: latestLoad / spec.cpu.cores,
-    disks: spec.disks.map(({ name, totalGiB, freeGiB, purgeableGiB = 0 }, index) => ({
-      name,
-      holdsHome: index === 0,
-      totalBytes: totalGiB * gibibyte,
-      freeBytes: freeGiB * gibibyte,
-      purgeableBytes: purgeableGiB * gibibyte,
-    })),
+    disks: spec.disks.map(
+      ({ name, totalGiB, freeGiB, purgeableGiB = 0, growthGiBPerDay = 0 }, index) => ({
+        name,
+        holdsHome: index === 0,
+        totalBytes: totalGiB * gibibyte,
+        freeBytes: (freeGiB + growthGiBPerDay * daysEarlier) * gibibyte,
+        purgeableBytes: purgeableGiB * gibibyte,
+      }),
+    ),
     memoryUsedBytes: Math.round(
       (spec.memoryUsedGiB + wobble(7) * 0.6 + wobble(300) * 1.2) * gibibyte,
     ),

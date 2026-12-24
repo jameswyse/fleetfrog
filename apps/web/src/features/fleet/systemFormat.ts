@@ -5,6 +5,7 @@ import type { Disk, ShownDisk } from "@fleetfrog/protocol/domain/disk";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { SystemInfo } from "@fleetfrog/protocol/domain/machine";
 
+import type { DiskTrend } from "./diskTrend.ts";
 import type { ReadingMetric } from "./readingSeries.ts";
 
 const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
@@ -95,34 +96,44 @@ export function describeReadingAmount(machine: Machine, metric: ReadingMetric): 
   }[metric];
 }
 
-export function freeSpace(machine: Machine, metric: "memory" | "disk") {
-  const {
-    usage,
-    info: { system },
-  } = machine;
+export function freeMemory({ usage, info: { system } }: Machine): string | null {
+  const usedBytes = usage?.memoryUsedBytes ?? null;
 
-  if (metric === "memory") {
-    const usedBytes = usage?.memoryUsedBytes ?? null;
+  return system && usedBytes !== null
+    ? formatSize(memorySize(Math.max(0, system.memoryBytes - usedBytes)))
+    : null;
+}
 
-    return system && usedBytes !== null
-      ? {
-          free: formatSize(memorySize(Math.max(0, system.memoryBytes - usedBytes))),
-          purgeable: null,
-          where: null,
-        }
-      : null;
+export function freeSpace(disk: Disk) {
+  return {
+    free: formatDiskSize(disk.totalBytes - diskUsedBytes(disk)),
+    purgeable: disk.purgeableBytes > 0 ? formatDiskSize(disk.purgeableBytes) : null,
+  };
+}
+
+const longestInDays = 14;
+
+export function describeDiskChange({ days, addedBytes }: DiskTrend) {
+  const period = plural(days, "day");
+
+  if (addedBytes === 0) {
+    return `No real change in ${period}`;
   }
 
-  const disk = shownDiskOf(machine);
-  const count = usage?.disks.length ?? 0;
+  const size = formatDiskSize(Math.abs(addedBytes));
 
-  return (
-    disk && {
-      free: formatSize(diskSize(disk.totalBytes - diskUsedBytes(disk))),
-      purgeable: disk.purgeableBytes > 0 ? formatSize(diskSize(disk.purgeableBytes)) : null,
-      where: disk.name === null ? (count > 1 ? `across ${count} disks` : null) : `on ${disk.name}`,
-    }
-  );
+  return addedBytes > 0 ? `${size} added in ${period}` : `${size} freed in ${period}`;
+}
+
+export function describeForecast(daysUntilFull: number) {
+  const days = Math.ceil(daysUntilFull);
+
+  const length =
+    days <= longestInDays ? plural(days, "day") : plural(Math.round(daysUntilFull / 7), "week");
+
+  return days <= 1
+    ? "Full within a day at its usual rate"
+    : `Full in about ${length} at its usual rate`;
 }
 
 export function formatLoad(load: number): string {

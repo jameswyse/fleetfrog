@@ -16,7 +16,7 @@ import {
   UsageAgentIcon,
   UsageNames,
 } from "./usageLabels.ts";
-import { amountOf, isSameScope, UsageMeasure, UsagePeriod } from "./usageView.ts";
+import { amountOf, isSameScope, SeriesColors, UsageMeasure, UsagePeriod } from "./usageView.ts";
 
 const Measured = { measure: UsageMeasure };
 const Events = UiSchema.TaggedEnum({ Measured });
@@ -33,7 +33,7 @@ export const UsagePanel = Html.component({
     period: UsagePeriod,
     measure: UsageMeasure,
     names: UsageNames,
-    colors: Schema.Array(Schema.String),
+    colors: SeriesColors,
     outdated: Schema.Boolean,
   }),
   model: Schema.Struct({

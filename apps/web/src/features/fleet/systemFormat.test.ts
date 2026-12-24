@@ -3,6 +3,9 @@ import { assert, describe, test } from "ubqtest";
 import {
   describeReadingAmount,
   formatMemory,
+  describeDiskChange,
+  describeForecast,
+  freeMemory,
   freeSpace,
   shortProcessorName,
 } from "./systemFormat.ts";
@@ -51,7 +54,7 @@ const measured = (memory: readonly [number, number], disk: readonly [number, num
         freeBytes: (disk[1] - disk[0]) * 1000 ** 4,
         purgeableBytes: 0,
       },
-    ],
+    ] as const,
     sampledAt: machine.pairedAt,
   },
 });
@@ -79,25 +82,17 @@ test("the amount used and the total are equally precise, and give a unit they sh
 test("free space is what the used amount leaves of the total, with the part macOS can purge", () => {
   const fixture = measured([48, 64], [1.5, 2]);
 
-  assert.deepEqual(freeSpace(fixture, "memory"), { free: "16 GB", purgeable: null, where: null });
-  assert.deepEqual(freeSpace(fixture, "disk"), { free: "500 GB", purgeable: null, where: null });
+  const [disk] = fixture.usage.disks;
 
-  const { usage } = fixture;
-
-  const disks = usage.disks.map((disk) => ({
-    ...disk,
-    freeBytes: 400 * 1000 ** 3,
-    purgeableBytes: 100 * 1000 ** 3,
-  }));
-
-  assert.deepEqual(freeSpace({ ...fixture, usage: { ...usage, disks } }, "disk"), {
-    free: "500 GB",
-    purgeable: "100 GB",
-    where: null,
-  });
+  assert.equal(freeMemory(fixture), "16 GB");
+  assert.deepEqual(freeSpace(disk), { free: "500 GB", purgeable: null });
+  assert.deepEqual(
+    freeSpace({ ...disk, freeBytes: 400 * 1000 ** 3, purgeableBytes: 100 * 1000 ** 3 }),
+    { free: "500 GB", purgeable: "100 GB" },
+  );
 });
 
-test("a figure for some of a machine's disks says which, and one for all of them how many", () => {
+test("a figure for one of a machine's disks says which, and one for all of them adds them up", () => {
   const fixture = measured([48, 64], [1, 2]);
 
   const crates = {
@@ -116,23 +111,26 @@ test("a figure for some of a machine's disks says which, and one for all of them
   const chosen = { ...several, diskFigure: { _tag: "OneDisk", name: "crates" } as const };
 
   assert.equal(describeReadingAmount(several, "disk"), "5 of 8 TB");
-  assert.deepEqual(freeSpace(several, "disk"), {
-    free: "3 TB",
-    purgeable: null,
-    where: "across 2 disks",
-  });
   assert.equal(describeReadingAmount(chosen, "disk"), "crates, 4 of 6 TB");
-  assert.deepEqual(freeSpace(chosen, "disk"), {
-    free: "2 TB",
-    purgeable: null,
-    where: "on crates",
-  });
 });
 
 test("less than a gigabyte shows in megabytes, so a nearly full machine never reads 0 GB", () => {
   const fixture = measured([63.75, 64], [1.9996, 2]);
 
-  assert.deepEqual(freeSpace(fixture, "memory"), { free: "256 MB", purgeable: null, where: null });
-  assert.deepEqual(freeSpace(fixture, "disk"), { free: "400 MB", purgeable: null, where: null });
+  assert.equal(freeMemory(fixture), "256 MB");
+  assert.equal(freeSpace(fixture.usage.disks[0]).free, "400 MB");
   assert.equal(formatMemory(512 * 1024 ** 2), "512 MB");
+});
+
+test("a disk's change and forecast read as whole sentences in units that suit their size", () => {
+  const change = (addedBytes: number, days = 7) =>
+    describeDiskChange({ days, addedBytes, daysUntilFull: null });
+
+  assert.equal(change(42e9), "42 GB added in 7 days");
+  assert.equal(change(-800e6, 1), "800 MB freed in 1 day");
+  assert.equal(change(0), "No real change in 7 days");
+
+  assert.equal(describeForecast(0.4), "Full within a day at its usual rate");
+  assert.equal(describeForecast(9.2), "Full in about 10 days at its usual rate");
+  assert.equal(describeForecast(26), "Full in about 4 weeks at its usual rate");
 });

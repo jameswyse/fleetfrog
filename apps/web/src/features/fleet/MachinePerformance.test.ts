@@ -51,7 +51,7 @@ test(
     Effect.gen(function* () {
       const { sent, write, hub } = yield* controlledHub;
 
-      const reply = Effect.fnUntraced(function* (cpu: number | null) {
+      const reply = Effect.fnUntraced(function* (memory: number | null) {
         const request = yield* Queue.take(sent);
 
         yield* write({
@@ -59,11 +59,11 @@ test(
           clientId: 0,
           requestId: request.id,
           exit:
-            cpu === null
+            memory === null
               ? Exit.die("no answer")
               : Exit.succeed({
                   until: minute(0),
-                  readings: [{ at: minute(0), cpu, memory: null, disk: null }],
+                  readings: [{ at: minute(0), cpu: null, memory }],
                 }),
         });
         yield* TestHost.settle;
@@ -79,12 +79,10 @@ test(
         const play = yield* HtmlPlay.make(Performance, { route });
 
         yield* play.expect(pressed(/^Memory/)).toExist();
-        yield* play.click(button(/^Disk/));
-        yield* play.expect(pressed(/^Disk/)).toExist();
-        assert.deepEqual(history.entries(), [
-          AppRoute.Machine.href({ params, search: { metric: "disk" } }),
-        ]);
         yield* play.click(button(/^CPU/));
+        yield* play.expect(pressed(/^CPU/)).toExist();
+        assert.deepEqual(history.entries(), [AppRoute.Machine.href({ params })]);
+        yield* play.click(button(/^Memory/));
 
         assert.deepEqual(yield* reply(null), { machineId: machine.id, range: "hour" });
         yield* play.expect(Locator.text("Unable to load the history.")).toExist();
@@ -97,7 +95,7 @@ test(
         assert.deepEqual(yield* reply(0.77), { machineId: machine.id, range: "week" });
         yield* play.expect(Locator.text("Peak hourly average 77%")).toExist();
         assert.deepEqual(history.entries(), [
-          AppRoute.Machine.href({ params, search: { range: "week" } }),
+          AppRoute.Machine.href({ params, search: { metric: "memory", range: "week" } }),
         ]);
 
         yield* play.click(button(/Last hour/i));

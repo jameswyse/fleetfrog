@@ -63,7 +63,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(MachineSidebar, {
-        open: openMachine(machine, { tab: "repos", metric: "disk", range: "week" }),
+        open: openMachine(machine, { tab: "repos", metric: "memory", range: "week" }),
         owner: null,
         overviewUrl,
       });
@@ -84,15 +84,15 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const play = yield* HtmlPlay.make(MachineSidebar, {
-        open: openMachine(machine, { tab: "repos", metric: "disk", range: "week" }),
+        open: openMachine(machine, { tab: "repos", metric: "memory", range: "week" }),
         owner: null,
         overviewUrl,
       });
 
       const hrefOf = (name: string) => play.root.get(link(name)).attrs?.href;
 
-      assert.equal(hrefOf("nas"), `/fleet/${nas.id}?tab=repos&metric=disk&range=week`);
-      assert.equal(hrefOf("dns"), `/fleet/${dns.id}?metric=disk&range=week`);
+      assert.equal(hrefOf("nas"), `/fleet/${nas.id}?tab=repos&metric=memory&range=week`);
+      assert.equal(hrefOf("dns"), `/fleet/${dns.id}?metric=memory&range=week`);
     }).pipe(
       Effect.provide(
         unconfirmedHub(Stream.make(live({ ...value, machines: [...value.machines, dns] }))),

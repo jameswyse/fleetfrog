@@ -2,8 +2,8 @@ import { DateTime, Duration, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { readingRanges } from "@fleetfrog/protocol/domain/machineReading";
-import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
+import { readingRow } from "../machines/readingRow.ts";
 import { machineInfo, sampleUsage } from "./demoWorld.ts";
 
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -37,11 +37,9 @@ export const seedReadings = Effect.fn("seedReadings")(function* ({
   const now = yield* DateTime.now;
   const { system } = machineInfo(spec, now, agentVersion);
 
-  const [latest, ...earlier] = pastTimes(now).map((at) => ({
-    machine_id: machineId,
-    at: DateTime.formatIso(at),
-    ...usageShares(sampleUsage(spec, at), system, { _tag: "AllDisks" }),
-  }));
+  const [latest, ...earlier] = pastTimes(now).map((at) =>
+    readingRow({ machineId, at, usage: sampleUsage(spec, at, { until: now }), system }),
+  );
 
   if (latest !== undefined) {
     yield* sql`insert into machine_readings ${sql.insert([latest, ...earlier])}`;
