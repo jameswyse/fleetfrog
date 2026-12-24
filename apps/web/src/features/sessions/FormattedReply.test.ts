@@ -116,6 +116,7 @@ for (const [name, body, wanted, expected] of [
   ],
   ["a name with an underscore", "Use `x_id` or `x_name`.", "x_name", ["x_name"]],
   ["the end of two names", "Use `user_id` or `order_id`.", "_id", ["_id", "_id"]],
+  ["a whole path", "Open end_50%/pump.ts, then lift.", "end_50%", ["end_50%/pump.ts,"]],
   ["punctuation", "Look for ... trailing dots.", "...", ["..."]],
   ["a word repeated three times", "Run run run", "run run", ["Run", "run", "run"]],
   ["a word repeated without spaces", "Run:run:run", "run:run", ["Run", "run", "run"]],

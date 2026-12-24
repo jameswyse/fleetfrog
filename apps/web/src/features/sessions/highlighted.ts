@@ -96,16 +96,17 @@ function placeAt(body: string, from: number) {
       )?.[0]
       .trimEnd() ?? "";
 
-  const phrases = Array.from(
-    words.matchAll(/[^\s\p{L}\p{N}]*[\p{L}\p{N}_]+|\S+/gu),
-    ({ index, 0: word }) => words.slice(0, index + word.length),
+  const phrases = Array.from(words.matchAll(/\S+/gu), ({ index, 0: word }) =>
+    words.slice(0, index + word.length),
   );
 
   const found = phrases
     .map((phrase) => ({ phrase, matches: matchesOf(body, phrase) }))
     .filter(({ matches }) => matches.some((match) => match.from === from));
 
-  return (found.find(({ matches }) => matches.length === 1) ?? found.at(-1))?.phrase ?? "";
+  const best = found.find(({ matches }) => matches.length === 1) ?? found.at(-1);
+
+  return best?.phrase ?? words.match(/^[^\s\p{L}\p{N}]*[\p{L}\p{N}_]+/u)?.[0] ?? "";
 }
 
 export function findIn(
