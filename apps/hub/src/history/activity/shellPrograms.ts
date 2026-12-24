@@ -17,25 +17,42 @@ const knownPrograms = new Set(
 const packageCommands =
   "add build check dev dlx exec fix format install lint remove run start test typecheck update why";
 
-const knownSubcommands = new Map(
-  Object.entries({
-    cargo: "add bench build check clean clippy doc fetch fmt install publish run test tree update",
-    docker:
-      "build buildx compose cp create exec images inspect logs network ps pull push rm rmi run start stop system volume",
-    gh: "api auth issue pr release repo run search secret workflow",
-    git: `add apply bisect blame branch cat-file checkout cherry-pick clean clone commit config diff
-      fetch grep init log ls-files ls-remote ls-tree merge merge-base merge-tree mv pull push rebase
-      reflog remote reset restore rev-list rev-parse revert rm show stash status switch tag worktree`,
-    bun: packageCommands,
-    npm: packageCommands,
-    pnpm: packageCommands,
-    yarn: packageCommands,
-  }).map(([program, names]) => [program, new Set(names.split(/\s+/))]),
-);
+const wordsIn = (list: string) => new Set(list.split(/\s+/));
 
-const optionsWithValue = new Set(
-  `-C -c -F -H -R --config --context --cwd --dir --filter --git-dir --host --manifest-path --namespace
-  --prefix --repo --work-tree --workspace`.split(/\s+/),
+const withSubcommands = new Map(
+  Object.entries({
+    bun: { subcommands: packageCommands, optionsWithValue: "-F --cwd --filter" },
+    cargo: {
+      subcommands:
+        "add bench build check clean clippy doc fetch fmt install publish run test tree update",
+      optionsWithValue: "-C -Z --color --config --manifest-path",
+    },
+    docker: {
+      subcommands:
+        "build buildx compose cp create exec images inspect logs network ps pull push rm rmi run start stop system volume",
+      optionsWithValue: "-H -c -l --config --context --host --log-level",
+    },
+    gh: {
+      subcommands: "api auth issue pr release repo run search secret workflow",
+      optionsWithValue: "-R --repo",
+    },
+    git: {
+      subcommands: `add apply bisect blame branch cat-file checkout cherry-pick clean clone commit
+        config diff fetch grep init log ls-files ls-remote ls-tree merge merge-base merge-tree mv pull
+        push rebase reflog remote reset restore rev-list rev-parse revert rm show stash status switch
+        tag worktree`,
+      optionsWithValue: "-C -c --config-env --git-dir --namespace --work-tree",
+    },
+    npm: { subcommands: packageCommands, optionsWithValue: "-w --loglevel --prefix --workspace" },
+    pnpm: {
+      subcommands: packageCommands,
+      optionsWithValue: "-C -F --dir --filter --filter-prod --loglevel --reporter",
+    },
+    yarn: { subcommands: packageCommands, optionsWithValue: "--cwd" },
+  }).map(([program, { subcommands, optionsWithValue }]) => [
+    program,
+    { subcommands: wordsIn(subcommands), optionsWithValue: wordsIn(optionsWithValue) },
+  ]),
 );
 
 const shells = new Set(["bash", "sh", "zsh"]);
@@ -182,12 +199,24 @@ function commandsIn(text: string) {
   return commands;
 }
 
-function firstArgument(words: readonly string[]) {
-  const at = words.findIndex(
-    (word, index) => !/^[-+]/.test(word) && !optionsWithValue.has(words[index - 1] ?? ""),
-  );
+function subcommandOf(program: string, words: readonly string[]) {
+  const known = withSubcommands.get(program);
 
-  return unquoted(words[at] ?? "");
+  if (known === undefined) {
+    return null;
+  }
+
+  for (let at = 0; at < words.length; at++) {
+    const word = unquoted(words[at] ?? "");
+
+    if (known.optionsWithValue.has(word)) {
+      at++;
+    } else if (!/^[-+]/.test(word)) {
+      return known.subcommands.has(word) ? word : null;
+    }
+  }
+
+  return null;
 }
 
 type Run =
@@ -231,12 +260,9 @@ function runOf(words: readonly string[]): Run | null {
     return { kind: "program", program: "other" };
   }
 
-  const subcommand = firstArgument(words.slice(at + 1));
+  const subcommand = subcommandOf(program, words.slice(at + 1));
 
-  return {
-    kind: "program",
-    program: knownSubcommands.get(program)?.has(subcommand) ? `${program} ${subcommand}` : program,
-  };
+  return { kind: "program", program: subcommand ? `${program} ${subcommand}` : program };
 }
 
 function programsOf(commands: readonly (readonly string[])[]) {

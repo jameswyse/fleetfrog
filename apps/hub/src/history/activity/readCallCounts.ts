@@ -55,8 +55,7 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
 
   const calls = sql`select ${groupings[by]} as first,${split ? groupings[split] : sql`null`} as second,
       c.outcome,c.repeated,c.at,c.session,c.ordinal as event
-    from ${from} where ${areChosen}
-      ${by === "program" ? sql`and c.programs<>'{}'` : sql``}`;
+    from ${from} where ${areChosen}`;
 
   const columns = Object.entries(outcomes).map(
     ([name, matches]) => sql`(count(*) filter (where ${matches}))::int as ${sql(name)}`,

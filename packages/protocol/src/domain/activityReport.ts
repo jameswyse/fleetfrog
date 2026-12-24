@@ -71,7 +71,9 @@ export const TurnsRead = Schema.Struct({
 });
 export type TurnsRead = typeof TurnsRead.Type;
 
-export const ActivityRead = Schema.Union([CallsRead, TurnsRead]);
+export const ActivityRead = Schema.Union([CallsRead, TurnsRead]).check(
+  Schema.makeFilter(({ by, split }) => split !== by, { expected: "split to differ from by" }),
+);
 export type ActivityRead = typeof ActivityRead.Type;
 
 const CallCounts = Schema.Struct({

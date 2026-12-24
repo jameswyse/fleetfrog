@@ -46,6 +46,10 @@ test("a subcommand is found after the options in front of it", () => {
     "git push",
     "pnpm build",
   ]);
+  assert.deepEqual(bash("npm -w build test; pnpm -w --reporter dot build"), [
+    "npm test",
+    "pnpm build",
+  ]);
   assert.deepEqual(bash("git help push; pnpm vitest run"), ["git", "pnpm"]);
 });
 

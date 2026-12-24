@@ -287,7 +287,7 @@ test(
         );
 
       assert.deepEqual(yield* counted({}), {
-        total: 3,
+        total: 4,
         groups: [
           ["git push", 2],
           ["pnpm test", 2],
