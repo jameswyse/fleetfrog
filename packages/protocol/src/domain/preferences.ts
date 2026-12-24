@@ -119,6 +119,7 @@ const preferences = {
   sessions: SessionsView,
   library: LibraryView,
   usage: UsageView,
+  libraryScripts: Schema.Boolean,
 };
 
 export const Preferences = Schema.Struct({
@@ -126,6 +127,7 @@ export const Preferences = Schema.Struct({
   sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
   library: LibraryView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultLibraryView))),
   usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
+  libraryScripts: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
 export type Preferences = typeof Preferences.Type;
 
@@ -142,4 +144,5 @@ export const defaultPreferences: Preferences = {
   sessions: defaultSessionsView,
   library: defaultLibraryView,
   usage: defaultUsageView,
+  libraryScripts: false,
 };
