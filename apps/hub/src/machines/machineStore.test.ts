@@ -91,6 +91,59 @@ test(
 );
 
 test(
+  "network speed and temperature are averaged over the reports that had them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const machineId = MachineId.make(randomUUID());
+
+      const reports = [
+        {
+          networkSpeed: { receivedBytesPerSecond: 3_000_000, sentBytesPerSecond: 0 },
+          cpuCelsius: 40,
+        },
+        {
+          networkSpeed: { receivedBytesPerSecond: 1_000_000, sentBytesPerSecond: 500 },
+          cpuCelsius: 50,
+        },
+        {},
+      ];
+
+      yield* machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: machineId,
+        tokenHash: machineId,
+        info,
+        discoveryRoots: [],
+        pairedAt,
+      });
+
+      for (const reported of reports) {
+        yield* machines.recordUsage({ machineId, usage: { ...usage, ...reported } });
+        yield* TestClock.adjust({ minutes: 1 });
+      }
+
+      const day = yield* machines.readings({ machineId, range: "day" });
+      const hour = yield* machines.readings({ machineId, range: "hour" });
+
+      assert.deepEqual(
+        day.readings.map(({ network, cpuCelsius }) => ({ network, cpuCelsius })),
+        [
+          {
+            network: { receivedBytesPerSecond: 2_000_000, sentBytesPerSecond: 250 },
+            cpuCelsius: 45,
+          },
+        ],
+      );
+      assert.equal(hour.readings.at(-1)?.network, null);
+      assert.equal(hour.readings.at(-1)?.cpuCelsius, null);
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);
+
+test(
   "readings are averaged over each step of the range, leaving out the time without any",
   testEffect(() =>
     Effect.gen(function* () {

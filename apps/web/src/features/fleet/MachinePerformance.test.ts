@@ -7,10 +7,13 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachinePerformance } from "./MachinePerformance.ts";
 import { controlledHub, machine } from "./testFleet.ts";
+
+import type { MachineReadings } from "@fleetfrog/protocol/domain/machineReading";
 
 const minute = (offset: number) => DateTime.makeUnsafe(Date.UTC(2026, 8, 1, 10, offset));
 
@@ -25,12 +28,21 @@ const measured = (offset: number) => ({
   },
 });
 
+const reportsEverything = {
+  ...measured(0),
+  usage: {
+    ...measured(0).usage,
+    networkSpeed: { receivedBytesPerSecond: 2_400_000, sentBytesPerSecond: 48_000 },
+    cpuCelsius: 51.6,
+  },
+};
+
 const MachineRoute = AppRoute.subset(["Machine"]);
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: MachineRoute } });
 
 const Performance = Html.component({
   name: "Performance",
-  props: Schema.Struct({ route: MachineRoute }),
+  props: Schema.Struct({ route: MachineRoute, machine: Machine }),
   model: MachineRoute,
   message: Message,
 }).make({
@@ -39,7 +51,7 @@ const Performance = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(MachineRoute, model, (route) => Message.ChangedRoute({ route })),
   ],
-  view: (h, route) => MachinePerformance(h, { props: { route, machine: measured(0) } }),
+  view: (h, route) => MachinePerformance(h, { props: { route, machine: h.props.machine } }),
 });
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
@@ -63,7 +75,7 @@ test(
               ? Exit.die("no answer")
               : Exit.succeed({
                   until: minute(0),
-                  readings: [{ at: minute(0), cpu: null, memory }],
+                  readings: [{ at: minute(0), cpu: null, memory, network: null, cpuCelsius: null }],
                 }),
         });
         yield* TestHost.settle;
@@ -76,7 +88,7 @@ test(
       const history = Router.memoryHistory(AppRoute.print(route));
 
       yield* Effect.gen(function* () {
-        const play = yield* HtmlPlay.make(Performance, { route });
+        const play = yield* HtmlPlay.make(Performance, { route, machine: measured(0) });
 
         yield* play.expect(pressed(/^Memory/)).toExist();
         yield* play.click(button(/^CPU/));
@@ -115,6 +127,80 @@ test(
           yield* Layer.build(Layer.merge(hub, Router.memory({ ...routing, history }))),
         ),
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const openPanel = Effect.fnUntraced(function* (
+  shown: Machine,
+  search: (typeof MachineRoute.Type)["search"],
+  readings: MachineReadings["readings"],
+) {
+  const { sent, write, hub } = yield* controlledHub;
+  const route = AppRoute.Machine({ params: { machineId: machine.id }, search });
+  const history = Router.memoryHistory(AppRoute.print(route));
+
+  const services = yield* Layer.build(Layer.merge(hub, Router.memory({ ...routing, history })));
+
+  return yield* Effect.gen(function* () {
+    const play = yield* HtmlPlay.make(Performance, { route, machine: shown });
+    const request = yield* Queue.take(sent);
+
+    yield* write({
+      _tag: "Exit",
+      clientId: 0,
+      requestId: request.id,
+      exit: Exit.succeed({ until: minute(0), readings }),
+    });
+    yield* TestHost.settle;
+
+    return play;
+  }).pipe(Effect.provide(services));
+});
+
+test(
+  "network speed and temperature show only on a machine that reports them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const rows = HtmlLocator.role("button", { name: /^(?:CPU|Memory|Network)/ });
+      const full = yield* openPanel(reportsEverything, {}, []);
+
+      assert.deepEqual(full.root.all(rows).map(Locator.textOf), [
+        "CPU42%",
+        "Memory–",
+        "Network2.4 MB/s received, 48 KB/s sent",
+        "CPU temperature52°C",
+      ]);
+
+      const older = yield* openPanel(measured(0), { metric: "temperature" }, []);
+
+      assert.deepEqual(older.root.all(rows).map(Locator.textOf), ["CPU42%", "Memory–"]);
+      yield* older.expect(pressed(/^CPU/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the network chart gives the peak of each direction on one scale",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const reading = (offset: number, received: number, sent: number) => ({
+        at: minute(offset),
+        cpu: null,
+        memory: null,
+        network: { receivedBytesPerSecond: received, sentBytesPerSecond: sent },
+        cpuCelsius: null,
+      });
+
+      const play = yield* openPanel(reportsEverything, { metric: "network" }, [
+        reading(-2, 7_300_000, 20_000),
+        reading(-1, 1_000_000, 310_000),
+      ]);
+
+      const text = Locator.textOf(play.root.get(HtmlLocator.role("region")));
+
+      assert.contains(text, "PeakReceived7.3 MB/sSent310 KB/s");
+      assert.contains(text, "8 MB/s4 MB/s0 MB/s");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

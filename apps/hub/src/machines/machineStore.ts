@@ -87,7 +87,14 @@ const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
 const decodeImages = Schema.decodeUnknownEffect(Schema.Array(UploadedImage));
 
 const decodeReadings = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ ...MachineReading.fields, at: Schema.DateTimeUtcFromDate })),
+  Schema.Array(
+    Schema.Struct({
+      ...Struct.omit(MachineReading.fields, ["network"]),
+      at: Schema.DateTimeUtcFromDate,
+      networkReceived: Schema.NullOr(Amount),
+      networkSent: Schema.NullOr(Amount),
+    }),
+  ),
 );
 
 const decodeDiskReadings = Schema.decodeUnknownEffect(
@@ -361,12 +368,23 @@ export class MachineStore extends Context.Service<
 
           const readings =
             yield* sql`select date_bin(make_interval(secs => ${Duration.toSeconds(step)}), at, 'epoch') as at,
-              avg(cpu) as cpu, avg(memory) as memory
+              avg(cpu) as cpu, avg(memory) as memory,
+              avg(network_received) as "networkReceived", avg(network_sent) as "networkSent",
+              avg(cpu_celsius) as "cpuCelsius"
             from machine_readings
             where machine_id = ${machineId} and at > ${DateTime.formatIso(since)}
             group by 1 order by 1`.pipe(Effect.flatMap(decodeReadings));
 
-          return { until, readings };
+          return {
+            until,
+            readings: readings.map(({ networkReceived, networkSent, ...reading }) => ({
+              ...reading,
+              network:
+                networkReceived === null || networkSent === null
+                  ? null
+                  : { receivedBytesPerSecond: networkReceived, sentBytesPerSecond: networkSent },
+            })),
+          };
         }),
         diskReadings: Effect.fn("MachineStore.diskReadings")(function* (machineId) {
           const { length, step } = readingRanges.week;
