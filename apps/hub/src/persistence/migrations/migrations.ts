@@ -55,6 +55,7 @@ import { bucketBackups } from "./0054_bucketBackups.ts";
 import { machineLinks } from "./0055_machineLinks.ts";
 import { preparedCalls } from "./0056_preparedCalls.ts";
 import { githubConnection } from "./0057_githubConnection.ts";
+import { boatConnection } from "./0060_boatConnection.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -114,4 +115,5 @@ export const migrations = {
   "0055_machineLinks": machineLinks,
   "0056_preparedCalls": preparedCalls,
   "0057_githubConnection": githubConnection,
+  "0060_boatConnection": boatConnection,
 };

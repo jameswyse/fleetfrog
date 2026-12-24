@@ -15,6 +15,8 @@ import { ProviderIconStore } from "./auth/providerIconStore.ts";
 import { UserStore } from "./auth/userStore.ts";
 import { BackupStore } from "./backups/backupStore.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
+import { BoatReadings } from "./boat/boatReadings.ts";
+import { BoatStore } from "./boat/boatStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
@@ -53,6 +55,7 @@ const Stores = Layer.mergeAll(
   LibrarySettingsStore.layer,
   BackupStore.layer,
   GithubStore.layer,
+  BoatStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -68,6 +71,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
   Layer.provide(ReleaseCheck.layer),
   Layer.provideMerge(GithubReadings.layer),
+  Layer.provideMerge(BoatReadings.layer),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(DashboardPresence.layer),
 );

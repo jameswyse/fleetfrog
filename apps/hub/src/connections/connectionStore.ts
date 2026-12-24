@@ -14,7 +14,7 @@ export interface ConnectionStore<Connection> {
 }
 
 export const makeConnectionStore = <Connection extends object>(
-  column: "github_json",
+  column: "github_json" | "boat_json",
   schema: Schema.Codec<Connection, unknown>,
 ) => {
   const StoredJson = JsonColumn(schema);

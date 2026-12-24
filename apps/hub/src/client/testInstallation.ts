@@ -32,6 +32,7 @@ import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { BucketBackups } from "../backups/bucketBackups.ts";
+import { keepReadingBoat } from "../boat/keepReadingBoat.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
@@ -247,6 +248,7 @@ function* serveInstallation(
     database,
     sql: Context.get(context, SqlClient.SqlClient),
     keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
+    keepReadingBoat: keepReadingBoat.pipe(Effect.provideContext(context)),
     grant,
     setSessionAccess,
     rpc,
