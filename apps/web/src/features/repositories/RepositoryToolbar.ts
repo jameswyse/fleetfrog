@@ -29,20 +29,27 @@ const Message = UiSchema.TaggedEnum({
   ...ToolbarEvents,
   Cleared: {},
   RequestedSearch: {},
-  ChangedWidth: { compact: Schema.Boolean },
+  ChangedWidth: {},
   ChangedSearchMenu: { open: Schema.Boolean },
 });
 
 export const RepositoryToolbar = Html.component({
   name: "RepositoryToolbar",
-  props: Schema.Struct({ ...GridOptions.fields, archived: Schema.Int, covered: Schema.Boolean }),
-  model: Schema.Struct({ compact: Schema.Boolean, open: Schema.Boolean }),
+  props: Schema.Struct({
+    ...GridOptions.fields,
+    archived: Schema.Int,
+    covered: Schema.Boolean,
+    compact: Schema.Boolean,
+  }),
+  model: Schema.Struct({ open: Schema.Boolean }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ compact: false, open: false }),
+  init: () => ({ open: false }),
+  onPropsChange: ({ compact }, previous) =>
+    compact === previous.compact ? undefined : Message.ChangedWidth(),
   update: {
-    ChangedWidth: ($, { compact }) => $.evolve({ compact, open: false }),
+    ChangedWidth: ($) => $.evolve({ open: false }),
     ChangedSearchMenu: ($, { open }) => $.evolve({ open }),
     Searched: ($, { query }) => $.emit(Events.Searched({ query })),
     Filtered: ($, { filter }) => $.emit(Events.Filtered({ filter })),
@@ -50,19 +57,16 @@ export const RepositoryToolbar = Html.component({
     Cleared: ($) =>
       $.emit(Events.Searched({ query: "" })).run(HtmlCommand.focus(search, () => Component.noop)),
     RequestedSearch: ($) =>
-      $.evolve({ open: $.model.compact })
+      $.evolve({ open: $.props.compact })
         .run(HtmlCommand.focus(search, () => Component.noop))
         .run(HtmlCommand.select(search, () => Component.noop)),
   },
   subscriptions: ({ props }) => [
-    HtmlSubscription.onMediaQuery("(width < 46rem) or (64rem <= width < 76rem)", (compact) =>
-      Message.ChangedWidth({ compact }),
-    ),
     !props.covered &&
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
   ],
-  view: (h, { compact, open }) => {
-    const { fleet, filter, query, layout, live, archived } = h.props;
+  view: (h, { open }) => {
+    const { fleet, filter, query, layout, live, archived, compact } = h.props;
     const { repositories } = fleet;
 
     const filtered = query !== "" || filter !== "all";
