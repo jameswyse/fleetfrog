@@ -1,5 +1,5 @@
 import { NodeHttpClient } from "@effect/platform-node";
-import { DateTime, Effect, Fiber, Option, Stream } from "effect";
+import { DateTime, Deferred, Effect, Fiber, Option, Predicate, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { BackupField, type BackupInput } from "@fleetfrog/protocol/domain/backup";
@@ -200,6 +200,17 @@ test(
       })}`;
       assert.equal(yield* unfinishedUploads, 1);
 
+      const watching = yield* Deferred.make<void>();
+
+      const shownOnAnOpenPage = yield* dashboard.WatchFleet(undefined, { headers }).pipe(
+        Stream.map(({ failedBackup }) => failedBackup),
+        Stream.tap(() => Deferred.succeed(watching, undefined)),
+        Stream.filter(Predicate.isNotNull),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+
+      yield* Deferred.await(watching);
       yield* Effect.forkScoped(backups.keepBackingUp);
 
       const { failed, next } = yield* status.pipe(
@@ -212,13 +223,7 @@ test(
       assert.equal(yield* unfinishedUploads, 0);
       assert.deepEqual(yield* keys, []);
 
-      const [told] = yield* dashboard.WatchFleet(undefined, { headers }).pipe(
-        Stream.filter(({ failedBackup }) => failedBackup !== null),
-        Stream.take(1),
-        Stream.runCollect,
-      );
-
-      assert.deepEqual(told?.failedBackup, failed);
+      assert.deepEqual(yield* Fiber.join(shownOnAnOpenPage), Option.some(failed));
 
       const [visitor] = yield* dashboard
         .WatchFleet(undefined, { headers: { cookie: yield* signIn("visitor", "user") } })
