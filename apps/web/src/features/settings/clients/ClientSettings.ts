@@ -41,6 +41,7 @@ class ClientGrants extends Query.Service<ClientGrants>()("Clients/grants", {
   staleTime: 0,
   args,
   success: Schema.Array(ClientGrant),
+  reactivityKeys: () => ["clients"],
 }) {
   static readonly layer = this.toLayer(({ owner }) =>
     OwnerClient.use((api) => api.request(owner, (client) => client("ListGrants", {}))),

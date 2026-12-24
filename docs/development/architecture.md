@@ -54,6 +54,12 @@ A link in a project never grants access to anything.
 
 Work that runs more often while someone uses FleetFrog follows [`DashboardPresence`](../../apps/hub/src/dashboard/dashboardPresence.ts), which counts the dashboards that are on screen. A dashboard in a background tab doesn't count, and one that stops answering stops counting within a minute.
 
+## Telling open pages what changed
+
+A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed.
+
+When a request changes something that a page shows, annotate its RPC with `Changes`. For a change that doesn't come from an RPC, call `publish` through `sql.afterCommit`, so that no page loads the old data.
+
 ## The hub and the agent
 
 The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change.

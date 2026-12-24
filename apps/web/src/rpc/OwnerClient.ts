@@ -7,6 +7,7 @@ import {
   Schema,
   ScopedCache,
   Stream,
+  SubscriptionRef,
 } from "effect";
 
 import { makeClient, type Client } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -80,12 +81,19 @@ export const makeOwnerClient = Effect.fnUntraced(function* (
 ) {
   const scope = yield* Effect.scope;
   const clients = yield* ScopedCache.make({ capacity: 1, lookup });
+  const inFlight = yield* SubscriptionRef.make(0);
 
   const request = Effect.fn("OwnerClient.request")(
     <A>(
       owner: string,
       call: (client: Client) => Effect.Effect<A, ClientError | RpcClientError.RpcClientError>,
-    ) => ScopedCache.get(clients, owner).pipe(Effect.flatMap((client) => client.request(call))),
+    ) =>
+      Effect.acquireUseRelease(
+        SubscriptionRef.update(inFlight, (count) => count + 1),
+        () =>
+          ScopedCache.get(clients, owner).pipe(Effect.flatMap((client) => client.request(call))),
+        () => SubscriptionRef.update(inFlight, (count) => count - 1),
+      ),
   );
 
   const write = Effect.fn("OwnerClient.write")(function* <A, E>(
@@ -100,6 +108,12 @@ export const makeOwnerClient = Effect.fnUntraced(function* (
   return {
     request,
     write,
+    idle: SubscriptionRef.changes(inFlight).pipe(
+      Stream.debounce("50 millis"),
+      Stream.filter((count) => count === 0),
+      Stream.runHead,
+      Effect.asVoid,
+    ),
     watch: (owner: string) =>
       Stream.unwrap(Effect.map(ScopedCache.get(clients, owner), (client) => client.watch())),
   };

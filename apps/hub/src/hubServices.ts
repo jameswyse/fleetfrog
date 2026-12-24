@@ -19,6 +19,7 @@ import { BoatReadings } from "./boat/boatReadings.ts";
 import { BoatStore } from "./boat/boatStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
+import { ChangeNotices } from "./dashboard/changeNotices.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
 import { GithubReadings } from "./github/githubReadings.ts";
 import { GithubStore } from "./github/githubStore.ts";
@@ -96,7 +97,7 @@ export const StoredServices = Requests.pipe(
   Layer.provideMerge(LibraryUpkeep.layer),
   Layer.provideMerge(Fleet),
   Layer.provideMerge(Files),
-  Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
+  Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing, ChangeNotices.layer)),
 );
 
 export const HubServices = StoredServices.pipe(

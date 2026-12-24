@@ -302,7 +302,7 @@ test(
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
       yield* play.change(picker, `${lid(3).item}/3`);
       items.splice(0, 1, lid(4));
-      yield* TestClock.adjust("30 seconds");
+      yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       assert(play.root.query(Locator.text("Lid (v4)")));
       assert(play.root.query(Locator.text("Lid (v3)")));

@@ -9,6 +9,7 @@ import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { AuditLog, decodeLabels, nameOf } from "../../activity/auditLog.ts";
+import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { hashGrant } from "../clientGrants.ts";
 import { answer, checkSignIn } from "./reviewSignIn.ts";
 
@@ -46,6 +47,13 @@ export const approveSignIn = Effect.fnUntraced(function* (
   );
 
   return { redirect: Redacted.make(answer(checked, origin, { code })) };
+});
+
+const clientsChanged = Effect.fnUntraced(function* (owner: UserId) {
+  const sql = yield* SqlClient.SqlClient;
+  const notices = yield* ChangeNotices;
+
+  yield* sql.afterCommit(notices.publish(owner, ["clients"]));
 });
 
 const decodeSignIns = Schema.decodeUnknownEffect(
@@ -111,6 +119,7 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
             event: { _tag: "ClientRevoked", reason: "CodeReused" },
             detail: nameOf(removed.label),
           });
+          yield* clientsChanged(owner);
         }
 
         return { error: "invalid_grant" } as const;
@@ -132,6 +141,7 @@ export const redeemCode = Effect.fnUntraced(function* (exchange: typeof CodeExch
         event: { _tag: "ClientConnected", through: "SignIn" },
         detail: nameOf(signIn.label),
       });
+      yield* clientsChanged(owner);
 
       return { token };
     }),
@@ -168,6 +178,7 @@ export const endSignIn = Effect.fnUntraced(function* (token: string) {
         detail: nameOf(label),
       });
       yield* sql`delete from project_grants where owner=${owner} and id=${id}`;
+      yield* clientsChanged(owner);
     }),
   );
 });

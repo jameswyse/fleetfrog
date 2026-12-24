@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import {
   OpenProblems,
@@ -18,6 +19,7 @@ const options = {
   staleTime: "30 seconds",
   refetchInterval: "30 seconds",
   idleTimeToLive: "30 seconds",
+  reactivityKeys: () => ["saves"] as const,
 } as const;
 
 export class ReadRecords extends Query.Service<ReadRecords>()("Projects/records", {
@@ -48,6 +50,7 @@ export class ReadProblems extends Query.Service<ReadProblems>()("Projects/proble
 
 export class CountOpenProblems extends Query.Service<CountOpenProblems>()("Projects/openProblems", {
   ...options,
+  ...pushed,
   args: { owner: Schema.String },
   success: OpenProblems,
 }) {

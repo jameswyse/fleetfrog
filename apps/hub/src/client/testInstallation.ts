@@ -12,6 +12,7 @@ import {
   Redacted,
   Schema,
   Stream,
+  SubscriptionRef,
 } from "effect";
 import { HttpRouter, HttpServer } from "effect/http";
 import { RpcTest } from "effect/rpc";
@@ -56,6 +57,7 @@ import { testHubConfig } from "../testHubConfig.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
 import { ClientServer } from "./clientServer.ts";
 
+import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
 import type { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ActivityFilter } from "@fleetfrog/protocol/domain/activity";
 import type { Role } from "@fleetfrog/protocol/domain/user";
@@ -230,6 +232,37 @@ function* serveInstallation(
     };
   });
 
+  const openPage = Effect.fnUntraced(function* (cookie: string) {
+    const heard = yield* SubscriptionRef.make<ReadonlyArray<ChangeTopic>>([]);
+
+    yield* dashboard.WatchChanges(undefined, { headers: { cookie } }).pipe(
+      Stream.runForEach((topics) => SubscriptionRef.update(heard, (all) => [...all, ...topics])),
+      Effect.forkScoped,
+    );
+
+    const hears = Effect.fnUntraced(function* <E, R>(
+      topic: ChangeTopic,
+      change: Effect.Effect<unknown, E, R>,
+    ) {
+      const { length } = yield* SubscriptionRef.get(heard);
+      yield* change;
+
+      yield* SubscriptionRef.changes(heard).pipe(
+        Stream.filter((all) => all.slice(length).includes(topic)),
+        Stream.runHead,
+        Effect.timeout("5 seconds"),
+      );
+    });
+
+    yield* hears("clients", grant(cookie, "read")).pipe(
+      Effect.timeout("200 millis"),
+      Effect.retry({ times: 20 }),
+      Effect.andThen(Effect.sleep("1200 millis")),
+    );
+
+    return { hears, heard: SubscriptionRef.get(heard) };
+  });
+
   const setSessionAccess = Effect.fnUntraced(function* (
     cookie: string,
     id: string,
@@ -255,6 +288,7 @@ function* serveInstallation(
     rpc,
     post,
     dashboard,
+    openPage,
     pairing,
     readActivity,
     auth: Context.get(context, AuthSettingsStore),

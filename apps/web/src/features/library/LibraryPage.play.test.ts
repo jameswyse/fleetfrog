@@ -438,7 +438,7 @@ test(
       yield* TestHost.settle;
 
       yield* Ref.set(hub.items, orchardItems);
-      yield* TestClock.adjust("30 seconds");
+      yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       yield* play.expect(link("Connector lid")).toExist();
       assert.equal(play.root.all(link("Site photos")).length, 1);
