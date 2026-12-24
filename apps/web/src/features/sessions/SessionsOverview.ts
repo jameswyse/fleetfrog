@@ -62,7 +62,7 @@ import {
   TypedText,
 } from "./sessionQueries.ts";
 import { sessionTableColumns } from "./sessionRow.ts";
-import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
+import { arrangeRows, HeldRows, keepHeld, loadedRows } from "./sessionRows.ts";
 import { describeCounts, describeSearched, sessionFilter, shownGroup } from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
@@ -199,18 +199,12 @@ export const SessionsOverview = Html.component({
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       RequestedMore: ($) => $.loadMore("sessions"),
-      Read: ($, { refused }) => {
-        const listing = listArgs(settled($.props, $.queries.typed), $.queries);
-        const list = loadedValue($.queries.sessions);
-
-        return listing === undefined || list === null
-          ? $.evolve({ refused })
-          : $.evolve({ refused, held: (held) => holdRows(held, listing, list) });
-      },
+      Read: ($, { refused }) =>
+        $.evolve({ refused, held: (held) => keepHeld(held, loadedRows($)) }),
       Refined: ($) => $.evolve({ refined: true }),
       RequestedLatest: ($) =>
-        $.evolve({ held: null }).run(HtmlCommand.focus(firstDay, () => Component.noop)),
-      Returned: ($) => $.evolve({ held: null }),
+        $.evolve({ held: loadedRows($) }).run(HtmlCommand.focus(firstDay, () => Component.noop)),
+      Returned: ($) => $.evolve({ held: loadedRows($) }),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
     subscriptions: ({ props }) => [
@@ -304,7 +298,7 @@ export const SessionsOverview = Html.component({
       const { sections, outdated } =
         list === null || day === null
           ? { sections: [], outdated: false }
-          : arrangeRows(held?.sessions ?? list.pages[0]?.sessions ?? [], list, view.order, day);
+          : arrangeRows(held, list, held?.listing.order ?? view.order, day);
 
       return page.children(
         OverviewToolbar(h, {

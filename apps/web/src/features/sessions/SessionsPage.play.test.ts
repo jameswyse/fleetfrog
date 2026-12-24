@@ -773,6 +773,9 @@ test(
       yield* play.expect(button("Show latest")).toBeAbsent();
 
       yield* hub.continueAt(pumpSession, "2026-09-01T06:00:00.000Z");
+      yield* pass("30 seconds");
+      assert.match(listedTitles(), lidFirst);
+
       yield* TestHost.setVisible(false);
       yield* pass("30 seconds");
       yield* TestHost.setVisible(true);

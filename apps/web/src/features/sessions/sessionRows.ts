@@ -1,13 +1,13 @@
 import { Equal, Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 
 import { SessionList } from "@fleetfrog/protocol/domain/history";
 
+import { listArgs, settled } from "./sessionList.ts";
 import { ListedBy, type Day } from "./sessionQueries.ts";
 import { dayOf } from "./sessionsView.ts";
 
 import type { ListedSession, SessionOrder } from "@fleetfrog/protocol/domain/history";
-
-type Listing = typeof ListedBy.Type;
 
 interface LoadedList {
   readonly pages: ReadonlyArray<typeof SessionList.Type>;
@@ -20,10 +20,30 @@ export const HeldRows = Schema.Struct({
 });
 type HeldRows = typeof HeldRows.Type;
 
-export function holdRows(held: HeldRows | null, listing: Listing, { pages }: LoadedList) {
-  return held !== null && held.sessions.length > 0 && Equal.equals(held.listing, listing)
+export function loadedRows({
+  props,
+  queries,
+}: {
+  readonly props: Parameters<typeof settled>[0];
+  readonly queries: Parameters<typeof listArgs>[1] & {
+    readonly typed: Parameters<typeof settled>[1];
+    readonly sessions: AsyncResult.AsyncResult<LoadedList, unknown>;
+  };
+}): HeldRows | null {
+  const { typed, sessions } = queries;
+  const listing = listArgs(settled(props, typed), queries);
+
+  return listing === undefined || !AsyncResult.isSuccess(sessions) || sessions.waiting
+    ? null
+    : { listing, sessions: sessions.value.pages[0]?.sessions ?? [] };
+}
+
+export function keepHeld(held: HeldRows | null, loaded: HeldRows | null) {
+  return held !== null &&
+    held.sessions.length > 0 &&
+    (loaded === null || Equal.equals(held.listing, loaded.listing))
     ? held
-    : { listing, sessions: pages[0]?.sessions ?? [] };
+    : loaded;
 }
 
 const orderedAt = ({ startedAt, activeAt }: ListedSession, order: SessionOrder) =>
@@ -43,12 +63,13 @@ const places = (sections: ReturnType<typeof byDay>) =>
   sections.map(({ date, items }) => ({ date, items: items.map((item) => item.conversation) }));
 
 export function arrangeRows(
-  held: ReadonlyArray<ListedSession>,
+  rows: HeldRows | null,
   { pages, items }: LoadedList,
   order: SessionOrder,
   day: Day,
 ) {
   const [first] = pages;
+  const held = rows?.sessions ?? first?.sessions ?? [];
   const latest = new Map(items.map((item) => [item.conversation, item]));
   const placed = new Set(held.map(({ conversation }) => conversation));
 
