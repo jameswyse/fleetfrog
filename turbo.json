@@ -90,6 +90,7 @@
     },
     "//#format:check:root": {
       "inputs": [
+        "$TURBO_ROOT$/.changeset/*",
         "$TURBO_ROOT$/.editorconfig",
         "$TURBO_ROOT$/*.md",
         "$TURBO_ROOT$/docs/**",
@@ -108,8 +109,7 @@
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/.vscode/**",
         "$TURBO_ROOT$/tests/**",
-        "$TURBO_ROOT$/e2e.config.ts",
-        "$TURBO_ROOT$/package.json"
+        "$TURBO_ROOT$/e2e.config.ts"
       ],
       "outputLogs": "errors-only",
       "outputs": []
@@ -120,12 +120,14 @@
       "outputLogs": "errors-only"
     },
     "//#lint:root": {
+      "dependsOn": ["@fleetfrog/hub#transit"],
       "inputs": [
         "$TURBO_ROOT$/tools/**",
         "$TURBO_ROOT$/scripts/**",
         "$TURBO_ROOT$/tsconfig.json",
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json",
+        "$TURBO_ROOT$/tsconfig.tooling.json",
         "$TURBO_ROOT$/oxfmt.config.ts",
         "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/tests/**",
@@ -136,11 +138,14 @@
       "outputs": []
     },
     "//#typecheck:tooling": {
+      "dependsOn": ["@fleetfrog/hub#transit"],
       "inputs": [
         "$TURBO_ROOT$/tools/**",
         "$TURBO_ROOT$/tsconfig.base.json",
         "$TURBO_ROOT$/tsconfig.node.json",
         "$TURBO_ROOT$/tsconfig.tooling.json",
+        "$TURBO_ROOT$/oxfmt.config.ts",
+        "$TURBO_ROOT$/oxlint.config.ts",
         "$TURBO_ROOT$/tests/**",
         "$TURBO_ROOT$/e2e.config.ts",
         "$TURBO_ROOT$/package.json"
