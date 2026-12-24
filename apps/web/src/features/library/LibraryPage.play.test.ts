@@ -418,20 +418,21 @@ test(
   "a list that couldn't refresh catches up by itself soon after the hub can answer again",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub } = yield* openPage(AppRoute.Library());
-      const problem = Locator.text("Couldn’t refresh the Library.");
-      assert.equal(play.root.query(problem), undefined);
+      const { play, hub } = yield* openPage(AppRoute.Library(), {
+        items: orchardItems.slice(1),
+      });
 
       yield* TestHost.setVisible(false);
+      yield* Ref.set(hub.items, orchardItems);
       yield* Ref.set(hub.interrupted, true);
       yield* TestHost.setVisible(true);
       yield* TestHost.settle;
-      assert(play.root.query(problem));
+      assert.equal(play.root.query(link("Connector lid")), undefined);
 
       yield* Ref.set(hub.interrupted, false);
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
-      assert.equal(play.root.query(problem), undefined);
+      assert(play.root.query(link("Connector lid")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -477,10 +478,12 @@ test(
       yield* play.click(button("Show more items"));
       yield* TestHost.settle;
       yield* play.expect(link("Site photos")).toExist();
-      yield* TestClock.adjust("30 seconds");
-      yield* TestHost.settle;
 
       yield* Ref.set(hub.items, orchardItems);
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      assert.equal(play.root.query(link("Connector lid")), undefined);
+
       yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       yield* play.expect(link("Connector lid")).toExist();
@@ -499,7 +502,7 @@ test(
       yield* TestHost.settle;
       const searches = () => hub.listed.filter(({ text }) => text === "pump").length;
       assert.equal(searches(), 1);
-      yield* TestClock.adjust("90 seconds");
+      yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
       assert.equal(searches(), 1);
     }).pipe(Effect.provide(TestHost.layer())),
