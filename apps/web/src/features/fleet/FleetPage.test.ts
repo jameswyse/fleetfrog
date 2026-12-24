@@ -36,6 +36,18 @@ test(
 );
 
 test(
+  "an old agent the hub can't update is out of date, without an update on offer",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet(), owner: null });
+
+      yield* play.expect(Locator.text("Agent out of date")).toExist();
+      assert.equal(play.root.query(Locator.text("Agent update available")), undefined);
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [offline] }))))),
+  ),
+);
+
+test(
   "the fleet follows disconnects and reconnects",
   testEffect(() =>
     Effect.gen(function* () {

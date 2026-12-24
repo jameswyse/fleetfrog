@@ -244,7 +244,7 @@ const batch: ActionBatch = {
 const result = HtmlLocator.role("dialog", { name: "Fetch every repository in Homelab" });
 
 const slowFetch = Effect.fnUntraced(function* (started: Partial<ActionBatch> = {}) {
-  const app = yield* dashboard(AppRoute.Repositories(), signedIn("user"));
+  const app = yield* dashboard(AppRoute.Repositories(), signedIn("admin"));
   const active = { ...batch, ...started };
   yield* SubscriptionRef.update(app.runs, (r) => ({ ...r, activeBatches: [active] }));
   yield* app.settle;
@@ -323,6 +323,53 @@ test(
     }),
   ),
 );
+
+test(
+  "opening Settings from the navigation keeps the results on their way and already shown",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, router, settle, finish } = yield* slowFetch();
+      const link = play.root.get(HtmlLocator.role("link", { name: "Settings" }));
+      const openSettings = router.navigate(String(link.attrs?.href)).pipe(Effect.andThen(settle));
+
+      yield* openSettings;
+      yield* finish({ Failed: 3 });
+      yield* play.expect(result).toExist();
+
+      yield* router.navigate(AppRoute.Account.href());
+      yield* settle;
+      yield* openSettings;
+      assert.equal(play.root.get(result).attrs?.["data-ending-style"], undefined);
+    }),
+  ),
+);
+
+for (const { where, route, shown } of [
+  { where: "Running, which drops it", route: AppRoute.Running({ search: {} }), shown: true },
+  {
+    where: "a filtered audit log, which may leave it out",
+    route: AppRoute.AuditLog({ search: { outcomes: ["Cancelled"] } }),
+    shown: true,
+  },
+  {
+    where: "the audit log, which lists it",
+    route: AppRoute.AuditLog({ search: {} }),
+    shown: false,
+  },
+]) {
+  test(
+    `a result ${shown ? "reaches" : "isn't repeated to"} someone on ${where}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, router, settle, finish } = yield* slowFetch();
+        yield* router.navigate(AppRoute.print(route));
+        yield* settle;
+        yield* finish({ Failed: 3 });
+        assert.equal(play.root.query(result) !== undefined, shown);
+      }),
+    ),
+  );
+}
 
 for (const [who, requestedBy] of [
   ["another person", { userId: UserId.make(crypto.randomUUID()), name: "Grace" }],

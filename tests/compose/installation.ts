@@ -44,6 +44,8 @@ function installation({
     `services:
   hub:
     image: ${image}
+    environment:
+      FLEETFROG_CHECK_FOR_RELEASES: "false"
     ports: !override
       - "127.0.0.1:${ports.dashboard}:7420"
       - "127.0.0.1:${ports.agents}:7421"

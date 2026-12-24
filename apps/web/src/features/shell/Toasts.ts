@@ -23,14 +23,20 @@ function toastIcon<M>(h: Html.H<M>, type: string | undefined) {
 }
 
 function toastAction<M>(h: Html.H<M>, { id, type }: ToastItem, onReload: M) {
-  if (type === "reload") {
-    return Button(h, { size: "compact", onPress: onReload }).children("Reload");
+  switch (type) {
+    case "reload":
+      return Button(h, { size: "compact", onPress: onReload }).children("Reload");
+    case "done":
+    case "problem":
+      return forwardLink(
+        h,
+        AppRoute.AuditLog.href({ search: { batch: BatchId.make(id) } }),
+        "See details",
+      );
+    case undefined:
+    default:
+      return false;
   }
-
-  return (
-    type !== "error" &&
-    forwardLink(h, AppRoute.AuditLog.href({ search: { batch: BatchId.make(id) } }), "See details")
-  );
 }
 
 export function Toasts<M>(

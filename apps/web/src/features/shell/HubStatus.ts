@@ -132,6 +132,7 @@ export const HubStatus = Html.component({
       const [first] = notices;
       const others = notices.length - 1;
       const shown = first?.label ?? label;
+      const summary = shown + (others > 0 ? `, and ${others} more` : "");
       const shownTone = first === undefined ? tone : noticeTones[first.tone];
 
       const explanation: ReadonlyArray<View.Children<Message, never>[number]> =
@@ -144,72 +145,73 @@ export const HubStatus = Html.component({
                 : [" Last updated ", RelativeTime(h, { props: { at: stale } }), "."]),
             ];
 
-      return h.div
-        .attr("role", "status")
-        .class("relative min-w-0")
-        .children(
-          Menu(h, {
-            key: "status",
-            label: shown + (others > 0 ? `, and ${others} more` : ""),
-            open,
-            onOpenChange: (next) => Message.ChangedMenu({ open: next }),
-            triggerClass:
-              "flex h-10 min-w-10 max-w-full items-center justify-center gap-2 rounded-md px-2 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink",
-            trigger: [
-              h.span
-                .key(status)
-                .class(
-                  "flex min-w-0 items-center gap-2 " +
-                    (status === "Connecting" ? "appears-late" : ""),
-                )
-                .children(
-                  notices.length > 0 &&
-                    h.span
-                      .attr("aria-hidden", "true")
-                      .class(
-                        "grid size-5 place-items-center rounded-full border border-current text-xs font-semibold tabular-nums lg:hidden " +
-                          shownTone,
-                      )
-                      .children(String(notices.length)),
+      return h.div.class("relative min-w-0").children(
+        h.span
+          .attr("role", "status")
+          .class("sr-only")
+          .children(details === null ? summary : `${label}. ${details}`),
+        Menu(h, {
+          key: "status",
+          label: summary,
+          open,
+          onOpenChange: (next) => Message.ChangedMenu({ open: next }),
+          triggerClass:
+            "flex h-10 min-w-10 max-w-full items-center justify-center gap-2 rounded-md px-2 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink",
+          trigger: [
+            h.span
+              .key(status)
+              .class(
+                "flex min-w-0 items-center gap-2 " +
+                  (status === "Connecting" ? "appears-late" : ""),
+              )
+              .children(
+                notices.length > 0 &&
                   h.span
                     .attr("aria-hidden", "true")
                     .class(
-                      `size-2 shrink-0 rounded-full bg-current ${first || icon || status === "Connecting" ? "max-lg:hidden" : ""} ${shownTone}`,
-                    ),
-                  status === "Connecting" && Spinner(h, "lg:hidden", "size-4"),
-                  icon && Icon(h, icon, "size-5 lg:hidden " + tone),
-                  h.span.class("max-lg:sr-only lg:truncate").children(shown),
-                  others > 0 &&
-                    h.span
-                      .attr("aria-hidden", "true")
-                      .class("shrink-0 tabular-nums max-lg:hidden")
-                      .children(`+${others}`),
-                ),
-            ],
-            content:
-              notices.length > 0
-                ? [h.ul.children(notices.map((notice) => noticeRow(h, notice)))]
-                : [
-                    h.p
-                      .class("px-3 py-2 text-sm")
-                      .children(...(explanation.length > 0 ? explanation : [nothingToShow])),
-                  ],
-          }),
-          explanation.length > 0 &&
-            h.div
-              .class(
-                "pointer-events-none absolute -end-12 z-[5] mt-2.5 w-52 sm:w-64 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-xl transition-[opacity,visibility] duration-150 " +
-                  (announcing && !open ? "visible opacity-100" : "invisible opacity-0"),
-              )
-              .children(
+                      "grid size-5 place-items-center rounded-full border border-current text-xs font-semibold tabular-nums lg:hidden " +
+                        shownTone,
+                    )
+                    .children(String(notices.length)),
                 h.span
                   .attr("aria-hidden", "true")
                   .class(
-                    "absolute -top-[5px] end-[62px] size-2 rotate-45 border-s border-t border-line bg-surface",
+                    `size-2 shrink-0 rounded-full bg-current ${first || icon || status === "Connecting" ? "max-lg:hidden" : ""} ${shownTone}`,
                   ),
-                ...explanation,
+                status === "Connecting" && Spinner(h, "lg:hidden", "size-4"),
+                icon && Icon(h, icon, "size-5 lg:hidden " + tone),
+                h.span.class("max-lg:sr-only lg:truncate").children(shown),
+                others > 0 &&
+                  h.span
+                    .attr("aria-hidden", "true")
+                    .class("shrink-0 tabular-nums max-lg:hidden")
+                    .children(`+${others}`),
               ),
-        );
+          ],
+          content:
+            notices.length > 0
+              ? [h.ul.children(notices.map((notice) => noticeRow(h, notice)))]
+              : [
+                  h.p
+                    .class("px-3 py-2 text-sm")
+                    .children(...(explanation.length > 0 ? explanation : [nothingToShow])),
+                ],
+        }),
+        explanation.length > 0 &&
+          h.div
+            .class(
+              "pointer-events-none absolute -end-12 z-[5] mt-2.5 w-52 sm:w-64 rounded-lg border border-line bg-surface px-3 py-2 text-sm text-ink shadow-xl transition-[opacity,visibility] duration-150 " +
+                (announcing && !open ? "visible opacity-100" : "invisible opacity-0"),
+            )
+            .children(
+              h.span
+                .attr("aria-hidden", "true")
+                .class(
+                  "absolute -top-[5px] end-[62px] size-2 rotate-45 border-s border-t border-line bg-surface",
+                ),
+              ...explanation,
+            ),
+      );
     },
   })
   .pipe(Component.provide(Now.layer));

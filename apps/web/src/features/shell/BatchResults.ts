@@ -10,6 +10,7 @@ import { ActionBatch, BatchId, type Actor } from "@fleetfrog/protocol/domain/act
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { describeBatch, describeCounts } from "../actions/actionCopy.ts";
+import { isFiltered } from "../settings/auditLog/auditLogFilter.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedActiveBatches: { active: Schema.Array(ActionBatch) },
@@ -44,9 +45,18 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
 const startedBy = (userId: UserId | null, by: Actor) =>
   by === null ? userId === null : by.userId === userId && by.viaClient === undefined;
 
-const showsResults = (route: AppRoute) => route._tag === "AuditLog" || route._tag === "Running";
-
 const Started = Schema.Struct({ id: BatchId, page: Schema.String });
+
+function showsResult(route: AppRoute, { id, page }: typeof Started.Type) {
+  if (route._tag !== "Running" && route._tag !== "AuditLog") {
+    return AppRoute.printPath(route) === page;
+  }
+
+  const listsEverything =
+    route._tag === "AuditLog" && !isFiltered(route.search) && route.search.before === undefined;
+
+  return listsEverything || route.search.batch === id;
+}
 
 export const BatchResults = Html.component({
   name: "BatchResults",
@@ -83,7 +93,7 @@ export const BatchResults = Html.component({
 
         return $.set([...$.model.filter(isActive), ...added.map(({ id }) => ({ id, page }))]).run(
           ...finished
-            .filter((started) => started.page !== page && !showsResults(route))
+            .filter((started) => !showsResult(route, started))
             .map(({ id }) => ReadResult.make({ batchId: id })),
         );
       },
@@ -112,7 +122,8 @@ export const BatchResults = Html.component({
       ChangedPage: ($) => {
         const { route } = $.props;
 
-        return showsResults(route) && route.search.batch !== undefined
+        return (route._tag === "AuditLog" || route._tag === "Running") &&
+          route.search.batch !== undefined
           ? $.send(ToastProvider, { _tag: "RequestedClose", id: route.search.batch })
           : $.model;
       },

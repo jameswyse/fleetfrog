@@ -204,13 +204,15 @@ export function describeAgentUpdate(machine: Machine, hubVersion: string) {
     return null;
   }
 
-  if (machine.update === null) {
-    return { label: "Agent update available", tone: "changes" } as const;
+  if (machine.update !== null) {
+    return machine.update._tag === "Updating"
+      ? ({ state: "updating", label: "Updating agent", tone: "sync" } as const)
+      : ({ state: "failed", label: "Agent update failed", tone: "danger" } as const);
   }
 
-  return machine.update._tag === "Updating"
-    ? ({ label: "Updating agent", tone: "sync" } as const)
-    : ({ label: "Agent update failed", tone: "danger" } as const);
+  return canUpdateAgent(machine, hubVersion)
+    ? ({ state: "available", label: "Agent update available", tone: "changes" } as const)
+    : ({ state: "blocked", label: "Agent out of date", tone: "changes" } as const);
 }
 
 export const UpdateAllAgents = Html.component({

@@ -101,8 +101,8 @@ If you lose the files, you can [get them back from a backup](backups.md#restore-
 
 ## Turn off the check for new versions
 
-Once a day, the hub asks GitHub for the latest version of FleetFrog so it can tell admins about it. It sends nothing about your hub. To turn this off, add this to `.env`, then run `docker compose up -d --wait`:
+Once a day, the hub asks GitHub for the latest version of FleetFrog so it can tell admins about it. It sends nothing about your hub. To turn this off, add this to the hub's `environment` in `compose.yaml`, then run `docker compose up -d --wait`:
 
-```sh
-FLEETFROG_CHECK_FOR_RELEASES=false
+```yaml
+FLEETFROG_CHECK_FOR_RELEASES: "false"
 ```

@@ -76,19 +76,20 @@ export class ReleaseCheck extends Context.Service<
       const check = Effect.gen(function* () {
         const checkedAt = yield* DateTime.now;
 
-        yield* fetchLatest.pipe(
-          Effect.flatMap((version) => SubscriptionRef.set(latest, version)),
-          Effect.catch((error) => Effect.logDebug("Couldn't check for a new release.", error)),
-        );
+        const save = (version: string | null) =>
+          Schema.encodeEffect(LastCheck)({ checkedAt, latest: version }).pipe(
+            Effect.flatMap((checked) => fs.writeFileString(file, checked)),
+          );
 
-        const checked = yield* Schema.encodeEffect(LastCheck)({
-          checkedAt,
-          latest: yield* SubscriptionRef.get(latest),
-        });
-
-        yield* fs.writeFileString(file, checked);
+        yield* save(yield* SubscriptionRef.get(latest));
+        const version = yield* fetchLatest;
+        yield* SubscriptionRef.set(latest, version);
+        yield* save(version);
       }).pipe(
-        Effect.catch((error) => Effect.logWarning("Couldn't save the release check.", error)),
+        Effect.catchTag("PlatformError", (error) =>
+          Effect.logWarning("Couldn't save the release check.", error),
+        ),
+        Effect.catch((error) => Effect.logDebug("Couldn't check for a new release.", error)),
       );
 
       const sinceLast =

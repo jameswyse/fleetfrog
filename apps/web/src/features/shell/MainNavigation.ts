@@ -3,10 +3,17 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ChevronDown } from "lucide";
 
+import { settingsPage } from "#/app/redirectFor.ts";
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { Role } from "@fleetfrog/protocol/domain/user";
+
+interface Section {
+  readonly href: string;
+  readonly label: string;
+  readonly within?: string;
+}
 
 const Message = UiSchema.TaggedEnum({ ChangedMenu: { open: Schema.Boolean } });
 
@@ -26,34 +33,38 @@ export const MainNavigation = Html.component({
     const path = AppRoute.printPath(route);
     const signedIn = account !== "Open";
 
-    const isCurrent = (href: string) => path === href || path.startsWith(href + "/");
+    const isCurrent = ({ href, within = href }: Section) =>
+      path === within || path.startsWith(within + "/");
 
-    const sections = [
+    const sections: ReadonlyArray<Section> = [
       account !== "user" && { href: AppRoute.Fleet.href(), label: "Fleet" },
       signedIn && { href: AppRoute.Projects.href(), label: "Projects" },
       { href: AppRoute.Repositories.href(), label: "Repos" },
       signedIn && { href: AppRoute.Library.href(), label: "Library" },
       signedIn && { href: AppRoute.Sessions.href(), label: "Sessions" },
       signedIn && { href: AppRoute.Usage.href(), label: "Usage" },
-      { href: AppRoute.Settings.href(), label: "Settings" },
+      { href: settingsPage(account), within: AppRoute.Settings.href(), label: "Settings" },
     ].filter((section) => section !== false);
 
     const nav = (listClass: string, linkClass: string) =>
       h.nav.attr("aria-label", "Main").children(
         h.ul.class(listClass).children(
-          sections.map(({ href, label }) =>
-            h.li.key(href).children(
+          sections.map((section) =>
+            h.li.key(section.label).children(
               h.a
-                .attrs({ href, "aria-current": isCurrent(href) ? "page" : undefined })
+                .attrs({
+                  href: section.href,
+                  "aria-current": isCurrent(section) ? "page" : undefined,
+                })
                 .on("click", Message.ChangedMenu({ open: false }))
                 .class(linkClass)
-                .children(label),
+                .children(section.label),
             ),
           ),
         ),
       );
 
-    const shown = sections.find(({ href }) => isCurrent(href))?.label;
+    const shown = sections.find(isCurrent)?.label;
 
     return h.div.class("min-w-0 md:shrink-0").children(
       h.div

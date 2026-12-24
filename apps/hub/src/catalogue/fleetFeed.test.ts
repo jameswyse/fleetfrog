@@ -1,7 +1,8 @@
 import path from "node:path";
 
 import { NodeFileSystem } from "@effect/platform-node";
-import { DateTime, Effect, FileSystem, Layer } from "effect";
+import { Effect, FileSystem, Layer, Stream } from "effect";
+import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -10,33 +11,42 @@ import { HubServices } from "../hubServices.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { FleetFeed } from "./fleetFeed.ts";
 
-for (const { latest, shown } of [
-  { latest: "999.0.0", shown: "999.0.0" },
-  { latest: "0.0.1", shown: null },
-]) {
-  test(
-    `a hub that knows of release ${latest} reports ${shown ?? "nothing newer"}`,
-    liveEffect(() =>
-      Effect.gen(function* () {
-        const fs = yield* FileSystem.FileSystem;
-        const dataDirectory = yield* fs.makeTempDirectoryScoped();
-        const checkedAt = DateTime.formatIso(yield* DateTime.now);
+test(
+  "an open dashboard hears of a newer release when the check finds it, and never of an older one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dataDirectory = yield* fs.makeTempDirectoryScoped();
+      const github = Promise.withResolvers<Response>();
 
-        yield* fs.writeFileString(
-          path.join(dataDirectory, "release-check.json"),
-          JSON.stringify({ checkedAt, latest }),
-        );
+      yield* fs.writeFileString(
+        path.join(dataDirectory, "release-check.json"),
+        JSON.stringify({ checkedAt: "2026-01-01T00:00:00.000Z", latest: "0.0.1" }),
+      );
 
-        const { newerVersion } = yield* FleetFeed.use(({ current }) => current).pipe(
-          Effect.provide(
-            HubServices.pipe(
-              Layer.provide(testHubConfig({ dataDirectory, demo: true, checkForReleases: true })),
-            ),
+      const services = HubServices.pipe(
+        Layer.provide([
+          testHubConfig({ dataDirectory, demo: true, checkForReleases: true }),
+          Layer.succeed(FetchHttpClient.Fetch, () => github.promise),
+        ]),
+      );
+
+      const versions = yield* Effect.gen(function* () {
+        const feed = yield* FleetFeed;
+
+        return yield* feed.changesFor("admin").pipe(
+          Stream.map(({ newerVersion }) => newerVersion),
+          Stream.debounce("300 millis"),
+          Stream.tap(() =>
+            Effect.sync(() => github.resolve(Response.json({ tag_name: "v999.0.0" }))),
           ),
+          Stream.takeUntil((version) => version !== null),
+          Stream.runCollect,
         );
+      }).pipe(Effect.provide(services));
 
-        assert.equal(newerVersion, shown);
-      }).pipe(Effect.provide(NodeFileSystem.layer)),
-    ),
-  );
-}
+      assert.equal(versions.at(0), null);
+      assert.equal(versions.at(-1), "999.0.0");
+    }).pipe(Effect.scoped, Effect.provide(NodeFileSystem.layer)),
+  ),
+);

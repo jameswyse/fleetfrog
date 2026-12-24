@@ -93,7 +93,7 @@ export const AppShell = Html.component({
       const withSidebar = besideSettingsMenu(route);
 
       return ToastProvider(h, {
-        props: { timeout: 8000, swipeDirections: ["right"] },
+        props: { timeout: 8000 },
         view: (toasts) => {
           const body = page(h, route, user, pageRevision);
 

@@ -15,11 +15,12 @@ const setUp = Effect.gen(function* () {
   const fs = yield* FileSystem.FileSystem;
   const dataDirectory = yield* fs.makeTempDirectoryScoped();
   const requests = yield* Queue.unbounded<HttpClientRequest.HttpClientRequest>();
-  let respond = () => Response.json({ tag_name: "v1.2.0" });
+  let respond = Effect.sync(() => Response.json({ tag_name: "v1.2.0" }));
 
   const client = HttpClient.make((request) =>
     Queue.offer(requests, request).pipe(
-      Effect.andThen(Effect.sync(() => HttpClientResponse.fromWeb(request, respond()))),
+      Effect.andThen(Effect.suspend(() => respond)),
+      Effect.map((response) => HttpClientResponse.fromWeb(request, response)),
     ),
   );
 
@@ -43,7 +44,7 @@ const setUp = Effect.gen(function* () {
     requests,
     start,
     saved,
-    answer: (next: () => Response) => {
+    answer: (next: Effect.Effect<Response>) => {
       respond = next;
     },
   };
@@ -64,7 +65,7 @@ test(
       assert.equal(yield* Queue.size(requests), 1);
 
       yield* TestClock.adjust("23 hours");
-      answer(() => Response.json({ tag_name: "v1.3.0" }));
+      answer(Effect.sync(() => Response.json({ tag_name: "v1.3.0" })));
 
       const { latest } = yield* start();
       yield* TestClock.adjust("59 minutes");
@@ -86,14 +87,33 @@ test(
       const { latest } = yield* start();
       yield* saved("1.2.0");
 
-      answer(() => new Response("rate limited", { status: 403 }));
+      yield* Queue.take(requests);
+
+      answer(Effect.sync(() => new Response("rate limited", { status: 403 })));
       yield* TestClock.adjust("24 hours");
-      yield* saved("1970-01-02");
-      assert.equal(yield* SubscriptionRef.get(latest), "1.2.0");
-      assert.equal(yield* Queue.size(requests), 2);
+      yield* Queue.take(requests);
 
       yield* TestClock.adjust("23 hours");
-      assert.equal(yield* Queue.size(requests), 2);
+      assert.equal(yield* SubscriptionRef.get(latest), "1.2.0");
+      assert.equal(yield* Queue.size(requests), 0);
+    }).pipe(Effect.scoped),
+  ),
+);
+
+test(
+  "a hub that restarts before GitHub answers waits a day before asking again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, start, answer } = yield* setUp;
+      answer(Effect.never);
+
+      yield* Effect.scoped(Effect.andThen(start(), Queue.take(requests)));
+
+      yield* start();
+      yield* TestClock.adjust("23 hours");
+      assert.equal(yield* Queue.size(requests), 0);
+      yield* TestClock.adjust("1 hour");
+      yield* Queue.take(requests);
     }).pipe(Effect.scoped),
   ),
 );
