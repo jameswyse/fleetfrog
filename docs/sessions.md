@@ -33,11 +33,11 @@ Before anything leaves the computer, the FleetFrog agent removes passwords, toke
 
 ## Choose what to collect
 
-Admins can turn each tool on or off for each machine in **Settings › Sessions**. To stop collecting from a machine altogether, turn off [**Agent sessions**](fleet.md#choose-what-each-machine-is-used-for) in its settings. Either way, sessions already collected stay.
+Admins can turn each tool on or off for each machine in **Settings › Sessions**. Turning one off keeps the sessions already collected.
 
 ### Keep sessions on a machine
 
-To have a computer refuse to send any sessions, whatever the hub asks for, run this on it:
+To stop a computer from sending any sessions, run this on it:
 
 ```sh
 fleetfrog deny sessions

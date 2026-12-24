@@ -50,9 +50,10 @@ export const AgentHandlers = AgentRpcs.toLayer(
           yield* ScanReport.match(report, {
             Discovery: Effect.fnUntraced(
               function* ({ checkouts: inventory, roots, completedAt }) {
-                const { features } = yield* machines.find(id);
+                const { discoveryRoots, archiveFolder } = yield* machines.find(id);
+                const hasFolders = discoveryRoots.length > 0 || archiveFolder !== null;
 
-                if (!features.repositories) {
+                if (roots.length === 0 && hasFolders) {
                   return;
                 }
 

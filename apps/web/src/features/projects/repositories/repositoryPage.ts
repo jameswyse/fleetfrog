@@ -196,7 +196,7 @@ export function repositoryPage<M>(
     machine === undefined
       ? h.p
           .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
-          .children("That machine is no longer in the fleet. Choose another.")
+          .children("That copy isn't available. Choose another.")
       : h.section
           .attr("aria-label", `${title} on ${machineLabel(machine)}`)
           .class("flex flex-wrap items-start gap-5")

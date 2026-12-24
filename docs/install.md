@@ -38,12 +38,12 @@ Open `http://<hub machine>:7420`, enter the code and choose a password. You're n
 
 ## 3. Add your computers
 
-1. Open **Fleet** and choose **Add machine**. Choose what the computer is for, then **Create pairing code**.
+1. Open **Fleet** and choose **Add machine**. Pick what the computer is for, then choose **Create pairing code**.
 2. Run the command it gives you on the computer you're adding, from the account that owns your repos.
 
 The computer appears in Fleet within a few seconds. [Fleet](fleet.md#add-a-machine) covers what the computer needs and what to do if it doesn't appear.
 
-If **Agent sessions** is on, the agent also sends the hub that computer's coding agent sessions. To have the computer itself refuse, [set that before you add it](sessions.md#keep-sessions-on-a-machine).
+The agent also sends the hub that computer's coding agent sessions, unless you turn off **Agent sessions** when you add it.
 
 ## Next steps
 

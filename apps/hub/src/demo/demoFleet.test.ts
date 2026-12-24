@@ -104,7 +104,8 @@ const fleetWhere = (ready: (fleet: Fleet) => boolean) =>
 const fullyReported = (fleet: Fleet) =>
   fleet.machines.length === demoMachines.length &&
   fleet.machines.every(
-    (machine) => machine.connection._tag === "Online" && machine.lastDiscoveryAt !== null,
+    ({ connection, features, lastDiscoveryAt }) =>
+      connection._tag === "Online" && (!features.repositories || lastDiscoveryAt !== null),
   ) &&
   fleet.repositories.length > 0;
 

@@ -124,7 +124,7 @@ test(
         {
           report: {
             _tag: "Discovery",
-            roots: [],
+            roots: [{ path: "~/Code", status: "Folder" }],
             completedAt: now,
             checkouts: [
               {
@@ -151,6 +151,11 @@ test(
         })),
       );
 
+      const searchedNothing = reports.Report(
+        { report: { _tag: "Discovery", roots: [], completedAt: now, checkouts: [] } },
+        agent,
+      );
+
       const everything = { folders: ["~/Code"], repositories: ["pump"] };
       const repositories = { machineId, feature: "repositories" } as const;
 
@@ -159,11 +164,10 @@ test(
       assert.deepEqual(yield* shown, { folders: [], repositories: [] });
       yield* client.SetMachinePurpose({ machineId, purpose: "development" }, admin);
       assert.deepEqual(yield* shown, { folders: [], repositories: [] });
-      yield* reports.Report(
-        { report: { _tag: "Discovery", roots: [], completedAt: now, checkouts: [] } },
-        agent,
-      );
+      yield* searchedNothing;
       yield* client.SetMachineFeature({ ...repositories, enabled: true }, admin);
+      assert.deepEqual(yield* shown, everything);
+      yield* searchedNothing;
       assert.deepEqual(yield* shown, everything);
     }).pipe(Effect.provide(dashboard)),
   ),

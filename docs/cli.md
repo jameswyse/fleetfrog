@@ -40,7 +40,7 @@ A token can read but not change anything. To let an agent record decisions, repo
 | `fleetfrog-cli --help`                  | Every command                       |
 | `fleetfrog-cli history-sessions --help` | Every option of one command         |
 
-In the output of `machines`, `features` says whether repos and agent sessions are [turned on for the machine](fleet.md#choose-what-each-machine-is-used-for). `usage.disks` lists [the disks the agent reports](fleet.md#choose-which-disk-fleet-shows), and `holdsHome` marks the one with the home folder.
+In the output of `machines`, `usage.disks` lists [the disks the agent reports](fleet.md#choose-which-disk-fleet-shows), and `holdsHome` marks the one with the home folder.
 
 Results are JSON, so you can pass them to a tool such as `jq`. If a command fails, it exits with code 1 and says why on standard error.
 
