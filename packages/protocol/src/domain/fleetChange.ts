@@ -9,7 +9,7 @@ import { RepositoryKey } from "./repositoryIdentity.ts";
 
 import type { FleetMachine, FleetParts, GroupedCheckouts } from "./buildFleet.ts";
 
-const { hubVersion, newerVersion, failedBackup, githubTokenRejected, groups, polling, cleanup } =
+const { hubVersion, newerVersion, failedBackup, rejectedGithubOwners, groups, polling, cleanup } =
   Fleet.fields;
 
 const MachineChange = Schema.Struct({
@@ -26,7 +26,7 @@ export const FleetChange = Schema.Struct({
   groups,
   polling,
   cleanup,
-  githubTokenRejected,
+  rejectedGithubOwners,
   changedPullRequests: Schema.Array(PullRequestReading),
   removedPullRequests: Schema.Array(RepositoryKey),
   changedMachines: Schema.Array(MachineChange),

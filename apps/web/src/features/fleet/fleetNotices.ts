@@ -55,6 +55,8 @@ export type FleetNotice =
   | GithubNotice
   | ReleaseNotice;
 
+const ownerList = new Intl.ListFormat("en-AU", { type: "conjunction" });
+
 const offlineGrace = Duration.toMillis("5 minutes");
 
 const alwaysOn = ({ purpose }: Machine) => purpose !== null && purpose !== "development";
@@ -69,7 +71,7 @@ function offlineForAWhile(machine: Machine, now: number) {
 }
 
 export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNotice> {
-  const { hubVersion, newerVersion, failedBackup, githubTokenRejected, machines } = fleet;
+  const { hubVersion, newerVersion, failedBackup, rejectedGithubOwners, machines } = fleet;
 
   const about = <Kind extends string>(
     concerned: ReadonlyArray<Machine>,
@@ -163,15 +165,21 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       tab: "settings",
       filter: "attention",
     }),
-    ...(githubTokenRejected
+    ...(rejectedGithubOwners.length > 0
       ? [
           {
             kind: "github" as const,
             tone: "danger" as const,
             icon: TriangleAlert,
             label: "GitHub token not accepted",
-            title: "GitHub doesn't accept the token",
-            detail: "Pull requests may be out of date until you replace it.",
+            title:
+              rejectedGithubOwners.length === 1
+                ? `GitHub doesn't accept the token for ${rejectedGithubOwners[0]}`
+                : `GitHub doesn't accept ${rejectedGithubOwners.length} tokens`,
+            detail:
+              rejectedGithubOwners.length === 1
+                ? "Pull requests may be out of date until you replace it."
+                : `Pull requests may be out of date until you replace the tokens for ${ownerList.format(rejectedGithubOwners)}.`,
             href: AppRoute.GithubSettings.href(),
           },
         ]

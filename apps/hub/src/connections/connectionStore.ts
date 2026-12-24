@@ -8,7 +8,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 export interface ConnectionStore<Connection> {
   readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
   readonly save: <E, R>(
-    next: Connection | null,
+    change: (previous: Connection | null) => Connection | null,
     recordChange: (previous: Connection | null) => Effect.Effect<void, E, R>,
   ) => Effect.Effect<void, E | StorageError, R>;
 }
@@ -36,13 +36,14 @@ export const makeConnectionStore = <Connection extends object>(
 
     const save = Effect.fn("ConnectionStore.save")(
       <E, R>(
-        next: Connection | null,
+        change: (previous: Connection | null) => Connection | null,
         recordChange: (previous: Connection | null) => Effect.Effect<void, E, R>,
       ) =>
         SubscriptionRef.updateEffect(connection, () =>
           Effect.gen(function* () {
             yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
             const previous = yield* read;
+            const next = change(previous);
             const encoded = next === null ? null : encodeStored(next);
             yield* sql`update settings set ${sql(column)}=${encoded} where id=1`;
             yield* recordChange(previous);

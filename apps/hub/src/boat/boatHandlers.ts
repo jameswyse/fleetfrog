@@ -46,7 +46,7 @@ export const BoatHandlers = BoatRpcs.toLayer(
           );
 
           return yield* store.save(
-            { key },
+            () => ({ key }),
             Effect.fnUntraced(function* () {
               if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
                 return yield* new Forbidden();
@@ -59,7 +59,7 @@ export const BoatHandlers = BoatRpcs.toLayer(
       DisconnectBoat: () =>
         store
           .save(
-            null,
+            () => null,
             Effect.fnUntraced(function* (previous) {
               if (previous !== null) {
                 yield* audit.record({ _tag: "BoatDisconnected" }, yield* dashboardActor);

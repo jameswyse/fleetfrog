@@ -5,6 +5,7 @@ import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub } from "#/rpc/Hub.ts";
+import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -188,7 +189,10 @@ test(
   "a GitHub token that stopped working is reported with the way to replace it",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* status({ machines: [], githubTokenRejected: true });
+      const play = yield* status({
+        machines: [],
+        rejectedGithubOwners: [GithubOwner.make("orchard")],
+      });
 
       yield* play.click(button("GitHub token not accepted"));
       assert.equal(play.root.get(link(/token/)).attrs?.href, "/settings/github");

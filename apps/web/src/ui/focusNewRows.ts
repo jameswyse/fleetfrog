@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Component, Mount } from "effect/ui";
 
-export const rowControls = "li :is(a[href], button)";
+export const rowControls = "li :is(a[href], button), li[tabindex]";
 
 function firstRowAfter(last: HTMLElement | undefined, list: HTMLElement, rows: string) {
   const next = [...list.querySelectorAll<HTMLElement>(rows)].find(

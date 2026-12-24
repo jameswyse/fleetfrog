@@ -109,8 +109,12 @@ export class FleetFeed extends Context.Service<
           newerVersion: latest !== null && compareVersions(latest, hubVersion) > 0 ? latest : null,
           failedBackup: backup.failed,
           machines: new Map(known),
-          pullRequests: new Map([...fromGithub.pullRequests].filter(([key]) => shown.has(key))),
-          githubTokenRejected: fromGithub.failure?.reason === "TokenRejected",
+          pullRequests: new Map(
+            [...fromGithub.repositories].flatMap(([key, { pullRequests }]) =>
+              pullRequests !== null && shown.has(key) ? [[key, pullRequests] as const] : [],
+            ),
+          ),
+          rejectedGithubOwners: fromGithub.rejected.map(({ owner }) => owner),
         };
 
         const partsFor = {

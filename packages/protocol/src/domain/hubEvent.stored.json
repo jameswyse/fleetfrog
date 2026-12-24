@@ -169,6 +169,15 @@
       "_tag": "GithubDisconnected"
     },
     {
+      "_tag": "GithubConnected",
+      "login": "gardener",
+      "owner": "orchard"
+    },
+    {
+      "_tag": "GithubDisconnected",
+      "owner": "orchard"
+    },
+    {
       "_tag": "BoatConnected"
     },
     {
