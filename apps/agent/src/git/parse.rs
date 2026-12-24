@@ -150,8 +150,6 @@ pub fn parse_status(output: &str) -> ParsedStatus {
     }
 }
 
-pub const BRANCH_FORMAT: &str = "%(refname:lstrip=2)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(objectname)%00%(committerdate:iso-strict)%00%(contents:subject)";
-
 /// A local branch with its newest commit, before its reachability from remotes is known.
 pub struct ParsedBranch {
     pub name: String,
@@ -193,34 +191,10 @@ pub fn commit_time(text: &str) -> Utc {
     Utc::parse(text).unwrap_or(Utc::EPOCH)
 }
 
-/// Parses `git for-each-ref refs/heads --format=<BRANCH_FORMAT>`.
-pub fn parse_branches(output: &str) -> Vec<ParsedBranch> {
-    output
-        .split('\n')
-        .filter(|line| !line.is_empty())
-        .map(|line| {
-            let mut fields = line.split('\0');
-            let mut next = || fields.next().unwrap_or("");
-            let (name, upstream, track, sha, committed_at, subject) =
-                (next(), next(), next(), next(), next(), next());
-
-            ParsedBranch {
-                name: name.to_string(),
-                upstream: upstream_from(upstream, track),
-                tip: Commit {
-                    sha: sha.to_string(),
-                    subject: subject.to_string(),
-                    committed_at: commit_time(committed_at),
-                },
-            }
-        })
-        .collect()
-}
-
-/// Reads remote-tracking branches, deleted branches and dropped stashes in one pass.
-pub const REF_FORMAT: &str =
-    "%(refname)%00%(objectname)%00%(symref)%00%(committerdate:iso-strict)%00%(contents:subject)";
-pub const REF_PATTERNS: [&str; 3] = [
+/// Reads branches, remote-tracking branches, deleted branches and dropped stashes in one pass.
+pub const REF_FORMAT: &str = "%(refname)%00%(objectname)%00%(symref)%00%(upstream:short)%00%(upstream:track,nobracket)%00%(committerdate:iso-strict)%00%(contents:subject)";
+pub const REF_PATTERNS: [&str; 4] = [
+    "refs/heads",
     "refs/remotes",
     "refs/fleetfrog/deleted",
     "refs/fleetfrog/stashes",
@@ -228,6 +202,7 @@ pub const REF_PATTERNS: [&str; 3] = [
 
 #[derive(Default)]
 pub struct ParsedRefs {
+    pub branches: Vec<ParsedBranch>,
     /// Every remote-tracking branch with its commit, as `<ref> <sha>`, leaving out symbolic refs.
     pub remote_refs: Vec<String>,
     /// The ref `origin/HEAD` points at, such as `refs/remotes/origin/main`.
@@ -243,11 +218,22 @@ pub fn parse_refs(output: &str) -> ParsedRefs {
     let mut refs = ParsedRefs::default();
 
     for line in output.split('\n') {
-        let fields: Vec<&str> = line.split('\0').collect();
-        let field = |index: usize| fields.get(index).copied().unwrap_or("");
-        let (name, sha, symref, subject) = (field(0), field(1), field(2), field(4));
+        let mut fields = line.split('\0');
+        let mut next = || fields.next().unwrap_or("");
+        let (name, sha, symref, upstream, track, committed_at, subject) =
+            (next(), next(), next(), next(), next(), next(), next());
 
-        if name == "refs/remotes/origin/HEAD" {
+        if let Some(branch) = name.strip_prefix("refs/heads/") {
+            refs.branches.push(ParsedBranch {
+                name: branch.to_string(),
+                upstream: upstream_from(upstream, track),
+                tip: Commit {
+                    sha: sha.to_string(),
+                    subject: subject.to_string(),
+                    committed_at: commit_time(committed_at),
+                },
+            });
+        } else if name == "refs/remotes/origin/HEAD" {
             refs.default_ref = (!symref.is_empty()).then(|| symref.to_string());
         } else if name.starts_with("refs/remotes/") && symref.is_empty() {
             refs.remote_refs.push(format!("{name} {sha}"));
@@ -404,12 +390,15 @@ mod tests {
 
     #[test]
     fn parses_branches_and_refs() {
-        let branches = parse_branches(
-            "main\0origin/main\0ahead 1, behind 2\0abc\x002026-09-27T14:05:00+10:00\0Subject\nold\0\0\0def\x002026-09-26T00:00:00Z\0Old\n",
+        let refs = parse_refs(
+            "refs/fleetfrog/deleted/1/a\0s1\0\0\0\0\0A\nrefs/fleetfrog/deleted/2/b\0s2\0\0\0\0\0B\nrefs/fleetfrog/stashes/3/0\0s3\0\0\0\0\0On main: x\nrefs/heads/main\0abc\0\0origin/main\0ahead 1, behind 2\x002026-09-27T14:05:00+10:00\0Subject\nrefs/heads/team/old\0def\0\0\0\x002026-09-26T00:00:00Z\0Old\nrefs/remotes/origin/HEAD\0abc\0refs/remotes/origin/main\0\0\0\nrefs/remotes/origin/main\0abc\0\0\0\0\0\n",
         );
+        let branches = &refs.branches;
 
         assert_eq!(branches.len(), 2);
+        assert_eq!(branches[0].name, "main");
         assert_eq!(branches[0].tip.sha, "abc");
+        assert_eq!(branches[0].tip.subject, "Subject");
         assert_eq!(
             branches[0].upstream,
             Some(Upstream {
@@ -419,11 +408,8 @@ mod tests {
                 gone: false
             })
         );
+        assert_eq!(branches[1].name, "team/old");
         assert_eq!(branches[1].upstream, None);
-
-        let refs = parse_refs(
-            "refs/remotes/origin/HEAD\0\0refs/remotes/origin/main\0\0\nrefs/remotes/origin/main\0abc\0\0\0\nrefs/fleetfrog/deleted/1/a\0s1\0\0\0A\nrefs/fleetfrog/deleted/2/b\0s2\0\0\0B\nrefs/fleetfrog/stashes/3/0\0s3\0\0\0On main: x\n",
-        );
 
         assert_eq!(
             refs.default_ref.as_deref(),

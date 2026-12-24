@@ -6,8 +6,7 @@ pub mod remote;
 use std::collections::{HashMap, HashSet};
 use std::sync::{LazyLock, Mutex};
 
-use futures_util::StreamExt;
-use futures_util::stream;
+use futures_util::{StreamExt, TryStreamExt, stream};
 use tokio::sync::OnceCell;
 
 use crate::paths;
@@ -18,9 +17,7 @@ use crate::protocol::{
 };
 use crate::time::Utc;
 
-use parse::{
-    BRANCH_FORMAT, LIST_LIMIT, ParsedBranch, ParsedRefs, REF_FORMAT, REF_PATTERNS, WorktreeRecord,
-};
+use parse::{LIST_LIMIT, ParsedBranch, ParsedRefs, REF_FORMAT, REF_PATTERNS, WorktreeRecord};
 
 const STASH_LIMIT: usize = 50;
 
@@ -305,39 +302,45 @@ async fn read_branch_tips(
         }
     };
     let remotes = refs.remote_refs.join("\n");
-    let counted: Vec<Result<LocalBranch, CommandFailed>> = stream::iter(branches)
-        .map(|branch| {
-            let merged = &merged;
+    let mut seen = HashSet::new();
+    let tips: Vec<String> = branches
+        .iter()
+        .map(|branch| branch.tip.sha.clone())
+        .filter(|sha| seen.insert(sha.clone()))
+        .collect();
+    let local_commits: HashMap<String, Count> = stream::iter(tips)
+        .map(|sha| {
             let remotes = &remotes;
 
             async move {
-                let local_commits = count_local_commits(
-                    &location.path,
-                    &location.common_directory,
-                    remotes,
-                    &branch.tip.sha,
-                )
-                .await?;
-
-                Ok(LocalBranch {
-                    upstream: branch.upstream,
-                    tip: Some(BranchTip {
-                        merged: merged.contains(&branch.name),
-                        pushed: local_commits == 0,
-                        local_commits,
-                        sha: branch.tip.sha,
-                        subject: branch.tip.subject,
-                        committed_at: branch.tip.committed_at,
-                    }),
-                    name: branch.name,
-                })
+                count_local_commits(&location.path, &location.common_directory, remotes, &sha)
+                    .await
+                    .map(|count| (sha, count))
             }
         })
         .buffered(4)
-        .collect()
-        .await;
+        .try_collect()
+        .await?;
 
-    counted.into_iter().collect()
+    Ok(branches
+        .into_iter()
+        .map(|branch| {
+            let local_commits = local_commits[&branch.tip.sha];
+
+            LocalBranch {
+                upstream: branch.upstream,
+                tip: Some(BranchTip {
+                    merged: merged.contains(&branch.name),
+                    pushed: local_commits == 0,
+                    local_commits,
+                    sha: branch.tip.sha,
+                    subject: branch.tip.subject,
+                    committed_at: branch.tip.committed_at,
+                }),
+                name: branch.name,
+            }
+        })
+        .collect())
 }
 
 /// Every worktree of the repository at `directory`, the main one first.
@@ -443,19 +446,13 @@ pub struct RepositoryRefs {
 async fn read_repository_refs(
     location: &CheckoutLocation,
 ) -> Result<RepositoryRefs, CommandFailed> {
-    let branch_format = format!("--format={BRANCH_FORMAT}");
-    let ref_format = format!("--format={REF_FORMAT}");
-    let mut ref_args = vec!["for-each-ref", ref_format.as_str()];
+    let format = format!("--format={REF_FORMAT}");
+    let mut args = vec!["for-each-ref", format.as_str()];
 
-    ref_args.extend(REF_PATTERNS);
+    args.extend(REF_PATTERNS);
 
-    let branch_args = ["for-each-ref", "refs/heads", branch_format.as_str()];
-    let (branch_output, ref_output) = tokio::try_join!(
-        run_git(&location.path, &branch_args),
-        run_git(&location.path, &ref_args),
-    )?;
-    let mut branches = parse::parse_branches(&branch_output);
-    let refs = parse::parse_refs(&ref_output);
+    let mut refs = parse::parse_refs(&run_git(&location.path, &args).await?);
+    let mut branches = std::mem::take(&mut refs.branches);
     let tips = branches.iter().map(|branch| branch.tip.clone()).collect();
 
     branches.truncate(LIST_LIMIT);
@@ -492,7 +489,9 @@ pub async fn read_worktree_status(
     let last_fetched_at = read_last_fetch(&location.common_directory);
     let operation = read_operation(&location.git_directory);
     let status = parse::parse_status(&status_output);
-    let worktrees = if location.worktree == Worktree::Main {
+    let common_directory = std::path::Path::new(&location.common_directory);
+    let never_linked = common_directory.is_dir() && !common_directory.join("worktrees").exists();
+    let worktrees = if location.worktree == Worktree::Main && !never_linked {
         read_linked_worktrees(&location.path, &location.common_directory).await?
     } else {
         Vec::new()

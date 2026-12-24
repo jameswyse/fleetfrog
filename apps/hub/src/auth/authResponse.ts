@@ -26,7 +26,8 @@ import type {
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-import type { TailscaleRejected } from "./tailnetAccount.ts";
+import type { TailscaleRejected } from "./tailnetIdentity.ts";
+import type { LinkedToAnotherTailscaleLogin, TailscaleLoginTaken } from "./userStore.ts";
 
 const sessionJson = HttpServerResponse.schemaJson(Schema.toCodecJson(Session));
 
@@ -50,7 +51,8 @@ const tailscaleMessages = {
   NoIdentity:
     "Open the dashboard at its Tailscale address, on a device signed in to Tailscale as you.",
   InvalidEmail: "Use a Tailscale account with an email address as its login.",
-  EmailTaken: "Another Tailscale login already uses this email. Sign in with that account.",
+  EmailTaken:
+    "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, or ask an admin for help.",
 };
 
 export function authResponse<R>(
@@ -58,6 +60,8 @@ export function authResponse<R>(
     HttpServerResponse.HttpServerResponse,
     | StorageError
     | TailscaleRejected
+    | TailscaleLoginTaken
+    | LinkedToAnotherTailscaleLogin
     | UserNotFound
     | EmailTaken
     | LastAdmin
@@ -72,6 +76,18 @@ export function authResponse<R>(
     httpStorage,
     Effect.catchTags({
       TailscaleRejected: ({ reason }) => Effect.succeed(refuse(tailscaleMessages[reason])),
+      TailscaleLoginTaken: ({ email }) =>
+        Effect.succeed(
+          refuse(
+            `The FleetFrog user ${email} already signs in with your Tailscale login. Turn on Tailscale sign-in as that user, who needs to be an admin, or delete them under Users if you don't need them.`,
+          ),
+        ),
+      LinkedToAnotherTailscaleLogin: ({ login }) =>
+        Effect.succeed(
+          refuse(
+            `Your account is linked to the Tailscale login ${login}. Open the dashboard on a device signed in to Tailscale with it.`,
+          ),
+        ),
       RoleManagedByGroup: () =>
         Effect.succeed(
           refuse(
@@ -107,12 +123,13 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   }
 
   const { passwords, provider, tailscale } = yield* auth.methods;
+  const identity = Option.getOrNull(tailscaleIdentity(request));
 
   const methods: SignInMethods = {
     passwords,
     provider:
       provider && oidc !== null ? { name: oidc.providerName, icon: icon?.id ?? null } : null,
-    tailscale: tailscale ? { identity: Option.getOrNull(tailscaleIdentity(request)) } : null,
+    tailscale: tailscale ? { identity } : null,
   };
 
   if (userId === null) {
@@ -125,6 +142,7 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
 
   return Session.cases.SignedIn.make({
     methods,
+    ...(identity !== null && { tailscaleLogin: identity.login }),
     user,
     preferences: yield* preferences.get(userId),
     repositoryLayout: yield* repositoryLayouts.get(userId),
