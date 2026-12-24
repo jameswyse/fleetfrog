@@ -423,7 +423,14 @@ test(
               },
             },
           }),
-          copy("crowd", "crowd", { git: { branches: { items: [], total: 201 } } }),
+          copy("crowd", "crowd", {
+            git: {
+              branches: {
+                items: [{ name: "racking", upstream: null, tip: tip("bbb", 1) }],
+                total: 201,
+              },
+            },
+          }),
           copy("tidy", "landed", {
             git: {
               head: {

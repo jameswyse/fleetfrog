@@ -533,6 +533,14 @@ const spoken = [
     kind: "user",
     body: '<system-reminder>Paint</system-reminder>\n[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nOil the valve',
   },
+  {
+    kind: "user",
+    body: "# Context from my IDE setup:\n\n## Open tabs:\n- valve.ts\n\n## My request for Codex:\nWash the boat",
+  },
+  {
+    kind: "user",
+    body: '<system-reminder>valve</system-reminder>\n[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nPaint the hatch',
+  },
 ];
 
 test(
@@ -580,7 +588,7 @@ test(
 );
 
 test(
-  "a person's words are found among thousands of matches in what agents and tools wrote",
+  "what someone wrote is found among thousands of matches in what others wrote",
   liveEffect(() =>
     Effect.gen(function* () {
       const { reader, record } = yield* sessionLibrary;
@@ -599,6 +607,51 @@ test(
       assert.match((yield* reader.client("Sessions", search)).sessions, [
         { session: wanted, match: { ordinal: 1101 } },
       ]);
+
+      const [helped] = yield* record([
+        {
+          at: "2026-06-05T10:00:00.000Z",
+          parent: wanted,
+          events: [
+            ...Array.makeBy(1100, (index) => ({
+              kind: "call",
+              call: `open-${index}`,
+              name: "Bash",
+              body: "open valve",
+            })),
+            { kind: "user", body: "Paint the valve" },
+          ],
+        },
+      ]);
+
+      const byAgent = { text: "valve", saidBy: "agent", limit: 1 } as const;
+
+      assert.match((yield* reader.client("Search", byAgent)).hits, [
+        { session: helped, ordinal: 1101 },
+      ]);
+      assert.match((yield* reader.client("Sessions", byAgent)).sessions, [
+        { session: helped, match: { ordinal: 1101 } },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a match in what someone wrote starts in their own words, after the setup text",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const setup = "\n<system-reminder>Mind the valve</system-reminder>\n\n";
+
+      const [session] = yield* record([
+        { events: [{ kind: "user", body: `${setup}Shut the valve` }] },
+      ]);
+
+      const match = { offset: `${setup}Shut the `.length, snippet: "Shut the valve" };
+      const search = { text: "valve", saidBy: "person" } as const;
+
+      assert.match((yield* reader.client("Search", search)).hits, [{ session, ...match }]);
+      assert.match((yield* reader.client("Sessions", search)).sessions, [{ session, match }]);
     }),
   ),
 );

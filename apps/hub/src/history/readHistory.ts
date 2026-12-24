@@ -86,11 +86,12 @@ export const searchHistory = Effect.fnUntraced(function* (
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
       ) s order by ${newestFirst(sql)},s.ordinal ${direction} limit ${limit + 1}
     )
-    select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,${offset} as "offset",
+    select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,
+      e.setup+${offset} as "offset",
       ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
       ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt",
       e.details::json->>'at' as at
-    from page s join history_events e using(owner,session,ordinal)
+    from page s join ${said.recorded} e using(owner,session,ordinal)
     order by ${newestFirst(sql)},s.ordinal ${direction}`.pipe(Effect.flatMap(decodeHits));
 
   const found = yield* (

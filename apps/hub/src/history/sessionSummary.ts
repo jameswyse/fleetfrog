@@ -39,14 +39,15 @@ const setupTags = [
 
 const instructionFile = /^# AGENTS\.md instructions[^\n]*\n\s*<INSTRUCTIONS>/;
 
-const upTo = (closing: string) => `(?:[^<]|<(?!${closing}>))*<${closing}>`;
+const upTo = (first: string, rest: string) => `(?:[^${first}]|${first}(?!${rest}))*${first}${rest}`;
 
 const setupBlocks = [
-  ...setupTags.map((name) => `<${name}>${upTo(`/${name}`)}`),
-  instructionFile.source.slice(1) + upTo("/INSTRUCTIONS"),
+  ...setupTags.map((name) => `<${name}>${upTo("<", `/${name}>`)}`),
+  instructionFile.source.slice(1) + upTo("<", "/INSTRUCTIONS>"),
+  `# Context from my IDE setup:${upTo("\\n", "## My request for Codex:")}`,
 ];
 
-export const openingSetup = `^(?:\\s*(?:${setupBlocks.join("|")}))+\\s*`;
+export const openingSetup = `^(?:\\s*(?:${setupBlocks.join("|")}))*\\s*`;
 
 function setupEnd(text: string) {
   if (instructionFile.test(text)) {

@@ -958,6 +958,14 @@ test(
         { session: helper.id, parent: 0 },
       ]);
 
+      const repeated = yield* client("PromptSteps", { session, at: 1 });
+
+      const replies = repeated.runs.flatMap((run) =>
+        run.steps.flatMap((step) => (step.kind === "reply" ? [step.tokens?.output] : [])),
+      );
+
+      assert.deepEqual(replies, [20]);
+
       const started = yield* upload([
         line({ ...common, at: time(35), kind: "session", body: folder }),
       ]);

@@ -36,7 +36,7 @@ export function workingState({ status, worktree, github }: Checkout): WorkingSta
     behind: upstream?.behind ?? null,
     ...(worktree._tag === "Main" && {
       stashes: stashes.total,
-      unpushedBranches: unpushed === 0 && branches.total > branches.items.length ? null : unpushed,
+      unpushedBranches: branches.total > branches.items.length ? null : unpushed,
     }),
   };
 }

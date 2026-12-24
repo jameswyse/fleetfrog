@@ -134,8 +134,8 @@ const listSessions = Effect.fnUntraced(function* (
   const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
 
   const match = sql`,(select json_build_object(
-      'ordinal',e.ordinal,'kind',e.kind,'offset',${offset},'snippet',${snippet})
-    from history_events e where e.owner=s.owner and e.session=s.session
+      'ordinal',e.ordinal,'kind',e.kind,'offset',e.setup+${offset},'snippet',${snippet})
+    from ${said.recorded} e where e.owner=s.owner and e.session=s.session
       and e.ordinal=s.first_match) as match`;
 
   return yield* readNewestMatches(
