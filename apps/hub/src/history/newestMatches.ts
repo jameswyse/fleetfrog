@@ -3,12 +3,13 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { containsText, inSessions } from "./searchText.ts";
+import { containsText, inSessions, limitReads, withLimitedReads } from "./searchText.ts";
 import { isoTime } from "./sessionHeader.ts";
 
 import type { Statement } from "effect/sql";
 
 import type { SessionOrder } from "@fleetfrog/protocol/domain/history";
+import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 type Sql = SqlClient.SqlClient;
 type Fragment = Statement.Fragment;
@@ -19,6 +20,7 @@ const firstGroup = 100;
 const largestGroup = 800;
 const sessionsPerLookup = 100;
 const millisPerGroup = 400;
+const millisPerLimit = 500;
 const longestWithMatches = 1500;
 const longestWithoutMatches = 5000;
 
@@ -65,6 +67,7 @@ export function matchRows(sql: Sql, matches: readonly Match[]) {
 }
 
 interface Searched {
+  readonly owner: UserId;
   readonly visible: Fragment;
   readonly text: string;
   readonly isEarlierCopy: Fragment;
@@ -80,7 +83,7 @@ interface Search extends Searched {
 
 const matchesWithin = Effect.fnUntraced(function* (
   {
-    visible,
+    owner,
     text,
     isEarlierCopy,
     shownFromEarlierCopy,
@@ -106,7 +109,7 @@ const matchesWithin = Effect.fnUntraced(function* (
       select s.session,s.${sql(orderedBy[order])},e.ordinal,row_number() over (partition by s.session order by e.ordinal) as place
       from (${sql.join(" union all ", false)(lookups)}) e
         join retained_history_sessions s using(owner,session)
-      where ${visible} and ${remaining.events}
+      where s.owner=${owner} and ${remaining.events}
         and (not ${isEarlierCopy} or e.ordinal=any(s.unshared) and ${shownFromEarlierCopy})
     ) s where place<=${matchesPerSession}
     order by ${newestFirst(sql, order)},ordinal limit ${limit}`.pipe(Effect.flatMap(decodeMatches));
@@ -130,27 +133,46 @@ export const findNewestMatches = Effect.fnUntraced(function* (search: Search) {
   let searched = 0;
   let size = firstGroup;
   let elapsed = 0;
+  let limited = Infinity;
 
-  while (searched < sessions.length && matches.length < limit) {
-    const longest = matches.length > 0 ? longestWithMatches : longestWithoutMatches;
+  const stopped = (): Found => ({ matches, stoppedAfter: sessions[searched - 1] ?? null });
 
-    if (elapsed + millisPerGroup > longest) {
-      return { matches, stoppedAfter: sessions[searched - 1] ?? null } satisfies Found;
+  const searchGroups = Effect.gen(function* () {
+    while (searched < sessions.length && matches.length < limit) {
+      const longest = matches.length > 0 ? longestWithMatches : longestWithoutMatches;
+
+      if (longest - elapsed < millisPerGroup) {
+        return stopped();
+      }
+
+      const left = longestWithoutMatches - elapsed;
+      const longestRead = Math.ceil(left / millisPerLimit) * millisPerLimit;
+
+      if (searched > 0 && longestRead < limited) {
+        yield* limitReads(longestRead);
+        limited = longestRead;
+      }
+
+      const [duration, found] = yield* matchesWithin(
+        search,
+        sessions.slice(searched, searched + size),
+      ).pipe(Effect.timed);
+
+      const millis = Math.max(Duration.toMillis(duration), 1);
+      matches.push(...found);
+      searched += size;
+      elapsed += millis;
+      size = Math.min(Math.ceil((size * millisPerGroup) / millis), largestGroup);
     }
 
-    const [duration, found] = yield* matchesWithin(
-      search,
-      sessions.slice(searched, searched + size),
-    ).pipe(Effect.timed);
+    return { matches, stoppedAfter: null } satisfies Found;
+  });
 
-    const millis = Math.max(Duration.toMillis(duration), 1);
-    matches.push(...found);
-    searched += size;
-    elapsed += millis;
-    size = Math.min(Math.ceil((size * millisPerGroup) / millis), largestGroup);
-  }
-
-  return { matches, stoppedAfter: null } satisfies Found;
+  return yield* withLimitedReads(searchGroups).pipe(
+    Effect.catchReason("SqlError", "StatementTimeoutError", (_, error) =>
+      searched > 0 ? Effect.succeed(stopped()) : Effect.fail(error),
+    ),
+  );
 });
 
 export const countableMatches = Effect.fnUntraced(function* (searched: Searched) {

@@ -148,6 +148,7 @@ const listSessions = Effect.fnUntraced(function* (
       and e.ordinal=s.first_match) as match`;
 
   const { matches, stoppedAfter } = yield* findNewestMatches({
+    owner: reader.owner,
     visible: sql`${visible} and ${said.sessions}`,
     text,
     isEarlierCopy: isEarlierCopy(sql, reader, "s"),
@@ -231,6 +232,7 @@ const countMatches = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
 
   const matches = yield* countableMatches({
+    owner: reader.owner,
     visible,
     text,
     isEarlierCopy: isEarlierCopy(sql, reader, "s"),
