@@ -415,6 +415,28 @@ test(
 );
 
 test(
+  "a list that couldn't refresh catches up by itself soon after the hub can answer again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library());
+      const problem = Locator.text("Couldn’t refresh the Library.");
+      assert.equal(play.root.query(problem), undefined);
+
+      yield* TestHost.setVisible(false);
+      yield* Ref.set(hub.interrupted, true);
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert(play.root.query(problem));
+
+      yield* Ref.set(hub.interrupted, false);
+      yield* TestClock.adjust("30 seconds");
+      yield* TestHost.settle;
+      assert.equal(play.root.query(problem), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an item deleted while it's open stays gone when the next check fails",
   testEffect(() =>
     Effect.gen(function* () {

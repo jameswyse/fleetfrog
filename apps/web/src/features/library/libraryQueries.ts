@@ -54,7 +54,9 @@ interface Searchable {
 const pushedUntilSearched = {
   ...pushed,
   refetchInterval: (result: AsyncResult.AsyncResult<unknown, unknown>, { text }: Searchable) =>
-    typedText(text) !== "" && AsyncResult.isSuccess(result) ? undefined : pushed.refetchInterval,
+    typedText(text) !== "" && AsyncResult.isSuccess(result)
+      ? undefined
+      : pushed.refetchInterval(result),
   reactivityKeys: ({ text }: Searchable) => (typedText(text) === "" ? (["saves"] as const) : []),
 };
 
