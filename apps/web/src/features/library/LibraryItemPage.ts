@@ -226,6 +226,8 @@ export const LibraryItemPage = Html.component({
 })
   .make({
     init: () => ({ opened: false, deleted: null, problem: null, adding: null }),
+    onPropsChange: ({ route }, previous) =>
+      route.params.item === previous.route.params.item ? undefined : Message.ClosedAdd(),
     update: {
       Opened: ($) => $.evolve({ opened: true }),
       ChoseFile: ($, { path }) =>
@@ -548,7 +550,7 @@ export const LibraryItemPage = Html.component({
                   }),
               ),
           ),
-        adding?.item === item.item &&
+        adding !== null &&
           AddItem(h, {
             key: "add-version",
             props: {

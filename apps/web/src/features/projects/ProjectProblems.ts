@@ -511,12 +511,5 @@ export const ProjectProblems = Html.component({
     },
   })
   .pipe(
-    Component.provide(
-      Layer.mergeAll(
-        ReadProblems.layer,
-        CountOpenProblems.layer,
-        ReadClients.layer,
-        ChangeProblem.layer,
-      ),
-    ),
+    Component.provide(Layer.mergeAll(ReadProblems.layer, ReadClients.layer, ChangeProblem.layer)),
   );

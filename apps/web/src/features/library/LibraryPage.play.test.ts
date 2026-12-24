@@ -789,7 +789,7 @@ test(
 );
 
 test(
-  "going back to another item closes the dialog that adds a version",
+  "leaving an item closes its Add version dialog, which stays closed when you return",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, visit } = yield* openPage(latest(1));
@@ -798,6 +798,9 @@ test(
       yield* play.expect(versionForm).toExist();
       yield* visit(AppRoute.print(latest(1)));
       yield* play.expect(Locator.text("Version 7")).toExist();
+      assert(!play.root.query(HtmlLocator.role("dialog")));
+      yield* visit(AppRoute.print(latest(2)));
+      yield* play.expect(Locator.text("Version 2")).toExist();
       assert(!play.root.query(HtmlLocator.role("dialog")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),

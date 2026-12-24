@@ -48,6 +48,7 @@ class SaveProblem extends Command.Service<SaveProblem>()("Projects/saveProblem",
     replacing: Schema.NullOr(ProjectProblem),
   },
   success: Message,
+  invalidates: ({ owner }) => [CountOpenProblems.entry({ owner })],
 }) {
   static readonly layer = this.toLayer(
     Effect.gen(function* () {
@@ -75,7 +76,6 @@ class SaveProblem extends Command.Service<SaveProblem>()("Projects/saveProblem",
 
         return (replacing === null ? save : Effect.andThen(unchanged, save)).pipe(
           Effect.ensuring(Effect.ignore(reload)),
-          Effect.ensuring(CountOpenProblems.invalidate({ owner })),
           Effect.match({
             onSuccess: ({ recordId }) => Message.Saved({ recordId }),
             onFailure: (error) => Message.Failed({ failure: saveFailure(error) }),
