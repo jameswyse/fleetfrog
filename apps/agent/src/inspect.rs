@@ -1,12 +1,16 @@
+use std::collections::HashSet;
+use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
+use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use crate::actions::detached::count_detached_commits;
 use crate::git::{self, CheckoutLocation};
+use crate::output::ActionOutput;
 use crate::paths;
 use crate::process::{
-    Cancel, CommandFailed, GitAction, GitError, disk_usage, run_git, run_git_action,
+    Cancel, CommandFailed, GitAction, GitError, disk_usage, run_git, run_git_action, run_tool_bytes,
 };
 use crate::protocol::{
     Capped, Count, Head, Inspection, MissingWorktree, RemoteCheck, SizedPath, UnpushedBranch,
@@ -60,11 +64,44 @@ fn is_cache(entry: &str) -> bool {
 
 /// How many ignored entries the dashboard lists by name.
 const IGNORED_LIST_LIMIT: usize = 100;
-const FETCH_TIMEOUT: Duration = Duration::from_secs(90);
+const REMOTE_TIMEOUT: Duration = Duration::from_secs(90);
 
 pub struct IgnoredEntries {
     pub caches: Vec<String>,
-    pub other: Vec<String>,
+    pub other: Vec<PathBuf>,
+}
+
+fn path_from_git(name: &[u8]) -> PathBuf {
+    PathBuf::from(OsStr::from_bytes(name))
+}
+
+fn shown(paths: &[PathBuf]) -> Vec<String> {
+    paths
+        .iter()
+        .map(|path| path.to_string_lossy().into_owned())
+        .collect()
+}
+
+fn ignored_in(status: &[u8]) -> IgnoredEntries {
+    let mut ignored = IgnoredEntries {
+        caches: Vec::new(),
+        other: Vec::new(),
+    };
+
+    for entry in status
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| entry.strip_prefix(b"!! "))
+    {
+        let name = String::from_utf8_lossy(entry);
+
+        if is_cache(&name) {
+            ignored.caches.push(name.into_owned());
+        } else {
+            ignored.other.push(path_from_git(entry));
+        }
+    }
+
+    ignored
 }
 
 /// Whether the inspection may fetch, which the owner allows with the `git` tier.
@@ -78,7 +115,8 @@ pub enum Fetch {
 /// caches and anything else. The rest also holds tracked files whose edits Git was told to hide.
 async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
     let (status, hidden) = tokio::try_join!(
-        run_git(
+        run_tool_bytes(
+            "git",
             path,
             &[
                 "status",
@@ -90,52 +128,56 @@ async fn read_ignored(path: &str) -> Result<IgnoredEntries, CommandFailed> {
         ),
         tracked_files_hidden_from_status(path),
     )?;
-    let (caches, mut other): (Vec<String>, Vec<String>) = status
-        .split('\0')
-        .filter_map(|entry| entry.strip_prefix("!! "))
-        .map(String::from)
-        .partition(|entry| is_cache(entry));
+    let mut ignored = ignored_in(&status);
 
-    other.extend(hidden);
-    Ok(IgnoredEntries { caches, other })
+    ignored.other.extend(hidden);
+    Ok(ignored)
 }
 
 pub struct UncommittedFiles {
     pub has_changes: bool,
-    pub ignored: Vec<String>,
+    pub not_stashed_digest: String,
 }
 
 pub async fn read_uncommitted_files(path: &str) -> Result<UncommittedFiles, CommandFailed> {
-    let status = run_git(
-        path,
-        &[
-            "status",
-            "--porcelain",
-            "--ignored=matching",
-            "--untracked-files=all",
-            "-z",
-        ],
-    )
-    .await?;
-    let mut entries = status.split_terminator('\0');
+    let (status, left) = tokio::try_join!(
+        run_tool_bytes(
+            "git",
+            path,
+            &[
+                "status",
+                "--porcelain",
+                "--ignored=matching",
+                "--untracked-files=all",
+                "-z",
+            ],
+        ),
+        tracked_files_a_stash_leaves(path),
+    )?;
+    let mut not_stashed = ignored_in(&status).other;
+
+    not_stashed.extend(left);
 
     Ok(UncommittedFiles {
-        ignored: entries
-            .clone()
-            .filter_map(|entry| entry.strip_prefix("!! "))
-            .filter(|entry| !is_cache(entry))
-            .map(String::from)
-            .collect(),
-        has_changes: entries.any(|entry| !entry.starts_with("!! ")),
+        has_changes: status
+            .split(|byte| *byte == 0)
+            .any(|entry| !entry.is_empty() && !entry.starts_with(b"!! ")),
+        not_stashed_digest: saved_files_digest(path, not_stashed).await,
     })
 }
 
-async fn tracked_files_hidden_from_status(path: &str) -> Result<Vec<String>, CommandFailed> {
+async fn tracked_files_hidden_from_status(path: &str) -> Result<Vec<PathBuf>, CommandFailed> {
     tracked_files_tagged(path, |tag| tag == "S" || is_assumed_unchanged(tag)).await
 }
 
 pub async fn tracked_files_a_stash_loses(path: &str) -> Result<Vec<String>, CommandFailed> {
-    tracked_files_tagged(path, |tag| tag != "s" && is_assumed_unchanged(tag)).await
+    let lost = tracked_files_tagged(path, |tag| tag != "s" && is_assumed_unchanged(tag)).await?;
+
+    Ok(shown(&lost))
+}
+
+async fn tracked_files_a_stash_leaves(path: &str) -> Result<Vec<PathBuf>, CommandFailed> {
+    tracked_files_tagged(path, |tag| tag.eq_ignore_ascii_case("s")).await
 }
 
 fn is_assumed_unchanged(tag: &str) -> bool {
@@ -145,16 +187,102 @@ fn is_assumed_unchanged(tag: &str) -> bool {
 async fn tracked_files_tagged(
     path: &str,
     wanted: impl Fn(&str) -> bool,
-) -> Result<Vec<String>, CommandFailed> {
-    let tracked = run_git(path, &["ls-files", "-v", "-z"]).await?;
+) -> Result<Vec<PathBuf>, CommandFailed> {
+    let tracked = run_tool_bytes("git", path, &["ls-files", "-v", "-z"]).await?;
 
     Ok(tracked
-        .split('\0')
-        .filter_map(|entry| entry.split_once(' '))
-        .filter(|(tag, _)| wanted(tag))
-        .map(|(_, file)| file.to_string())
-        .filter(|file| std::fs::symlink_metadata(paths::join(path, file)).is_ok())
+        .split(|byte| *byte == 0)
+        .filter_map(|entry| {
+            let (tag, name) = entry.split_at_checked(2)?;
+            let tag = std::str::from_utf8(tag).ok()?.trim_end();
+
+            wanted(tag).then(|| path_from_git(name))
+        })
+        .filter(|file| !is_absent(&Path::new(path).join(file)))
         .collect())
+}
+
+fn is_absent(path: &Path) -> bool {
+    use std::io::ErrorKind::{NotADirectory, NotFound};
+
+    std::fs::symlink_metadata(path)
+        .is_err_and(|error| matches!(error.kind(), NotFound | NotADirectory))
+}
+
+async fn changed_and_untracked_files(path: &str) -> Result<Vec<PathBuf>, CommandFailed> {
+    let files = run_tool_bytes(
+        "git",
+        path,
+        &[
+            "ls-files",
+            "--modified",
+            "--others",
+            "--exclude-standard",
+            "-z",
+        ],
+    )
+    .await?;
+
+    Ok(files
+        .split(|byte| *byte == 0)
+        .filter(|name| !name.is_empty())
+        .map(path_from_git)
+        .collect())
+}
+
+pub async fn unsaved_files_digest(path: &str) -> Result<String, CommandFailed> {
+    let (mut files, ignored) =
+        tokio::try_join!(changed_and_untracked_files(path), read_ignored(path))?;
+
+    files.extend(ignored.other);
+    Ok(saved_files_digest(path, files).await)
+}
+
+async fn saved_files_digest(path: &str, files: Vec<PathBuf>) -> String {
+    let root = PathBuf::from(path);
+
+    tokio::task::spawn_blocking(move || digest_saved_files(&root, &files))
+        .await
+        .expect("reading file details doesn't panic")
+}
+
+fn digest_saved_files(root: &Path, files: &[PathBuf]) -> String {
+    let mut remaining: Vec<PathBuf> = files.iter().map(|file| root.join(file)).collect();
+    let mut saved = Vec::new();
+
+    while let Some(path) = remaining.pop() {
+        let state = match std::fs::symlink_metadata(&path) {
+            Ok(details) if details.is_dir() => match std::fs::read_dir(&path) {
+                Ok(entries) => {
+                    remaining.extend(entries.flatten().map(|entry| entry.path()));
+                    continue;
+                }
+                Err(error) => error.to_string(),
+            },
+            Ok(details) => format!(
+                "{} {} {}",
+                details.size(),
+                details.mtime(),
+                details.mtime_nsec()
+            ),
+            Err(error) => error.to_string(),
+        };
+
+        saved.push((path, state));
+    }
+
+    saved.sort_unstable();
+
+    let mut listing = Vec::new();
+
+    for (path, state) in &saved {
+        listing.extend_from_slice(path.as_os_str().as_bytes());
+        listing.push(0);
+        listing.extend_from_slice(state.as_bytes());
+        listing.push(0);
+    }
+
+    sha256_hex(&listing)
 }
 
 fn digest(parts: &[&str]) -> String {
@@ -198,117 +326,172 @@ async fn git_fingerprint(
     ]))
 }
 
+type RemoteRefLines = HashSet<String>;
+
 /// Fetches every remote so the inspection compares against what they have now.
 async fn check_remotes(
     location: &CheckoutLocation,
     fetch: Fetch,
     stop: &Cancel,
-) -> Result<RemoteCheck, CommandFailed> {
-    if run_git(&location.path, &["remote"])
-        .await?
-        .trim()
-        .is_empty()
-    {
-        return Ok(RemoteCheck::NoRemote);
+) -> Result<(RemoteCheck, RemoteRefLines), CommandFailed> {
+    let names = run_git(&location.path, &["remote"]).await?;
+    let names: Vec<&str> = names.lines().filter(|name| !name.is_empty()).collect();
+    let mut refs = RemoteRefLines::new();
+
+    if names.is_empty() {
+        return Ok((RemoteCheck::NoRemote, refs));
     }
 
     if fetch == Fetch::NotAllowed {
-        return Ok(RemoteCheck::Unreachable {
-            message: "Git actions are turned off on this machine, so its remotes weren't fetched"
-                .into(),
-        });
+        let message = "Git actions are turned off on this machine, so its remotes weren't fetched";
+
+        return Ok((
+            RemoteCheck::Unreachable {
+                message: message.into(),
+            },
+            refs,
+        ));
     }
 
+    let fetching = GitAction::quiet(
+        &location.path,
+        &["fetch", "--all", "--prune", "--no-prune-tags"],
+    );
+
+    if let Err(message) = reach_remote(fetching, stop).await {
+        return Ok((RemoteCheck::Unreachable { message }, refs));
+    }
+
+    for name in names {
+        match list_branches_tags_and_fetched_refs(&location.path, name, stop).await {
+            Ok(listed) => refs.extend(listed),
+            Err(message) => return Ok((RemoteCheck::Unreachable { message }, refs)),
+        }
+    }
+
+    Ok((RemoteCheck::Fetched, refs))
+}
+
+async fn reach_remote(action: GitAction<'_>, stop: &Cancel) -> Result<(), String> {
     // Stopping Git through its signal, rather than dropping it, stops SSH too and lets Git remove
     // its lock files.
     let cancel = stop.child();
-    let fetching = run_git_action(
-        GitAction::quiet(
-            &location.path,
-            &["fetch", "--all", "--prune", "--no-prune-tags"],
-        ),
-        &cancel,
-    );
+    let reaching = run_git_action(action, &cancel);
 
-    tokio::pin!(fetching);
+    tokio::pin!(reaching);
 
-    let fetched = tokio::select! {
-        fetched = &mut fetching => fetched,
-        () = tokio::time::sleep(FETCH_TIMEOUT) => {
+    let reached = tokio::select! {
+        reached = &mut reaching => reached,
+        () = tokio::time::sleep(REMOTE_TIMEOUT) => {
             cancel.cancel();
-            let _ = fetching.await;
+            let _ = reaching.await;
 
-            return Ok(RemoteCheck::Unreachable { message: "Fetching took too long.".into() });
+            return Err("Fetching took too long.".into());
         }
     };
 
-    Ok(match fetched {
-        Ok(()) => RemoteCheck::Fetched,
-        Err(GitError::Failed(message)) => RemoteCheck::Unreachable { message },
-        Err(GitError::Interrupted) => RemoteCheck::Unreachable {
-            message: "Fetching was stopped.".into(),
-        },
+    reached.map_err(|error| match error {
+        GitError::Failed(message) => message,
+        GitError::Interrupted => "Fetching was stopped.".into(),
     })
 }
 
-/// Tags no remote has, found by asking each remote for its tags.
-async fn count_unpushed_tags(
-    location: &CheckoutLocation,
+async fn list_branches_tags_and_fetched_refs(
+    path: &str,
+    remote: &str,
+    stop: &Cancel,
+) -> Result<RemoteRefLines, String> {
+    let setting = format!("remote.{remote}.fetch");
+    let refspecs = run_git(path, &["config", "--get-all", &setting])
+        .await
+        .unwrap_or_default();
+    let others: Vec<&str> = refspecs
+        .lines()
+        .filter_map(|refspec| refspec.trim_start_matches('+').split(':').next())
+        .filter(|source| source.starts_with("refs/"))
+        .filter(|source| !source.starts_with("refs/heads/") && !source.starts_with("refs/tags/"))
+        .collect();
+    let args = if others.is_empty() {
+        vec!["ls-remote", "--heads", "--tags", "--", remote]
+    } else {
+        [
+            vec!["ls-remote", "--", remote, "refs/heads/*", "refs/tags/*"],
+            others,
+        ]
+        .concat()
+    };
+    let output = ActionOutput::capturing();
+
+    reach_remote(GitAction::new(path, &args, &output), stop).await?;
+
+    // Only lines in `ls-remote`'s own format count, so a warning on stderr is never a ref.
+    Ok(output
+        .captured()
+        .lines()
+        .filter(|line| {
+            line.split_once('\t').is_some_and(|(id, name)| {
+                (40..=64).contains(&id.len())
+                    && id
+                        .bytes()
+                        .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
+                    && name.starts_with("refs/")
+            })
+        })
+        .map(String::from)
+        .collect())
+}
+
+async fn count_commits_on_no_remote(
+    path: &str,
+    tips: &[&str],
+    remote: &RemoteCheck,
+    remote_refs: &RemoteRefLines,
     stop: &Cancel,
 ) -> Result<Count, GitError> {
-    let local: Vec<String> = run_git(
-        &location.path,
-        &["for-each-ref", "--format=%(refname)", "refs/tags"],
-    )
-    .await?
-    .split('\n')
-    .filter(|name| !name.is_empty())
-    .map(String::from)
-    .collect();
-
-    if local.is_empty() {
-        return Ok(0);
-    }
-
-    let remotes = run_git(&location.path, &["remote"]).await?;
-    let mut on_remotes = std::collections::HashSet::new();
-
-    // A remote named like an option, which editing `.git/config` allows, would be read as one.
-    for remote in remotes
-        .split('\n')
-        .filter(|remote| !remote.is_empty() && !remote.starts_with('-'))
-    {
-        let output = crate::output::ActionOutput::capturing();
-
-        run_git_action(
-            GitAction::new(
-                &location.path,
-                &["ls-remote", "--tags", "--refs", remote],
-                &output,
-            ),
-            stop,
-        )
-        .await?;
-
-        // Only lines in `ls-remote`'s own format count, so a warning on stderr is never a tag.
-        for line in output.captured().split('\n') {
-            if let Some((sha, name)) = line.split_once('\t')
-                && (40..=64).contains(&sha.len())
-                && sha
-                    .bytes()
-                    .all(|byte| matches!(byte, b'0'..=b'9' | b'a'..=b'f'))
-                && name.starts_with("refs/tags/")
-                && !name.contains(char::is_whitespace)
-            {
-                on_remotes.insert(name.to_string());
-            }
-        }
-    }
-
-    Ok(local
+    let excluded: &[&str] = if *remote == RemoteCheck::Fetched {
+        &["--stdin"]
+    } else {
+        &["--not", "--remotes"]
+    };
+    let args = [&["rev-list", "--count", "--ignore-missing"], tips, excluded].concat();
+    let on_remotes: HashSet<&str> = remote_refs
         .iter()
-        .filter(|name| !on_remotes.contains(*name))
-        .count() as Count)
+        .filter_map(|line| line.split('\t').next())
+        .collect();
+    let output = ActionOutput::capturing();
+    let counting = GitAction {
+        input: Some(on_remotes.iter().map(|id| format!("^{id}\n")).collect()),
+        environment: &[("GIT_NO_LAZY_FETCH", "1")],
+        ..GitAction::new(path, &args, &output)
+    };
+
+    run_git_action(counting, stop).await?;
+    output
+        .captured()
+        .lines()
+        .find_map(|line| line.parse().ok())
+        .ok_or_else(|| GitError::Failed("Git could not count the unpushed commits.".into()))
+}
+
+async fn read_unpushed_tags(
+    location: &CheckoutLocation,
+    remote_refs: &RemoteRefLines,
+) -> Result<Vec<String>, CommandFailed> {
+    let tags = run_git(
+        &location.path,
+        &[
+            "for-each-ref",
+            "--format=%(objectname)%09%(refname)",
+            "refs/tags",
+        ],
+    )
+    .await?;
+
+    Ok(tags
+        .lines()
+        .filter(|tag| !remote_refs.contains(*tag))
+        .map(String::from)
+        .collect())
 }
 
 /// Submodules whose Git directories are inside the checkout, holding work of their own.
@@ -439,7 +622,7 @@ pub async fn checkout_contents(
             ignored.caches.retain(|cache| {
                 let folder = paths::resolve(&location.path, cache);
                 if nested.iter().any(|root| root.starts_with(&folder)) {
-                    ignored.other.push(cache.clone());
+                    ignored.other.push(PathBuf::from(cache));
                     return false;
                 }
                 true
@@ -450,15 +633,18 @@ pub async fn checkout_contents(
                 .or_else(|| unavailable_worktree_problem(worktrees))
         }
         Err(error) => {
-            ignored.other.append(&mut ignored.caches);
+            ignored
+                .other
+                .extend(ignored.caches.drain(..).map(PathBuf::from));
             Some(format!(
                 "You can move this checkout to the trash. Before deleting it, check folder permissions and try again. FleetFrog couldn't check every folder for nested repositories. {}",
                 error.message
             ))
         }
     };
+    let other = shown(&ignored.other);
     let mut parts = vec![git.as_str()];
-    parts.extend(ignored.other.iter().map(String::as_str));
+    parts.extend(other.iter().map(String::as_str));
     parts.push("");
     parts.extend(ignored.caches.iter().map(String::as_str));
     Ok(CheckoutContents {
@@ -477,60 +663,70 @@ pub async fn inspect_checkout(
     fetch: Fetch,
     stop: &Cancel,
 ) -> Result<Inspection, GitError> {
-    let remote = check_remotes(location, fetch, stop).await?;
+    let (remote, remote_refs) = check_remotes(location, fetch, stop).await?;
     let status = git::read_git_status(location).await?;
+    let count_unpushed = async |tips: &[&str]| {
+        count_commits_on_no_remote(&location.path, tips, &remote, &remote_refs, stop).await
+    };
     // Every ref counts, including notes and the trash's, and HEAD too, since a detached HEAD can
     // hold commits no branch has. Stashes are counted on their own.
-    let mut args = vec!["rev-list", "--count", "--exclude=refs/stash", "--all"];
+    let mut tips = vec!["--exclude=refs/stash", "--all"];
 
     if !matches!(status.head, Head::Unborn { .. }) {
-        args.push("HEAD");
+        tips.push("HEAD");
     }
 
-    args.extend(["--not", "--remotes"]);
+    let unpushed_commits = count_unpushed(&tips).await?;
+    let mut unpushed_branches = Vec::new();
 
-    let unpushed_commits = run_git(&location.path, &args)
-        .await?
-        .trim()
-        .parse()
-        .unwrap_or(0);
+    if unpushed_commits > 0 {
+        for branch in &status.branches.items {
+            if let Some(tip) = &branch.tip {
+                let commits = count_unpushed(&[&tip.sha]).await?;
+
+                if commits > 0 {
+                    unpushed_branches.push(UnpushedBranch {
+                        name: branch.name.clone(),
+                        commits,
+                    });
+                }
+            }
+        }
+    }
+
     let unpushed_tags = if remote == RemoteCheck::Fetched {
-        count_unpushed_tags(location, stop).await?
+        read_unpushed_tags(location, &remote_refs).await?
     } else {
-        0
+        Vec::new()
     };
     let CheckoutContents {
         fingerprint,
         ignored,
         deletion_problem,
     } = checkout_contents(location, &status.worktrees).await?;
+    let unsaved = unsaved_files_digest(&location.path).await?;
+    let on_no_remote = digest(&[
+        &(remote == RemoteCheck::Fetched).to_string(),
+        &unpushed_commits.to_string(),
+        &serde_json::to_string(&unpushed_branches).expect("branches encode as JSON"),
+        &unpushed_tags.join("\n"),
+    ]);
     let parent = paths::dirname(&location.path);
     let name = [paths::basename(&location.path)];
+    let other = shown(&ignored.other);
     let (total, cache_sizes, other_sizes) = tokio::join!(
         disk_usage(&parent, &name),
         disk_usage(&location.path, &ignored.caches),
-        disk_usage(&location.path, &ignored.other)
+        disk_usage(&location.path, &other)
     );
-    let other = sized(&ignored.other, &other_sizes);
+    let other = sized(&other, &other_sizes);
     Ok(Inspection {
-        fingerprint,
+        fingerprint: format!("{fingerprint}.{unsaved}.{on_no_remote}"),
         size_bytes: total.first().copied().unwrap_or(0),
         remote,
-        unpushed_branches: status
-            .branches
-            .items
-            .iter()
-            .filter_map(|branch| {
-                let commits = branch.tip.as_ref()?.local_commits;
-
-                (commits > 0).then(|| UnpushedBranch {
-                    name: branch.name.clone(),
-                    commits,
-                })
-            })
-            .collect(),
+        unpushed_branches,
         unpushed_commits,
-        unpushed_tags,
+        unpushed_tags: unpushed_tags.len() as Count,
         operation: status.operation,
         submodules: count_submodules(location),
         stashes: status.stashes.total,
@@ -668,19 +864,22 @@ pub async fn inspect_worktree(
     );
     let (head, commit, status) = (head?, commit.unwrap_or_default(), status?);
     let ignored = read_ignored(worktree).await?;
+    let not_stashed = shown(&ignored.other);
+    let saved_files = saved_files_digest(worktree, ignored.other).await;
     let (cache_sizes, other_sizes) = tokio::join!(
         disk_usage(worktree, &ignored.caches),
-        disk_usage(worktree, &ignored.other)
+        disk_usage(worktree, &not_stashed)
     );
-    let other = sized(&ignored.other, &other_sizes);
+    let other = sized(&not_stashed, &other_sizes);
     let mut parts = vec![
         head.as_str(),
         commit.as_str(),
         status.as_str(),
         locked_text.as_str(),
+        saved_files.as_str(),
     ];
 
-    parts.extend(ignored.other.iter().map(String::as_str));
+    parts.extend(not_stashed.iter().map(String::as_str));
     parts.push("");
     parts.extend(ignored.caches.iter().map(String::as_str));
 
