@@ -12,9 +12,10 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
   MachineLink,
   MachineLinks,
-  maximumLinkAddressLength,
   maximumLinkNameLength,
 } from "@fleetfrog/protocol/domain/machineLink";
+
+import { afterReport, latest } from "./submittedValues.ts";
 
 const Entry = Schema.Struct({ name: Schema.String, address: Schema.String });
 type Entry = typeof Entry.Type;
@@ -41,7 +42,7 @@ const Message = UiSchema.TaggedEnum({
   RemovedLink: { name: Schema.String },
   FinishedEntry: { state: SaveState },
   FinishedRemoval: { state: SaveState },
-  ReceivedLinks: {},
+  ReceivedLinks: { unchanged: Schema.Boolean },
 });
 type Message = typeof Message.Type;
 
@@ -61,7 +62,8 @@ const Model = Schema.Struct({
   entry: Entry,
   editing: Schema.NullOr(Schema.String),
   problem: Schema.NullOr(Problem),
-  submitted: Schema.NullOr(MachineLinks),
+  submitted: Schema.Array(MachineLinks),
+  saving: Schema.Boolean,
 });
 
 const readName = Schema.decodeOption(MachineLink.fields.name);
@@ -80,15 +82,14 @@ function readEntry(entry: Entry, others: MachineLinks): MachineLink | typeof Pro
   }
 
   return Option.isNone(address)
-    ? { field: "address", text: "Enter an address that starts with http:// or https://." }
+    ? {
+        field: "address",
+        text: "Enter a full address, such as http://nas.local or https://monitoring.example.com.",
+      }
     : { name: name.value, address: address.value };
 }
 
-function entryForm(
-  h: Html.H<Message>,
-  { entry, editing, problem }: typeof Model.Type,
-  saving: boolean,
-) {
+function entryForm(h: Html.H<Message>, { entry, editing, problem, saving }: typeof Model.Type) {
   const field = (name: keyof Entry, label: string, attributes: Record<string, string>) =>
     TextField(h, {
       label,
@@ -118,7 +119,6 @@ function entryForm(
           type: "url",
           autocapitalize: "off",
           placeholder: "https://monitoring.example.com",
-          maxlength: String(maximumLinkAddressLength),
         }),
       ),
       h.div.class("flex gap-2 sm:pt-6.5").children(
@@ -170,13 +170,22 @@ export const MachineLinksField = Html.component({
   events: SaveState,
 })
   .make({
-    init: () => ({ entry: blank, editing: null, problem: null, submitted: null }),
+    init: () => ({ entry: blank, editing: null, problem: null, submitted: [], saving: false }),
     onPropsChange: ({ links }, previous) =>
-      Equal.equals(links, previous.links) ? undefined : Message.ReceivedLinks(),
+      Message.ReceivedLinks({ unchanged: Equal.equals(links, previous.links) }),
     update: ($, message) => {
       const { machineId } = $.props;
       const { editing } = $.model;
-      const links = $.model.submitted ?? $.props.links;
+      const links = latest($.model.submitted, $.props.links);
+
+      const submit = (next: MachineLinks, finished: (result: { state: SaveState }) => Message) =>
+        $.evolve({ submitted: [...$.model.submitted, next], saving: true })
+          .run(
+            Command.map(SetMachineLinks.make({ machineId, links: next }), (state) =>
+              finished({ state }),
+            ),
+          )
+          .emit(SaveState.Saving());
 
       return Message.match(message, {
         ChangedEntry: ({ entry }) => $.evolve({ entry, problem: null }),
@@ -200,35 +209,26 @@ export const MachineLinksField = Html.component({
             );
           }
 
-          const submitted = links.some(({ name }) => name === editing)
-            ? links.map((link) => (link.name === editing ? read : link))
-            : [...links, read];
-
-          return $.evolve({ submitted })
-            .run(
-              Command.map(SetMachineLinks.make({ machineId, links: submitted }), (state) =>
-                Message.FinishedEntry({ state }),
-              ),
-            )
-            .emit(SaveState.Saving());
+          return submit(
+            links.some(({ name }) => name === editing)
+              ? links.map((link) => (link.name === editing ? read : link))
+              : [...links, read],
+            Message.FinishedEntry,
+          );
         },
-        RemovedLink: ({ name: removed }) => {
-          const submitted = links.filter(({ name }) => name !== removed);
-
-          return $.evolve({ submitted })
-            .run(
-              Command.map(SetMachineLinks.make({ machineId, links: submitted }), (state) =>
-                Message.FinishedRemoval({ state }),
-              ),
-            )
-            .emit(SaveState.Saving());
-        },
+        RemovedLink: ({ name: removed }) =>
+          submit(
+            links.filter(({ name }) => name !== removed),
+            Message.FinishedRemoval,
+          ),
         FinishedEntry: ({ state }) => {
           if (state._tag === "Failed") {
-            return $.evolve({ submitted: null }).emit(state);
+            return $.evolve({ submitted: $.model.submitted.slice(0, -1), saving: false }).emit(
+              state,
+            );
           }
 
-          const saved = $.evolve({ entry: blank, editing: null }).emit(state);
+          const saved = $.evolve({ entry: blank, editing: null, saving: false }).emit(state);
 
           return editing === null
             ? saved.run(HtmlCommand.focus(inputs.name, () => Component.noop))
@@ -237,16 +237,25 @@ export const MachineLinksField = Html.component({
               );
         },
         FinishedRemoval: ({ state }) =>
-          $.evolve({ submitted: state._tag === "Failed" ? null : $.model.submitted })
+          $.evolve({
+            submitted: state._tag === "Failed" ? $.model.submitted.slice(0, -1) : $.model.submitted,
+            saving: false,
+          })
             .emit(state)
             .run(HtmlCommand.focus(inputs.name, () => Component.noop)),
-        ReceivedLinks: () => $.evolve({ submitted: null }),
+        ReceivedLinks: ({ unchanged }) =>
+          $.evolve({
+            submitted: afterReport($.model.submitted, $.props.links, {
+              unchanged,
+              pending: $.model.saving ? 1 : 0,
+            }),
+          }),
       });
     },
     view: (h, model) => {
-      const saving = h.isRunning(SetMachineLinks);
-      const links = saving ? h.props.links : (model.submitted ?? h.props.links);
-      const form = entryForm(h, model, saving);
+      const { submitted, saving } = model;
+      const links = latest(saving ? submitted.slice(0, -1) : submitted, h.props.links);
+      const form = entryForm(h, model);
       const editingRow = links.some(({ name }) => name === model.editing);
 
       return h.div

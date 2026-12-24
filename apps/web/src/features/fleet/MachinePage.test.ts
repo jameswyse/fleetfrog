@@ -173,9 +173,9 @@ test(
           .expect(HtmlLocator.role("link", { name: "Overview" }))
           .toHaveAttribute("aria-current", "page");
         assert(play.root.query(Locator.text("Network")));
-        yield* play
-          .expect(HtmlLocator.role("link", { name: /^Runbook/ }))
-          .toHaveAttribute("href", "https://wiki.example.test/pump");
+        const runbook = play.expect(HtmlLocator.role("link", { name: /^Runbook/ }));
+        yield* runbook.toHaveAttribute("href", "https://wiki.example.test/pump");
+        yield* runbook.toHaveAttribute("target", "_blank");
         assert.equal(play.root.query(HtmlLocator.role("link", { name: /^Repos/ })), undefined);
         assert.equal(play.root.query(HtmlLocator.role("button", { name: "Rescan" })), undefined);
         assert.deepEqual(play.root.all(HtmlLocator.role("heading")).map(Locator.textOf), [

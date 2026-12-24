@@ -8,6 +8,8 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { MachineLinksField } from "./MachineLinksField.ts";
 import { controlledHub, machine, unconfirmedHub } from "./testFleet.ts";
 
+import type { RpcMessage } from "effect/rpc";
+
 const name = HtmlLocator.role("textbox", { name: "Name" });
 const address = HtmlLocator.role("textbox", { name: "Address" });
 const form = Locator.tag("form");
@@ -15,6 +17,7 @@ const button = (label: string) => HtmlLocator.role("button", { name: label });
 
 const router = { name: "Router", address: "http://192.0.2.1" };
 const runbook = { name: "Runbook", address: "https://wiki.example.test/pump" };
+const monitoring = { name: "Monitoring", address: "https://monitor.example.test" };
 const props = { machineId: machine.id, links: [router, runbook] };
 
 test(
@@ -37,7 +40,6 @@ test(
         yield* play.type(name, " Monitoring ");
         yield* play.type(address, " https://monitor.example.test ");
         yield* play.submit(form);
-        const monitoring = { name: "Monitoring", address: "https://monitor.example.test" };
         assert.deepEqual(yield* saved, {
           machineId: machine.id,
           links: [router, runbook, monitoring],
@@ -54,6 +56,40 @@ test(
 
         yield* play.click(button("Remove Runbook"));
         assert.deepEqual(yield* saved, { machineId: machine.id, links: [moved, monitoring] });
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a report of an earlier save that arrives late doesn't undo a later one",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, write } = yield* controlledHub;
+
+      const acknowledge = (requestId: RpcMessage.RequestId) =>
+        write({ _tag: "Exit", clientId: 0, requestId, exit: Exit.void }).pipe(
+          Effect.andThen(TestHost.settle),
+        );
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachineLinksField, props);
+        yield* play.type(name, monitoring.name);
+        yield* play.type(address, monitoring.address);
+        yield* play.submit(form);
+        yield* acknowledge((yield* Queue.take(sent)).id);
+
+        yield* play.click(button("Remove Router"));
+        const removal = yield* Queue.take(sent);
+        play.root.setProps({ ...props, links: [router, runbook, monitoring] });
+        yield* TestHost.settle;
+        yield* acknowledge(removal.id);
+
+        yield* play.click(button("Remove Runbook"));
+        assert.deepEqual((yield* Queue.take(sent)).payload, {
+          machineId: machine.id,
+          links: [monitoring],
+        });
       }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
