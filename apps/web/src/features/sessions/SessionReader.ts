@@ -36,6 +36,7 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
 import { movedPlace, numbered } from "./eventPlace.ts";
+import { providersOn } from "./otherProviders.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
   listArgs,
@@ -115,6 +116,14 @@ const Message = UiSchema.TaggedEnum({
 type Message = typeof Message.Type;
 
 const whole = new Intl.NumberFormat();
+
+function numberWidth(largest: number) {
+  if (largest < 100) {
+    return "w-5";
+  }
+
+  return largest < 1000 ? "w-[3ch]" : largest < 10_000 ? "w-[5ch]" : "w-[6ch]";
+}
 
 const heading = Html.ref("Session title", "h1");
 const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
@@ -847,7 +856,6 @@ export const SessionReader = Html.component({
       const project = projectLabel(h, "project", projectOf(places, session.project));
 
       const facts = [
-        `${agent} on ${machineName(places, session.machine)}`,
         from === null ? null : dateAndTime.format(DateTime.toEpochMillis(from)),
         duration === null || duration < 1000 ? null : `Lasted ${formatDuration(duration)}`,
         plural(prompts.length, "prompt"),
@@ -927,7 +935,8 @@ export const SessionReader = Html.component({
                           .children(
                             h.span
                               .class(
-                                "w-5 shrink-0 text-end text-xs leading-5 text-ink-muted tabular-nums",
+                                "shrink-0 text-end text-xs leading-5 whitespace-nowrap text-ink-muted tabular-nums " +
+                                  numberWidth(prompts.length),
                               )
                               .children(number === null ? "" : whole.format(number)),
                             h.span
@@ -1008,6 +1017,11 @@ export const SessionReader = Html.component({
                               )
                               .children(project)
                           : project,
+                        h.span.key("providers").children(
+                          providersOn(h, session, {
+                            machine: machineName(places, session.machine),
+                          }),
+                        ),
                         facts.map((fact) => h.span.key(fact).children(fact)),
                         session.incomplete && incompleteNote(h),
                       ),

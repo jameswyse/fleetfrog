@@ -20,7 +20,7 @@ import {
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { matchedText, runSearch, withoutWorkers } from "./searchText.ts";
-import { isoTime, sessionHeader, startedCount } from "./sessionHeader.ts";
+import { isoTime, sessionHeader, startedSessions } from "./sessionHeader.ts";
 import { isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -112,8 +112,10 @@ const selectSessions = Effect.fnUntraced(function* (
     select s.session,s.project,s.tool,s.machine,s.events,s.numbering,s.events<s.target as incomplete,
       s.prompts,s.worked::double precision as worked,${firstCopy(sql, reader, "s")} as conversation,
       ${latestCopy(sql, reader, "s")} as latest,
-      ${sessionHeader(sql, reader)},${startedCount(sql, reader, counted)} ${match ?? sql``}
-    from page s order by ${order}`.pipe(Effect.flatMap(decodeList));
+      ${sessionHeader(sql, reader)},started_sessions.* ${match ?? sql``}
+    from page s cross join ${startedSessions(sql, reader, counted)} order by ${order}`.pipe(
+    Effect.flatMap(decodeList),
+  );
 });
 
 const listSessions = Effect.fnUntraced(function* (

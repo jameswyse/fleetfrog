@@ -88,8 +88,9 @@ A session can start another in two ways. `parent` is the link a tool records for
 A prompt can name any thread, so the hub treats the name as a claim to check. It saves the claimed thread as the session's `sender`. A session proves which thread it ran in when the result of an app's own tool names exactly one thread as the caller's. Codex can call tools from a script, and its result holds everything the script printed. The hub therefore reads a tool from a script only when the script names it once, outside strings, templates and comments. The hub links the two only when all of these hold:
 
 - Both sessions belong to the same owner.
-- Exactly one of the thread's sessions had already responded before the new session started, and was still active then. Copies of a conversation can share a thread, so more than one can qualify.
 - The starter responded strictly earlier than the new session began, which rules out loops.
+- It was the thread's only session still active when the new one began. When none was, because an app can take a while to start a session, it was the last one active.
+- No other session ties with it. Copies and forks of a conversation start at the same moment, so they count as one, and the hub links the original.
 
 Otherwise the session stays at the top level with `startedBy.session` set to null. A later upload can supply the missing evidence. Someone who can't read the starter sees the same null, so a link never reveals a session or its title.
 

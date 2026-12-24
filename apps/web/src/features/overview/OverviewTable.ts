@@ -1,6 +1,7 @@
 import { ArrowDown, ArrowDownUp, ArrowUp, ChevronRight, type IconNode } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { sectionBody, sectionHeading } from "#/ui/sectionBand.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 
 import { groupIcon } from "../groups/groupIcon.ts";
@@ -194,9 +195,8 @@ export function OverviewTable<
   return h.section
     .key(headingId)
     .attrs({ "aria-labelledby": headingId, "data-color": group?.color ?? "none" })
-    .class("space-y-1.5")
     .children(
-      h.div.class(overviewGrids.even + " items-center border-x border-transparent").children(
+      h.div.class(`${overviewGrids.even} ${sectionHeading}`).children(
         h.div.class(overviewCell + "col-span-6 flex min-h-9 items-center gap-2.5").children(
           group !== null && groupIcon(h, group, "size-4.5"),
           h.h2
@@ -222,7 +222,7 @@ export function OverviewTable<
       items.length === 0 && group !== null
         ? h.div
             .class(
-              "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-dashed border-line px-4 py-4 text-sm text-ink-muted",
+              "flex flex-wrap items-center gap-x-3 gap-y-1 rounded-b-xl border border-dashed border-line px-4 py-4 text-sm text-ink-muted",
             )
             .children(
               words.emptyGroup,
@@ -232,8 +232,6 @@ export function OverviewTable<
                 .class("font-medium text-accent-text hover:underline")
                 .children(words.choose),
             )
-        : h.ul
-            .class("overflow-hidden rounded-xl border border-line bg-surface")
-            .children(items.map(row)),
+        : h.ul.class(sectionBody).children(items.map(row)),
     );
 }

@@ -1,6 +1,6 @@
 import { AppRoute } from "#/app/routes.ts";
-import { agentNames } from "#/ui/agentNames.ts";
 
+import { providersOn } from "../../sessions/otherProviders.ts";
 import { startedCount } from "../../sessions/sessionRow.ts";
 import { instant, machineName, sessionTitle } from "../../sessions/sessionsView.ts";
 import { emptyRow, panelRows, rowDetails, rowLink } from "./overviewPanel.ts";
@@ -29,7 +29,7 @@ export function sessionRows<M>(
         items: sessions,
         most: shown,
         draw: (item, rowClass) => {
-          const { session, conversation, tool, machine, started, activeAt } = item;
+          const { session, conversation, machine, started, activeAt } = item;
 
           return h.li
             .key(conversation)
@@ -51,7 +51,9 @@ export function sessionRows<M>(
                 id: conversation,
                 at: instant(activeAt),
                 details: [
-                  h.span.children(`${agentNames[tool]} on ${machineName({ machines }, machine)}`),
+                  h.span.children(
+                    providersOn(h, item, { machine: machineName({ machines }, machine) }),
+                  ),
                   started > 0 && h.span.class("tabular-nums").children(startedCount(started)),
                 ],
               }),
