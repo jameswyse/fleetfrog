@@ -47,6 +47,7 @@ If the proxy has its own sign-in page, agents and `fleetfrog-cli` can't get past
 - `/client` and everything under `/library-files`, for `fleetfrog-cli`
 - everything under `/library-uploads` and `/library-downloads`, for agents that save and download files
 - everything under `/chat` and `/assets`, for Library items shown in a chat
+- everything under `/library-pages`, for web pages opened in the Library or a chat
 
 Leave `/oauth/authorize` behind it, because people open that page.
 

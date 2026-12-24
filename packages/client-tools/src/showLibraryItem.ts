@@ -101,7 +101,11 @@ export const itemPage = <E, R>(connection: Effect.Effect<Connection, E, R>) =>
               text: itemPageHtml(origin),
               _meta: {
                 ui: {
-                  csp: { resourceDomains: [origin], connectDomains: [origin] },
+                  csp: {
+                    resourceDomains: [origin],
+                    connectDomains: [origin],
+                    frameDomains: [origin],
+                  },
                   prefersBorder: true,
                 },
               },

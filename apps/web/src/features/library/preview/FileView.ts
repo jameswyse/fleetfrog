@@ -11,6 +11,7 @@ import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 import { kinds } from "../libraryTypes.ts";
 import { MediaPreview } from "./MediaPreview.ts";
+import { PagePreview } from "./page/PagePreview.ts";
 import { type PreviewKind, previewKind } from "./previewKind.ts";
 import { previewLoading, previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
@@ -43,6 +44,7 @@ export const FileView = Html.component({
     title: Schema.String,
     kind: LibraryKind,
     file: ShownFile,
+    showsSource: Schema.Boolean,
     files: Schema.Array(ShownFile),
     place: PreviewPlace,
     pageScrolls: Schema.Boolean,
@@ -61,11 +63,14 @@ export const FileView = Html.component({
     Measured: ($, measured) => $.emit(measured),
   },
   view: (h) => {
-    const { folder, title, kind, file, files, place, pageScrolls, wantsPicture } = h.props;
+    const { folder, title, kind, file, showsSource, files, place, pageScrolls, wantsPicture } =
+      h.props;
+
     const source = addressUnder(folder, file.path);
     const name = fileName(file.path);
     const advice = previewAdvice[place];
-    const type = previewKind(file);
+    const opened = previewKind(file);
+    const type = opened === "page" && showsSource ? "text" : opened;
     const images = files.filter((other) => previewKind(other) === "image").length;
 
     const shown = () => {
@@ -137,6 +142,16 @@ export const FileView = Html.component({
               Failed: () => Message.Failed(),
             },
             fallback: unopened,
+          });
+        case "page":
+          return PagePreview(h, {
+            key: source,
+            props: { source, title: `${title}: ${file.path}`, fileName: name, place },
+            onEmit: {
+              Failed: () => Message.Failed(),
+              Retried: () => Message.Retried(),
+              Measured: ({ height }) => Message.Measured({ height }),
+            },
           });
         case "markdown":
         case "text":
