@@ -119,7 +119,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const params = { machineId: machine.id };
-      const charted = { metric: "disk", range: "week", measure: "tokens" } as const;
+      const charted = { metric: "memory", range: "week", measure: "tokens" } as const;
       const summary = AppRoute.Machine({ params, search: charted });
       const repos = AppRoute.Machine({ params, search: { ...charted, tab: "repos" } });
       const tab = (name: RegExp) => HtmlLocator.role("link", { name });

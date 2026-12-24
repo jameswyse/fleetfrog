@@ -1,6 +1,6 @@
 import { assert, test } from "ubqtest";
 
-import { assignColors, axisTop, chartUsage, sortGroups } from "./usageView.ts";
+import { assignColors, axisTop, chartedColors, chartUsage, sortGroups } from "./usageView.ts";
 
 import type { UsageGroup } from "@fleetfrog/protocol/domain/usage";
 
@@ -28,7 +28,7 @@ function group(
 
 function period(
   groups: ReadonlyArray<UsageGroup>,
-  changes: Partial<Pick<UsagePeriod, "from" | "to" | "by" | "series">> = {},
+  changes: Partial<Pick<UsagePeriod, "from" | "to" | "by" | "series" | "agents">> = {},
 ): UsagePeriod {
   return {
     from: "2026-03-30",
@@ -49,18 +49,117 @@ function period(
 const eight = ["a", "b", "c", "d", "e", "f", "g", "h"].map((id, index) => group(id, 80 - index));
 
 test("a project keeps its colour while filters change what's shown and in what order", () => {
-  const all = assignColors([], period(eight), "tokens");
+  const all = assignColors({}, period(eight), "tokens");
   const filtered = assignColors(all, period([group("d", 9), group("b", 5)]), "tokens");
-  assert.equal(filtered.indexOf("b"), all.indexOf("b"));
-  assert.equal(filtered.indexOf("d"), all.indexOf("d"));
+  assert.equal(filtered.b, all.b);
+  assert.equal(filtered.d, all.d);
 
   const joined = assignColors(all, period([group("h", 90), ...eight.slice(0, 5)]), "tokens");
 
   for (const id of ["a", "b", "c", "d", "e"]) {
-    assert.equal(joined.indexOf(id), all.indexOf(id));
+    assert.equal(joined[id], all[id]);
   }
 
-  assert.equal(joined.indexOf("h"), all.indexOf("f"));
+  assert.equal(joined.h, all.f);
+});
+
+test("a provider has the same colour whichever others are shown and whoever used the most", () => {
+  const agents = ["codex", "claude-code", "deepseek", "grok-build"];
+
+  const everyone = agents.map((id, index) => group(id, 80 - index));
+  const reversed = agents.map((id, index) => group(id, 10 + index));
+
+  const colors = {
+    codex: "openai-1",
+    "claude-code": "anthropic-1",
+    deepseek: "deepseek-1",
+    "grok-build": "xai-1",
+  } as const;
+
+  assert.deepEqual(assignColors({}, period(everyone, { by: "agent" }), "tokens"), colors);
+  assert.deepEqual(assignColors({}, period(reversed, { by: "agent" }), "tokens"), colors);
+
+  assert.deepEqual(assignColors({}, period([group("claude-code", 1)], { by: "agent" }), "tokens"), {
+    "claude-code": "anthropic-1",
+  });
+});
+
+test("days keep a provider's colour when nothing else was used, and one colour of their own otherwise", () => {
+  const colorOf = (agents: ReadonlyArray<string>) =>
+    chartUsage(
+      period([group("2026-03-31", 9)], { by: "day", agents: agents.map((id) => group(id, 9)) }),
+      { colors: {}, measure: "tokens" },
+    ).series[0]?.color;
+
+  assert.equal(colorOf(["claude-code"]), "anthropic-1");
+  assert.equal(colorOf(["claude-code", "codex"]), "chart-1");
+});
+
+test("models take shades of their provider's colour, wherever they ran", () => {
+  const usage = period(
+    [
+      group("anthropic/claude-opus-5-6", 90),
+      group("gpt-6.3-astra", 80),
+      group("claude-sonnet-5-6", 70),
+      group("glm-6", 60),
+      group("claude-haiku-5-5", 50),
+      group("claude-fable-5-2", 40),
+      group("accounts/fireworks/models/deepseek-v4p1", 30),
+    ],
+    { by: "model" },
+  );
+
+  const colors = assignColors({}, usage, "tokens");
+
+  assert.deepEqual(colors, {
+    "anthropic/claude-opus-5-6": "anthropic-1",
+    "claude-sonnet-5-6": "anthropic-2",
+    "claude-haiku-5-5": "anthropic-3",
+    "gpt-6.3-astra": "openai-1",
+    "glm-6": "chart-1",
+    "accounts/fireworks/models/deepseek-v4p1": "deepseek-1",
+  });
+
+  assert.deepEqual(
+    chartUsage(usage, { colors, measure: "tokens" }).series.map(({ ids }) => ids),
+    [
+      ["anthropic/claude-opus-5-6"],
+      ["claude-sonnet-5-6"],
+      ["claude-haiku-5-5"],
+      ["gpt-6.3-astra"],
+      ["accounts/fireworks/models/deepseek-v4p1"],
+      ["glm-6"],
+      ["claude-fable-5-2"],
+    ],
+  );
+});
+
+test("a model left over alone keeps its provider's colour, and two or more share the neutral one", () => {
+  const models = [
+    group("claude-opus-5-6", 90),
+    group("claude-sonnet-5-6", 80),
+    group("claude-haiku-5-5", 70),
+    group("gpt-6.3-astra", 60),
+    group("gpt-6.2-sol", 50),
+    group("deepseek-v4p1", 40),
+    group("grok-4.7", 30),
+  ];
+
+  const colorsOf = (groups: typeof models) =>
+    assignColors({}, period(groups, { by: "model" }), "tokens");
+
+  const held = colorsOf(models);
+  const wider = period([...models, group("grok-4.6", 20)], { by: "model" });
+
+  assert.equal(held["grok-4.7"], "xai-1");
+  assert.deepEqual(
+    chartUsage(wider, {
+      colors: chartedColors(held, wider, "tokens"),
+      measure: "tokens",
+    }).series.at(-1)?.ids,
+    ["grok-4.7", "grok-4.6"],
+  );
+  assert.equal(colorsOf([...models, group("grok-4.6", 20)])["grok-4.7"], undefined);
 });
 
 test("the smallest projects share one neutral series and none of their tokens are lost", () => {
@@ -75,7 +174,7 @@ test("the smallest projects share one neutral series and none of their tokens ar
   });
 
   const { series, slots } = chartUsage(usage, {
-    colors: assignColors([], usage, "tokens"),
+    colors: assignColors({}, usage, "tokens"),
     measure: "tokens",
   });
 
@@ -101,7 +200,7 @@ test("a single day is charted by the hour", () => {
   });
 
   const { slots } = chartUsage(usage, {
-    colors: assignColors([], usage, "tokens"),
+    colors: assignColors({}, usage, "tokens"),
     measure: "tokens",
   });
 
@@ -122,7 +221,7 @@ test("a range too long for a bar a day is charted by the month", () => {
   });
 
   const { slots } = chartUsage(usage, {
-    colors: assignColors([], usage, "tokens"),
+    colors: assignColors({}, usage, "tokens"),
     measure: "tokens",
   });
 
@@ -180,7 +279,7 @@ test("a cost chart keeps tokens without a price apart from tokens that cost noth
   });
 
   const { slots } = chartUsage(usage, {
-    colors: assignColors([], usage, "cost"),
+    colors: assignColors({}, usage, "cost"),
     measure: "cost",
   });
 

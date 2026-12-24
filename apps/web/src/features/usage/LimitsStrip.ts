@@ -2,11 +2,12 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { RefreshCw } from "lucide";
+import { RefreshCw, TriangleAlert } from "lucide";
 
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
-import { AgentIcon } from "#/ui/AgentIcon.ts";
+import { AgentIcon } from "#/ui/BrandIcon.ts";
+import { agentBrands } from "#/ui/brands.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -30,9 +31,8 @@ import {
   tellApart,
 } from "./limitsView.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
+import { brandPaint } from "./seriesColors.ts";
 import { agentName, groupName, wholeNumber } from "./usageLabels.ts";
-
-import type { DateTime } from "effect";
 
 import type {
   LimitCredits,
@@ -48,13 +48,23 @@ const wholePercent = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 0,
 });
 
-function FactHeading<M>(h: Html.H<M>, label: string, value: string | null) {
+function FactHeading<M>(
+  h: Html.H<M>,
+  label: string,
+  value: string | null,
+  { problem = false }: { readonly problem?: boolean } = {},
+) {
   return h.div
     .class("flex items-baseline justify-between gap-x-2")
     .children(
       h.span.class("min-w-0 font-medium wrap-anywhere").children(label),
       value !== null &&
-        h.span.class("shrink-0 font-semibold whitespace-nowrap tabular-nums").children(value),
+        h.span
+          .class(
+            "flex shrink-0 items-center gap-1 font-semibold whitespace-nowrap tabular-nums " +
+              (problem ? "text-danger" : ""),
+          )
+          .children(problem && Icon(h, TriangleAlert, "size-3.5"), value),
     );
 }
 
@@ -74,20 +84,28 @@ function TimePassedMark<M>(h: Html.H<M>, passed: number) {
     );
 }
 
-function WindowFact<M>(h: Html.H<M>, window: LimitWindow, readAt: DateTime.Utc, now: number) {
+function WindowFact<M>(
+  h: Html.H<M>,
+  window: LimitWindow,
+  { tool, readAt }: Pick<AccountLimits, "tool" | "readAt">,
+  now: number,
+) {
   const { over, text } = describeReset(window, now);
   const pace = paceWhenRead(window, readAt, now);
+  const problem = !over && window.usedPercent >= nearlyUsed;
 
   return h.li.class("min-w-0 space-y-1").children(
     FactHeading(
       h,
       describeWindow(window),
       over ? null : `${wholePercent.format(window.usedPercent / 100)} used`,
+      { problem },
     ),
     h.div.class("relative").children(
       Gauge(h, {
         share: over ? 0 : Math.min(1, window.usedPercent / 100),
-        problem: window.usedPercent >= nearlyUsed,
+        problem: false,
+        fill: brandPaint(agentBrands[tool]).fill,
         ticks: false,
       }),
       pace && TimePassedMark(h, pace.passed),
@@ -347,7 +365,7 @@ export const LimitsStrip = Html.component({
                     )
                     .children(
                       windows.map((window, index) =>
-                        WindowFact(h, window, readAt, now.value).key(String(index)),
+                        WindowFact(h, window, account, now.value).key(String(index)),
                       ),
                       credits && CreditsFact(h, credits).key("credits"),
                       payAsYouGo && SpendingFact(h, payAsYouGo).key("spending"),

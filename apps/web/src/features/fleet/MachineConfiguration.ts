@@ -192,8 +192,7 @@ export const MachineConfiguration = Html.component({
           disks.length > 1 &&
             SettingsRow(h, {
               title: "Disk use",
-              description:
-                "What Fleet and the chart show for this machine. Earlier readings in the chart don't change.",
+              description: "The disk figure shown for this machine.",
               htmlFor: diskId,
               control: MachineDiskField(h, {
                 key: "disk",

@@ -50,7 +50,8 @@ import { longerSearchList } from "./0049_longerSearchList.ts";
 import { wrappedPrompts } from "./0050_wrappedPrompts.ts";
 import { sessionActivityOrder } from "./0051_sessionActivityOrder.ts";
 import { sessionActivity } from "./0052_sessionActivity.ts";
-import { machineLinks } from "./0054_machineLinks.ts";
+import { diskReadings } from "./0053_diskReadings.ts";
+import { machineLinks } from "./0055_machineLinks.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -105,5 +106,6 @@ export const migrations = {
   "0050_wrappedPrompts": wrappedPrompts,
   "0051_sessionActivityOrder": sessionActivityOrder,
   "0052_sessionActivity": sessionActivity,
-  "0054_machineLinks": machineLinks,
+  "0053_diskReadings": diskReadings,
+  "0055_machineLinks": machineLinks,
 };

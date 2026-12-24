@@ -2,7 +2,7 @@ import { AsyncResult } from "effect/reactivity";
 
 import { isOutdated, loadedValue } from "#/rpc/keepLoaded.ts";
 
-import { amountOf, chartUsage, defaultRange, groupKey } from "./usageView.ts";
+import { amountOf, defaultRange, groupKey, usageSlots } from "./usageView.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { UsageFilters, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
@@ -49,8 +49,11 @@ export function recentCosts(
   }
 
   const listed = period.groups.filter(({ id }) => id !== null);
-  const colors = listed.map(({ id }) => groupKey(id));
-  const { slots } = chartUsage({ ...period, groups: listed }, { colors, measure: "cost" });
+
+  const { slots } = usageSlots(period, {
+    measure: "cost",
+    series: listed.map(({ id }) => [id]),
+  });
 
   const groups = new Map(
     listed.map((group, index) => [

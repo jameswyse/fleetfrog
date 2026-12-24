@@ -15,7 +15,9 @@ import { countingText, refreshFailureText } from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import {
   assignColors,
+  chartedColors,
   defaultMeasure,
+  SeriesColors,
   shownMeasure,
   UsageMeasure,
   UsagePeriod,
@@ -42,7 +44,7 @@ export const UsageSummary = Html.component({
     route: SummarizedRoute,
     titleClass: Schema.String,
   }),
-  model: Schema.Struct({ colors: Schema.Array(Schema.String) }),
+  model: Schema.Struct({ colors: SeriesColors }),
   message: Message,
   queries: {
     usage: {
@@ -54,7 +56,7 @@ export const UsageSummary = Html.component({
   },
 })
   .make({
-    init: () => ({ colors: [] }),
+    init: () => ({ colors: {} }),
     update: {
       Measured: ($, { measure }) =>
         $.run(
@@ -123,7 +125,7 @@ export const UsageSummary = Html.component({
               period,
               measure,
               names: { snapshot: null, fleet: null },
-              colors: assignColors(colors, period, measure),
+              colors: chartedColors(colors, period, measure),
               outdated: isOutdated([usage]),
             },
             onEmit: (event) => event,

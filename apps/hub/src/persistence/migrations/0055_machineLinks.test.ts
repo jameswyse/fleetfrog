@@ -22,7 +22,7 @@ const info = {
 };
 
 const upgrade = upgradedTestDatabase(
-  "0054_machineLinks",
+  "0055_machineLinks",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 

@@ -1,8 +1,9 @@
 import { Schema } from "effect";
 import { Bot, Box, CalendarDays, FolderKanban, Monitor, type IconNode, CircleDashed } from "lucide";
 
-import { AgentIcon } from "#/ui/AgentIcon.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { AgentIcon, BrandIcon } from "#/ui/BrandIcon.ts";
+import { modelBrand } from "#/ui/brands.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
@@ -302,20 +303,12 @@ export function GroupPicture<M>(
         : Icon(h, Monitor, "size-5");
     }
 
-    case "model":
-      if (id?.startsWith("grok-")) {
-        return AgentIcon(h, "grok-build", "size-5");
-      }
+    case "model": {
+      const brand = modelBrand(id);
 
-      if (id?.split("/").at(-1)?.startsWith("deepseek-")) {
-        return AgentIcon(h, "deepseek", "size-5");
-      }
+      return brand === null ? Icon(h, Box, "size-5") : BrandIcon(h, brand, "size-5");
+    }
 
-      return id?.startsWith("claude")
-        ? AgentIcon(h, "claude-code", "size-5")
-        : id?.startsWith("gpt")
-          ? AgentIcon(h, "codex", "size-5")
-          : Icon(h, Box, "size-5");
     case "agent":
       return UsageAgentIcon(h, id, "size-5");
     case "day":
