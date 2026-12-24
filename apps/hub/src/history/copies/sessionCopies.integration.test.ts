@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { hubSessionId } from "../historyIngest.ts";
+import { hubSessionId } from "../recordingId.ts";
 import { claudeResponse, common, folder, line, origin, usageRead } from "../testHistory.ts";
 import { sessionLibrary } from "../testSessions.ts";
 

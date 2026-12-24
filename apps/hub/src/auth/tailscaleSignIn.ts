@@ -5,7 +5,8 @@ import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { authResponse, forbidden, signedInResponse } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
-import { TailscaleRejected, tailnetAccount } from "./tailnetAccount.ts";
+import { tailnetIdentity, TailscaleRejected } from "./tailnetIdentity.ts";
+import { UserStore } from "./userStore.ts";
 
 export const tailscaleSignIn = HttpRouter.add(
   "POST",
@@ -19,6 +20,7 @@ export const tailscaleSignIn = HttpRouter.add(
 
     const auth = yield* AuthSettingsStore;
     const sessions = yield* DashboardSessions;
+    const users = yield* UserStore;
 
     const result = yield* auth.modifyEffect((latest) =>
       Effect.gen(function* () {
@@ -26,9 +28,13 @@ export const tailscaleSignIn = HttpRouter.add(
           return yield* new TailscaleRejected({ reason: "Off" });
         }
 
-        const {
-          user: { id: userId },
-        } = yield* tailnetAccount({ admin: false });
+        const { id: userId } = yield* users
+          .signInFromTailscale(yield* tailnetIdentity)
+          .pipe(
+            Effect.catchTag("EmailTaken", () =>
+              Effect.fail(new TailscaleRejected({ reason: "EmailTaken" })),
+            ),
+          );
 
         return [{ userId, token: yield* sessions.start(userId) }, latest] as const;
       }),

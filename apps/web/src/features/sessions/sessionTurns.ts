@@ -1,10 +1,12 @@
 import type { ConversationEntry, SessionOutline } from "@fleetfrog/protocol/domain/history";
 
 export type Message = Extract<ConversationEntry, { kind: "user" | "assistant" }>;
-export type Step = Exclude<ConversationEntry, Message>;
+export type CompactionEntry = Extract<ConversationEntry, { kind: "compaction" }>;
+export type Step = Exclude<ConversationEntry, Message | CompactionEntry>;
 
 type Block =
   | { readonly kind: "message"; readonly message: Message }
+  | { readonly kind: "compaction"; readonly compaction: CompactionEntry }
   | { readonly kind: "steps"; readonly steps: readonly [Step, ...Step[]] };
 
 export interface Turn {
@@ -49,6 +51,8 @@ export function sessionTurns(entries: ReadonlyArray<ConversationEntry>): Readonl
 
     if (isMessage(entry)) {
       blocks.push({ kind: "message", message: entry });
+    } else if (entry.kind === "compaction") {
+      blocks.push({ kind: "compaction", compaction: entry });
     } else if (last?.kind === "steps" && sameGroup(last.steps[0], entry)) {
       blocks[blocks.length - 1] = { kind: "steps", steps: [...last.steps, entry] };
     } else {
@@ -63,17 +67,37 @@ export function shows(step: Step, ordinal: number) {
   return step.ordinal === ordinal || (step.kind === "call" && step.result === ordinal);
 }
 
+export function ordinalOf(block: Block) {
+  switch (block.kind) {
+    case "message":
+      return block.message.ordinal;
+    case "steps":
+      return block.steps[0].ordinal;
+    case "compaction":
+      return block.compaction.ordinal;
+
+    default: {
+      const _exhaustive: never = block;
+
+      return _exhaustive;
+    }
+  }
+}
+
 export function anchorOf(turns: ReadonlyArray<Turn>, ordinal: number) {
   const anchors = turns.flatMap(({ prompt, blocks }) => [
     ...(prompt === null ? [] : [{ anchor: prompt.ordinal, holds: prompt.ordinal === ordinal }]),
-    ...blocks.map((block) =>
-      block.kind === "message"
-        ? { anchor: block.message.ordinal, holds: block.message.ordinal === ordinal }
-        : {
-            anchor: block.steps[0].ordinal,
-            holds: block.steps.some((step) => shows(step, ordinal)),
-          },
-    ),
+    ...blocks.map((block) => {
+      const anchor = ordinalOf(block);
+
+      return {
+        anchor,
+        holds:
+          block.kind === "steps"
+            ? block.steps.some((step) => shows(step, ordinal))
+            : anchor === ordinal,
+      };
+    }),
   ]);
 
   return (

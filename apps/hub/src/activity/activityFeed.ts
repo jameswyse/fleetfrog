@@ -12,7 +12,7 @@ import {
 
 import { ActivityPage, activityRetentionDays } from "@fleetfrog/protocol/domain/activity";
 
-import { logStorageFailure } from "../persistence/storageFailure.ts";
+import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { ActivityStore } from "./activityStore.ts";
 import { AuditLog } from "./auditLog.ts";
 
@@ -66,10 +66,9 @@ export class ActivityFeed extends Context.Service<
         Effect.map(DateTime.subtract({ days: activityRetentionDays })),
         Effect.flatMap(store.prune),
         Effect.andThen(invalidate),
-        Effect.catchTag("SqlError", logStorageFailure),
       );
 
-      yield* pruneExpiredActivity.pipe(
+      yield* outliveFailures(pruneExpiredActivity, "Removing old activity").pipe(
         Effect.repeat(Schedule.spaced(pruneInterval)),
         Effect.forkScoped,
       );

@@ -1,7 +1,8 @@
 //! Running Git and the other tools the agent reads from.
 
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
@@ -108,10 +109,50 @@ impl Cancel {
     }
 }
 
+const APPLE_GIT_LAUNCHER: &str = "/usr/bin/git";
+
+static GIT_BEHIND_APPLE_LAUNCHER: Mutex<Option<PathBuf>> = Mutex::new(None);
+
+fn runs_apple_git_launcher() -> bool {
+    cfg!(target_os = "macos")
+        && std::env::var_os("PATH").is_some_and(|path| {
+            std::env::split_paths(&path)
+                .map(|directory| directory.join("git"))
+                .find(|git| git.is_file())
+                .is_some_and(|git| git == Path::new(APPLE_GIT_LAUNCHER))
+        })
+}
+
+pub async fn look_behind_apple_git_launcher() {
+    let git = if runs_apple_git_launcher() {
+        run_tool("/usr/bin/xcrun", "/", &["--find", "git"])
+            .await
+            .ok()
+            .map(|found| PathBuf::from(found.trim_end()))
+    } else {
+        None
+    };
+
+    *GIT_BEHIND_APPLE_LAUNCHER.lock().unwrap() = git;
+}
+
+fn git_program() -> PathBuf {
+    GIT_BEHIND_APPLE_LAUNCHER
+        .lock()
+        .unwrap()
+        .clone()
+        .filter(|git| git.is_file())
+        .unwrap_or_else(|| "git".into())
+}
+
 /// Git status reads must not take the index lock and race the developer's own Git commands. The
 /// same environment suits the other tools: no prompts and untranslated output.
 fn tool_command(tool: &str, cwd: &str) -> Command {
-    let mut command = Command::new(tool);
+    let program = match tool {
+        "git" => git_program(),
+        _ => tool.into(),
+    };
+    let mut command = Command::new(program);
 
     command
         .current_dir(cwd)

@@ -17,9 +17,10 @@ import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { overlapWrites } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
-import { HistoryIngest, hubSessionId } from "./historyIngest.ts";
+import { HistoryIngest } from "./historyIngest.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { purgeSession } from "./manageHistory.ts";
+import { hubSessionId } from "./recordingId.ts";
 import {
   call,
   claudeResponse,

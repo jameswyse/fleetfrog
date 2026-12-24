@@ -12,11 +12,16 @@ import { recordLimits } from "../limits/machineLimits.ts";
 
 import type { Schema } from "effect";
 
-import type { HistoryOrigin, HistoryPosition } from "@fleetfrog/protocol/agent/history";
+import type {
+  ActivityPosition,
+  HistoryOrigin,
+  HistoryPosition,
+} from "@fleetfrog/protocol/agent/history";
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { HistoryIngest } from "./historyIngest.ts";
@@ -45,8 +50,32 @@ interface Upload extends RecordingKey {
   readonly origin?: typeof HistoryOrigin.Encoded;
 }
 
+interface Work extends RecordingKey {
+  readonly transcript: HistoryPosition;
+  readonly rows: readonly SessionActivity[];
+  readonly from?: ActivityPosition;
+  readonly chain?: string;
+  readonly events?: number;
+}
+
+const unread = { reader: 1, events: 0, rows: 0, chain: "" };
+
 function uploads(ingest: HistoryIngest["Service"]) {
   return {
+    activity: (
+      machine: MachineId,
+      { from = unread, chain = "a".repeat(32), events, ...work }: Work,
+    ) =>
+      ingest.saveActivity(machine, {
+        ...work,
+        from,
+        to: {
+          reader: from.reader,
+          events: events ?? work.transcript.pieces,
+          rows: from.rows + work.rows.length,
+          chain,
+        },
+      }),
     append: (machine: MachineId, { position, origin: place = origin, ...batch }: Upload) =>
       ingest.append(
         machine,

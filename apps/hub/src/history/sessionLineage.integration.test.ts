@@ -9,7 +9,7 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
-import { hubSessionId } from "./historyIngest.ts";
+import { hubSessionId } from "./recordingId.ts";
 import { common, header, line, origin, setup } from "./testHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
 

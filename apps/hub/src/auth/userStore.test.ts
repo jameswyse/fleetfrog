@@ -312,11 +312,10 @@ test(
   ),
 );
 
-const tailnetUser = (login: string, admin = false) => ({
+const tailnetUser = (login: string) => ({
   login,
   email: Email.make(login),
   name: login.split("@")[0] ?? login,
-  admin,
 });
 
 test(
@@ -327,7 +326,7 @@ test(
       const local = yield* create("ada@example.com", "user");
       const first = yield* users.signInFromTailscale(tailnetUser("ada@example.com"));
 
-      assert.match(first.user, { id: local.id, tailscaleLogin: "ada@example.com" });
+      assert.match(first, { id: local.id, tailscaleLogin: "ada@example.com" });
 
       yield* users.update({
         userId: local.id,
@@ -338,25 +337,8 @@ test(
       });
       yield* create("ada@example.com", "user");
 
-      assert.equal(
-        (yield* users.signInFromTailscale(tailnetUser("ada@example.com"))).user.id,
-        local.id,
-      );
+      assert.equal((yield* users.signInFromTailscale(tailnetUser("ada@example.com"))).id, local.id);
       assert.deepEqual(yield* recordedAccounts, [[local.id, "Tailscale"]]);
-    }).pipe(Effect.provide(TestStore)),
-  ),
-);
-
-test(
-  "creates a user for a new tailnet login, and an admin when turning Tailscale on",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const users = yield* UserStore;
-      const newcomer = yield* users.signInFromTailscale(tailnetUser("bo@example.com"));
-      const promoted = yield* users.signInFromTailscale(tailnetUser("bo@example.com", true));
-
-      assert.equal(newcomer.user.role, "user");
-      assert.match(promoted, { user: { id: newcomer.user.id, role: "admin" }, roleChanged: true });
     }).pipe(Effect.provide(TestStore)),
   ),
 );
@@ -366,7 +348,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const users = yield* UserStore;
-      const { user: ada } = yield* users.signInFromTailscale(tailnetUser("ada@github"));
+      const ada = yield* users.signInFromTailscale(tailnetUser("ada@github"));
 
       yield* users.update({
         userId: ada.id,

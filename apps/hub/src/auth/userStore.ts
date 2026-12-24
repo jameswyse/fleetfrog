@@ -74,8 +74,17 @@ interface TailnetUser {
   readonly login: string;
   readonly email: Email;
   readonly name: string;
-  readonly admin: boolean;
 }
+
+export class TailscaleLoginTaken extends Schema.TaggedError<
+  TailscaleLoginTaken,
+  { readonly brand: unique symbol }
+>()("TailscaleLoginTaken", { email: Schema.String }) {}
+
+export class LinkedToAnotherTailscaleLogin extends Schema.TaggedError<
+  LinkedToAnotherTailscaleLogin,
+  { readonly brand: unique symbol }
+>()("LinkedToAnotherTailscaleLogin", { login: Schema.String }) {}
 
 function toRecord(row: typeof UserRow.Type) {
   return {
@@ -195,9 +204,13 @@ export class UserStore extends Context.Service<
     >;
     readonly signInFromTailscale: (
       identity: TailnetUser,
-    ) => Effect.Effect<
-      { readonly user: UserRecord; readonly roleChanged: boolean },
-      StorageError | EmailTaken
+    ) => Effect.Effect<UserRecord, StorageError | EmailTaken>;
+    readonly linkTailscale: (link: {
+      readonly userId: UserId;
+      readonly login: string;
+    }) => Effect.Effect<
+      void,
+      StorageError | UserNotFound | TailscaleLoginTaken | LinkedToAnotherTailscaleLogin
     >;
   }
 >()("fleetfrog/UserStore") {
@@ -268,6 +281,14 @@ export class UserStore extends Context.Service<
 
         const groupChangedRole = change._tag === "AccountChanged" && change.roleFrom !== undefined;
         yield* audit.record({ ...change, ...person }, groupChangedRole ? null : person);
+      });
+
+      const saveTailscaleLogin = Effect.fnUntraced(function* (
+        { id, role }: UserRecord,
+        login: string,
+      ) {
+        yield* sql`update users set tailscale_login = ${login} where id = ${id}`;
+        yield* recordAtSignIn(id, { _tag: "AccountChanged", role, fields: ["Tailscale"] });
       });
 
       const emailTaken = (email: string, except: UserId | null) =>
@@ -591,56 +612,63 @@ export class UserStore extends Context.Service<
           write(
             Effect.gen(function* () {
               const all = yield* records;
+              const linked = all.find(({ tailscaleLogin }) => tailscaleLogin === identity.login);
 
-              const existing =
-                all.find(({ tailscaleLogin }) => tailscaleLogin === identity.login) ??
-                all.find(
-                  ({ email, tailscaleLogin }) =>
-                    email === identity.email && tailscaleLogin === null,
-                );
+              if (linked !== undefined) {
+                return linked.id;
+              }
 
-              if (existing === undefined) {
-                if (yield* emailTaken(identity.email, null)) {
+              const existing = all.find(({ email }) => email === identity.email);
+
+              if (existing !== undefined) {
+                if (existing.oidc !== null || existing.tailscaleLogin !== null) {
                   return yield* new EmailTaken();
                 }
 
-                const id = UserId.make(randomUUID());
-                const newRole = identity.admin ? "admin" : "user";
+                yield* saveTailscaleLogin(existing, identity.login);
 
-                yield* insertUser({
-                  id,
-                  email: identity.email,
-                  display_name: identity.name,
-                  role: newRole,
-                  tailscale_login: identity.login,
-                  created_at: yield* now,
-                });
-                yield* recordAtSignIn(id, { _tag: "AccountCreated", role: newRole });
-
-                return { id, roleChanged: false };
+                return existing.id;
               }
 
-              const role = identity.admin ? "admin" : existing.role;
+              const id = UserId.make(randomUUID());
 
-              yield* sql`update users set ${sql.update({ tailscale_login: identity.login, role })} where id = ${existing.id}`;
-              yield* recordAtSignIn(existing.id, {
-                _tag: "AccountChanged",
-                role,
-                fields: changedFields([
-                  ["Role", existing.role !== role],
-                  ["Tailscale", existing.tailscaleLogin === null],
-                ]),
+              yield* insertUser({
+                id,
+                email: identity.email,
+                display_name: identity.name,
+                role: "user",
+                tailscale_login: identity.login,
+                created_at: yield* now,
               });
+              yield* recordAtSignIn(id, { _tag: "AccountCreated", role: "user" });
 
-              return { id: existing.id, roleChanged: existing.role !== role };
+              return id;
             }),
-          ).pipe(
-            Effect.flatMap(({ id, roleChanged }) =>
-              find(id).pipe(
-                Effect.catchTag("UserNotFound", Effect.die),
-                Effect.map((user) => ({ user, roleChanged })),
-              ),
-            ),
+          ).pipe(Effect.flatMap(find), Effect.catchTag("UserNotFound", Effect.die)),
+        ),
+        linkTailscale: Effect.fn("UserStore.linkTailscale")(({ userId, login }) =>
+          write(
+            Effect.gen(function* () {
+              const account = yield* find(userId);
+
+              if (account.tailscaleLogin === login) {
+                return undefined;
+              }
+
+              if (account.tailscaleLogin !== null) {
+                return yield* new LinkedToAnotherTailscaleLogin({ login: account.tailscaleLogin });
+              }
+
+              const holder = (yield* records).find(
+                ({ tailscaleLogin }) => tailscaleLogin === login,
+              );
+
+              if (holder !== undefined) {
+                return yield* new TailscaleLoginTaken({ email: holder.email });
+              }
+
+              return yield* saveTailscaleLogin(account, login);
+            }),
           ),
         ),
         recordSignIn: Effect.fn("UserStore.recordSignIn")((userId) =>

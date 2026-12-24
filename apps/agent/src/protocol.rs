@@ -1079,6 +1079,37 @@ pub struct HistoryPosition {
     pub chain: String,
 }
 
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ActivityPosition {
+    pub reader: u32,
+    pub events: u64,
+    pub rows: u64,
+    pub chain: String,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Serialize)]
+pub struct HistoryActivity {
+    pub version: u8,
+    pub tool: HistoryTool,
+    #[serde(flatten)]
+    pub recording: Recording,
+    pub transcript: HistoryPosition,
+    pub from: ActivityPosition,
+    pub to: ActivityPosition,
+    pub rows: Vec<serde_json::Value>,
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize)]
+#[serde(tag = "_tag")]
+pub enum HistoryActivityReply {
+    Position { position: ActivityPosition },
+    Held,
+    Denied,
+    Unavailable,
+}
+
 #[cfg_attr(test, derive(Serialize))]
 #[derive(Deserialize)]
 #[serde(tag = "_tag")]
@@ -1095,6 +1126,8 @@ pub enum HistoryReply {
 pub enum HistoryPositions {
     Positions {
         positions: Vec<Option<HistoryPosition>>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        activity: Option<Vec<Option<ActivityPosition>>>,
     },
     Denied,
     Unavailable,
@@ -1265,6 +1298,7 @@ pub enum AgentRequest {
         sessions: Vec<Recording>,
     },
     HistoryBatch(HistoryBatch),
+    HistoryActivity(HistoryActivity),
     Heartbeat(()),
     TargetVersion(()),
     ReportUpdateFailure {

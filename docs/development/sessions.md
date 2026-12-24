@@ -14,6 +14,19 @@ A machine belongs to the account that created its pairing code, and so do its se
 
 When you change how the agent reads or filters sessions, raise `PARSER_VERSION` in [`record.rs`](../../apps/agent/src/history/record.rs) so it reads every file again.
 
+## Activity
+
+Beside the transcript, the agent reads how the coding agent worked: turns, responses, tool outcomes, compactions, subagents, settings and queued messages. [`sessionActivity.ts`](../../packages/protocol/src/domain/sessionActivity.ts) lists each kind of row, and [`activity`](../../apps/agent/src/history/activity) has a reader for each tool.
+
+- **Rows.** A row has a kind and a key from the log, such as a call ID, so sending it again replaces it. `event` points at the transcript event it describes. The agent sends a row once its facts are final.
+- **What has no row.** A row holds only what the transcript doesn't. A call whose result is in the transcript, and which finished normally, has no row. When the log doesn't say how a call went, the agent sends a row without an outcome.
+- **Position.** The agent and hub agree on how many transcript events the activity covers, how many rows have been sent and a hash of them. A row can only join the transcript the hub holds, so activity waits until the transcript is up to date.
+- **Rewritten logs.** When a session's transcript starts again, the hub removes `event` from its rows and ignores them until the agent sends them again, because the same call ID could now name a different call.
+- **Rereading.** When you change what a reader records, raise `READER` in [`activity/mod.rs`](../../apps/agent/src/history/activity/mod.rs). The agent reads the logs again a few at a time and sends only their activity. The hub keeps the old rows until the new ones have all arrived, and keeps them for good when the log is gone.
+- **New row types.** A row type the reader doesn't know becomes an `unread` row with its name and the tool's version, and nothing else from it.
+
+Conversation, Timeline and the `history` tools ask activity whether a call failed. A call without a row succeeded when activity covers its result. Otherwise, or when its row has no outcome, the hub [guesses from the result's text](../../apps/hub/src/history/toolFailure.ts). `recorded` on a failure tells the two apart. A compaction's summary arrives as a prompt, and stops counting as one when its activity arrives.
+
 ## Session IDs
 
 Use a session's FleetFrog ID for every read and deletion. It stays the same after a move or a restore.
