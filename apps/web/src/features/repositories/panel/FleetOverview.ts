@@ -148,11 +148,15 @@ export function FleetOverview<M>(
     fleet,
     onSelect,
     admin,
+    expanded,
+    onExpand,
     onClose,
   }: {
     readonly admin: boolean;
     readonly fleet: RepositoryFleet;
+    readonly expanded: ReadonlyArray<string>;
     readonly onSelect: (selection: RepositorySelection) => M;
+    readonly onExpand: (section: string) => M;
     readonly onClose: M | null;
   },
 ) {
@@ -177,6 +181,13 @@ export function FleetOverview<M>(
   );
 
   const online = machines.filter(({ connection }) => connection._tag === "Online").length;
+
+  const expandable = (key: string) => ({
+    key,
+    initialExpanded: expanded.includes(key),
+    onExpand: onExpand(key),
+  });
+
   const settled = problems.length + changed.length + toPush.length + toPull.length === 0;
 
   return [
@@ -225,7 +236,7 @@ export function FleetOverview<M>(
                         .children(problemWords[item.cell.problem]),
                   ],
                 }),
-              key: "problems",
+              ...expandable("problems"),
             }),
           ],
         }),
@@ -254,7 +265,7 @@ export function FleetOverview<M>(
                     }),
                   ],
                 }),
-              key: "changed",
+              ...expandable("changed"),
             }),
           ],
         }),
@@ -283,7 +294,7 @@ export function FleetOverview<M>(
                     }),
                   ],
                 }),
-              key: "toPush",
+              ...expandable("toPush"),
             }),
           ],
         }),
@@ -318,7 +329,7 @@ export function FleetOverview<M>(
                         }),
                   ],
                 }),
-              key: "toPull",
+              ...expandable("toPull"),
             }),
           ],
         }),
@@ -356,7 +367,7 @@ export function FleetOverview<M>(
                       h.span.class("sr-only").children(" (opens in a new tab)"),
                     ),
                 ),
-              key: "pullRequests",
+              ...expandable("pullRequests"),
             }),
           ],
         }),

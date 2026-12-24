@@ -6,6 +6,7 @@ import { ChevronRight } from "lucide";
 
 import { isNextRefused, keepLoadedPages } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { focusNewRows } from "#/ui/focusNewRows.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { LineLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
@@ -151,6 +152,7 @@ const StartedSessions = Html.component({
             more._tag !== "End" &&
             h.li
               .key("more")
+              .onMount(focusNewRows({}))
               .class(indent)
               .children(
                 h.div.class(row + nestingAt(depth).row).children(
