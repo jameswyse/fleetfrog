@@ -31,7 +31,7 @@ test("[deterministic] search and changes filters show the matching repositories"
   await expect(table.getByRole("row", { name: /pull-project/ })).toHaveCount(0);
 });
 
-test("[deterministic] Back after closing a repo's panel leaves Repos with the latest search", async ({
+test("[deterministic] closing a repo's panel keeps the latest search, and Back doesn't open it again", async ({
   app,
   browser,
   screen,
@@ -52,6 +52,11 @@ test("[deterministic] Back after closing a repo's panel leaves Repos with the la
   await screen.getByRole("button", { name: "Close", exact: true }).click();
   await expect(checkout("dirty-project")).toBeFocused();
   await expect(browser).toHaveURL(/\/repos\?q=dirty-project$/);
+  await browser.back();
+  await expect(browser).toHaveURL(/\/repos$/);
+  await checkout("clean-project").click();
+  await expect(screen.getByRole("heading", { name: /^clean-project/ })).toBeVisible();
+  await screen.getByRole("button", { name: "Close", exact: true }).click();
   await browser.back();
   await expect(screen.getByRole("heading", { name: "Fleet", exact: true })).toBeVisible();
 });
