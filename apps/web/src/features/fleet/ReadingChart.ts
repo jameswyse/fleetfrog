@@ -11,7 +11,7 @@ import type { Html } from "effect/ui/html";
 import type { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
 
 import type { MachineHistory } from "./machineHistory.ts";
-import type { ReadingMetric, ReadingPoint } from "./readingSeries.ts";
+import type { ChartedMetric, ReadingPoint } from "./readingSeries.ts";
 
 const width = 600;
 const height = 140;
@@ -79,7 +79,7 @@ function Marker<M>(h: Html.H<M>, point: ReadingPoint, { guide }: { guide: boolea
           cy: percentage(1 - point.share),
           r: "4.5",
         })
-        .class((guide ? "fill-ink" : "fill-(--reading)") + " stroke-surface stroke-2"),
+        .class((guide ? "fill-ink" : "fill-clean") + " stroke-surface stroke-2"),
     );
 }
 
@@ -87,14 +87,13 @@ export function ReadingChart<M>(
   h: Html.H<M>,
   options: {
     readonly history: MachineHistory;
-    readonly metric: ReadingMetric;
+    readonly metric: ChartedMetric;
     readonly label: string;
-    readonly problem: boolean;
     readonly cursor: number | null;
     readonly onPoint: (position: number | null) => M;
   },
 ) {
-  const { history, metric, label, problem, cursor, onPoint } = options;
+  const { history, metric, label, cursor, onPoint } = options;
   const { range } = history;
   const points = readingSeries(history, metric);
   const latest = points.at(-1);
@@ -113,8 +112,7 @@ export function ReadingChart<M>(
 
   return h.div
     .class(
-      "grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 gap-y-2 text-xs text-ink-muted tabular-nums " +
-        (problem ? "[--reading:var(--danger)]" : "[--reading:var(--clean)]"),
+      "grid grid-cols-[2.25rem_minmax(0,1fr)] gap-x-2 gap-y-2 text-xs text-ink-muted tabular-nums",
     )
     .children(
       h.div
@@ -139,14 +137,14 @@ export function ReadingChart<M>(
               h.path
                 .attr("d", `M0 0H${width}M0 ${height / 2}H${width}M0 ${height}H${width}`)
                 .class("fill-none stroke-line stroke-1 [vector-effect:non-scaling-stroke]"),
-              h.path.attr("d", runs.map(area).join("")).class("fill-(--reading) opacity-10"),
+              h.path.attr("d", runs.map(area).join("")).class("fill-clean opacity-10"),
               h.path
                 .attrs({
                   d: runs.map(line).join(""),
                   "stroke-linecap": "round",
                   "stroke-linejoin": "round",
                 })
-                .class("fill-none stroke-(--reading) stroke-2 [vector-effect:non-scaling-stroke]"),
+                .class("fill-none stroke-clean stroke-2 [vector-effect:non-scaling-stroke]"),
             ),
           Marker(h, latest, { guide: false }),
           pointed !== null && Marker(h, pointed, { guide: true }),

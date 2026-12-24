@@ -10,6 +10,7 @@
     "./dashboard/*": "./src/dashboard/*.ts",
     "./domain/*": "./src/domain/*.ts",
     "./domain/history.recorded.json": "./src/domain/history.recorded.json",
+    "./domain/sessionActivity.recorded.json": "./src/domain/sessionActivity.recorded.json",
     "./library/*": "./src/library/*.ts",
     "./pairing/*": "./src/pairing/*.ts",
     "./transcript/*": "./src/transcript/*.ts"

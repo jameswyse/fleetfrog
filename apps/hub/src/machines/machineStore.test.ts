@@ -78,12 +78,12 @@ test(
       yield* machines.recordUsage({ machineId: reporting, usage: latest });
 
       const readings =
-        yield* sql`select machine_id, extract(epoch from at)::int as seconds, cpu, memory, disk
+        yield* sql`select machine_id, extract(epoch from at)::int as seconds, cpu, memory, disks_json
           from machine_readings order by at`;
 
       assert.deepEqual(readings, [
-        { machine_id: quiet, seconds: 0, cpu: 0.5, memory: 0.25, disk: 0.75 },
-        { machine_id: reporting, seconds: 604_860, cpu: 0.5, memory: 0.25, disk: 0.75 },
+        { machine_id: quiet, seconds: 0, cpu: 0.5, memory: 0.25, disks_json: '{"/":75}' },
+        { machine_id: reporting, seconds: 604_860, cpu: 0.5, memory: 0.25, disks_json: '{"/":75}' },
       ]);
       assert.deepEqual((yield* machines.find(reporting)).usage, latest);
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
@@ -138,21 +138,24 @@ test(
 );
 
 test(
-  "a disk reading records the figure chosen when it arrived, and earlier readings keep theirs",
+  "each disk's used space is averaged by the hour, whichever disk the machine shows in Fleet",
   testEffect(() =>
     Effect.gen(function* () {
       const machines = yield* MachineStore;
       const machineId = MachineId.make(randomUUID());
+      const crates = { name: "crates", holdsHome: false, totalBytes: 900, purgeableBytes: 0 };
 
-      const disks = [
-        ...usage.disks,
-        { name: "crates", holdsHome: false, totalBytes: 900, freeBytes: 900, purgeableBytes: 0 },
-      ];
-
-      const report = Effect.gen(function* () {
-        yield* TestClock.adjust({ minutes: 1 });
-        yield* machines.recordUsage({ machineId, usage: { ...usage, disks } });
-      });
+      const report = (cratesFree: number | null) =>
+        machines.recordUsage({
+          machineId,
+          usage: {
+            ...usage,
+            disks:
+              cratesFree === null
+                ? usage.disks
+                : [...usage.disks, { ...crates, freeBytes: cratesFree }],
+          },
+        });
 
       yield* machines.create({
         owner: null,
@@ -164,18 +167,37 @@ test(
         discoveryRoots: [],
         pairedAt,
       });
-      yield* report;
-      yield* machines.setDiskFigure({ machineId, figure: { _tag: "FullestDisk" } });
-      yield* report;
+      yield* report(900);
+      yield* TestClock.adjust({ days: 1 });
       yield* machines.setDiskFigure({ machineId, figure: { _tag: "OneDisk", name: "crates" } });
-      yield* report;
+      yield* report(700);
+      yield* TestClock.adjust({ minutes: 1 });
+      yield* report(500);
+      yield* TestClock.adjust({ hours: 1 });
+      yield* report(null);
 
-      const { readings } = yield* machines.readings({ machineId, range: "hour" });
+      const shown = (yield* machines.diskReadings(machineId)).map(({ name, readings }) => [
+        name,
+        readings.map(({ at, usedBytes }) => [DateTime.formatIso(at), usedBytes]),
+      ]);
 
-      assert.deepEqual(
-        readings.map(({ disk }) => disk?.toFixed(3)),
-        ["0.075", "0.750", "0.000"],
-      );
+      assert.deepEqual(shown, [
+        [
+          "/",
+          [
+            ["1970-01-01T00:00:00.000Z", 75],
+            ["1970-01-02T00:00:00.000Z", 75],
+            ["1970-01-02T01:00:00.000Z", 75],
+          ],
+        ],
+        [
+          "crates",
+          [
+            ["1970-01-01T00:00:00.000Z", 0],
+            ["1970-01-02T00:00:00.000Z", 300],
+          ],
+        ],
+      ]);
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );

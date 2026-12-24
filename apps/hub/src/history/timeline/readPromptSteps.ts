@@ -2,8 +2,11 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { responseCosts } from "../../usage/responseCosts.ts";
+import { recordedFailures } from "../activity/callFailures.ts";
+import { readCompactions } from "../activity/readCompactions.ts";
 import { callSummary } from "../callSummary.ts";
 import { excerptLength } from "../sessionSummary.ts";
+import { failureSample } from "../toolFailure.ts";
 import { promptEvents } from "../usageFormats.ts";
 import { buildSteps } from "./buildSteps.ts";
 import { eventTime, formatTime, later, offsetFrom } from "./eventTime.ts";
@@ -16,7 +19,6 @@ import {
   responsesCountedHere,
   totalsWithSubagents,
 } from "./runTotals.ts";
-import { failureEnding, failureOpening } from "./toolFailure.ts";
 
 import type { HistoryRead, PromptSteps, TimelineRun } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -37,7 +39,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
     Schema.Union([
       Schema.Struct({
         ...event,
-        kind: Schema.Literals(["user", "developer", "system"]),
+        kind: Schema.Literals(["user", "developer", "system", "gap"]),
       }),
       Schema.Struct({
         ...event,
@@ -69,7 +71,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
   ),
 );
 
-const messages = new Set(["user", "developer", "system"]);
+const messages = new Set(["user", "developer", "system", "gap"]);
 const unpriced = { known: null, complete: false };
 
 const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Run[]) {
@@ -83,19 +85,33 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
       e.details::json->>'model' as model,e.details::json->>'name' as name,
       e.details::json->>'call' as call,e.details::json->'response' is not null as "claimsLaterCalls",
       case e.kind when 'assistant' then left(e.body,${replySample}::integer)
-        when 'result' then left(e.body,${failureOpening}::integer)
-          || E'\\n' || right(e.body,${failureEnding}::integer) end as text,
+        when 'result' then ${failureSample(sql)} end as text,
       case when e.kind='call' then ${callSummary(sql)} end as summary
     from jsonb_to_recordset(${spans}::jsonb) as r(run integer,session uuid,"from" integer,"to" integer)
     join ${promptEvents(sql)} on e.owner=${owner} and e.session=r.session
       and e.ordinal>=r."from" and e.ordinal<r."to"
-    where e.kind in ('user','developer','system','assistant','call','result','usage')
+    where e.kind in ('user','developer','system','assistant','call','result','usage','gap')
     order by r.run,e.ordinal`.pipe(Effect.flatMap(decodeEvents));
 
-  return Map.groupBy(
+  const { failureOf } = yield* recordedFailures(
+    owner,
+    events.flatMap((recorded) => {
+      const session = runs[recorded.run]?.session;
+
+      return recorded.kind === "call" && session ? [{ session, call: recorded.call }] : [];
+    }),
+  );
+
+  const compactions = yield* readCompactions(owner, [
+    ...new Set(runs.map(({ session }) => session)),
+  ]);
+
+  const eventsByRun = Map.groupBy(
     events.map((recorded) => ({ ...recorded, at: eventTime(recorded.at) })),
     ({ run }) => runs[run],
   );
+
+  return { eventsByRun, failureOf, compactions };
 });
 
 const priceResponses = Effect.fnUntraced(function* (
@@ -154,7 +170,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
   const prompt = family.prompts.findLast(({ from }) => from <= at) ?? family.prompts[0];
   const during = family.runs.filter((run) => promptOf(run) === prompt);
   const placed = new Set(during);
-  const events = yield* readEvents(owner, during);
+  const { eventsByRun: events, failureOf, compactions } = yield* readEvents(owner, during);
 
   const responses = Map.groupBy(
     yield* priceResponses(
@@ -170,6 +186,9 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       buildSteps(events.get(run) ?? [], responsesByEvent(responses.get(run) ?? []), {
         startedAt: run.at,
         origin: prompt.at,
+        failureOf: (call, result, guess) =>
+          failureOf({ session: run.session, call, result }, guess),
+        compactionAt: (ordinal) => compactions.get(run.session)?.get(ordinal),
       }),
     ]),
   );

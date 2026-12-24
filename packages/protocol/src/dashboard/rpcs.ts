@@ -21,7 +21,7 @@ import { MachineId } from "../domain/machine.ts";
 import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
 import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
-import { MachineReadings, ReadingRange } from "../domain/machineReading.ts";
+import { DiskReadings, MachineReadings, ReadingRange } from "../domain/machineReading.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
@@ -280,6 +280,10 @@ export const FleetRpcs = RpcGroup.make(
   Rpc.make("ReadMachineReadings", {
     payload: { machineId: MachineId, range: ReadingRange },
     success: MachineReadings,
+  }).annotate(Access, "user"),
+  Rpc.make("ReadDiskReadings", {
+    payload: { machineId: MachineId },
+    success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
   Rpc.make("SetDiscoveryRoots", {
     payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },

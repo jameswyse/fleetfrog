@@ -8,7 +8,7 @@ import { BackupStore } from "../../backups/backupStore.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const upgrade = upgradedTestDatabase(
-  "0052_bucketBackups",
+  "0054_bucketBackups",
   SqlClient.SqlClient.use((sql) => sql`insert into settings(id) values (1)`).pipe(Effect.asVoid),
 );
 

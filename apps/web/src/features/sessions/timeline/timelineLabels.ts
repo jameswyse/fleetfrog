@@ -1,6 +1,7 @@
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 
 import { compactNumber, describeCost, leastMoney, money } from "../../usage/usageLabels.ts";
+import { describeCompaction } from "../stepLabels.ts";
 
 import type { PromptTotals, ReplyStep } from "@fleetfrog/protocol/domain/history";
 
@@ -11,8 +12,9 @@ type RowKind = TimelineRow["item"]["kind"];
 
 export const rowColors = {
   reply: { swatch: "bg-chart-1", bar: "fill-chart-1 stroke-chart-1" },
-  tool: { swatch: "bg-chart-3", bar: "fill-chart-3 stroke-chart-3" },
+  tool: { swatch: "bg-chart-6", bar: "fill-chart-6 stroke-chart-6" },
   subagent: { swatch: "bg-chart-2", bar: "fill-chart-2 stroke-chart-2" },
+  compaction: { swatch: "bg-ink", bar: "fill-ink stroke-ink" },
 } satisfies Record<RowKind, { swatch: string; bar: string }>;
 
 export const splitParts = [
@@ -40,6 +42,8 @@ export function rowName({ item }: TimelineRow) {
       return item.name;
     case "subagent":
       return "Subagent";
+    case "compaction":
+      return "Compaction";
 
     default: {
       const _exhaustive: never = item;
@@ -57,6 +61,8 @@ export function rowSummary({ item }: TimelineRow) {
       return item.summary;
     case "subagent":
       return item.run.title;
+    case "compaction":
+      return describeCompaction(item);
 
     default: {
       const _exhaustive: never = item;
@@ -89,6 +95,7 @@ export function costOf({ item }: TimelineRow) {
     case "reply":
       return item.cost;
     case "tool":
+    case "compaction":
       return undefined;
     case "subagent":
       return item.run.cost;
@@ -124,6 +131,11 @@ function describeTokens({ tokens }: ReplyStep) {
 
 export function describeRow(row: TimelineRow) {
   const { item } = row;
+
+  if (item.kind === "compaction") {
+    return [describeStart(row)];
+  }
+
   const duration = durationOf(row);
 
   return [
@@ -146,8 +158,4 @@ export function describePromptTotal({ duration, cost }: PromptTotals[number]) {
   const { figure, minimum } = briefCost(cost);
 
   return `${time} · ${figure}${minimum ? "+" : ""}`;
-}
-
-export function describeFailedTool(exitCode: number | null) {
-  return exitCode === null ? "Failed" : `Failed with exit code ${exitCode}`;
 }

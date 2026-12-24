@@ -26,6 +26,7 @@ const decodeTotals = Schema.decodeUnknownEffect(
       complete: SessionCost.fields.complete,
       counted: SessionOutline.fields.counted,
       events: SessionOutline.fields.eventsWithSubagents,
+      activityVersion: SessionOutline.fields.activityVersion,
       tokens: SessionTimeline.fields.total.fields.tokens,
     }),
   ]),
@@ -101,8 +102,11 @@ export function familyTotals(
       case when count(u.session)>0 then json_build_object('input',sum(u.input),
         'cacheRead',sum(u.cache_read),'cacheWrite',sum(u.cache_write),'output',sum(u.output),
         'reasoning',sum(u.reasoning)) end as tokens,
-      bool_and(f.counted) as counted,sum(f.events)::integer as events
-    from family f left join spent u using(session) group by f.root`;
+      bool_and(f.counted) as counted,sum(f.events)::integer as events,
+      md5(string_agg(concat_ws(' ',h.activity_events,h.activity_chain),',' order by f.session))
+        as "activityVersion"
+    from family f join history_sessions h on h.owner=${reader.owner} and h.session=f.session
+    left join spent u on u.session=f.session group by f.root`;
 }
 
 export const sessionTotals = Effect.fnUntraced(function* (
@@ -111,13 +115,13 @@ export const sessionTotals = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [{ known, complete, counted, events, tokens }] = yield* familyTotals(
+  const [{ known, complete, ...totals }] = yield* familyTotals(
     sql,
     reader,
     sql`select null as root,unnest(${recordings}::uuid[]) as session`,
   ).pipe(Effect.flatMap(decodeTotals));
 
-  return { events, counted, tokens, complete, cost: known === null ? null : { known, complete } };
+  return { ...totals, complete, cost: known === null ? null : { known, complete } };
 });
 
 export const wholeCosts = Effect.fnUntraced(function* (

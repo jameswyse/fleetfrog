@@ -703,6 +703,250 @@ async fn live_sessions_arrive_while_a_backlog_uploads_over_a_slow_connection() {
     assert_eq!(state.connections, 1);
 }
 
+fn worked(calls: std::ops::Range<usize>) -> String {
+    calls
+        .flat_map(|number| {
+            let call = format!("call-{number}");
+            let at = "2026-12-20T10:00:00.000Z";
+            [
+                json!({"type":"function_call","call_id":call,"name":"exec_command","arguments":"{}"}),
+                json!({"type":"function_call_output","call_id":call,"output":"done"}),
+            ]
+            .map(|payload| {
+                let row = json!({"type":"response_item","timestamp":at,"payload":payload});
+                format!("{row}\n")
+            })
+        })
+        .collect()
+}
+
+fn changed_many_files(changes: std::ops::Range<usize>) -> String {
+    let files: serde_json::Map<String, Value> = (0..50)
+        .map(|file| {
+            let path = format!("/orchard/{}/{file}", "mango".repeat(40));
+            (path, json!({"type":"add","content":"ripe\n"}))
+        })
+        .collect();
+
+    changes
+        .map(|number| {
+            let item =
+                json!({"type":"FileChange","id":format!("call-{number}"),"changes":files.clone()});
+            let payload = json!({"type":"item_completed","turn_id":"turn-1","item":item});
+            format!("{}\n", json!({"type":"event_msg","payload":payload}))
+        })
+        .collect()
+}
+
+fn called(stored: &Stored) -> Vec<String> {
+    stored
+        .activity
+        .rows
+        .iter()
+        .map(|row| row["key"].as_str().unwrap().to_owned())
+        .filter(|key| key.starts_with("call-"))
+        .collect()
+}
+
+fn call_names(calls: std::ops::Range<usize>) -> Vec<String> {
+    calls.map(|number| format!("call-{number}")).collect()
+}
+
+fn covers_everything(stored: &Stored) -> bool {
+    stored.is_complete() && stored.activity.position["events"] == stored.target
+}
+
+#[tokio::test]
+async fn activity_reaches_a_hub_that_gained_it_without_sending_the_sessions_again() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    world.write(&path, codex(ONE) + &worked(0..3), 5);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let record = saved_record(&world, ONE).await;
+    world.stop().await;
+    assert!(world.state().activity.is_empty());
+
+    let mut saved: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    for file in saved["files"].as_object_mut().unwrap().values_mut() {
+        file["end"].as_object_mut().unwrap().remove("activity");
+    }
+    fs::write(&record, saved.to_string()).unwrap();
+    let batches = {
+        let mut state = world.state();
+        state.takes_activity = true;
+        state.batches.len()
+    };
+    world.start();
+    world
+        .until("the activity arrives", |state| {
+            covers_everything(&state.stored[&id])
+        })
+        .await;
+    assert_eq!(called(&world.stored(&id)), call_names(0..3));
+    assert_eq!(world.state().batches.len(), batches);
+
+    let before = world.stored(&id).activity.position;
+    append(&world, &path, &worked(3..4));
+    world.check_again();
+    world
+        .until("the new activity arrives", |state| {
+            state.stored[&id].activity.position != before && covers_everything(&state.stored[&id])
+        })
+        .await;
+    assert_eq!(called(&world.stored(&id)), call_names(0..4));
+    assert_eq!(world.state().activity.last().unwrap()["from"], before);
+}
+
+#[tokio::test]
+async fn activity_an_older_reader_recorded_is_read_again_from_an_unchanged_log() {
+    let mut world = World::new().await;
+    let id = key("codex", ONE, None);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE) + &worked(0..3),
+        60,
+    );
+    world.state().takes_activity = true;
+    world.start();
+    world
+        .until("the activity arrives", |state| {
+            state.stored.get(&id).is_some_and(covers_everything)
+        })
+        .await;
+    world.stop().await;
+
+    let record = saved_record(&world, ONE).await;
+    let mut saved: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    for file in saved["files"].as_object_mut().unwrap().values_mut() {
+        file["end"]["activity"]["position"]["reader"] = json!(0);
+    }
+    fs::write(&record, saved.to_string()).unwrap();
+    let batches = {
+        let mut state = world.state();
+        let stored = state.stored.get_mut(&id).unwrap();
+        stored.activity.position["reader"] = json!(0);
+        state.batches.len()
+    };
+
+    world.start();
+    world
+        .until("the activity is sent again", |state| {
+            state.stored[&id].activity.position["reader"] != 0
+        })
+        .await;
+    assert_eq!(called(&world.stored(&id)), call_names(0..3));
+    assert_eq!(world.state().batches.len(), batches);
+}
+
+#[tokio::test]
+async fn activity_carries_on_where_the_hub_has_it_after_the_agent_is_killed() {
+    let mut world = World::new().await;
+    let id = key("codex", ONE, None);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE) + &changed_many_files(0..60),
+        60,
+    );
+    {
+        let mut state = world.state();
+        state.takes_activity = true;
+        state.activity_answers = [None, None].into();
+        state
+            .activity_answers
+            .extend((0..20).map(|_| Some(Answer::Drop)));
+    }
+    world.start();
+    world
+        .until("the connection drops", |state| state.activity.len() >= 3)
+        .await;
+    world.stop().await;
+    let reached = world.stored(&id).activity.position;
+    let sent = world.state().activity.len();
+    world.state().activity_answers.clear();
+    assert_ne!(reached["rows"], 0);
+    assert!(!covers_everything(&world.stored(&id)));
+
+    world.start();
+    world
+        .until("the rest arrives", |state| {
+            covers_everything(&state.stored[&id])
+        })
+        .await;
+    assert_eq!(called(&world.stored(&id)), call_names(0..60));
+    assert_eq!(world.state().activity[sent]["from"], reached);
+}
+
+#[tokio::test]
+async fn live_sessions_arrive_while_activity_uploads_over_a_slow_connection() {
+    let mut world = World::new().await;
+    let [old, new] = [ONE, TWO].map(|id| key("codex", id, None));
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE) + &changed_many_files(0..150),
+        60,
+    );
+    world.state().takes_activity = true;
+    world.start();
+    world
+        .until("the old session's activity starts", |state| {
+            !state.activity.is_empty()
+        })
+        .await;
+    world.state().bytes_per_second = Some(64 * 1024);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        0,
+    );
+    world
+        .until("the new session arrives", |state| {
+            state.stored.get(&new).is_some_and(Stored::is_complete)
+        })
+        .await;
+    assert!(!covers_everything(&world.stored(&old)));
+
+    world.state().bytes_per_second = None;
+    world
+        .until("all activity arrives", |state| {
+            [&old, &new]
+                .iter()
+                .all(|id| covers_everything(&state.stored[*id]))
+        })
+        .await;
+    assert_eq!(called(&world.stored(&old)), call_names(0..150));
+    assert_eq!(world.state().connections, 1);
+}
+
+#[tokio::test]
+async fn activity_the_hub_refuses_does_not_hold_up_the_session() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    world.write(&path, codex(ONE), 5);
+    {
+        let mut state = world.state();
+        state.takes_activity = true;
+        state
+            .activity_answers
+            .push_back(Some(Answer::Reply(json!({"_tag":"Held"}))));
+    }
+    world.start();
+    world
+        .until("the activity is refused", |state| {
+            !state.activity.is_empty()
+        })
+        .await;
+    append(&world, &path, &codex_message("Still collected"));
+    world
+        .until("the session grows", |state| {
+            state.stored[&id].text.contains("Still collected")
+        })
+        .await;
+    assert_eq!(world.state().activity.len(), 1);
+}
+
 #[tokio::test]
 async fn a_session_that_no_longer_reads_as_its_record_says_is_read_again() {
     let mut world = World::new().await;

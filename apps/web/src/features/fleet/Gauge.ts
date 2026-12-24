@@ -4,17 +4,37 @@ export function Gauge<M>(
   h: Html.H<M>,
   {
     share,
+    addedShare = 0,
     problem,
+    fill = "fill-clean",
     ticks = true,
-  }: { readonly share: number; readonly problem: boolean; readonly ticks?: boolean },
+  }: {
+    readonly share: number;
+    readonly addedShare?: number;
+    readonly problem: boolean;
+    readonly fill?: string;
+    readonly ticks?: boolean;
+  },
 ) {
+  const tone = problem ? "fill-danger" : fill;
+
   return h.svg
     .attrs({ viewBox: "0 0 100 1", preserveAspectRatio: "none", "aria-hidden": "true" })
     .class("block w-full rounded-xs bg-chip " + (ticks ? "h-1.75" : "h-1.5"))
     .children(
       h.rect
-        .attrs({ width: String(share * 100), height: "1" })
-        .class(problem ? "fill-danger" : "fill-clean"),
+        .key("before")
+        .attrs({ width: String((share - addedShare) * 100), height: "1" })
+        .class(tone),
+      addedShare > 0 &&
+        h.rect
+          .key("added")
+          .attrs({
+            x: String((share - addedShare) * 100),
+            width: String(addedShare * 100),
+            height: "1",
+          })
+          .class(tone + " opacity-45"),
       ticks &&
         ["25", "50", "75"].map((x) =>
           h.line

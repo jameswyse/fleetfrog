@@ -1,3 +1,4 @@
+mod activity;
 mod claude;
 mod codex;
 mod content;
@@ -25,10 +26,12 @@ use crate::config::{AgentConfig, load_policy};
 use crate::hub::rpc::HubClient;
 use crate::log;
 use crate::protocol::{
-    AgentRequest, CollectionCounts, HISTORY_VERSION, HistoryBatch, HistoryOrigin, HistoryPieces,
-    HistoryPosition, HistoryPositions, HistoryReply, HistoryTool, Tier,
+    ActivityPosition, AgentRequest, CollectionCounts, HISTORY_VERSION, HistoryActivity,
+    HistoryActivityReply, HistoryBatch, HistoryOrigin, HistoryPieces, HistoryPosition,
+    HistoryPositions, HistoryReply, HistoryTool, Tier,
 };
 use crate::scanner::Scanner;
+use activity::upload::ActivityUpload;
 use origin::{Repositories, read_origin};
 use pace::Pace;
 use record::{Record, Scan};
@@ -67,6 +70,17 @@ enum Standing {
     Settled,
     DueForRereading,
     Unsent,
+}
+
+enum HeldActivity {
+    Unsupported,
+    Refused,
+    At(ActivityPosition),
+}
+
+struct Held {
+    transcript: HistoryPosition,
+    activity: HeldActivity,
 }
 
 struct Session {
@@ -143,7 +157,7 @@ pub struct Collector {
     configured: watch::Receiver<Vec<HistoryTool>>,
     repositories: Repositories,
     progress: OwnedMutexGuard<Progress>,
-    positions: HashMap<SessionKey, Option<HistoryPosition>>,
+    positions: HashMap<SessionKey, Option<Held>>,
     refusals_cleared_at: Instant,
     denied: HashSet<HistoryTool>,
     unreadable: HashMap<String, (u64, i64, i64)>,
@@ -194,7 +208,10 @@ impl Collector {
             }
             if self.refusals_cleared_at.elapsed() >= REFUSAL_RETRY_INTERVAL {
                 self.refusals_cleared_at = Instant::now();
-                self.positions.retain(|_, position| position.is_some());
+                self.positions.retain(|_, held| {
+                    held.as_ref()
+                        .is_some_and(|held| !matches!(held.activity, HeldActivity::Refused))
+                });
             }
 
             if self.collect_once().await == Pass::CaughtUp {
@@ -232,6 +249,24 @@ impl Collector {
             .ok()?;
 
         serde_json::from_value(reply).ok()
+    }
+
+    async fn request_at_pace<T: DeserializeOwned>(
+        &mut self,
+        request: AgentRequest,
+        bytes: usize,
+    ) -> Option<T> {
+        let begun = Instant::now();
+
+        self.progress.pace.sending();
+
+        let reply = self.request(request).await;
+
+        if reply.is_some() {
+            self.progress.pace.answered(bytes, begun.elapsed());
+        }
+
+        reply
     }
 
     async fn collect_once(&mut self) -> Pass {
@@ -343,11 +378,7 @@ impl Collector {
 
         self.report(&tools, &sessions).await;
 
-        if retrying {
-            return Pass::Unfinished;
-        }
-
-        if !self.caught_up && self.denied.is_empty() {
+        if !retrying && !self.caught_up && self.denied.is_empty() {
             self.caught_up = true;
             self.progress.saved_at = None;
             log::info(&format!(
@@ -361,7 +392,211 @@ impl Collector {
         }
         self.save_when_due().await;
 
+        let described = self.describe_sessions(&sessions, rereading).await;
+
+        if retrying {
+            Pass::Unfinished
+        } else {
+            described
+        }
+    }
+
+    fn undescribed<'a>(
+        &self,
+        session: &'a Session,
+    ) -> Option<(&'a SessionFile, &Checkpoint, &ActivityPosition)> {
+        if self.denied.contains(&session.key.tool) || !self.is_collected(session) {
+            return None;
+        }
+
+        let HeldActivity::At(held) = &self.positions.get(&session.key)?.as_ref()?.activity else {
+            return None;
+        };
+        let (file, end) = self.longest(session)?;
+        let is_described = held.reader == activity::READER
+            && end
+                .activity
+                .as_ref()
+                .is_some_and(|activity| activity.position == *held);
+
+        (!is_described
+            && held.reader <= activity::READER
+            && self.progress.record.current(file).is_some())
+        .then_some((file, end, held))
+    }
+
+    async fn describe_sessions(&mut self, sessions: &[Session], mut rereading: Duration) -> Pass {
+        for session in sessions {
+            let Some((file, end, held)) = self.undescribed(session) else {
+                continue;
+            };
+
+            if rereading >= REREADING_PER_PASS && !session.is_active() {
+                break;
+            }
+            if Instant::now() > self.turn_ends || self.configured.has_changed().unwrap_or(false) {
+                return Pass::Unfinished;
+            }
+
+            let (end, held) = (end.clone(), held.clone());
+            let described = self.describe(file, end, held, &mut rereading).await;
+
+            self.save_when_due().await;
+
+            match described {
+                Ok(()) | Err(Interruption::FileChanged) => (),
+                Err(Interruption::Held) => {
+                    if let Some(Some(held)) = self.positions.get_mut(&session.key) {
+                        held.activity = HeldActivity::Refused;
+                    }
+                }
+                Err(Interruption::Denied) => {
+                    self.denied.insert(session.key.tool);
+                }
+                Err(Interruption::Unavailable) => {
+                    self.positions.remove(&session.key);
+                    self.deferred.insert(session.key.clone());
+                    self.back_off().await;
+                    return Pass::Unfinished;
+                }
+                Err(Interruption::TurnOver) if rereading >= REREADING_PER_PASS => break,
+                Err(Interruption::TurnOver | Interruption::TurnedOff) => return Pass::Unfinished,
+            }
+        }
+
         Pass::CaughtUp
+    }
+
+    async fn describe(
+        &mut self,
+        file: &SessionFile,
+        end: Checkpoint,
+        held: ActivityPosition,
+        rereading: &mut Duration,
+    ) -> Result<(), Interruption> {
+        let beginning = Checkpoint::start(file.key.tool);
+
+        if held.reader == activity::READER {
+            let described = self
+                .progress
+                .record
+                .described(file)
+                .filter(|described| {
+                    described.activity.as_ref().is_some_and(|activity| {
+                        activity.position.reader == held.reader
+                            && activity.position.rows <= held.rows
+                    })
+                })
+                .cloned();
+
+            for from in described.into_iter().chain([beginning.clone()]) {
+                let upload = ActivityUpload {
+                    file: file.clone(),
+                    from,
+                    resume: held.clone(),
+                    end: end.clone(),
+                };
+
+                if self.send_activity(upload, rereading).await? == Ended::Complete {
+                    return Ok(());
+                }
+            }
+        }
+
+        let upload = ActivityUpload {
+            file: file.clone(),
+            from: beginning,
+            resume: activity::beginning(),
+            end,
+        };
+
+        self.send_activity(upload, rereading).await.map(|_| ())
+    }
+
+    async fn send_activity(
+        &mut self,
+        upload: ActivityUpload,
+        rereading: &mut Duration,
+    ) -> Result<Ended, Interruption> {
+        let file = upload.file.clone();
+        let transcript = upload.end.position.clone();
+        let resumed = upload.resume.clone();
+        let stopping = self.client.stop_retries.clone();
+        let (sizes, requested) = mpsc::channel(1);
+        let (sender, mut batches) = mpsc::channel(1);
+        let mut reading_since = Instant::now();
+        let reading = tokio::task::spawn_blocking(move || {
+            upload.read_batches(|| stopping.is_cancelled(), requested, sender)
+        });
+
+        loop {
+            let _ = sizes.send(self.progress.pace.batch_bytes()).await;
+            let batch = batches.recv().await;
+
+            *rereading += reading_since.elapsed();
+
+            let Some(batch) = batch else {
+                break;
+            };
+
+            if !self.collected_tools().contains(&file.key.tool) {
+                return Err(Interruption::TurnedOff);
+            }
+            if batch.from != resumed
+                && (Instant::now() > self.turn_ends || *rereading >= REREADING_PER_PASS)
+            {
+                return Err(Interruption::TurnOver);
+            }
+
+            let request = AgentRequest::HistoryActivity(HistoryActivity {
+                version: HISTORY_VERSION,
+                tool: file.key.tool,
+                recording: file.key.recording.clone(),
+                transcript: transcript.clone(),
+                from: batch.from,
+                to: batch.to.clone(),
+                rows: batch.rows,
+            });
+
+            match self.request_at_pace(request, batch.bytes).await {
+                Some(HistoryActivityReply::Position { position }) if position == batch.to => {
+                    self.retry_delay = FIRST_RETRY_DELAY;
+                    self.deferred.clear();
+
+                    if let Some(Some(held)) = self.positions.get_mut(&file.key) {
+                        held.activity = HeldActivity::At(position);
+                    }
+                }
+                Some(HistoryActivityReply::Position { .. } | HistoryActivityReply::Held) => {
+                    return Err(Interruption::Held);
+                }
+                Some(HistoryActivityReply::Denied) => return Err(Interruption::Denied),
+                Some(HistoryActivityReply::Unavailable) | None => {
+                    return Err(Interruption::Unavailable);
+                }
+            }
+
+            if let Some(checkpoint) = batch.checkpoint {
+                self.progress.record.describe(&file, checkpoint);
+                self.progress.unsaved = true;
+            }
+
+            reading_since = Instant::now();
+        }
+
+        match reading.await {
+            Ok(Ok((Ended::Complete, end))) => {
+                self.progress.record.finish_describing(&file, end);
+                self.progress.unsaved = true;
+                Ok(Ended::Complete)
+            }
+            Ok(Ok((Ended::Changed, _))) => {
+                self.progress.record.forget(&file);
+                Err(Interruption::FileChanged)
+            }
+            Ok(Ok((ended, _))) => Ok(ended),
+            _ => Err(Interruption::Held),
+        }
     }
 
     fn next_unknown(&self, sessions: &[Session]) -> Option<(HistoryTool, Vec<SessionKey>)> {
@@ -395,10 +630,27 @@ impl Collector {
             };
 
             match self.request(request).await {
-                Some(HistoryPositions::Positions { positions })
-                    if positions.len() == keys.len() =>
-                {
-                    self.positions.extend(keys.into_iter().zip(positions));
+                Some(HistoryPositions::Positions {
+                    positions,
+                    activity,
+                }) if positions.len() == keys.len() => {
+                    let mut activity = activity.map(Vec::into_iter);
+                    let held = positions.into_iter().map(|transcript| {
+                        let activity = match &mut activity {
+                            Some(positions) => positions
+                                .next()
+                                .flatten()
+                                .map_or(HeldActivity::Refused, HeldActivity::At),
+                            None => HeldActivity::Unsupported,
+                        };
+
+                        transcript.map(|transcript| Held {
+                            transcript,
+                            activity,
+                        })
+                    });
+
+                    self.positions.extend(keys.into_iter().zip(held));
                 }
                 Some(HistoryPositions::Denied) => {
                     self.denied.insert(tool);
@@ -434,12 +686,12 @@ impl Collector {
     }
 
     fn is_collected(&self, session: &Session) -> bool {
-        let Some(Some(position)) = self.positions.get(&session.key) else {
+        let Some(Some(held)) = self.positions.get(&session.key) else {
             return false;
         };
 
         self.longest(session)
-            .is_some_and(|(_, end)| end.events > 0 && end.position == *position)
+            .is_some_and(|(_, end)| end.events > 0 && end.position == held.transcript)
     }
 
     fn standing(&self, session: &Session) -> Standing {
@@ -531,15 +783,17 @@ impl Collector {
     }
 
     async fn upload(&mut self, file: &SessionFile, end: Checkpoint) -> Result<(), Interruption> {
-        let Some(Some(position)) = self.positions.get(&file.key).cloned() else {
+        let Some(Some(held)) = self.positions.get(&file.key) else {
             return Ok(());
         };
+        let position = held.transcript.clone();
 
         if end.events == 0 || end.position == position {
             return Ok(());
         }
 
-        let beginning = Checkpoint::start(file.key.tool);
+        let beginning = Checkpoint::start(file.key.tool).without_activity();
+        let end = end.without_activity();
 
         if (1..end.position.pieces).contains(&position.pieces) {
             let sent = self
@@ -547,7 +801,8 @@ impl Collector {
                 .record
                 .sent(file)
                 .filter(|sent| sent.position.pieces <= position.pieces)
-                .cloned();
+                .cloned()
+                .map(Checkpoint::without_activity);
 
             for from in sent.into_iter().chain([beginning.clone()]) {
                 let upload = Upload {
@@ -619,15 +874,10 @@ impl Collector {
                     position: batch.start,
                 },
             };
-            let begun = Instant::now();
-
-            self.progress.pace.sending();
-
-            let reply = self.request(AgentRequest::HistoryBatch(request)).await;
-
-            if reply.is_some() {
-                self.progress.pace.answered(batch.bytes, begun.elapsed());
-            }
+            let starting = matches!(request, HistoryBatch::Start { .. });
+            let reply = self
+                .request_at_pace(AgentRequest::HistoryBatch(request), batch.bytes)
+                .await;
 
             match reply {
                 Some(HistoryReply::Position { position }) if position == batch.end => {
@@ -637,8 +887,14 @@ impl Collector {
                         .record
                         .acknowledge(&file, &position, batch.checkpoint);
                     self.progress.unsaved = true;
-                    self.positions
-                        .insert(file.key.clone(), Some(position.clone()));
+
+                    if let Some(Some(held)) = self.positions.get_mut(&file.key) {
+                        held.transcript = position;
+
+                        if starting && !matches!(held.activity, HeldActivity::Unsupported) {
+                            held.activity = HeldActivity::At(ActivityPosition::default());
+                        }
+                    }
                 }
                 Some(HistoryReply::Position { .. } | HistoryReply::Held) => {
                     return Err(Interruption::Held);

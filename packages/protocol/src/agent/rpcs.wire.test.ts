@@ -6,8 +6,10 @@ import { assert, test } from "ubqtest";
 
 import recorded from "../domain/history.recorded.json" with { type: "json" };
 import { Event } from "../domain/history.ts";
+import activity from "../domain/sessionActivity.recorded.json" with { type: "json" };
+import { SessionActivity } from "../domain/sessionActivity.ts";
 import { PairingRpcs } from "../pairing/rpcs.ts";
-import { HistoryBatch, HistoryKeys } from "./history.ts";
+import { HistoryActivity, HistoryBatch, HistoryKeys } from "./history.ts";
 import { AgentRpcs, HubCommand } from "./rpcs.ts";
 import { wireMessages } from "./testWireMessages.ts";
 
@@ -27,6 +29,7 @@ const rpcs = [...PairingRpcs.requests, ...AgentRpcs.requests];
 const payloads = new Map<string, Schema.Codec<unknown, unknown>>([
   ["HistoryPositions", HistoryKeys],
   ["HistoryBatch", HistoryBatch],
+  ["HistoryActivity", HistoryActivity],
 ]);
 
 test("pairing and session RPCs all have golden messages", () => {
@@ -153,6 +156,10 @@ for (const [tag, rpc] of rpcs) {
 
 test("the hub reads every event the agent records", () => {
   checkMessages("session event", Event, Object.values(recorded).flat());
+});
+
+test("the hub reads every activity row the agent records", () => {
+  checkMessages("session activity", SessionActivity, Object.values(activity).flat());
 });
 
 const AgentMessage = Schema.fromJsonString(

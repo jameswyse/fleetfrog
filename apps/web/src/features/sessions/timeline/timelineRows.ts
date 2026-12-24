@@ -3,6 +3,7 @@ import { Function, Schema } from "effect";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import type {
+  CompactionStep,
   PromptSteps,
   ReplyStep,
   TimelineRun,
@@ -10,7 +11,7 @@ import type {
 } from "@fleetfrog/protocol/domain/history";
 
 export const StepName = Schema.TemplateLiteral([
-  Schema.Literals(["reply", "tool", "subagent"]),
+  Schema.Literals(["reply", "tool", "subagent", "compaction"]),
   "-",
   Schema.Int,
 ]);
@@ -34,7 +35,7 @@ export interface TimelineRow {
   readonly within: TimelineRow | null;
   readonly start: number | null;
   readonly end: number | null;
-  readonly item: ReplyStep | ToolStep | SubagentItem;
+  readonly item: ReplyStep | ToolStep | CompactionStep | SubagentItem;
 }
 
 export function rowKey({ session, step }: RowPlace) {
@@ -45,7 +46,10 @@ function subagentPlace({ session, ordinal }: TimelineRun) {
   return { session, step: `subagent-${ordinal}` } satisfies RowPlace;
 }
 
-function stepPlace(session: TimelineRun["session"], { kind, ordinal }: ReplyStep | ToolStep) {
+function stepPlace(
+  session: TimelineRun["session"],
+  { kind, ordinal }: TimelineRun["steps"][number],
+) {
   return { session, step: `${kind}-${ordinal}` } satisfies RowPlace;
 }
 

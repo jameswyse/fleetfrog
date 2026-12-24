@@ -121,7 +121,7 @@ pub(super) struct Transcript {
 impl Transcript {
     pub(super) fn visit(
         &mut self,
-        row: Option<Value>,
+        row: Option<&Value>,
         main: bool,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<()> {
@@ -173,13 +173,13 @@ impl Transcript {
         let usage = &message["usage"];
         let copied_from_fork = !row["forkedFrom"].is_null();
         if role == "assistant" && usage.is_object() && !copied_from_fork {
-            send(observation(&row, usage, None), model)?;
+            send(observation(row, usage, None), model)?;
             if let Some(iterations) = usage["iterations"].as_array() {
                 for (index, iteration) in iterations.iter().enumerate() {
                     if iteration["type"] == "advisor_message" && iteration["model"] != "<synthetic>"
                     {
                         send(
-                            observation(&row, iteration, Some(index)),
+                            observation(row, iteration, Some(index)),
                             identifier(&iteration["model"]),
                         )?;
                     }

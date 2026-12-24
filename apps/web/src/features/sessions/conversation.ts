@@ -3,12 +3,14 @@ import { Html } from "effect/ui/html";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { windowSize } from "@fleetfrog/protocol/domain/history";
 
+import { CompactionMarker } from "./CompactionMarker.ts";
 import { CopyMessage } from "./CopyMessage.ts";
 import { EventText, type EventProps } from "./EventText.ts";
 import { FormattedReply } from "./FormattedReply.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
 import { SessionSteps } from "./SessionSteps.ts";
 import { instant } from "./sessionsView.ts";
+import { ordinalOf } from "./sessionTurns.ts";
 
 import type { View } from "effect/ui";
 
@@ -121,17 +123,26 @@ export function conversationTurn<M>(
               .children(messageText(h, prompt, event)),
           ),
       blocks.map((item) => {
-        if (item.kind === "steps") {
-          const [{ ordinal }] = item.steps;
+        const ordinal = ordinalOf(item);
 
+        if (item.kind === "steps") {
           return anchor(h, ordinal).children(
             SessionSteps(h, { key: String(ordinal), props: { ...event, steps: item.steps } }),
           );
         }
 
+        if (item.kind === "compaction") {
+          return anchor(h, ordinal).children(
+            CompactionMarker(h, {
+              key: String(ordinal),
+              props: { ...event, compaction: item.compaction },
+            }),
+          );
+        }
+
         const { message } = item;
 
-        return anchor(h, message.ordinal)
+        return anchor(h, ordinal)
           .class("text-[0.9375rem] leading-relaxed")
           .children(
             item === answer

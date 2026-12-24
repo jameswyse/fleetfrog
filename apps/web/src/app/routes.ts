@@ -2,7 +2,7 @@ import { Option, Predicate, Schema, SchemaGetter } from "effect";
 import { Route } from "effect/ui";
 
 import { MachineFilter } from "#/features/fleet/fleetView.ts";
-import { ReadingMetric } from "#/features/fleet/readingSeries.ts";
+import { ChartedMetric } from "#/features/fleet/readingSeries.ts";
 import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
@@ -233,7 +233,7 @@ export const AppRoute = Route.union({
     params: { machineId: MachineId },
     search: {
       tab: Schema.optionalKey(MachineTab),
-      metric: Schema.optionalKey(ReadingMetric),
+      metric: Schema.optionalKey(ChartedMetric),
       range: Schema.optionalKey(ReadingRange),
       measure: Schema.optionalKey(UsageMeasure),
     },
