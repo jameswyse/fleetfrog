@@ -99,7 +99,18 @@ const recordings = Effect.gen(function* () {
   const record = (...input: Parameters<typeof append>) =>
     upload(...input).pipe(Effect.tap(copyFinder.findCopies));
 
-  return { ...hub, append, upload, record };
+  const markStartedBy = Effect.fnUntraced(function* (
+    starter: Pick<Recorded, "id">,
+    started: ReadonlyArray<Pick<Recorded, "id">>,
+  ) {
+    yield* hub.describer.describeUnread;
+    const sql = yield* SqlClient.SqlClient;
+    const ids = started.map(({ id }) => id);
+
+    yield* sql`update history_sessions set started_by=${starter.id} where ${sql.in("session", ids)}`;
+  }, Effect.provide(hub.database));
+
+  return { ...hub, append, upload, record, markStartedBy };
 });
 
 const bySession = <Row extends { readonly session: string }>(rows: ReadonlyArray<Row>) =>
@@ -539,7 +550,7 @@ test(
   "sessions started from any copy sit beneath the conversation",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, upload, copyFinder, database } = yield* recordings;
+      const { reader, upload, copyFinder, markStartedBy } = yield* recordings;
       const { client } = reader;
       const first = yield* upload(turns(1));
       const second = yield* upload(turns(2), { from: first });
@@ -547,16 +558,8 @@ test(
       const [early, late] = children;
       assert(early && late);
 
-      yield* SqlClient.SqlClient.use((sql) =>
-        Effect.forEach(
-          [
-            [early, first],
-            [late, second],
-          ] as const,
-          ([child, starter]) =>
-            sql`update history_sessions set started_by=${starter.id} where session=${child.id}`,
-        ),
-      ).pipe(Effect.provide(database));
+      yield* markStartedBy(first, [early]);
+      yield* markStartedBy(second, [late]);
       yield* copyFinder.findCopies;
 
       const [row, ...others] = (yield* client("Sessions", { startedBy: null })).sessions;
@@ -581,18 +584,14 @@ test(
   "a conversation that a session started is one entry in its timeline, with what every copy used",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, upload, copyFinder, usageCounter, database } = yield* recordings;
+      const { reader, upload, copyFinder, usageCounter, markStartedBy } = yield* recordings;
       const { client } = reader;
       const starter = yield* upload([start, prompt("Survey the pond")]);
       const spent = (message: string, minute: number) => claudeResponse(message, time(minute), 20);
       const first = yield* upload([...turns(1), spent("one", 3)]);
       const second = yield* upload([...turns(2), spent("two", 5)], { from: first });
 
-      yield* SqlClient.SqlClient.use(
-        (sql) =>
-          sql`update history_sessions set started_by=${starter.id}
-            where session in (${first.id},${second.id})`,
-      ).pipe(Effect.provide(database));
+      yield* markStartedBy(starter, [first, second]);
       yield* copyFinder.findCopies;
       yield* usageCounter.countStale;
 
@@ -910,7 +909,7 @@ test(
   "a copied conversation's prompts show what every copy used, and add up to its total",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, record, upload, usageCounter, database } = yield* recordings;
+      const { reader, record, upload, usageCounter, markStartedBy } = yield* recordings;
       const { client } = reader;
 
       const ask = (minute: number) =>
@@ -990,10 +989,7 @@ test(
         line({ ...common, at: time(35), kind: "session", body: folder }),
       ]);
 
-      yield* SqlClient.SqlClient.use(
-        (sql) =>
-          sql`update history_sessions set started_by=${latest.id} where session=${started.id}`,
-      ).pipe(Effect.provide(database));
+      yield* markStartedBy(latest, [started]);
 
       const whole = yield* client("Timeline", { session, order: "time" });
       assert.match(whole.prompts.at(-1)?.started, [{ session: started.id, kind: "app" }]);
