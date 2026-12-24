@@ -21,7 +21,7 @@ const longestWait = "10 minutes";
 const clockDifference = "30 seconds";
 const savesPerPass = 100;
 
-const indexedParts = /[^\n\t\\'"`]{3,}/gu;
+const indexedParts = /[^\n\t\\'"`$!]{3,}/gu;
 
 export const writtenKey = (sql: Sql, save: Statement.Fragment) => sql`'written:'||${save}`;
 

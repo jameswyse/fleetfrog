@@ -106,19 +106,24 @@ for (const [writer, body] of [
   );
 }
 
-test(
-  "a title written to a file and uploaded before the save links once the record exists",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { start, called, upload, record, settle, sources } = yield* recording;
-      const file = JSON.stringify({ file_path: "/tmp/lid.json", content: `{"title":"${title}"}` });
-      const session = yield* upload([start, called(-8, file, "Write")]);
-      yield* settle;
-      yield* record();
-      assert.deepEqual(yield* sources, [session]);
-    }),
-  ),
-);
+for (const [text, written] of [
+  [title, title],
+  ["Builds need $HOME set", String.raw`Builds need \$HOME set`],
+] as const) {
+  test(
+    `a file holding ${written}, uploaded before the save, links once the record exists`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { start, called, upload, record, settle, sources } = yield* recording;
+        const file = JSON.stringify({ file_path: "/tmp/lid.sh", content: `title="${written}"` });
+        const session = yield* upload([start, called(-8, file, "Write")]);
+        yield* settle;
+        yield* record({ title: text });
+        assert.deepEqual(yield* sources, [session]);
+      }),
+    ),
+  );
+}
 
 test(
   "text that isn't a tool call from shortly before the save proves nothing",
@@ -304,6 +309,12 @@ test(
       assert.deepEqual(yield* versions, [null, made]);
       const changed = yield* upload([start, called(-4, script({ item, expectedVersion: 1 }))]);
       assert.deepEqual(yield* versions, [changed, made]);
+
+      yield* save({ "lid.md": "Three" }, { to: { _tag: "Version", item, expectedVersion: 2 } });
+      assert.deepEqual(yield* versions, [null, changed, made]);
+      const command = `save(item="${item}", expected_version=latest)`;
+      const third = yield* upload([start, called(0, JSON.stringify({ command }))]);
+      assert.deepEqual(yield* versions, [third, null, made]);
     }),
   ),
 );

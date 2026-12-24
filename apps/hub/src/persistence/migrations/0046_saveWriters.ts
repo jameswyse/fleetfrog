@@ -25,7 +25,8 @@ export const saveWriters = Effect.gen(function* () {
     where recorded_by is not null and title is not null and kind<>'fixed'
     union all
     select i.owner,v.save_id,v.started_at,v.writer_searched,
-      case when v.expected>0 then 'expected[-_ ]?version' end,
+      case when v.expected>0
+        then 'expected[-_ ]?version[^[:alnum:]]*('||v.expected||'\\M|[[:alpha:]]|$)' end,
       case when v.expected>0 then i.id::text else v.new_title end
     from library_versions v join library_items i on i.id=v.item_id
     where v.saved_by is not null and v.number is not null`;
