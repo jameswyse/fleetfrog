@@ -14,7 +14,7 @@ const agentNote =
   /^\[T3 Code: (?:the agent in T3 thread "([^"\s]{1,200})"(?: on linked environment "[^"\n]*")? sent this message, not the user\.|this message came through T3 Code's tools, not from the user typing in this chat\.)\]\s*/;
 
 const ownNotice =
-  /^(?:Delegated task "[^\n]*" \[\w+\] in child thread |Update on pull request #\d+ \([^\s)]+\), which T3 Code is watching for you:|Pull request #\d+ \([^\s)]+\) was merged into |The thread you launched, \[)/;
+  /^(?:Delegated task "[^\n]*" \[\w+\] in child thread |Update on pull request #\d+ \([^\s)]+\), which T3 Code is watching for you:|Pull request #\d+ \([^\s)]+\) was merged into |The thread you launched, \[[^\n]*\]\(t3-thread:\/\/[^\s)]+\), ended: )/;
 
 const scheduleNote =
   /^\[T3 Code: scheduled task "[^"\n]*" sent this prompt, not the user typing in this chat\.\]\s*/;

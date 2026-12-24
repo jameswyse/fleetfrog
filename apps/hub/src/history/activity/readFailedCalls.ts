@@ -4,7 +4,7 @@ import { SqlClient } from "effect/sql";
 import { FailedCalls } from "@fleetfrog/protocol/domain/activityReport";
 import { ToolFailure } from "@fleetfrog/protocol/domain/history";
 
-import { callSummary } from "../callSummary.ts";
+import { callSummary, mainArgument } from "../callSummary.ts";
 import { hasPhrase } from "../searchText.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { chosenCalls } from "./chosenCalls.ts";
@@ -42,7 +42,7 @@ export const readFailedCalls = Effect.fnUntraced(function* (
 
   const mentioned = text
     ? sql`exists(select 1 from history_events e where e.owner=c.owner and e.session=c.session
-        and e.ordinal=c.ordinal and ${hasPhrase(sql, sql`e.body`, text)})`
+        and e.ordinal=c.ordinal and ${hasPhrase(sql, mainArgument(sql), text)})`
     : sql`true`;
 
   const newestFirst = sql`c.at desc,c.session desc,c.ordinal desc`;
