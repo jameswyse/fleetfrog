@@ -1,0 +1,58 @@
+import { Effect, Schema, SubscriptionRef } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { JsonColumn } from "../persistence/database.ts";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
+
+export interface ConnectionStore<Connection> {
+  readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
+  readonly save: <E, R>(
+    next: Connection | null,
+    recordChange: (previous: Connection | null) => Effect.Effect<void, E, R>,
+  ) => Effect.Effect<void, E | StorageError, R>;
+}
+
+export const makeConnectionStore = <Connection extends object>(
+  column: "github_json",
+  schema: Schema.Codec<Connection, unknown>,
+) => {
+  const StoredJson = JsonColumn(schema);
+  const encodeStored = Schema.encodeSync(StoredJson);
+
+  const decodeRows = Schema.decodeUnknownEffect(
+    Schema.Array(Schema.Struct({ stored: Schema.NullOr(StoredJson) })),
+  );
+
+  return Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+
+    const read = sql`select ${sql(column)} as stored from settings where id=1 for update`.pipe(
+      Effect.flatMap(decodeRows),
+      Effect.map(([row]) => row?.stored ?? null),
+    );
+
+    const connection = yield* SubscriptionRef.make(yield* read);
+
+    const save = Effect.fn("ConnectionStore.save")(
+      <E, R>(
+        next: Connection | null,
+        recordChange: (previous: Connection | null) => Effect.Effect<void, E, R>,
+      ) =>
+        SubscriptionRef.updateEffect(connection, () =>
+          Effect.gen(function* () {
+            yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
+            const previous = yield* read;
+            const encoded = next === null ? null : encodeStored(next);
+            yield* sql`update settings set ${sql(column)}=${encoded} where id=1`;
+            yield* recordChange(previous);
+
+            return next;
+          }).pipe(sql.withTransaction),
+        ),
+      Effect.uninterruptible,
+    );
+
+    return { connection, save };
+  });
+};
