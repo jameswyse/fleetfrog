@@ -87,7 +87,7 @@ Read `pnpm --filter @fleetfrog/web exec ubq guide` before adding tests. Use a St
 
 ```sh
 pnpm --filter @fleetfrog/web test:unit src/app/routes.test.ts
-pnpm --filter @fleetfrog/web build
+pnpm build --filter=@fleetfrog/web
 FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic
 pnpm test:e2e tests/e2e/navigation.e2e.ts tests/e2e/authentication.e2e.ts
 pnpm verify

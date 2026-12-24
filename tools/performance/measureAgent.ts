@@ -23,12 +23,12 @@ import { startPostgres } from "../database/startPostgres.ts";
 import { withDashboard } from "../e2e/dashboard.ts";
 import {
   agentBinary,
-  freePort,
   inheritedEnvironment,
   runCommand,
   setUpOwner,
   stop,
 } from "../e2e/environment.ts";
+import { freePort } from "../e2e/freePort.ts";
 import { claudeTurn, createSampleHome } from "./sampleHome.ts";
 
 import type { ChildProcess } from "node:child_process";

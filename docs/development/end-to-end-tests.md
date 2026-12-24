@@ -1,6 +1,6 @@
 # End-to-end tests
 
-[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) side by side on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
+[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) on every pull request and push to `main`, separately from `pnpm verify`. Each width runs all deterministic tests split over three jobs. Model-driven tests run locally only.
 
 ## Set up
 
@@ -26,6 +26,7 @@ Open the printed URL, enter the code, and complete sign-in. Credentials are stor
 | Command                                              | What it runs                             |
 | ---------------------------------------------------- | ---------------------------------------- |
 | `pnpm test:e2e:deterministic`                        | Browser tests without model calls        |
+| `pnpm test:e2e:deterministic --shard 1/3`            | One shard of the deterministic tests     |
 | `FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic` | The same tests at a phone's width        |
 | `pnpm test:e2e`                                      | Every test                               |
 | `pnpm test:e2e:agent`                                | Model-driven tests                       |
@@ -34,21 +35,21 @@ Open the printed URL, enter the code, and complete sign-in. Credentials are stor
 | `pnpm test:e2e --headed`                             | Tests in a Chromium window you can watch |
 | `pnpm test:e2e:serve`                                | The test dashboard, for you to explore   |
 
-Each command builds the app and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `pnpm test:e2e:serve`, open the printed dashboard URL and press Ctrl+C to stop.
+Each command builds the dashboard, hub and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `pnpm test:e2e:serve`, open the printed dashboard URL and press Ctrl+C to stop.
 
-Tests run with one worker. Most share a sandbox. It runs with `FLEETFROG_AUTH_MODE=none`, so those tests don't sign in. Each test that needs an account starts its own fleet, restarts the hub without that setting and sets up an owner with a code from `fleetfrog-hub set-up-code`. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
+Tests run with one worker per job. Most share a sandbox with `FLEETFROG_AUTH_MODE=none`, so they don't sign in. Each test that needs an account starts its own fleet and sets up an owner in the browser with a code from `fleetfrog-hub set-up-code` before pairing the agents. Keep retries disabled. Use the wrapper commands above to start each run with fresh fixtures.
 
 Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
 
 ## Inspect results
 
-If a CI job fails, download `deterministic-e2e-<width>-<attempt>` from the workflow run. It keeps the Markdown report, failure traces and fleet logs for seven days, provided the run got far enough to write them.
+If a CI job fails, download `deterministic-e2e-<width>-<shard>-<attempt>` from the workflow run. It keeps the Markdown report, failure traces and fleet logs for seven days, provided the run got far enough to write them.
 
 Reports and failure traces are in `.e2e/runs/<sandbox-name>/`. Agent recordings are in `.e2e/cache/`. Both are ignored by Git.
 
 Inspect the repositories and agent data in the printed `/tmp/fleetfrog-e2e-*` directory while the fleet runs. Use `pnpm test:e2e:serve` to keep it running until you press Ctrl+C. When the run ends, the runner removes the sandbox and Docker discards the private PostgreSQL 18 database.
 
-If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each Projects and Sessions fleet has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
+If the fleet fails to start or a test fails, check the terminal output and `.e2e/last-failure.log`. It collects the available hub and agent logs in separate sections. Each fleet with an account has its own `owner-*` prefix. The next failure in this worktree replaces the file. Passing and interrupted runs leave it alone.
 
 Agents use sandbox configuration, discovery roots, session folders, archives, and Linux trash storage. Git remotes and the OIDC provider run locally. The test hub only fetches URLs on `127.0.0.1`, and the agents use an empty GitHub CLI configuration. The agents deny self-updates. Cleanup tests permanently delete only sandbox fixture files. Those tests reject other platforms because macOS trash is not isolated.
 
@@ -64,4 +65,6 @@ Add `.e2e.ts` files under `tests/e2e/`. Tag names with `[deterministic]` or `[ag
 
 Add isolated repositories in [tools/e2e/repositories.ts](../../tools/e2e/repositories.ts). Give mutating flows separate fixtures, keep destructive paths inside the sandbox, and restore shared authentication settings even after failures. The initial discovery count is derived from the fixture list.
 
-List the current tests with `rg '^test(Owner)?[(]' tests/e2e`.
+Fleets with an owner start with `clean-project`, `dirty-project` and `clone-project`. To give the agents files to discover on their first scan, pass a function that writes them to [`createOwnerTest`](../../tests/e2e/testOwner.ts). It runs after account setup and before the agents pair.
+
+List the current tests with `rg '^test\w*[(]' tests/e2e`.

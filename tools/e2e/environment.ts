@@ -1,5 +1,4 @@
 import { execFile, spawn } from "node:child_process";
-import { randomInt } from "node:crypto";
 import { once } from "node:events";
 import {
   appendFileSync,
@@ -13,13 +12,12 @@ import {
   renameSync,
   rmSync,
 } from "node:fs";
-import { createServer } from "node:net";
 import path from "node:path";
 import { setImmediate, setTimeout } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 
-import { Effect, Predicate, Schema, Stream } from "effect";
+import { Effect, Schema, Stream } from "effect";
 
 import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
 import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
@@ -27,38 +25,14 @@ import { encodePairingString } from "../../packages/protocol/src/pairing/pairing
 import { startPostgres } from "../database/startPostgres.ts";
 import { withDashboard } from "./dashboard.ts";
 import { createFleetDirectory, fleetDirectory } from "./fleetDirectory.ts";
+import { freePort } from "./freePort.ts";
 import { startGitRemote } from "./gitRemote.ts";
-import { createRepositories, fixturePaths, git, initialRepositoryCount } from "./repositories.ts";
+import { createRepositories, fixturePaths, git } from "./repositories.ts";
 
 import type { ChildProcess } from "node:child_process";
 
 const repository = fileURLToPath(new URL("../../", import.meta.url));
 export const agentBinary = path.join(repository, "apps/agent/dist/fleetfrog");
-
-const belowOutgoingConnections = { first: 20_000, end: 32_768 };
-let nextPort = randomInt(belowOutgoingConnections.first, belowOutgoingConnections.end);
-
-export async function freePort(): Promise<number> {
-  const port = nextPort;
-  nextPort = port + 1 < belowOutgoingConnections.end ? port + 1 : belowOutgoingConnections.first;
-
-  const server = createServer().listen(port, "127.0.0.1");
-
-  try {
-    await once(server, "listening");
-  } catch (error) {
-    if (Predicate.hasProperty(error, "code") && error.code === "EADDRINUSE") {
-      return freePort();
-    }
-
-    throw error;
-  }
-
-  server.close();
-  await once(server, "close");
-
-  return port;
-}
 
 export async function stop(child: ChildProcess): Promise<void> {
   if (child.pid === undefined || child.exitCode !== null || child.signalCode !== null) {
@@ -167,8 +141,18 @@ function saveFailureLogs(directory: string) {
   process.stderr.write(`E2E failure logs saved in ${destination}\n`);
 }
 
-export async function startEnvironment(signal: AbortSignal, access: "open" | "owner" = "open") {
+export interface OwnerFleet {
+  readonly directory: string;
+  readonly url: string;
+  readonly createSetUpCode: () => Promise<string>;
+}
+
+export async function startEnvironment(
+  signal: AbortSignal,
+  signIn?: (fleet: OwnerFleet) => Promise<string>,
+) {
   signal.throwIfAborted();
+  const access = signIn ? "owner" : "open";
   const parent = access === "owner" ? fleetDirectory() : undefined;
   const directory = parent ? mkdtempSync(path.join(parent, "owner-")) : createFleetDirectory();
   const logPrefix = parent ? `${path.basename(directory)}-` : "";
@@ -241,7 +225,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
   };
 
   try {
-    createRepositories(directory);
+    const initialRepositoryCount = createRepositories(directory, access);
 
     const copy = path.join(fixtures.secondProjects, "clone-project");
 
@@ -277,64 +261,65 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
     environment.FLEETFROG_AGENT_PORT = String(agentPort);
     environment.FLEETFROG_AGENT_URL = agentUrl;
 
-    const hubEnvironment = {
+    const hubEnvironment: NodeJS.ProcessEnv = {
       ...environment,
       FLEETFROG_DATABASE_URL: database.url,
     };
 
-    const startHub = async (settings: Readonly<Record<string, string>> = {}) => {
-      const hub = start(
-        "hub",
-        process.execPath,
-        ["--import", "./tools/e2e/testHubFetch.ts", "apps/hub/src/main.ts"],
-        { ...hubEnvironment, ...settings },
-      );
+    if (access === "open") {
+      hubEnvironment.FLEETFROG_AUTH_MODE = "none";
+    }
 
-      const deadline = Date.now() + 30_000;
+    const hub = start(
+      "hub",
+      process.execPath,
+      ["--import", "./tools/e2e/testHubFetch.ts", "apps/hub/dist/main.mjs"],
+      hubEnvironment,
+    );
 
-      let ready = false;
+    const deadline = Date.now() + 30_000;
 
-      while (!ready) {
-        signal.throwIfAborted();
+    let ready = false;
 
-        if (hub.exitCode !== null || hub.signalCode !== null) {
-          throw new Error("Hub stopped during startup.");
-        }
+    while (!ready) {
+      signal.throwIfAborted();
 
-        try {
-          const response = await fetch(`${url}/auth/session`, {
-            signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
-          });
-
-          if (response.ok) {
-            ready = true;
-          }
-          // oxlint-disable-next-line eslint/no-empty -- The hub has started but its HTTP listener isn't ready yet.
-        } catch {}
-
-        if (!ready && Date.now() >= deadline) {
-          throw new Error("Hub did not start within 30 seconds.");
-        }
-
-        if (!ready) {
-          await setTimeout(100, undefined, { signal });
-        }
+      if (hub.exitCode !== null || hub.signalCode !== null) {
+        throw new Error("Hub stopped during startup.");
       }
 
-      return hub;
-    };
+      try {
+        const response = await fetch(`${url}/auth/session`, {
+          signal: AbortSignal.any([signal, AbortSignal.timeout(1_000)]),
+        });
+
+        if (response.ok) {
+          ready = true;
+        }
+        // oxlint-disable-next-line eslint/no-empty -- The hub has started but its HTTP listener isn't ready yet.
+      } catch {}
+
+      if (!ready && Date.now() >= deadline) {
+        throw new Error("Hub did not start within 30 seconds.");
+      }
+
+      if (!ready) {
+        await setTimeout(100, undefined, { signal });
+      }
+    }
 
     const createSetUpCode = async () => {
       const { stdout } = await promisify(execFile)(
         process.execPath,
-        ["apps/hub/src/command.ts", "set-up-code"],
+        ["apps/hub/dist/command.mjs", "set-up-code"],
         { cwd: repository, env: hubEnvironment },
       );
 
       return stdout.split("\n", 1).join("");
     };
 
-    const hub = await startHub({ FLEETFROG_AUTH_MODE: "none" });
+    const dashboard = { directory, url, createSetUpCode };
+    const connection = { signal, cookie: signIn ? await signIn(dashboard) : "" };
 
     await withDashboard(
       url,
@@ -405,7 +390,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
             },
           });
         }),
-      { signal },
+      connection,
     );
     await withDashboard(
       url,
@@ -425,15 +410,10 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
           Stream.take(1),
           Stream.runDrain,
         ),
-      { signal },
+      connection,
     );
 
-    if (access === "owner") {
-      await stop(hub);
-      await startHub();
-    }
-
-    return { directory, url, createSetUpCode, close };
+    return { ...dashboard, close };
   } catch (error) {
     try {
       await close("failed");

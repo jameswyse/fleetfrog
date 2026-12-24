@@ -18,10 +18,9 @@ Install:
 
 - Git and Docker
 - [pnpm](https://pnpm.io/installation) 12.30.1, as its standalone build and not through Corepack
-- [rustup](https://rustup.rs/), which installs the toolchain the repository pins
 - a C compiler and linker, such as `build-essential` on Debian and Ubuntu or the Xcode Command Line Tools on macOS
 
-Then run `pnpm install` at the repository root. It downloads the Node version that the repository pins, so use `pnpm exec node` to run scripts. If that shows an older version after an upgrade, run `pnpm install --force` once.
+Then run `pnpm install` at the repository root. It downloads the Node and Rust versions the repository pins. Use `pnpm exec node` to run scripts. If that shows an older version after an upgrade, run `pnpm install --force` once.
 
 ## Run it with sample data
 
@@ -62,7 +61,7 @@ The hub listens only on your own computer. To pair another machine, start it wit
 Build the agent, then create a pairing code in **Fleet › Add machine**. Copy only the word that starts with `ffp1_`.
 
 ```sh
-pnpm --filter @fleetfrog/agent build
+pnpm build --filter=@fleetfrog/agent
 export FLEETFROG_INSTANCE=dev
 apps/agent/dist/fleetfrog pair <pairing-string>
 apps/agent/dist/fleetfrog run
@@ -76,7 +75,9 @@ apps/agent/dist/fleetfrog run
 pnpm verify
 ```
 
-This runs formatting, lint, type checks, builds and unit tests. The hub's tests start their own PostgreSQL in Docker. [End-to-end tests](end-to-end-tests.md) run separately.
+This runs formatting, lint, type checks, builds and unit tests. The hub's tests start their own PostgreSQL in Docker. Turbo reuses successful results when inputs match, including across worktrees of the same clone. Use `pnpm verify:uncached` to rerun every task.
+
+CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
 
 Describe each change that people will notice in a [changeset](releasing.md#versions).
 
@@ -88,8 +89,8 @@ Describe each change that people will notice in a [changeset](releasing.md#versi
 
 ```sh
 pnpm install
-pnpm --filter @fleetfrog/agent build
+pnpm build --filter=@fleetfrog/agent
 apps/agent/dist/fleetfrog --version
 ```
 
-An agent you build yourself never updates itself. Pull and build again to update it. `pnpm --filter @fleetfrog/cli build` builds the command line at `apps/cli/dist/fleetfrog-cli.mjs`.
+An agent you build yourself never updates itself. Pull and build again to update it. `pnpm build --filter=@fleetfrog/cli` builds the command line at `apps/cli/dist/fleetfrog-cli.mjs`.

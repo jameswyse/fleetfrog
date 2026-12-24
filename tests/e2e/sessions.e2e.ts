@@ -7,7 +7,14 @@ import { expect } from "e2e";
 import { findSessions } from "../../tools/e2e/mcpClient.ts";
 import { fixturePaths } from "../../tools/e2e/repositories.ts";
 import { openPage, openSettings } from "./testFleet.ts";
-import { button, createProject, link, linkRepository, testOwner } from "./testOwner.ts";
+import {
+  button,
+  createOwnerTest,
+  createProject,
+  link,
+  linkRepository,
+  testOwner,
+} from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
 import type { Locator } from "e2e";
@@ -44,10 +51,11 @@ async function waitUntilCollected(browser: Browser, session: Locator) {
   }).toPass({ timeout: 60_000 });
 }
 
-testOwner(
+const testCodexSession = createOwnerTest(recordCodexSession);
+
+testCodexSession(
   "[deterministic] an agent connected from Settings finds a session once someone allows it, and its link opens the match",
   async ({ fleet, browser, screen }) => {
-    recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/history?view=sources`);
     await expect(screen.getByRole("table", { name: /Session collection/ })).toBeVisible();
     await openPage(screen, "Sessions");
@@ -89,19 +97,21 @@ testOwner(
   },
 );
 
-testOwner(
+const onePage = 50;
+
+const testSessionPages = createOwnerTest((directory) => {
+  for (let index = 1; index <= onePage + 2; index += 1) {
+    recordCodexSession(directory, {
+      id: `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`,
+      startedAt: `2026-12-20T00:${String(index).padStart(2, "0")}`,
+      prompt: `Prune row ${index}.`,
+    });
+  }
+});
+
+testSessionPages(
   "[deterministic] the last page of sessions takes keyboard focus to its first new row",
   async ({ fleet, browser, screen }) => {
-    const onePage = 50;
-
-    for (let index = 1; index <= onePage + 2; index += 1) {
-      recordCodexSession(fleet.directory, {
-        id: `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`,
-        startedAt: `2026-12-20T00:${String(index).padStart(2, "0")}`,
-        prompt: `Prune row ${index}.`,
-      });
-    }
-
     await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
     await waitUntilCollected(browser, screen.getByText(`${onePage + 2} sessions`, { exact: true }));
     await browser.goto(`${fleet.url}/sessions`);
@@ -114,38 +124,40 @@ testOwner(
   },
 );
 
-testOwner(
+const testLongSession = createOwnerTest((directory) => {
+  const folder = path.join(directory, ".codex/sessions");
+  const file = path.join(folder, `rollout-${recorded.id}.jsonl`);
+  recordCodexSession(directory);
+
+  const response = (payload: Schema.JsonObject) =>
+    JSON.stringify({ timestamp: "2026-12-20T01:00:00Z", type: "response_item", payload });
+
+  const said = (role: string, type: string, text: string) =>
+    response({ type: "message", role, content: [{ type, text }] });
+
+  const pruned = Array.from({ length: 110 }, (_, index) => index + 1).flatMap((tree) => [
+    response({
+      type: "function_call",
+      name: "exec_command",
+      arguments: JSON.stringify({ cmd: `prune --tree=${tree}` }),
+      call_id: `tree_${tree}`,
+    }),
+    response({ type: "function_call_output", call_id: `tree_${tree}`, output: "pruned" }),
+  ]);
+
+  const added = [
+    said("user", "input_text", "Prune every tree."),
+    ...pruned,
+    said("assistant", "output_text", "Every tree is pruned."),
+  ];
+
+  const log = readFileSync(file, "utf8").replace("passed\\n", "passed\\n".repeat(1500));
+  writeFileSync(file, `${log.trimEnd()}\n${added.join("\n")}\n`);
+});
+
+testLongSession(
   "[deterministic] the last Show more in a session and in a long output keeps keyboard focus there",
   async ({ fleet, browser, screen }) => {
-    const folder = path.join(fleet.directory, ".codex/sessions");
-    const file = path.join(folder, `rollout-${recorded.id}.jsonl`);
-    recordCodexSession(fleet.directory);
-
-    const response = (payload: Schema.JsonObject) =>
-      JSON.stringify({ timestamp: "2026-12-20T01:00:00Z", type: "response_item", payload });
-
-    const said = (role: string, type: string, text: string) =>
-      response({ type: "message", role, content: [{ type, text }] });
-
-    const pruned = Array.from({ length: 110 }, (_, index) => index + 1).flatMap((tree) => [
-      response({
-        type: "function_call",
-        name: "exec_command",
-        arguments: JSON.stringify({ cmd: `prune --tree=${tree}` }),
-        call_id: `tree_${tree}`,
-      }),
-      response({ type: "function_call_output", call_id: `tree_${tree}`, output: "pruned" }),
-    ]);
-
-    const added = [
-      said("user", "input_text", "Prune every tree."),
-      ...pruned,
-      said("assistant", "output_text", "Every tree is pruned."),
-    ];
-
-    const log = readFileSync(file, "utf8").replace("passed\\n", "passed\\n".repeat(1500));
-    writeFileSync(file, `${log.trimEnd()}\n${added.join("\n")}\n`);
-
     await browser.goto(`${fleet.url}/sessions`);
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
     await waitUntilCollected(browser, session);
@@ -171,10 +183,9 @@ testOwner(
   },
 );
 
-testOwner(
+testCodexSession(
   "[deterministic] repositories become projects that their existing sessions join",
   async ({ fleet, browser, screen }) => {
-    recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/sessions`);
     const session = screen.getByRole("link", { name: /Find the failing revision/ });
     await waitUntilCollected(browser, session);
@@ -205,10 +216,9 @@ testOwner(
   },
 );
 
-testOwner(
+testCodexSession(
   "[deterministic] moving a session without a project links its repository",
   async ({ fleet, browser, screen }) => {
-    recordCodexSession(fleet.directory);
     await browser.goto(`${fleet.url}/projects`);
     await createProject(screen, "Orchard");
     await openPage(screen, "Sessions");
@@ -311,18 +321,20 @@ testOwner(
   },
 );
 
-testOwner(
+const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
+const reply = `Fixed 🐸\n\n${"- Switched to **revision** two.\n".repeat(700)}The end.`;
+
+const testLongReply = createOwnerTest((directory) => {
+  const rules = Array.from({ length: 40 }, (_, index) => `Rule ${index + 1}: tend the orchard.`);
+  recordCodexSession(directory, {
+    prompt: `<system-reminder>\n${rules.join("\n")}\n</system-reminder>\n\n${request}`,
+    reply,
+  });
+});
+
+testLongReply(
   "[deterministic] a search opens the closed block its match is in, and prompts and long replies copy as they were written, even while code colours can't load",
   async ({ fleet, browser, screen }) => {
-    const rules = Array.from({ length: 40 }, (_, index) => `Rule ${index + 1}: tend the orchard.`);
-    const request = "Find the failing `revision`.\n\n```ts\nconst revision = 2;\n```";
-    const reply = `Fixed 🐸\n\n${"- Switched to **revision** two.\n".repeat(700)}The end.`;
-
-    recordCodexSession(fleet.directory, {
-      prompt: `<system-reminder>\n${rules.join("\n")}\n</system-reminder>\n\n${request}`,
-      reply,
-    });
-
     const clipboard = () => browser.evaluate<string>("navigator.clipboard.readText()");
     const codeColours = /\/codeTokens-[^/]*\.js$/;
     const blocked = browser.waitForRequest(codeColours);
