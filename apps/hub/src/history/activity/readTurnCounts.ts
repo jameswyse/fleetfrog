@@ -118,7 +118,8 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
     where c.owner=a.owner and c.source='log' and c.kind='compaction' and c.key=a.key and c.reader>0
       and (c.session=a.session or (p.tool=s.tool and (s.tool='codex' or c.at=a.at)
         and ${readableBy(sql, reader, "p")}))
-    order by next.outcome='none',${placeInTime(sql, "p", happenedAt("c", "p"))} limit 1
+    order by array_position(array['unknown','none'],next.outcome) nulls first,
+      ${placeInTime(sql, "p", happenedAt("c", "p"))} limit 1
   )`;
 
   const facts = sql`select 'turn' as kind,${placed(period.localTime(at))},

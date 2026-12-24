@@ -628,25 +628,30 @@ test(
         ],
       });
 
-      const original = yield* upload({
-        events: compacted,
-        rows: [before, { ...compaction("copied"), event: 3 }],
-      });
+      for (const [key, ending] of [
+        ["copied", []],
+        ["copied-while-answering", [said("user", 4)]],
+      ] as const) {
+        const original = yield* upload({
+          events: [...compacted, ...ending],
+          rows: [before, { ...compaction(key), event: 3 }],
+        });
 
-      yield* upload({
-        events: [...compacted, said("user", 4), said("assistant", 5)],
-        rows: [
-          { ...compaction("copied"), event: 3 },
-          { ...nextTurn, outcome: "finished" },
-        ],
-        place: { forkedFrom: original.native },
-      });
+        yield* upload({
+          events: [...compacted, said("user", 4), said("assistant", 5)],
+          rows: [
+            { ...compaction(key), event: 3 },
+            { ...nextTurn, outcome: "finished" },
+          ],
+          place: { forkedFrom: original.native },
+        });
+      }
 
       assert.match(yield* countTurns(reader.client), {
         total: {
           compactions: {
-            count: 6,
-            next: { finished: 1, interrupted: 0, failed: 1, unknown: 4, none: 0 },
+            count: 7,
+            next: { finished: 2, interrupted: 0, failed: 1, unknown: 4, none: 0 },
           },
         },
       });

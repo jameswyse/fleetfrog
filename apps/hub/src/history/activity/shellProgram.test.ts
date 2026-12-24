@@ -88,6 +88,9 @@ test("each agent's way of writing a command is read", () => {
 test("a call that runs no shell command has no program", () => {
   assert.equal(shellProgram("Read", JSON.stringify({ file_path: "git" })), null);
   assert.equal(shellProgram("exec", "await tools.update_plan({})"), null);
+
+  const patch = '+  tools.exec_command({ cmd: "rg valve" })\n'.repeat(500);
+  assert.equal(shellProgram("exec", `await tools.apply_patch(${JSON.stringify(patch)})`), null);
   assert.equal(
     shellProgram("exec", 'await tools.mcp__pond__pump({ command: "start", controller: "shell" })'),
     null,

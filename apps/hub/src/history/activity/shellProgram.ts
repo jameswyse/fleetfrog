@@ -1,6 +1,6 @@
 import { Array, Option, Predicate, Schema } from "effect";
 
-import { scriptTool } from "../apps/sessionApps.ts";
+import { scriptTool, stringOrComment } from "../apps/sessionApps.ts";
 
 const knownPrograms = new Set(
   `ansible apt apt-get aws awk az bash biome brew bun bunx cargo cat cd chmod chown claude clippy cmake
@@ -234,23 +234,25 @@ const decodeCommand = Schema.decodeUnknownOption(
   ),
 );
 
-const scriptedShell =
-  /\b(?:exec_command|shell_command|shell)\s*\((?:\s*\{[^{}]*?\b(?:cmd|command)["']?\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`))?/g;
+const scriptedShell = /\b(?:exec_command|shell_command|shell)\s*\(\s*(?:\{[^{}]*)?/g;
+
+const scriptedCommand =
+  /\b(?:cmd|command)["']?\s*:\s*("(?:[^"\\]|\\[^])*"|'(?:[^'\\]|\\[^])*'|`(?:[^`\\]|\\[^])*`)/;
 
 function scriptedCommands(body: string) {
-  if (body.length > maxScriptLength) {
-    return [["other"]];
-  }
+  const code = body.replace(stringOrComment, (text) => " ".repeat(text.length));
 
-  return Array.fromIterable(body.matchAll(scriptedShell)).flatMap(([, text]) =>
-    text === undefined
+  return Array.fromIterable(code.matchAll(scriptedShell)).flatMap(({ index, 0: { length } }) => {
+    const [, text] = scriptedCommand.exec(body.slice(index, index + length)) ?? [];
+
+    return text === undefined
       ? [["other"]]
       : commandsIn(
           text
             .slice(1, -1)
             .replace(/\\([^])/g, (_, escaped: string) => (escaped === "n" ? "\n" : escaped)),
-        ),
-  );
+        );
+  });
 }
 
 export const shellTools = [
