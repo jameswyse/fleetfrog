@@ -34,6 +34,7 @@ const summaries: Record<CommandName, readonly [Group, string]> = {
   "history-session": ["Sessions and usage", "Read a session"],
   "history-timeline": ["Sessions and usage", "Show what each prompt in a session cost"],
   "history-usage": ["Sessions and usage", "Show tokens and cost between two days"],
+  "history-activity": ["Sessions and usage", "Count failed calls, repeated work and compactions"],
   "plan-limits": ["Sessions and usage", "Show how much of each agent's plan is used"],
   "library-search": ["Library", "Find saved files"],
   "library-read": ["Library", "Read a saved item"],

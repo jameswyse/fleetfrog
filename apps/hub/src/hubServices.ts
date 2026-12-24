@@ -16,6 +16,7 @@ import { UserStore } from "./auth/userStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
+import { CallPreparer } from "./history/activity/callPreparer.ts";
 import { CopyFinder } from "./history/copies/copyFinder.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
 import { SaveWriters } from "./history/saveWriters.ts";
@@ -66,6 +67,7 @@ const Requests = Layer.mergeAll(
   HistoryIngest.layer,
   SessionDescriber.layer,
   CopyFinder.layer,
+  CallPreparer.layer,
   SaveWriters.layer,
   UsageCounter.layer,
   ActionDispatcher.layer,

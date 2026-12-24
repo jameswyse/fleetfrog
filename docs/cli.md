@@ -67,10 +67,13 @@ fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 fleetfrog-cli history-session --session "$session"
 fleetfrog-cli history-timeline --session "$session"
 fleetfrog-cli history-usage --by model
+fleetfrog-cli history-activity --by program --split week
 fleetfrog-cli plan-limits
 ```
 
 `history-sessions` finds sessions, and `history-search` finds each match inside one. Lists come back a page at a time. To get the next page, pass the `before` or `after` value from the last one. If an answer includes `searchedTo`, older sessions haven't been searched yet, so pass `before` to keep looking, even if the page is empty.
+
+`history-activity` counts failed, denied and repeated calls. Add `--count turns` to see how turns ended and how often conversations compact.
 
 ## Library
 

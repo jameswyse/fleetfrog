@@ -1,0 +1,203 @@
+import { createHash } from "node:crypto";
+
+import { Context, Effect, Layer, Schema, Semaphore } from "effect";
+import { SqlClient } from "effect/sql";
+
+import { HistoryTool, ToolOutcome } from "@fleetfrog/protocol/domain/history";
+
+import { diagnostic } from "../../hubTracing.ts";
+import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
+import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
+import { isoTime } from "../sessionHeader.ts";
+import { readTime } from "../sessionSummary.ts";
+import { recordedOutcome } from "./callFailures.ts";
+import { shellProgram, shellTools } from "./shellProgram.ts";
+
+import type { StorageError } from "../../persistence/storageFailure.ts";
+
+const Recording = Schema.Struct({
+  agent: HistoryTool,
+  source: Schema.String,
+  covered: Schema.Int,
+  startedAt: Schema.NullOr(Schema.String),
+});
+
+type Recording = typeof Recording.Type;
+
+const decodeRecording = Schema.decodeUnknownEffect(Schema.Array(Recording));
+
+const decodeEvents = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({
+      ordinal: Schema.Int,
+      call: Schema.String,
+      name: Schema.NullOr(Schema.String),
+      model: Schema.NullOr(Schema.String),
+      at: Schema.NullOr(Schema.String),
+      input: Schema.NullOr(Schema.String),
+      command: Schema.NullOr(Schema.String),
+      hasRow: Schema.Boolean,
+      describedEvent: Schema.NullOr(Schema.Int),
+      describedAt: Schema.NullOr(Schema.String),
+      outcome: Schema.NullOr(ToolOutcome),
+    }),
+  ),
+);
+
+type CallEvent = Effect.Success<ReturnType<typeof decodeEvents>>[number];
+
+function sourceOf(sql: SqlClient.SqlClient) {
+  return sql`(chain || '/' || activity_events::text || '/' || activity_chain)`;
+}
+
+function resultOf(events: readonly CallEvent[], call: CallEvent) {
+  const [first, second, ...others] = events;
+
+  return first === call && second?.name === null && others.length === 0 ? second.ordinal : null;
+}
+
+function identityOf(agent: HistoryTool, call: string, at: string | null) {
+  const copiesKeepTheirTime = agent !== "codex";
+
+  if (copiesKeepTheirTime && at === null) {
+    return null;
+  }
+
+  return createHash("md5")
+    .update(JSON.stringify([agent, call, copiesKeepTheirTime ? at : null]))
+    .digest("hex");
+}
+
+function preparedCalls({ agent, covered, startedAt }: Recording, events: readonly CallEvent[]) {
+  const sharingId = Map.groupBy(events, ({ call }) => call);
+  const lastRun = new Map<string, ToolOutcome | null>();
+  let latest = startedAt;
+
+  return events.flatMap((event) => {
+    const { ordinal, call, name, model, input, command, hasRow, describedEvent } = event;
+    const recordedAt = readTime(event.at) ?? event.describedAt;
+    latest = recordedAt ?? latest;
+
+    if (name === null || latest === null) {
+      return [];
+    }
+
+    const outcome = recordedOutcome(
+      { hasRow, covered, outcome: describedEvent === ordinal ? event.outcome : null },
+      resultOf(sharingId.get(call) ?? [], event),
+    );
+
+    const run = `${name} ${input}`;
+    const previous = lastRun.get(run) ?? "ok";
+    lastRun.set(run, outcome);
+
+    return [
+      {
+        ordinal,
+        identity: identityOf(agent, call, recordedAt),
+        at: latest,
+        model,
+        tool: name,
+        program: command === null ? null : shellProgram(name, command),
+        outcome,
+        repeated: previous !== "ok",
+      },
+    ];
+  });
+}
+
+const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSession) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [recording] = yield* sql`select coalesce(source_tool,'codex') as agent,
+      ${sourceOf(sql)} as source,activity_events as covered,
+      ${isoTime(sql, sql`started_at`)} as "startedAt"
+    from history_sessions where owner=${owner} and session=${session} and not purged`.pipe(
+    Effect.flatMap(decodeRecording),
+  );
+
+  if (!recording) {
+    return null;
+  }
+
+  const { source } = recording;
+
+  const events = yield* sql`with events as materialized (
+      select e.ordinal,e.kind,e.body,e.details::json as details from history_events e
+      join history_sessions s using(owner,session)
+      where e.owner=${owner} and e.session=${session} and e.kind in ('call','result')
+        and e.ordinal<s.events
+    )
+    select e.ordinal,e.details->>'call' as call,e.details->>'name' as name,
+      e.details->>'model' as model,e.details->>'at' as at,
+      case when e.kind='call' then md5(e.body) end as input,
+      case when e.details->>'name'=any(${shellTools}::text[]) then left(e.body,65536) end as command,
+      a.key is not null as "hasRow",a.event as "describedEvent",
+      ${isoTime(sql, sql`a.at`)} as "describedAt",a.details->>'outcome' as outcome
+    from events e left join history_activity a on e.kind='call' and a.owner=${owner}
+      and a.session=${session} and a.source='log' and a.kind='tool' and a.key=e.details->>'call'
+      and a.reader>0
+    order by e.ordinal`.pipe(Effect.flatMap(decodeEvents));
+
+  const calls = JSON.stringify(preparedCalls(recording, events));
+
+  yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const unchanged = yield* sql`update history_sessions set calls_prepared_from=${source}
+        where owner=${owner} and session=${session} and not purged and ${sourceOf(sql)}=${source}
+        returning 1`;
+
+      if (unchanged.length === 0) {
+        return;
+      }
+
+      yield* sql`with current as (
+          select * from jsonb_to_recordset(${calls}::jsonb) as c(ordinal integer,identity uuid,
+            at timestamptz,model text,tool text,program text,outcome text,repeated boolean)
+        ), removed as (
+          delete from history_tool_calls where owner=${owner} and session=${session}
+            and ordinal not in (select ordinal from current)
+        )
+        insert into history_tool_calls as c
+          (owner,session,ordinal,identity,at,model,tool,program,outcome,repeated)
+        select ${owner},${session}::uuid,ordinal,identity,at,model,tool,program,outcome,repeated
+        from current
+        on conflict(owner,session,ordinal) do update
+        set identity=excluded.identity,at=excluded.at,model=excluded.model,tool=excluded.tool,
+          program=excluded.program,outcome=excluded.outcome,repeated=excluded.repeated
+        where (c.identity,c.at,c.model,c.tool,c.program,c.outcome,c.repeated) is distinct from
+          (excluded.identity,excluded.at,excluded.model,excluded.tool,excluded.program,
+            excluded.outcome,excluded.repeated)`;
+    }),
+  );
+
+  return null;
+});
+
+export class CallPreparer extends Context.Service<
+  CallPreparer,
+  { readonly prepareStale: Effect.Effect<void, StorageError> }
+>()("fleetfrog/CallPreparer") {
+  static readonly layer = Layer.effect(
+    CallPreparer,
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const oneAtATime = yield* Semaphore.make(1);
+
+      const prepareStale = catchUpSessions(
+        (statement) =>
+          statement`not purged and calls_prepared_from is distinct from ${sourceOf(statement)}`,
+        prepareSession,
+      ).pipe(
+        Effect.provideService(SqlClient.SqlClient, sql),
+        Effect.withTracerEnabled(false),
+        oneAtATime.withPermits(1),
+        Effect.withSpan("CallPreparer.prepareStale", diagnostic("history")),
+      );
+
+      yield* repeatInBackground(prepareStale, "Preparing tool calls to be counted");
+
+      return CallPreparer.of({ prepareStale });
+    }),
+  );
+}
