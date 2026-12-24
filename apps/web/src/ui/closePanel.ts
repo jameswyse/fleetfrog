@@ -8,27 +8,20 @@ function entryWithoutPanel(href: string) {
     return undefined;
   }
 
-  const closed = new URL(href, location.href);
+  const entry = navigation.entries()[(navigation.currentEntry?.index ?? 0) - 1];
 
-  const panelKeys = [...new URL(location.href).searchParams.keys()].filter(
-    (key) => !closed.searchParams.has(key),
-  );
-
-  const current = navigation.currentEntry?.index ?? 0;
-
-  for (const entry of navigation.entries().slice(0, current).toReversed()) {
-    const url = entry.sameDocument && entry.url !== null ? new URL(entry.url) : null;
-
-    if (url?.pathname !== closed.pathname) {
-      return undefined;
-    }
-
-    if (!panelKeys.some((key) => url.searchParams.has(key))) {
-      return entry;
-    }
+  if (!entry?.sameDocument || entry.url === null) {
+    return undefined;
   }
 
-  return undefined;
+  const closed = new URL(href, location.href);
+  const before = new URL(entry.url);
+
+  const hasPanel = [...new URL(location.href).searchParams.keys()].some(
+    (key) => !closed.searchParams.has(key) && before.searchParams.has(key),
+  );
+
+  return before.pathname === closed.pathname && !hasPanel ? entry : undefined;
 }
 
 export class ClosePanel extends Command.Service<ClosePanel>()("web/ClosePanel", {

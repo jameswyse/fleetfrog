@@ -151,7 +151,6 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
   const selected = start().childEmit(RepositoryGrid, "grid", {
     _tag: "Selected",
     selection: { repository: repository.key, machine: null },
-    history: "push",
   });
 
   assert.deepEqual(selected.pending[0]?.command.args, {
@@ -290,7 +289,7 @@ test("panel selection pushes a new target while tabs and working trees replace t
 
   assert.deepEqual(selected.pending[0]?.command.args, {
     route,
-    history: "push",
+    history: "replace",
     patch: { repo: repository.key, machine: undefined, path: undefined },
     scroll: false,
   });

@@ -151,7 +151,7 @@ export const RepositoriesPage = Html.component({
             filter: filter === "all" ? undefined : filter,
           }).pipe(Command.asNoop),
         ),
-      Selected: ($, { selection, history }) =>
+      Selected: ($, { selection }) =>
         $.run(
           Router.patchSearch(
             AppRoute,
@@ -161,7 +161,7 @@ export const RepositoriesPage = Html.component({
               machine: selection.machine ?? undefined,
               path: undefined,
             },
-            { history },
+            { history: $.props.route.search.repo === undefined ? "push" : "replace" },
           ).pipe(Command.asNoop),
         ).run(ScrollToCell.make({ selection }).pipe(Command.asNoop)),
       ChoseTab: ($, { tab }) =>
@@ -311,7 +311,7 @@ export const RepositoriesPage = Html.component({
             },
             onEmit: {
               Selected: ({ repository, machine }) =>
-                Message.Selected({ selection: { repository, machine }, history: "push" }),
+                Message.Selected({ selection: { repository, machine } }),
               ChoseTab: Message.ChoseTab,
               ChosePath: Message.ChosePath,
               Closed: () => Message.Closed(),

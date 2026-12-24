@@ -124,13 +124,8 @@ function batchRow(
     );
 }
 
-function eventRow<M>(
-  h: Html.H<M>,
-  entry: Extract<ActivityEntry, { _tag: "Event" }>,
-  index: number,
-) {
+function eventRow<M>(h: Html.H<M>, entry: Extract<ActivityEntry, { _tag: "Event" }>, key: string) {
   const actor = describeActor(entry);
-  const key = `${entry.event._tag}:${entry.at.epochMilliseconds}:${index}`;
 
   return h.tr
     .key(key)
@@ -153,6 +148,26 @@ function eventRow<M>(
       h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
       h.td.class(`${cellClass} ${hiddenWhenNarrow}`),
     );
+}
+
+function entryRows(
+  h: Html.H<Message>,
+  entries: ReadonlyArray<ActivityEntry>,
+  route: Extract<AppRoute, { _tag: "AuditLog" }>,
+) {
+  const seen = new Map<string, number>();
+
+  return entries.map((entry) => {
+    if (entry._tag === "Batch") {
+      return batchRow(h, entry.batch, route);
+    }
+
+    const event = `${entry.event._tag}:${entry.at.epochMilliseconds}`;
+    const count = seen.get(event) ?? 0;
+    seen.set(event, count + 1);
+
+    return eventRow(h, entry, `${event}:${count}`);
+  });
 }
 
 const listedBy = ({ search }: Extract<AppRoute, { _tag: "AuditLog" }>) => [
@@ -315,13 +330,7 @@ export const AuditLogPage = Html.component({
                           ),
                         h.tbody
                           .class("divide-y divide-line")
-                          .children(
-                            state.value.entries.map((entry, index) =>
-                              entry._tag === "Batch"
-                                ? batchRow(h, entry.batch, route)
-                                : eventRow(h, entry, index),
-                            ),
-                          ),
+                          .children(entryRows(h, state.value.entries, route)),
                       ),
                   ),
                 state.value.hasMore &&
