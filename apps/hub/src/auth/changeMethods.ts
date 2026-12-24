@@ -7,19 +7,13 @@ import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
 import { AuditLog } from "../activity/auditLog.ts";
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { HubConfig } from "../hubConfig.ts";
-import {
-  authResponse,
-  forbidden,
-  refuse,
-  sessionResponse,
-  signedInResponse,
-} from "./authResponse.ts";
+import { authResponse, forbidden, refuse, sessionResponse } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
 import { lockoutReason } from "./lockoutReason.ts";
 import { hashPassword } from "./passwords.ts";
 import { saveAdmin } from "./saveAdmin.ts";
-import { tailnetAccount } from "./tailnetAccount.ts";
+import { tailnetIdentity } from "./tailnetIdentity.ts";
 import { UserStore } from "./userStore.ts";
 
 import type {
@@ -29,10 +23,11 @@ import type {
   RoleManagedByGroup,
   UserNotFound,
 } from "@fleetfrog/protocol/dashboard/rpcs";
-import type { SignInSwitches, UserId } from "@fleetfrog/protocol/domain/user";
+import type { SignInSwitches } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
-import type { TailscaleRejected } from "./tailnetAccount.ts";
+import type { TailscaleRejected } from "./tailnetIdentity.ts";
+import type { LinkedToAnotherTailscaleLogin, TailscaleLoginTaken } from "./userStore.ts";
 
 export const changeMethods = HttpRouter.add(
   "POST",
@@ -75,8 +70,10 @@ export const changeMethods = HttpRouter.add(
     const turnOn = Effect.fnUntraced(function* <R>(
       method: keyof SignInSwitches,
       prepare: Effect.Effect<
-        UserId | null,
+        void,
         | TailscaleRejected
+        | TailscaleLoginTaken
+        | LinkedToAnotherTailscaleLogin
         | StorageError
         | EmailTaken
         | LastAdmin
@@ -93,7 +90,7 @@ export const changeMethods = HttpRouter.add(
               return yield* Effect.fail(forbidden);
             }
 
-            const userId = yield* prepare;
+            yield* prepare;
 
             if (!latest[method]) {
               yield* audit.record(
@@ -102,10 +99,7 @@ export const changeMethods = HttpRouter.add(
               );
             }
 
-            const started =
-              userId === null ? null : { userId, token: yield* sessions.start(userId) };
-
-            return [started, { ...latest, [method]: true }] as const;
+            return [undefined, { ...latest, [method]: true }] as const;
           }),
         )
         .pipe(Effect.result);
@@ -116,7 +110,7 @@ export const changeMethods = HttpRouter.add(
           : yield* enabled.failure;
       }
 
-      return enabled.success === null ? yield* current : yield* signedInResponse(enabled.success);
+      return yield* current;
     });
 
     const turnOff = (method: keyof SignInSwitches) =>
@@ -164,7 +158,7 @@ export const changeMethods = HttpRouter.add(
 
         return yield* turnOn(
           "passwords",
-          saveAdmin({ ...account, passwordHash }, signedIn).pipe(Effect.as(null)),
+          saveAdmin({ ...account, passwordHash }, signedIn).pipe(Effect.asVoid),
         );
       }
 
@@ -183,15 +177,9 @@ export const changeMethods = HttpRouter.add(
 
         return yield* turnOn(
           "tailscale",
-          Effect.gen(function* () {
-            const { user, roleChanged } = yield* tailnetAccount({ admin: true });
-
-            if (roleChanged) {
-              yield* sessions.endForUser(user.id);
-            }
-
-            return user.id;
-          }),
+          tailnetIdentity.pipe(
+            Effect.flatMap(({ login }) => users.linkTailscale({ userId: signedIn.userId, login })),
+          ),
         );
       }
 

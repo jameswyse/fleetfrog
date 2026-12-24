@@ -364,7 +364,7 @@ test(
 );
 
 test(
-  "turning on Tailscale switches the submitting tab and clears the previous account in other tabs",
+  "signing in to another account switches the submitting tab and clears the previous account in other tabs",
   testEffect(() =>
     Effect.gen(function* () {
       const sent = yield* Deferred.make<void>();
@@ -390,7 +390,7 @@ test(
       delay = true;
       const refresh = yield* active.refresh().pipe(Effect.forkChild);
       yield* Deferred.await(sent);
-      yield* active.changeMethods({ _tag: "EnableTailscale" });
+      yield* active.signInWithTailscale;
       yield* Deferred.succeed(release, undefined);
       yield* Fiber.join(refresh);
       assert.deepEqual(yield* active.current, tailnet);

@@ -27,7 +27,7 @@ export function lockoutReason(
       method: "tailscale",
       on: settings.tailscale && tailscaleAvailable,
       usable: self.tailscaleLogin !== null,
-      fix: "sign in through Tailscale once",
+      fix: "turn Tailscale sign-in off and on again to link your account",
     },
   ].filter((other) => other.method !== method && other.on);
 

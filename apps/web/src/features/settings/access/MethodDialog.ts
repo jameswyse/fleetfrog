@@ -62,7 +62,7 @@ function confirmation(method: Method, settings: AuthSettingsView, pending: boole
     return {
       title: "Turn on Tailscale sign-in?",
       label: pending ? "Turning on…" : "Turn on",
-      body: "People on your tailnet sign in as their Tailscale account, which becomes a FleetFrog user the first time. Your Tailscale account becomes an admin, and you're signed in with it.",
+      body: "People on your tailnet sign in as their Tailscale account, which becomes a FleetFrog user the first time. Your own Tailscale account is linked to the FleetFrog account you're using now.",
     };
   }
 
