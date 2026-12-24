@@ -12,6 +12,7 @@ import {
   Schema,
   Semaphore,
   Stream,
+  Struct,
   SubscriptionRef,
 } from "effect";
 
@@ -24,6 +25,7 @@ import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
+import { LiveUsage, liveUsageSeconds } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
 import { outliveFailures, repeatInBackground } from "../persistence/repeatInBackground.ts";
@@ -44,6 +46,8 @@ export interface OnlineAgent {
 
 type Configuration = (typeof HubCommand.cases.Configure)["Type"];
 
+const liveUsageSchedule = (watched: boolean) => (watched ? { liveUsageSeconds } : {});
+
 const sameConfiguration = Schema.toEquivalence(HubCommand.cases.Configure);
 
 interface Session extends OnlineAgent {
@@ -59,6 +63,10 @@ function sendConfiguration(session: Session, configuration: Configuration) {
     ...configuration,
     collectSessions: configuration.collectSessions.filter((tool) => supported.includes(tool)),
     limitTools: configuration.limitTools.filter((tool) => supported.includes(tool)),
+    schedule:
+      session.capabilities.reportsLiveUsage === true
+        ? configuration.schedule
+        : Struct.omit(configuration.schedule, ["liveUsageSeconds"]),
   };
 
   if (session.configuration !== null && sameConfiguration(session.configuration, next)) {
@@ -94,6 +102,7 @@ export class AgentSessions extends Context.Service<
       const machines = yield* MachineStore;
       const polling = yield* PollingStore;
       const presence = yield* DashboardPresence;
+      const liveUsage = yield* LiveUsage;
       const sessions = yield* SubscriptionRef.make<ReadonlyMap<MachineId, Session>>(new Map());
       const online = SubscriptionRef.get(sessions);
 
@@ -117,6 +126,7 @@ export class AgentSessions extends Context.Service<
             statusSeconds: watching ? settings.watchingStatusSeconds : settings.idleStatusSeconds,
             discoverySeconds: settings.discoverySeconds,
             githubSeconds: settings.githubSeconds,
+            ...liveUsageSchedule((yield* SubscriptionRef.get(liveUsage.watchers)) > 0),
           },
           collectSessions: machine.sessionCollection.flatMap(({ tool, enabled }) =>
             enabled && machine.features.sessions ? [tool] : [],
@@ -192,6 +202,29 @@ export class AgentSessions extends Context.Service<
           ),
         ),
         (work) => repeatInBackground(work, "Sending settings to agents"),
+      );
+
+      const followWatchedMachines = Effect.gen(function* () {
+        for (const session of (yield* online).values()) {
+          const { configuration: sent } = session;
+
+          if (sent !== null) {
+            sendConfiguration(session, {
+              ...sent,
+              schedule: {
+                ...Struct.omit(sent.schedule, ["liveUsageSeconds"]),
+                ...liveUsageSchedule((yield* SubscriptionRef.get(liveUsage.watchers)) > 0),
+              },
+            });
+          }
+        }
+      }).pipe(Semaphore.withPermits(reconfiguring, 1));
+
+      yield* SubscriptionRef.changes(liveUsage.watchers).pipe(
+        Stream.map((count) => count > 0),
+        Stream.changes,
+        Stream.runForEach(() => followWatchedMachines),
+        Effect.forkScoped,
       );
 
       const expireSilentAgents = Effect.gen(function* () {

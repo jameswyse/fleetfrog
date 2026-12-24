@@ -31,6 +31,7 @@ import { SessionDescriber } from "./history/sessionDescriber.ts";
 import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
+import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
 import { AgentCertificate } from "./pairing/agentCertificate.ts";
@@ -74,7 +75,7 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(GithubReadings.layer),
   Layer.provideMerge(BoatReadings.layer),
   Layer.provideMerge(AgentSessions.layer),
-  Layer.provideMerge(DashboardPresence.layer),
+  Layer.provideMerge(Layer.merge(DashboardPresence.layer, LiveUsage.layer)),
 );
 
 const Requests = Layer.mergeAll(
