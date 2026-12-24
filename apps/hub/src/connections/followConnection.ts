@@ -7,7 +7,6 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ConnectionFailure } from "./connectionFailure.ts";
 
 const shortestRetry = Duration.minutes(1);
-const freshFor = Duration.minutes(1);
 
 export const followConnection = Effect.fnUntraced(function* <
   Connection,
@@ -19,6 +18,7 @@ export const followConnection = Effect.fnUntraced(function* <
   readingsFrom,
   read,
   interval,
+  freshFor,
   task,
 }: {
   readonly connection: SubscriptionRef.SubscriptionRef<Connection | null>;
@@ -26,6 +26,7 @@ export const followConnection = Effect.fnUntraced(function* <
   readonly readingsFrom: (connection: Connection | null, earlier: Readings) => Readings;
   readonly read: (connection: Connection) => Effect.Effect<void, StorageError, R>;
   readonly interval: Effect.Effect<Duration.Duration>;
+  readonly freshFor: Effect.Effect<Duration.Duration>;
   readonly task: string;
 }) {
   const presence = yield* DashboardPresence;
@@ -50,7 +51,7 @@ export const followConnection = Effect.fnUntraced(function* <
       const pause = failure === null ? Duration.zero : Duration.max(failure.wait, shortestRetry);
 
       const longest = Duration.max(yield* interval, pause);
-      const shortest = Duration.min(longest, Duration.max(freshFor, pause));
+      const shortest = Duration.min(longest, Duration.max(yield* freshFor, pause));
 
       yield* Effect.sleep(shortest);
       yield* Effect.sleep(Duration.subtract(longest, shortest)).pipe(

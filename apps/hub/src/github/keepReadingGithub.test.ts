@@ -157,25 +157,48 @@ test(
 );
 
 test(
-  "opening another dashboard reads GitHub again once the last reading is a minute old",
+  "opening a dashboard reads GitHub again once the last reading is a minute old",
   testEffect(() =>
     Effect.gen(function* () {
       const { open, requests, settled } = yield* setUp(["orchard/pump"]);
       const first = yield* open;
       yield* settled(1);
+      yield* Fiber.interrupt(first);
 
       yield* TestClock.adjust("50 seconds");
-      yield* open;
+      const early = yield* open;
       yield* TestClock.adjust("20 seconds");
       assert.equal(requests.length, 1);
 
+      yield* Fiber.interrupt(early);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(requests.length, 1);
       yield* open;
       yield* settled(2);
 
-      yield* TestClock.adjust("2 minutes");
-      yield* Fiber.interrupt(first);
       yield* TestClock.adjust("1 minute");
-      assert.equal(requests.length, 2);
+      yield* open;
+      yield* settled(3);
+    }),
+  ),
+);
+
+test(
+  "opening a dashboard waits for the interval once a fifth of GitHub's limit is left",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { allowance, open, requests, settled } = yield* setUp(["orchard/pump"]);
+      allowance.remaining = 999;
+      yield* open;
+      yield* settled(1);
+
+      yield* TestClock.adjust("14 minutes");
+      yield* open;
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, 1);
+
+      yield* TestClock.adjust("1 second");
+      yield* settled(2);
     }),
   ),
 );
