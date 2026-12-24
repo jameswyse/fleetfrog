@@ -30,6 +30,7 @@ export const testMachine = (id: MachineId, customName: string | null = null): Ma
   customIcon: null,
   groupId: null,
   purpose: null,
+  links: [],
   features: { repositories: true, sessions: true },
   connection: { _tag: "Offline", lastSeenAt: null },
   discoveryRoots: [],

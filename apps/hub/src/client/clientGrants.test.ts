@@ -18,7 +18,7 @@ test(
   "one live reader sees only its selected projects, copies and machines until the owner changes access",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { signIn, grant, rpc, url, scan, machineId, machines, now } =
+      const { signIn, grant, rpc, url, scan, machineId, machines, feed, now } =
         yield* installationWithMachine;
 
       const owner = yield* signIn("owner");
@@ -111,8 +111,13 @@ test(
         machines: [{ machineId }],
         repositories: [{ key: "remote:example.test/personal" }],
       });
+      const links = [{ name: "Monitoring", address: "https://monitor.example.test" }];
+      yield* machines.setLinks({ machineId, links });
+      yield* feed.invalidate;
       const visible = yield* reader("ReadMachines", {});
-      assert.match(visible, [{ machineId, connection: { _tag: "Offline" }, system: { cpu: {} } }]);
+      assert.match(visible, [
+        { machineId, links, connection: { _tag: "Offline" }, system: { cpu: {} } },
+      ]);
       assert.equal(visible.length, 1);
       assert.equal((yield* client("ReadMachines", {})).length, 2);
       assert.notContains(JSON.stringify(shared), "Private purpose");

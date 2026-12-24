@@ -96,6 +96,7 @@ test(
         [
           client.RenameMachine({ machineId, customName: "Office" }, user),
           client.SetMachinePurpose({ machineId, purpose: "server" }, user),
+          client.SetMachineLinks({ machineId, links: [] }, user),
           client.SetMachineFeature({ machineId, feature: "sessions", enabled: false }, user),
         ],
         Effect.flip,
@@ -103,7 +104,7 @@ test(
 
       assert.deepEqual(
         refused.map(({ _tag }) => _tag),
-        ["Forbidden", "Forbidden", "Forbidden"],
+        ["Forbidden", "Forbidden", "Forbidden", "Forbidden"],
       );
 
       const history = yield* client.ReadMachineReadings({ machineId, range: "hour" }, user);
