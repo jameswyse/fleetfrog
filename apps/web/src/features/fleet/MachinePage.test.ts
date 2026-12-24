@@ -263,3 +263,40 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "a switch that saves replaces the message from a folder that didn't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, write, hub } = yield* controlledHub;
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: settings(machine.id),
+          owner: null,
+          overview: AppRoute.Fleet(),
+        });
+
+        const folder = HtmlLocator.role("textbox", { name: "Archive folder" });
+        yield* play.focus(folder);
+        yield* play.type(folder, "~/Archive");
+        yield* play.blur(folder);
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: (yield* Queue.take(sent)).id,
+          exit: Exit.fail(new MachineNotFound({ machineId: machine.id })),
+        });
+        yield* TestHost.settle;
+        assert(play.root.query(Locator.text("Not saved")));
+
+        yield* play.click(HtmlLocator.role("switch", { name: "Agent sessions" }));
+        const save = yield* Queue.take(sent);
+        assert.equal(save.tag, "SetMachineFeature");
+        yield* write({ _tag: "Exit", clientId: 0, requestId: save.id, exit: Exit.void });
+        yield* TestHost.settle;
+        assert.equal(play.root.query(Locator.text("Not saved")), undefined);
+        assert(play.root.query(Locator.text("Saved")));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

@@ -10,44 +10,26 @@ import { ArchiveFolderField } from "./ArchiveFolderField.ts";
 import { featureLabels } from "./featureLabels.ts";
 import { FeatureSwitch } from "./FeatureSwitch.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
-import { saveSummary } from "./saveSummary.ts";
 
-const Saves = Schema.Struct({
-  repositories: SaveState,
-  roots: SaveState,
-  archive: SaveState,
-  sessions: SaveState,
+const LatestSave = Schema.Struct({
+  field: Schema.Literals(["repositories", "roots", "archive", "sessions"]),
+  state: SaveState,
 });
 
-const Message = UiSchema.TaggedEnum({
-  ChangedSave: {
-    field: Schema.Literals(["repositories", "roots", "archive", "sessions"]),
-    state: SaveState,
-  },
-  HidFolders: {},
-});
+const Message = UiSchema.TaggedEnum({ ChangedSave: LatestSave.fields });
 
 export const MachineFeatures = Html.component({
   name: "MachineFeatures",
   props: Schema.Struct({ machine: Machine, fleet: Fleet, receivedAt: Schema.DateTimeUtc }),
-  model: Saves,
+  model: LatestSave,
   message: Message,
 }).make({
-  init: () => ({
-    repositories: SaveState.Idle(),
-    roots: SaveState.Idle(),
-    archive: SaveState.Idle(),
-    sessions: SaveState.Idle(),
-  }),
-  onPropsChange: ({ machine }, previous) =>
-    previous.machine.features.repositories && !machine.features.repositories
-      ? Message.HidFolders()
-      : undefined,
+  init: () => ({ field: "repositories", state: SaveState.Idle() }),
   update: {
-    ChangedSave: ($, { field, state }) => $.evolve({ [field]: state }),
-    HidFolders: ($) => $.evolve({ roots: SaveState.Idle(), archive: SaveState.Idle() }),
+    ChangedSave: ($, { field, state }) =>
+      state._tag === "Saved" && field !== $.model.field ? $.model : $.set({ field, state }),
   },
-  view: (h, saves) => {
+  view: (h, latest) => {
     const { machine, fleet, receivedAt } = h.props;
     const { id: machineId, features } = machine;
     const repositoriesId = "repositories-" + machineId;
@@ -62,7 +44,7 @@ export const MachineFeatures = Html.component({
 
     return SettingsSection(h, {
       title: "Features",
-      status: SaveStatus(h, { state: saveSummary(saves) }),
+      status: SaveStatus(h, { state: latest.state }),
       children: [
         SettingsRow(h, {
           title: featureLabels.repositories,
