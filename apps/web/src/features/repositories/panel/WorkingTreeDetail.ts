@@ -1,6 +1,7 @@
 import { GitPullRequest, TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
+import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
@@ -139,7 +140,14 @@ function HeadFact<M>(
     case "Detached":
       return Fact(h, {
         term: "HEAD",
-        children: ["Detached", git.lastCommit !== null && ` at ${git.lastCommit.sha.slice(0, 7)}`],
+        children: [
+          "Detached",
+          git.lastCommit !== null && ` at ${git.lastCommit.sha.slice(0, 7)}`,
+          (head.unpushedCommits ?? 0) > 0 &&
+            h.span
+              .class("text-changes")
+              .children(` · ${plural(head.unpushedCommits ?? 0, "commit")} on no branch`),
+        ],
       });
     case "Unborn":
       return Fact(h, {

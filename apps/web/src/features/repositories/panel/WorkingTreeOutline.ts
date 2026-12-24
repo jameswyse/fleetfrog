@@ -8,6 +8,7 @@ import { plural } from "#/ui/plural.ts";
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { SyncGlyphs } from "../../branches/BranchState.ts";
 import { Glyph } from "../CellContent.ts";
+import { commitsToSync } from "../checkoutSummary.ts";
 import { workingTreesOf } from "../workingTrees.ts";
 import { CountPill, ListCard, ListSection } from "./ListSection.ts";
 import { WorkingTreeDetail } from "./WorkingTreeDetail.ts";
@@ -59,7 +60,7 @@ function StatusChips<M>(h: Html.H<M>, { tree }: { readonly tree: WorkingTree }) 
           symbol: `●${changes}`,
           meaning: plural(changes, "changed file"),
         }),
-      upstream !== null && SyncGlyphs(h, { ahead: upstream.ahead, behind: upstream.behind }),
+      git !== null && SyncGlyphs(h, commitsToSync(git.head)),
       merge !== null &&
         Chip(h, "clean").children(
           merge._tag === "PullRequest" ? `Merged #${merge.pullRequest.number}` : "Merged",
