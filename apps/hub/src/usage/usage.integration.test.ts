@@ -590,7 +590,7 @@ test(
   "a session's cost includes the subagents the reader can see, and says when some of it isn't counted or priced",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { spend, cost } = yield* spentSessions;
+      const { spend, top, cost } = yield* spentSessions;
       const project = ProjectId.make(randomUUID());
       const previous = [ProjectId.make(randomUUID())];
 
@@ -602,6 +602,14 @@ test(
 
       assert.deepEqual(yield* cost(main), { known: 71, complete: true });
       assert.deepEqual(yield* cost(main, [project]), { known: 31, complete: true });
+
+      for (const [projects, known] of [
+        ["all", 71],
+        [[project], 31],
+      ] as const) {
+        const ranked = (yield* top(projects)).cost.find(({ session }) => session === main);
+        assert.deepEqual(ranked?.wholeCost, { known, complete: true });
+      }
 
       const unpriced = yield* spend("heron", 100, { project, parent: main });
 

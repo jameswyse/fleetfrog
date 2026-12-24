@@ -1,23 +1,34 @@
-import { RegExp } from "effect";
+import { Redacted, RegExp } from "effect";
 
 import type { Html } from "effect/ui/html";
 
 import type { SourceRange } from "@fleetfrog/protocol/transcript/sourceLines";
 
+import type { FoundText, SearchText } from "./sessionQueries.ts";
+
 const { RegExp: Pattern, escape } = RegExp;
 
-function split(body: string, phrase: string) {
-  return phrase === "" ? [body] : body.split(new Pattern(`(${escape(phrase)})`, "iu"));
+const foldDottedCapital = (text: string) => text.replaceAll("İ", "i");
+
+export function matchesOf(body: string, phrase: string): ReadonlyArray<SourceRange> {
+  if (phrase === "") {
+    return [];
+  }
+
+  const pattern = new Pattern(escape(foldDottedCapital(phrase)), "giu");
+
+  return Array.from(foldDottedCapital(body).matchAll(pattern), ({ index, 0: found }) => ({
+    from: index,
+    to: index + found.length,
+  }));
 }
 
-export const hasMatch = (body: string, phrase: string) => split(body, phrase).length > 1;
+export const hasMatch = (body: string, phrase: string) => matchesOf(body, phrase).length > 0;
 
 const leadingContext = 16;
 
 export function nearMatch(snippet: string, phrase: string) {
-  const [before] = split(snippet, phrase);
-
-  const matchAt = before?.length ?? 0;
+  const matchAt = matchesOf(snippet, phrase)[0]?.from ?? snippet.length;
   const cut = matchAt - leadingContext;
 
   if (cut <= 0 || matchAt === snippet.length) {
@@ -29,38 +40,76 @@ export function nearMatch(snippet: string, phrase: string) {
   return "…" + snippet.slice(cut + space + 1);
 }
 
-export const mark = <M>(h: Html.H<M>, key: string, text: string) =>
+export const mark = <M>(
+  h: Html.H<M>,
+  { key, match, text }: { readonly key: string; readonly match: number; readonly text: string },
+) =>
   h.mark
     .key(key)
-    .class("scroll-mt-32 scroll-mb-40 rounded-xs bg-changes-soft font-semibold text-changes")
+    .attr("data-match", String(match))
+    .class(
+      "scroll-my-32 rounded-xs bg-changes-soft font-semibold text-changes data-current:bg-changes data-current:text-surface",
+    )
     .children(text);
 
-const marked = <M>(h: Html.H<M>, parts: ReadonlyArray<string>) =>
-  parts.map((text, index) => (index % 2 === 1 ? mark(h, String(index), text) : text));
+export function highlighted<M>(h: Html.H<M>, body: string, phrase: string, earlier = 0) {
+  const matches = matchesOf(body, phrase);
 
-export const highlighted = <M>(h: Html.H<M>, body: string, phrase: string) =>
-  marked(h, split(body, phrase));
-
-export function matchesOf(body: string, phrase: string): ReadonlyArray<SourceRange> {
-  return phrase === ""
-    ? []
-    : Array.from(body.matchAll(new Pattern(escape(phrase), "giu")), ({ index, 0: found }) => ({
-        from: index,
-        to: index + found.length,
-      }));
+  return [
+    ...matches.flatMap(({ from, to }, index) => [
+      body.slice(matches[index - 1]?.to ?? 0, from),
+      mark(h, { key: String(from), match: earlier + index, text: body.slice(from, to) }),
+    ]),
+    body.slice(matches.at(-1)?.to ?? 0),
+  ];
 }
 
-export function wordAt(body: string, offset: number): SourceRange | null {
-  const from = Array.from(body).slice(0, offset).join("").length;
-  const word = body.slice(from).match(/^\S{1,80}/u)?.[0];
+export function countingHighlighter(phrase: string) {
+  let shown = 0;
 
-  return word === undefined ? null : { from, to: from + word.length };
+  return {
+    phrase,
+    highlight: <M>(h: Html.H<M>, body: string) => {
+      const earlier = shown;
+      shown += matchesOf(body, phrase).length;
+
+      return highlighted(h, body, phrase, earlier);
+    },
+    shown: () => shown,
+  };
 }
 
-export function markedAt<M>(h: Html.H<M>, body: string, offset: number) {
-  const word = wordAt(body, offset);
+export type Highlighter = ReturnType<typeof countingHighlighter>;
 
-  return word === null
-    ? [body]
-    : marked(h, [body.slice(0, word.from), body.slice(word.from, word.to), body.slice(word.to)]);
+export const recordedText = <M>(h: Html.H<M>, body: string, phrase: string) =>
+  h.p
+    .attr("dir", "auto")
+    .class("wrap-anywhere whitespace-pre-wrap")
+    .children(highlighted(h, body, phrase));
+
+function phraseAt(body: string, { offset, length }: FoundText) {
+  const found = Array.from(body).slice(offset);
+
+  return length === undefined
+    ? (found.join("").match(/^\S{1,80}/u)?.[0] ?? "")
+    : found.slice(0, length).join("");
+}
+
+export function findIn(
+  body: string,
+  { text, match }: { readonly text: typeof SearchText.Type; readonly match: FoundText | null },
+) {
+  const searched = Redacted.value(text).trim();
+
+  if (match === null) {
+    return { phrase: searched, matches: matchesOf(body, searched), current: null };
+  }
+
+  const from = Array.from(body).slice(0, match.offset).join("").length;
+  const phrase = searched || phraseAt(body, match);
+  const matches = matchesOf(body, phrase);
+
+  const current = matches.findIndex((found) => found.from === from);
+
+  return { phrase, matches, current: current === -1 ? null : current };
 }

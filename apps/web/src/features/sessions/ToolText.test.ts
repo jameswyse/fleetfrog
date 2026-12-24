@@ -6,7 +6,7 @@ import { assert, test } from "ubqtest";
 import { ToolInput } from "./ToolText.ts";
 
 const open = (body: string, phrase = "") =>
-  HtmlScene.start(ToolInput, { body, text: Redacted.make(phrase), wanted: false });
+  HtmlScene.start(ToolInput, { body, text: Redacted.make(phrase), match: null, wanted: false });
 
 const marks = Locator.tag("mark");
 const names = Locator.tag("dt");

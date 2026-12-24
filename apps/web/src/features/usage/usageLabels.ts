@@ -20,7 +20,7 @@ import type { SessionCost } from "@fleetfrog/protocol/domain/history";
 import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
-import type { Amount, UsageMeasure } from "./usageView.ts";
+import type { Amount, UsageDays, UsageMeasure } from "./usageView.ts";
 
 export const groupingLabels = {
   project: { label: "Project", others: "Other projects", icon: FolderKanban },
@@ -190,20 +190,43 @@ const shortDayFormat = new Intl.DateTimeFormat(undefined, {
 
 const hourFormat = new Intl.DateTimeFormat(undefined, { hour: "numeric", timeZone: "UTC" });
 
-const startDate = (start: string) => new Date(start.length === 10 ? start : start + "Z");
+const monthFormat = new Intl.DateTimeFormat(undefined, {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+const startDate = (start: string) => new Date(start.length > 10 ? start + "Z" : start);
+
+function startFormat(start: string, day: Intl.DateTimeFormat) {
+  switch (start.length) {
+    case 7:
+      return monthFormat;
+    case 10:
+      return day;
+    default:
+      return hourFormat;
+  }
+}
 
 export function describeStart(start: string) {
-  return (start.length === 10 ? dayFormat : hourFormat).format(startDate(start));
+  return startFormat(start, dayFormat).format(startDate(start));
 }
 
 export function shortStart(start: string) {
-  return (start.length === 10 ? shortDayFormat : hourFormat).format(startDate(start));
+  return startFormat(start, shortDayFormat).format(startDate(start));
 }
 
-export function describeDays({ from, to }: { readonly from: string; readonly to: string }) {
+export function describeDays({ from, to }: UsageDays) {
   return from === to
     ? dayFormat.format(startDate(from))
     : shortDayFormat.formatRange(startDate(from), startDate(to));
+}
+
+const datedFormat = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "UTC" });
+
+export function describeDates({ from, to }: UsageDays) {
+  return datedFormat.formatRange(startDate(from), startDate(to));
 }
 
 export const UsageNames = Schema.Struct({

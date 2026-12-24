@@ -1,31 +1,32 @@
-import { Array, Redacted, Schema, Struct } from "effect";
+import { Array, Equal, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { LineLoading } from "#/ui/Loading.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { FormattedReply } from "./FormattedReply.ts";
-import { highlighted, markedAt } from "./highlighted.ts";
+import { findIn, highlighted, recordedText } from "./highlighted.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
 import { revealMatch } from "./revealMatch.ts";
-import { ReadEvent, SearchText } from "./sessionQueries.ts";
+import { FoundText, lengthOf, ReadEvent, SearchText } from "./sessionQueries.ts";
 import { ToolInput, toolOutput } from "./ToolText.ts";
 
 const Message = UiSchema.TaggedEnum({
   RequestedMore: {},
   RequestedStart: {},
-  Targeted: { from: Count },
+  Targeted: {},
 });
 
 const TextKind = Schema.Literals(["user", "assistant", "setup", "input", "output"]);
 
 const Opening = Schema.Struct({ body: Schema.String, length: Count });
 
-const Target = Schema.Struct({ ordinal: Count, offset: Schema.NullOr(Count) });
+const Target = Schema.Struct({ ordinal: Count, match: Schema.NullOr(FoundText) });
 
 export const eventProps = {
   owner: Schema.String,
@@ -39,6 +40,24 @@ const EventProps = Schema.Struct(eventProps);
 export type EventProps = typeof EventProps.Type;
 
 const matchLeadIn = 200;
+
+function windowFor(match: FoundText | null) {
+  return match !== null && match.offset > windowSize / 2 ? match.offset - matchLeadIn : 0;
+}
+
+function holds(
+  { start, windows }: { readonly start: number; readonly windows: number },
+  match: FoundText | null,
+  text: typeof SearchText.Type,
+) {
+  if (match === null) {
+    return start === 0;
+  }
+
+  const end = match.offset + (lengthOf(text) || (match.length ?? 1));
+
+  return match.offset >= start && end <= start + windows * windowSize;
+}
 
 function executorReferences<M>(h: Html.H<M>, ids: ReadonlyArray<string>) {
   return h.div
@@ -70,8 +89,8 @@ const EventWindows = Html.component({
   props: Schema.Struct({
     ...Struct.omit(eventProps, ["target"]),
     ordinal: Count,
-    match: Schema.NullOr(Count),
-    from: Schema.NullOr(Count),
+    match: Schema.NullOr(FoundText),
+    wanted: Schema.Boolean,
     label: Schema.String,
     kind: TextKind,
     opening: Schema.NullOr(Opening),
@@ -92,16 +111,28 @@ const EventWindows = Html.component({
   },
 })
   .make({
-    init: ({ props }) => ({ start: props.from ?? 0 }),
-    onPropsChange: ({ from }, previous) =>
-      from === null || from === previous.from ? undefined : Message.Targeted({ from }),
+    init: ({ props }) => ({ start: windowFor(props.match) }),
+    onPropsChange: ({ wanted, match, text }, previous) => {
+      const stays =
+        previous.wanted &&
+        (match === null ||
+          (Equal.equals(match, previous.match) && Equal.equals(text, previous.text)));
+
+      return wanted && !stays ? Message.Targeted() : undefined;
+    },
     update: {
       RequestedMore: ($) => $.loadMore("event"),
       RequestedStart: () => ({ start: 0 }),
-      Targeted: (_$, { from }) => ({ start: from }),
+      Targeted: ($) => {
+        const { match, text } = $.props;
+        const { start } = $.model;
+        const windows = loadedValue($.queries.event)?.pages.length ?? 0;
+
+        return holds({ start, windows }, match, text) ? $.model : { start: windowFor(match) };
+      },
     },
     view: (h, model) => {
-      const { match, from, label, kind, text, opening } = h.props;
+      const { match, label, kind, text, opening } = h.props;
       const { event } = h.queries;
 
       if (AsyncResult.isFailure(event)) {
@@ -127,47 +158,44 @@ const EventWindows = Html.component({
 
       const ids = [...new Set(loaded?.pages.flatMap(({ executorCalls = [] }) => executorCalls))];
 
-      const wanted = start === from;
-      const phrase = Redacted.value(text).trim();
+      const wanted = h.props.wanted && holds({ start, windows: pages.length }, match, text);
+      const place = wanted && match !== null ? { ...match, offset: match.offset - start } : null;
+      const { phrase, current } = findIn(body, { text, match: place });
+      const reveal = () => revealMatch({ wanted, text, current });
       const left = length - start - pages.length * windowSize;
       const cut = left > 0;
-
-      const plain = () =>
-        phrase === "" && match ? markedAt(h, body, match - start) : highlighted(h, body, phrase);
 
       const content = () => {
         if (body === "") {
           return h.p.class("text-ink-muted").children("Empty");
         }
 
-        const recorded = start > 0 || length > windowSize || (phrase === "" && match !== null);
+        const recorded = start > 0 || length > windowSize;
 
         if (kind === "output" || (kind === "input" && recorded)) {
-          return toolOutput(h, { label, text: body, content: plain() }).onMount(
-            revealMatch({ wanted }),
-          );
+          return toolOutput(h, {
+            label,
+            text: body,
+            content: highlighted(h, body, phrase),
+          }).onMount(reveal());
         }
 
         if (start > 0) {
-          return h.p
-            .onMount(revealMatch({ wanted }))
-            .attr("dir", "auto")
-            .class("wrap-anywhere whitespace-pre-wrap")
-            .children(plain());
+          return recordedText(h, body, phrase).onMount(reveal());
         }
 
         switch (kind) {
           case "assistant":
-            return FormattedReply(h, { props: { body, text, wanted } });
+            return FormattedReply(h, { props: { body, text, match: place, wanted } });
           case "input":
-            return ToolInput(h, { props: { body, text, wanted } });
+            return ToolInput(h, { props: { body, text, match: place, wanted } });
           case "user":
           case "setup":
             return FormattedPrompt(h, {
               props: {
                 body,
                 text,
-                match,
+                match: place,
                 cut,
                 wanted,
                 place: kind === "user" ? "prompt" : "setup",
@@ -220,12 +248,10 @@ export function EventText<M>(
   },
 ) {
   const wanted = target?.ordinal === options.ordinal;
-  const match = wanted ? target.offset : null;
-  const reached = match !== null && match > windowSize / 2 ? match - matchLeadIn : 0;
-  const from = wanted ? reached : null;
+  const match = wanted ? target.match : null;
 
   return EventWindows(h, {
     key: String(options.ordinal),
-    props: { ...options, opening, match, from },
+    props: { ...options, opening, match, wanted },
   });
 }

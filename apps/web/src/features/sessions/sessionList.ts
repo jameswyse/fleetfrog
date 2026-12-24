@@ -47,10 +47,15 @@ export const noText = Redacted.make("");
 export const typedArgs = ({ text }: Pick<SessionListing, "text">) =>
   isSearchable(text) ? { text } : undefined;
 
-export const settled = (
-  listing: SessionListing,
-  typed: AsyncResult.AsyncResult<typeof SearchText.Type, unknown>,
-): SessionListing => ({ ...listing, text: AsyncResult.isSuccess(typed) ? typed.value : noText });
+type TypedResult = AsyncResult.AsyncResult<typeof SearchText.Type, unknown>;
+
+export const settledText = (typed: TypedResult) =>
+  AsyncResult.isSuccess(typed) ? typed.value : noText;
+
+export const settled = (listing: SessionListing, typed: TypedResult): SessionListing => ({
+  ...listing,
+  text: settledText(typed),
+});
 
 export function countArgs(
   { owner, route, shown, text, purges }: SessionListing,

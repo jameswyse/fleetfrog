@@ -1,7 +1,7 @@
 import { DateTime, Effect, Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
-import { Html, HtmlCommand } from "effect/ui/html";
+import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ArrowLeft, ChevronDown, ChevronUp, CornerLeftUp } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -16,10 +16,16 @@ import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
+import { SearchBox } from "#/ui/SearchBox.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { SessionCost } from "@fleetfrog/protocol/domain/history";
+import {
+  maxSearchLength,
+  minSearchLength,
+  mostSessionMatches,
+  SessionCost,
+} from "@fleetfrog/protocol/domain/history";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
 import { openedFrom, projectTab } from "../projects/openedFrom.ts";
@@ -27,11 +33,13 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { listArgs, loadedPlaces, noPlaces } from "./sessionList.ts";
+import { listArgs, loadedPlaces, noPlaces, noText, settledText, typedArgs } from "./sessionList.ts";
 import { describeCopies, SessionOptions } from "./SessionOptions.ts";
 import {
   FindInSession,
+  FoundText,
   isSearchable,
+  lengthOf,
   ListSessions,
   ReadConversation,
   ReadOutline,
@@ -41,8 +49,9 @@ import {
   refreshSessions,
   SearchText,
   Today,
+  TypedText,
 } from "./sessionQueries.ts";
-import { incompleteNote, projectLabel } from "./sessionRow.ts";
+import { incompleteNote, placeOf, projectLabel } from "./sessionRow.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
 import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
 import { SessionView, SessionViewSwitch, viewOf } from "./SessionViewSwitch.ts";
@@ -54,6 +63,7 @@ import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type {
   ConversationPage,
   PromptTotals,
+  SessionMatches,
   SessionOutline,
   StartedBy,
 } from "@fleetfrog/protocol/domain/history";
@@ -74,7 +84,10 @@ const Message = UiSchema.TaggedEnum({
   Outlined: KnownOutline.fields,
   ReadOn: {},
   Loaded: { refused: Schema.Boolean },
-  Opened: { at: Count, keepFocus: Schema.Boolean },
+  Opened: { at: Count, match: Schema.NullOr(FoundText), keepFocus: Schema.Boolean },
+  Searched: { text: SearchText },
+  RequestedSearch: {},
+  ClearedSearch: {},
   ChangedPlace: { from: SessionView },
   RequestedMore: {},
   ToggledPrompts: {},
@@ -97,6 +110,17 @@ function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
   return keepFocus
     ? [scroll]
     : [scroll, HtmlCommand.focus(event, () => Component.noop, { preventScroll: true })];
+}
+
+const searchRef = Html.ref("Search this session", "input");
+const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop, { preventScroll: true });
+
+const noMatch = { offset: undefined, length: undefined };
+
+function leavePlace(route: SessionRoute, text: typeof SearchText.Type) {
+  return isSearchable(text) || route.search.offset === undefined
+    ? []
+    : [Router.patchSearch(AppRoute, route, noMatch, { history: "replace" }).pipe(Command.asNoop)];
 }
 
 const promptHeading = Html.ref("Timeline prompt", "h2");
@@ -228,20 +252,43 @@ function settledValue<A>(result: AsyncResult.AsyncResult<A, ClientError>) {
   return result.waiting ? null : loadedValue(result);
 }
 
+type Match = (typeof SessionMatches.Type)[number];
+
+function matchesAround(
+  matches: ReadonlyArray<Match>,
+  place: { readonly ordinal: number; readonly match: FoundText | null } | null,
+) {
+  const at = place?.ordinal ?? -1;
+  const offset = place?.match?.offset ?? -1;
+
+  const reached = matches.findLastIndex(
+    (match) => match.ordinal < at || (match.ordinal === at && match.offset <= offset),
+  );
+
+  const last = matches[reached];
+  const isCurrent = last !== undefined && last.ordinal === at && last.offset === offset;
+
+  return {
+    current: isCurrent ? reached : null,
+    previous: matches[isCurrent ? reached - 1 : reached],
+    next: matches[reached + 1],
+  };
+}
+
 function describeMatches<M>(h: Html.H<M>, count: number | null, current: number | null) {
   if (count === null) {
-    return h.span.class("appears-late").children("Searching this session…");
+    return h.span.class("appears-late").children("Searching…");
   }
 
   if (count === 0) {
-    return "No matches in this session.";
+    return "No matches";
   }
 
-  const total = whole.format(count);
+  const total = whole.format(count) + (count === mostSessionMatches ? "+" : "");
 
   return current === null
     ? `${total} ${count === 1 ? "match" : "matches"}`
-    : `Match ${whole.format(current + 1)} of ${total}`;
+    : [h.span.class("sr-only").children("Match "), `${whole.format(current + 1)} of ${total}`];
 }
 
 const listRoute = ({
@@ -278,6 +325,7 @@ export const SessionReader = Html.component({
     refused: Schema.Boolean,
     opened: Schema.Boolean,
     notice: Schema.String,
+    text: SearchText,
   }),
   message: Message,
   queries: {
@@ -327,12 +375,17 @@ export const SessionReader = Html.component({
           ? undefined
           : { owner, purges, session: route.params.session },
     },
+    typed: { query: TypedText, debounce: "250 millis", args: ({ model }) => typedArgs(model) },
     found: {
       query: FindInSession,
-      args: ({ props: { owner, purges, route, text } }) =>
-        purges === null || !isSearchable(text) || viewOf(route) !== "conversation"
+      dropPrevious: true,
+      args: ({ props: { owner, purges, route }, queries }) => {
+        const text = settledText(queries.typed);
+
+        return purges === null || !isSearchable(text) || viewOf(route) !== "conversation"
           ? undefined
-          : { owner, purges, session: route.params.session, text },
+          : { owner, purges, session: route.params.session, text };
+      },
     },
   },
 })
@@ -346,6 +399,7 @@ export const SessionReader = Html.component({
       refused: false,
       opened: viewOf(props.route) !== "conversation",
       notice: "",
+      text: props.text,
     }),
     onPropsChange: ({ route }, previous) =>
       route.search.at === previous.route.search.at &&
@@ -446,10 +500,10 @@ export const SessionReader = Html.component({
           ? next.loadMore("conversation")
           : next;
       },
-      Opened: ($, { at, keepFocus }) => {
+      Opened: ($, { at, match, keepFocus }) => {
         const { route } = $.props;
         const next = $.evolve({ listed: false, keepFocus });
-        const patch = { at, offset: undefined, step: undefined, subagent: undefined };
+        const patch = { at, ...(match ?? noMatch), step: undefined, subagent: undefined };
 
         const open = (changes: typeof patch & { readonly view?: "timeline" }) =>
           Router.patchSearch(AppRoute, route, changes, {
@@ -460,7 +514,11 @@ export const SessionReader = Html.component({
           return next.evolve({ locating: true }).run(open({ ...patch, view: "timeline" }));
         }
 
-        if (route.search.at !== at) {
+        const moved =
+          match !== null &&
+          (match.offset !== route.search.offset || match.length !== route.search.length);
+
+        if (route.search.at !== at || moved) {
           return next.run(open(patch));
         }
 
@@ -472,6 +530,11 @@ export const SessionReader = Html.component({
 
         return place === null ? next : next.run(...show(place, { keepFocus }));
       },
+      Searched: ($, { text }) => $.evolve({ text }).run(...leavePlace($.props.route, text)),
+      RequestedSearch: ($) =>
+        $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
+      ClearedSearch: ($) =>
+        $.evolve({ text: noText }).run(focusSearch, ...leavePlace($.props.route, noText)),
       RequestedMore: ($) => $.loadMore("conversation"),
       ToggledPrompts: ($) => $.evolve({ listed: !$.model.listed }),
       Retried: ($) => $.run(refreshReader.make({})),
@@ -487,8 +550,12 @@ export const SessionReader = Html.component({
           refreshSessions.make({}),
         ),
     },
-    view: (h, { start, listed, refused, opened, notice }) => {
-      const { owner, purges, route, overview, text } = h.props;
+    subscriptions: ({ props }) => [
+      viewOf(props.route) === "conversation" &&
+        HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+    ],
+    view: (h, { start, listed, refused, opened, notice, text }) => {
+      const { owner, purges, route, overview } = h.props;
       const { sessions, projects } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
       const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
@@ -498,7 +565,6 @@ export const SessionReader = Html.component({
       const within = openedFrom(route.search.project);
       const back = AppRoute.print(listRoute({ route, overview }));
       const backLabel = route.search.project === undefined ? "All sessions" : "Back to project";
-      const phrase = Redacted.value(text).trim();
       const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
       const failure = refused ? new Denied() : failureOf(outlined, conversation);
 
@@ -593,7 +659,7 @@ export const SessionReader = Html.component({
                 params: { session: item.session },
                 search: {
                   ...within,
-                  ...(item.match !== undefined && { at: item.match.ordinal }),
+                  ...(item.match !== undefined && placeOf(item.match, h.props.text)),
                   ...(shown !== "conversation" && { view: shown }),
                 },
               }),
@@ -605,36 +671,96 @@ export const SessionReader = Html.component({
         );
       };
 
-      const hits = AsyncResult.isSuccess(found) ? found.value : null;
+      const typedText = Redacted.value(text).trim();
+      const isSettled = Redacted.value(settledText(h.queries.typed)).trim() === typedText;
+      const hits = isSettled && AsyncResult.isSuccess(found) ? found.value : null;
 
-      const hit = hits?.findLastIndex(({ ordinal }) => ordinal <= (at ?? -1)) ?? -1;
-      const exact = at !== undefined && hits?.[hit]?.ordinal === at;
-
-      const step = (label: string, index: number, icon: typeof ChevronUp) => {
-        const target = hits?.[index];
-
-        return Button(h, {
-          size: "compact",
-          disabled: target === undefined,
-          focusableWhenDisabled: true,
-          ...(target !== undefined && {
-            onPress: Message.Opened({ at: target.ordinal, keepFocus: true }),
-          }),
-        })
-          .attrs({ "aria-label": label, title: label })
-          .children(Icon(h, icon));
-      };
+      const { offset = hits?.find(({ ordinal }) => ordinal === at)?.offset } = route.search;
 
       const target =
         at === undefined
           ? null
           : {
               ordinal: at,
-              offset:
-                hits?.find(({ ordinal }) => ordinal === at)?.offset ?? route.search.offset ?? null,
+              match: offset === undefined ? null : { offset, length: route.search.length },
             };
 
-      const event = { owner, purges, session: id, text, target };
+      const { current: currentMatch, previous, next } = matchesAround(hits ?? [], target);
+
+      const openMatch = (match: Match | undefined) =>
+        match &&
+        Message.Opened({
+          at: match.ordinal,
+          match: { offset: match.offset, length: lengthOf(text) },
+          keepFocus: true,
+        });
+
+      const step = (label: string, match: Match | undefined, icon: typeof ChevronUp) => {
+        const onPress = openMatch(match);
+
+        return Button(h, {
+          size: "compact",
+          disabled: onPress === undefined,
+          focusableWhenDisabled: true,
+          ...(onPress !== undefined && { onPress }),
+        })
+          .attrs({ "aria-label": label, title: label })
+          .children(Icon(h, icon));
+      };
+
+      const findFailure = failureOf(found);
+
+      const describeSearch = () => {
+        if (typedText === "") {
+          return null;
+        }
+
+        if (!isSearchable(text)) {
+          return `Type at least ${minSearchLength} characters`;
+        }
+
+        return findFailure === undefined
+          ? describeMatches(h, hits?.length ?? null, currentMatch)
+          : describeFailure(findFailure, "search this session");
+      };
+
+      const find = () =>
+        h.div
+          .key("find")
+          .attrs({ role: "search", "aria-label": "This session" })
+          .class(
+            "flex flex-wrap items-center gap-2 max-lg:sticky max-lg:top-(--app-header-height) max-lg:z-[1] max-lg:-mx-4 max-lg:-mt-2 max-lg:mb-3 max-lg:bg-canvas max-lg:px-4 max-lg:py-2 sm:max-lg:-mx-8 sm:max-lg:px-8 lg:min-w-0 lg:flex-1",
+          )
+          .children(
+            SearchBox(h, {
+              inputRef: searchRef,
+              label: "Search this session",
+              placeholder: "Search this session",
+              value: Redacted.value(text),
+              maxLength: maxSearchLength,
+              className: "min-w-0 flex-1 lg:max-w-64",
+              onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
+              onClear: Message.ClearedSearch(),
+              onEnter: ({ shift }) => openMatch(shift ? previous : next),
+            }),
+            isSearchable(text) && [
+              step("Previous match", previous, ChevronUp),
+              step("Next match", next, ChevronDown),
+            ],
+            h.p
+              .key("status")
+              .attr("role", "status")
+              .class("text-[0.8125rem] text-ink-muted tabular-nums empty:sr-only")
+              .children(describeSearch()),
+            isSearchable(text) &&
+              findFailure !== undefined &&
+              findFailure?._tag !== "Denied" &&
+              Button(h, { size: "compact", onPress: Message.Retried() })
+                .key("retry")
+                .children("Try again"),
+          );
+
+      const event = { owner, purges, session: id, text: settledText(h.queries.typed), target };
       const loaded = AsyncResult.isSuccess(conversation) ? conversation.value : null;
       const more = loaded?.more ?? { _tag: "End" as const };
       const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));
@@ -712,7 +838,10 @@ export const SessionReader = Html.component({
                             type: "button",
                             "aria-current": ordinal === current?.ordinal ? "true" : undefined,
                           })
-                          .on("click", Message.Opened({ at: ordinal, keepFocus: false }))
+                          .on(
+                            "click",
+                            Message.Opened({ at: ordinal, match: null, keepFocus: false }),
+                          )
                           .class(
                             sidebarList.row(ordinal === current?.ordinal) + " flex gap-2.5 py-2",
                           )
@@ -761,7 +890,7 @@ export const SessionReader = Html.component({
                       h.h1
                         .ref(heading)
                         .attrs({ tabindex: "-1", autofocus: "", dir: "auto" })
-                        .class("line-clamp-3 scroll-mt-32 text-lg leading-snug font-semibold")
+                        .class("scroll-mt-32 text-lg leading-snug font-semibold")
                         .children(title),
                     ),
                   h.div.class("flex gap-1.5 sm:row-span-2").children(
@@ -819,52 +948,21 @@ export const SessionReader = Html.component({
             .attr("role", "status")
             .class("text-ink-muted empty:sr-only")
             .children(notice),
-          SessionViewSwitch(h, route, { started: session.started }),
           h.div
-            .key("floating")
+            .key("views")
             .class(
-              "z-[1] flex flex-col max-md:pointer-events-none max-md:fixed max-md:inset-x-0 max-md:bottom-0 max-md:mb-0 md:contents",
+              "max-lg:contents lg:-mx-8 lg:-mt-2 lg:mb-3 lg:flex lg:items-center lg:gap-3 lg:px-8 lg:py-2 " +
+                (timed ? "" : "lg:sticky lg:top-(--app-header-height) lg:z-[1] lg:bg-canvas"),
             )
             .children(
-              RefreshNotice(h, {
-                subject: "this session",
-                results: [
-                  h.queries.outline,
-                  h.queries.conversation,
-                  h.queries.totals,
-                  h.queries.found,
-                ],
-                onRetry: Message.Retried(),
-                className: "max-md:static! max-md:mx-4 max-md:mb-4 max-md:self-end",
-              }),
-              !timed &&
-                phrase !== "" &&
-                h.div
-                  .key("found")
-                  .attrs({ role: "group", "aria-label": "Matches in this session" })
-                  .class(
-                    "flex flex-wrap items-center gap-2 border-line bg-surface px-4 py-2 max-md:pointer-events-auto max-md:border-t max-md:pb-[max(0.5rem,env(safe-area-inset-bottom))] sm:px-8 md:sticky md:top-(--app-header-height) md:z-[1] md:-mx-8 md:mb-5 md:border-y",
-                  )
-                  .children(
-                    h.p
-                      .attr("role", "status")
-                      .class("tabular-nums")
-                      .children(
-                        AsyncResult.isFailure(found)
-                          ? describeFailure(failureOf(found) ?? null, "search this session")
-                          : describeMatches(h, hits?.length ?? null, exact ? hit : null),
-                      ),
-                    failureOf(found) !== undefined &&
-                      failureOf(found)?._tag !== "Denied" &&
-                      Button(h, { size: "compact", onPress: Message.Retried() }).children(
-                        "Try again",
-                      ),
-                    hits !== null &&
-                      hits.length > 0 &&
-                      step("Previous match", exact ? hit - 1 : hit, ChevronUp),
-                    hits !== null && hits.length > 0 && step("Next match", hit + 1, ChevronDown),
-                  ),
+              SessionViewSwitch(h, route, { started: session.started }).class("max-lg:mb-5"),
+              !timed && find(),
             ),
+          RefreshNotice(h, {
+            subject: "this session",
+            results: [h.queries.outline, h.queries.conversation, h.queries.totals, h.queries.found],
+            onRetry: Message.Retried(),
+          }),
           shown === "timeline" &&
             h.section
               .key("timeline")
@@ -914,7 +1012,13 @@ export const SessionReader = Html.component({
           !timed &&
             start !== null &&
             start > 0 &&
-            Button(h, { onPress: Message.Opened({ at: earlier?.ordinal ?? 0, keepFocus: false }) })
+            Button(h, {
+              onPress: Message.Opened({
+                at: earlier?.ordinal ?? 0,
+                match: null,
+                keepFocus: false,
+              }),
+            })
               .key("earlier")
               .children(
                 Icon(h, ChevronUp),
@@ -929,9 +1033,7 @@ export const SessionReader = Html.component({
                   .children("Nothing from this session has arrived yet.")
               : h.div
                   .key("conversation")
-                  .class(
-                    "max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-32 [&_:is(button,input,[tabindex])]:scroll-mb-20",
-                  )
+                  .class("max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-32")
                   .children(
                     sessionTurns(loaded.items).map((turn) =>
                       conversationTurn(h, turn, event, agent),
@@ -956,7 +1058,6 @@ export const SessionReader = Html.component({
                   more._tag === "Failed" ? "Try again" : "Show more",
                 ),
               ),
-          !timed && phrase !== "" && h.div.key("room-for-matches").class("h-28 md:hidden"),
         ],
       });
     },
@@ -965,6 +1066,7 @@ export const SessionReader = Html.component({
     Component.provide([
       LiveProjects.layer,
       Today.layer,
+      TypedText.layer,
       ListSessions.layer,
       ReadOutline.layer,
       ReadConversation.layer,

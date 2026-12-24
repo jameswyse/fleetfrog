@@ -2,6 +2,9 @@ import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 
 import { nextFrame } from "#/ui/nextFrame.ts";
+import { Count } from "@fleetfrog/protocol/domain/count";
+
+import { SearchText } from "./sessionQueries.ts";
 
 function openAround(found: Element) {
   let closed = found.closest("details:not([open])");
@@ -14,20 +17,37 @@ function openAround(found: Element) {
 
 export const revealMatch = Mount.make(
   "RevealMatch",
-  { args: { wanted: Schema.Boolean } },
-  (body: HTMLElement, _args, changes) =>
-    changes.pipe(
-      Stream.filter(({ wanted }) => wanted),
-      Stream.runForEach(() =>
+  {
+    args: { wanted: Schema.Boolean, text: SearchText, current: Schema.NullOr(Count) },
+  },
+  (body: HTMLElement, _args, changes) => {
+    let shown = false;
+
+    return changes.pipe(
+      Stream.runForEach(({ wanted, current }) =>
         Effect.andThen(
           nextFrame,
           Effect.sync(() => {
-            const found = body.querySelector("mark") ?? body;
-            openAround(found);
-            found.scrollIntoView({ block: "nearest" });
+            const marks = Array.from(body.querySelectorAll("mark"));
+            let found: Element | undefined;
+
+            for (const mark of marks) {
+              const isCurrent = wanted && mark.dataset["match"] === String(current);
+              mark.toggleAttribute("data-current", isCurrent);
+              found ??= isCurrent ? mark : undefined;
+            }
+
+            const place = found ?? (wanted && !shown ? (marks[0] ?? body) : undefined);
+            shown = wanted;
+
+            if (place !== undefined) {
+              openAround(place);
+              place.scrollIntoView({ block: "nearest" });
+            }
           }),
         ),
       ),
       Effect.as(Component.noop),
-    ),
+    );
+  },
 );

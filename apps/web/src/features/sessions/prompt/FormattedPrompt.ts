@@ -1,10 +1,9 @@
-import { Redacted, Schema } from "effect";
+import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 import { ChevronRight } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
-import { Count } from "@fleetfrog/protocol/domain/count";
 import { holdsOwnWords } from "@fleetfrog/protocol/transcript/personWords";
 import {
   promptParts,
@@ -14,9 +13,9 @@ import {
 
 import { codeBlock } from "../../code/codeBlock.ts";
 import { inlineCodeClass } from "../../markdown/markdownViews.ts";
-import { mark, matchesOf, wordAt } from "../highlighted.ts";
+import { findIn, mark, recordedText } from "../highlighted.ts";
 import { revealMatch } from "../revealMatch.ts";
-import { SearchText } from "../sessionQueries.ts";
+import { FoundText, SearchText } from "../sessionQueries.ts";
 import { blockLabel } from "./blockLabel.ts";
 import { copySource } from "./copySource.ts";
 
@@ -27,6 +26,7 @@ import type { SourceRange } from "@fleetfrog/protocol/transcript/sourceLines";
 interface Reading {
   readonly source: string;
   readonly matches: ReadonlyArray<SourceRange>;
+  readonly shown: Set<number>;
   readonly cut: boolean;
 }
 
@@ -39,19 +39,23 @@ const overlaps = (left: SourceRange, right: SourceRange) =>
 
 function leaf<M>(
   h: Html.H<M>,
-  { source, matches }: Reading,
+  { source, matches, shown }: Reading,
   range: SourceRange,
   whole: SourceRange = range,
 ) {
   const pieces: Array<string | View.Content<M>> = [];
   let cursor = range.from;
 
-  for (const match of matches) {
+  for (const [index, match] of matches.entries()) {
     if (overlaps(match, range)) {
       const from = Math.max(match.from, cursor);
       const to = Math.min(match.to, range.to);
 
-      pieces.push(source.slice(cursor, from), mark(h, String(from), source.slice(from, to)));
+      pieces.push(
+        source.slice(cursor, from),
+        mark(h, { key: String(from), match: index, text: source.slice(from, to) }),
+      );
+      shown.add(index);
       cursor = to;
     }
   }
@@ -163,10 +167,20 @@ function tellingName(attributes: string) {
   return found?.[1] ?? found?.[2] ?? null;
 }
 
-function labelled<M>(h: Html.H<M>, { source, matches }: Reading, part: TaggedPart, className = "") {
+function labelled<M>(
+  h: Html.H<M>,
+  { source, matches, shown }: Reading,
+  part: TaggedPart,
+  className = "",
+) {
   const opening = { from: part.from, to: part.body.from };
+  const found = matches.findIndex((match) => overlaps(match, opening));
   const label = blockLabel(part.name);
   const name = tellingName(part.attributes);
+
+  if (found !== -1) {
+    shown.add(found);
+  }
 
   return h.span
     .attrs({
@@ -179,9 +193,7 @@ function labelled<M>(h: Html.H<M>, { source, matches }: Reading, part: TaggedPar
     .children(
       h.span
         .class("font-medium")
-        .children(
-          matches.some((match) => overlaps(match, opening)) ? mark(h, "label", label) : label,
-        ),
+        .children(found === -1 ? label : mark(h, { key: "label", match: found, text: label })),
       name !== null && h.bdi.key("name").class("ms-2 text-ink").children(name),
     );
 }
@@ -285,10 +297,10 @@ function slashCommand({ source, matches }: Reading, group: ReadonlyArray<TaggedP
   const parts = [name, words, repeats ? message : undefined].filter((part) => part !== undefined);
   const shown = [name.body, ...(words === undefined ? [] : [words.body])];
 
-  const found = (ranges: ReadonlyArray<SourceRange>) =>
-    matches.some((match) => ranges.some((range) => overlaps(match, range)));
+  const finds = (match: SourceRange, ranges: ReadonlyArray<SourceRange>) =>
+    ranges.some((range) => overlaps(match, range));
 
-  return found(parts) && !found(shown)
+  return matches.some((match) => finds(match, parts) && !finds(match, shown))
     ? null
     : ({ parts, name, words: words?.parts ?? [] } satisfies SlashCommand);
 }
@@ -418,7 +430,7 @@ export const FormattedPrompt = Html.component({
   props: Schema.Struct({
     body: Schema.String,
     text: SearchText,
-    match: Schema.NullOr(Count),
+    match: Schema.NullOr(FoundText),
     cut: Schema.Boolean,
     place: Schema.Literals(["prompt", "setup"]),
     wanted: Schema.Boolean,
@@ -430,26 +442,21 @@ export const FormattedPrompt = Html.component({
   update: () => null,
   view: (h) => {
     const { body, text, match, cut, place, wanted } = h.props;
-    const phrase = Redacted.value(text).trim();
-    const word = phrase === "" && match !== null ? wordAt(body, match) : null;
-
-    const reading = {
-      source: body,
-      matches: word === null ? matchesOf(body, phrase) : [word],
-      cut,
-    };
-
+    const { phrase, matches, current } = findIn(body, { text, match });
+    const reading = { source: body, matches, shown: new Set<number>(), cut };
     const parts = promptParts(body, { cut });
 
-    return h.div.onMount(revealMatch({ wanted })).children(
-      h.div
-        .onMount(copySource({ source: body }))
-        .class("space-y-3")
-        .children(
-          parts.length === 0
-            ? h.p.class("text-ink-muted").children("Empty")
-            : partsView(h, reading, parts, place),
-        ),
-    );
+    const formatted = h.div
+      .onMount(copySource({ source: body }))
+      .class("space-y-3")
+      .children(
+        parts.length === 0
+          ? h.p.class("text-ink-muted").children("Empty")
+          : partsView(h, reading, parts, place),
+      );
+
+    return h.div
+      .onMount(revealMatch({ wanted, text, current }))
+      .children(reading.shown.size === matches.length ? formatted : recordedText(h, body, phrase));
   },
 });
