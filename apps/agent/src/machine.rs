@@ -172,6 +172,24 @@ pub fn parse_vm_stat(output: &str) -> Option<u64> {
     Some((anonymous.saturating_sub(purgeable) + wired + compressed) * page_bytes)
 }
 
+fn parse_reclaimable_arc(arcstats: &str) -> Option<u64> {
+    let bytes = |name: &str| -> Option<u64> {
+        arcstats.lines().find_map(|line| {
+            let mut columns = line.split_whitespace();
+
+            (columns.next() == Some(name)).then(|| columns.nth(1)?.parse().ok())?
+        })
+    };
+
+    Some(bytes("size")?.saturating_sub(bytes("c_min")?))
+}
+
+fn meminfo_is_containers_own(mountinfo: &str) -> bool {
+    mountinfo
+        .lines()
+        .any(|line| line.split(' ').nth(4) == Some("/proc/meminfo"))
+}
+
 /// The Mac's model from `ioreg`, as About This Mac shows it: "MacBook Pro (13-inch, M1, 2020)"
 /// becomes "MacBook Pro" with "13-inch, M1, 2020".
 pub fn parse_product_name(output: &str) -> Option<MachineModel> {
@@ -587,7 +605,22 @@ async fn read_memory_used() -> Option<u64> {
     }
 
     // Available memory leaves out caches the kernel can reclaim.
-    Some(meminfo("MemTotal")?.saturating_sub(meminfo("MemAvailable")?))
+    let used = meminfo("MemTotal")?.saturating_sub(meminfo("MemAvailable")?);
+
+    Some(used.saturating_sub(reclaimable_zfs_cache()))
+}
+
+fn reclaimable_zfs_cache() -> u64 {
+    let Ok(arcstats) = std::fs::read_to_string("/proc/spl/kstat/zfs/arcstats") else {
+        return 0;
+    };
+    let mounts = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
+
+    if meminfo_is_containers_own(&mounts) {
+        return 0;
+    }
+
+    parse_reclaimable_arc(&arcstats).unwrap_or(0)
 }
 
 #[derive(Clone, Default)]
@@ -667,5 +700,21 @@ mod tests {
         let vm_stat = "Mach Virtual Memory Statistics: (page size of 16384 bytes)\nPages free: 10.\nAnonymous pages: 100.\nPages purgeable: 10.\nPages wired down: 5.\n\"Pages occupied by compressor\": 3.\n";
 
         assert_eq!(parse_vm_stat(vm_stat), Some((90 + 5 + 3) * 16384));
+    }
+
+    #[test]
+    fn leaves_out_the_zfs_cache_the_system_can_take_back() {
+        let arcstats = "9 1 0x01 147 39984 4207128744 4166553934\nname                            type data\nhits                            4    81\nc_min                           4    8000\nc_max                           4    250000\nsize                            4    130000\n";
+
+        assert_eq!(parse_reclaimable_arc(arcstats), Some(130_000 - 8_000));
+    }
+
+    #[test]
+    fn knows_when_a_container_has_its_own_memory_figures() {
+        let host = "24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw\n";
+        let lxc = "24 30 0:22 / /proc rw,nosuid shared:12 - proc proc rw\n120 24 0:50 /proc/meminfo /proc/meminfo rw,nosuid - fuse.lxcfs lxcfs rw\n";
+
+        assert!(!meminfo_is_containers_own(host));
+        assert!(meminfo_is_containers_own(lxc));
     }
 }
