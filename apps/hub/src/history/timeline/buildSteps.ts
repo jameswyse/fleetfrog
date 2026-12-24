@@ -208,6 +208,13 @@ export function buildSteps(
         break;
 
       case "usage": {
+        const belongsToReply = writing !== null || event.model !== null;
+
+        if (!belongsToReply) {
+          reported = null;
+          break;
+        }
+
         if (event.claimsLaterCalls) {
           writing = continueReply(event);
           reported = writing;

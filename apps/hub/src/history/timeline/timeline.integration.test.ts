@@ -338,6 +338,24 @@ test(
 );
 
 test(
+  "tokens Pi spent on a compaction count towards the prompt without looking like a reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.pi);
+      const { entries } = yield* client("Conversation", { session, from: 0 });
+      const prompts = entries.filter(({ kind }) => kind === "user");
+      const { runs } = yield* client("PromptSteps", { session, at: prompts[1]?.ordinal ?? 0 });
+
+      assert.deepEqual(
+        runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+        ["reply", "edit", "bash", "read", "reply", "compaction"],
+      );
+      assert.match(runs[0].cost, { complete: false });
+    }),
+  ),
+);
+
+test(
   "a prompt whose report has no time costs the same opened as it does in the list",
   liveEffect(() =>
     Effect.gen(function* () {

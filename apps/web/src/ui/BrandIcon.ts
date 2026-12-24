@@ -34,9 +34,11 @@ function mark<M>(h: Html.H<M>, brand: Brand) {
       ];
     case "pi":
       return [
-        h.path
-          .key("blocks")
-          .attrs({ d: "M2 2h15v10h-5v5H7v5H2V7h10V2zM17 17h5v5h-5z", fill: "currentColor" }),
+        h.path.key("blocks").attrs({
+          d: "M3 3h13.5v9H12v4.5H7.5V21H3zM7.5 7.5V12H12V7.5zM16.5 12H21v9h-4.5z",
+          fill: "currentColor",
+          stroke: "none",
+        }),
       ];
     case "deepseek":
       return [

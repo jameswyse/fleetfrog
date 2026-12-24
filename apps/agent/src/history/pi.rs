@@ -141,7 +141,7 @@ fn shell_command(message: &Value) -> Value {
     let command = message["command"].as_str().unwrap_or_default();
     let output = message["output"].as_str().unwrap_or_default();
 
-    json!({"kind":"context","body":clean(&format!("$ {command}\n{output}"))})
+    json!({"kind":"developer","body":clean(&format!("$ {command}\n{output}"))})
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -257,8 +257,8 @@ impl Transcript {
                 send(shell_command(message), None)?;
             }
             (Some("compaction"), _) => send(said("compaction", &row["summary"]), None)?,
-            (Some("branch_summary"), _) => send(said("context", &row["summary"]), None)?,
-            (Some("custom_message"), _) => send(said("context", &row["content"]), None)?,
+            (Some("branch_summary"), _) => send(said("developer", &row["summary"]), None)?,
+            (Some("custom_message"), _) => send(said("developer", &row["content"]), None)?,
             (Some("usage"), _) => send(usage(row, &row["usage"]), model(row).as_deref())?,
             (None, _) => send(json!({"kind":"gap"}), None)?,
             _ => (),

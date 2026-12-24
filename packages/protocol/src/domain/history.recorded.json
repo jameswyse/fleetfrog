@@ -670,7 +670,7 @@
       "at": "2026-12-24T16:08:51.800Z",
       "model": null,
       "turn": null,
-      "kind": "context",
+      "kind": "developer",
       "body": "$ cat basket.txt\n42 mangoes\n4 limes\n"
     },
     {
@@ -734,7 +734,7 @@
       "at": "2026-12-24T16:08:51.849Z",
       "model": null,
       "turn": null,
-      "kind": "context",
+      "kind": "developer",
       "body": "The user explored a different conversation branch before returning here.\nSummary of that exploration:\n\nTried to weigh the limes without scales.\n\n<read-files>\nscales.txt\n</read-files>\n\n<modified-files>\nbasket.txt\n</modified-files>"
     },
     {

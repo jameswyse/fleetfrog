@@ -69,7 +69,7 @@ An ID is a UUID unless someone chose one with `--session-id`. The same chosen ID
 
 The first row has the version, ID, time and working folder. Every other row is an entry with an eight-character ID, its parent's ID and a time. Entry IDs are too short to identify anything alone, so FleetFrog always joins one with its time.
 
-FleetFrog keeps prompts, replies, tool calls and results, compaction and branch summaries, and messages that an extension gave the model. A command someone ran with `!` becomes context. One run with `!!` is left out, because Pi keeps it from the model. Also left out are reasoning, signatures, images, system prompts, labels and an extension's own data.
+FleetFrog keeps prompts, replies, tool calls and results, compaction and branch summaries, and messages that an extension gave the model. Branch summaries, an extension's messages and commands someone ran with `!` appear as setup text, because they aren't prompts. A command run with `!!` is left out, because Pi keeps it from the model. Also left out are reasoning, signatures, images, system prompts, labels and an extension's own data.
 
 ### Branches and forks
 
@@ -79,6 +79,6 @@ A fork or clone is a new file that starts with copied entries. They keep their I
 
 ### Tokens and models
 
-Ordinary input, cache reads and cache writes are separate, and reasoning is part of output. A compaction, a branch summary and a tool result can report usage too. Pi doesn't record which model they used, so they count as tokens with no cost. Pi's `/session` adds up the same entries. Its total for a fork is higher, because it includes the copied ones.
+Ordinary input, cache reads and cache writes are separate, and reasoning is part of output. A compaction, a branch summary and a tool result can report usage too. Pi doesn't record which model they used, so they count as tokens with no cost and Timeline doesn't show them as replies. Pi's `/session` adds up the same entries. Its total for a fork is higher, because it includes the copied ones.
 
 Pi reaches models through many providers, and several gateways use the maker's own model names. FleetFrog has prices for Anthropic, Fireworks, OpenAI and xAI, so the agent sends a plain model name only for those. Any other provider goes in front of the name, as in `github-copilot/claude-opus-5-6`, which has no price.
