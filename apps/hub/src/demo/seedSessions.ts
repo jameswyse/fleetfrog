@@ -14,7 +14,7 @@ import type { Event } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { DemoMachineKey } from "./demoFleetData.ts";
-import type { DemoSession } from "./demoSessionData.ts";
+import type { DemoEarlierCopy, DemoSession } from "./demoSessionData.ts";
 import type { DemoWorld } from "./demoWorld.ts";
 
 const piecesPerBatch = 64;
@@ -66,6 +66,28 @@ function placeOf(world: DemoWorld, { machine, repository }: DemoSession) {
   return { folder: found.main.path, repository: found.remote.identity };
 }
 
+function eventsBeforeCopy(
+  events: ReadonlyArray<Event>,
+  { turns, interruptedPrompt }: DemoEarlierCopy,
+): ReadonlyArray<Event> {
+  const prompts = events.flatMap(({ kind, at, turn }, index) =>
+    kind === "user" ? [{ at, turn, index }] : [],
+  );
+
+  const next = prompts[turns];
+
+  if (next === undefined) {
+    throw new Error(`The demo session has no prompt after its first ${turns}.`);
+  }
+
+  const { at, turn, index } = next;
+
+  return [
+    ...events.slice(0, index),
+    { at, model: null, turn, kind: "user", body: interruptedPrompt },
+  ];
+}
+
 export const seedSessions = Effect.fn("seedSessions")(function* ({
   world,
   machineIds,
@@ -77,7 +99,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
   const now = yield* DateTime.now;
 
   const uploads = [...demoSessions, demoPastedSession].flatMap((demo): ReadonlyArray<Upload> => {
-    const { machine, agent, hoursAgo, minutes, turns, helper, handovers = [] } = demo;
+    const { machine, agent, hoursAgo, minutes, turns, helper, handovers = [], earlierCopy } = demo;
     const machineId = machineIds.get(machine);
 
     if (machineId === undefined) {
@@ -90,21 +112,39 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
     const startedAt = DateTime.subtract(now, { minutes: Math.round(hoursAgo * 60) + minutes });
     const recording = { machineId, tool, session: NativeSessionId.make(id) };
     const thread = handovers.length === 0 ? null : uuidFrom("thread", id);
+    const copied = NativeSessionId.make(uuidFrom("copy", id));
+
+    const events = demoTranscript({
+      id,
+      agent,
+      folder: place.folder,
+      startedAt,
+      minutes,
+      turns,
+      thread,
+    });
 
     return [
+      ...(earlierCopy === undefined
+        ? []
+        : [
+            {
+              ...recording,
+              session: copied,
+              subagent: null,
+              origin: { ...place, parent: null, forkedFrom: null },
+              events: eventsBeforeCopy(events, earlierCopy),
+            },
+          ]),
       {
         ...recording,
         subagent: null,
-        origin: { ...place, parent: null, forkedFrom: null },
-        events: demoTranscript({
-          id,
-          agent,
-          folder: place.folder,
-          startedAt,
-          minutes,
-          turns,
-          thread,
-        }),
+        origin: {
+          ...place,
+          parent: null,
+          forkedFrom: earlierCopy === undefined ? null : copied,
+        },
+        events,
       },
       ...(helper === undefined
         ? []

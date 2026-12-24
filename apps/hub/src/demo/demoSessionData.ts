@@ -41,6 +41,11 @@ interface DemoHandover {
   readonly turn: DemoTurn;
 }
 
+export interface DemoEarlierCopy {
+  readonly turns: number;
+  readonly interruptedPrompt: string;
+}
+
 export interface DemoSession {
   readonly repository: string;
   readonly machine: DemoMachineKey;
@@ -50,6 +55,7 @@ export interface DemoSession {
   readonly turns: ReadonlyArray<DemoTurn>;
   readonly helper?: DemoTurn;
   readonly handovers?: ReadonlyArray<DemoHandover>;
+  readonly earlierCopy?: DemoEarlierCopy;
 }
 
 const day = 24;
@@ -499,7 +505,34 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
         reply:
           "The query read every invoice to find one customer's. An index on `(customer_id, created_at)` takes it from 3.8 seconds to 6 ms.\n\nThe migration builds the index concurrently, so it doesn't lock the table.",
       },
+      {
+        prompt: "Do any of the other lists have the same problem?",
+        steps: [
+          {
+            command: "rg -n 'where customer_id' src --type sql",
+            output:
+              "src/payments/list.sql:4:where customer_id = $1\nsrc/refunds/list.sql:4:where customer_id = $1",
+          },
+        ],
+        reply:
+          "Two do. Payments and refunds both filter by customer without an index. Refunds is still small, but payments already takes 1.9 seconds for your largest customer.",
+      },
+      {
+        prompt: "Index both, and check the migration on a copy of production first.",
+        steps: [
+          {
+            command: "pnpm db:migrate --database staging-copy",
+            output: "Applied 0042_customer_indexes in 3m 12s",
+          },
+        ],
+        reply:
+          "Both lists now answer in under 10 ms on the copy. The migration took three minutes there and didn't block any writes.",
+      },
     ],
+    earlierCopy: {
+      turns: 2,
+      interruptedPrompt: "Does the export of invoices use the new index too?",
+    },
   },
   {
     repository: "lilypad-web",
