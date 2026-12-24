@@ -42,7 +42,12 @@ export const machineColumns = [
   { column: "memory", label: readingLabels.memory, icon: readingIcons.memory },
   { column: "disk", label: readingLabels.disk, icon: readingIcons.disk },
   { column: "network", label: readingLabels.network, icon: readingIcons.network },
-  { column: "temperature", label: "Temperature", icon: readingIcons.temperature },
+  {
+    column: "temperature",
+    label: "Temperature",
+    heading: "Temp",
+    icon: readingIcons.temperature,
+  },
   { column: "repositories", label: "Repos", feature: "repositories" },
   { column: "cost", label: "Cost", feature: "sessions" },
 ] as const satisfies ReadonlyArray<MachineColumn>;
@@ -126,7 +131,7 @@ function networkCell<M>(h: Html.H<M>, machine: FleetMachine, compact: boolean) {
               networkDirections.map(({ name, label, arrow }) =>
                 h.span
                   .key(name)
-                  .class("flex items-center gap-1 font-medium whitespace-nowrap")
+                  .class("flex items-center gap-1 font-medium")
                   .children(
                     Icon(h, arrow, "size-3.25 shrink-0 text-ink-muted"),
                     h.span.class("sr-only").children(label + " "),
@@ -142,7 +147,7 @@ function temperatureCell<M>(h: Html.H<M>, machine: FleetMachine) {
 
   return figureCell(h, {
     metric: "temperature",
-    className: "col-span-2",
+    className: "col-span-2 flex-wrap",
     figure:
       temperature === null
         ? noReading(h, machine)

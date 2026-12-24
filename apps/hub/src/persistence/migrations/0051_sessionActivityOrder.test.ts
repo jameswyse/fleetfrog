@@ -20,6 +20,7 @@ const oldFleet = { ...defaultPreferences.fleet, hiddenColumns: [] };
 
 const savedView = (hiddenColumns: readonly string[]) => ({
   ...defaultPreferences,
+  fleet: oldFleet,
   sessions: { compact: true, hiddenColumns },
 });
 

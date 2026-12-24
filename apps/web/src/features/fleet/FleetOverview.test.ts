@@ -253,21 +253,24 @@ test(
     withFleet(
       ({ play }) =>
         Effect.gen(function* () {
-          const speed = Locator.text("2.4 MB/s");
+          const received = Locator.text("Received 2.4 MB/s");
 
           yield* play.expect(link("nas")).toExist();
-          yield* play.expect(speed).toBeAbsent();
+          yield* play.expect(received).toBeAbsent();
 
           yield* play.click(button("View options"));
           yield* play.click(HtmlLocator.role("checkbox", { name: "Network" }));
           yield* play.click(HtmlLocator.role("checkbox", { name: "Temperature" }));
 
-          yield* play.expect(Locator.inside(link("nas"), speed)).toExist();
+          yield* play.expect(Locator.inside(link("nas"), received)).toExist();
+          yield* play.expect(Locator.inside(link("nas"), Locator.text("Sent 48 KB/s"))).toExist();
           assert(play.root.query(Locator.inside(link("nas"), Locator.text("61°C"))));
-          assert.equal(
-            play.root.all(Locator.inside(link("laptop"), Locator.text("not reported"))).length,
-            5,
-          );
+
+          for (const reading of ["Network", "CPU temperature"]) {
+            yield* play
+              .expect(Locator.inside(link("laptop"), Locator.text(`${reading} –not reported`)))
+              .toExist();
+          }
         }),
       {
         hiddenColumns: defaultFleetView.hiddenColumns,

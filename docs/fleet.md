@@ -2,7 +2,7 @@
 
 Fleet lists your computers and shows whether they're online, how busy and full they are, how many repos they hold and what their coding agents cost. Only admins can open it.
 
-You can search, filter and sort the list, choose which columns to show, and organise machines into groups.
+You can search, filter and sort the list, choose which columns to show, including network speed and CPU temperature, and organise machines into groups.
 
 ## Add a machine
 
