@@ -76,6 +76,12 @@ ${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}  storage:
     });
   }
 
+  function kill(service: string) {
+    const container = String(compose(["ps", "--quiet", service])).trim();
+    compose(["kill", service]);
+    execFileSync("docker", ["wait", container]);
+  }
+
   async function start() {
     try {
       await runCommand(
@@ -93,6 +99,7 @@ ${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}  storage:
     url: `http://127.0.0.1:${ports.dashboard}`,
     agentUrl: `wss://127.0.0.1:${ports.agents}`,
     compose,
+    kill,
     start,
     remove: () => compose(["--profile", "*", "down", "--volumes", "--timeout", "5"]),
   };

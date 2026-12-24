@@ -76,7 +76,7 @@ for (const [service, revision] of [
   ["hub", 1],
   ["postgres", 2],
 ] as const) {
-  hub.compose(["kill", service]);
+  hub.kill(service);
   await step(`The installation recovered from a killed ${service}`, async () => {
     await hub.start();
     await checkOrchard(hub, orchard, revision);
@@ -113,7 +113,7 @@ await step("A hub killed during an upload removed it, and the next backup worked
   const before = bucket.files();
   await using library = bucket.growLibrary();
   await bucket.uploading();
-  hub.compose(["kill", "hub"]);
+  hub.kill("hub");
   assert(bucket.unfinishedUploads() > 0, "The upload finished before the hub was killed");
 
   await hub.start();
