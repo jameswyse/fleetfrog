@@ -180,7 +180,7 @@ export const MachineConfiguration = Html.component({
           SettingsRow(h, {
             title: "Links",
             description:
-              "Other pages about this machine, such as its monitoring or a runbook. They don't grant access. Leave out credentials.",
+              "Other pages about this machine, such as its monitoring or a runbook. Everyone signed in can see them.",
             children: [
               MachineLinksField(h, {
                 key: "links",
