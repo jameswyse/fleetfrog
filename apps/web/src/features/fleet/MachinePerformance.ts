@@ -11,14 +11,23 @@ import { PanelLoading } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
-import { currentReadings } from "./fleetView.ts";
+import { currentUsage } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { ReadMachineHistory, refreshMachineHistory } from "./machineHistory.ts";
-import { describeReading, ReadingChart } from "./ReadingChart.ts";
-import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { ChartedMetric, chartedMetrics, pointNear, readingSeries } from "./readingSeries.ts";
-import { describeReadingAmount, formatLoad, freeMemory, percent } from "./systemFormat.ts";
+import { formatTime, ReadingChart } from "./ReadingChart.ts";
+import { linePaints, networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
+import { describeValues, formatReading } from "./readingScale.ts";
+import {
+  ChartedMetric,
+  chartedMetrics,
+  pointNear,
+  readingSeries,
+  valuesByLine,
+  valuesOf,
+} from "./readingSeries.ts";
+import { describeReadingAmount, formatLoad, freeMemory } from "./systemFormat.ts";
 
 import type { SystemUsage } from "@fleetfrog/protocol/domain/machine";
 
@@ -43,16 +52,62 @@ const rangeLabels = [
 
 const peakLabels = {
   hour: "Peak",
-  day: "Peak 10-minute average",
+  day: "Peak 10-min average",
   week: "Peak hourly average",
 } satisfies Record<ReadingRange, string>;
+
+function shownMetrics({ usage }: Machine) {
+  return chartedMetrics.filter(
+    (metric) =>
+      (metric !== "network" || usage?.networkSpeed !== undefined) &&
+      (metric !== "temperature" || usage?.cpuCelsius !== undefined),
+  );
+}
+
+function networkFigures(h: Html.H<Message>, values: ReadonlyArray<number>) {
+  return h.span.class("flex flex-wrap justify-end gap-x-3.5").children(
+    networkDirections.map(({ name, arrow }, line) =>
+      h.span
+        .key(name)
+        .class("flex items-center gap-1 whitespace-nowrap")
+        .children(
+          Icon(h, arrow, "size-3.5 text-ink-muted"),
+          formatReading.network(values[line] ?? 0),
+          h.span.class("sr-only").children(line === 0 ? ` ${name}, ` : ` ${name}`),
+        ),
+    ),
+  );
+}
+
+function currentValues(machine: Machine, metric: ChartedMetric) {
+  const usage = currentUsage(machine);
+
+  if (usage === null) {
+    return [];
+  }
+
+  const { networkSpeed: network = null, cpuCelsius = null } = usage;
+
+  return valuesOf({ ...usageShares(usage, machine.info.system), network, cpuCelsius }, metric);
+}
+
+function currentFigure(h: Html.H<Message>, metric: ChartedMetric, values: ReadonlyArray<number>) {
+  const [value] = values;
+
+  if (value === undefined) {
+    return h.span.class("font-normal text-ink-muted").children("–");
+  }
+
+  return metric === "network" ? networkFigures(h, values) : formatReading[metric](value);
+}
 
 function metricButton(
   h: Html.H<Message>,
   machine: Machine,
   { metric, chosen }: { metric: ChartedMetric; chosen: boolean },
 ) {
-  const { [metric]: share } = currentReadings(machine);
+  const values = currentValues(machine, metric);
+  const isShare = metric === "cpu" || metric === "memory";
 
   return h.button
     .key(metric)
@@ -67,18 +122,18 @@ function metricButton(
         .children(
           Icon(h, readingIcons[metric], "text-ink-muted"),
           h.span.class("shrink-0 text-[0.9375rem] font-semibold").children(readingLabels[metric]),
+          isShare &&
+            h.span
+              .class("min-w-0 truncate text-[0.8125rem] text-ink-muted")
+              .children(describeReadingAmount(machine, metric)),
           h.span
-            .class("min-w-0 truncate text-[0.8125rem] text-ink-muted")
-            .children(describeReadingAmount(machine, metric)),
-          h.span
-            .class("ms-auto shrink-0 text-[0.9375rem] font-semibold tabular-nums")
-            .children(
-              share === null
-                ? h.span.class("font-normal text-ink-muted").children("–")
-                : percent.format(share),
-            ),
+            .class(
+              (metric === "network" ? "" : "shrink-0 ") +
+                "ms-auto text-[0.9375rem] font-semibold tabular-nums",
+            )
+            .children(currentFigure(h, metric, values)),
         ),
-      Gauge(h, { share: share ?? 0, problem: false, ticks: false }),
+      isShare && Gauge(h, { share: values[0] ?? 0, problem: false, ticks: false }),
     );
 }
 
@@ -104,18 +159,38 @@ function rangeButtons(h: Html.H<Message>, chosen: ReadingRange) {
     );
 }
 
-function readout(history: MachineHistory, metric: ChartedMetric, cursor: number | null) {
+function shownReading(history: MachineHistory, metric: ChartedMetric, cursor: number | null) {
   const points = readingSeries(history, metric);
 
-  if (cursor !== null) {
-    const pointed = pointNear(points, cursor, history.range);
-
-    return pointed === null ? "No reading" : describeReading(pointed, history.range);
+  if (cursor === null) {
+    return points.length === 0
+      ? null
+      : {
+          moment: peakLabels[history.range],
+          values: valuesByLine(points).map((values) => Math.max(...values)),
+        };
   }
 
-  return points.length === 0
-    ? ""
-    : `${peakLabels[history.range]} ${percent.format(Math.max(...points.map(({ share }) => share)))}`;
+  const pointed = pointNear(points, cursor, history.range);
+
+  return pointed && { moment: formatTime(pointed, history.range), values: pointed.values };
+}
+
+function readout(history: MachineHistory, metric: ChartedMetric, cursor: number | null) {
+  if (metric === "network") {
+    return "";
+  }
+
+  const shown = shownReading(history, metric, cursor);
+
+  if (shown === null) {
+    return cursor === null ? "" : "No reading";
+  }
+
+  const { moment, values } = shown;
+  const described = describeValues(metric, values);
+
+  return cursor === null ? `${moment} ${described}` : `${described} at ${moment}`;
 }
 
 function figure(h: Html.H<Message>, text: string) {
@@ -135,18 +210,56 @@ function loadAverages(h: Html.H<Message>, [one, five, fifteen]: SystemUsage["loa
   ];
 }
 
-function footnote(h: Html.H<Message>, machine: Machine, metric: ChartedMetric) {
+function networkLegend(h: Html.H<Message>, history: MachineHistory | null, cursor: number | null) {
+  const shown = history && shownReading(history, "network", cursor);
+
+  return [
+    (shown !== null || cursor !== null) &&
+      h.span.key("moment").children(shown?.moment ?? "No reading"),
+    ...networkDirections.map(({ name, label }, line) => {
+      const value = shown?.values[line];
+
+      return h.span
+        .key(name)
+        .class("flex items-center gap-1.5 whitespace-nowrap")
+        .children(
+          h.span
+            .attr("aria-hidden", "true")
+            .class(`w-3.5 border-t-2 ${linePaints[line]?.swatch ?? ""}`),
+          label,
+          value !== undefined && figure(h, formatReading.network(value)),
+        );
+    }),
+  ];
+}
+
+function footnote(
+  h: Html.H<Message>,
+  machine: Machine,
+  shown: {
+    readonly metric: ChartedMetric;
+    readonly history: MachineHistory | null;
+    readonly cursor: number | null;
+  },
+) {
   const free = freeMemory(machine);
 
-  return h.p
-    .class(
-      "flex min-h-5 flex-wrap content-start gap-x-4 text-[0.8125rem] leading-5 text-ink-muted @max-[28rem]:min-h-10",
-    )
-    .children(
-      metric === "cpu"
-        ? machine.usage && loadAverages(h, machine.usage.loadAverage)
-        : free !== null && h.span.children(figure(h, free), " free"),
-    );
+  switch (shown.metric) {
+    case "cpu":
+      return machine.usage && loadAverages(h, machine.usage.loadAverage);
+    case "memory":
+      return free !== null && h.span.children(figure(h, free), " free");
+    case "network":
+      return networkLegend(h, shown.history, shown.cursor);
+    case "temperature":
+      return null;
+
+    default: {
+      const _exhaustive: never = shown.metric;
+
+      return _exhaustive;
+    }
+  }
 }
 
 function missingHistory(h: Html.H<Message>, machine: Machine, failed: boolean) {
@@ -202,7 +315,9 @@ export const MachinePerformance = Html.component({
     },
     view: (h, { cursor }) => {
       const { machine, route } = h.props;
-      const { metric = defaultMetric, range = defaultRange } = route.search;
+      const { range = defaultRange } = route.search;
+      const metrics = shownMetrics(machine);
+      const metric = metrics.find((item) => item === route.search.metric) ?? defaultMetric;
       const result = h.queries.history;
       const history = loadedValue(result);
       const label = readingLabels[metric];
@@ -217,7 +332,7 @@ export const MachinePerformance = Html.component({
             .attrs({ role: "group", "aria-label": "Show in chart" })
             .class("grid content-start gap-1")
             .children(
-              chartedMetrics.map((item) =>
+              metrics.map((item) =>
                 metricButton(h, machine, { metric: item, chosen: item === metric }),
               ),
             ),
@@ -259,7 +374,14 @@ export const MachinePerformance = Html.component({
                   .children(
                     missingHistory(h, machine, AsyncResult.isFailure(result) && !result.waiting),
                   ),
-            footnote(h, machine, metric),
+            h.p
+              .class(
+                "flex min-h-5 flex-wrap content-start text-[0.8125rem] leading-5 text-ink-muted " +
+                  (metrics.includes("network")
+                    ? "gap-x-3 @max-[32rem]:min-h-10 @max-[19rem]:min-h-15"
+                    : "gap-x-4 @max-[28rem]:min-h-10"),
+              )
+              .children(footnote(h, machine, { metric, history, cursor })),
             RefreshNotice(h, {
               subject: "the chart",
               results: [result],

@@ -695,6 +695,13 @@ export function sampleUsage(
       (spec.memoryUsedGiB + wobble(7) * 0.6 + wobble(300) * 1.2) * gibibyte,
     ),
     loadAverage: [latestLoad, load(spec.load * (1 + 0.15 * wobble(11))), load(spec.load)],
+    networkSpeed: {
+      receivedBytesPerSecond: Math.round(latestLoad * (1.4 + wobble(5) + 0.3 * wobble(41)) * 1e6),
+      sentBytesPerSecond: Math.round(latestLoad * (0.4 + 0.3 * wobble(13)) * 1e6),
+    },
+    ...(spec.hypervisor === null && {
+      cpuCelsius: 38 + 60 * (latestLoad / spec.cpu.cores) + 1.5 * wobble(9),
+    }),
     sampledAt: now,
   };
 }

@@ -2,7 +2,7 @@ import { Duration, Schema } from "effect";
 
 import { Amount } from "./count.ts";
 import { Disk } from "./disk.ts";
-import { Share } from "./machine.ts";
+import { NetworkSpeed, Share } from "./machine.ts";
 
 export const ReadingRange = Schema.Literals(["hour", "day", "week"]);
 export type ReadingRange = typeof ReadingRange.Type;
@@ -17,6 +17,8 @@ export const MachineReading = Schema.Struct({
   at: Schema.DateTimeUtc,
   cpu: Schema.NullOr(Share),
   memory: Schema.NullOr(Share),
+  network: Schema.NullOr(NetworkSpeed),
+  cpuCelsius: Schema.NullOr(Schema.Finite),
 });
 export type MachineReading = typeof MachineReading.Type;
 

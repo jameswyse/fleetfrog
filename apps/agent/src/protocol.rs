@@ -808,6 +808,14 @@ pub struct Disk {
 }
 
 #[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Copy, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct NetworkSpeed {
+    pub received_bytes_per_second: u64,
+    pub sent_bytes_per_second: u64,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct SystemUsage {
@@ -815,6 +823,10 @@ pub struct SystemUsage {
     pub disks: Vec<Disk>,
     pub memory_used_bytes: Option<u64>,
     pub load_average: [f64; 3],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub network_speed: Option<NetworkSpeed>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cpu_celsius: Option<f64>,
     pub sampled_at: Utc,
 }
 

@@ -1,7 +1,10 @@
 mod actions;
 mod agent;
+#[cfg(target_os = "macos")]
+mod apple_sensors;
 mod audit;
 mod config;
+mod cpu_temperature;
 mod cpu_usage;
 mod discovery;
 mod disks;
@@ -19,6 +22,7 @@ mod limits;
 mod local_files_tests;
 mod log;
 mod machine;
+mod network_usage;
 mod output;
 mod pairing;
 mod paths;
