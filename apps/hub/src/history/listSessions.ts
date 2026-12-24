@@ -109,7 +109,7 @@ const selectSessions = Effect.fnUntraced(function* (
   return yield* sql`with page as (
       select ${columns} from retained_history_sessions s ${from} order by ${order} limit ${most}
     )
-    select s.session,s.project,s.tool,s.machine,s.events,s.events<s.target as incomplete,
+    select s.session,s.project,s.tool,s.machine,s.events,s.numbering,s.events<s.target as incomplete,
       s.prompts,s.worked::double precision as worked,${firstCopy(sql, reader, "s")} as conversation,
       ${latestCopy(sql, reader, "s")} as latest,
       ${sessionHeader(sql, reader)},${startedCount(sql, reader, counted)} ${match ?? sql``}
@@ -161,7 +161,7 @@ const listSessions = Effect.fnUntraced(function* (
 
   const found = yield* list(
     sql`s.*,m.first_match`,
-    sql`join ${said.among(matchRows(sql, matches))} m(session,first_match) using(session)`,
+    sql`join ${said.among(matchRows(sql, reader.owner, matches))} m(session,first_match) using(session)`,
     match,
   ).pipe(withoutWorkers);
 

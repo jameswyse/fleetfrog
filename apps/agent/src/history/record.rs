@@ -1,16 +1,18 @@
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::os::unix::fs::DirBuilderExt;
 
 use serde::{Deserialize, Serialize};
 
+use super::grok::Session;
 use super::sources::SessionFile;
-use super::transcript::Checkpoint;
+use super::transcript::{Checkpoint, EventForm};
 use crate::config::AgentConfig;
 use crate::files::replace_private;
 use crate::protocol::{HistoryPosition, Recording};
 use crate::{instance, paths};
 
-const PARSER_VERSION: u32 = 2;
+const PARSER_VERSION: u32 = 3;
+const LAST_PARSER_OF_ORIGINAL_EVENTS: u32 = 2;
 
 #[derive(Clone, Serialize, Deserialize)]
 pub struct Entry {
@@ -44,6 +46,23 @@ struct GrokUpload {
     position: HistoryPosition,
     runs: BTreeSet<String>,
     has_folder: bool,
+    #[serde(default)]
+    last_events: BTreeMap<String, i64>,
+    #[serde(default)]
+    partial: bool,
+}
+
+impl GrokUpload {
+    fn is_retained_by(&self, session: &Session) -> bool {
+        let last_events = session.last_events();
+
+        (!self.has_folder || session.folder.is_some())
+            && self.runs.is_subset(&session.reported_runs())
+            && self
+                .last_events
+                .iter()
+                .all(|(run, last)| last_events.get(run).is_some_and(|event| event >= last))
+    }
 }
 
 fn recording_key(recording: &Recording) -> String {
@@ -60,6 +79,8 @@ pub struct Record {
     files: HashMap<String, Entry>,
     #[serde(default)]
     grok_uploads: HashMap<String, GrokUpload>,
+    #[serde(skip)]
+    pub form: EventForm,
 }
 
 fn record_path() -> String {
@@ -97,6 +118,7 @@ impl Record {
                 pairing,
                 files: HashMap::new(),
                 grok_uploads: HashMap::new(),
+                form: EventForm::default(),
             })
     }
 
@@ -115,6 +137,13 @@ impl Record {
         replace_private(&path, encoded)
     }
 
+    fn is_read_as_now(&self, entry: &Entry) -> bool {
+        let is_settled =
+            self.form == EventForm::Original && entry.parser == LAST_PARSER_OF_ORIGINAL_EVENTS;
+
+        (entry.parser == PARSER_VERSION || is_settled) && entry.end.is_in(self.form)
+    }
+
     fn unchanged(&self, file: &SessionFile) -> Option<&Entry> {
         self.files.get(&file.path).filter(|entry| {
             (entry.size, entry.modified, entry.inode) == (file.size, file.modified, file.inode)
@@ -128,20 +157,20 @@ impl Record {
 
     pub fn current(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.unchanged(file)
-            .filter(|entry| entry.parser == PARSER_VERSION && (file.active || !entry.unchecked))
+            .filter(|entry| self.is_read_as_now(entry) && (file.active || !entry.unchecked))
             .map(|entry| &entry.end)
     }
 
     pub fn sent(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.unchanged(file)
-            .filter(|entry| entry.parser == PARSER_VERSION)?
+            .filter(|entry| self.is_read_as_now(entry))?
             .sent
             .as_deref()
     }
 
     pub fn described(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.unchanged(file)
-            .filter(|entry| entry.parser == PARSER_VERSION)?
+            .filter(|entry| self.is_read_as_now(entry))?
             .described
             .as_deref()
     }
@@ -159,16 +188,29 @@ impl Record {
         }
     }
 
+    fn grok_upload(&self, file: &SessionFile) -> Option<&GrokUpload> {
+        self.grok_uploads.get(&recording_key(&file.key.recording))
+    }
+
+    pub fn can_resume(&self, file: &SessionFile, position: &HistoryPosition) -> bool {
+        match (&file.grok, self.grok_upload(file)) {
+            (Some(session), Some(upload)) => {
+                !upload.partial && upload.position == *position || upload.is_retained_by(session)
+            }
+            _ => true,
+        }
+    }
+
     pub fn can_replace(&self, file: &SessionFile, position: &HistoryPosition) -> bool {
         let Some(session) = &file.grok else {
             return true;
         };
-        match self.grok_uploads.get(&recording_key(&file.key.recording)) {
-            Some(upload) if upload.position == *position => {
-                (!upload.has_folder || session.folder.is_some())
-                    && upload.runs.is_subset(&session.reported_runs())
+        match self.grok_upload(file) {
+            Some(upload) => {
+                upload.is_retained_by(session)
+                    && (upload.position == *position || !session.incomplete)
             }
-            _ => !session.incomplete,
+            None => !session.incomplete,
         }
     }
 
@@ -178,13 +220,19 @@ impl Record {
         position: &HistoryPosition,
         checkpoint: Option<Checkpoint>,
     ) {
-        if let Some(entry) = self.files.get_mut(&file.path) {
-            if entry.end.position == *position {
+        let entry = self.files.get_mut(&file.path);
+        let partial = entry
+            .as_ref()
+            .is_none_or(|entry| entry.end.position != *position);
+
+        if let Some(entry) = entry {
+            if !partial {
                 entry.sent = None;
             } else if let Some(checkpoint) = checkpoint {
                 entry.sent = Some(Box::new(checkpoint));
             }
         }
+
         if let Some(session) = &file.grok {
             self.grok_uploads.insert(
                 recording_key(&file.key.recording),
@@ -192,6 +240,8 @@ impl Record {
                     position: position.clone(),
                     runs: session.reported_runs(),
                     has_folder: session.folder.is_some(),
+                    last_events: session.last_events(),
+                    partial,
                 },
             );
         }
@@ -201,7 +251,7 @@ impl Record {
         self.files
             .get(&file.path)
             .filter(|entry| {
-                entry.parser == PARSER_VERSION
+                self.is_read_as_now(entry)
                     && entry.inode == file.inode
                     && entry.size < file.size
                     && file.active
@@ -213,7 +263,7 @@ impl Record {
         let earlier = self
             .files
             .remove(&file.path)
-            .filter(|entry| entry.parser == PARSER_VERSION);
+            .filter(|entry| self.is_read_as_now(entry));
         let (sent, described) = match earlier {
             Some(entry) if scan.continued => {
                 let end = Box::new(entry.end);

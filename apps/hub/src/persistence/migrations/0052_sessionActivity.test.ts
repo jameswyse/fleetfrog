@@ -97,6 +97,7 @@ test(
         _tag: "Positions",
         positions: [transcript],
         activity: [from],
+        events: 2,
       });
 
       const to = { reader: 1, events: events.length, rows: 2, chain: "b".repeat(32) };

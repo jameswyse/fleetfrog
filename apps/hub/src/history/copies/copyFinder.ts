@@ -8,6 +8,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { diagnostic } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { lockHistory } from "../lockHistory.ts";
+import { comparedKind } from "./conversationCopies.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -19,6 +20,7 @@ const Recording = Schema.Struct({
   session: SessionId,
   events: Count,
   compared: Count,
+  replaced: Count,
   copyOf: Schema.NullOr(SessionId),
 });
 type Recording = typeof Recording.Type;
@@ -93,7 +95,7 @@ const readWaiting = Effect.fnUntraced(function* (owner: UserId) {
 const readRecording = Effect.fnUntraced(function* (owner: UserId, session: typeof SessionId.Type) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [recording] = yield* sql`select h.session,h.events,h.compared_events as compared,
+  const [recording] = yield* sql`select h.session,h.events,h.compared_events as compared,h.replaced,
       h.copy_of as "copyOf"
     from history_sessions h
     where h.owner=${owner} and h.session=${session} and h.compared_events<h.events
@@ -113,7 +115,8 @@ const readSameStart = Effect.fnUntraced(function* (owner: UserId, { session }: R
         and e.details::json->>'at' is not null
       order by e.ordinal limit 1)`;
 
-  return yield* sql`select o.session,o.events,o.compared_events as compared,o.copy_of as "copyOf",
+  return yield* sql`select o.session,o.events,o.compared_events as compared,o.replaced,
+      o.copy_of as "copyOf",
       (o.active_at,o.events,o.session)>(h.active_at,h.events,h.session) as later
     from history_sessions h join history_sessions o on ${startedTogether(sql)}
     where h.owner=${owner} and h.session=${session} and ${opening("o")}=${opening("h")}
@@ -126,7 +129,8 @@ const eventsOf = (
   { session, events }: Recording,
   kinds: Statement.Fragment,
 ) =>
-  sql`select ordinal,kind,body,details::json->>'call' as call from history_events
+  sql`select ordinal,${comparedKind(sql, "e")} as kind,body,details::json->>'call' as call
+    from history_events e
     where owner=${owner} and session=${session} and ordinal<${events} and ${kinds}`;
 
 const withoutNestedLoops = Effect.fnUntraced(function* <A, E, R>(compare: Effect.Effect<A, E, R>) {
@@ -161,7 +165,7 @@ const holdsWork = Effect.fnUntraced(function* (owner: UserId, { copy, of }: Copy
 
 const readUnshared = Effect.fnUntraced(function* (owner: UserId, { copy, of }: Copy) {
   const sql = yield* SqlClient.SqlClient;
-  const others = sql`kind in ('user','developer','system','result') and body<>''`;
+  const others = sql`kind in ('user','developer','system','compaction','result') and body<>''`;
 
   const unshared = yield* sql`select own.ordinal from (${eventsOf(sql, owner, copy, others)}) own
     where not exists(
@@ -212,10 +216,10 @@ const hasChanged = Effect.fnUntraced(function* (owner: UserId, compared: Readonl
   const sql = yield* SqlClient.SqlClient;
 
   const changed = yield* sql`select 1 from jsonb_to_recordset(${JSON.stringify(compared)}::jsonb)
-      as c(session uuid,events integer,compared integer)
+      as c(session uuid,events integer,compared integer,replaced integer)
     where not exists(select 1 from history_sessions h
       where h.owner=${owner} and h.session=c.session and not h.purged
-        and h.events>=c.events and h.compared_events>=c.compared) limit 1`;
+        and h.events>=c.events and h.compared_events>=c.compared and h.replaced=c.replaced) limit 1`;
 
   return changed.length > 0;
 });
@@ -257,7 +261,7 @@ const putInFront = Effect.fnUntraced(function* (
       select e.ordinal from history_events e
       where e.owner=c.owner and e.session=c.session and e.ordinal=any(c.unshared) and not exists(
         select 1 from history_events f where f.owner=c.owner and f.session=${session}
-          and f.ordinal>=${compared} and f.ordinal<${events} and f.kind=e.kind and f.body=e.body
+          and f.ordinal>=${compared} and f.ordinal<${events} and ${comparedKind(sql, "f")}=${comparedKind(sql, "e")} and f.body=e.body
       ) order by e.ordinal
     ) where c.owner=${owner} and c.copy_of=${session} and c.unshared<>'{}'`;
 

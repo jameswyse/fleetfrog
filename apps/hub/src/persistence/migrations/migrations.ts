@@ -56,6 +56,7 @@ import { machineLinks } from "./0055_machineLinks.ts";
 import { preparedCalls } from "./0056_preparedCalls.ts";
 import { githubConnection } from "./0057_githubConnection.ts";
 import { unusedIndexes } from "./0058_unusedIndexes.ts";
+import { sessionReplacements } from "./0059_sessionReplacements.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -116,4 +117,5 @@ export const migrations = {
   "0056_preparedCalls": preparedCalls,
   "0057_githubConnection": githubConnection,
   "0058_unusedIndexes": unusedIndexes,
+  "0059_sessionReplacements": sessionReplacements,
 };

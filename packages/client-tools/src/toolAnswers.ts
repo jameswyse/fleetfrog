@@ -79,7 +79,12 @@ export const SessionsAnswer = Schema.Struct({
 });
 
 export const SearchAnswer = Schema.Struct({
-  hits: Schema.Array(Schema.Struct({ ...SearchResults.fields.hits.value.fields, ...place })),
+  hits: Schema.Array(
+    Schema.Struct({
+      ...Struct.omit(SearchResults.fields.hits.value.fields, ["numbering"]),
+      ...place,
+    }),
+  ),
   before: SearchResults.fields.before,
   searchedTo: SearchResults.fields.searchedTo,
 });
@@ -96,6 +101,7 @@ const SessionEvent = Schema.Struct({
     "system",
     "call",
     "result",
+    "compaction",
     "gap",
     "notice",
     "usage",
@@ -110,6 +116,7 @@ const SessionEvent = Schema.Struct({
 
 export const SessionAnswer = Schema.Struct({
   ...SessionPage.fields,
+  session: SessionPage.fields.session.mapFields(Struct.omit(["numbering"])),
   events: Schema.Array(
     Schema.Struct({
       ...SessionPage.fields.events.value.fields,

@@ -131,10 +131,20 @@ test(
     Effect.gen(function* () {
       const { start, called, upload, record, settle, reader, project } = yield* recording;
       yield* record();
-      yield* upload([start, called(-8, script({ title }), "Write"), called(0, program(title))]);
+      const calls = [called(-8, script({ title }), "Write"), called(0, program(title))];
+
+      const from = reader
+        .client("ReadRecords", { projectId: project })
+        .pipe(Effect.map(([saved]) => [saved?.source?.from, saved?.source?.numbering]));
+
+      const native = randomUUID();
+      yield* upload([start, ...calls], { native });
       yield* settle;
-      const [saved] = yield* reader.client("ReadRecords", { projectId: project });
-      assert.equal(saved?.source?.from, 2);
+      assert.deepEqual(yield* from, [2, 0]);
+
+      yield* upload([start, line({ ...common, kind: "user", body: "Wait" }), ...calls], { native });
+      yield* settle;
+      assert.deepEqual(yield* from, [3, 1]);
     }),
   ),
 );

@@ -188,7 +188,7 @@ test(
 );
 
 test(
-  "an identical first batch from a longer copy leaves a gap until it finishes",
+  "a longer copy with an identical first batch takes over once it is complete",
   liveEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, key, reader, position } = yield* setup;
@@ -205,7 +205,7 @@ test(
       assert.deepEqual(yield* history.append(machineId, { ...start, target: 65 }), first);
       const read = { session: key.session, from: 45, window: { ordinal: 45, offset: 0 } };
       const current = yield* reader.client("Session", read);
-      assert.equal(current.session.incomplete, true);
+      assert.equal(current.session.incomplete, false);
       assert.equal(current.events.at(-1)?.ordinal, 63);
       assert.equal(current.from, null);
 

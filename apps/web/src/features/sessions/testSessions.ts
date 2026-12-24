@@ -24,6 +24,7 @@ import type { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { HistoryChange } from "@fleetfrog/protocol/dashboard/history";
 import type {
   ConversationEntry,
+  EventMoves,
   ListedSession,
   PromptSteps,
   ReplyStep,
@@ -180,6 +181,7 @@ function outline(session: ListedSession): SessionOutline {
       requiredProjects: session.project === null ? [] : [session.project],
       nativeSession: NativeSessionId.make("0b1d5f0e-4f5c-4f0e-9a56-3f3b7c1d2e01"),
     },
+    moves: [],
     tokens: { known: 1200, complete: true },
     cost: null,
     prompts: [
@@ -294,6 +296,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const older = yield* Ref.make(false);
   const pausesSearches = yield* Ref.make(false);
   const added = yield* Ref.make(0);
+  const moves = yield* Ref.make<EventMoves>([]);
   const addedBySubagent = yield* Ref.make(0);
   const recordsFailure = yield* Ref.make(false);
   const helpers = yield* Ref.make(0);
@@ -626,9 +629,11 @@ export const makeTestHub = Effect.fnUntraced(function* (
         Effect.gen(function* () {
           const found = yield* open(session);
           const events = found.events + (yield* Ref.get(added));
+          const moved = yield* Ref.get(moves);
 
           return {
-            ...outline({ ...found, events }),
+            ...outline({ ...found, events, numbering: moved.length }),
+            moves: moved,
             otherCopies: (yield* Ref.get(copied)) && found.conversation === pumpSession ? 1 : 0,
             earlierCopies:
               session === pumpCopy
@@ -805,6 +810,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     addLidHelpers: (count: number) => Ref.set(helpers, count),
     continueAt: (session: typeof SessionId.Type, at: string) =>
       Ref.update(continued, (latest) => new Map(latest).set(session, at)),
+    renumber: Ref.set(moves, [[{ from: 100, by: 10 }]]),
     addEvent: Ref.update(added, (count) => count + 1),
     recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),

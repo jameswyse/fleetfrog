@@ -65,6 +65,7 @@ export const Usage = Schema.Struct({
   speed: Schema.optionalKey(Schema.NullOr(Speed)),
   claude: Schema.optionalKey(ResponseCounts),
   response: Schema.optionalKey(ResponseCounts),
+  responseId: Schema.optionalKey(identifier),
   last: Schema.NullOr(Counts),
   total: Schema.NullOr(Counts),
 });
@@ -87,7 +88,7 @@ export const Event = Schema.Union([
   }),
   Schema.Struct({
     ...common,
-    kind: Schema.Literals(["context", "user", "assistant", "developer", "system"]),
+    kind: Schema.Literals(["context", "user", "assistant", "developer", "system", "compaction"]),
     body: text,
   }),
   ToolCall,
@@ -118,12 +119,15 @@ const matchCursor = Schema.String.check(
 export const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
 const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
 
+const numbering = Schema.optionalKey(Count);
+
 export const SessionSource = Schema.Struct({
   session: SessionId,
   title: Schema.NullOr(Schema.String),
   tool: HistoryTool,
   machine: Schema.String,
   from: ordinal,
+  numbering,
 });
 export type SessionSource = typeof SessionSource.Type;
 
@@ -241,6 +245,7 @@ const latest = Schema.NullOr(SessionId);
 const Hit = Schema.Struct({
   ...lineage,
   latest,
+  numbering,
   tool: HistoryTool,
   project: Schema.NullOr(ProjectId),
   machine: Schema.String,
@@ -259,6 +264,7 @@ const Session = Schema.Struct({
   project: Schema.NullOr(ProjectId),
   machine: Schema.String,
   events: Count,
+  numbering,
   incomplete: Schema.Boolean,
   ...lineage,
   latest,
@@ -379,12 +385,18 @@ export const SessionPage = Schema.Struct({
 export const SessionCost = Schema.Struct({ known: Amount, complete: Schema.Boolean });
 export type SessionCost = typeof SessionCost.Type;
 
+export const EventMoves = Schema.Array(
+  Schema.Array(Schema.Struct({ from: ordinal, by: Schema.Int.check(Schema.isGreaterThan(0)) })),
+);
+export type EventMoves = typeof EventMoves.Type;
+
 export const SessionOutline = Schema.Struct({
   session: Schema.Struct({
     ...SessionPage.fields.session.fields,
     ...about,
     repository: Schema.NullOr(Schema.String),
   }),
+  moves: EventMoves,
   tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
   cost: Schema.NullOr(SessionCost),
   prompts: Schema.Array(Schema.Struct({ ordinal, text: Schema.String })),
@@ -393,6 +405,7 @@ export const SessionOutline = Schema.Struct({
   earlierCopies: Schema.Array(
     Schema.Struct({
       session: SessionId,
+      numbering,
       activeAt: common.at,
       prompts: Count,
       onlyHere: Schema.Array(Schema.Struct({ ordinal, text: Schema.NullOr(Schema.String) })),
@@ -478,6 +491,7 @@ const spent = {
 };
 
 export const SessionTimeline = Schema.Struct({
+  numbering,
   total: Schema.Struct({ prompts: Count, ...spent }),
   prompts: Schema.Array(
     Schema.Struct({

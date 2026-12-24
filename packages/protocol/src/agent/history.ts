@@ -67,10 +67,13 @@ export const HistoryActivity = Schema.Struct({
 });
 export type HistoryActivity = typeof HistoryActivity.Type;
 
+export const eventVersion = 2;
+
 export const HistoryPositions = Schema.TaggedUnion({
   Positions: {
     positions: Schema.Array(Schema.NullOr(HistoryPosition)),
     activity: Schema.optionalKey(Schema.Array(Schema.NullOr(ActivityPosition))),
+    events: Schema.optionalKey(Count),
   },
   Denied: {},
   Unavailable: {},

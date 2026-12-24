@@ -39,7 +39,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
     Schema.Union([
       Schema.Struct({
         ...event,
-        kind: Schema.Literals(["user", "developer", "system", "gap"]),
+        kind: Schema.Literals(["user", "developer", "system", "compaction", "gap"]),
       }),
       Schema.Struct({
         ...event,
@@ -71,7 +71,7 @@ const decodeEvents = Schema.decodeUnknownEffect(
   ),
 );
 
-const messages = new Set(["user", "developer", "system", "gap"]);
+const messages = new Set(["user", "developer", "system", "compaction", "gap"]);
 const unpriced = { known: null, complete: false };
 
 const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Run[]) {
@@ -90,7 +90,7 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
     from jsonb_to_recordset(${spans}::jsonb) as r(run integer,session uuid,"from" integer,"to" integer)
     join ${promptEvents(sql)} on e.owner=${owner} and e.session=r.session
       and e.ordinal>=r."from" and e.ordinal<r."to"
-    where e.kind in ('user','developer','system','assistant','call','result','usage','gap')
+    where e.kind in ('user','developer','system','assistant','call','result','usage','compaction','gap')
     order by r.run,e.ordinal`.pipe(Effect.flatMap(decodeEvents));
 
   const { failureOf } = yield* recordedFailures(

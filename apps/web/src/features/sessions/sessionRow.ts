@@ -19,6 +19,7 @@ import {
   type OverviewColumn,
 } from "../overview/OverviewTable.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
+import { numbered } from "./eventPlace.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
 import { shortDate } from "./sessionDates.ts";
 import { lengthOf } from "./sessionQueries.ts";
@@ -102,10 +103,17 @@ export function nestingAt(depth: number) {
 export const startedCount = (sessions: number) => `+${plural(sessions, "session")}`;
 
 export function placeOf(
-  { ordinal, offset }: NonNullable<ListedSession["match"]>,
+  { match, numbering }: Pick<ListedSession, "match" | "numbering">,
   text: typeof SearchText.Type,
 ) {
-  return { at: ordinal, offset, length: lengthOf(text) };
+  return match === undefined
+    ? {}
+    : {
+        at: match.ordinal,
+        ...numbered(numbering),
+        offset: match.offset,
+        length: lengthOf(text),
+      };
 }
 
 function inMinutes(milliseconds: number) {
@@ -333,7 +341,7 @@ export function sessionLink<M>(
     id: session,
     href: AppRoute.Session.href({
       params: { session },
-      search: { ...(match !== undefined && placeOf(match, text)), ...openedFrom(project) },
+      search: { ...placeOf(item, text), ...openedFrom(project) },
     }),
     label: sessionTitle(item),
     ...(describedBy !== "" && { describedBy }),

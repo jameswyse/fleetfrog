@@ -474,7 +474,7 @@ test(
 );
 
 test(
-  "a rewritten recording replaces the stored one without losing events if it stops halfway",
+  "a rewritten recording replaces the stored one only once all of it has arrived",
   liveEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, key, position, reader } = yield* setup;
@@ -494,14 +494,15 @@ test(
       });
 
       assert(half._tag === "Position");
-      const partial = yield* reader.client("Session", read);
-      assert.equal(partial.session.incomplete, true);
-      assert.match(partial.events, [
+      const stored = yield* reader.client("Session", read);
+      assert.equal(stored.session.incomplete, false);
+      assert.match(stored.events, [
         {},
-        { event: { body: "Second pump" } },
+        { event: { body: "First pump" } },
         { event: { kind: "call" } },
         { event: { body: "Corrected to revision two." } },
       ]);
+      assert.deepEqual((yield* reader.client("Search", { text: "Second pump" })).hits, []);
 
       const rest = { ...batch, position: half.position, pieces: [call, correction] };
       assert.equal((yield* history.append(machineId, rest))._tag, "Position");
@@ -509,6 +510,9 @@ test(
       assert.equal(page.session.incomplete, false);
       assert.equal(page.events.length, 4);
       assert.deepEqual((yield* reader.client("Search", { text: "First pump" })).hits, []);
+      assert.match((yield* reader.client("Search", { text: "Second pump" })).hits, [
+        { ordinal: 1 },
+      ]);
     }),
   ),
 );

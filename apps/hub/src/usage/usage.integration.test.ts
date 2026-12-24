@@ -15,6 +15,7 @@ import { hubSessionId } from "../history/recordingId.ts";
 import {
   claudeResponse as response,
   common,
+  correction,
   header,
   line,
   origin,
@@ -686,7 +687,7 @@ test(
 );
 
 test(
-  "a session uploaded again counts only what the new upload has sent so far",
+  "a session uploaded again keeps its usage until the new upload is complete",
   liveEffect(() =>
     Effect.gen(function* () {
       const hub = yield* setup;
@@ -694,15 +695,22 @@ test(
 
       const upload = Effect.fnUntraced(function* (target: number, pieces: readonly string[]) {
         const stored = yield* history.append(machineId, { ...claude, position, target, pieces });
-        assert.equal(stored._tag, "Position");
+        assert(stored._tag === "Position");
+
+        return stored.position;
       });
 
       const one = response("one", "2026-06-03T10:00:00Z", 1);
       yield* upload(3, [header, one, response("two", "2026-06-03T11:00:00Z", 2)]);
       assert.match(yield* readTokens(hub, reader.client), [{ output: 3 }]);
 
-      yield* upload(4, [header, one]);
-      assert.match(yield* readTokens(hub, reader.client), [{ output: 1 }]);
+      const half = yield* upload(4, [header, one]);
+      assert.match(yield* readTokens(hub, reader.client), [{ output: 3 }]);
+
+      const three = response("three", "2026-06-03T12:00:00Z", 4);
+      const rest = { ...claude, target: 4, position: half, pieces: [three, correction] };
+      assert.equal((yield* history.append(machineId, rest))._tag, "Position");
+      assert.match(yield* readTokens(hub, reader.client), [{ output: 5 }]);
     }),
   ),
 );

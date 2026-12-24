@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use serde::de::IgnoredAny;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
@@ -179,6 +180,58 @@ fn opening(output: &Value) -> &str {
         .unwrap_or_default()
 }
 
+#[derive(Deserialize)]
+struct CommandEnd {
+    exit_code: i64,
+    #[serde(rename = "chunk_id")]
+    _chunk: IgnoredAny,
+    #[serde(rename = "wall_time_seconds")]
+    _wall_time: IgnoredAny,
+}
+
+fn failed_command(output: &Value) -> Option<i64> {
+    output
+        .as_array()?
+        .iter()
+        .filter_map(|block| block["text"].as_str())
+        .filter(|text| text.starts_with('{'))
+        .filter_map(|text| serde_json::from_str::<CommandEnd>(text).ok())
+        .map(|command| command.exit_code)
+        .find(|code| *code != 0)
+}
+
+enum Script {
+    Ended(Outcome),
+    Running,
+}
+
+fn script(output: &str) -> Option<Script> {
+    let (state, rest) = output.split_once('\n')?;
+
+    if !rest.starts_with("Wall time ") {
+        return None;
+    }
+
+    match state {
+        "Script completed" => Some(Script::Ended(Outcome::Ok)),
+        "Script failed" => Some(Script::Ended(Outcome::Failed)),
+        "Script terminated" => Some(Script::Ended(Outcome::Cancelled)),
+        _ => state
+            .starts_with("Script running with cell ID ")
+            .then_some(Script::Running),
+    }
+}
+
+fn web_target(item: &Value) -> Option<String> {
+    let action = &item["action"];
+
+    [&action["url"], &item["query"], &action["query"]]
+        .into_iter()
+        .filter_map(Value::as_str)
+        .find(|target| !target.is_empty())
+        .map(shortened)
+}
+
 impl Reader {
     pub(super) fn visit(&mut self, row: &Value, emitted: &Emitted, facts: &mut Vec<Value>) {
         let payload = &row["payload"];
@@ -200,16 +253,7 @@ impl Reader {
             }
             Some("event_msg") => self.event(payload, at, emitted, facts),
             Some("response_item") => self.response_item(payload, at, emitted, facts),
-            Some("token_usage_record") => {
-                self.settings.record(at, facts);
-                if let Some(id) = identifier(&payload["response_id"]) {
-                    facts.push(
-                        Fact::new("response", id, at)
-                            .with("event", emitted.first)
-                            .into_value(),
-                    );
-                }
-            }
+            Some("token_usage_record") => self.settings.record(at, facts),
             Some("compacted") => {
                 let key = identifier(&payload["compaction_response_id"])
                     .or_else(|| identifier(&payload["window_id"]))
@@ -232,7 +276,7 @@ impl Reader {
                     );
                 }
             }
-            Some("world_state" | "inter_agent_communication_metadata") => (),
+            Some("world_state" | "inter_agent_communication_metadata" | "retained_context") => (),
             _ => self.unread(&[&row["type"]], at, facts),
         }
     }
@@ -339,11 +383,27 @@ impl Reader {
                     return;
                 };
                 let call = self.calls.remove(id);
-                let script_failed = opening(&payload["output"]).starts_with("Script failed");
-                let ended = call
-                    .as_ref()
-                    .and_then(|call| call.ended)
-                    .filter(|ended| ended.outcome != Outcome::Ok || !script_failed);
+                let work = call.as_ref().and_then(|call| call.ended);
+                let ended = match script(opening(&payload["output"])) {
+                    Some(script) if work.is_none_or(|work| work.outcome == Outcome::Ok) => {
+                        match script {
+                            Script::Ended(Outcome::Ok) => {
+                                let code = failed_command(&payload["output"]);
+
+                                Some(Ended {
+                                    outcome: code.map_or(Outcome::Ok, |_| Outcome::Failed),
+                                    code,
+                                })
+                            }
+                            Script::Ended(outcome) => Some(Ended {
+                                outcome,
+                                code: None,
+                            }),
+                            Script::Running => None,
+                        }
+                    }
+                    _ => work,
+                };
 
                 facts.push(
                     Fact::new("tool", id, call.as_ref().and_then(|call| call.at))
@@ -385,6 +445,7 @@ impl Reader {
                 identifier(&item["kind"]).map(str::to_owned),
                 item["query"].as_str().map(shortened),
             ),
+            Some("WebSearch") => (Some("web.search".to_owned()), web_target(item)),
             Some("FileChange") => (Some("file-change".to_owned()), None),
             Some("ImageView") => (
                 Some("image-view".to_owned()),

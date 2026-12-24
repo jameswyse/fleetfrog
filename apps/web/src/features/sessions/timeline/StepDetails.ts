@@ -3,6 +3,7 @@ import { X } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 
+import { numbered } from "../eventPlace.ts";
 import { EventText, type EventProps } from "../EventText.ts";
 import { describeToolFailure } from "../stepLabels.ts";
 import { describeRow, rowColors, rowName, rowSummary } from "./timelineLabels.ts";
@@ -81,12 +82,14 @@ export function StepDetails<M>(
   {
     row,
     opened,
+    numbering,
     within,
     event,
     onClose,
   }: {
     readonly row: TimelineRow;
     readonly opened: typeof SessionId.Type;
+    readonly numbering: number;
     readonly within: OpenedFrom;
     readonly event: Omit<EventProps, "session" | "target">;
     readonly onClose: M;
@@ -136,7 +139,13 @@ export function StepDetails<M>(
               describeRow(row).map((fact) => h.span.key(fact).children(fact)),
             ),
           h.a
-            .attr("href", AppRoute.Session.href({ params: { session }, search: { ...within, at } }))
+            .attr(
+              "href",
+              AppRoute.Session.href({
+                params: { session },
+                search: { ...within, at, ...(session === opened && numbered(numbering)) },
+              }),
+            )
             .class(
               "inline-flex min-h-6 items-center text-[0.8125rem] font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
             )

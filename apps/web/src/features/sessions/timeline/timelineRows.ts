@@ -16,8 +16,14 @@ export const StepName = Schema.TemplateLiteral([
   Schema.Int,
 ]);
 
+const decodeStepName = Schema.decodeUnknownSync(StepName);
+
 export function ordinalOf(step: typeof StepName.Type) {
   return Number(step.slice(step.indexOf("-") + 1));
+}
+
+export function nameStep(step: typeof StepName.Type, ordinal: number): typeof StepName.Type {
+  return decodeStepName(step.replace(/\d+$/, String(ordinal)));
 }
 
 export const RowPlace = Schema.Struct({ session: SessionId, step: StepName });

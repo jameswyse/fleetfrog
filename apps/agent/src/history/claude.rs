@@ -36,9 +36,9 @@ fn attachment(block: &Value) -> bool {
     }
 }
 
-fn block_event(role: &str, block: &Value) -> Option<Value> {
+fn block_event(role: &str, speaker: &str, block: &Value) -> Option<Value> {
     match block["type"].as_str()? {
-        "text" => Some(json!({"kind":role, "body":clean(block["text"].as_str()?)})),
+        "text" => Some(json!({"kind":speaker, "body":clean(block["text"].as_str()?)})),
         "tool_use" if role == "assistant" && block["input"].is_object() => Some(json!({
             "kind":"call",
             "name":identifier(&block["name"])?,
@@ -116,6 +116,18 @@ fn observation(row: &Value, usage: &Value, advisor: Option<usize>) -> Value {
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub(super) struct Transcript {
     started: bool,
+    #[serde(default)]
+    latest: Option<Utc>,
+}
+
+fn message_sent_while_working(row: &Value) -> Option<&Value> {
+    let attachment = &row["attachment"];
+    let is_from_a_person = row["type"] == "attachment"
+        && attachment["type"] == "queued_command"
+        && attachment["commandMode"] == "prompt"
+        && attachment["isMeta"] != true;
+
+    is_from_a_person.then_some(&attachment["prompt"])
 }
 
 impl Transcript {
@@ -136,10 +148,15 @@ impl Transcript {
         if recorded_by_subagent {
             return Ok(());
         }
-        let Some(role @ ("user" | "assistant")) = row["type"].as_str() else {
-            return Ok(());
+        let recorded = row["timestamp"].as_str().and_then(Utc::parse);
+        self.latest = self.latest.max(recorded);
+
+        let queued = message_sent_while_working(row);
+        let (role, at) = match row["type"].as_str() {
+            Some(role @ ("user" | "assistant")) => (role, recorded),
+            _ if queued.is_some() => ("user", self.latest),
+            _ => return Ok(()),
         };
-        let at = row["timestamp"].as_str().and_then(Utc::parse);
         let mut send = |mut event: Value, model: Option<&str>| {
             event["at"] = json!(at);
             event["model"] = json!(model);
@@ -152,17 +169,39 @@ impl Transcript {
             send(json!({"kind":"session", "body":clean(cwd)}), None)?;
             self.started = true;
         }
+        if let Some(prompt) = queued {
+            let event = content(prompt)
+                .or_else(|| {
+                    prompt
+                        .as_array()?
+                        .iter()
+                        .any(attachment)
+                        .then(|| "[omitted]".to_owned())
+                })
+                .map_or_else(
+                    || json!({"kind":"gap"}),
+                    |body| json!({"kind":"user","body":body}),
+                );
+
+            return send(event, None);
+        }
+
         let message = &row["message"];
         if row["isMeta"] == true || message["role"] != role || message["model"] == "<synthetic>" {
             return send(json!({"kind":"gap"}), None);
         }
         let model = identifier(&message["model"]);
+        let speaker = if row["isCompactSummary"] == true {
+            "compaction"
+        } else {
+            role
+        };
         match &message["content"] {
-            Value::String(text) => send(json!({"kind":role,"body":clean(text)}), model)?,
+            Value::String(text) => send(json!({"kind":speaker,"body":clean(text)}), model)?,
             Value::Array(blocks) if !blocks.is_empty() => {
                 for block in blocks {
                     send(
-                        block_event(role, block).unwrap_or_else(|| json!({"kind":"gap"})),
+                        block_event(role, speaker, block).unwrap_or_else(|| json!({"kind":"gap"})),
                         model,
                     )?;
                 }
@@ -187,5 +226,95 @@ impl Transcript {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Transcript;
+    use serde_json::{Value, json};
+
+    fn events(rows: impl IntoIterator<Item = Value>) -> Vec<Value> {
+        let mut transcript = Transcript::default();
+        let mut events = Vec::new();
+
+        for row in rows {
+            transcript
+                .visit(Some(&row), true, |event| {
+                    events.push(event);
+                    Ok(())
+                })
+                .unwrap();
+        }
+        events.split_off(1)
+    }
+
+    fn at(second: u32) -> String {
+        format!("2026-09-01T10:00:{second:02}.000Z")
+    }
+
+    #[test]
+    fn a_message_sent_while_the_agent_works_appears_where_it_was_read() {
+        let reply = |second, text: &str| {
+            json!({"type":"assistant","timestamp":at(second),"message":{
+                "role":"assistant","content":[{"type":"text","text":text}]
+            }})
+        };
+        let queued = |mode: &str, prompt: Value| {
+            json!({"type":"attachment","timestamp":at(1),"attachment":{
+                "type":"queued_command","commandMode":mode,"prompt":prompt
+            }})
+        };
+        let from_the_coordinator = json!({"type":"attachment","timestamp":at(1),"attachment":{
+            "type":"queued_command","commandMode":"prompt","isMeta":true,"prompt":"Check in"
+        }});
+        let image = json!({"type":"image","source":{
+            "type":"base64","media_type":"image/png","data":"AbCd"
+        }});
+
+        let read = events([
+            reply(2, "Picking pears"),
+            queued("prompt", json!("Pick plums too")),
+            queued("task-notification", json!("Basket full")),
+            from_the_coordinator,
+            queued("prompt", json!([{"type":"text","text":"Like these"},image])),
+            queued("prompt", json!([image])),
+            reply(5, "Picking plums"),
+        ]);
+        let shown: Vec<_> = read
+            .iter()
+            .map(|event| (&event["kind"], &event["body"], event["at"].clone()))
+            .collect();
+
+        assert_eq!(
+            shown,
+            [
+                (&json!("assistant"), &json!("Picking pears"), json!(at(2))),
+                (&json!("user"), &json!("Pick plums too"), json!(at(2))),
+                (
+                    &json!("user"),
+                    &json!("Like these\n[omitted]"),
+                    json!(at(2))
+                ),
+                (&json!("user"), &json!("[omitted]"), json!(at(2))),
+                (&json!("assistant"), &json!("Picking plums"), json!(at(5))),
+            ]
+        );
+    }
+
+    #[test]
+    fn a_compaction_summary_is_not_something_the_person_said() {
+        let summary = |content: Value| {
+            json!({"type":"user","isCompactSummary":true,"timestamp":at(1),
+                "message":{"role":"user","content":content}})
+        };
+
+        for event in events([
+            summary(json!("Pears are picked")),
+            summary(json!([{"type":"text","text":"Pears are picked"}])),
+        ]) {
+            assert_eq!(event["kind"], "compaction");
+            assert_eq!(event["body"], "Pears are picked");
+        }
     }
 }
