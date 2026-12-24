@@ -1,4 +1,5 @@
-import { Effect, Layer, Stream } from "effect";
+import { Effect, Layer, Schema, Stream } from "effect";
+import { Html } from "effect/ui/html";
 import { HtmlLocator, HtmlScene, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -7,6 +8,7 @@ import { Hub, HubRequestUnconfirmed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { admin as account } from "#/rpc/testDashboard.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -19,6 +21,7 @@ import {
   fleet,
 } from "../../actions/testActionTargets.ts";
 import { CurrentLayout, RepositoryLayoutService } from "../RepositoryLayoutService.ts";
+import { RepositorySelection } from "../RepositorySelection.ts";
 import { PanelEvents } from "./CellPanel.ts";
 import { focusPanel } from "./PanelHeader.ts";
 import { RepositoryPanel } from "./RepositoryPanel.ts";
@@ -66,7 +69,7 @@ test("the fleet overview selects a changed checkout and the repository lists the
     .loaded("session", admin)
     .loaded("runs", { active: [], latest: [], activeBatches: [] })
     .click(button(/shop.*studio/))
-    .emitted(PanelEvents.Selected(selection));
+    .emitted(PanelEvents.Selected({ ...selection, summarySection: "changed" }));
 
   const across = HtmlScene.start(RepositoryPanel, {
     ...props,
@@ -256,6 +259,55 @@ test(
       yield* play.expect(Locator.text("2 more stashes not listed")).toExist();
       yield* play.click(last);
       assert(play.root.query(button("Drop 1 stash")));
+    }).pipe(Effect.provide(layer)),
+  ),
+);
+
+test(
+  "a summary section stays expanded after a repository opened from it closes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const checkout = checkoutWith({ ...mainGit, untracked: { items: ["todo"], total: 1 } });
+
+      const repositories = Array.from({ length: 10 }, (_, index) => ({
+        ...repository,
+        key: RepositoryKey.make(`remote:github.com/pond/shop-${index}`),
+        label: `shop-${index}`,
+        checkouts: [{ machineId: machine.id, checkout }],
+      }));
+
+      const Page = Html.component({
+        name: "TestSummaryPage",
+        model: Schema.NullOr(RepositorySelection),
+        message: PanelEvents,
+      }).make({
+        init: () => null,
+        update: ($, event) =>
+          event._tag === "Selected"
+            ? $.set({ repository: event.repository, machine: event.machine })
+            : $.set(null),
+        view: (h, opened) =>
+          RepositoryPanel(h, {
+            key: "panel",
+            props: {
+              ...props,
+              fleet: { ...fleet, repositories },
+              selection: opened,
+              summary: opened === null,
+            },
+            onEmit: (event) => event,
+          }),
+      });
+
+      const play = yield* HtmlPlay.make(Page, {});
+      const last = button(/^shop-9.*1 changed file/);
+
+      yield* play.expect(last).toBeAbsent();
+      yield* play.click(button("Show 2 more repositories"));
+      yield* play.click(last);
+      yield* play.expect(last).toBeAbsent();
+      yield* play.click(button("Close"));
+      assert(play.root.query(last));
     }).pipe(Effect.provide(layer)),
   ),
 );

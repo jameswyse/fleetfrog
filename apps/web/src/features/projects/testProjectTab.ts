@@ -6,8 +6,8 @@ import { TestHost } from "effect/ui/testing";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 
-import { OpenProjectLibrary } from "../library/OpenProjectLibrary.ts";
 import { orchard } from "../sessions/testSessions.ts";
+import { OpenProjectList } from "./OpenProjectList.ts";
 
 import type { View } from "effect/ui";
 
@@ -26,7 +26,7 @@ export const openProjectTab = Effect.fnUntraced(function* <Services>(
     route: ProjectRoute,
   ) => View.Content<
     Message,
-    Services | Router.PatchSearch | Router.Push | Component.Shared<"OpenProjectLibrary">
+    Services | Router.PatchSearch | Router.Push | Component.Shared<"OpenProjectList">
   >,
 ) {
   const route = AppRoute.Project({ params: { projectId: orchard }, search });
@@ -49,7 +49,7 @@ export const openProjectTab = Effect.fnUntraced(function* <Services>(
     .pipe(
       Component.provide([
         {
-          provider: OpenProjectLibrary,
+          provider: OpenProjectList,
           props: (_: { readonly route: ProjectRoute }, current: ProjectRoute) => ({
             owner: "tester",
             route: current,

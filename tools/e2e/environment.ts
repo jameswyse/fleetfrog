@@ -183,6 +183,7 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
       FLEETFROG_DATA_DIR: path.join(directory, "hub-data"),
       FLEETFROG_HOST: "127.0.0.1",
       FLEETFROG_AGENT_TLS: "none",
+      FLEETFROG_CHECK_FOR_RELEASES: "false",
       FLEETFROG_WEB_ROOT: path.join(repository, "apps/web/dist"),
       XDG_DATA_HOME: path.join(directory, "agent-data"),
       GIT_CONFIG_GLOBAL: path.join(directory, "gitconfig"),

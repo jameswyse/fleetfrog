@@ -13,17 +13,22 @@ import type { Browser } from "@e2e-dev/web";
 import type { Locator } from "e2e";
 
 const recorded = {
+  id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+  startedAt: "2026-12-20T00:00",
   prompt: "Find the failing revision.",
   reply: "Fixed by switching to revision two.",
 };
 
-function recordCodexSession(directory: string, { prompt, reply } = recorded) {
+function recordCodexSession(directory: string, session: Partial<typeof recorded> = {}) {
+  const { id, startedAt, prompt, reply } = { ...recorded, ...session };
   const folder = path.join(directory, ".codex/sessions");
   mkdirSync(folder, { recursive: true });
   const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
   writeFileSync(
-    path.join(folder, "rollout-0f8fad5b-d9cb-469f-a165-70867728950e.jsonl"),
+    path.join(folder, `rollout-${id}.jsonl`),
     log
+      .replaceAll(recorded.id, id)
+      .replaceAll(recorded.startedAt, startedAt)
       .replaceAll("/orchard/api", fixturePaths(directory).clean)
       .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%")
       .replace(JSON.stringify(recorded.prompt), () => JSON.stringify(prompt))
@@ -80,6 +85,31 @@ testOwner(
     const output = screen.getByRole("region", { name: "Output" });
     const match = output.getByText("Result_50%/end.ts", { exact: true });
     await expect(match).toBeInViewport();
+  },
+);
+
+testOwner(
+  "[deterministic] the last page of sessions takes keyboard focus to its first new row",
+  async ({ fleet, browser, screen }) => {
+    const onePage = 50;
+
+    for (let index = 1; index <= onePage + 2; index += 1) {
+      recordCodexSession(fleet.directory, {
+        id: `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`,
+        startedAt: `2026-12-20T00:${String(index).padStart(2, "0")}`,
+        prompt: `Prune row ${index}.`,
+      });
+    }
+
+    await browser.goto(`${fleet.url}/sessions?agents=["codex"]`);
+    await waitUntilCollected(browser, screen.getByText(`${onePage + 2} sessions`, { exact: true }));
+    await browser.goto(`${fleet.url}/sessions`);
+    const more = screen.getByRole("button", { name: /^Show more sessions/ });
+    const rows = screen.getByRole("link", { name: /Prune row/ });
+    await expect(rows).toHaveCount(onePage);
+    await more.press("Enter");
+    await expect(rows).toHaveCount(onePage + 2);
+    await expect(rows.nth(onePage)).toBeFocused();
   },
 );
 

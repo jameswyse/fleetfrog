@@ -23,6 +23,7 @@ import {
 } from "@fleetfrog/protocol/domain/activity";
 
 import { describeBatch } from "../../actions/actionCopy.ts";
+import { showsResult } from "../../actions/shownResult.ts";
 import { chosenFilters, isFiltered, noFilters } from "./auditLogFilter.ts";
 import { BatchDetailPanel, showBatch } from "./BatchDetailPanel.ts";
 import { describeActor, describeEvent, eventMachine } from "./eventCopy.ts";
@@ -76,6 +77,7 @@ function batchRow(
     .attrs({
       tabindex: "-1",
       "data-recorded-at": String(DateTime.toEpochMillis(batch.requestedAt)),
+      ...showsResult(batch.id),
     })
     .class(`relative cursor-pointer hover:bg-surface-raised ${open ? "bg-surface-raised" : ""}`)
     .children(

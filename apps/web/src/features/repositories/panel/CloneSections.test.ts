@@ -4,6 +4,7 @@ import { Locator } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { HubRequestFailed } from "#/rpc/Hub.ts";
+import { RunId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { StartBatch, startBatch } from "../../actions/StartBatch.ts";
@@ -35,7 +36,10 @@ test("retrying a failed clone focuses an invalid destination and sends the edite
   const scene = HtmlScene.start(CloneForm, {
     ...props,
     source: "https://github.com/acme/shop",
-    lastFailure: "Access denied",
+    lastFailure: {
+      runId: RunId.make("cccccccc-0000-4000-8000-000000000000"),
+      reason: "Access denied",
+    },
   });
 
   const name = HtmlLocator.role("textbox", { name: /New folder/ });

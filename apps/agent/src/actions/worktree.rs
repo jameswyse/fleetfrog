@@ -131,7 +131,8 @@ pub async fn remove_worktree(
 
             let now = read_uncommitted_files(worktree).await?;
             let nothing_saved_since = !now.has_changes
-                && uncommitted_before.is_some_and(|before| before.ignored == now.ignored);
+                && uncommitted_before
+                    .is_some_and(|before| before.not_stashed_digest == now.not_stashed_digest);
 
             if !nothing_saved_since {
                 return Ok(changed());

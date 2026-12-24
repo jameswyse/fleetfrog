@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { isAdmin } from "#/rpc/viewerRole.ts";
@@ -14,6 +15,13 @@ import { panelQueries, runsOf } from "./panelQueries.ts";
 
 export const repositoryPanelId = "repository-panel";
 
+const Message = UiSchema.TaggedEnum({
+  Emitted: { event: PanelEvents },
+  Expanded: { section: Schema.String },
+});
+
+const emitted = (event: typeof PanelEvents.Type) => Message.Emitted({ event });
+
 export const RepositoryPanel = Html.component({
   name: "RepositoryPanel",
   props: Schema.Struct({
@@ -24,14 +32,17 @@ export const RepositoryPanel = Html.component({
     tab: CellTab,
     summary: Schema.Boolean,
   }),
-  model: Schema.Null,
-  message: PanelEvents,
+  model: Schema.Struct({ expanded: Schema.Array(Schema.String) }),
+  message: Message,
   events: PanelEvents,
   queries: panelQueries,
 }).make({
-  init: () => null,
-  update: ($, event) => $.emit(event),
-  view: (h) => {
+  init: () => ({ expanded: [] }),
+  update: {
+    Emitted: ($, { event }) => $.emit(event),
+    Expanded: ($, { section }) => $.evolve({ expanded: (sections) => [...sections, section] }),
+  },
+  view: (h, { expanded }) => {
     const { fleet, selection, path, tab, summary } = h.props;
 
     const aside = h.aside
@@ -41,14 +52,22 @@ export const RepositoryPanel = Html.component({
       );
 
     const admin = isAdmin(h.queries.session);
-    const onSelect = (value: RepositorySelection) => PanelEvents.Selected(value);
+    const onSelect = (value: RepositorySelection) => emitted(PanelEvents.Selected(value));
 
-    const onClose = PanelEvents.Closed();
+    const onClose = emitted(PanelEvents.Closed());
     const panel = aside.class("fixed inset-0 z-10 lg:relative lg:inset-auto lg:z-auto");
 
     if (selection === null) {
       return (summary ? panel : aside.class("relative hidden lg:block")).children(
-        FleetOverview(h, { fleet, admin, onSelect, onClose: summary ? onClose : null }),
+        FleetOverview(h, {
+          fleet,
+          admin,
+          expanded,
+          onSelect: (value, summarySection) =>
+            emitted(PanelEvents.Selected({ ...value, summarySection })),
+          onExpand: (section) => Message.Expanded({ section }),
+          onClose: summary ? onClose : null,
+        }),
       );
     }
 
@@ -75,7 +94,7 @@ export const RepositoryPanel = Html.component({
         : CellPanel(h, {
             key,
             props: { fleet, receivedAt: h.props.receivedAt, repository, machine, path, tab },
-            onEmit: (event) => event,
+            onEmit: emitted,
           }),
     );
   },

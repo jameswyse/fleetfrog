@@ -2,8 +2,10 @@ import { Schema } from "effect";
 import { UiSchema, type View } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { focusNewRows } from "#/ui/focusNewRows.ts";
+
 const limit = 8;
-const Message = UiSchema.TaggedEnum({ Expanded: {} });
+const Expanded = UiSchema.TaggedEnum({ Expanded: {} });
 
 const ExpandableList = Html.component({
   name: "ExpandableList",
@@ -13,22 +15,25 @@ const ExpandableList = Html.component({
     noun: Schema.String,
     listClassName: Schema.String,
     footerClassName: Schema.String,
+    initialExpanded: Schema.Boolean,
+    movesFocus: Schema.Boolean,
   }),
   slots: ["first", "rest"],
   model: Schema.Boolean,
-  message: Message,
+  message: Expanded,
+  events: Expanded,
 }).make({
-  init: () => false,
-  update: () => true,
+  init: ({ props }) => props.initialExpanded,
+  update: ($, event) => $.set(true).emit(event),
   view: (h, expanded) => {
-    const { length, total, noun, listClassName, footerClassName } = h.props;
+    const { length, total, noun, listClassName, footerClassName, movesFocus } = h.props;
 
     return h.div.class("contents").children(
       h.ul.class(listClassName).children(h.slots.first, expanded && h.slots.rest),
       !expanded && length > limit
-        ? h.button
+        ? (movesFocus ? h.button.onMount(focusNewRows({})) : h.button)
             .attr("type", "button")
-            .on("click", Message.Expanded())
+            .on("click", Expanded.Expanded())
             .class(
               `mt-2 text-sm text-accent-text underline-offset-2 hover:underline ${footerClassName}`,
             )
@@ -51,6 +56,9 @@ export function ShortList<M, Item>(
     render,
     listClassName = "space-y-1",
     footerClassName = "",
+    initialExpanded = false,
+    movesFocus = false,
+    onExpand,
   }: {
     readonly key: string;
     readonly items: ReadonlyArray<Item>;
@@ -59,11 +67,23 @@ export function ShortList<M, Item>(
     readonly render: (item: Item) => View.Content<M>;
     readonly listClassName?: string;
     readonly footerClassName?: string;
+    readonly initialExpanded?: boolean;
+    readonly movesFocus?: boolean;
+    readonly onExpand?: M;
   },
 ) {
   return ExpandableList(h, {
     key,
-    props: { length: items.length, total, noun, listClassName, footerClassName },
+    props: {
+      length: items.length,
+      total,
+      noun,
+      listClassName,
+      footerClassName,
+      initialExpanded,
+      movesFocus,
+    },
+    ...(onExpand !== undefined && { onEmit: () => onExpand }),
     slots: { first: items.slice(0, limit).map(render), rest: items.slice(limit).map(render) },
   });
 }

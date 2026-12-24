@@ -16,6 +16,7 @@ const props = {
   live: true,
   archived: 0,
   covered: false,
+  compact: false,
 };
 
 const search = Locator.attr("aria-label", "Search repositories");

@@ -1,6 +1,6 @@
 import { Effect, Layer, Schema } from "effect";
 import { TestClock } from "effect/testing";
-import { Router, UiSchema } from "effect/ui";
+import { Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
@@ -8,31 +8,48 @@ import { TestHost } from "effect/ui/testing";
 import { AppRoute, routing } from "#/app/routes.ts";
 
 import { testPreferences } from "../fleet/testFleet.ts";
-import { SessionsPage, SessionsPageRoute } from "./SessionsPage.ts";
+import { OpenProjectList } from "../projects/OpenProjectList.ts";
+import { ProjectSessions } from "../projects/tabs/ProjectSessions.ts";
+import { SessionsPage } from "./SessionsPage.ts";
 import { testSessionHub } from "./testSessions.ts";
 
 import type { Locator } from "effect/ui/testing";
 
-const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: SessionsPageRoute } });
+const PageRoute = AppRoute.subset(["Sessions", "Session", "Project"]);
+type PageRoute = typeof PageRoute.Type;
+
+const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: PageRoute } });
 
 const Page = Html.component({
   name: "TestSessionsPage",
-  props: Schema.Struct({ route: SessionsPageRoute }),
-  model: SessionsPageRoute,
+  props: Schema.Struct({ route: PageRoute }),
+  model: PageRoute,
   message: Message,
-}).make({
-  init: ($) => $.set($.props.route),
-  update: { ChangedRoute: ($, { route }) => $.set(route) },
-  subscriptions: ({ model }) => [
-    Router.subscription(SessionsPageRoute, model, (route) => Message.ChangedRoute({ route })),
-  ],
-  view: (h, route) => SessionsPage(h, { props: { owner: "tester", route } }),
-});
+})
+  .make({
+    init: ($) => $.set($.props.route),
+    update: { ChangedRoute: ($, { route }) => $.set(route) },
+    subscriptions: ({ model }) => [
+      Router.subscription(PageRoute, model, (route) => Message.ChangedRoute({ route })),
+    ],
+    view: (h, route) =>
+      route._tag === "Project"
+        ? ProjectSessions(h, { props: { owner: "tester", route } })
+        : SessionsPage(h, { props: { owner: "tester", route } }),
+  })
+  .pipe(
+    Component.provide([
+      {
+        provider: OpenProjectList,
+        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
+      },
+    ]),
+  );
 
 type SessionHub = Effect.Success<typeof testSessionHub>;
 
 export const openPage = Effect.fnUntraced(function* (
-  route: typeof SessionsPageRoute.Type,
+  route: PageRoute,
   prepare: (hub: SessionHub) => Effect.Effect<unknown> = () => Effect.void,
 ) {
   const history = Router.memoryHistory(AppRoute.print(route));

@@ -4,12 +4,12 @@ import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 
+import { listedIn, OpenProjectList, projectLibrary } from "../projects/OpenProjectList.ts";
 import { noText } from "../sessions/sessionList.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
 import { LibraryItemPage } from "./LibraryItemPage.ts";
 import { LibraryOverview, LibraryRoute } from "./LibraryOverview.ts";
 import { LibraryPatch } from "./libraryView.ts";
-import { listedIn, OpenProjectLibrary } from "./OpenProjectLibrary.ts";
 
 export const LibraryPageRoute = AppRoute.subset(["Library", "LibraryItem", "LibraryVersion"]);
 export type LibraryPageRoute = typeof LibraryPageRoute.Type;
@@ -28,7 +28,7 @@ export const LibraryPage = Html.component({
     text: SearchText,
   }),
   message: Message,
-  reads: { open: OpenProjectLibrary },
+  reads: { open: OpenProjectList },
   children: ({ model, props: { route, owner } }) => ({
     overview: Component.child(LibraryOverview, {
       props: {
@@ -71,12 +71,17 @@ export const LibraryPage = Html.component({
     }
 
     const { project } = route.search;
-    const listed = project === undefined ? { overview, text } : listedIn(project, h.reads.open);
+    const opened = project === undefined ? null : listedIn(project, "library", h.reads.open);
+
+    const listed =
+      opened === null
+        ? { overview, text }
+        : { overview: projectLibrary(opened.route), text: opened.text };
 
     return page.children(
       LibraryItemPage(h, {
         key: "item",
-        props: { owner, route, overview: listed.overview, text: listed.text },
+        props: { owner, route, ...listed },
       }),
     );
   },

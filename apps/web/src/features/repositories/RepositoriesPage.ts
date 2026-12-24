@@ -19,7 +19,7 @@ import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
 import { RepositoryPanel, repositoryPanelId } from "./panel/RepositoryPanel.ts";
 import { repositoryFleet } from "./repositoryFleet.ts";
-import { RepositoryGrid, GridEvents } from "./RepositoryGrid.ts";
+import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
 import { RepositoryToolbar, summaryButtonId, ToolbarEvents } from "./RepositoryToolbar.ts";
@@ -37,12 +37,16 @@ function EmptyState<M>(h: Html.H<M>, title: string, content: View.Children<M, ne
 
 const Message = UiSchema.TaggedEnum({
   ...ToolbarEvents,
-  ...GridEvents,
+  Opened: {
+    selection: RepositorySelection,
+    summarySection: Schema.NullOr(Schema.String),
+  },
   ChoseTab: { tab: CellTab },
   ChosePath: { path: Schema.String },
   Closed: {},
   LeftPanel: { selection: Schema.NullOr(RepositorySelection) },
   ChangedViewport: { narrow: Schema.Boolean },
+  ChangedToolbarWidth: { compact: Schema.Boolean },
 });
 
 export const EscapeSelection = pageEscape(
@@ -51,7 +55,7 @@ export const EscapeSelection = pageEscape(
   (page) => page.dataset.repositoryOpen === "fullscreen",
 );
 
-class ScrollToCell extends Command.Service<ScrollToCell>()("web/ScrollToCell", {
+export class ScrollToCell extends Command.Service<ScrollToCell>()("web/ScrollToCell", {
   args: { selection: RepositorySelection },
 }) {
   static readonly layer = this.toLayer(({ selection }) =>
@@ -61,7 +65,7 @@ class ScrollToCell extends Command.Service<ScrollToCell>()("web/ScrollToCell", {
   );
 }
 
-class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
+export class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
   "web/FocusFullScreenPanel",
   {
     args: {},
@@ -77,9 +81,13 @@ class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
 }
 
 export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFocus", {
-  args: { selection: Schema.NullOr(RepositorySelection), inSummary: Schema.Boolean },
+  args: {
+    selection: Schema.NullOr(RepositorySelection),
+    inSummary: Schema.Boolean,
+    section: Schema.NullOr(Schema.String),
+  },
 }) {
-  static readonly layer = this.toLayer(({ selection, inSummary }) =>
+  static readonly layer = this.toLayer(({ selection, inSummary, section }) =>
     Effect.map(nextFrame, () => {
       const active = document.activeElement;
 
@@ -88,7 +96,7 @@ export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFo
           (selection === null
             ? document.getElementById(summaryButtonId)
             : inSummary
-              ? findSummaryRow(selection)
+              ? (findSummaryRow(selection, section) ?? document.getElementById(headingId))
               : findGridCell(selection)) ??
           document.querySelector<HTMLElement>(
             '[data-fills-viewport] :is(input[type="search"], button)',
@@ -109,7 +117,11 @@ function selectedCell({ search }: Extract<AppRoute, { _tag: "Repositories" }>) {
 export const RepositoriesPage = Html.component({
   name: "RepositoriesPage",
   props: Schema.Struct({ route: AppRoute.subset(["Repositories"]) }),
-  model: Schema.Struct({ narrow: Schema.Boolean }),
+  model: Schema.Struct({
+    narrow: Schema.Boolean,
+    compact: Schema.Boolean,
+    summarySection: Schema.NullOr(Schema.String),
+  }),
   message: Message,
   queries: {
     hub: { query: LiveFleet, args: () => ({}) },
@@ -118,7 +130,7 @@ export const RepositoriesPage = Html.component({
   },
 })
   .make({
-    init: () => ({ narrow: false }),
+    init: () => ({ narrow: false, compact: false, summarySection: null }),
     onPropsChange: ({ route }, previous) => {
       const { search } = route;
       const { repo, summary } = previous.route.search;
@@ -131,6 +143,9 @@ export const RepositoriesPage = Html.component({
       HtmlSubscription.onMediaQuery("(width < 64rem)", (narrow) =>
         Message.ChangedViewport({ narrow }),
       ),
+      HtmlSubscription.onMediaQuery("(width < 46rem) or (64rem <= width < 76rem)", (compact) =>
+        Message.ChangedToolbarWidth({ compact }),
+      ),
     ],
     update: {
       ChangedViewport: ($, { narrow }) => {
@@ -142,6 +157,7 @@ export const RepositoriesPage = Html.component({
           ? next.run(FocusFullScreenPanel.make().pipe(Command.asNoop))
           : next;
       },
+      ChangedToolbarWidth: ($, { compact }) => $.evolve({ compact }),
       Searched: ($, { query }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { q: query || undefined }).pipe(
@@ -154,19 +170,21 @@ export const RepositoriesPage = Html.component({
             filter: filter === "all" ? undefined : filter,
           }).pipe(Command.asNoop),
         ),
-      Selected: ($, { selection }) =>
-        $.run(
-          Router.patchSearch(
-            AppRoute,
-            $.props.route,
-            {
-              repo: selection.repository,
-              machine: selection.machine ?? undefined,
-              path: undefined,
-            },
-            { history: $.props.route.search.repo === undefined ? "push" : "replace" },
-          ).pipe(Command.asNoop),
-        ).run(ScrollToCell.make({ selection }).pipe(Command.asNoop)),
+      Opened: ($, { selection, summarySection }) =>
+        $.evolve({ summarySection })
+          .run(
+            Router.patchSearch(
+              AppRoute,
+              $.props.route,
+              {
+                repo: selection.repository,
+                machine: selection.machine ?? undefined,
+                path: undefined,
+              },
+              { history: $.props.route.search.repo === undefined ? "push" : "replace" },
+            ).pipe(Command.asNoop),
+          )
+          .run(ScrollToCell.make({ selection }).pipe(Command.asNoop)),
       ChoseTab: ($, { tab }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, {
@@ -180,9 +198,10 @@ export const RepositoriesPage = Html.component({
           ),
         ),
       LeftPanel: ($, { selection }) => {
-        const inSummary = $.model.narrow && $.props.route.search.summary === true;
+        const { narrow, summarySection: section } = $.model;
+        const inSummary = narrow ? $.props.route.search.summary === true : section !== null;
 
-        return $.run(RestoreFocus.make({ selection, inSummary }).pipe(Command.asNoop));
+        return $.run(RestoreFocus.make({ selection, inSummary, section }).pipe(Command.asNoop));
       },
       OpenedSummary: ($) =>
         $.run(
@@ -206,7 +225,7 @@ export const RepositoriesPage = Html.component({
         );
       },
     },
-    view: (h, { narrow }) => {
+    view: (h, { narrow, compact }) => {
       const { hub, session, layout } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
       const heading = h.h1.class("sr-only").children("Repos");
@@ -293,6 +312,7 @@ export const RepositoriesPage = Html.component({
                 ...props,
                 archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
                 covered: narrow && (selection !== null || summary),
+                compact,
               },
               onEmit: {
                 Searched: Message.Searched,
@@ -303,7 +323,10 @@ export const RepositoriesPage = Html.component({
             RepositoryGrid(h, {
               key: "grid",
               props: { ...props, selection, admin: isAdmin(session) },
-              onEmit: { Selected: Message.Selected },
+              onEmit: {
+                Selected: (event) =>
+                  Message.Opened({ selection: event.selection, summarySection: null }),
+              },
             }),
           ),
           RepositoryPanel(h, {
@@ -317,8 +340,8 @@ export const RepositoriesPage = Html.component({
               summary,
             },
             onEmit: {
-              Selected: ({ repository, machine }) =>
-                Message.Selected({ selection: { repository, machine } }),
+              Selected: ({ repository, machine, summarySection = null }) =>
+                Message.Opened({ selection: { repository, machine }, summarySection }),
               ChoseTab: Message.ChoseTab,
               ChosePath: Message.ChosePath,
               Closed: () => Message.Closed(),

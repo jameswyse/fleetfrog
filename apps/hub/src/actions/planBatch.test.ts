@@ -97,6 +97,7 @@ const shopKey = RepositoryKey.make("remote:github.com/acme/shop");
 function fleetWith(checkouts: Repository["checkouts"]) {
   return {
     hubVersion: "0.0.0",
+    newerVersion: null,
     groups: [],
     machines: [online, offline, locked],
     repositories: [
