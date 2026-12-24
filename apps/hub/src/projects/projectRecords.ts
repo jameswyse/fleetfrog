@@ -11,13 +11,13 @@ import {
 } from "@fleetfrog/protocol/projects";
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
-import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { isReport } from "./projectProblems.ts";
 import { ProjectStore } from "./projectStore.ts";
 import { projectAccess, recordChange, write } from "./recordAccess.ts";
+import { recordSource } from "./recordSource.ts";
 
 import type { Statement } from "effect/sql";
 
@@ -37,11 +37,7 @@ export const readRecords = Effect.fn("Records.read")(function* ({
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
 
-  const source = yield* receiptSource(caller, {
-    owner: sql`r.owner`,
-    key: sql`r.project_id||':'||r.command_id||':'||r.record_id`,
-    at: sql`r.recorded_at`,
-  });
+  const source = yield* recordSource(caller);
 
   return yield* sql`with records as (
     select *,lag(record_id) over(partition by series order by sequence desc) as successor

@@ -66,6 +66,14 @@ Otherwise the session stays at the top level with `startedBy.session` set to nul
 
 Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 so the hub reads every session again.
 
+## What a session saved
+
+The hub links a record, a problem report or a Library version to the session whose tool result holds the save's receipt. An agent that saves from a script often hides the receipt, so [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) also looks for a tool call that wrote the same text just before the save. The view `client_saves` says what text to look for.
+
+A wrong link is worse than none, so keep the evidence strict. An ID alone isn't enough, because later sessions read the same item or problem, so a match on an ID also needs a word that only the saving call has. A call with no recorded time never matches, which leaves out Grok Build.
+
+Sessions and saves arrive in either order, so two passes look for matches: one over a session's new events, and one that searches collected calls once for each save. If you change what matches, add a migration that sets `writer_searched` to false so the hub searches for earlier saves again. The link is chosen on each read, because a session that arrives later can show that a match proves nothing.
+
 ## Copies of a conversation
 
 An app can carry a conversation on in a copy. T3 Code prepares the compaction of a long Claude conversation in a fork, then switches to it, so one thread can leave dozens of sessions with the same start. FleetFrog shows them as one session, with the latest in front.

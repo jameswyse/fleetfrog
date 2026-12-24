@@ -38,6 +38,7 @@ import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
 import { CopyFinder } from "../history/copies/copyFinder.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
+import { SaveWriters } from "../history/saveWriters.ts";
 import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { StoredServices } from "../hubServices.ts";
 import { LibraryUpkeep } from "../library/libraryUpkeep.ts";
@@ -260,6 +261,7 @@ function* serveInstallation(
     history: Context.get(context, HistoryIngest),
     describer: Context.get(context, SessionDescriber),
     copyFinder: Context.get(context, CopyFinder),
+    saveWriters: Context.get(context, SaveWriters),
     usageCounter: Context.get(context, UsageCounter),
     machines: Context.get(context, MachineStore),
     agents: Context.get(context, AgentSessions),

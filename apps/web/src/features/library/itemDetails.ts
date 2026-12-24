@@ -61,7 +61,7 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "ite
           "An agent",
           h.p
             .class("text-[0.8125rem] text-ink-muted")
-            .children("Its session isn’t in FleetFrog, so there’s nothing to link to."),
+            .children("FleetFrog doesn’t know which session saved it."),
         ]
     : [
         h.a

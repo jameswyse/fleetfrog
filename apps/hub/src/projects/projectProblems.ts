@@ -9,11 +9,11 @@ import {
   type ProblemReport,
 } from "@fleetfrog/protocol/projects";
 
-import { receiptSource } from "../history/receiptSources.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "./projectStore.ts";
 import { projectAccess, recordChange, write } from "./recordAccess.ts";
+import { recordSource } from "./recordSource.ts";
 
 interface Scope {
   readonly owner: string;
@@ -55,11 +55,7 @@ export const readProblems = Effect.fn("Problems.read")(function* ({
   const { owner } = caller;
   const sql = yield* SqlClient.SqlClient;
 
-  const source = yield* receiptSource(caller, {
-    owner: sql`r.owner`,
-    key: sql`r.project_id||':'||r.command_id||':'||r.record_id`,
-    at: sql`r.recorded_at`,
-  });
+  const source = yield* recordSource(caller);
 
   return yield* sql`with ${problemsIn(sql, { owner, projectId })}
     select p.problem as "problemId",p.title,p.workaround,p.cost,p.status,p.came_back as "cameBack",p.reports,
