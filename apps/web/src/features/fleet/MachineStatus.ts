@@ -5,11 +5,12 @@ import type { Html } from "effect/ui/html";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
-const tierFeatures: Partial<Record<Tier, MachineFeature>> = {
+const tierFeatures = {
   git: "repositories",
   cleanup: "repositories",
+  update: null,
   sessions: "sessions",
-};
+} satisfies Record<Tier, MachineFeature | null>;
 
 const tierPhrases = {
   git: "Git actions",
@@ -42,7 +43,7 @@ export function ActionsText<M>(h: Html.H<M>, { machine }: { readonly machine: Ma
   const tiers = Tier.literals.filter((tier) => {
     const feature = tierFeatures[tier];
 
-    return feature === undefined ? updatesItself : machine.features[feature];
+    return tier === "update" ? updatesItself : feature === null || machine.features[feature];
   });
 
   if (tiers.length === 0) {

@@ -8,7 +8,7 @@ import { Switch } from "#/ui/TextField.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
-import { featureLabels } from "./purpose.ts";
+import { featureLabels } from "./featureLabels.ts";
 
 const Message = UiSchema.TaggedEnum({
   Switched: { enabled: Schema.Boolean },

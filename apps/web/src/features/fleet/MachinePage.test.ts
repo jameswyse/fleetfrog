@@ -223,3 +223,43 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "turning repositories off during an archive save reports the switch, not the hidden folder",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, write, hub, state } = yield* controlledHub;
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: settings(machine.id),
+          owner: null,
+          overview: AppRoute.Fleet(),
+        });
+
+        const folder = HtmlLocator.role("textbox", { name: "Archive folder" });
+        yield* play.focus(folder);
+        yield* play.type(folder, "~/Archive");
+        yield* play.blur(folder);
+        assert.equal((yield* Queue.take(sent)).tag, "SetArchiveFolder");
+        assert(play.root.query(Locator.text("Saving…")));
+
+        yield* play.click(HtmlLocator.role("switch", { name: "Repositories" }));
+        const save = yield* Queue.take(sent);
+        assert.equal(save.tag, "SetMachineFeature");
+        yield* SubscriptionRef.set(
+          state,
+          live({
+            ...fleet,
+            machines: [{ ...machine, features: { ...machine.features, repositories: false } }],
+          }),
+        );
+        yield* TestHost.settle;
+        yield* write({ _tag: "Exit", clientId: 0, requestId: save.id, exit: Exit.void });
+        yield* TestHost.settle;
+        assert.equal(play.root.query(folder), undefined);
+        assert.equal(play.root.query(Locator.text("Saving…")), undefined);
+        assert(play.root.query(Locator.text("Saved")));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

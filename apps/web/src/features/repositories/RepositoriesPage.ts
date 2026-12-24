@@ -234,7 +234,7 @@ export const RepositoriesPage = Html.component({
                   .children("Fleet"),
                 " and turn on Repositories in its settings.",
               ]
-            : ["Ask an admin to turn them on in a machine’s settings."],
+            : ["Ask an admin to turn them on in a machine's settings."],
         );
       }
 

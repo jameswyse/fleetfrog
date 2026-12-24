@@ -7,7 +7,7 @@ import { save, SaveState } from "#/ui/SaveState.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 
-import { PurposeSelect } from "./purpose.ts";
+import { PurposeSelect } from "./PurposeSelect.ts";
 
 const Message = UiSchema.TaggedEnum({
   Chose: { purpose: Schema.NullOr(MachinePurpose) },

@@ -149,7 +149,6 @@ describe("AgentSessions", () => {
           discoveryRoots: [],
           archiveFolder: null,
           collectSessions: [],
-          limitTools: [],
         });
         assert.match(noSessions, { discoveryRoots: ["~/Projects"], collectSessions: [] });
         assert.deepEqual(restored, original);

@@ -8,7 +8,7 @@ import {
   type ProjectChange,
 } from "@fleetfrog/protocol/domain/hubEvent";
 
-import { purposeLabels } from "../../fleet/purpose.ts";
+import { purposeLabels } from "../../fleet/PurposeSelect.ts";
 
 import type { ActivityEntry } from "@fleetfrog/protocol/domain/activity";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";

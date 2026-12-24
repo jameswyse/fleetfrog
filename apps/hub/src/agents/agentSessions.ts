@@ -120,7 +120,7 @@ export class AgentSessions extends Context.Service<
           collectSessions: machine.sessionCollection.flatMap(({ tool, enabled }) =>
             enabled && machine.features.sessions ? [tool] : [],
           ),
-          limitTools: machine.features.sessions ? LimitTool.literals : [],
+          limitTools: LimitTool.literals,
         });
       });
 

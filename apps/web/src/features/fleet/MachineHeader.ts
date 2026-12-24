@@ -16,7 +16,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { MachineIconControl } from "./MachineIconControl.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
-import { purposeLabels } from "./purpose.ts";
+import { purposeLabels } from "./PurposeSelect.ts";
 import { describeProcessorCount, formatMemory, shortProcessorName } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";

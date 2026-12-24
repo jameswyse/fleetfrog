@@ -7,8 +7,8 @@ import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
+import { featureLabels } from "./featureLabels.ts";
 import { FeatureSwitch } from "./FeatureSwitch.ts";
-import { featureLabels } from "./purpose.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
 import { saveSummary } from "./saveSummary.ts";
 
@@ -24,6 +24,7 @@ const Message = UiSchema.TaggedEnum({
     field: Schema.Literals(["repositories", "roots", "archive", "sessions"]),
     state: SaveState,
   },
+  HidFolders: {},
 });
 
 export const MachineFeatures = Html.component({
@@ -38,8 +39,13 @@ export const MachineFeatures = Html.component({
     archive: SaveState.Idle(),
     sessions: SaveState.Idle(),
   }),
+  onPropsChange: ({ machine }, previous) =>
+    previous.machine.features.repositories && !machine.features.repositories
+      ? Message.HidFolders()
+      : undefined,
   update: {
     ChangedSave: ($, { field, state }) => $.evolve({ [field]: state }),
+    HidFolders: ($) => $.evolve({ roots: SaveState.Idle(), archive: SaveState.Idle() }),
   },
   view: (h, saves) => {
     const { machine, fleet, receivedAt } = h.props;
@@ -60,6 +66,8 @@ export const MachineFeatures = Html.component({
       children: [
         SettingsRow(h, {
           title: featureLabels.repositories,
+          description:
+            "Turning this off hides the machine's repositories, and their deleted branches and stashes in Trash. Nothing is deleted.",
           htmlFor: repositoriesId,
           control: FeatureSwitch(h, {
             key: "repositories",
@@ -68,6 +76,7 @@ export const MachineFeatures = Html.component({
               machineId,
               feature: "repositories",
               enabled: features.repositories,
+              descriptionId: repositoriesId + "-description",
             },
             onEmit: (state) => Message.ChangedSave({ field: "repositories", state }),
           }),

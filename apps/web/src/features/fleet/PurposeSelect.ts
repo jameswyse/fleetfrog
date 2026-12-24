@@ -3,8 +3,6 @@ import { MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 
 import type { Html } from "effect/ui/html";
 
-import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
-
 export const purposeLabels = {
   development: "Development",
   server: "Server",
@@ -12,11 +10,6 @@ export const purposeLabels = {
   network: "Network",
   virtualization: "Virtualisation",
 } satisfies Record<MachinePurpose, string>;
-
-export const featureLabels = {
-  repositories: "Repositories",
-  sessions: "Agent sessions",
-} satisfies Record<MachineFeature, string>;
 
 export function PurposeSelect<M>(
   h: Html.H<M>,

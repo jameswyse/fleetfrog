@@ -15,18 +15,6 @@ export const RepositoryFleet = Schema.Struct({
 });
 export type RepositoryFleet = typeof RepositoryFleet.Type;
 
-const narrowed = new WeakMap<Fleet, RepositoryFleet>();
-
 export function repositoryFleet(fleet: Fleet): RepositoryFleet {
-  const existing = narrowed.get(fleet);
-
-  if (existing !== undefined) {
-    return existing;
-  }
-
-  const created = { ...fleet, machines: machinesWith(fleet.machines, "repositories") };
-
-  narrowed.set(fleet, created);
-
-  return created;
+  return { ...fleet, machines: machinesWith(fleet.machines, "repositories") };
 }

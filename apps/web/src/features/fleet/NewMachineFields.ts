@@ -1,7 +1,8 @@
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { Switch } from "#/ui/TextField.ts";
 
-import { featureLabels, PurposeSelect } from "./purpose.ts";
+import { featureLabels } from "./featureLabels.ts";
+import { PurposeSelect } from "./PurposeSelect.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -9,9 +10,9 @@ import type { NewMachineSettings } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineFeature, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 
 const featureDescriptions = {
-  repositories: "Finds the machine’s Git repositories and shows them in Repos.",
+  repositories: "Finds the machine's Git repositories and shows them in Repos.",
   sessions:
-    "Sends this hub the machine’s Claude Code, Codex and other coding sessions, with their cost, usage and plan limits.",
+    "Sends this hub the machine's Claude Code, Codex and other coding sessions, with their cost, usage and plan limits.",
 } satisfies Record<MachineFeature, string>;
 
 export function NewMachineFields<M>(
