@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { containsText } from "../searchText.ts";
+import { containsText, inSessions } from "../searchText.ts";
 import { readableBy } from "../visibleHistory.ts";
 
 import type { Said } from "../saidBy.ts";
@@ -60,7 +60,8 @@ export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string
 
   return sql`not exists(
       select 1 from history_events f
-      where f.owner=s.owner and f.session=s.copy_of and ${matches}
+      where f.owner=s.owner and f.session=s.copy_of
+        and ${inSessions(sql, sql`array[s.copy_of]`, text, "f")} and ${matches}
     )
     and not exists(
       select 1 from retained_history_sessions other cross join history_events f
