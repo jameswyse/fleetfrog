@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { AgentCapabilities } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
+import { BackupFailure } from "./backup.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
 import { DiskFigure } from "./disk.ts";
@@ -84,6 +85,7 @@ export type Repository = typeof Repository.Type;
 export const Fleet = Schema.Struct({
   hubVersion: Schema.String,
   newerVersion: Schema.NullOr(Schema.String),
+  failedBackup: Schema.NullOr(BackupFailure),
   machines: Schema.Array(Machine),
   groups: Schema.Array(MachineGroup),
   repositories: Schema.Array(Repository),

@@ -16,6 +16,7 @@ import { fleetChanges } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
+import { BucketBackups } from "../backups/bucketBackups.ts";
 import { ReleaseCheck } from "../installation/releaseCheck.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -54,15 +55,17 @@ export class FleetFeed extends Context.Service<
       const polling = yield* PollingStore;
       const cleanup = yield* CleanupStore;
       const release = yield* ReleaseCheck;
+      const backups = yield* BucketBackups;
 
       const hubVersion = agentUpdates.targetVersion;
 
       const read = Effect.gen(function* () {
-        const { records, online, updates, latest, ...settings } = yield* Effect.all({
+        const { records, online, updates, latest, backup, ...settings } = yield* Effect.all({
           records: machines.all,
           online: sessions.online,
           updates: SubscriptionRef.get(agentUpdates.updates),
           latest: SubscriptionRef.get(release.latest),
+          backup: SubscriptionRef.get(backups.progress),
           groups: groups.all,
           polling: SubscriptionRef.get(polling.settings),
           cleanup: SubscriptionRef.get(cleanup.settings),
@@ -91,6 +94,7 @@ export class FleetFeed extends Context.Service<
           ...settings,
           hubVersion,
           newerVersion: latest !== null && compareVersions(latest, hubVersion) > 0 ? latest : null,
+          failedBackup: backup.failed,
           machines: new Map(known),
         };
 
@@ -128,6 +132,11 @@ export class FleetFeed extends Context.Service<
           sessions.changes.pipe(Stream.as(undefined)),
           SubscriptionRef.changes(agentUpdates.updates).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(release.latest).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(backups.progress).pipe(
+            Stream.map(({ failed }) => failed),
+            Stream.changes,
+            Stream.as(undefined),
+          ),
           SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
         ],

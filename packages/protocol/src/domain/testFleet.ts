@@ -66,6 +66,7 @@ export const testFleet = (
 ): FleetParts => ({
   hubVersion: "0.1.0",
   newerVersion: null,
+  failedBackup: null,
   groups: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,

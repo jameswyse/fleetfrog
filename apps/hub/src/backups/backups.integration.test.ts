@@ -165,10 +165,22 @@ test(
 );
 
 test(
-  "a hub that was killed during a backup removes what it had uploaded and says so",
+  "a hub that was killed during a backup removes what it had uploaded and tells only admins",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { backups, location, keys, unfinishedUploads, save, status, sql } = yield* setup;
+      const {
+        backups,
+        dashboard,
+        headers,
+        location,
+        keys,
+        unfinishedUploads,
+        save,
+        signIn,
+        status,
+        sql,
+      } = yield* setup;
+
       yield* save();
 
       const key = "garden/interrupted.tar";
@@ -199,6 +211,20 @@ test(
       assert.equal(DateTime.toEpochMillis(next) - DateTime.toEpochMillis(failed.at), 3_600_000);
       assert.equal(yield* unfinishedUploads, 0);
       assert.deepEqual(yield* keys, []);
+
+      const [told] = yield* dashboard.WatchFleet(undefined, { headers }).pipe(
+        Stream.filter(({ failedBackup }) => failedBackup !== null),
+        Stream.take(1),
+        Stream.runCollect,
+      );
+
+      assert.deepEqual(told?.failedBackup, failed);
+
+      const [visitor] = yield* dashboard
+        .WatchFleet(undefined, { headers: { cookie: yield* signIn("visitor", "user") } })
+        .pipe(Stream.take(1), Stream.runCollect);
+
+      assert.equal(visitor?.failedBackup, null);
     }),
   ),
 );

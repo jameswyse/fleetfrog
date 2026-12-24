@@ -65,11 +65,13 @@ export type BackupInput = typeof BackupInput.Type;
 export const BackupSummary = BackupSettings.mapFields(Struct.omit(["secretAccessKey"]));
 export type BackupSummary = typeof BackupSummary.Type;
 
+export const BackupFailure = Schema.Struct({ at: Schema.DateTimeUtc, reason: Schema.String });
+
 export const BackupStatus = Schema.Struct({
   settings: Schema.NullOr(BackupSummary),
   running: Schema.NullOr(Schema.Struct({ startedAt: Schema.DateTimeUtc, sent: Count })),
   finished: Schema.NullOr(Schema.Struct({ at: Schema.DateTimeUtc, bytes: Count })),
-  failed: Schema.NullOr(Schema.Struct({ at: Schema.DateTimeUtc, reason: Schema.String })),
+  failed: Schema.NullOr(BackupFailure),
   next: Schema.NullOr(Schema.DateTimeUtc),
 });
 export type BackupStatus = typeof BackupStatus.Type;

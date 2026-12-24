@@ -98,6 +98,7 @@ function fleetWith(checkouts: Repository["checkouts"]) {
   return {
     hubVersion: "0.0.0",
     newerVersion: null,
+    failedBackup: null,
     groups: [],
     machines: [online, offline, locked],
     repositories: [
