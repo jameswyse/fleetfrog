@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::activity::{self, Emitted};
 use super::long_rows::LongRow;
 use super::sources::SessionFile;
-use super::{claude, codex, deepseek, grok};
+use super::{claude, codex, deepseek, grok, pi};
 use crate::protocol::{ActivityPosition, HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
@@ -105,6 +105,7 @@ enum Transcript {
     ClaudeCode(claude::Transcript),
     Deepseek(deepseek::Transcript),
     GrokBuild(String),
+    Pi(pi::Transcript),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -159,6 +160,7 @@ impl Checkpoint {
             transcript: match tool {
                 HistoryTool::GrokBuild => Transcript::GrokBuild(Default::default()),
                 HistoryTool::Deepseek => Transcript::Deepseek(Default::default()),
+                HistoryTool::Pi => Transcript::Pi(Default::default()),
                 HistoryTool::Codex => Transcript::Codex(Default::default()),
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
             },
@@ -363,6 +365,9 @@ pub fn read(
         match &mut end.transcript {
             Transcript::GrokBuild(_) => grok.as_mut().unwrap().1.visit(row, &mut emit)?,
             Transcript::Deepseek(transcript) => {
+                transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
+            }
+            Transcript::Pi(transcript) => {
                 transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
             }
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,

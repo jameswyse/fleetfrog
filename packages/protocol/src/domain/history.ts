@@ -4,7 +4,13 @@ import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
 import { isStorableText } from "./storableText.ts";
 
-export const HistoryTool = Schema.Literals(["codex", "claude-code", "deepseek", "grok-build"]);
+export const HistoryTool = Schema.Literals([
+  "codex",
+  "claude-code",
+  "deepseek",
+  "grok-build",
+  "pi",
+]);
 export type HistoryTool = typeof HistoryTool.Type;
 
 export const CollectionCounts = Schema.Struct({

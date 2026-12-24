@@ -1658,6 +1658,212 @@ async fn deepseek_distinguishes_headless_ids_and_links_an_sdk_fork_without_repla
     assert_eq!(events[2]["response"]["uncached"], 3);
 }
 
+const PI: &str = include_str!("fixtures/activity/pi.jsonl");
+const PI_STARTED: &str = "2026-12-24T16:08:51.546Z";
+const PI_FORKED: &str = "2026-12-24T16:20:00.000Z";
+const PI_CONTINUED: &str = "2026-12-24T16:21:00.000Z";
+
+fn pi_file(folder: &str, id: &str) -> String {
+    format!(".pi/agent/sessions/--{folder}--/2026-12-24T16-08-51-546Z_{id}.jsonl")
+}
+
+fn pi_header(id: &str, at: &str, original: Option<String>) -> Value {
+    let mut header = json!({"type":"session","version":3,"id":id,"timestamp":at,"cwd":"/orchard"});
+
+    if let Some(original) = original {
+        header["parentSession"] = json!(original);
+    }
+    header
+}
+
+fn pi_message(id: &str, at: &str, message: Value) -> Value {
+    json!({"type":"message","id":id,"parentId":null,"timestamp":at,"message":message})
+}
+
+fn pi_reply(id: &str, provider: &str, content: Value) -> Value {
+    let message = json!({
+        "role":"assistant","provider":provider,"model":"swift","content":content,
+        "usage":{"input":7,"output":3,"cacheRead":0,"cacheWrite":4,"cacheWrite1h":4},
+        "stopReason":"stop"
+    });
+
+    pi_message(id, PI_CONTINUED, message)
+}
+
+fn pi_fork(id: &str, original: String) -> String {
+    let copied = PI.lines().skip(1).take(7).map(|row| format!("{row}\n"));
+    let prompt = json!({"role":"user","content":[{"type":"text","text":"Rake the leaves."}]});
+    let reply = pi_reply(
+        "0000000b",
+        "anthropic",
+        json!([{"type":"text","text":"Raked."}]),
+    );
+
+    std::iter::once(format!("{}\n", pi_header(id, PI_FORKED, Some(original))))
+        .chain(copied)
+        .chain([pi_message("0000000a", PI_CONTINUED, prompt), reply].map(|row| format!("{row}\n")))
+        .collect()
+}
+
+fn pi_prompt(header: Value, text: &str) -> String {
+    let prompt = json!({"role":"user","content":text});
+
+    format!(
+        "{header}\n{}\n",
+        pi_message("0000000a", PI_CONTINUED, prompt)
+    )
+}
+
+fn reported_output(events: &[Value]) -> Vec<&Value> {
+    events
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .map(|event| &event["response"]["output"])
+        .collect()
+}
+
+#[tokio::test]
+async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_gone() {
+    let mut world = World::new().await;
+    world.collect(&["pi"]);
+    let original = pi_file("orchard", FIXTURE_ID);
+    world.write(&original, PI, 30);
+    world.write(
+        &pi_file("mill", ONE),
+        pi_fork(ONE, world.text_path(&original)),
+        20,
+    );
+    world.write(
+        &pi_file("orchard", TWO),
+        pi_fork(TWO, world.text_path(&pi_file("orchard", THREE))),
+        10,
+    );
+    world.write(
+        &pi_file("orchard", FOUR),
+        pi_prompt(
+            pi_header(FOUR, PI_FORKED, Some(world.text_path(&original))),
+            "Started beside the original",
+        ),
+        5,
+    );
+    world.start();
+    let keys = [FIXTURE_ID, ONE, TWO, FOUR].map(|id| key("pi", id, None));
+    world.until_collected(&keys).await;
+    let [first, fork, orphan, beside] = keys.map(|key| world.stored(&key));
+
+    assert_eq!(first.origin["folder"], "/orchard");
+    assert_eq!(first.origin["forkedFrom"], Value::Null);
+    assert_eq!(fork.origin["forkedFrom"], FIXTURE_ID);
+    assert_eq!(orphan.origin["forkedFrom"], THREE);
+    assert_eq!(beside.origin["forkedFrom"], Value::Null);
+
+    assert!(bodies(&fork.events()).contains(&"There are 42 mangoes."));
+    assert_eq!(reported_output(&fork.events()), [3]);
+    assert_eq!(reported_output(&orphan.events()), [21, 22, 3]);
+}
+
+#[tokio::test]
+async fn pi_tells_named_sessions_apart_and_skips_a_version_it_does_not_know() {
+    let mut world = World::new().await;
+    world.collect(&["pi"]);
+    let header = pi_header("picking", PI_STARTED, None);
+    for (folder, text) in [("orchard", "In the orchard"), ("mill", "At the mill")] {
+        world.write(
+            &pi_file(folder, "picking"),
+            pi_prompt(header.clone(), text),
+            10,
+        );
+    }
+    let mut later = pi_header(ONE, PI_STARTED, None);
+    later["version"] = json!(4);
+    world.write(&pi_file("orchard", ONE), pi_prompt(later, "Unknown"), 10);
+    world.write(
+        "harvest/2026-12-24T16-08-51-546Z_picking.jsonl",
+        pi_prompt(header, "In a folder of its own"),
+        10,
+    );
+    world.start_with("PI_CODING_AGENT_SESSION_DIR", "harvest");
+    world
+        .until("every named session", |state| {
+            state.counts == json!([{"tool":"pi","found":4,"collected":3}])
+        })
+        .await;
+}
+
+#[tokio::test]
+async fn pi_leaves_out_private_content_and_names_the_provider_a_model_was_reached_through() {
+    let mut world = World::new().await;
+    world.collect(&["pi"]);
+    let image = json!({"type":"image","data":"invented-marker-1","mimeType":"image/png"});
+    let entry = |kind: &str| {
+        json!({"type":kind,"id":"0000000e","parentId":null,"timestamp":PI_CONTINUED,
+            "customType":"harvest","data":"invented-marker-1"})
+    };
+    let mut note = entry("custom_message");
+    note["content"] = json!("The orchard is wet");
+    let rows = [
+        pi_header(ONE, PI_STARTED, None),
+        pi_message(
+            "0000000a",
+            PI_CONTINUED,
+            json!({"role":"user","content":[
+                {"type":"text","text":"What fruit is this?"},image
+            ]}),
+        ),
+        pi_reply(
+            "0000000b",
+            "github-copilot",
+            json!([
+                {"type":"thinking","thinking":"invented-marker-1","thinkingSignature":"invented-marker-1"},
+                {"type":"text","text":"A mango.","textSignature":"invented-marker-1"},
+                {"type":"toolCall","id":"call_ab|fc_cd","name":"weigh","arguments":{}}
+            ]),
+        ),
+        pi_message(
+            "0000000c",
+            PI_CONTINUED,
+            json!({"role":"toolResult","toolCallId":"call_ab|fc_cd",
+            "toolName":"weigh","content":[image],"isError":false,
+            "usage":{"input":2,"output":1,"cacheRead":0,"cacheWrite":0}}),
+        ),
+        pi_message(
+            "0000000d",
+            PI_CONTINUED,
+            json!({"role":"bashExecution","excludeFromContext":true,
+            "command":"echo invented-marker-1","output":"invented-marker-1"}),
+        ),
+        entry("custom"),
+        note,
+    ];
+    world.write(
+        &pi_file("orchard", ONE),
+        rows.map(|row| format!("{row}\n")).concat(),
+        10,
+    );
+    world.start();
+    let id = key("pi", ONE, None);
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let events = world.stored(&id).events();
+
+    assert_eq!(
+        bodies(&events),
+        [
+            "/orchard",
+            "What fruit is this?\n[omitted]",
+            "A mango.",
+            "{}",
+            "[omitted]",
+            "The orchard is wet"
+        ]
+    );
+    assert!(!json!(events).to_string().contains("invented-marker"));
+    assert_eq!(events[3]["model"], "github-copilot/swift");
+    assert_eq!(events[3]["response"]["cacheWriteHour"], 4);
+    assert_eq!(events[4]["call"], events[5]["call"]);
+    assert!(events[6]["model"].is_null());
+    assert_eq!(events[6]["response"]["output"], 1);
+}
+
 const GROK: &str = include_str!("fixtures/grok-build.jsonl");
 const GROK_INDEX: &str = include_str!("fixtures/grok-build.sql");
 

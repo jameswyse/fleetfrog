@@ -7,6 +7,7 @@ export const usageFormats = {
   "claude-code": { format: "claude", scope: "prompt" },
   deepseek: { format: "response", scope: "prompt" },
   "grok-build": { format: "response", scope: "session" },
+  pi: { format: "response", scope: "prompt" },
 } as const satisfies Record<
   HistoryTool,
   { format: "cumulative" | "claude" | "response"; scope: "prompt" | "session" }

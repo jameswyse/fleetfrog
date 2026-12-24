@@ -406,6 +406,13 @@ impl World {
         self.agent = Some(self.command(&["run"]).spawn().unwrap());
     }
 
+    pub fn start_with(&mut self, variable: &str, folder: &str) {
+        let mut command = self.command(&["run"]);
+
+        command.env(variable, self.path(folder));
+        self.agent = Some(command.spawn().unwrap());
+    }
+
     pub async fn stop(&mut self) {
         let mut agent = self.agent.take().unwrap();
         agent.kill().await.unwrap();

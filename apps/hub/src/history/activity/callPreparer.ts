@@ -64,8 +64,8 @@ function resultOf(events: readonly CallEvent[], call: CallEvent) {
 }
 
 function identityOf(agent: HistoryTool, call: string, at: string | null) {
-  const canBeCopied = agent === "codex" || (agent === "claude-code" && at !== null);
-  const copiesKeepTheirTime = agent !== "codex";
+  const copiesKeepTheirTime = agent === "claude-code" || agent === "pi";
+  const canBeCopied = agent === "codex" || (copiesKeepTheirTime && at !== null);
 
   return canBeCopied
     ? createHash("md5")

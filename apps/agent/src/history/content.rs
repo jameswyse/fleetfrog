@@ -4,6 +4,8 @@ use std::sync::LazyLock;
 use regex::{Match, Regex};
 use serde_json::Value;
 
+use crate::time::Utc;
+
 static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(
         r"(?x)
@@ -251,6 +253,22 @@ pub(super) fn identifier(value: &Value) -> Option<&str> {
                 .into_iter()
                 .any(|credential| credential.is_match(s))
     })
+}
+
+pub(super) fn instant(value: &Value) -> Option<Utc> {
+    value
+        .as_i64()
+        .filter(|ms| (0..=253_402_300_799_999).contains(ms))
+        .map(Utc::from_millis)
+}
+
+pub(super) fn call_id(value: &Value, tool: &str) -> Option<String> {
+    let id = value.as_str()?;
+
+    if id.contains('|') {
+        return Some(format!("{tool}:{}", crate::sha256_hex(id.as_bytes())));
+    }
+    identifier(value).map(str::to_owned)
 }
 
 pub(super) fn content(value: &Value) -> Option<String> {

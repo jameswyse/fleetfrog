@@ -5,4 +5,5 @@ export const agentNames = {
   codex: "Codex",
   deepseek: "DeepSeek",
   "grok-build": "Grok Build",
+  pi: "Pi",
 } satisfies Record<HistoryTool, string>;

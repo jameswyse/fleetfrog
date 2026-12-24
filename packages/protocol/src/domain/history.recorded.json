@@ -482,5 +482,444 @@
       "kind": "assistant",
       "body": "There are 17 lemons."
     }
+  ],
+  "pi": [
+    {
+      "at": "2026-12-24T16:08:51.573Z",
+      "model": null,
+      "turn": null,
+      "kind": "session",
+      "body": "/orchard"
+    },
+    {
+      "at": "2026-12-24T16:08:51.573Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Count the mangoes."
+    },
+    {
+      "at": "2026-12-24T16:08:51.692Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "assistant",
+      "body": "Looking in the basket."
+    },
+    {
+      "at": "2026-12-24T16:08:51.692Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 10,
+        "message": "pi:41e8ef1c:2026-12-24T16:08:51.692Z",
+        "output": 21,
+        "reasoning": null,
+        "uncached": 101
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:51.692Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "call",
+      "body": "{\"path\":\"basket.txt\"}",
+      "call": "toolu_basket",
+      "name": "read"
+    },
+    {
+      "at": "2026-12-24T16:08:51.702Z",
+      "model": null,
+      "turn": null,
+      "kind": "result",
+      "body": "42 mangoes\n3 limes\n",
+      "call": "toolu_basket"
+    },
+    {
+      "at": "2026-12-24T16:08:51.710Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "assistant",
+      "body": "There are 42 mangoes."
+    },
+    {
+      "at": "2026-12-24T16:08:51.710Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 20,
+        "message": "pi:10ce1ad5:2026-12-24T16:08:51.710Z",
+        "output": 22,
+        "reasoning": null,
+        "uncached": 102
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:51.732Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Relabel the limes and weigh them."
+    },
+    {
+      "at": "2026-12-24T16:08:51.740Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 30,
+        "message": "pi:a2ebdffd:2026-12-24T16:08:51.740Z",
+        "output": 23,
+        "reasoning": null,
+        "uncached": 103
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:51.740Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "call",
+      "body": "{\"edits\":[{\"newText\":\"4 limes\",\"oldText\":\"3 limes\"}],\"path\":\"basket.txt\"}",
+      "call": "toolu_label",
+      "name": "edit"
+    },
+    {
+      "at": "2026-12-24T16:08:51.740Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "call",
+      "body": "{\"command\":\"echo no scales; exit 3\"}",
+      "call": "toolu_weigh",
+      "name": "bash"
+    },
+    {
+      "at": "2026-12-24T16:08:51.740Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "call",
+      "body": "{\"path\":\"scales.txt\"}",
+      "call": "toolu_missing",
+      "name": "read"
+    },
+    {
+      "at": "2026-12-24T16:08:51.760Z",
+      "model": null,
+      "turn": null,
+      "kind": "result",
+      "body": "Successfully replaced 1 block(s) in basket.txt.",
+      "call": "toolu_label"
+    },
+    {
+      "at": "2026-12-24T16:08:51.760Z",
+      "model": null,
+      "turn": null,
+      "kind": "result",
+      "body": "no scales\n\n\nCommand exited with code 3",
+      "call": "toolu_weigh"
+    },
+    {
+      "at": "2026-12-24T16:08:51.761Z",
+      "model": null,
+      "turn": null,
+      "kind": "result",
+      "body": "ENOENT: no such file or directory, access '/orchard/scales.txt'",
+      "call": "toolu_missing"
+    },
+    {
+      "at": "2026-12-24T16:08:51.768Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "assistant",
+      "body": "The limes are relabelled, but there are no scales."
+    },
+    {
+      "at": "2026-12-24T16:08:51.768Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 40,
+        "message": "pi:e31efac2:2026-12-24T16:08:51.768Z",
+        "output": 24,
+        "reasoning": null,
+        "uncached": 104
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:51.800Z",
+      "model": null,
+      "turn": null,
+      "kind": "context",
+      "body": "$ cat basket.txt\n42 mangoes\n4 limes\n"
+    },
+    {
+      "at": "2026-12-24T16:08:51.811Z",
+      "model": null,
+      "turn": null,
+      "kind": "compaction",
+      "body": "The basket holds 42 mangoes and 4 limes.\n\n<read-files>\nscales.txt\n</read-files>\n\n<modified-files>\nbasket.txt\n</modified-files>"
+    },
+    {
+      "at": "2026-12-24T16:08:51.811Z",
+      "model": null,
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 50,
+        "message": "pi:1ae6674b:2026-12-24T16:08:51.811Z",
+        "output": 25,
+        "reasoning": null,
+        "uncached": 105
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:51.813Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Pick more limes."
+    },
+    {
+      "at": "2026-12-24T16:08:51.821Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "assistant",
+      "body": "Picked two more limes."
+    },
+    {
+      "at": "2026-12-24T16:08:51.821Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 60,
+        "message": "pi:6d509f02:2026-12-24T16:08:51.821Z",
+        "output": 26,
+        "reasoning": null,
+        "uncached": 106
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:51.849Z",
+      "model": null,
+      "turn": null,
+      "kind": "context",
+      "body": "The user explored a different conversation branch before returning here.\nSummary of that exploration:\n\nTried to weigh the limes without scales.\n\n<read-files>\nscales.txt\n</read-files>\n\n<modified-files>\nbasket.txt\n</modified-files>"
+    },
+    {
+      "at": "2026-12-24T16:08:51.849Z",
+      "model": null,
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 70,
+        "message": "pi:b6236ec1:2026-12-24T16:08:51.849Z",
+        "output": 27,
+        "reasoning": null,
+        "uncached": 107
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:51.852Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Weigh the mangoes instead."
+    },
+    {
+      "at": "2026-12-24T16:08:51.859Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 80,
+        "message": "pi:71556ba1:2026-12-24T16:08:51.859Z",
+        "output": 28,
+        "reasoning": null,
+        "uncached": 108
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:51.859Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "call",
+      "body": "{\"command\":\"sleep 0.4; wc -l basket.txt\"}",
+      "call": "toolu_branch",
+      "name": "bash"
+    },
+    {
+      "at": "2026-12-24T16:08:51.859Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "call",
+      "body": "{\"command\":\"echo weighing; sleep 5\",\"timeout\":1}",
+      "call": "toolu_slow",
+      "name": "bash"
+    },
+    {
+      "at": "2026-12-24T16:08:52.877Z",
+      "model": null,
+      "turn": null,
+      "kind": "result",
+      "body": "2 basket.txt\n",
+      "call": "toolu_branch"
+    },
+    {
+      "at": "2026-12-24T16:08:52.877Z",
+      "model": null,
+      "turn": null,
+      "kind": "result",
+      "body": "weighing\n\n\nCommand timed out after 1 seconds",
+      "call": "toolu_slow"
+    },
+    {
+      "at": "2026-12-24T16:08:52.879Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Check for bruises too."
+    },
+    {
+      "at": "2026-12-24T16:08:52.888Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "assistant",
+      "body": "Two lines of fruit, and no bruises."
+    },
+    {
+      "at": "2026-12-24T16:08:52.888Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 90,
+        "message": "pi:7c8b636d:2026-12-24T16:08:52.888Z",
+        "output": 29,
+        "reasoning": null,
+        "uncached": 109
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:52.910Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Water the trees."
+    },
+    {
+      "at": "2026-12-24T16:08:52.918Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cacheWriteHour": null,
+        "cached": 0,
+        "message": "pi:d988aba1:2026-12-24T16:08:52.918Z",
+        "output": 0,
+        "reasoning": null,
+        "uncached": 0
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:52.943Z",
+      "model": null,
+      "turn": null,
+      "kind": "user",
+      "body": "Prune the trees."
+    },
+    {
+      "at": "2026-12-24T16:08:53.053Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "assistant",
+      "body": "Pruning the first"
+    },
+    {
+      "at": "2026-12-24T16:08:53.053Z",
+      "model": "claude-opus-5-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 5,
+        "cacheWriteHour": 0,
+        "cached": 100,
+        "message": "pi:38887eea:2026-12-24T16:08:53.053Z",
+        "output": 1,
+        "reasoning": null,
+        "uncached": 110
+      },
+      "total": null
+    },
+    {
+      "at": "2026-12-24T16:08:53.053Z",
+      "model": "claude-haiku-4-5",
+      "turn": null,
+      "kind": "usage",
+      "last": null,
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cacheWriteHour": null,
+        "cached": 0,
+        "message": "pi:bf3fb9ef:2026-12-24T16:08:53.053Z",
+        "output": 4,
+        "reasoning": null,
+        "uncached": 30
+      },
+      "total": null
+    }
   ]
 }

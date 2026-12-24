@@ -61,6 +61,11 @@ fn layout(tool: HistoryTool) -> Layout {
             home: ".dsh",
             folders: &["sessions"],
         },
+        HistoryTool::Pi => Layout {
+            variable: Some("PI_CODING_AGENT_DIR"),
+            home: ".pi/agent",
+            folders: &["sessions"],
+        },
         HistoryTool::ClaudeCode => Layout {
             variable: Some("CLAUDE_CONFIG_DIR"),
             home: ".claude",
@@ -120,10 +125,33 @@ fn tool_homes(tool: HistoryTool) -> impl Iterator<Item = ToolHome> {
         .map(move |path| ToolHome { tool, path })
 }
 
+fn separate_session_folder(tool: HistoryTool) -> Option<PathBuf> {
+    (tool == HistoryTool::Pi)
+        .then(|| std::env::var_os("PI_CODING_AGENT_SESSION_DIR"))
+        .flatten()
+        .and_then(|folder| Path::new(&folder).canonicalize().ok())
+        .filter(|folder| folder.is_dir())
+}
+
 fn session_folders(tool: HistoryTool) -> HashSet<PathBuf> {
     tool_homes(tool)
         .flat_map(|home| home.session_folders().collect::<Vec<_>>())
+        .chain(separate_session_folder(tool))
         .collect()
+}
+
+pub(super) fn hashed_key(name: &str) -> String {
+    let hash = crate::sha256_hex(name.as_bytes());
+    let variant = 8 | (hash.as_bytes()[16] as char).to_digit(16).unwrap() & 3;
+
+    format!(
+        "{}-{}-8{}-{variant:x}{}-{}",
+        &hash[..8],
+        &hash[8..12],
+        &hash[13..16],
+        &hash[17..20],
+        &hash[20..32]
+    )
 }
 
 fn codex_recording(relative: &Path) -> Option<Recording> {
@@ -197,6 +225,7 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
         HistoryTool::Codex => codex_recording,
         HistoryTool::ClaudeCode => claude_recording,
         HistoryTool::Deepseek => super::deepseek::recording,
+        HistoryTool::Pi => super::pi::recording,
         HistoryTool::GrokBuild => return grok::list(root),
     };
     let mut files = Vec::new();

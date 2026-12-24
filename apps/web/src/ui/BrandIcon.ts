@@ -11,6 +11,7 @@ const colors = {
   openai: "text-openai-1",
   deepseek: "text-deepseek-1",
   xai: "text-xai-1",
+  pi: "text-pi-1",
 } satisfies Record<Brand, string>;
 
 const spokes = ["0", "30", "60", "90", "120", "150"];
@@ -30,6 +31,12 @@ function mark<M>(h: Html.H<M>, brand: Brand) {
       return [
         h.path.key("orbit").attr("d", "M5 17a9 9 0 0 1 12-12M19 7a9 9 0 0 1-12 12"),
         h.path.key("slash").attr("d", "M2 22 22 2 12 14"),
+      ];
+    case "pi":
+      return [
+        h.path
+          .key("blocks")
+          .attrs({ d: "M2 2h15v10h-5v5H7v5H2V7h10V2zM17 17h5v5h-5z", fill: "currentColor" }),
       ];
     case "deepseek":
       return [
