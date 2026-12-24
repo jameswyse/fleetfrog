@@ -1,11 +1,14 @@
-import { Effect, Layer, Queue, Stream } from "effect";
+import { DateTime, Effect, Layer, Queue, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub, LiveFleet } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { laptop, testCheckout, testFleet, testMachine } from "@fleetfrog/protocol/domain/testFleet";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { GithubPage } from "./GithubPage.ts";
@@ -89,3 +92,66 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+const readAt = DateTime.makeUnsafe("2026-12-20T00:00:00Z");
+const keyOf = (name: string) => RepositoryKey.make(`remote:github.com/gardener/${name}`);
+
+const reading = (name: string, count: number) => ({
+  key: keyOf(name),
+  onlyOwn: false,
+  readAt,
+  pullRequests: Array.from({ length: count }, (_, index) => ({
+    number: index + 1,
+    title: "Water the beds",
+    url: `https://github.com/gardener/${name}/pull/${index + 1}`,
+    branch: `bed-${index + 1}`,
+    draft: false,
+  })),
+});
+
+for (const { counts, found } of [
+  { counts: { beds: 2, shed: 1, gate: 0 }, found: "3 open pull requests in 2 repositories" },
+  { counts: { beds: 0 }, found: "No open pull requests" },
+]) {
+  test(
+    `Settings says what connecting GitHub found: ${found}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { requests, hub, write } = yield* testDashboard;
+
+        const checkouts = Object.keys(counts).map((name) =>
+          testCheckout(`/work/${name}`, {
+            _tag: "Remote",
+            host: "github.com",
+            path: `gardener/${name}`,
+          }),
+        );
+
+        const fleet = buildFleet({
+          ...testFleet([testMachine(laptop), checkouts]),
+          pullRequests: new Map(
+            Object.entries(counts).map(([name, count]) => [keyOf(name), reading(name, count)]),
+          ),
+        });
+
+        const live = { status: "Live" as const, snapshot: { fleet, receivedAt: readAt } };
+
+        const play = yield* HtmlPlay.make(GithubPage, {}).pipe(
+          Effect.provide([Layer.mock(Hub, hub), LiveFleet.toLayer(() => Stream.make(live))]),
+        );
+
+        const { id: requestId } = yield* Queue.take(requests);
+        yield* write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId,
+          values: [{ ...status, checkedAt: readAt }],
+        });
+
+        yield* play.expect(Locator.text(found)).toExist();
+        const link = play.root.query(HtmlLocator.role("link", { name: found }));
+        assert.equal(link?.attrs?.href, found.startsWith("No") ? undefined : "/repos?summary=true");
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
