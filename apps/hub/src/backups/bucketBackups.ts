@@ -127,6 +127,7 @@ function progressAfter(
 export class BucketBackups extends Context.Service<
   BucketBackups,
   {
+    readonly progress: SubscriptionRef.SubscriptionRef<Progress>;
     readonly watch: Stream.Stream<BackupStatus>;
     readonly find: (
       settings: Omit<BucketLocation, "addressing"> & Pick<StoredBackups, "folder">,
@@ -345,6 +346,7 @@ export class BucketBackups extends Context.Service<
       });
 
       return {
+        progress,
         watch: Stream.zipLatest(
           SubscriptionRef.changes(store.settings),
           SubscriptionRef.changes(progress),

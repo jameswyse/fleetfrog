@@ -6,8 +6,8 @@ import {
   FleetRpcs,
   InvalidArchiveFolder,
   InvalidImage,
-  isSignedInAdmin,
   RefreshTarget,
+  isSignedInAdmin,
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
@@ -77,14 +77,17 @@ export const FleetHandlers = FleetRpcs.toLayer(
         Stream.unwrap(
           presence.watch.pipe(
             Effect.andThen(CurrentViewer),
-            Effect.map((viewer) =>
-              feed.changesFor(viewerRole(viewer)).pipe(
-                Stream.map(({ githubTokenRejected, ...change }) => ({
-                  ...change,
-                  githubTokenRejected: githubTokenRejected && isSignedInAdmin(viewer),
-                })),
-              ),
-            ),
+            Effect.map((viewer) => {
+              const changes = feed.changesFor(viewerRole(viewer));
+
+              return isSignedInAdmin(viewer)
+                ? changes
+                : Stream.map(changes, (change) => ({
+                    ...change,
+                    failedBackup: null,
+                    githubTokenRejected: false,
+                  }));
+            }),
           ),
         ).pipe(streamStorage),
       Refresh: ({ target }) =>

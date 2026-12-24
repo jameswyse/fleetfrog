@@ -82,11 +82,12 @@ const Requests = Layer.mergeAll(
   InspectionRequests.layer,
 );
 
-const Library = LibraryUpkeep.layer.pipe(Layer.provideMerge(folderStorage));
+const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));
 
-export const StoredServices = Layer.merge(Requests, BucketBackups.layer).pipe(
-  Layer.provideMerge(Library),
+export const StoredServices = Requests.pipe(
+  Layer.provideMerge(LibraryUpkeep.layer),
   Layer.provideMerge(Fleet),
+  Layer.provideMerge(Files),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
 );
 

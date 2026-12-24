@@ -118,25 +118,6 @@
   --chart-5: light-dark(#761f91, #ab79f0);
   --chart-6: light-dark(#02686d, #16a099);
   --chart-rest: light-dark(#aeb6ae, #666e66);
-
-  --project-gray: light-dark(#4b5563, #9ca3af);
-  --project-red: light-dark(#dc2626, #f87171);
-  --project-orange: light-dark(#ea580c, #fb923c);
-  --project-amber: light-dark(#d97706, #fbbf24);
-  --project-yellow: light-dark(#ca8a04, #facc15);
-  --project-lime: light-dark(#65a30d, #a3e635);
-  --project-green: light-dark(#16a34a, #4ade80);
-  --project-emerald: light-dark(#059669, #34d399);
-  --project-teal: light-dark(#0d9488, #2dd4bf);
-  --project-cyan: light-dark(#0891b2, #22d3ee);
-  --project-sky: light-dark(#0284c7, #38bdf8);
-  --project-blue: light-dark(#2563eb, #60a5fa);
-  --project-indigo: light-dark(#4f46e5, #818cf8);
-  --project-violet: light-dark(#7c3aed, #a78bfa);
-  --project-purple: light-dark(#9333ea, #c084fc);
-  --project-fuchsia: light-dark(#c026d3, #e879f9);
-  --project-pink: light-dark(#db2777, #f472b6);
-  --project-rose: light-dark(#e11d48, #fb7185);
 }
 
 /* The roles follow the system, unless this browser chose a scheme in its preferences. */
@@ -476,35 +457,35 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 }
 
 [data-color="rose"] {
-  --group-color: var(--project-rose);
+  --group-color: light-dark(#e11d48, #fb7185);
 }
 
 [data-color="orange"] {
-  --group-color: var(--project-orange);
+  --group-color: light-dark(#ea580c, #fb923c);
 }
 
 [data-color="amber"] {
-  --group-color: var(--project-amber);
+  --group-color: light-dark(#d97706, #fbbf24);
 }
 
 [data-color="green"] {
-  --group-color: var(--project-green);
+  --group-color: light-dark(#16a34a, #4ade80);
 }
 
 [data-color="teal"] {
-  --group-color: var(--project-teal);
+  --group-color: light-dark(#0d9488, #2dd4bf);
 }
 
 [data-color="blue"] {
-  --group-color: var(--project-blue);
+  --group-color: light-dark(#2563eb, #60a5fa);
 }
 
 [data-color="violet"] {
-  --group-color: var(--project-violet);
+  --group-color: light-dark(#7c3aed, #a78bfa);
 }
 
 [data-color="pink"] {
-  --group-color: var(--project-pink);
+  --group-color: light-dark(#db2777, #f472b6);
 }
 
 #root:has([data-repository-open="fullscreen"]) {
