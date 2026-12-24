@@ -27,7 +27,7 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 
 ### Choose which disk Fleet shows
 
-On Linux, the agent reports every local disk and ZFS pool. On a Mac, it reports the startup disk. The machine's page lists them when there is more than one.
+On Linux, the agent reports every local disk that's mounted and every ZFS pool, apart from those used only to start the computer. On a Mac, it reports the startup disk. The machine's page lists them when there is more than one.
 
 Fleet adds a machine's disks together. To show the fullest disk or a particular one instead, change **Disk use** in the machine's settings. Fleet warns you about a disk that's nearly full whichever you choose.
 
