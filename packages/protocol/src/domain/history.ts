@@ -118,6 +118,15 @@ const matchCursor = Schema.String.check(
 export const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
 const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
 
+export const SessionSource = Schema.Struct({
+  session: SessionId,
+  title: Schema.NullOr(Schema.String),
+  tool: HistoryTool,
+  machine: Schema.String,
+  from: ordinal,
+});
+export type SessionSource = typeof SessionSource.Type;
+
 export const minSearchLength = 3;
 export const maxSearchLength = 4096;
 

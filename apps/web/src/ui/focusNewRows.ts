@@ -22,6 +22,7 @@ export const focusNewRows = Mount.make(
         const listeners = new AbortController();
         let list: HTMLElement | null = null;
         let last: HTMLElement | undefined;
+        let through: string | undefined;
 
         window.addEventListener(
           "click",
@@ -31,6 +32,7 @@ export const focusNewRows = Mount.make(
               last = [...(list?.querySelectorAll<HTMLElement>(rows) ?? [])].findLast(
                 (control) => !more.contains(control),
               );
+              through = last?.dataset.through;
             }
           },
           { capture: true, signal: listeners.signal },
@@ -47,8 +49,10 @@ export const focusNewRows = Mount.make(
 
           requestAnimationFrame(() => {
             if (document.activeElement === document.body) {
+              const lastGrew = last?.dataset.through !== through;
+
               const next =
-                firstRowAfter(last, clicked, rows) ??
+                (lastGrew ? last : firstRowAfter(last, clicked, rows)) ??
                 last ??
                 clicked.querySelector<HTMLElement>('input[type="search"]') ??
                 clicked;

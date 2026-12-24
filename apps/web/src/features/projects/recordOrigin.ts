@@ -5,8 +5,7 @@ import { machineName, sessionTitle } from "../sessions/sessionsView.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { ProjectId } from "@fleetfrog/protocol/domain/history";
-import type { RecordSource } from "@fleetfrog/protocol/projects";
+import type { ProjectId, SessionSource } from "@fleetfrog/protocol/domain/history";
 
 import type { ClientNames } from "./clientNames.ts";
 
@@ -19,12 +18,12 @@ export interface RecorderNames {
 }
 
 interface Recorder {
-  readonly source: RecordSource | null;
+  readonly source: SessionSource | null;
   readonly client: string | null;
 }
 
 const agentOnMachine = (
-  { tool, machine }: RecordSource,
+  { tool, machine }: SessionSource,
   { machines }: Pick<RecorderNames, "machines">,
 ) => `${agentNames[tool]} on ${machineName({ machines }, machine)}`;
 

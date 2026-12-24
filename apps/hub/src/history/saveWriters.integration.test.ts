@@ -126,6 +126,20 @@ for (const [text, written] of [
 }
 
 test(
+  "a link found from the text opens the last call that wrote it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { start, called, upload, record, settle, reader, project } = yield* recording;
+      yield* record();
+      yield* upload([start, called(-8, script({ title }), "Write"), called(0, program(title))]);
+      yield* settle;
+      const [saved] = yield* reader.client("ReadRecords", { projectId: project });
+      assert.equal(saved?.source?.from, 2);
+    }),
+  ),
+);
+
+test(
   "text that isn't a tool call from shortly before the save proves nothing",
   liveEffect(() =>
     Effect.gen(function* () {

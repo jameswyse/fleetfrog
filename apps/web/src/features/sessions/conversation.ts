@@ -127,9 +127,11 @@ export function conversationTurn<M>(
         const ordinal = ordinalOf(item);
 
         if (item.kind === "steps") {
-          return anchor(h, ordinal).children(
-            SessionSteps(h, { key: String(ordinal), props: { ...event, steps: item.steps } }),
-          );
+          return anchor(h, ordinal)
+            .attr("data-through", String(item.steps.at(-1)?.ordinal))
+            .children(
+              SessionSteps(h, { key: String(ordinal), props: { ...event, steps: item.steps } }),
+            );
         }
 
         if (item.kind === "compaction") {

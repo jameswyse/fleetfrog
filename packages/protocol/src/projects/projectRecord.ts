@@ -1,7 +1,6 @@
 import { Schema } from "effect";
 
-import { Count } from "../domain/count.ts";
-import { HistoryTool, SessionId } from "../domain/history.ts";
+import { SessionSource } from "../domain/history.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { LibraryVersion } from "../library/libraryItem.ts";
 import { Id } from "./projectFields.ts";
@@ -36,15 +35,6 @@ export type RecordReceipt = typeof RecordReceipt.Type;
 
 export const RecordTarget = Schema.Struct({ projectId: Id, recordId: Id });
 
-export const RecordSource = Schema.Struct({
-  session: SessionId,
-  title: Schema.NullOr(Schema.String),
-  tool: HistoryTool,
-  machine: Schema.String,
-  from: Count,
-});
-export type RecordSource = typeof RecordSource.Type;
-
 export const ProjectRecord = Schema.Struct({
   ...fields,
   recordId: Id,
@@ -54,6 +44,6 @@ export const ProjectRecord = Schema.Struct({
   confirmedAt: Schema.NullOr(Schema.String),
   replacedBy: Schema.NullOr(Id),
   library: Schema.NullOr(Schema.Struct({ ...LibraryVersion.fields, title: Schema.String })),
-  source: Schema.NullOr(RecordSource),
+  source: Schema.NullOr(SessionSource),
 });
 export type ProjectRecord = typeof ProjectRecord.Type;

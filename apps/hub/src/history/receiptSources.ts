@@ -75,7 +75,7 @@ export const receiptSource = Effect.fnUntraced(function* (
           h.fork_seen_at is null or ${at}>h.fork_seen_at as held_before,
           bool_or(e.record_receipts @> array[${key}]) as shown,
           coalesce(min(e.ordinal) filter (where e.record_receipts @> array[${key}]),
-            min(e.ordinal)) as ordinal,
+            max(e.ordinal)) as ordinal,
           bool_or(bool_or(e.record_receipts @> array[${key}])) over () as any_shown
         from history_events e join history_sessions h using(owner,session)
         where e.owner=${owner} and e.ordinal<h.events

@@ -230,7 +230,7 @@ const EventWindows = Html.component({
 
       return h.div
         .attr("tabindex", "-1")
-        .class("space-y-2 outline-none")
+        .class("space-y-2")
         .children(
           start > 0 &&
             Button(h, { size: "compact", onPress: Message.RequestedStart() }).children(
@@ -240,7 +240,7 @@ const EventWindows = Html.component({
           more._tag !== "End" &&
             h.div
               .key("more")
-              .onMount(focusNewRows({ rows: '[role="region"]' }))
+              .onMount(focusNewRows({ rows: ":scope > [role='region']" }))
               .children(
                 Button(h, {
                   size: "compact",

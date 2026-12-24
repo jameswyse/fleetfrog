@@ -81,9 +81,7 @@ export function MachineRepositories<M>(
                       .children(
                         h.span.class("block truncate font-semibold").children(repository.label),
                         h.span
-                          .class(
-                            "block font-mono text-xs wrap-anywhere text-ink-muted @min-[40rem]:truncate",
-                          )
+                          .class("block font-mono text-xs wrap-anywhere text-ink-muted")
                           .children(cell.primary.checkout.path),
                       ),
                   ),
