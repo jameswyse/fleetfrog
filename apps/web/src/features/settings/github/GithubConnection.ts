@@ -81,7 +81,7 @@ export const GithubConnection = Html.component({
             h.p
               .class("px-5 py-4 text-sm text-ink-muted")
               .children(
-                `From ${plural(onlyOwn, "public repository", "public repositories")} that ${login} can't push to, the hub adds only pull requests ${login} opened.`,
+                `From ${plural(onlyOwn, "public repository", "public repositories")} where ${login} isn't a collaborator, the hub adds only pull requests ${login} opened.`,
               ),
         ],
       }),

@@ -68,7 +68,7 @@ const waitAskedFor = Effect.fnUntraced(function* ({
     return Duration.millis(Math.max(reset - now.epochMilliseconds, 0));
   }
 
-  return status === 403 || status === 429 ? Duration.minutes(1) : null;
+  return status < 500 ? Duration.minutes(1) : null;
 });
 
 const ask = Effect.fn("GithubApi.ask")(

@@ -1,12 +1,11 @@
 import { DateTime } from "effect";
 
-import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
+import type { Checkout, GithubState } from "@fleetfrog/protocol/domain/checkout";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { PullRequestReading } from "@fleetfrog/protocol/domain/github";
 
-function addsTo(byHub: PullRequestReading | undefined, checkedAt: DateTime.Utc) {
-  return byHub === undefined || byHub.onlyOwn || DateTime.isGreaterThan(checkedAt, byHub.readAt);
-}
+const isNewer = (byMachine: GithubState, byHub: PullRequestReading | undefined) =>
+  byHub === undefined || DateTime.isGreaterThan(byMachine.checkedAt, byHub.readAt);
 
 export function githubSummary({ github: byHub, checkouts }: Repository) {
   const byMachines = checkouts
@@ -14,10 +13,12 @@ export function githubSummary({ github: byHub, checkouts }: Repository) {
     .toSorted((left, right) => DateTime.Order(left.checkedAt, right.checkedAt));
 
   const latest = byMachines.at(-1);
+  const newer = byMachines.filter((byMachine) => isNewer(byMachine, byHub));
+  const older = byHub?.onlyOwn ? byMachines.slice(0, byMachines.length - newer.length) : [];
 
   const open = new Map(
-    [byHub, ...byMachines.filter(({ checkedAt }) => addsTo(byHub, checkedAt))].flatMap((source) =>
-      (source?.pullRequests ?? []).map((pull) => [pull.number, pull] as const),
+    [...older, ...(byHub === undefined ? [] : [byHub]), ...newer].flatMap(({ pullRequests }) =>
+      pullRequests.map((pull) => [pull.number, pull] as const),
     ),
   );
 
@@ -35,13 +36,16 @@ export function pullRequestFor(
 ) {
   const byMachine = github?.pullRequests.find((pull) => pull.branch === branch);
 
-  if (byMachine !== undefined && github !== null && addsTo(byHub, github.checkedAt)) {
+  if (github === null || byMachine === undefined) {
+    return byHub?.pullRequests.find((pull) => pull.branch === branch) ?? null;
+  }
+
+  if (isNewer(github, byHub)) {
     return byMachine;
   }
 
   return (
-    byHub?.pullRequests.find(({ number }) => number === byMachine?.number) ??
-    byHub?.pullRequests.find((pull) => pull.branch === branch) ??
-    null
+    byHub?.pullRequests.find(({ number }) => number === byMachine.number) ??
+    (byHub?.onlyOwn ? byMachine : null)
   );
 }

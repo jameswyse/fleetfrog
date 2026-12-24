@@ -64,11 +64,10 @@ test("one that closed since a machine looked is gone, and one opened since the h
   );
 });
 
-test("a machine's pull requests stay where the hub reads only the ones its account opened", () => {
-  assert.deepEqual(shown(byHub([pull(2, "Own")], true), checked(5, pull(1, "Someone else's"))), [
-    "2 Own",
-    "1 Someone else's",
-  ]);
+test("where the hub reads only its account's own, a machine's others stay and the newer copy of a shared one shows", () => {
+  const older = checked(5, pull(1, "Someone else's"), pull(2, "Old"));
+
+  assert.deepEqual(shown(byHub([pull(2, "New")], true), older), ["2 New", "1 Someone else's"]);
 });
 
 test("without the hub, what the machines found shows as before", () => {
@@ -90,6 +89,8 @@ test("a cell counts the pull request its branch has now, whether or not its mach
 
   assert.equal(counted(before), 1);
   assert.equal(counted(before, byHub([])), 0);
+  assert.equal(counted(before, byHub([], true)), 1);
+  assert.equal(counted(before, byHub([pull(2, "Theirs", "current")])), 0);
   assert.equal(counted(withoutGithub), 0);
   assert.equal(counted(withoutGithub, byHub([pull(1, "Mine", "current")])), 1);
 });

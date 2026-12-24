@@ -202,7 +202,7 @@ test(
     Effect.gen(function* () {
       const paths = Array.from({ length: 45 }, (_, index) => `orchard/tree-${index}`);
       const { answerReadsWith, open, readings, requests, settled } = yield* setUp(paths);
-      answerReadsWith(() => new Response("{}", { status: 429 }));
+      answerReadsWith(() => Response.json({ errors: [{ message: "Secondary rate limit" }] }));
       yield* open;
       assert.equal((yield* settled(1)).failure?.reason, "RateLimited");
       assert.equal(requests.length, 1);
