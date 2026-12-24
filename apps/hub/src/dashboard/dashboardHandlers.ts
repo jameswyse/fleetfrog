@@ -1,6 +1,7 @@
 import { Layer } from "effect";
 
 import { BackupHandlers } from "../backups/backupHandlers.ts";
+import { GithubHandlers } from "../github/githubHandlers.ts";
 import { LibrarySettingsHandlers } from "../library/librarySettingsHandlers.ts";
 import { AccountHandlers } from "./accountHandlers.ts";
 import { ActivityHandlers } from "./activityHandlers.ts";
@@ -16,4 +17,5 @@ export const DashboardHandlers = Layer.mergeAll(
   AuthenticationHandlers,
   LibrarySettingsHandlers,
   BackupHandlers,
+  GithubHandlers,
 );

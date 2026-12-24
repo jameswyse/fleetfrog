@@ -495,9 +495,19 @@ test(
 
       const machine = randomUUID().toUpperCase();
 
-      for (const tool of ["history-sessions", "history-usage", "library-search"]) {
+      for (const tool of [
+        "history-sessions",
+        "history-usage",
+        "history-activity",
+        "library-search",
+      ]) {
         assert.match(yield* refusal(tool, { machine }), /machine: .*lowercase/);
       }
+
+      const turnsByTool = { count: "turns", by: "tool", program: "git" };
+      const refusedTurns = yield* refusal("history-activity", turnsByTool);
+      assert.match(refusedTurns, /by: Expected/);
+      assert.match(refusedTurns, /program: Not an argument/);
 
       assert.match(yield* refusal("read", { projectId: "private" }), /projectId: .*UUID/);
       assert.match(yield* refusal("read", {}), /projectId: Required/);

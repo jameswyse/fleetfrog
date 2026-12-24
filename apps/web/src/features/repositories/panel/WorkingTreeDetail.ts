@@ -5,6 +5,7 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { clonePath } from "@fleetfrog/protocol/domain/checkout";
 
+import { pullRequestFor } from "../githubSummary.ts";
 import { CheckoutActions } from "./CheckoutActions.ts";
 import { CountPill, sectionTitleClass } from "./ListSection.ts";
 import { Fact, Facts } from "./PanelSection.ts";
@@ -187,9 +188,7 @@ export function WorkingTreeDetail<M>(
   const head = git?.head ?? null;
 
   const pullRequest =
-    head?._tag === "Branch"
-      ? (checkout.github?.pullRequests.find(({ branch }) => branch === head.name) ?? null)
-      : null;
+    head?._tag === "Branch" ? pullRequestFor(repository.github, checkout, head.name) : null;
 
   const files: ReadonlyArray<{ readonly path: string; readonly file: ChangedFile | null }> =
     git === null

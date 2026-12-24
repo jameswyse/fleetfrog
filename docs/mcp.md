@@ -70,6 +70,7 @@ Ask in your own words, such as:
 - "What did we decide about the checkout page?"
 - "Fix the top three problems in this project."
 - "Save that report to the Library and show it to me."
+- "Which commands fail most, and is it getting better?"
 - "Which machine has the most free disk space?"
 - "Which repos have changes I haven't committed?"
 
@@ -89,6 +90,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `report-problem`, `problems`, `fix-problem`           | Report, list and fix problems                             |
 | `history-sessions`, `history-search`                  | Find sessions, and find text in them                      |
 | `history-session`, `history-timeline`                 | Read a session, and see which prompts were slow or costly |
+| `history-activity`                                    | Counts what failed, was denied or repeated                |
 | `history-usage`, `plan-limits`                        | Show usage and plan limits                                |
 | `machines`, `repos`                                   | List your machines, and copies of repos with local work   |
 | `library-search`, `library-read`, `library-show`      | Find, read and show Library items                         |

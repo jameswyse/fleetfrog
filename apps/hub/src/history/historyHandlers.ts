@@ -12,6 +12,7 @@ import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
+import { readActivity } from "./activity/readActivity.ts";
 import { readRecentSessions, readSessionCounts, readSessions } from "./listSessions.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { moveSession, purgeCount, purgeSession, collectionCounts } from "./manageHistory.ts";
@@ -36,6 +37,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const sql = yield* SqlClient.SqlClient;
     const agents = yield* AgentSessions;
     const timeZones = yield* databaseTimeZones;
+    const knownTimeZone = (name: string) => Cache.get(timeZones, name).pipe(rpcStorage);
 
     const read = <A, E>(run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>) =>
       sql
@@ -79,9 +81,14 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       PromptSteps: (input) => read((reader) => readPromptSteps(reader, input)),
       Timeline: (input) => read((reader) => readTimeline(reader, input)),
       Usage: (input) =>
-        Cache.get(timeZones, input.timeZone).pipe(
-          rpcStorage,
+        knownTimeZone(input.timeZone).pipe(
           Effect.flatMap((timeZone) => read((reader) => readUsage(reader, { ...input, timeZone }))),
+        ),
+      Activity: (input) =>
+        knownTimeZone(input.timeZone).pipe(
+          Effect.flatMap((timeZone) =>
+            read((reader) => readActivity(reader, { ...input, timeZone })),
+          ),
         ),
       Search: (input) => read((reader) => searchHistory(reader, input)),
       SessionMatches: (input) => read((reader) => findMatches(reader, input)),

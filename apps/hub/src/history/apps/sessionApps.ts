@@ -54,7 +54,7 @@ export const appToolNames = offeredTools.map(({ name }) => name);
 export const scriptTool = "exec";
 export const scriptedAppCall = `(${offeredTools.map(({ scriptedName }) => scriptedName).join("|")})\\s*\\(`;
 
-const stringOrComment =
+export const stringOrComment =
   /"(?:[^"\\\n]|\\.)*"?|'(?:[^'\\\n]|\\.)*'?|`(?:[^`\\]|\\[^])*`?|\/\/.*|\/\*(?:[^]*?\*\/|[^]*)/g;
 
 interface RecordedCall {

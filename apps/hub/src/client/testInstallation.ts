@@ -37,6 +37,8 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo } from "../demo/demoWorld.ts";
+import { keepReadingGithub } from "../github/keepReadingGithub.ts";
+import { CallPreparer } from "../history/activity/callPreparer.ts";
 import { CopyFinder } from "../history/copies/copyFinder.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { SaveWriters } from "../history/saveWriters.ts";
@@ -244,6 +246,7 @@ function* serveInstallation(
     url,
     database,
     sql: Context.get(context, SqlClient.SqlClient),
+    keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
     grant,
     setSessionAccess,
     rpc,
@@ -262,6 +265,7 @@ function* serveInstallation(
     libraryUpkeep: Context.get(context, LibraryUpkeep),
     history: Context.get(context, HistoryIngest),
     describer: Context.get(context, SessionDescriber),
+    callPreparer: Context.get(context, CallPreparer),
     copyFinder: Context.get(context, CopyFinder),
     saveWriters: Context.get(context, SaveWriters),
     usageCounter: Context.get(context, UsageCounter),

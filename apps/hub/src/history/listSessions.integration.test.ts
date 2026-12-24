@@ -422,6 +422,37 @@ test(
 );
 
 test(
+  "a search cut short by its time limit keeps what it covered and says how far back it got",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, database, account } = yield* sessionLibrary;
+
+      const quiet = Array.makeBy(100, () => ({
+        at: "2026-09-05T00:00:00Z",
+        events: [say("Prune")],
+      }));
+
+      yield* record(quiet);
+      yield* record([
+        { at: "2026-09-01T00:00:00Z", events: [say(`aab ${"a".repeat(1_000_000)}`)] },
+      ]);
+      const reader = { owner: account, projects: "all" } as const;
+
+      const search = Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const clock = yield* secondsEachRead(4);
+
+        return yield* sql
+          .withTransaction(readSessions(reader, { text: `${"a".repeat(4000)}b` }))
+          .pipe(Effect.provideService(Clock.Clock, clock));
+      }).pipe(Effect.provide(database));
+
+      assert.match(yield* search, { sessions: [], searchedTo: "2026-09-05T00:00:00.000Z" });
+    }),
+  ),
+);
+
+test(
   "a search reads neither the other texts in the sessions it covers nor the phrase's matches elsewhere",
   liveEffect(() =>
     Effect.gen(function* () {

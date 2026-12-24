@@ -8,6 +8,7 @@ import type { Statement } from "effect/sql";
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const snippetMargin = 80;
+const longestStatement = "10s";
 const hasTrigram = /[\p{L}\p{N}]{3}|[^\p{L}\p{N}][\p{L}\p{N}]|[\p{L}\p{N}]{2}[^\p{L}\p{N}]/u;
 
 export function hasPhrase(sql: SqlClient.SqlClient, body: Statement.Fragment, text: string) {
@@ -62,11 +63,36 @@ export const withoutWorkers = Effect.fnUntraced(function* <A, E, R>(read: Effect
   return found;
 });
 
+function setTimeLimit(sql: SqlClient.SqlClient, limit: string) {
+  return sql`set_config('statement_timeout',${limit},true)`;
+}
+
+export const limitReads = Effect.fnUntraced(function* (millis: number) {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`select ${setTimeLimit(sql, `${millis}ms`)}`;
+});
+
+export const withLimitedReads = Effect.fnUntraced(function* <A, E, R>(
+  read: Effect.Effect<A, E, R>,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql.withTransaction(
+    Effect.gen(function* () {
+      const found = yield* read;
+      yield* sql`select ${setTimeLimit(sql, longestStatement)}`;
+
+      return found;
+    }),
+  );
+});
+
 export const runSearch = Effect.fnUntraced(function* <A>(
   search: Effect.Effect<A, StorageError, SqlClient.SqlClient>,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* sql`select set_config('statement_timeout','10s',true),
+  yield* sql`select ${setTimeLimit(sql, longestStatement)},
     set_config('plan_cache_mode','force_custom_plan',true),
     set_config('work_mem','2MB',true),
     set_config('min_parallel_table_scan_size','0',true),

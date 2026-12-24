@@ -1,5 +1,5 @@
 import { DateTime, Duration } from "effect";
-import { CloudOff, Download, RefreshCw, TriangleAlert } from "lucide";
+import { CloudOff, DatabaseBackup, Download, RefreshCw, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
@@ -31,7 +31,17 @@ export interface ReleaseNotice extends Notice {
   readonly version: string;
 }
 
-export type FleetNotice = MachinesNotice | ReleaseNotice;
+export interface BackupNotice extends Notice {
+  readonly kind: "backup";
+  readonly href: string;
+}
+
+export interface GithubNotice extends Notice {
+  readonly kind: "github";
+  readonly href: string;
+}
+
+export type FleetNotice = MachinesNotice | BackupNotice | GithubNotice | ReleaseNotice;
 
 const offlineGrace = Duration.toMillis("5 minutes");
 
@@ -47,7 +57,7 @@ function offlineForAWhile(machine: Machine, now: number) {
 }
 
 export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNotice> {
-  const { hubVersion, newerVersion, machines } = fleet;
+  const { hubVersion, newerVersion, failedBackup, githubTokenRejected, machines } = fleet;
 
   const about = (
     concerned: ReadonlyArray<Machine>,
@@ -117,6 +127,19 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       several: `${plural(disks.length, "machine")} have a nearly full disk`,
       filter: "attention",
     }),
+    ...(failedBackup === null
+      ? []
+      : [
+          {
+            kind: "backup" as const,
+            tone: "danger" as const,
+            icon: DatabaseBackup,
+            label: "Backup failed",
+            title: "The last backup failed",
+            detail: failedBackup.reason,
+            href: AppRoute.BackupSettings.href(),
+          },
+        ]),
     ...about(failed, {
       kind: "failedUpdates",
       tone: "danger",
@@ -127,6 +150,19 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       tab: "settings",
       filter: "attention",
     }),
+    ...(githubTokenRejected
+      ? [
+          {
+            kind: "github" as const,
+            tone: "danger" as const,
+            icon: TriangleAlert,
+            label: "GitHub token not accepted",
+            title: "GitHub doesn't accept the token",
+            detail: "Pull requests may be out of date until you replace it.",
+            href: AppRoute.GithubSettings.href(),
+          },
+        ]
+      : []),
     ...about(offline, {
       kind: "offline",
       tone: "changes",

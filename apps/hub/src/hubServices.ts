@@ -18,6 +18,9 @@ import { BucketBackups } from "./backups/bucketBackups.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
+import { GithubReadings } from "./github/githubReadings.ts";
+import { GithubStore } from "./github/githubStore.ts";
+import { CallPreparer } from "./history/activity/callPreparer.ts";
 import { CopyFinder } from "./history/copies/copyFinder.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
 import { SaveWriters } from "./history/saveWriters.ts";
@@ -49,6 +52,7 @@ const Stores = Layer.mergeAll(
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,
   BackupStore.layer,
+  GithubStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -63,6 +67,7 @@ const Pairing = PairingOffers.layer.pipe(Layer.provideMerge(AgentCertificate.lay
 const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
   Layer.provide(ReleaseCheck.layer),
+  Layer.provideMerge(GithubReadings.layer),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(DashboardPresence.layer),
 );
@@ -71,6 +76,7 @@ const Requests = Layer.mergeAll(
   HistoryIngest.layer,
   SessionDescriber.layer,
   CopyFinder.layer,
+  CallPreparer.layer,
   SaveWriters.layer,
   UsageCounter.layer,
   ActionDispatcher.layer,
@@ -78,11 +84,12 @@ const Requests = Layer.mergeAll(
   InspectionRequests.layer,
 );
 
-const Library = LibraryUpkeep.layer.pipe(Layer.provideMerge(folderStorage));
+const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));
 
-export const StoredServices = Layer.merge(Requests, BucketBackups.layer).pipe(
-  Layer.provideMerge(Library),
+export const StoredServices = Requests.pipe(
+  Layer.provideMerge(LibraryUpkeep.layer),
   Layer.provideMerge(Fleet),
+  Layer.provideMerge(Files),
   Layer.provideMerge(Layer.mergeAll(Stores, Auth, Pairing)),
 );
 
