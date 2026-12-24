@@ -21,6 +21,7 @@ import {
 import { openedFrom } from "../projects/openedFrom.ts";
 import { numbered } from "./eventPlace.ts";
 import { highlighted, nearMatch } from "./highlighted.ts";
+import { otherProviders } from "./otherProviders.ts";
 import { shortDate } from "./sessionDates.ts";
 import { lengthOf } from "./sessionQueries.ts";
 import {
@@ -57,7 +58,7 @@ export const sessionNameWidth = "@machines:min-w-53 @machines:grow @machines:bas
 export const sessionColumnWidths = {
   project: "@machines:basis-40 ",
   machine: "@machines:basis-32 ",
-  agent: "@machines:basis-29 @machines:shrink-0 ",
+  agent: "@machines:basis-40 @machines:shrink-0 ",
   prompts: "@machines:basis-14 @machines:shrink-0 ",
   active: "@machines:basis-30 @machines:shrink-0 ",
   started: "@machines:basis-20 @machines:shrink-0 ",
@@ -266,6 +267,7 @@ export function sessionLink<M>(
         .children(
           AgentIcon(h, item.tool),
           h.span.class("truncate").children(agentNames[item.tool]),
+          match === undefined && otherProviders(h, item),
         ),
     prompts: () =>
       h.span

@@ -414,7 +414,7 @@ export const operations = [
         }),
       }).pipe(
         requestResult,
-        Effect.map(({ session: { numbering, ...about }, ...page }) => ({
+        Effect.map(({ session: { numbering, startedTools: _, ...about }, ...page }) => ({
           ...page,
           session: about,
           events: page.events.map((event) =>

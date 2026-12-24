@@ -82,6 +82,7 @@ export function listed(
     subagent: null,
     startedBy: null,
     started: 0,
+    startedTools: [],
     prompts: 2,
     worked: 840_000,
     ...changes,
@@ -91,7 +92,13 @@ export function listed(
 const pumpTitle = "Which pump suits the orchard?";
 
 const sessions = [
-  listed({ session: pumpSession, title: pumpTitle, project: orchard, started: 1 }),
+  listed({
+    session: pumpSession,
+    title: pumpTitle,
+    project: orchard,
+    started: 1,
+    startedTools: ["codex"],
+  }),
   listed({
     session: lidSession,
     title: "Print a lid",
@@ -104,10 +111,12 @@ const sessions = [
     project: orchard,
     startedBy: { kind: "app", session: pumpSession, title: pumpTitle },
     started: 1,
+    startedTools: ["claude-code"],
   }),
   listed({
     session: stockSession,
     title: "Check the stock",
+    tool: "claude-code",
     project: orchard,
     startedBy: { kind: "subagent", session: valveSession, title: "Compare the valves" },
   }),
@@ -719,7 +728,17 @@ export const makeTestHub = Effect.fnUntraced(function* (
           items
             .filter(({ startedBy }) => startedBy?.session === session)
             .map(
-              ({ session: id, startedBy, title, tool, machine, startedAt, activeAt, started }) => ({
+              ({
+                session: id,
+                startedBy,
+                title,
+                tool,
+                machine,
+                startedAt,
+                activeAt,
+                started,
+                startedTools,
+              }) => ({
                 session: id,
                 kind: startedBy?.kind ?? "app",
                 title,
@@ -728,6 +747,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
                 startedAt,
                 activeAt,
                 started,
+                startedTools,
                 cost: null,
               }),
             ),

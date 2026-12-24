@@ -28,7 +28,9 @@ test(
       yield* follow(link("Sessions 1"));
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=sessions`);
       yield* play.expect(row(/^This session Codex on Studio/)).toExist();
-      yield* play.expect(row(/^Compare the valves .*Codex on Studio/)).toExist();
+      yield* play
+        .expect(row(/^Compare the valves .*Codex\s+Also used Claude Code on Studio/))
+        .toExist();
 
       const asked = hub.requests.slice(before).map(({ tag }) => tag);
       assert(!asked.includes("Conversation"));
@@ -40,7 +42,7 @@ test(
 
       yield* follow(link("+1 session started by Compare the valves"));
       assert.equal(address(), `/sessions/${valveSession}?view=sessions`);
-      yield* play.expect(row(/^Check the stock .*Codex subagent on Studio/)).toExist();
+      yield* play.expect(row(/^Check the stock .*Claude Code subagent on Studio/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
