@@ -10,7 +10,9 @@ import { isoTime, startedCount } from "../sessionHeader.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { costOf } from "./runTotals.ts";
 
-import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
+import type { Statement } from "effect/sql";
+
+import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 
 import type { HistoryReader } from "../visibleHistory.ts";
 
@@ -27,13 +29,9 @@ const decodeStarted = Schema.decodeUnknownEffect(
 
 export const readStartedSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  session: typeof SessionId.Type,
+  starters: Statement.Fragment,
 ) {
   const sql = yield* SqlClient.SqlClient;
-  yield* openSession(reader, session);
-
-  const starters = sql`(select ${conversationSessions(sql, reader, "x")}
-    from retained_history_sessions x where x.owner=${reader.owner} and x.session=${session})::uuid[]`;
 
   const started = sql`s.starter=any(${starters}) and not ${isEarlierCopy(sql, reader, "s")}`;
 
@@ -57,7 +55,14 @@ export const readStartedTotals = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { session }: HistoryRead["StartedTotals"],
 ) {
-  const started = yield* readStartedSessions(reader, session);
+  const sql = yield* SqlClient.SqlClient;
+  yield* openSession(reader, session);
+
+  const started = yield* readStartedSessions(
+    reader,
+    sql`(select ${conversationSessions(sql, reader, "x")}
+      from retained_history_sessions x where x.owner=${reader.owner} and x.session=${session})::uuid[]`,
+  );
 
   return started.map(({ known, complete, tokens: _, ...run }): StartedTotals[number] => ({
     ...run,

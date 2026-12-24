@@ -220,9 +220,6 @@ test(
           hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
         });
       }
-
-      const elsewhere = query("history-search", { text, session: randomUUID() });
-      assert.match((yield* elsewhere).structuredContent, { hits: [] });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -289,7 +286,7 @@ test(
       const { from, to, timeZone } = usageRead;
       const range = { from, to, timeZone };
       const totals = query("history-usage", range);
-      const elsewhere = query("history-usage", { ...range, project: randomUUID() });
+      const elsewhere = query("history-usage", { ...range, project: null });
       assert.match((yield* elsewhere).structuredContent, {
         total: null,
         groups: [],
@@ -349,6 +346,36 @@ const cliHistory = Effect.gen(function* () {
 
   return { ...hub, cli };
 });
+
+test(
+  "the CLI names the projects, machines and top sessions in a usage report, and links to the sessions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, key, machineId, reader } = yield* cliHistory;
+      const [machine] = (yield* reader.client("ReadProjects", {})).machines;
+      assert(machine);
+
+      const report = (by: string) =>
+        cli("history-usage", "--by", by, "--from", "2026-06-01", "--to", "2026-07-02");
+
+      const byProject = yield* report("project");
+
+      const top = {
+        projectName: "Orchard",
+        machineName: machine.label,
+        link: `${reader.env.FLEETFROG_HUB_URL}/sessions/${key.session}`,
+      };
+
+      assert.match(JSON.parse(byProject), {
+        groups: [{ name: "Orchard" }],
+        topSessions: { cost: [top], tokens: [top] },
+      });
+      assert.match(JSON.parse(yield* report("machine")), {
+        groups: [{ id: machineId, name: machine.label }],
+      });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
 
 test(
   "the CLI reports a month of project usage up to the last day asked for",

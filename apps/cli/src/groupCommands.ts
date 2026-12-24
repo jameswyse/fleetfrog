@@ -1,0 +1,55 @@
+import { Array } from "effect";
+import { Command } from "effect/cli";
+
+import type { operations } from "@fleetfrog/client-tools/operations";
+
+type CommandName =
+  | (typeof operations)[number]["name"]
+  | "library-save"
+  | "library-download"
+  | "mcp";
+
+type Group = "Projects" | "Machines" | "Sessions and usage" | "Library" | "Agents";
+
+const summaries: Record<CommandName, readonly [Group, string]> = {
+  list: ["Projects", "List projects, machines and repository keys"],
+  locate: ["Projects", "Find the project for a folder, Git remote or Jira issue"],
+  read: ["Projects", "Show a project's repositories, their copies and its references"],
+  record: ["Projects", "Record a decision or result"],
+  problems: ["Projects", "List problems reported in a project"],
+  "report-problem": ["Projects", "Report a problem you had to work around"],
+  "fix-problem": ["Projects", "Mark a problem as fixed"],
+  create: ["Projects", "Create a project"],
+  rename: ["Projects", "Rename a project"],
+  link: ["Projects", "Link a repository to a project"],
+  correct: ["Projects", "Change a repository link"],
+  unlink: ["Projects", "Remove a repository link"],
+  "add-reference": ["Projects", "Add a folder, Jira board, Sentry project or AWS account"],
+  "edit-reference": ["Projects", "Replace a reference"],
+  "remove-reference": ["Projects", "Remove a reference"],
+  machines: ["Machines", "Show each machine's hardware, features and latest readings"],
+  repos: ["Machines", "Show the repositories with uncommitted or unpushed work"],
+  "history-sessions": ["Sessions and usage", "Find earlier sessions"],
+  "history-search": ["Sessions and usage", "Find each message or tool call with a phrase in it"],
+  "history-session": ["Sessions and usage", "Read a session"],
+  "history-timeline": ["Sessions and usage", "Show what each prompt in a session cost"],
+  "history-usage": ["Sessions and usage", "Show tokens and cost between two days"],
+  "plan-limits": ["Sessions and usage", "Show how much of each agent's plan is used"],
+  "library-search": ["Library", "Find saved files"],
+  "library-read": ["Library", "Read a saved item"],
+  "library-save": ["Library", "Save files or a folder"],
+  "library-download": ["Library", "Download a saved item's files"],
+  guide: ["Agents", "Read how agents should use FleetFrog"],
+  mcp: ["Agents", "Start the MCP server on standard input and output"],
+};
+
+export const summarize = <Name extends CommandName, Input, ContextInput, E, R>(
+  command: Command.Command<Name, Input, ContextInput, E, R>,
+) => command.pipe(Command.withShortDescription(summaries[command.name][1]));
+
+export const groupCommands = <C extends Command.Command.Any & { readonly name: CommandName }>(
+  commands: readonly C[],
+) =>
+  Object.entries(Array.groupBy(commands, ({ name }) => summaries[name][0])).map(
+    ([group, members]) => ({ group, commands: members }),
+  );

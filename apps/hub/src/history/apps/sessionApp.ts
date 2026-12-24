@@ -18,6 +18,8 @@ export interface AppFacts {
 export interface SessionApp {
   readonly server: string;
   readonly tools: readonly string[];
+  readonly notes: readonly RegExp[];
+  readonly sentByAgent: readonly RegExp[];
   readonly unwrap: (prompt: string) => AppPrompt | null;
   readonly readCall: (call: AppCall) => AppFacts;
 }

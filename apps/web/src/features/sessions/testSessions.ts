@@ -472,6 +472,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       Guide: unexpected,
       ReadMachines: unexpected,
+      ReadRepositories: unexpected,
       WatchProjects: () =>
         Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(
           Stream.concat(Stream.never),

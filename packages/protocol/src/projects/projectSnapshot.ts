@@ -1,8 +1,9 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 
 import { MachineFeatures } from "../domain/machineFeature.ts";
 import { Id, Name, Revision, link } from "./projectFields.ts";
 import { ProjectReference } from "./projectReference.ts";
+import { WorkingState } from "./workingState.ts";
 
 export const ProjectCopy = Schema.Struct({
   machineId: Id,
@@ -13,8 +14,16 @@ export const ProjectCopy = Schema.Struct({
   online: Schema.Boolean,
   archived: Schema.Boolean,
   observedAt: Schema.String,
+  state: Schema.NullOr(WorkingState),
 });
 export type ProjectCopy = typeof ProjectCopy.Type;
+
+export const RepositoryCopies = Schema.Struct({
+  key: Schema.String,
+  label: Schema.String,
+  copies: Schema.Array(ProjectCopy),
+});
+export type RepositoryCopies = typeof RepositoryCopies.Type;
 
 export const SavedLink = Schema.Struct({ ...link, revision: Revision });
 
@@ -38,6 +47,6 @@ export const ProjectSnapshot = Schema.Struct({
   machines: Schema.Array(
     Schema.Struct({ machineId: Id, label: Schema.String, features: MachineFeatures }),
   ),
-  repositories: Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String })),
+  repositories: Schema.Array(RepositoryCopies.mapFields(Struct.omit(["copies"]))),
 });
 export type ProjectSnapshot = typeof ProjectSnapshot.Type;

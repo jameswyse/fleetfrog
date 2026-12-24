@@ -107,18 +107,24 @@ const priceResponses = Effect.fnUntraced(function* (
   const position = new Map(counted.map((response, index) => [response, index]));
   const costs = yield* responseCosts(counted, (response) => position.get(response) ?? 0);
 
-  return responses.map((response) => {
-    const index = position.get(response);
-    const cost = index === undefined ? ("elsewhere" as const) : (costs.get(index) ?? unpriced);
+  const priced = new Map(
+    counted.map((response, index) => [
+      response.key,
+      { reported: response, cost: costs.get(index) ?? unpriced },
+    ]),
+  );
 
-    return { response, cost };
-  });
+  return responses.map((response) => ({
+    response,
+    ...(priced.get(response.key) ?? { reported: response, cost: "elsewhere" as const }),
+  }));
 });
 
 type PricedResponse = Effect.Success<ReturnType<typeof priceResponses>>[number];
 
-function reportedResponse({ response, cost }: PricedResponse): ReportedResponse {
-  const { reply, model: name, input, cacheRead, cacheWrite, output } = response;
+function reportedResponse({ response, reported, cost }: PricedResponse): ReportedResponse {
+  const { reply } = response;
+  const { model: name, input, cacheRead, cacheWrite, output } = reported;
   const cached = cacheRead ?? 0;
 
   return {
@@ -181,8 +187,8 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       );
 
       const cost = addCosts(
-        (responses.get(run) ?? []).flatMap((response) =>
-          response.cost === "elsewhere" ? [] : [response.cost],
+        (responses.get(run) ?? []).flatMap(({ response, reported, cost: spent }) =>
+          spent === "elsewhere" || reported !== response ? [] : [spent],
         ),
       );
 

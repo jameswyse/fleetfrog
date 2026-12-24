@@ -89,6 +89,19 @@ export function placeRuns(
   return { prompts: own, started };
 }
 
+export function copiedRuns(
+  copy: FamilySession,
+  prompts: readonly PromptEvent[],
+  latest: readonly Run[],
+) {
+  const sameTime = new Map(latest.map((run) => [run.at, run]));
+
+  return ownRuns(copy, prompts, undefined).map(({ from, at }) => ({
+    from,
+    run: at === null ? undefined : sameTime.get(at),
+  }));
+}
+
 export function promptOf(run: Run): Run {
   return run.host ? promptOf(run.host) : run;
 }

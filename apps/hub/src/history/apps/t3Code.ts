@@ -51,6 +51,8 @@ function onlyThread(tool: string, result: string) {
 export const t3Code: SessionApp = {
   server: "t3-code",
   tools: [...threadIn.keys()],
+  notes: [agentNote, delegatedRole, scheduleNote],
+  sentByAgent: [agentNote, delegatedRole],
   unwrap: (prompt) => {
     const [note = "", thread = null] = agentNote.exec(prompt) ?? [];
     const message = prompt.slice(note.length);

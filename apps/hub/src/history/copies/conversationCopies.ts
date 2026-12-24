@@ -6,6 +6,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { containsText } from "../searchText.ts";
 import { readableBy } from "../visibleHistory.ts";
 
+import type { Said } from "../saidBy.ts";
 import type { HistoryReader } from "../visibleHistory.ts";
 
 type Sql = SqlClient.SqlClient;
@@ -54,14 +55,16 @@ export function inNoLaterCopy(sql: Sql, reader: HistoryReader) {
   )`;
 }
 
-export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string) {
+export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string, said: Said) {
+  const matches = sql`${containsText(sql, text, "f")} and ${said.events("f")}`;
+
   return sql`not exists(
       select 1 from history_events f
-      where f.owner=s.owner and f.session=s.copy_of and ${containsText(sql, text, "f")}
+      where f.owner=s.owner and f.session=s.copy_of and ${matches}
     )
     and not exists(
       select 1 from retained_history_sessions other cross join history_events f
-      where ${isLaterCopy(sql, reader)} and ${containsText(sql, text, "f")}
+      where ${isLaterCopy(sql, reader)} and ${matches}
     )`;
 }
 

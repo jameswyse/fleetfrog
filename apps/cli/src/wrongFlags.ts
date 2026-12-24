@@ -50,4 +50,12 @@ function problemsIn(error: CliError.CliError): readonly Problem[] {
   }
 }
 
-export const wrongFlags = (error: CliError.CliError) => invalid(problemsIn(error));
+export function wrongFlags(error: CliError.CliError) {
+  const problems = problemsIn(error);
+
+  return invalid(
+    problems.some(({ argument }) => argument === null)
+      ? problems
+      : [...problems, general("Run the command with --help to see its flags")],
+  );
+}

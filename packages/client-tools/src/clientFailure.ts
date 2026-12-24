@@ -45,6 +45,10 @@ export class Unavailable extends Schema.TaggedError<
   Unavailable,
   { readonly brand: unique symbol }
 >()("Unavailable", {}) {}
+export class NoAnswer extends Schema.TaggedError<NoAnswer, { readonly brand: unique symbol }>()(
+  "NoAnswer",
+  { hub: Schema.String },
+) {}
 export class Rejected extends Schema.TaggedError<Rejected, { readonly brand: unique symbol }>()(
   "Rejected",
   {
@@ -108,6 +112,7 @@ export type ClientFailure =
   | ProblemConflict
   | Configuration
   | Unavailable
+  | NoAnswer
   | Conflict
   | Denied
   | SearchTimeout
@@ -125,15 +130,14 @@ export type ClientFailure =
 const messages = {
   Invalid: "Check the arguments against the command or tool description.",
   Configuration:
-    "Set FLEETFROG_HUB_URL to the hub origin and FLEETFROG_PROJECTS_TOKEN to a client grant.",
+    "Set FLEETFROG_HUB_URL to your hub's address, such as https://hub.example.com, and FLEETFROG_PROJECTS_TOKEN to a token you create in Settings › Clients.",
   Conflict:
     "Check current records with locate. Replace only a current record of the same kind and use a fresh command ID for each change.",
   ProblemConflict:
     "That problem isn't in this project, it's already closed and can't be marked as fixed, or this command ID was used for a different change. Check it with problems, and use a fresh command ID for each change.",
-  PlanLimitsDenied:
-    "Access denied. Plan limits require a token that can read sessions in all projects.",
+  PlanLimitsDenied: "Plan limits need a token that can read sessions in all projects.",
   Denied:
-    "Access denied. In Settings › Clients, check the projects this token covers and whether it can make changes or read sessions.",
+    "Not found, or this token doesn't have access. Check any ID you gave, then what the token can do in Settings › Clients.",
   SearchTimeout: "That search took too long. Try a longer or less common phrase.",
   LibraryChecksumNeeded: "Give the SHA-256 checksum of every file.",
   LibraryFileMissing:
@@ -215,6 +219,13 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
     );
 
     return { reason: reason._tag, message: `${problems.join(". ")}.` };
+  }
+
+  if (reason._tag === "NoAnswer") {
+    return {
+      reason: reason._tag,
+      message: `The hub at ${reason.hub} couldn't answer. Check the address and that the hub is running, then try again.`,
+    };
   }
 
   if (reason._tag === "RevisionConflict") {
