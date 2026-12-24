@@ -6,6 +6,8 @@ const apps: readonly SessionApp[] = [t3Code];
 
 const withoutAnchor = ({ source }: RegExp) => source.replace(/^\^/, "");
 
+export const wrapperOpenings = apps.map(({ wrapper }) => withoutAnchor(wrapper.before));
+export const wrapperClosings = apps.map(({ wrapper }) => wrapper.after.source);
 export const appNotes = apps.flatMap(({ notes }) => notes.map(withoutAnchor));
 export const agentNotes = apps.flatMap(({ sentByAgent }) => sentByAgent.map(withoutAnchor));
 
@@ -24,6 +26,12 @@ export function readAppPrompt(prompt: string) {
   }
 
   return { text: prompt, sender: null };
+}
+
+export function withoutPlaceholder(title: string | null) {
+  return title !== null && apps.some(({ placeholderTitle }) => placeholderTitle.test(title))
+    ? null
+    : title;
 }
 
 const offeredTools = apps.flatMap((app) =>
