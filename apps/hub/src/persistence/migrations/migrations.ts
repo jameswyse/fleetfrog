@@ -62,6 +62,7 @@ import { piSessions } from "./0061_piSessions.ts";
 import { eachProgram } from "./0062_eachProgram.ts";
 import { openCodeSessions } from "./0063_openCodeSessions.ts";
 import { githubOwners } from "./0064_githubOwners.ts";
+import { networkAndTemperature } from "./0066_networkAndTemperature.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -128,4 +129,5 @@ export const migrations = {
   "0062_eachProgram": eachProgram,
   "0063_openCodeSessions": openCodeSessions,
   "0064_githubOwners": githubOwners,
+  "0066_networkAndTemperature": networkAndTemperature,
 };
