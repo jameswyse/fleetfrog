@@ -1,0 +1,45 @@
+# Repos
+
+Repos shows every Git repo down the side and every machine across the top. Each cell is the copy of that repo on that machine.
+
+| Symbol        | Meaning                                             |
+| ------------- | --------------------------------------------------- |
+| ✓             | Everything is committed and up to date              |
+| ●             | Uncommitted changes                                 |
+| ↑             | Commits to push                                     |
+| ↓             | Commits to pull                                     |
+| !             | Something needs attention, such as a merge conflict |
+| Dotted circle | The repo isn't on this machine                      |
+
+Choose a cell to see its branches, worktrees, stashes and pull requests. You can pin repos to the top, put them in groups and filter them by state.
+
+## Fetch, pull and clone
+
+Use the menu on a repo, a group or the whole page to fetch or pull several at once. Everyone who can sign in can do this.
+
+- **Pull** only fast-forwards. It skips a copy with uncommitted changes, commits to push or no upstream branch.
+- **Clone** puts a repo onto a machine that doesn't have it, inside one of that machine's [repository folders](fleet.md#choose-where-it-looks-for-repos).
+
+Git uses the sign-in that's already on the machine. If it would need to ask for a password, the action fails instead. FleetFrog turns Git hooks off, so a pull or clone never runs scripts from a repo.
+
+You can also switch branches and stash changes from a repo's panel.
+
+## Clean up
+
+Admins can also discard changes, delete branches, stashes and worktrees, and remove whole copies.
+
+Before it removes a copy, FleetFrog checks for work that exists only on that machine and shows you what it found. Most things you delete go to the trash on that machine, where you can restore them. To see it, open **Trash** in the account menu. Nothing leaves that trash until you empty it.
+
+To keep a copy but hide it, archive it. That moves it to the machine's **Archive folder**, and you can move it back from **Archived** at the top of the page.
+
+To protect a branch from **Tidy branches**, add its name in **Settings › Cleanup**.
+
+## See what happened
+
+**Settings › Audit log** lists every action for a year, with who started it and what Git said.
+
+## Change how often it checks
+
+Admins can change how often machines check for changes in **Settings › Scanning**. To check now, choose **Rescan** on a machine's page.
+
+If a repo is missing, make sure it's inside one of the machine's repository folders.

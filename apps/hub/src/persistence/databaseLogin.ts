@@ -8,8 +8,7 @@ export const databaseUrl = (variable: string) =>
     Effect.flatMap(
       Option.match({
         onNone: explain(`FleetFrog keeps its data in PostgreSQL, but ${variable} isn't set.
-If this hub ran version 0.x until now, its image updated itself to a version that can't read the old data. Nothing was changed. Set the image to ghcr.io/jameswyse/fleetfrog-hub:0.11 to keep using it.
-To install this version, follow https://github.com/jameswyse/fleetfrog/blob/main/docs/hosting.md`),
+To install FleetFrog, follow https://github.com/jameswyse/fleetfrog/blob/main/docs/install.md`),
         onSome: Effect.succeed,
       }),
     ),

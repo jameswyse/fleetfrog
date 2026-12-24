@@ -4,67 +4,103 @@ import path from "node:path";
 import { Schema } from "effect";
 import { chromium } from "playwright";
 
-import { demoMachines } from "../../apps/hub/src/demo/demoFleetData.ts";
 import { runCommand } from "../e2e/environment.ts";
 import { browserFrame, frameMargin } from "./browserFrame.ts";
 import { repository, startDemoHub } from "./demoHub.ts";
 import { paintPond, socialPreview, socialPreviewSize } from "./socialPreview.ts";
 
-import type { Browser, Page } from "playwright";
+import type { Browser, Page, ViewportSize } from "playwright";
 
 import type { ColorScheme } from "./browserFrame.ts";
 
-const viewport = { width: 1920, height: 1136 };
+const siteViewport = { width: 1920, height: 1136 };
+const readmeWidth = 1440;
 const pixelRatio = 2;
 const host = "fleetfrog.lily-pond.ts.net";
 
 interface Output {
-  readonly scheme: ColorScheme;
   readonly file: string;
   readonly scale: number;
 }
 
 interface Screen {
   readonly path: string;
-  readonly ready: string;
+  readonly ready: string | RegExp;
   readonly link?: string;
+  readonly height?: number;
+}
+
+interface Screenshot {
+  readonly screen: Screen;
+  readonly scheme: ColorScheme;
+  readonly viewport: ViewportSize;
   readonly outputs: ReadonlyArray<Output>;
 }
 
-const readmeOutputs = (name: string): ReadonlyArray<Output> => [
-  { scheme: "light", file: `docs/images/${name}-light.webp`, scale: 0.5 },
-  { scheme: "dark", file: `docs/images/${name}-dark.webp`, scale: 0.5 },
-];
+const allOnline = /^(\d+) of \1 online$/;
 
-const siteOutputs = (name: string): ReadonlyArray<Output> => [
-  { scheme: "dark", file: `apps/site/src/images/${name}.webp`, scale: 0.5 },
-  { scheme: "dark", file: `apps/site/src/images/${name}@2x.webp`, scale: 1 },
-];
-
-const repos: Screen = {
-  path: "/repos",
-  ready: `${demoMachines.length} of ${demoMachines.length} online`,
-  outputs: [...readmeOutputs("repos"), ...siteOutputs("screenshot")],
-};
-
-const otherScreens: ReadonlyArray<Screen> = [
-  {
+const screens = {
+  fleet: { path: "/fleet", ready: "Neoverse-N1", height: 680 },
+  machine: {
+    path: "/fleet",
+    link: 'main a[href^="/fleet/"]:has-text("MacBook Pro")',
+    ready: "Load average",
+  },
+  projects: { path: "/projects", ready: "Recipe Box", height: 560 },
+  project: {
     path: "/projects",
     link: 'main a[href^="/projects/"]',
     ready: "Claude Code on MacBook Pro",
-    outputs: [...readmeOutputs("project"), ...siteOutputs("project")],
   },
-  {
+  library: { path: "/library", ready: "Watering log" },
+  "library-item": {
+    path: "/library",
+    link: 'main a[href^="/library/"]',
+    ready: "How Lilypad sends webhooks",
+  },
+  usage: { path: "/usage", ready: "Estimated cost" },
+  sessions: { path: "/sessions", ready: "A customer's endpoint was down" },
+  session: {
     path: "/sessions",
     link: 'main a[href^="/sessions/"]:has-text("A customer\'s endpoint was down")',
     ready: "tool calls",
-    outputs: [...readmeOutputs("session"), ...siteOutputs("session")],
   },
-  {
-    path: "/usage",
-    ready: "Estimated cost",
-    outputs: [...readmeOutputs("usage"), ...siteOutputs("usage")],
+  repos: { path: "/repos", ready: allOnline },
+  settings: {
+    path: "/settings/sessions",
+    ready: "Stopping collection keeps existing sessions.",
+    height: 620,
   },
+} satisfies Record<string, Screen>;
+
+function readmeScreenshots([name, screen]: [string, Screen]): ReadonlyArray<Screenshot> {
+  return (["light", "dark"] as const).map((scheme) => ({
+    screen,
+    scheme,
+    viewport: { width: readmeWidth, height: screen.height ?? 900 },
+    outputs: [{ file: `docs/images/${name}-${scheme}.webp`, scale: 0.5 }],
+  }));
+}
+
+function siteScreenshot(screen: Screen, name: string): Screenshot {
+  return {
+    screen,
+    scheme: "dark",
+    viewport: siteViewport,
+    outputs: [
+      { file: `apps/site/src/images/${name}.webp`, scale: 0.5 },
+      { file: `apps/site/src/images/${name}@2x.webp`, scale: 1 },
+    ],
+  };
+}
+
+const socialScreenshot = siteScreenshot(screens.repos, "screenshot");
+
+const screenshots = [
+  ...Object.entries(screens).flatMap(readmeScreenshots),
+  siteScreenshot(screens.project, "project"),
+  siteScreenshot(screens.session, "session"),
+  siteScreenshot(screens.usage, "usage"),
 ];
 
 const socialPreviewFile = "apps/site/public/og.png";
@@ -150,8 +186,10 @@ const encoder = `<script>
 
 async function capture(
   browser: Browser,
-  { url, screen, scheme }: { url: string; screen: Screen; scheme: ColorScheme },
+  { url, screenshot }: { url: string; screenshot: Screenshot },
 ) {
+  const { screen, scheme, viewport } = screenshot;
+
   const context = await browser.newContext({
     viewport,
     deviceScaleFactor: pixelRatio,
@@ -180,7 +218,10 @@ async function capture(
   }
 }
 
-async function frame(browser: Browser, screenshot: Buffer, scheme: ColorScheme) {
+async function frame(
+  browser: Browser,
+  { image, screenshot: { scheme, viewport } }: { image: Buffer; screenshot: Screenshot },
+) {
   const page = await browser.newPage({
     viewport: { width: viewport.width + frameMargin * 2, height: viewport.height },
     deviceScaleFactor: pixelRatio,
@@ -190,7 +231,7 @@ async function frame(browser: Browser, screenshot: Buffer, scheme: ColorScheme) 
     await page.setContent(
       browserFrame({
         scheme,
-        screenshot: `data:image/png;base64,${screenshot.toString("base64")}`,
+        screenshot: `data:image/png;base64,${image.toString("base64")}`,
         width: viewport.width,
         height: viewport.height,
         host,
@@ -207,10 +248,6 @@ async function frame(browser: Browser, screenshot: Buffer, scheme: ColorScheme) 
   }
 }
 
-async function framedCapture(browser: Browser, options: Parameters<typeof capture>[1]) {
-  return frame(browser, await capture(browser, options), options.scheme);
-}
-
 async function socialCard(browser: Browser, framed: Buffer) {
   const page = await browser.newPage({ viewport: socialPreviewSize, deviceScaleFactor: 1 });
 
@@ -218,7 +255,7 @@ async function socialCard(browser: Browser, framed: Buffer) {
     await page.setContent(
       socialPreview({
         screenshot: `data:image/png;base64,${framed.toString("base64")}`,
-        screenshotWidth: viewport.width + frameMargin * 2,
+        screenshotWidth: siteViewport.width + frameMargin * 2,
         frog: dataUrl("image/svg+xml", "apps/site/public/favicon.svg"),
         fonts: siteFonts,
       }),
@@ -262,32 +299,35 @@ try {
 
     await encoderPage.setContent(encoder);
 
-    const save = async (screen: Screen) => {
-      const [light, dark] = await Promise.all([
-        framedCapture(browser, { url: hub.url, screen, scheme: "light" }),
-        framedCapture(browser, { url: hub.url, screen, scheme: "dark" }),
-      ]);
+    const save = async (screenshot: Screenshot) => {
+      const image = await capture(browser, { url: hub.url, screenshot });
+      const framed = await frame(browser, { image, screenshot });
 
-      for (const output of screen.outputs) {
+      for (const output of screenshot.outputs) {
         const destination = path.join(repository, output.file);
-        const framed = output.scheme === "light" ? light : dark;
 
         mkdirSync(path.dirname(destination), { recursive: true });
         writeFileSync(destination, await encodeWebp(encoderPage, framed, output.scale));
         process.stdout.write(`Wrote ${output.file}\n`);
       }
 
-      return dark;
+      return framed;
     };
 
-    const reposInDark = await save(repos);
+    const social = await socialCard(browser, await save(socialScreenshot));
 
-    for (const screen of otherScreens) {
-      await save(screen);
-    }
-
-    writeFileSync(path.join(repository, socialPreviewFile), await socialCard(browser, reposInDark));
+    writeFileSync(path.join(repository, socialPreviewFile), social);
     process.stdout.write(`Wrote ${socialPreviewFile}\n`);
+
+    const waiting = screenshots.values();
+
+    await Promise.all(
+      Array.from({ length: 4 }, async () => {
+        for (const screenshot of waiting) {
+          await save(screenshot);
+        }
+      }),
+    );
   } finally {
     await browser.close();
   }

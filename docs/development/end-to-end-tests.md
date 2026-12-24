@@ -1,10 +1,10 @@
 # End-to-end tests
 
-[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) side by side on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
+[Tester Army e2e](https://tester.army/e2e) runs Chromium against a real hub, two Rust agents, and temporary Git repositories. Most tests are deterministic browser flows. A few let a model drive the dashboard. The [Deterministic e2e jobs](../../.github/workflows/ci.yml) run `pnpm test:e2e:deterministic` at 1440 × 1000 (desktop) and 390 × 844 (phone) side by side on every pull request and push to `main`, separately from `pnpm verify`. Model-driven tests run locally only.
 
 ## Set up
 
-Complete the [development prerequisites](../README.md#develop). The full suite requires Linux and OpenSSL. From the repository root, install Chromium:
+Complete the [development prerequisites](README.md#set-up). The full suite requires Linux and OpenSSL. From the repository root, install Chromium:
 
 ```sh
 pnpm install
@@ -19,22 +19,22 @@ Deterministic tests need no model credentials. To run model-driven tests, sign i
 pnpm exec e2e login openai --device
 ```
 
-Open the printed URL, enter the code, and complete sign-in. Credentials are stored outside the repository. The model is configured in [e2e.config.ts](../e2e.config.ts).
+Open the printed URL, enter the code, and complete sign-in. Credentials are stored outside the repository. The model is configured in [e2e.config.ts](../../e2e.config.ts).
 
 ## Run
 
-```sh
-pnpm test:e2e:deterministic           # Browser tests without model calls
-FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic
-pnpm test:e2e                        # Complete suite
-pnpm test:e2e:agent                  # Model-driven tests
-pnpm test:e2e --grep 'clone'         # Match test names
-pnpm test:e2e tests/e2e/cleanup.e2e.ts
-pnpm test:e2e --headed               # Watch Chromium; requires a display
-pnpm test:e2e:serve                  # Explore the test dashboard manually
-```
+| Command                                              | What it runs                             |
+| ---------------------------------------------------- | ---------------------------------------- |
+| `pnpm test:e2e:deterministic`                        | Browser tests without model calls        |
+| `FLEETFROG_E2E_NARROW=1 pnpm test:e2e:deterministic` | The same tests at a phone's width        |
+| `pnpm test:e2e`                                      | Every test                               |
+| `pnpm test:e2e:agent`                                | Model-driven tests                       |
+| `pnpm test:e2e --grep 'clone'`                       | Tests whose names match                  |
+| `pnpm test:e2e tests/e2e/cleanup.e2e.ts`             | One file                                 |
+| `pnpm test:e2e --headed`                             | Tests in a Chromium window you can watch |
+| `pnpm test:e2e:serve`                                | The test dashboard, for you to explore   |
 
-Each command builds the app and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `--serve`, open the printed dashboard URL and press Ctrl+C to stop.
+Each command builds the app and agent, starts an isolated fleet, and waits for repository discovery. No separately running app is needed. For `pnpm test:e2e:serve`, open the printed dashboard URL and press Ctrl+C to stop.
 
 Tests run with one worker. Most share a sandbox. It runs with `FLEETFROG_AUTH_MODE=none`, so those tests don't sign in. Each test that needs an account starts its own fleet, restarts the hub without that setting and sets up an owner with a code from `fleetfrog-hub set-up-code`. Keep retries disabled. Use the wrapper commands above for fresh fixtures rather than repeating tests against an already changed sandbox.
 
@@ -54,7 +54,7 @@ Agents use sandbox configuration, discovery roots, session folders, archives, an
 
 ## Coverage and new tests
 
-Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. Sessions tests grant a reader access, then search, filter and delete a [synthetic Codex session](../apps/agent/tests/fixtures/codex.jsonl) that the paired agent collects on its own.
+Projects tests link an inventory repository, check its copies on two machines, rename and group a project, choose an icon, delete a project and check how the hub handles a stale edit. Sessions tests grant a reader access, then search, filter and delete a [synthetic Codex session](../../apps/agent/tests/fixtures/codex.jsonl) that the paired agent collects on its own.
 
 The suite also covers repository navigation and filters, Git actions and cloning, archive and trash, the audit log and cancellation, preferences, fleet settings and pairing, users and accounts, password sign-in, and local OIDC. Assertions check real Git state, files, and persisted settings.
 
@@ -62,6 +62,6 @@ Live GitHub data, Tailscale, external identity providers, and release downloads 
 
 Add `.e2e.ts` files under `tests/e2e/`. Tag names with `[deterministic]` or `[agent]`. Use explicit locators for stable browser flows and `agent.act` for model-driven goals. Check the resulting state, not just successful clicks.
 
-Add isolated repositories in [tools/e2e/repositories.ts](../tools/e2e/repositories.ts). Give mutating flows separate fixtures, keep destructive paths inside the sandbox, and restore shared authentication settings even after failures. The initial discovery count is derived from the fixture list.
+Add isolated repositories in [tools/e2e/repositories.ts](../../tools/e2e/repositories.ts). Give mutating flows separate fixtures, keep destructive paths inside the sandbox, and restore shared authentication settings even after failures. The initial discovery count is derived from the fixture list.
 
 List the current tests with `rg '^test(Owner)?[(]' tests/e2e`.

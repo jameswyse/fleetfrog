@@ -1,7 +1,7 @@
 #!/bin/sh
 set -eu
 
-# The key releases are signed with, which docs/releasing.md describes. The agent carries it too.
+# The key releases are signed with, which docs/development/releasing.md describes. The agent carries it too.
 release_key="ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse"
 
 fail() {
