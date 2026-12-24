@@ -109,6 +109,17 @@ export function UsageTable<M>(
   const all = amountOf(measure, total).value;
   const { label } = groupingLabels[by];
 
+  const sortButton = (column: UsageSort, text: string) =>
+    h.button
+      .key(column)
+      .attr("type", "button")
+      .on("click", onSort(column))
+      .class(
+        "inline-flex min-h-8 items-center gap-1 rounded text-[0.8125rem] font-medium whitespace-nowrap hover:text-accent-text " +
+          (sort === column ? "text-ink" : "text-ink-muted"),
+      )
+      .children(text, sort === column && Icon(h, ascending ? ArrowUp : ArrowDown, "size-3.25"));
+
   const heading = (column: UsageSort, text: string, visibility = "") =>
     h.th
       .key(column)
@@ -120,16 +131,7 @@ export function UsageTable<M>(
         visibility +
           "px-1.5 py-1 text-end font-normal first:w-full first:ps-3 first:text-start last:pe-3 sm:px-3 sm:ps-4 xl:ps-8 sm:first:ps-4 sm:last:pe-4",
       )
-      .children(
-        h.button
-          .attr("type", "button")
-          .on("click", onSort(column))
-          .class(
-            "inline-flex min-h-8 items-center gap-1 rounded text-[0.8125rem] font-medium whitespace-nowrap hover:text-accent-text " +
-              (sort === column ? "text-ink" : "text-ink-muted"),
-          )
-          .children(text, sort === column && Icon(h, ascending ? ArrowUp : ArrowDown, "size-3.25")),
-      );
+      .children(sortButton(column, text));
 
   const hiddenOnPhone = (column: UsageMeasure) => (column === measure ? "" : "max-sm:hidden ");
 
@@ -177,7 +179,7 @@ export function UsageTable<M>(
     .children(
       h.table.class("w-full text-sm").children(
         h.thead(
-          h.tr.children(
+          h.tr.key("amounts").children(
             heading("name", label),
             UsageMeasure.literals.map((column) =>
               heading(column, measureLabels[column], hiddenOnPhone(column)),
@@ -197,6 +199,27 @@ export function UsageTable<M>(
             heading("sessions", "Sessions", lastWhenNarrow),
             columns.map((column) => heading(column, columnLabels[column], wideOnly)),
           ),
+          columns.length > 0 &&
+            h.tr
+              .key("details")
+              .class("lg:hidden")
+              .children(
+                h.td
+                  .attr("colspan", "5")
+                  .class("px-3 pb-1 sm:px-4")
+                  .children(
+                    h.div
+                      .class("flex flex-wrap gap-x-4")
+                      .children(
+                        columns.map((column) =>
+                          sortButton(column, columnLabels[column]).attr(
+                            "aria-label",
+                            `Sort by ${columnLabels[column]}${sort === column ? `, currently ${ascending ? "ascending" : "descending"}` : ""}`,
+                          ),
+                        ),
+                      ),
+                  ),
+              ),
         ),
         ordered.map((group) => {
           const { id } = group;
