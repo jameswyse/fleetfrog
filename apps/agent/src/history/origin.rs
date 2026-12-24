@@ -91,6 +91,11 @@ pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
                     forked_from: parent.filter(|_| !child),
                 });
             }
+            (HistoryTool::Pi, Some("session")) => {
+                let first_entry = read_line(&mut input, &mut buffer)?.and_then(|line| line.row);
+
+                return Ok(super::pi::origin(&row, &first_entry.unwrap_or_default()));
+            }
             (HistoryTool::Codex, Some("session_meta")) => return Ok(codex(&row["payload"])),
             (HistoryTool::ClaudeCode, Some("user" | "assistant")) => return Ok(claude(&row, file)),
             _ => (),

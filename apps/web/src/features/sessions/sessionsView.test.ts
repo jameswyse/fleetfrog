@@ -48,6 +48,7 @@ test("each filter counts what choosing it would show alongside the other filters
     Codex: 4,
     DeepSeek: 0,
     "Grok Build": 0,
+    Pi: 0,
   });
 });
 

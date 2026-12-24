@@ -1056,6 +1056,7 @@ pub enum HistoryTool {
     ClaudeCode,
     Deepseek,
     GrokBuild,
+    Pi,
 }
 
 impl HistoryTool {
@@ -1064,6 +1065,7 @@ impl HistoryTool {
         Self::ClaudeCode,
         Self::Deepseek,
         Self::GrokBuild,
+        Self::Pi,
     ];
 }
 

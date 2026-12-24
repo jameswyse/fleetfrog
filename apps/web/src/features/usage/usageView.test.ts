@@ -64,7 +64,7 @@ test("a project keeps its colour while filters change what's shown and in what o
 });
 
 test("a provider has the same colour whichever others are shown and whoever used the most", () => {
-  const agents = ["codex", "claude-code", "deepseek", "grok-build"];
+  const agents = ["codex", "claude-code", "deepseek", "grok-build", "pi"];
 
   const everyone = agents.map((id, index) => group(id, 80 - index));
   const reversed = agents.map((id, index) => group(id, 10 + index));
@@ -74,6 +74,7 @@ test("a provider has the same colour whichever others are shown and whoever used
     "claude-code": "anthropic-1",
     deepseek: "deepseek-1",
     "grok-build": "xai-1",
+    pi: "pi-1",
   } as const;
 
   assert.deepEqual(assignColors({}, period(everyone, { by: "agent" }), "tokens"), colors);

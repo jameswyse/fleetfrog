@@ -4,6 +4,7 @@ pub(super) mod deepseek;
 #[cfg(test)]
 mod examples;
 pub(super) mod grok;
+pub(super) mod pi;
 pub(super) mod upload;
 
 use std::collections::BTreeSet;
@@ -337,6 +338,7 @@ enum Reader {
     ClaudeCode(claude::Reader),
     Deepseek(deepseek::Reader),
     GrokBuild,
+    Pi(pi::Reader),
 }
 
 pub fn beginning() -> ActivityPosition {
@@ -363,6 +365,7 @@ impl Progress {
                 HistoryTool::ClaudeCode => Reader::ClaudeCode(Default::default()),
                 HistoryTool::Deepseek => Reader::Deepseek(Default::default()),
                 HistoryTool::GrokBuild => Reader::GrokBuild,
+                HistoryTool::Pi => Reader::Pi(Default::default()),
             },
         }
     }
@@ -382,6 +385,7 @@ impl Progress {
             Reader::Codex(reader) => reader.visit(row, emitted, facts),
             Reader::ClaudeCode(reader) => reader.visit(row, main, emitted, facts),
             Reader::Deepseek(reader) => reader.visit(row, emitted, facts),
+            Reader::Pi(reader) => reader.visit(row, emitted, facts),
             Reader::GrokBuild => (),
         }
     }

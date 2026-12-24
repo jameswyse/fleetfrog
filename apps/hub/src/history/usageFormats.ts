@@ -7,6 +7,7 @@ export const usageFormats = {
   "claude-code": { format: "claude", scope: "prompt" },
   deepseek: { format: "response", scope: "prompt" },
   "grok-build": { format: "response", scope: "session" },
+  pi: { format: "response", scope: "prompt" },
 } as const satisfies Record<
   HistoryTool,
   { format: "cumulative" | "claude" | "response"; scope: "prompt" | "session" }
@@ -17,7 +18,8 @@ const sessionUsageTools = HistoryTool.literals.filter(
 );
 
 export function belongsToPrompt(sql: SqlClient.SqlClient) {
-  return sql`(e.kind<>'usage' or s.tool<>all(${sessionUsageTools}::text[]))`;
+  return sql`(e.kind<>'usage' or s.tool<>all(${sessionUsageTools}::text[])
+    and e.details::json->'background' is null)`;
 }
 
 export function promptEvents(sql: SqlClient.SqlClient) {

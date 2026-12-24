@@ -3,8 +3,8 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::super::content::{identifier, tokens};
-use super::super::deepseek::{call_id, instant};
+use super::super::content::{identifier, instant, tokens};
+use super::super::deepseek::tool_call;
 use super::{
     Emitted, EmittedCall, Fact, Files, Outcome, SettingsInUse, Turn, Unread, replaced_lines,
     shortened, update,
@@ -181,7 +181,7 @@ impl Reader {
             Some("tool/result") => (),
             Some("approval/asked") => {
                 if let (Some(approval), Some(call)) =
-                    (identifier(&data["id"]), call_id(&data["callId"]))
+                    (identifier(&data["id"]), tool_call(&data["callId"]))
                 {
                     self.approvals.insert(approval.to_owned(), call);
                 }
@@ -195,7 +195,7 @@ impl Reader {
             }
             Some("job/registered") => {
                 if let Some(call) =
-                    call_id(&data["toolCall"]["callId"]).and_then(|id| self.calls.get_mut(&id))
+                    tool_call(&data["toolCall"]["callId"]).and_then(|id| self.calls.get_mut(&id))
                 {
                     call.job = Job::Running;
                 }
@@ -244,7 +244,7 @@ impl Reader {
 
     fn tool(&mut self, data: &Value, at: Option<Utc>, facts: &mut Vec<Value>) {
         let message = &data["message"];
-        let Some(id) = call_id(&message["toolCallId"]) else {
+        let Some(id) = tool_call(&message["toolCallId"]) else {
             return;
         };
         let call = self.calls.remove(&id);
@@ -286,7 +286,7 @@ impl Reader {
     }
 
     fn settle(&mut self, data: &Value, at: Option<Utc>, facts: &mut Vec<Value>) {
-        let Some(id) = call_id(&data["toolCall"]["callId"]) else {
+        let Some(id) = tool_call(&data["toolCall"]["callId"]) else {
             return;
         };
         let killed = data["status"] != "completed";

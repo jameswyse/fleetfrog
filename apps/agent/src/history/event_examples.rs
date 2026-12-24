@@ -2,10 +2,11 @@ use std::io;
 
 use serde_json::{Value, json};
 
-use super::{claude, codex, deepseek};
+use super::{claude, codex, deepseek, pi};
 
 const CODEX: &str = include_str!("../../tests/fixtures/codex.jsonl");
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude-code.jsonl");
+const PI: &str = include_str!("../../tests/fixtures/activity/pi.jsonl");
 const EXAMPLES: &str =
     include_str!("../../../../packages/protocol/src/domain/history.recorded.json");
 
@@ -88,11 +89,24 @@ fn read_deepseek() -> io::Result<Vec<Value>> {
     Ok(events)
 }
 
+fn read_pi() -> io::Result<Vec<Value>> {
+    let mut transcript = pi::Transcript::default();
+    let mut events = Vec::new();
+    for row in rows(PI) {
+        transcript.visit(Some(&row), "pi.jsonl", |event| {
+            events.push(event);
+            Ok(())
+        })?;
+    }
+    Ok(events)
+}
+
 #[test]
 fn readers_record_the_events_the_hub_is_tested_with() {
     let examples: Value = serde_json::from_str(EXAMPLES).unwrap();
     assert_eq!(json!(read_codex().unwrap()), examples["codex"]);
     assert_eq!(json!(read_deepseek().unwrap()), examples["deepseek"]);
+    assert_eq!(json!(read_pi().unwrap()), examples["pi"]);
     assert_eq!(json!(read_claude().unwrap()), examples["claude-code"]);
 }
 

@@ -753,5 +753,137 @@
       "request": "request-2",
       "until": "2026-12-20T10:00:40.000Z"
     }
+  ],
+  "pi": [
+    {
+      "at": "2026-12-24T16:08:51.692Z",
+      "effort": "medium",
+      "key": "2026-12-24T16:08:51.692Z",
+      "kind": "settings"
+    },
+    {
+      "at": "2026-12-24T16:08:51.573Z",
+      "event": 1,
+      "key": "9f9e1254:2026-12-24T16:08:51.573Z",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-24T16:08:51.710Z"
+    },
+    {
+      "at": "2026-12-24T16:08:51.740Z",
+      "event": 10,
+      "files": [
+        {
+          "added": 1,
+          "path": "basket.txt",
+          "removed": 1
+        }
+      ],
+      "key": "toolu_label",
+      "kind": "tool",
+      "outcome": "ok",
+      "turn": "128c8820:2026-12-24T16:08:51.732Z",
+      "until": "2026-12-24T16:08:51.760Z"
+    },
+    {
+      "at": "2026-12-24T16:08:51.740Z",
+      "event": 11,
+      "exitCode": 3,
+      "key": "toolu_weigh",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "128c8820:2026-12-24T16:08:51.732Z",
+      "until": "2026-12-24T16:08:51.760Z"
+    },
+    {
+      "at": "2026-12-24T16:08:51.740Z",
+      "event": 12,
+      "key": "toolu_missing",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "128c8820:2026-12-24T16:08:51.732Z",
+      "until": "2026-12-24T16:08:51.761Z"
+    },
+    {
+      "at": "2026-12-24T16:08:51.732Z",
+      "event": 8,
+      "key": "128c8820:2026-12-24T16:08:51.732Z",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-24T16:08:51.768Z"
+    },
+    {
+      "at": "2026-12-24T16:08:51.811Z",
+      "before": 182,
+      "event": 19,
+      "key": "1ae6674b:2026-12-24T16:08:51.811Z",
+      "kind": "compaction"
+    },
+    {
+      "at": "2026-12-24T16:08:51.813Z",
+      "event": 21,
+      "key": "8279a836:2026-12-24T16:08:51.813Z",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-24T16:08:51.821Z"
+    },
+    {
+      "at": "2026-12-24T16:08:51.859Z",
+      "event": 29,
+      "key": "toolu_slow",
+      "kind": "tool",
+      "outcome": "timed-out",
+      "turn": "9f0b146d:2026-12-24T16:08:51.852Z",
+      "until": "2026-12-24T16:08:52.877Z"
+    },
+    {
+      "at": "2026-12-24T16:08:52.151Z",
+      "key": "2026-12-24T16:08:52.151Z",
+      "kind": "message",
+      "outcome": "delivered",
+      "turn": "9f0b146d:2026-12-24T16:08:51.852Z",
+      "until": "2026-12-24T16:08:52.879Z"
+    },
+    {
+      "at": "2026-12-24T16:08:51.852Z",
+      "event": 26,
+      "key": "9f0b146d:2026-12-24T16:08:51.852Z",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-24T16:08:52.888Z"
+    },
+    {
+      "at": "2026-12-24T16:08:52.918Z",
+      "event": 36,
+      "key": "d988aba1:2026-12-24T16:08:52.918Z",
+      "kind": "response",
+      "stop": "error",
+      "turn": "dfa88fc4:2026-12-24T16:08:52.910Z"
+    },
+    {
+      "at": "2026-12-24T16:08:52.910Z",
+      "error": "400 {\"type\":\"error\",\"error\":{\"type\":\"invalid_request_error\",\"message\":\"The hose is broken\"}}",
+      "event": 35,
+      "key": "dfa88fc4:2026-12-24T16:08:52.910Z",
+      "kind": "turn",
+      "outcome": "failed",
+      "until": "2026-12-24T16:08:52.918Z"
+    },
+    {
+      "at": "2026-12-24T16:08:53.053Z",
+      "event": 38,
+      "key": "38887eea:2026-12-24T16:08:53.053Z",
+      "kind": "response",
+      "stop": "aborted",
+      "turn": "bba1d232:2026-12-24T16:08:52.943Z"
+    },
+    {
+      "at": "2026-12-24T16:08:52.943Z",
+      "event": 37,
+      "key": "bba1d232:2026-12-24T16:08:52.943Z",
+      "kind": "turn",
+      "outcome": "interrupted",
+      "until": "2026-12-24T16:08:53.053Z"
+    }
   ]
 }

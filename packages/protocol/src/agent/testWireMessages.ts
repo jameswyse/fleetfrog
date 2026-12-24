@@ -104,7 +104,7 @@ const actions = ["Fetch", "Stash", "Discard", "Archive", "Unarchive"]
 
 const run = (request: WireFields) => tag("RunAction", { runId, request });
 
-const historyTools = ["codex", "claude-code", "deepseek", "grok-build"];
+const historyTools = ["codex", "claude-code", "deepseek", "grok-build", "pi"];
 
 const capabilities = {
   historyTools,
@@ -448,6 +448,7 @@ const session = "00000000-0000-4000-8000-000000000002";
 const keys: readonly ({ tool: HistoryTool } & WireFields)[] = [
   { version: 4, tool: "deepseek", session, subagent: null },
   { version: 4, tool: "grok-build", session, subagent: null },
+  { version: 4, tool: "pi", session, subagent: null },
   { version: 4, tool: "codex", session, subagent: null },
   { version: 4, tool: "claude-code", session, subagent: "a1b2c3" },
 ];
@@ -543,6 +544,7 @@ export const wireMessages = {
       counts: [
         { tool: "deepseek", found: 1, collected: 1 },
         { tool: "grok-build", found: 1, collected: 1 },
+        { tool: "pi", found: 1, collected: 1 },
         { tool: "codex", found: 3, collected: 2 },
         { tool: "claude-code", found: 0, collected: 0 },
       ],
@@ -605,6 +607,7 @@ export const wireMessages = {
     [
       { version: 4, tool: "deepseek", sessions: [{ session, subagent: null }] },
       { version: 4, tool: "grok-build", sessions: [{ session, subagent: null }] },
+      { version: 4, tool: "pi", sessions: [{ session, subagent: null }] },
       { version: 4, tool: "codex", sessions: [{ session, subagent: null }] },
       {
         version: 4,
