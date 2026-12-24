@@ -54,7 +54,7 @@ function holds(
     return start === 0;
   }
 
-  const end = match.offset + (lengthOf(text) || match.length || 1);
+  const end = match.offset + (lengthOf(text) || (match.length ?? 1));
 
   return match.offset >= start && end <= start + windows * windowSize;
 }

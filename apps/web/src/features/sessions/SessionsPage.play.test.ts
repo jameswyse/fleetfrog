@@ -46,29 +46,34 @@ test(
   ),
 );
 
-test(
-  "a link to a match deep in a long result marks the text there",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, address, follow } = yield* openPage(
-        AppRoute.Session({
-          params: { session: pumpSession },
-          search: { at: 502, offset: 48_000, length: 12 },
-        }),
-      );
+for (const [name, length, marked] of [
+  ["all of it", { length: 12 }, "Spare valves"],
+  ["its first word when the link has no length", {}, "Spare"],
+] as const) {
+  test(
+    `a link to a match deep in a long result marks ${name}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, address, follow } = yield* openPage(
+          AppRoute.Session({
+            params: { session: pumpSession },
+            search: { at: 502, offset: 48_000, ...length },
+          }),
+        );
 
-      yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
-      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare valves");
-      yield* follow(link(/^Timeline$/));
-      yield* play.expect(Locator.tag("mark")).toBeAbsent();
-      yield* follow(link(/^Conversation$/));
-      yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
-      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare valves");
-      yield* play.click(button(/Order the spare valves/));
-      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
+        assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), marked);
+        yield* follow(link(/^Timeline$/));
+        yield* play.expect(Locator.tag("mark")).toBeAbsent();
+        yield* follow(link(/^Conversation$/));
+        yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
+        assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), marked);
+        yield* play.click(button(/Order the spare valves/));
+        assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "choosing a prompt that hasn't loaded opens the conversation there, with nothing marked as found",

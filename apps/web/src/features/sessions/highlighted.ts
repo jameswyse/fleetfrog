@@ -87,6 +87,14 @@ export const recordedText = <M>(h: Html.H<M>, body: string, phrase: string) =>
     .class("wrap-anywhere whitespace-pre-wrap")
     .children(highlighted(h, body, phrase));
 
+function phraseAt(body: string, { offset, length }: FoundText) {
+  const found = Array.from(body).slice(offset);
+
+  return length === undefined
+    ? (found.join("").match(/^\S{1,80}/u)?.[0] ?? "")
+    : found.slice(0, length).join("");
+}
+
 export function findIn(
   body: string,
   { text, match }: { readonly text: typeof SearchText.Type; readonly match: FoundText | null },
@@ -97,10 +105,8 @@ export function findIn(
     return { phrase: searched, matches: matchesOf(body, searched), current: null };
   }
 
-  const { offset, length } = match;
-  const characters = Array.from(body);
-  const from = characters.slice(0, offset).join("").length;
-  const phrase = searched || characters.slice(offset, offset + length).join("");
+  const from = Array.from(body).slice(0, match.offset).join("").length;
+  const phrase = searched || phraseAt(body, match);
   const matches = matchesOf(body, phrase);
 
   const current = matches.findIndex((found) => found.from === from);

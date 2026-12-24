@@ -682,7 +682,7 @@ export const SessionReader = Html.component({
           ? null
           : {
               ordinal: at,
-              match: offset === undefined ? null : { offset, length: route.search.length ?? 0 },
+              match: offset === undefined ? null : { offset, length: route.search.length },
             };
 
       const { current: currentMatch, previous, next } = matchesAround(hits ?? [], target);

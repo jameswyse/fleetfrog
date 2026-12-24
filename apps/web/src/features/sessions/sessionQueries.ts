@@ -29,7 +29,10 @@ import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
 export const SearchText = Schema.Redacted(Schema.String);
 
-export const FoundText = Schema.Struct({ offset: Count, length: Count });
+export const FoundText = Schema.Struct({
+  offset: Count,
+  length: Schema.UndefinedOr(Count),
+});
 export type FoundText = typeof FoundText.Type;
 
 const listed = HistoryRead.Sessions.fields;
