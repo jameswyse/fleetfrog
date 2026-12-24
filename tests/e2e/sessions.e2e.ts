@@ -114,6 +114,60 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] the last Show more in a session and in a long output keeps keyboard focus there",
+  async ({ fleet, browser, screen }) => {
+    const folder = path.join(fleet.directory, ".codex/sessions");
+    const file = path.join(folder, `rollout-${recorded.id}.jsonl`);
+    recordCodexSession(fleet.directory);
+
+    const said = Array.from({ length: 120 }, (_, index) =>
+      ["user", "assistant"].map((role) =>
+        JSON.stringify({
+          timestamp: `2026-12-20T01:${String(Math.floor(index / 3)).padStart(2, "0")}:00Z`,
+          type: "response_item",
+          payload: {
+            type: "message",
+            role,
+            content: [
+              {
+                type: role === "user" ? "input_text" : "output_text",
+                text: role === "user" ? `Prune tree ${index}.` : `Tree ${index} is pruned.`,
+              },
+            ],
+          },
+        }),
+      ),
+    ).flat();
+
+    const log = readFileSync(file, "utf8").replace("passed\\n", "passed\\n".repeat(1500));
+    writeFileSync(file, `${log.trimEnd()}\n${said.join("\n")}\n`);
+
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Find the failing revision/ });
+    await waitUntilCollected(browser, session);
+    await session.click();
+
+    const more = screen.getByRole("button", { name: "Show more", exact: true });
+    await expect(more).toBeVisible();
+    await expect(screen.getByText("Tree 119 is pruned.")).toBeHidden();
+    await more.press("Enter");
+    await expect(more).toBeHidden();
+    await expect(screen.getByText("Tree 119 is pruned.")).toBeAttached();
+    await expect
+      .poll(() => browser.evaluate("document.activeElement.textContent"))
+      .toMatch(/^(?:You|Codex).*(?:Prune tree|is pruned)/);
+
+    await screen.getByRole("button", { name: /1 tool call/ }).click();
+    await screen.getByRole("button", { name: /test --revision/ }).click();
+    const output = screen.getByRole("region", { name: "Output" });
+    const rest = screen.getByRole("button", { name: /^Show more, .* characters left/ });
+    await rest.press("Enter");
+    await expect(rest).toBeHidden();
+    await expect(output).toBeFocused();
+  },
+);
+
+testOwner(
   "[deterministic] repositories become projects that their existing sessions join",
   async ({ fleet, browser, screen }) => {
     recordCodexSession(fleet.directory);

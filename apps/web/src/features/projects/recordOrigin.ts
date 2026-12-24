@@ -51,7 +51,10 @@ export function recordOrigin<M>(
         h.a
           .attr(
             "href",
-            AppRoute.Session.href({ params: { session: source.session }, search: { project } }),
+            AppRoute.Session.href({
+              params: { session: source.session },
+              search: { project, at: source.from },
+            }),
           )
           .class(
             "block max-w-full truncate leading-6 text-accent-text hover:underline sm:max-w-[32ch]",

@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { Count } from "../domain/count.ts";
 import { HistoryTool, SessionId } from "../domain/history.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { LibraryVersion } from "../library/libraryItem.ts";
@@ -40,6 +41,7 @@ export const RecordSource = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   tool: HistoryTool,
   machine: Schema.String,
+  from: Count,
 });
 export type RecordSource = typeof RecordSource.Type;
 

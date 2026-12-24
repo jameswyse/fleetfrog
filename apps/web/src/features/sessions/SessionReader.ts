@@ -10,6 +10,7 @@ import { agentNames } from "#/ui/agentNames.ts";
 import { backToList } from "#/ui/backToList.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
+import { focusNewRows } from "#/ui/focusNewRows.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
@@ -33,7 +34,7 @@ import { openedFrom } from "../projects/openedFrom.ts";
 import { sessionsTab } from "../projects/OpenProjectList.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
-import { conversationEvent, conversationTurn } from "./conversation.ts";
+import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
   listArgs,
@@ -69,6 +70,8 @@ import { SessionView, SessionViewSwitch, viewOf } from "./SessionViewSwitch.ts";
 import { SessionTimeline } from "./timeline/SessionTimeline.ts";
 import { StartedTimeline } from "./timeline/StartedTimeline.ts";
 import { describePromptTotal } from "./timeline/timelineLabels.ts";
+
+import type { Query } from "effect/ui";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type {
@@ -258,6 +261,31 @@ function loadedPlace(conversation: Conversation | null, start: number | null, at
   const next = pages.at(-1)?.next ?? null;
 
   return next === null || at < next ? (anchorOf(sessionTurns(items), at) ?? null) : null;
+}
+
+function showMoreEvents(h: Html.H<Message>, more: Query.More<ClientError>) {
+  return (
+    more._tag !== "End" &&
+    h.div
+      .key("more")
+      .onMount(focusNewRows({ rows: conversationEvents }))
+      .class("space-y-2")
+      .children(
+        more._tag === "Failed" &&
+          h.p
+            .attr("role", "alert")
+            .class("text-danger")
+            .children(describeFailure(more.error, "load more of this session")),
+        Button(h, {
+          disabled: more._tag === "Loading",
+          focusableWhenDisabled: true,
+          onPress: Message.RequestedMore(),
+        }).children(
+          more._tag === "Loading" && Spinner(h),
+          more._tag === "Failed" ? "Try again" : "Show more",
+        ),
+      )
+  );
 }
 
 function settledValue<A>(result: AsyncResult.AsyncResult<A, ClientError>) {
@@ -794,7 +822,6 @@ export const SessionReader = Html.component({
 
       const event = { owner, purges, session: id, text: settledText(h.queries.typed), target };
       const loaded = AsyncResult.isSuccess(conversation) ? conversation.value : null;
-      const more = loaded?.more ?? { _tag: "End" as const };
       const earlier = prompts.findLast(({ ordinal }) => ordinal < (start ?? 0));
 
       const project = projectLabel(h, "project", projectOf(places, session.project));
@@ -1065,31 +1092,18 @@ export const SessionReader = Html.component({
                   .children("Nothing from this session has arrived yet.")
               : h.div
                   .key("conversation")
-                  .class("max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-32")
+                  .class("space-y-5")
                   .children(
-                    sessionTurns(loaded.items).map((turn) =>
-                      conversationTurn(h, turn, event, agent),
-                    ),
+                    h.div
+                      .key("events")
+                      .class("max-w-3xl space-y-10 [&_:is(button,input,[tabindex])]:scroll-mt-32")
+                      .children(
+                        sessionTurns(loaded.items).map((turn) =>
+                          conversationTurn(h, turn, event, agent),
+                        ),
+                      ),
+                    showMoreEvents(h, loaded.more),
                   ),
-          more._tag !== "End" &&
-            h.div
-              .key("more")
-              .class("space-y-2")
-              .children(
-                more._tag === "Failed" &&
-                  h.p
-                    .attr("role", "alert")
-                    .class("text-danger")
-                    .children(describeFailure(more.error, "load more of this session")),
-                Button(h, {
-                  disabled: more._tag === "Loading",
-                  focusableWhenDisabled: true,
-                  onPress: Message.RequestedMore(),
-                }).children(
-                  more._tag === "Loading" && Spinner(h),
-                  more._tag === "Failed" ? "Try again" : "Show more",
-                ),
-              ),
         ],
       });
     },

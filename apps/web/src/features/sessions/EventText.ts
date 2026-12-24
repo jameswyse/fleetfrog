@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
+import { focusNewRows } from "#/ui/focusNewRows.ts";
 import { LineLoading } from "#/ui/Loading.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
@@ -227,26 +228,34 @@ const EventWindows = Html.component({
         }
       };
 
-      return h.div.class("space-y-2").children(
-        start > 0 &&
-          Button(h, { size: "compact", onPress: Message.RequestedStart() }).children(
-            "Show from the start",
-          ),
-        content(),
-        more._tag !== "End" &&
-          Button(h, {
-            size: "compact",
-            disabled: more._tag === "Loading",
-            focusableWhenDisabled: true,
-            onPress: Message.RequestedMore(),
-          }).children(
-            more._tag === "Loading" && Spinner(h),
-            more._tag === "Failed"
-              ? "Couldn’t load more. Try again"
-              : `Show more, ${left.toLocaleString()} characters left`,
-          ),
-        Array.isReadonlyArrayNonEmpty(ids) && executorReferences(h, ids),
-      );
+      return h.div
+        .attr("tabindex", "-1")
+        .class("space-y-2 outline-none")
+        .children(
+          start > 0 &&
+            Button(h, { size: "compact", onPress: Message.RequestedStart() }).children(
+              "Show from the start",
+            ),
+          content(),
+          more._tag !== "End" &&
+            h.div
+              .key("more")
+              .onMount(focusNewRows({ rows: '[role="region"]' }))
+              .children(
+                Button(h, {
+                  size: "compact",
+                  disabled: more._tag === "Loading",
+                  focusableWhenDisabled: true,
+                  onPress: Message.RequestedMore(),
+                }).children(
+                  more._tag === "Loading" && Spinner(h),
+                  more._tag === "Failed"
+                    ? "Couldn’t load more. Try again"
+                    : `Show more, ${left.toLocaleString()} characters left`,
+                ),
+              ),
+          Array.isReadonlyArrayNonEmpty(ids) && executorReferences(h, ids),
+        );
     },
   })
   .pipe(Component.provide(ReadEvent.layer));

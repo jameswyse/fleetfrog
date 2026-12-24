@@ -64,14 +64,18 @@ export const receiptSource = Effect.fnUntraced(function* (
 
   const visible = readableBy(sql, { owner: caller.owner, projects }, "s");
 
-  return sql`(select json_build_object('session',s.session,'title',s.title,'tool',s.tool,'machine',s.machine)
-    from retained_history_sessions s
-    where ${visible} and s.session=(
-      select (array_agg(session order by fork_seen_at nulls first,active_at nulls first,session))[1]
+  const earliest = sql`fork_seen_at nulls first,active_at nulls first,session`;
+
+  return sql`(select json_build_object('session',s.session,'title',s.title,'tool',s.tool,'machine',s.machine,'from',saved.ordinal)
+    from (
+      select (array_agg(session order by ${earliest}))[1] as session,
+        (array_agg(ordinal order by ${earliest}))[1] as ordinal
       from (
         select h.session,h.copy_of,h.fork_seen_at,h.active_at,
           h.fork_seen_at is null or ${at}>h.fork_seen_at as held_before,
           bool_or(e.record_receipts @> array[${key}]) as shown,
+          coalesce(min(e.ordinal) filter (where e.record_receipts @> array[${key}]),
+            min(e.ordinal)) as ordinal,
           bool_or(bool_or(e.record_receipts @> array[${key}])) over () as any_shown
         from history_events e join history_sessions h using(owner,session)
         where e.owner=${owner} and e.ordinal<h.events
@@ -81,5 +85,6 @@ export const receiptSource = Effect.fnUntraced(function* (
       ) found
       where held_before and (shown or not any_shown)
       having count(distinct coalesce(copy_of,session))=1
-    ))`;
+    ) saved join retained_history_sessions s using(session)
+    where ${visible})`;
 });

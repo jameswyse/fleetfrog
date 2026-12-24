@@ -66,7 +66,10 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "ite
     : [
         h.a
           .attrs({
-            href: AppRoute.Session.href({ params: { session: source.session }, search }),
+            href: AppRoute.Session.href({
+              params: { session: source.session },
+              search: { ...search, at: source.from },
+            }),
             dir: "auto",
           })
           .class("line-clamp-3 " + link)

@@ -83,6 +83,7 @@ const Source = Schema.NullOr(
     title: Schema.NullOr(Schema.String),
     tool: HistoryTool,
     machine: Schema.String,
+    from: Count,
   }),
 );
 

@@ -1,12 +1,12 @@
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-export function ListPanelLayout<M, L = never, P = never>(
+export function ListPanelLayout<M, const Panel extends View.Children<M>, L = never>(
   h: Html.H<M>,
   options: {
     heading: View.Content<M> | null;
     list: View.Content<M, L> | null;
-    panel: View.Children<M, P>;
+    panel: Panel;
     layout: "flush" | "centered" | "padded";
   },
 ) {
