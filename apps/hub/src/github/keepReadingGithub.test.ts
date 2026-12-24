@@ -187,7 +187,10 @@ test(
   "opening a dashboard waits for the interval once a fifth of GitHub's limit is left",
   testEffect(() =>
     Effect.gen(function* () {
-      const { allowance, open, requests, settled } = yield* setUp(["orchard/pump"]);
+      const { allowance, answerReadsWith, open, requests, settled } = yield* setUp([
+        "orchard/pump",
+      ]);
+
       allowance.remaining = 999;
       yield* open;
       yield* settled(1);
@@ -197,8 +200,14 @@ test(
       yield* TestClock.adjust("59 seconds");
       assert.equal(requests.length, 1);
 
+      answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
       yield* TestClock.adjust("1 second");
       yield* settled(2);
+
+      yield* TestClock.adjust("14 minutes");
+      yield* open;
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, 2);
     }),
   ),
 );

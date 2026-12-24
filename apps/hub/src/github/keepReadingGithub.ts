@@ -180,7 +180,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* (
     rejected,
     checkedAt: failure === null && rejected.length === 0 ? yield* DateTime.now : checkedAt,
     failure,
-    nearLimit,
+    nearLimit: nearLimit || (failure !== null && earlier.nearLimit),
   });
 
   if (revealed !== null) {
