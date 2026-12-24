@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Mount, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { CloudOff, FileX, Maximize, Minimize } from "lucide";
+import { AppWindow, CloudOff, CodeXml, FileX, Maximize, Minimize } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
@@ -15,6 +15,7 @@ import {
 import { refreshItem } from "../libraryQueries.ts";
 import { FileView } from "./FileView.ts";
 import { fillScreen, previewFrame } from "./fillScreen.ts";
+import { ScriptsOffer } from "./page/ScriptsOffer.ts";
 import { previewKind } from "./previewKind.ts";
 import { previewNotice } from "./previewNotice.ts";
 
@@ -26,6 +27,8 @@ const Message = UiSchema.TaggedEnum({
   Pictured: { image: UploadedImage },
   ChoseFile: { path: Schema.String },
   Retried: {},
+  ShowedSource: { path: Schema.String },
+  ShowedPage: {},
   ChangedScreen: { filled: Schema.Boolean },
 });
 type Message = typeof Message.Type;
@@ -36,6 +39,10 @@ const Events = UiSchema.TaggedEnum({
 });
 
 const frameClass = "flex size-full flex-col overflow-hidden border-line bg-surface text-ink ";
+
+const barButton =
+  "grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-10";
+
 const insetClass = "rounded-xl border";
 
 function previewSpace<M, R>(h: Html.H<M>, preview: View.Content<M, R>) {
@@ -103,22 +110,26 @@ export const FilePreview = Html.component({
     available: Schema.Boolean,
     wantsPicture: Schema.Boolean,
   }),
-  model: Schema.Struct({ filled: Schema.Boolean }),
+  model: Schema.Struct({ filled: Schema.Boolean, sourceOf: Schema.NullOr(Schema.String) }),
   message: Message,
   events: Events,
 }).make({
-  init: () => ({ filled: false }),
+  init: () => ({ filled: false, sourceOf: null }),
   update: {
     ChoseFile: ($, { path }) => $.emit(Events.ChoseFile({ path })),
     Pictured: ($, { image }) => $.emit(Events.Pictured({ image })),
     Retried: ($) => $.run(refreshItem.make({})),
+    ShowedSource: ($, { path }) => $.evolve({ sourceOf: path }),
+    ShowedPage: ($) => $.evolve({ sourceOf: null }),
     ChangedScreen: ($, { filled }) => $.evolve({ filled }),
   },
-  view: (h, { filled }) => {
+  view: (h, { filled, sourceOf }) => {
     const { item, title, kind, version, path, files, available, wantsPicture } = h.props;
     const folder = libraryFolderAddress(item, version);
     const file = files.find((other) => other.path === path) ?? files[0];
     const images = files.filter((other) => previewKind(other) === "image");
+    const showsSource = sourceOf === file.path;
+    const isPage = available && !file.missing && previewKind(file) === "page";
     const position = images.findIndex((other) => other.path === file.path);
 
     const frame = h.section
@@ -138,15 +149,28 @@ export const FilePreview = Html.component({
               h.p
                 .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
                 .children(`${position + 1} of ${images.length}`),
+            isPage &&
+              h.button
+                .key("source")
+                .attrs({
+                  type: "button",
+                  "aria-label": showsSource ? "Show the page" : "Show the source",
+                  title: showsSource ? "Show the page" : "Show the source",
+                })
+                .on(
+                  "click",
+                  showsSource ? Message.ShowedPage() : Message.ShowedSource({ path: file.path }),
+                )
+                .class(barButton)
+                .children(Icon(h, showsSource ? AppWindow : CodeXml)),
             h.button
+              .key("screen")
               .attrs({
                 type: "button",
                 "aria-label": filled ? "Leave full screen" : "Fill the screen",
                 title: filled ? "Leave full screen" : "Fill the screen",
               })
-              .class(
-                "grid size-8 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink pointer-coarse:size-10",
-              )
+              .class(barButton)
               .onMount(
                 fillScreen().pipe(Mount.map((fills) => Message.ChangedScreen({ filled: fills }))),
               )
@@ -159,6 +183,7 @@ export const FilePreview = Html.component({
                 title,
                 kind,
                 file,
+                showsSource,
                 files,
                 place: "dashboard",
                 pageScrolls: false,
@@ -183,6 +208,9 @@ export const FilePreview = Html.component({
                   "The Library’s files are unavailable. The item’s details are still here.",
                 ),
               ),
+        isPage &&
+          !showsSource &&
+          ScriptsOffer(h, { key: "scripts", props: { source: addressUnder(folder, file.path) } }),
         available &&
           position !== -1 &&
           images.length > 1 &&

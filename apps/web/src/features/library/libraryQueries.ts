@@ -18,6 +18,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { SearchText } from "../sessions/sessionQueries.ts";
+import { OpenPage } from "./preview/page/OpenPage.ts";
 import { ReadText } from "./preview/ReadText.ts";
 
 import type { RpcClientError } from "effect/rpc";
@@ -153,6 +154,7 @@ export const refreshItem = Command.make("Library/refreshItem", {}, () =>
     ReadNeighbours.invalidate(),
     ReadStatus.invalidate(),
     ReadText.invalidate(),
+    OpenPage.invalidate(),
   ]).pipe(Effect.as(Component.noop)),
 );
 

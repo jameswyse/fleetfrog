@@ -35,6 +35,7 @@ export default defineConfig({
       "/avatars": { target: hubUrl },
       "/machine-icons": { target: hubUrl },
       "/library-files": { target: hubUrl },
+      "/library-pages": { target: hubUrl },
       "/library-previews": { target: hubUrl },
       "/library-uploads": { target: hubUrl },
     },

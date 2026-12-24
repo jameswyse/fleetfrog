@@ -62,6 +62,7 @@ test(
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
+        libraryScripts: false,
       });
       assert.deepEqual<unknown>(yield* get(null), {
         ...shared,
@@ -70,6 +71,7 @@ test(
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
+        libraryScripts: false,
       });
       assert.deepEqual(yield* get(newcomer), defaultPreferences);
     }).pipe(Effect.provide(PreferencesStore.layer.pipe(Layer.provide(upgrade)))),
