@@ -228,10 +228,17 @@ export const RepositoriesPage = Html.component({
     view: (h, { narrow, compact }) => {
       const { hub, session, layout } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
-      const heading = h.h1.class("sr-only").children("Repos");
+
+      const heading = h.h1
+        .attrs({
+          tabindex: "-1",
+          autofocus: selectedCell(h.props.route) === null ? "" : undefined,
+        })
+        .class("sr-only")
+        .children("Repos");
 
       if (!state?.snapshot) {
-        return h.div(heading, waitingForHub(h, hub, "page"));
+        return h.div(h.div(heading, waitingForHub(h, hub, "page")));
       }
 
       const { receivedAt } = state.snapshot;
@@ -277,7 +284,7 @@ export const RepositoriesPage = Html.component({
       }
 
       if (!AsyncResult.isSuccess(layout)) {
-        return h.div(heading, pageLoadingMark(h));
+        return h.div(h.div(heading, pageLoadingMark(h)));
       }
 
       const { search } = h.props.route;

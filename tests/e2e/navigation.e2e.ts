@@ -89,7 +89,10 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await screen.getByRole("link", { name: "Add machine" }).press("Enter");
   await expect(screen.getByRole("heading", { name: "Add a machine", exact: true })).toBeFocused();
   await expect(screen.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+  await openPage(screen, "Repos");
+  await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeFocused();
   await openPage(screen, "Settings");
+  await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeFocused();
   await expect(
     screen.getByRole("spinbutton", { name: "Git status when a dashboard is open" }),
   ).toBeVisible();

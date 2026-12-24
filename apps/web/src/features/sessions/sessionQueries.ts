@@ -145,10 +145,17 @@ export class ListSessions extends Query.InfiniteService<ListSessions>()("Session
   ...sessionPages,
   page: ListedPage,
   args: ListedBy.fields,
-  refetchInterval: (result, { text }) =>
-    AsyncResult.isSuccess(result) && (isSearchable(text) || result.value.length > 1)
-      ? undefined
-      : "30 seconds",
+  refetchInterval: (result, { text }) => {
+    if (!AsyncResult.isSuccess(result)) {
+      return "30 seconds";
+    }
+
+    if (isSearchable(text) || result.value.length > 1) {
+      return undefined;
+    }
+
+    return result.value[0]?.sessions.length === 0 ? "5 seconds" : "30 seconds";
+  },
 }) {
   static readonly layer = this.toLayer(
     stayRefused((listing, cursor) => {

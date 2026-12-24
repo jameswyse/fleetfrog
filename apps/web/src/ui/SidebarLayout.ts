@@ -39,11 +39,12 @@ export function SidebarPage<M, R>(
     content: View.Children<M, R>;
   },
 ) {
-  const title = h.h1.class("min-w-0 scroll-mt-20 text-base font-semibold");
+  const title = h.h1
+    .attrs({ tabindex: "-1", autofocus: "" })
+    .class("min-w-0 scroll-mt-20 text-base font-semibold")
+    .children(options.title);
 
-  const heading = (
-    options.heading ? title.ref(options.heading).attr("tabindex", "-1") : title
-  ).children(options.title);
+  const heading = options.heading ? title.ref(options.heading) : title;
 
   return h.div(
     h.div

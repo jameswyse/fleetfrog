@@ -1,4 +1,5 @@
 import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -10,7 +11,8 @@ export class ReadRecentSessions extends Query.Service<ReadRecentSessions>()("Ses
   success: SessionList.fields.sessions,
   error: ClientError,
   staleTime: "30 seconds",
-  refetchInterval: "30 seconds",
+  refetchInterval: (result) =>
+    AsyncResult.isSuccess(result) && result.value.length === 0 ? "5 seconds" : "30 seconds",
   idleTimeToLive: "30 seconds",
 }) {
   static readonly layer = this.toLayer(
