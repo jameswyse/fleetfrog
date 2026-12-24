@@ -207,6 +207,20 @@ test(
       ]);
       assert.equal(outline.startingPrompt, null);
 
+      const [prompted] = yield* record([
+        {
+          at: time(0),
+          events: [sent(0, "Plan the orchard"), sent(10, sentFromThread("pond", ""))],
+        },
+      ]);
+
+      const [unplaced] = yield* record([{ at: time(12), parent: prompted }]);
+      const textless = yield* client("Outline", { session: prompted });
+      const backlink = (yield* client("Outline", { session: unplaced })).startingPrompt;
+      assert.match(textless.prompts, [{ text: "Plan the orchard" }]);
+      assert(backlink && backlink.ordinal > (textless.prompts[0]?.ordinal ?? 0));
+      assert.match(textless.started, [{ session: unplaced, prompt: backlink.ordinal }]);
+
       const [ready] = yield* record([{ at: time(0), events: [sent(5, "Plan the orchard")] }]);
       const [early] = yield* record([{ at: time(1), parent: ready }]);
       const { started } = yield* client("Outline", { session: ready });

@@ -70,28 +70,35 @@ test("a long session splits into the reader's days, and a message without a time
 });
 
 test("work before the first prompt doesn't change how the prompts are grouped", () => {
-  const prompts = Array.from({ length: 31 }, (_, index) =>
-    sent(index + 1, "person", index < 20 ? "2026-09-07T01:00:00.000Z" : "2026-09-08T01:00:00.000Z"),
-  );
+  const prompts = [
+    sent(1, "person"),
+    ...Array.from({ length: 30 }, (_, index) =>
+      sent(
+        index + 2,
+        "person",
+        index < 19 ? "2026-09-07T01:00:00.000Z" : "2026-09-08T01:00:00.000Z",
+      ),
+    ),
+  ];
 
   const opening = {
     ordinal: 0,
-    startedAt: "2026-09-07T00:59:00.000Z",
+    startedAt: "2026-09-06T01:00:00.000Z",
     duration: 1000,
     ownDuration: 1000,
     cost: null,
   };
 
   const grouped = (count: number, totals: PromptTotals | null) =>
-    promptDays(listPrompts({ prompts: prompts.slice(0, count), started: [] }, totals), brisbane);
+    promptDays(
+      listPrompts({ prompts: prompts.slice(0, count), started: [] }, totals),
+      brisbane,
+    ).map(({ key, date, count: recorded }) => ({ key, date, recorded }));
 
-  assert.deepEqual(
-    grouped(31, [opening]).map(({ key, count }) => [key, count]),
-    grouped(31, null).map(({ key, count }) => [key, count]),
-  );
-  assert.deepEqual(
-    grouped(31, [opening]).map(({ count }) => count),
-    [20, 11],
-  );
+  assert.deepEqual(grouped(31, [opening]), [
+    { key: "day-1", date: "2026-09-07", recorded: 20 },
+    { key: "day-21", date: "2026-09-08", recorded: 11 },
+  ]);
+  assert.deepEqual(grouped(31, [opening]), grouped(31, null));
   assert.equal(grouped(30, [opening]).length, 1);
 });

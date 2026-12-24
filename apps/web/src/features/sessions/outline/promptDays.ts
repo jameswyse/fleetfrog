@@ -46,7 +46,7 @@ export function listPrompts(
           {
             ordinal: 0,
             number: null,
-            at: first.startedAt,
+            at: null,
             fromAgent: false,
             text: openingText(prompts),
             started: [],
