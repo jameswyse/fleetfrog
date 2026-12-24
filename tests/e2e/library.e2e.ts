@@ -95,6 +95,35 @@ testOwner(
   },
 );
 
+testOwner(
+  "[deterministic] an open Library shows a change made on another device",
+  async ({ fleet, browser, screen }) => {
+    await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
+    const item = await itemIdFromAddress(browser);
+    await openPage(screen, "Library");
+    await expect(screen.getByRole("link", { name: /^Pump notes/ })).toBeVisible();
+
+    const renamed = await browser.evaluate(async (id: string) => {
+      const response = await fetch("/client", {
+        method: "POST",
+        headers: { "content-type": "application/x-ndjson" },
+        body: `${JSON.stringify({
+          _tag: "Request",
+          id: "1",
+          tag: "EditLibraryItem",
+          payload: { item: id, title: "Pump checks" },
+          headers: [],
+        })}\n`,
+      });
+
+      return response.text();
+    }, item);
+
+    assert.match(renamed, /"_tag":"Success"/);
+    await expect(screen.getByRole("link", { name: /^Pump checks/ })).toBeVisible();
+  },
+);
+
 async function connectReader({
   fleet,
   browser,
