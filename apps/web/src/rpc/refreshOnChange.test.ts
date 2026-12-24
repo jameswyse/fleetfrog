@@ -149,3 +149,21 @@ test(
     }),
   ),
 );
+
+test(
+  "coming back before a slow load ends still shows the change",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { tell, load, fetches, shown, visibility } = yield* setup;
+      const slow = yield* Queue.take(fetches);
+      yield* tell;
+      visibility.set(false);
+      yield* TestClock.adjust("1 second");
+      visibility.set(true);
+      yield* TestClock.adjust("1 second");
+      yield* Deferred.succeed(slow, 1);
+      assert.equal(yield* Queue.take(shown), 1);
+      yield* load(2);
+    }),
+  ),
+);
