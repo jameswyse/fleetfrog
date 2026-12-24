@@ -14,7 +14,7 @@ import {
 
 import { codeBlock } from "../../code/codeBlock.ts";
 import { inlineCodeClass } from "../../markdown/markdownViews.ts";
-import { findIn, mark } from "../highlighted.ts";
+import { findIn, mark, recordedText } from "../highlighted.ts";
 import { revealMatch } from "../revealMatch.ts";
 import { SearchText } from "../sessionQueries.ts";
 import { blockLabel } from "./blockLabel.ts";
@@ -27,6 +27,7 @@ import type { SourceRange } from "@fleetfrog/protocol/transcript/sourceLines";
 interface Reading {
   readonly source: string;
   readonly matches: ReadonlyArray<SourceRange>;
+  readonly shown: Set<SourceRange>;
   readonly cut: boolean;
 }
 
@@ -39,7 +40,7 @@ const overlaps = (left: SourceRange, right: SourceRange) =>
 
 function leaf<M>(
   h: Html.H<M>,
-  { source, matches }: Reading,
+  { source, matches, shown }: Reading,
   range: SourceRange,
   whole: SourceRange = range,
 ) {
@@ -51,7 +52,14 @@ function leaf<M>(
       const from = Math.max(match.from, cursor);
       const to = Math.min(match.to, range.to);
 
-      pieces.push(source.slice(cursor, from), mark(h, String(from), source.slice(from, to)));
+      pieces.push(
+        source.slice(cursor, from),
+        mark(h, String(from), source.slice(from, to)).attr(
+          "data-continued",
+          shown.has(match) ? "" : undefined,
+        ),
+      );
+      shown.add(match);
       cursor = to;
     }
   }
@@ -163,10 +171,20 @@ function tellingName(attributes: string) {
   return found?.[1] ?? found?.[2] ?? null;
 }
 
-function labelled<M>(h: Html.H<M>, { source, matches }: Reading, part: TaggedPart, className = "") {
+function labelled<M>(
+  h: Html.H<M>,
+  { source, matches, shown }: Reading,
+  part: TaggedPart,
+  className = "",
+) {
   const opening = { from: part.from, to: part.body.from };
+  const found = matches.find((match) => overlaps(match, opening));
   const label = blockLabel(part.name);
   const name = tellingName(part.attributes);
+
+  if (found !== undefined) {
+    shown.add(found);
+  }
 
   return h.span
     .attrs({
@@ -177,11 +195,7 @@ function labelled<M>(h: Html.H<M>, { source, matches }: Reading, part: TaggedPar
     })
     .class("min-w-0 wrap-anywhere text-ink-muted " + className)
     .children(
-      h.span
-        .class("font-medium")
-        .children(
-          matches.some((match) => overlaps(match, opening)) ? mark(h, "label", label) : label,
-        ),
+      h.span.class("font-medium").children(found === undefined ? label : mark(h, "label", label)),
       name !== null && h.bdi.key("name").class("ms-2 text-ink").children(name),
     );
 }
@@ -285,10 +299,10 @@ function slashCommand({ source, matches }: Reading, group: ReadonlyArray<TaggedP
   const parts = [name, words, repeats ? message : undefined].filter((part) => part !== undefined);
   const shown = [name.body, ...(words === undefined ? [] : [words.body])];
 
-  const found = (ranges: ReadonlyArray<SourceRange>) =>
-    matches.some((match) => ranges.some((range) => overlaps(match, range)));
+  const finds = (match: SourceRange, ranges: ReadonlyArray<SourceRange>) =>
+    ranges.some((range) => overlaps(match, range));
 
-  return found(parts) && !found(shown)
+  return matches.some((match) => finds(match, parts) && !finds(match, shown))
     ? null
     : ({ parts, name, words: words?.parts ?? [] } satisfies SlashCommand);
 }
@@ -430,19 +444,21 @@ export const FormattedPrompt = Html.component({
   update: () => null,
   view: (h) => {
     const { body, text, match, cut, place, wanted } = h.props;
-    const { matches, current } = findIn(body, { text, match });
-    const reading = { source: body, matches, cut };
+    const { phrase, matches, current } = findIn(body, { text, match });
+    const reading = { source: body, matches, shown: new Set<SourceRange>(), cut };
     const parts = promptParts(body, { cut });
 
-    return h.div.onMount(revealMatch({ wanted, text, current })).children(
-      h.div
-        .onMount(copySource({ source: body }))
-        .class("space-y-3")
-        .children(
-          parts.length === 0
-            ? h.p.class("text-ink-muted").children("Empty")
-            : partsView(h, reading, parts, place),
-        ),
-    );
+    const formatted = h.div
+      .onMount(copySource({ source: body }))
+      .class("space-y-3")
+      .children(
+        parts.length === 0
+          ? h.p.class("text-ink-muted").children("Empty")
+          : partsView(h, reading, parts, place),
+      );
+
+    return h.div
+      .onMount(revealMatch({ wanted, text, current }))
+      .children(reading.shown.size === matches.length ? formatted : recordedText(h, body, phrase));
   },
 });

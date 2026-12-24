@@ -12,7 +12,12 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { minSearchLength, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import {
+  maxSearchLength,
+  minSearchLength,
+  ProjectId,
+  SessionId,
+} from "@fleetfrog/protocol/domain/history";
 import {
   defaultSessionsView,
   SessionsView,
@@ -281,6 +286,7 @@ export const SessionsOverview = Html.component({
             inputRef: searchRef,
             label: "Search messages and tools",
             value: Redacted.value(text),
+            maxLength: maxSearchLength,
             onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
             onClear: Message.ClearedSearch(),
             filterMenu: sessionFilterMenu(h, {

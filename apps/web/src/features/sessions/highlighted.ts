@@ -10,18 +10,27 @@ import type { SearchText } from "./sessionQueries.ts";
 
 const { RegExp: Pattern, escape } = RegExp;
 
-function split(body: string, phrase: string) {
-  return phrase === "" ? [body] : body.split(new Pattern(`(${escape(phrase)})`, "iu"));
+const foldDottedCapital = (text: string) => text.replaceAll("İ", "i");
+
+export function matchesOf(body: string, phrase: string): ReadonlyArray<SourceRange> {
+  if (phrase === "") {
+    return [];
+  }
+
+  const pattern = new Pattern(escape(foldDottedCapital(phrase)), "giu");
+
+  return Array.from(foldDottedCapital(body).matchAll(pattern), ({ index, 0: found }) => ({
+    from: index,
+    to: index + found.length,
+  }));
 }
 
-export const hasMatch = (body: string, phrase: string) => split(body, phrase).length > 1;
+export const hasMatch = (body: string, phrase: string) => matchesOf(body, phrase).length > 0;
 
 const leadingContext = 16;
 
 export function nearMatch(snippet: string, phrase: string) {
-  const [before] = split(snippet, phrase);
-
-  const matchAt = before?.length ?? 0;
+  const matchAt = matchesOf(snippet, phrase)[0]?.from ?? snippet.length;
   const cut = matchAt - leadingContext;
 
   if (cut <= 0 || matchAt === snippet.length) {
@@ -41,24 +50,48 @@ export const mark = <M>(h: Html.H<M>, key: string, text: string) =>
     )
     .children(text);
 
-const marked = <M>(h: Html.H<M>, parts: ReadonlyArray<string>) =>
-  parts.map((text, index) => (index % 2 === 1 ? mark(h, String(index), text) : text));
+export function highlighted<M>(h: Html.H<M>, body: string, phrase: string) {
+  const matches = matchesOf(body, phrase);
 
-export const highlighted = <M>(h: Html.H<M>, body: string, phrase: string) =>
-  marked(h, split(body, phrase));
-
-export function matchesOf(body: string, phrase: string): ReadonlyArray<SourceRange> {
-  return phrase === ""
-    ? []
-    : Array.from(body.matchAll(new Pattern(escape(phrase), "giu")), ({ index, 0: found }) => ({
-        from: index,
-        to: index + found.length,
-      }));
+  return [
+    ...matches.flatMap(({ from, to }, index) => [
+      body.slice(matches[index - 1]?.to ?? 0, from),
+      mark(h, String(from), body.slice(from, to)),
+    ]),
+    body.slice(matches.at(-1)?.to ?? 0),
+  ];
 }
 
+export function countingHighlighter(phrase: string) {
+  let shown = 0;
+
+  return {
+    phrase,
+    highlight: <M>(h: Html.H<M>, body: string) => {
+      shown += matchesOf(body, phrase).length;
+
+      return highlighted(h, body, phrase);
+    },
+    shown: () => shown,
+  };
+}
+
+export type Highlighter = ReturnType<typeof countingHighlighter>;
+
+export const recordedText = <M>(h: Html.H<M>, body: string, phrase: string) =>
+  h.p
+    .attr("dir", "auto")
+    .class("wrap-anywhere whitespace-pre-wrap")
+    .children(highlighted(h, body, phrase));
+
 function placeAt(body: string, from: number) {
-  const lead = body.slice(from).match(/^[^\p{L}\p{N}]{0,20}/u)?.[0].length ?? 0;
-  const plain = body.slice(from + lead).match(/^[^\n*_~`"|#<>()[\]{}\\]{1,80}/u)?.[0] ?? "";
+  const lead = body.slice(from).match(/^[\s*_~`"|#<>()[\]{}\\]{0,20}/)?.[0].length ?? 0;
+
+  const plain =
+    body
+      .slice(from + lead)
+      .match(/^(?:[^\n*_~`"|#<>()[\]{}\\]|(?<=[\p{L}\p{N}])_(?=[\p{L}\p{N}])){1,80}/u)?.[0] ?? "";
+
   const words = plain.trimEnd();
 
   const phrases = Array.from(words.matchAll(/\S+/gu), ({ index, 0: word }) =>

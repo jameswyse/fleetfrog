@@ -54,6 +54,19 @@ test("a search still finds the tags a slash command leaves out", () => {
   assert.notEqual(open(review, { phrase: "command-message" }).all(marks).length, 0);
 });
 
+test("a search shows both places a slash command's name is recorded", () => {
+  const scene = open(review, { phrase: "review" });
+
+  assert.equal(scene.all(marks).length, 2);
+  assert(!Locator.textOf(scene.root).includes("<command-name>"));
+});
+
+test("a search for a word in a closing tag shows the recorded prompt", () => {
+  const scene = open("<rule>Fit the rule</rule>", { phrase: "rule" });
+
+  assert.equal(scene.all(marks).length, 3);
+});
+
 test("a prompt can hold several code blocks", () => {
   const scene = open("```ts\nlift();\n```\n\nthen\n\n```ts\ndrain();\n```");
 

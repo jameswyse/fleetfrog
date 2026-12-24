@@ -84,13 +84,30 @@ test("a search shows an address that matches even when the link's own text does"
   assert.equal(scene.get(paths).attrs?.open, "");
 });
 
-test("a link to a place in a reply marks the words there without a search", () => {
-  const body = "A **pump** is loud. Fit a pump below the tank.";
-  const marked = (offset: number) => open(body, "", offset).all(marks).map(Locator.textOf);
+for (const [name, body, phrase, expected] of [
+  ["a bare address once", "See <https://example.com/pump>, then the pump.", "pump", 2],
+  ["a code block's language", '```json\n{ "json": 1 }\n```\n\nThat json.', "json", 3],
+  ["a link's title", '[Lift](https://example.com "pump") and a pump', "pump", 2],
+  ["an escaped character", "Salt &amp; an amp", "amp", 2],
+  ["a phrase that starts inside bold text", "A **loud** pump and **loud** pumps", "loud** pump", 2],
+  ["a dotted capital", "İzmir and izmir", "izmir", 2],
+] as const) {
+  test(`a search marks every place the recorded text matches: ${name}`, () => {
+    assert.equal(open(body, phrase).all(marks).length, expected);
+  });
+}
 
-  assert.deepEqual(marked(body.indexOf("below")), ["below"]);
-  assert.deepEqual(marked(body.indexOf("pump below")), ["pump below"]);
-});
+for (const [name, body, wanted, expected] of [
+  ["a unique word", "A **pump** is loud. Fit a pump below the tank.", "below", "below"],
+  ["a repeated word", "A **pump** is loud. Fit a pump below the tank.", "pump below", "pump below"],
+  ["a name with an underscore", "Use `x_id` or `x_name`.", "x_name", "x_name"],
+  ["punctuation", "Look for ... trailing dots.", "...", "..."],
+] as const) {
+  test(`a link to a place in a reply marks the words there without a search: ${name}`, () => {
+    const scene = open(body, "", body.indexOf(wanted));
+    assert.deepEqual(scene.all(marks).map(Locator.textOf), [expected]);
+  });
+}
 
 test("a search marks a match in an image's caption", () => {
   const scene = open("![Pump](https://example.com/lid.png)", "pump");

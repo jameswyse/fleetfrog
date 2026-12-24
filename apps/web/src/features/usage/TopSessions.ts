@@ -5,11 +5,12 @@ import { sessionTitle } from "../sessions/sessionsView.ts";
 import { AmountFigure } from "./AmountFigure.ts";
 import {
   agentName,
+  amountFigure,
   amountText,
   groupName,
   GroupPicture,
   shareText,
-  shortMoney,
+  isMinimum,
 } from "./usageLabels.ts";
 import { amountOf, measuredAmount } from "./usageView.ts";
 
@@ -27,20 +28,28 @@ const headings = {
 
 function wholeFigure<M>(
   h: Html.H<M>,
-  { cost, wholeCost }: UsagePeriod["topSessions"]["cost"][number],
+  { wholeCost, ...item }: UsagePeriod["topSessions"]["cost"][number],
 ) {
-  if (wholeCost === undefined || shortMoney(wholeCost.known) === shortMoney(cost ?? 0)) {
+  if (wholeCost === undefined) {
     return null;
   }
 
-  return h.span
-    .key("whole")
-    .children(
-      !wholeCost.complete && h.span.class("sr-only").children("At least "),
-      shortMoney(wholeCost.known),
-      !wholeCost.complete && h.span.attr("aria-hidden", "true").children("+"),
-      " in all",
-    );
+  const inPeriod = measuredAmount("cost", item);
+  const whole = { value: wholeCost.known, unpriced: wholeCost.complete ? 0 : 1 };
+  const figure = amountFigure("cost", whole, "compact");
+  const partial = isMinimum(whole);
+
+  return (
+    (figure !== amountFigure("cost", inPeriod, "compact") || partial !== isMinimum(inPeriod)) &&
+    h.span
+      .key("whole")
+      .children(
+        partial && h.span.class("sr-only").children("At least "),
+        figure,
+        partial && h.span.attr("aria-hidden", "true").children("+"),
+        " in all",
+      )
+  );
 }
 
 export function TopSessions<M>(

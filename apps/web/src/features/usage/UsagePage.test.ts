@@ -1,4 +1,4 @@
-import { DateTime, Effect, Layer, Queue, Schema, Stream } from "effect";
+import { Effect, Layer, Queue, Schema, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -17,7 +17,6 @@ import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
 import { formatDate } from "../sessions/sessionDates.ts";
-import { Today } from "../sessions/sessionQueries.ts";
 import { testSessionHub } from "../sessions/testSessions.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage } from "./readUsage.ts";
@@ -96,11 +95,6 @@ const openRoute = Effect.fnUntraced(function* (
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
       LiveProjects.toLayer(() => Stream.make(live).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
-      Today.toLayer(() =>
-        Stream.make({ today: "2026-04-01", zone: DateTime.zoneMakeOffset(0) }).pipe(
-          Stream.concat(Stream.never),
-        ),
-      ),
       SavePreference.layer.pipe(Layer.provideMerge(preferences.layer)),
       Router.memory({ ...routing, history }),
     ),
@@ -207,28 +201,44 @@ test(
         wholeCost: { known: 2.5, complete: true },
       };
 
+      const partlyPriced = {
+        ...session,
+        session: SessionId.make("6a1f0f52-6f0b-4a53-9c1e-0d7d3b1f2a12"),
+        title: "Water the orchard",
+        tokens: 5,
+        cost: 1.25,
+        wholeCost: { known: 1.25, complete: false },
+      };
+
       const { play } = yield* openPage(({ by }) =>
         Effect.succeed({
           ...report(by),
-          topSessions: { cost: [pricey, lengthy], tokens: [lengthy, pricey] },
+          topSessions: { cost: [pricey, lengthy, partlyPriced], tokens: [lengthy, pricey] },
         }),
       );
 
       const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
       const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
-      const paths = [`/sessions/${pricey.session}`, `/sessions/${lengthy.session}`];
+      const paths = [pricey, lengthy].map((item) => `/sessions/${item.session}`);
 
       const largestShare = Locator.text(percent.format(0.8));
       const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
       const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
 
       yield* play.expect(Locator.text(money(10)).pipe(Locator.inside(byCost))).toExist();
-      assert.deepEqual(ranked(), paths);
+      assert.deepEqual(ranked(), [...paths, `/sessions/${partlyPriced.session}`]);
       yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
       yield* play
         .expect(Locator.text(`${money(12.4)} in all`).pipe(Locator.inside(byCost)))
         .toExist();
-      assert.equal(play.root.all(Locator.text(" in all")).length, 1);
+      yield* play
+        .expect(
+          Locator.text(`At least ${money(1.25)}+ in all`).pipe(
+            Locator.inside(HtmlLocator.role("link", { name: /Water the orchard/ })),
+          ),
+        )
+        .toExist();
+      assert.equal(play.root.all(Locator.text(" in all")).length, 2);
 
       yield* play.click(showTokens);
       yield* play
@@ -366,7 +376,7 @@ test(
       const to = HtmlLocator.label("To");
 
       yield* play.click(button("Time range, Last 30 days"));
-      yield* play.expect(from).toHaveValue("2026-03-03");
+      yield* play.expect(from).toHaveValue("2026-03-30");
       yield* play.expect(to).toHaveValue("2026-04-01");
 
       yield* play.change(to, "2026-02-01");

@@ -1,4 +1,4 @@
-import { Array, Schema, Struct } from "effect";
+import { Array, Redacted, Schema, Struct } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -10,7 +10,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { FormattedReply } from "./FormattedReply.ts";
-import { findIn, highlighted } from "./highlighted.ts";
+import { findIn, highlighted, recordedText } from "./highlighted.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
 import { revealMatch } from "./revealMatch.ts";
 import { ReadEvent, SearchText } from "./sessionQueries.ts";
@@ -45,8 +45,14 @@ function windowFor(match: number | null) {
   return match !== null && match > windowSize / 2 ? match - matchLeadIn : 0;
 }
 
-function holds(start: number, windows: number, match: number | null) {
-  return match === null ? start === 0 : match >= start && match < start + windows * windowSize;
+function holds(
+  { start, windows }: { readonly start: number; readonly windows: number },
+  match: number | null,
+  text: typeof SearchText.Type,
+) {
+  const end = (match ?? 0) + Array.fromIterable(Redacted.value(text).trim() || " ").length;
+
+  return match === null ? start === 0 : match >= start && end <= start + windows * windowSize;
 }
 
 function executorReferences<M>(h: Html.H<M>, ids: ReadonlyArray<string>) {
@@ -108,10 +114,11 @@ const EventWindows = Html.component({
       RequestedMore: ($) => $.loadMore("event"),
       RequestedStart: () => ({ start: 0 }),
       Targeted: ($) => {
-        const { match } = $.props;
+        const { match, text } = $.props;
+        const { start } = $.model;
         const windows = loadedValue($.queries.event)?.pages.length ?? 0;
 
-        return holds($.model.start, windows, match) ? $.model : { start: windowFor(match) };
+        return holds({ start, windows }, match, text) ? $.model : { start: windowFor(match) };
       },
     },
     view: (h, model) => {
@@ -141,7 +148,7 @@ const EventWindows = Html.component({
 
       const ids = [...new Set(loaded?.pages.flatMap(({ executorCalls = [] }) => executorCalls))];
 
-      const wanted = h.props.wanted && holds(start, pages.length, match);
+      const wanted = h.props.wanted && holds({ start, windows: pages.length }, match, text);
       const place = wanted && match !== null ? match - start : null;
       const { phrase, current } = findIn(body, { text, match: place });
       const reveal = () => revealMatch({ wanted, text, current });
@@ -164,11 +171,7 @@ const EventWindows = Html.component({
         }
 
         if (start > 0) {
-          return h.p
-            .onMount(reveal())
-            .attr("dir", "auto")
-            .class("wrap-anywhere whitespace-pre-wrap")
-            .children(highlighted(h, body, phrase));
+          return recordedText(h, body, phrase).onMount(reveal());
         }
 
         switch (kind) {

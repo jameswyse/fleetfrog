@@ -119,6 +119,7 @@ const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
 const offset = Count.check(Schema.isLessThanOrEqualTo(67108864));
 
 export const minSearchLength = 3;
+export const maxSearchLength = 4096;
 
 const longEnough = Schema.String.check(
   Schema.isMinCodePoints(minSearchLength, {
@@ -128,7 +129,7 @@ const longEnough = Schema.String.check(
 
 export const isLongEnoughToSearch = Schema.is(longEnough);
 
-const phrase = longEnough.check(Schema.isMaxLength(4096), isStorableText);
+const phrase = longEnough.check(Schema.isMaxLength(maxSearchLength), isStorableText);
 
 const instant = Schema.String.check(
   Schema.isPattern(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/),

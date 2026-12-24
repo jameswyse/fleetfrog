@@ -21,6 +21,7 @@ import { sidebarList } from "#/ui/sidebarList.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
+  maxSearchLength,
   minSearchLength,
   mostSessionMatches,
   SessionCost,
@@ -111,6 +112,16 @@ function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
 
 const searchRef = Html.ref("Search this session", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop, { preventScroll: true });
+
+function leavePlace(route: SessionRoute, text: typeof SearchText.Type) {
+  return isSearchable(text) || route.search.offset === undefined
+    ? []
+    : [
+        Router.patchSearch(AppRoute, route, { offset: undefined }, { history: "replace" }).pipe(
+          Command.asNoop,
+        ),
+      ];
+}
 
 const promptHeading = Html.ref("Timeline prompt", "h2");
 const focusPrompt = HtmlCommand.focus(promptHeading, () => Component.noop);
@@ -517,10 +528,11 @@ export const SessionReader = Html.component({
 
         return place === null ? next : next.run(...show(place, { keepFocus }));
       },
-      Searched: ($, { text }) => $.evolve({ text }),
+      Searched: ($, { text }) => $.evolve({ text }).run(...leavePlace($.props.route, text)),
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
-      ClearedSearch: ($) => $.evolve({ text: noText }).run(focusSearch),
+      ClearedSearch: ($) =>
+        $.evolve({ text: noText }).run(focusSearch, ...leavePlace($.props.route, noText)),
       RequestedMore: ($) => $.loadMore("conversation"),
       ToggledPrompts: ($) => $.evolve({ listed: !$.model.listed }),
       Retried: ($) => $.run(refreshReader.make({})),
@@ -657,7 +669,9 @@ export const SessionReader = Html.component({
         );
       };
 
-      const hits = AsyncResult.isSuccess(found) ? found.value : null;
+      const typedText = Redacted.value(text).trim();
+      const isSettled = Redacted.value(settledText(h.queries.typed)).trim() === typedText;
+      const hits = isSettled && AsyncResult.isSuccess(found) ? found.value : null;
 
       const target =
         at === undefined
@@ -689,7 +703,7 @@ export const SessionReader = Html.component({
       const findFailure = failureOf(found);
 
       const describeSearch = () => {
-        if (Redacted.value(text).trim() === "") {
+        if (typedText === "") {
           return null;
         }
 
@@ -715,6 +729,7 @@ export const SessionReader = Html.component({
               label: "Search this session",
               placeholder: "Search this session",
               value: Redacted.value(text),
+              maxLength: maxSearchLength,
               className: "min-w-0 flex-1 lg:max-w-64",
               onSearch: (value) => Message.Searched({ text: Redacted.make(value) }),
               onClear: Message.ClearedSearch(),
@@ -727,7 +742,7 @@ export const SessionReader = Html.component({
             h.p
               .key("status")
               .attr("role", "status")
-              .class("text-[0.8125rem] text-ink-muted tabular-nums empty:hidden")
+              .class("text-[0.8125rem] text-ink-muted tabular-nums empty:sr-only")
               .children(describeSearch()),
             isSearchable(text) &&
               findFailure !== undefined &&

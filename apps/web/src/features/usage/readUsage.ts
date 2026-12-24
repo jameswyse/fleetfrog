@@ -3,10 +3,10 @@ import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
-import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
+import { addDays, calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
-import { daysIn, UsagePeriod, UsageScope } from "./usageView.ts";
+import { rangeDays, UsagePeriod, UsageScope } from "./usageView.ts";
 
 export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
   args: {
@@ -26,9 +26,9 @@ export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
         Effect.fnUntraced(function* ({ owner, by, ...scope }) {
           const { range, from, to, ...filters } = scope;
           const { timeZone } = new Intl.DateTimeFormat().resolvedOptions();
-          const today = calendarDay(yield* DateTime.now, DateTime.zoneMakeLocal());
-          const days = from !== undefined && to !== undefined ? { from, to } : daysIn(range, today);
-          const read = { ...days, by };
+          const last = to ?? calendarDay(yield* DateTime.now, DateTime.zoneMakeLocal());
+          const first = from ?? addDays(last, 1 - rangeDays[range]);
+          const read = { from: first, to: last, by };
 
           const report = yield* api.request(owner, (client) =>
             client("Usage", { ...read, timeZone, ...filters }),

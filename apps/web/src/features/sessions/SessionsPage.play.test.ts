@@ -159,6 +159,13 @@ test(
       yield* play.expect(Locator.text("Match 1 of 4")).toExist();
       assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6`);
 
+      yield* play.type(readerSearch, "gasket");
+      yield* play.keydown(readerSearch, "Enter");
+      yield* play.expectIgnored();
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6`);
+      yield* play.type(readerSearch, "order");
+      yield* pass("300 millis");
+
       const windowsRead = () => hub.requests.filter(({ tag }) => tag === "Event").length;
       const before = windowsRead();
       yield* play.click(button("Next match"));
@@ -173,6 +180,10 @@ test(
       yield* play.keydown(readerSearch, "Enter", { shift: true });
       yield* play.expect(Locator.text("Match 3 of 4")).toExist();
       assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=40000`);
+
+      yield* play.type(readerSearch, "or");
+      yield* play.expect(Locator.tag("mark")).toBeAbsent();
+      assert.equal(address(), `/sessions/${pumpSession}?at=502`);
 
       yield* follow(link(/All sessions/));
       assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
