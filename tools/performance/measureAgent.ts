@@ -16,7 +16,7 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
 
-import { Effect, Schedule } from "effect";
+import { Effect, Schedule, Stream } from "effect";
 
 import { encodePairingString } from "../../packages/protocol/src/pairing/pairingString.ts";
 import { startPostgres } from "../database/startPostgres.ts";
@@ -257,6 +257,8 @@ const [setUpCode = ""] = execFileSync(
   { env: hubEnvironment, encoding: "utf8" },
 ).split("\n", 1);
 
+const cookie = await setUpOwner(url, setUpCode);
+
 const invitation = await withDashboard(
   url,
   (client) =>
@@ -270,7 +272,7 @@ const invitation = await withDashboard(
 
       return encodePairingString({ agentUrl, code, certificateFingerprint });
     }),
-  { cookie: await setUpOwner(url, setUpCode) },
+  { cookie },
 );
 
 await runCommand(binary, ["pair", invitation], environment);
@@ -280,6 +282,16 @@ const agent = startAgent();
 
 await measure("first scan", agent, () => caughtUp(agent, 1));
 await measure("idle", agent, () => setTimeout(60_000));
+await measure("Fleet open", agent, () =>
+  withDashboard(
+    url,
+    (client) =>
+      client
+        .WatchLiveReadings()
+        .pipe(Stream.interruptWhen(Effect.sleep("60 seconds")), Stream.runDrain),
+    { cookie, timeout: "70 seconds" },
+  ),
+);
 await measure("session being written", agent, async () => {
   const session = "00000002-0000-4000-8000-000000000001";
   const file = path.join(home, ".claude/projects/project-0", `${session}.jsonl`);
