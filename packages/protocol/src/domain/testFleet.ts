@@ -71,7 +71,7 @@ export const testFleet = (
   groups: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
-  githubTokenRejected: false,
+  rejectedGithubOwners: [],
   pullRequests: new Map(),
   machines: new Map(
     members.map(([machine, checkouts]) => [

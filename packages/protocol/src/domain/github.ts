@@ -9,6 +9,9 @@ export const GithubToken = Schema.Trim.check(
   Schema.isPattern(/^github_pat_\w+$/, { expected: "a fine-grained GitHub token" }),
 );
 
+export const GithubOwner = Schema.String.pipe(Schema.brand("GithubOwner"));
+export type GithubOwner = typeof GithubOwner.Type;
+
 export const PullRequestReading = Schema.Struct({
   key: RepositoryKey,
   pullRequests: ReportedList(PullRequest),
@@ -17,11 +20,18 @@ export const PullRequestReading = Schema.Struct({
 });
 export type PullRequestReading = typeof PullRequestReading.Type;
 
+export const GithubOwnerStatus = Schema.Struct({
+  owner: GithubOwner,
+  token: Schema.NullOr(Schema.Struct({ login: Schema.String, rejected: Schema.Boolean })),
+  read: Count,
+  unreadable: Schema.Array(Schema.String),
+});
+export type GithubOwnerStatus = typeof GithubOwnerStatus.Type;
+
 export const GithubStatus = Schema.Struct({
-  login: Schema.String,
+  owners: Schema.Array(GithubOwnerStatus),
   checkedAt: Schema.NullOr(Schema.DateTimeUtc),
   failure: Schema.NullOr(Schema.String),
-  unreadable: Schema.Array(Schema.String),
   onlyOwn: Count,
 });
 export type GithubStatus = typeof GithubStatus.Type;
