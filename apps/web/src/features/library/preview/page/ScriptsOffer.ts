@@ -30,6 +30,9 @@ class EnableScripts extends Command.Service<EnableScripts>()("Library/enableScri
   );
 }
 
+const offer =
+  "Scripts are off in your Library. With them on, a page can send its own files to other sites.";
+
 export const ScriptsOffer = Html.component({
   name: "ScriptsOffer",
   props: Schema.Struct({ source: Schema.String }),
@@ -55,9 +58,7 @@ export const ScriptsOffer = Html.component({
 
       return scriptsNote(
         h,
-        state._tag === "Failed"
-          ? state.message
-          : "Scripts are off in your Library. With them on, a page can send its own files to other sites.",
+        state._tag === "Failed" ? `${state.message} ${offer}` : offer,
         Button(h, {
           size: "compact",
           disabled: state._tag === "Saving",

@@ -20,6 +20,9 @@ const site = {
   "css/site.css": "h1 { color: green }",
   "app.js": "document.title = 'Pumps'",
   "drawing.svg": "<svg xmlns='http://www.w3.org/2000/svg' />",
+  "photo.png": "photo",
+  "manual.pdf": "manual",
+  "clip.webm": "clip",
 };
 
 const setup = Effect.gen(function* () {
@@ -114,7 +117,7 @@ test(
 );
 
 test(
-  "a link in a page opens a saved text file as text, but never a drawing that could contact another site",
+  "a link in a page opens saved text and pictures, but no drawing, document or video",
   liveEffect(() =>
     Effect.gen(function* () {
       const { openInDashboard, inFrame } = yield* setup;
@@ -122,7 +125,10 @@ test(
 
       for (const [path, type, shown] of [
         ["app.js", "text/plain; charset=utf-8", "inline"],
+        ["photo.png", "image/png", "inline"],
         ["drawing.svg", "image/svg+xml; charset=utf-8", "attachment"],
+        ["manual.pdf", "application/pdf", "attachment"],
+        ["clip.webm", "video/webm", "attachment"],
       ] as const) {
         const { headers } = yield* inFrame(address.replace("index.html", path));
         assert.equal(headers.get("content-type"), type);

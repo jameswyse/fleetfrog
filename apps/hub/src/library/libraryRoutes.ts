@@ -94,6 +94,9 @@ function servedType(path: string) {
 const shownInBrowser = (mediaType: string) =>
   /^(?:image|video)\//u.test(mediaType) || mediaType === "application/pdf";
 
+const opensByLink = (mediaType: string) =>
+  mediaType !== "image/svg+xml" && (isText(mediaType) || mediaType.startsWith("image/"));
+
 function delivery(path: string, download: boolean): Delivery {
   const mediaType = mediaTypeOf(path);
 
@@ -267,12 +270,11 @@ const servePage = Effect.gen(function* () {
   const inFrame = isShownInFrame(yield* HttpServerRequest.HttpServerRequest);
 
   if (!isPage(file)) {
-    const contentType = servedType(file.path);
-    const opensByLink = inFrame && mediaTypeOf(file.path) !== "image/svg+xml";
-
     return yield* sendFile(
       file,
-      opensByLink ? delivery(file.path, false) : { contentType, attached: true },
+      inFrame && opensByLink(mediaTypeOf(file.path))
+        ? delivery(file.path, false)
+        : { contentType: servedType(file.path), attached: true },
     );
   }
 
