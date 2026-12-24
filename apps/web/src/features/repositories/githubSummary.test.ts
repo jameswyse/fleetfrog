@@ -40,7 +40,7 @@ const checked = (minutes: number, ...pullRequests: ReadonlyArray<PullRequest>) =
 
 const shown = (
   reading: { readonly github?: PullRequestReading },
-  ...checkouts: ReadonlyArray<ReturnType<typeof checked>>
+  ...checkouts: (typeof repository)["checkouts"]
 ) =>
   githubSummary({ ...repository, checkouts, ...reading }).pullRequests.map(
     ({ number, title }) => `${number} ${title}`,
@@ -61,6 +61,25 @@ test("one that closed since a machine looked is gone, and one opened since the h
   assert.deepEqual(
     shown(byHub([]), checked(5, pull(1, "Closed")), checked(15, pull(2, "Opened"))),
     ["2 Opened"],
+  );
+});
+
+test("one a machine saw merged after the hub looked is gone from the panel and the cell", () => {
+  const { checkout } = checked(15);
+  const merged = { number: 1, url: pull(1, "").url, branch: "current", sha: "a" };
+
+  const entry = {
+    machineId: machine.id,
+    checkout: { ...checkout, github: { ...checkout.github, mergedPullRequests: [merged] } },
+  };
+
+  const reading = byHub([pull(1, "Merged", "current"), pull(2, "Open")]);
+
+  assert.deepEqual(shown(reading, entry), ["2 Open"]);
+
+  assert.equal(
+    cellFor({ ...repository, checkouts: [entry], ...reading }, machine.id)?.pullRequests,
+    0,
   );
 });
 

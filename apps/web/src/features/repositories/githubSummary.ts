@@ -7,6 +7,11 @@ import type { PullRequestReading } from "@fleetfrog/protocol/domain/github";
 const isNewer = (byMachine: GithubState, byHub: PullRequestReading | undefined) =>
   byHub === undefined || DateTime.isGreaterThan(byMachine.checkedAt, byHub.readAt);
 
+const mergedNumbers = (byMachines: ReadonlyArray<GithubState>) =>
+  new Set(
+    byMachines.flatMap(({ mergedPullRequests }) => mergedPullRequests.map(({ number }) => number)),
+  );
+
 export function githubSummary({ github: byHub, checkouts }: Repository) {
   const byMachines = checkouts
     .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
@@ -15,6 +20,8 @@ export function githubSummary({ github: byHub, checkouts }: Repository) {
   const latest = byMachines.at(-1);
   const newer = byMachines.filter((byMachine) => isNewer(byMachine, byHub));
   const older = byHub?.onlyOwn ? byMachines.slice(0, byMachines.length - newer.length) : [];
+
+  const merged = mergedNumbers(byMachines);
 
   const open = new Map(
     [...older, ...(byHub === undefined ? [] : [byHub]), ...newer].flatMap(({ pullRequests }) =>
@@ -25,7 +32,9 @@ export function githubSummary({ github: byHub, checkouts }: Repository) {
   return {
     defaultBranch: latest?.defaultBranch ?? null,
     checkedAt: byHub?.readAt ?? latest?.checkedAt ?? null,
-    pullRequests: [...open.values()].toSorted((left, right) => right.number - left.number),
+    pullRequests: [...open.values()]
+      .filter(({ number }) => !merged.has(number))
+      .toSorted((left, right) => right.number - left.number),
   };
 }
 
@@ -37,7 +46,11 @@ export function pullRequestFor(
   const byMachine = github?.pullRequests.find((pull) => pull.branch === branch);
 
   if (github === null || byMachine === undefined) {
-    return byHub?.pullRequests.find((pull) => pull.branch === branch) ?? null;
+    const merged = mergedNumbers(github === null ? [] : [github]);
+
+    return (
+      byHub?.pullRequests.find((pull) => pull.branch === branch && !merged.has(pull.number)) ?? null
+    );
   }
 
   if (isNewer(github, byHub)) {

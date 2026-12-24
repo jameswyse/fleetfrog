@@ -15,7 +15,7 @@ Choose a cell to see its branches, worktrees, stashes and pull requests. You can
 
 ## Show pull requests from GitHub
 
-Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. To see every open pull request, including when all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
+Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. To also see open pull requests for branches no machine has, and while all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
 
 It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&pull_requests=read) that can only read pull requests. Everyone who can see a repo in FleetFrog then sees its open pull requests, even if they can't open it on GitHub.
 
