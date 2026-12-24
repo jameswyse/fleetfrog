@@ -101,6 +101,22 @@ test(
 );
 
 test(
+  "a Library restored without its folder for incoming files still takes them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { save, libraryUpkeep, libraryDirectory } = yield* librarySetup;
+      yield* save(report);
+      yield* Effect.promise(() =>
+        fs.rm(path.join(libraryDirectory, "incoming"), { recursive: true }),
+      );
+
+      yield* libraryUpkeep.sweep;
+      yield* save(report);
+    }),
+  ),
+);
+
+test(
   "a client's save is recorded once, however many files it has or times it's sent",
   liveEffect(() =>
     Effect.gen(function* () {
