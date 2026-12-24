@@ -5,19 +5,20 @@ mod deepseek;
 #[cfg(test)]
 mod event_examples;
 mod grok;
+mod long_rows;
 mod origin;
+mod pace;
 mod record;
 pub mod sources;
 mod transcript;
 mod upload;
 
 use std::collections::{HashMap, HashSet};
-use std::io;
 use std::sync::Arc;
 use std::time::Duration;
 
 use serde::de::DeserializeOwned;
-use tokio::sync::{mpsc, watch};
+use tokio::sync::{Mutex, OwnedMutexGuard, mpsc, watch};
 use tokio::time::Instant;
 
 use crate::config::{AgentConfig, load_policy};
@@ -29,10 +30,11 @@ use crate::protocol::{
 };
 use crate::scanner::Scanner;
 use origin::{Repositories, read_origin};
-use record::Record;
+use pace::Pace;
+use record::{Record, Scan};
 use sources::{SessionFile, SessionKey};
 use transcript::{Checkpoint, read};
-use upload::Upload;
+use upload::{Ended, Upload};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(15);
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
@@ -43,6 +45,7 @@ const REREADING_PER_PASS: Duration = Duration::from_secs(3);
 const REFUSAL_RETRY_INTERVAL: Duration = Duration::from_secs(10 * 60);
 const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(60);
 const POSITIONS_PER_REQUEST: usize = 256;
+const LOOKING_UP_PER_PASS: Duration = Duration::from_secs(3);
 
 enum Interruption {
     Unavailable,
@@ -50,6 +53,7 @@ enum Interruption {
     Held,
     TurnedOff,
     FileChanged,
+    TurnOver,
 }
 
 #[derive(PartialEq, Eq)]
@@ -61,19 +65,39 @@ enum Pass {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Standing {
     Settled,
-    ReadByEarlierVersion,
+    DueForRereading,
     Unsent,
-}
-
-struct Scan {
-    from: Checkpoint,
-    end: Checkpoint,
-    continues: bool,
 }
 
 struct Session {
     key: SessionKey,
     copies: Vec<SessionFile>,
+}
+
+impl Session {
+    fn is_active(&self) -> bool {
+        self.copies.iter().any(|copy| copy.active)
+    }
+}
+
+pub struct Progress {
+    record: Record,
+    pace: Pace,
+    unsaved: bool,
+    saved_at: Option<Instant>,
+}
+
+impl Progress {
+    pub async fn load(config: &AgentConfig) -> Arc<Mutex<Self>> {
+        let config = config.clone();
+
+        Arc::new(Mutex::new(Self {
+            record: in_background(move || Record::load(&config)).await,
+            pace: Pace::default(),
+            unsaved: false,
+            saved_at: None,
+        }))
+    }
 }
 
 fn group_copies(files: Vec<SessionFile>) -> Vec<Session> {
@@ -118,14 +142,14 @@ pub struct Collector {
     client: Arc<HubClient>,
     configured: watch::Receiver<Vec<HistoryTool>>,
     repositories: Repositories,
-    record: Record,
-    unsaved: bool,
-    saved_at: Option<Instant>,
+    progress: OwnedMutexGuard<Progress>,
     positions: HashMap<SessionKey, Option<HistoryPosition>>,
     refusals_cleared_at: Instant,
     denied: HashSet<HistoryTool>,
-    unreadable: HashMap<String, (u64, i64)>,
+    unreadable: HashMap<String, (u64, i64, i64)>,
     deferred: HashSet<SessionKey>,
+    turns: HashMap<SessionKey, Instant>,
+    turn_ends: Instant,
     retry_delay: Duration,
     reported: Vec<CollectionCounts>,
     reported_at: Option<Instant>,
@@ -135,24 +159,23 @@ pub struct Collector {
 
 impl Collector {
     pub async fn start(
-        config: AgentConfig,
+        progress: Arc<Mutex<Progress>>,
         client: Arc<HubClient>,
         scanner: Arc<Scanner>,
         configured: watch::Receiver<Vec<HistoryTool>>,
     ) {
-        let record = in_background(move || Record::load(&config)).await;
         let collector = Self {
             client,
             configured,
             repositories: Repositories::new(scanner),
-            record,
-            unsaved: false,
-            saved_at: None,
+            progress: progress.lock_owned().await,
             positions: HashMap::new(),
             refusals_cleared_at: Instant::now(),
             denied: HashSet::new(),
             unreadable: HashMap::new(),
             deferred: HashSet::new(),
+            turns: HashMap::new(),
+            turn_ends: Instant::now(),
             retry_delay: FIRST_RETRY_DELAY,
             reported: Vec::new(),
             reported_at: None,
@@ -223,7 +246,7 @@ impl Collector {
         let listed = tools.clone();
         let files = in_background(move || sources::list(&listed)).await;
 
-        self.record.keep_only(&files);
+        self.progress.record.keep_only(&files);
 
         let mut sessions = group_copies(files);
 
@@ -235,15 +258,25 @@ impl Collector {
             ));
         }
 
-        if self.find_positions(&tools, &sessions).await.is_err() {
+        sessions.sort_by_key(|session| {
+            let active = session.is_active();
+
+            (
+                self.deferred.contains(&session.key),
+                !active,
+                self.turns.get(&session.key).copied().filter(|_| active),
+            )
+        });
+
+        let Ok(found_positions) = self.find_positions(&sessions).await else {
             self.back_off().await;
             return Pass::Unfinished;
-        }
+        };
 
-        let started = Instant::now();
+        self.turn_ends = Instant::now() + POLL_INTERVAL;
+
         let mut rereading = Duration::ZERO;
-
-        sessions.sort_by_key(|session| self.deferred.contains(&session.key));
+        let mut retrying = false;
 
         for session in &sessions {
             self.deferred.remove(&session.key);
@@ -251,26 +284,34 @@ impl Collector {
             let standing = self.standing(session);
 
             if standing == Standing::Settled
-                || (standing == Standing::ReadByEarlierVersion && rereading >= REREADING_PER_PASS)
+                || (standing == Standing::DueForRereading && rereading >= REREADING_PER_PASS)
             {
                 continue;
             }
-            if started.elapsed() > POLL_INTERVAL || self.configured.has_changed().unwrap_or(false) {
+            if Instant::now() > self.turn_ends || self.configured.has_changed().unwrap_or(false) {
                 return Pass::Unfinished;
             }
 
             let begun = Instant::now();
             let collected = self.collect(session).await;
 
-            if standing == Standing::ReadByEarlierVersion {
+            if standing == Standing::DueForRereading {
                 rereading += begun.elapsed();
             }
 
+            self.turns.remove(&session.key);
+
+            let turn_over = matches!(collected, Err(Interruption::TurnOver));
+
             match collected {
                 Ok(()) | Err(Interruption::FileChanged) => (),
+                Err(Interruption::TurnOver) => {
+                    self.turns.insert(session.key.clone(), begun);
+                }
                 Err(Interruption::Unavailable) => {
                     self.positions.remove(&session.key);
                     self.deferred.insert(session.key.clone());
+                    retrying = true;
                     self.back_off().await;
                 }
                 Err(Interruption::Denied) => {
@@ -282,27 +323,33 @@ impl Collector {
                 Err(Interruption::TurnedOff) => return Pass::Unfinished,
             }
 
-            if self
-                .reported_at
-                .is_none_or(|at| at.elapsed() >= REPORT_INTERVAL)
+            if found_positions
+                && self
+                    .reported_at
+                    .is_none_or(|at| at.elapsed() >= REPORT_INTERVAL)
             {
                 self.report(&tools, &sessions).await;
             }
             self.save_when_due().await;
+
+            if turn_over {
+                return Pass::Unfinished;
+            }
+        }
+
+        if !found_positions {
+            return Pass::Unfinished;
         }
 
         self.report(&tools, &sessions).await;
 
-        if sessions
-            .iter()
-            .any(|session| self.deferred.contains(&session.key))
-        {
+        if retrying {
             return Pass::Unfinished;
         }
 
         if !self.caught_up && self.denied.is_empty() {
             self.caught_up = true;
-            self.saved_at = None;
+            self.progress.saved_at = None;
             log::info(&format!(
                 "Session collection is up to date: {} of {} sessions are on the hub",
                 self.reported
@@ -317,46 +364,54 @@ impl Collector {
         Pass::CaughtUp
     }
 
-    async fn find_positions(
-        &mut self,
-        tools: &[HistoryTool],
-        sessions: &[Session],
-    ) -> Result<(), Interruption> {
-        for &tool in tools {
-            let unknown: Vec<SessionKey> = sessions
-                .iter()
-                .map(|session| &session.key)
-                .filter(|key| key.tool == tool && !self.positions.contains_key(key))
-                .cloned()
-                .collect();
+    fn next_unknown(&self, sessions: &[Session]) -> Option<(HistoryTool, Vec<SessionKey>)> {
+        let mut unknown = sessions
+            .iter()
+            .map(|session| &session.key)
+            .filter(|key| !self.positions.contains_key(key) && !self.denied.contains(&key.tool))
+            .peekable();
+        let tool = unknown.peek()?.tool;
+        let keys = unknown
+            .filter(|key| key.tool == tool)
+            .take(POSITIONS_PER_REQUEST)
+            .cloned()
+            .collect();
 
-            for keys in unknown.chunks(POSITIONS_PER_REQUEST) {
-                let request = AgentRequest::HistoryPositions {
-                    version: HISTORY_VERSION,
-                    tool,
-                    sessions: keys.iter().map(|key| key.recording.clone()).collect(),
-                };
+        Some((tool, keys))
+    }
 
-                match self.request(request).await {
-                    Some(HistoryPositions::Positions { positions })
-                        if positions.len() == keys.len() =>
-                    {
-                        self.positions.extend(keys.iter().cloned().zip(positions));
-                    }
-                    Some(HistoryPositions::Denied) => {
-                        self.denied.insert(tool);
-                        break;
-                    }
-                    _ => return Err(Interruption::Unavailable),
+    async fn find_positions(&mut self, sessions: &[Session]) -> Result<bool, Interruption> {
+        let started = Instant::now();
+
+        while let Some((tool, keys)) = self.next_unknown(sessions) {
+            if started.elapsed() > LOOKING_UP_PER_PASS {
+                return Ok(false);
+            }
+
+            let request = AgentRequest::HistoryPositions {
+                version: HISTORY_VERSION,
+                tool,
+                sessions: keys.iter().map(|key| key.recording.clone()).collect(),
+            };
+
+            match self.request(request).await {
+                Some(HistoryPositions::Positions { positions })
+                    if positions.len() == keys.len() =>
+                {
+                    self.positions.extend(keys.into_iter().zip(positions));
                 }
+                Some(HistoryPositions::Denied) => {
+                    self.denied.insert(tool);
+                }
+                _ => return Err(Interruption::Unavailable),
             }
         }
 
-        Ok(())
+        Ok(true)
     }
 
     fn is_unreadable(&self, file: &SessionFile) -> bool {
-        self.unreadable.get(&file.path) == Some(&(file.size, file.modified))
+        self.unreadable.get(&file.path) == Some(&(file.size, file.modified, file.changed))
     }
 
     fn longest<'a>(&self, session: &'a Session) -> Option<(&'a SessionFile, &Checkpoint)> {
@@ -365,13 +420,14 @@ impl Collector {
             .iter()
             .rev()
             .filter(|copy| !self.is_unreadable(copy))
-            .filter_map(|copy| Some((copy, self.record.last_read(copy)?)))
+            .filter_map(|copy| Some((copy, self.progress.record.last_read(copy)?)))
             .max_by_key(|(_, end)| end.events)
     }
 
     fn is_empty(&self, session: &Session) -> bool {
         session.copies.iter().all(|copy| {
-            self.record
+            self.progress
+                .record
                 .last_read(copy)
                 .is_some_and(|end| end.events == 0)
         })
@@ -397,7 +453,7 @@ impl Collector {
             session
                 .copies
                 .iter()
-                .all(|copy| self.is_unreadable(copy) || read(&self.record, copy))
+                .all(|copy| self.is_unreadable(copy) || read(&self.progress.record, copy))
         };
 
         if !every_copy(|record, copy| record.last_read(copy).is_some())
@@ -409,107 +465,52 @@ impl Collector {
         } else if every_copy(|record, copy| record.current(copy).is_some()) {
             Standing::Settled
         } else {
-            Standing::ReadByEarlierVersion
+            Standing::DueForRereading
         }
     }
 
     async fn collect(&mut self, session: &Session) -> Result<(), Interruption> {
-        let Some(Some(position)) = self.positions.get(&session.key).cloned() else {
-            return Ok(());
-        };
-
-        if let [only] = session.copies.as_slice() {
-            let scan = self.scan(only, &position).await?;
-
-            return self.upload(only, scan, position).await;
-        }
-
         for copy in &session.copies {
-            if !self.is_unreadable(copy) && self.record.current(copy).is_none() {
-                match self.scan(copy, &position).await {
-                    Ok(_) | Err(Interruption::FileChanged) => (),
-                    Err(interruption) => return Err(interruption),
-                }
+            if !self.is_unreadable(copy) && self.progress.record.current(copy).is_none() {
+                self.scan(copy).await;
             }
         }
 
-        let Some(copy) = self.longest(session).map(|(copy, _)| copy) else {
-            return Ok(());
-        };
-        let scan = self.scan(copy, &position).await?;
-
-        self.upload(copy, scan, position).await
+        match self.longest(session) {
+            Some((copy, end)) => self.upload(copy, end.clone()).await,
+            None => Ok(()),
+        }
     }
 
-    async fn scan(
-        &mut self,
-        file: &SessionFile,
-        position: &HistoryPosition,
-    ) -> Result<Scan, Interruption> {
-        let beginning = Checkpoint::start(file.key.tool);
-
-        if let Some(end) = self.record.current(file)
-            && (position.pieces == 0 || end.position == *position)
-        {
-            return Ok(Scan {
-                from: beginning,
-                end: end.clone(),
-                continues: end.position == *position,
-            });
-        }
-
-        let earlier = self
-            .record
-            .earlier(file)
-            .filter(|end| end.position.pieces <= position.pieces)
-            .cloned();
+    async fn scan(&mut self, file: &SessionFile) {
+        let earlier = self.progress.record.grown_from(file).cloned();
         let stopping = self.client.stop_retries.clone();
-        let (scanned, target) = (file.clone(), position.clone());
+        let scanned = file.clone();
         let result = in_background(move || {
-            let scan = |from: Checkpoint| -> io::Result<Scan> {
-                let mut continues = target.pieces > 0 && from.position == target;
-                let end = read(
-                    &scanned,
-                    &from,
-                    None,
-                    || stopping.is_cancelled(),
-                    |piece| {
-                        continues |= *piece.after == target;
-                        Ok(())
-                    },
-                )?;
+            let earlier = earlier.filter(|earlier| earlier.precedes(&scanned));
+            let continued = earlier.is_some();
+            let from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool));
 
-                Ok(Scan {
-                    from,
-                    end,
-                    continues,
-                })
-            };
-
-            if let Some(earlier) = earlier.filter(|earlier| earlier.precedes(&scanned)) {
-                let found = scan(earlier)?;
-
-                if found.continues {
-                    return Ok(found);
-                }
-            }
-
-            scan(beginning)
+            read(
+                &scanned,
+                &from,
+                None,
+                || stopping.is_cancelled(),
+                |_| Ok(()),
+            )
+            .map(|end| Scan { end, continued })
         })
         .await;
-
-        self.unsaved = true;
 
         match result {
             Ok(scan) => {
                 self.unreadable.remove(&file.path);
-                self.record.insert(file, scan.end.clone());
-                Ok(scan)
+                self.progress.record.insert(file, scan);
+                self.progress.unsaved = true;
             }
             Err(_) => {
                 self.unreadable
-                    .insert(file.path.clone(), (file.size, file.modified));
-                Err(Interruption::FileChanged)
+                    .insert(file.path.clone(), (file.size, file.modified, file.changed));
             }
         }
     }
@@ -529,52 +530,74 @@ impl Collector {
         Ok(origin)
     }
 
-    async fn upload(
-        &mut self,
-        file: &SessionFile,
-        scan: Scan,
-        position: HistoryPosition,
-    ) -> Result<(), Interruption> {
-        let Scan {
-            from,
-            end,
-            continues,
-        } = scan;
+    async fn upload(&mut self, file: &SessionFile, end: Checkpoint) -> Result<(), Interruption> {
+        let Some(Some(position)) = self.positions.get(&file.key).cloned() else {
+            return Ok(());
+        };
 
         if end.events == 0 || end.position == position {
             return Ok(());
         }
 
-        if !continues && position.pieces > 0 && !self.record.can_replace(file, &position) {
+        let beginning = Checkpoint::start(file.key.tool);
+
+        if (1..end.position.pieces).contains(&position.pieces) {
+            let sent = self
+                .progress
+                .record
+                .sent(file)
+                .filter(|sent| sent.position.pieces <= position.pieces)
+                .cloned();
+
+            for from in sent.into_iter().chain([beginning.clone()]) {
+                let upload = Upload {
+                    file: file.clone(),
+                    from,
+                    resume: position.clone(),
+                    end: end.clone(),
+                };
+
+                if self.send(upload, None).await? == Ended::Complete {
+                    return Ok(());
+                }
+            }
+        }
+
+        if position.pieces > 0 && !self.progress.record.can_replace(file, &position) {
             return Err(Interruption::FileChanged);
         }
 
-        let mut origin = if continues {
-            None
-        } else {
-            Some(self.describe_origin(file).await?)
-        };
+        let origin = self.describe_origin(file).await?;
         let upload = Upload {
             file: file.clone(),
-            from: if continues {
-                from
-            } else {
-                Checkpoint::start(file.key.tool)
-            },
-            resume: if continues {
-                position
-            } else {
-                HistoryPosition::default()
-            },
-            end: end.clone(),
+            from: beginning,
+            resume: HistoryPosition::default(),
+            end,
         };
+
+        self.send(upload, Some(origin)).await.map(|_| ())
+    }
+
+    async fn send(
+        &mut self,
+        upload: Upload,
+        mut origin: Option<HistoryOrigin>,
+    ) -> Result<Ended, Interruption> {
+        let file = upload.file.clone();
+        let target = upload.end.events;
         let stopping = self.client.stop_retries.clone();
+        let (sizes, requested) = mpsc::channel(1);
         let (sender, mut batches) = mpsc::channel(1);
         let reading = tokio::task::spawn_blocking(move || {
-            upload.read_batches(|| stopping.is_cancelled(), sender)
+            upload.read_batches(|| stopping.is_cancelled(), requested, sender)
         });
 
-        while let Some(batch) = batches.recv().await {
+        loop {
+            let _ = sizes.send(self.progress.pace.batch_bytes()).await;
+            let Some(batch) = batches.recv().await else {
+                break;
+            };
+
             if !self.collected_tools().contains(&file.key.tool) {
                 return Err(Interruption::TurnedOff);
             }
@@ -583,7 +606,7 @@ impl Collector {
                 version: HISTORY_VERSION,
                 tool: file.key.tool,
                 recording: file.key.recording.clone(),
-                target: end.events,
+                target,
                 pieces: batch.pieces,
             };
             let request = match origin.take() {
@@ -596,13 +619,26 @@ impl Collector {
                     position: batch.start,
                 },
             };
+            let begun = Instant::now();
 
-            match self.request(AgentRequest::HistoryBatch(request)).await {
+            self.progress.pace.sending();
+
+            let reply = self.request(AgentRequest::HistoryBatch(request)).await;
+
+            if reply.is_some() {
+                self.progress.pace.answered(batch.bytes, begun.elapsed());
+            }
+
+            match reply {
                 Some(HistoryReply::Position { position }) if position == batch.end => {
                     self.retry_delay = FIRST_RETRY_DELAY;
-                    self.record.acknowledge(file, &position);
-                    self.unsaved = true;
-                    self.positions.insert(file.key.clone(), Some(position));
+                    self.deferred.clear();
+                    self.progress
+                        .record
+                        .acknowledge(&file, &position, batch.checkpoint);
+                    self.progress.unsaved = true;
+                    self.positions
+                        .insert(file.key.clone(), Some(position.clone()));
                 }
                 Some(HistoryReply::Position { .. } | HistoryReply::Held) => {
                     return Err(Interruption::Held);
@@ -610,10 +646,18 @@ impl Collector {
                 Some(HistoryReply::Denied) => return Err(Interruption::Denied),
                 Some(HistoryReply::Unavailable) | None => return Err(Interruption::Unavailable),
             }
+
+            if Instant::now() > self.turn_ends {
+                return Err(Interruption::TurnOver);
+            }
         }
 
         match reading.await {
-            Ok(Ok(())) => Ok(()),
+            Ok(Ok(Ended::Changed)) => {
+                self.progress.record.forget(&file);
+                Err(Interruption::FileChanged)
+            }
+            Ok(Ok(ended)) => Ok(ended),
             _ => Err(Interruption::FileChanged),
         }
     }
@@ -652,16 +696,21 @@ impl Collector {
     }
 
     async fn save_when_due(&mut self) {
-        if !self.unsaved || self.saved_at.is_some_and(|at| at.elapsed() < SAVE_INTERVAL) {
+        if !self.progress.unsaved
+            || self
+                .progress
+                .saved_at
+                .is_some_and(|at| at.elapsed() < SAVE_INTERVAL)
+        {
             return;
         }
 
-        let encoded = self.record.encode();
+        let encoded = self.progress.record.encode();
 
-        self.saved_at = Some(Instant::now());
+        self.progress.saved_at = Some(Instant::now());
 
         match in_background(move || Record::save(&encoded)).await {
-            Ok(()) => self.unsaved = false,
+            Ok(()) => self.progress.unsaved = false,
             Err(error) => log::warning("Could not save which sessions were collected", error),
         }
     }

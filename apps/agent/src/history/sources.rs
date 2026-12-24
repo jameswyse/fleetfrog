@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::Duration;
 
 use super::grok;
 use crate::config::is_uuid;
@@ -11,6 +12,7 @@ use crate::time::Utc;
 
 const CODEX_EXTENSIONS: [&str; 4] = [".jsonl", ".jsonl.gz", ".jsonl.zst", ".jsonl.zstd"];
 const SUBAGENT_ID_LENGTH: usize = 256;
+const ACTIVE_FOR: Duration = Duration::from_secs(10 * 60);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
 pub struct SessionKey {
@@ -24,7 +26,9 @@ pub struct SessionFile {
     pub key: SessionKey,
     pub size: u64,
     pub modified: i64,
+    pub changed: i64,
     pub inode: u64,
+    pub active: bool,
     pub(super) grok: Option<Arc<grok::Session>>,
 }
 
@@ -172,12 +176,18 @@ pub(super) fn session_file(
         return None;
     }
 
+    let active = metadata
+        .modified()
+        .is_ok_and(|modified| modified.elapsed().map_or(true, |quiet| quiet < ACTIVE_FOR));
+
     Some(SessionFile {
         path: path.into_os_string().into_string().ok()?,
         key: SessionKey { tool, recording },
         size: metadata.size(),
         modified: metadata.mtime() * 1_000_000_000 + metadata.mtime_nsec(),
+        changed: metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec(),
         inode: metadata.ino(),
+        active,
         grok,
     })
 }

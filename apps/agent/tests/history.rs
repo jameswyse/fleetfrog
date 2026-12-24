@@ -5,6 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
+use std::time::{Duration, SystemTime};
 use support::{Answer, Stored, World, key};
 
 const CODEX: &str = include_str!("fixtures/codex.jsonl");
@@ -645,6 +646,162 @@ async fn a_dropped_connection_resumes_from_the_last_accepted_batch() {
     assert_eq!(starts.count(), 1);
     assert_eq!(state.batches[3]["position"], state.batches[2]["position"]);
     assert!(state.stored[&id].text.contains(&result));
+}
+
+#[tokio::test]
+async fn live_sessions_arrive_while_a_backlog_uploads_over_a_slow_connection() {
+    let mut world = World::new().await;
+    let backlog: String = (0..700)
+        .map(|number| codex_message(&format!("{number} {}", "mango ".repeat(150))))
+        .collect();
+    let [backlog_key, refused_key, new_key] = [ONE, TWO, THREE].map(|id| key("codex", id, None));
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE) + &backlog,
+        60,
+    );
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        0,
+    );
+    {
+        let mut state = world.state();
+        state.bytes_per_second = Some(16 * 1024);
+        state
+            .batch_answers
+            .push_back(Some(Answer::Reply(json!({"_tag":"Unavailable"}))));
+    }
+    world.start();
+    world
+        .until("the backlog starts", |state| {
+            state.stored.contains_key(&backlog_key)
+        })
+        .await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(THREE)),
+        codex(THREE),
+        0,
+    );
+    world.until_collected(&[refused_key, new_key]).await;
+    {
+        let mut state = world.state();
+        assert!(!state.stored[&backlog_key].is_complete());
+        for batch in &state.batches {
+            assert!(batch.to_string().len() < 50 * 1024);
+        }
+        state.bytes_per_second = None;
+    }
+
+    world.until_collected(&[backlog_key]).await;
+    let state = world.state();
+    let starts = state
+        .batches
+        .iter()
+        .filter(|batch| batch["_tag"] == "Start" && batch["session"] == ONE);
+    assert_eq!(starts.count(), 1);
+    assert_eq!(state.connections, 1);
+}
+
+#[tokio::test]
+async fn a_session_that_no_longer_reads_as_its_record_says_is_read_again() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    world.write(&path, codex(ONE), 60);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let record = saved_record(&world, ONE).await;
+    world.stop().await;
+
+    let mut earlier: Value = serde_json::from_slice(&fs::read(&record).unwrap()).unwrap();
+    earlier["files"][world.text_path(&path)]["end"]["position"]["chain"] = json!("another reading");
+    fs::write(&record, earlier.to_string()).unwrap();
+    world.state().stored.clear();
+
+    world.start();
+    world.until_collected(&[id]).await;
+}
+
+#[tokio::test]
+async fn a_file_that_becomes_readable_is_collected() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    world.write(&path, codex(ONE), 1);
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        2,
+    );
+    let path = world.path(&path);
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o000)).unwrap();
+    world.start();
+    world.until_collected(&[key("codex", TWO, None)]).await;
+
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o600)).unwrap();
+    world.until_collected(&[key("codex", ONE, None)]).await;
+}
+
+#[tokio::test]
+async fn an_edit_far_from_the_end_is_found_once_the_session_goes_quiet() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    let text = codex(ONE) + &codex_message(&"mango ".repeat(20_000));
+    world.write(&path, &text, 5);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let edited = text.replace("failing revision", "altered revision");
+    assert_eq!(edited.len(), text.len());
+    fs::write(world.path(&path), edited + &codex_message("One more line")).unwrap();
+    fs::File::options()
+        .append(true)
+        .open(world.path(&path))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(10 * 60 - 5))
+        .unwrap();
+    world.check_again();
+    world
+        .until("the new line arrives", |state| {
+            state.stored[&id].text.contains("One more line")
+        })
+        .await;
+    world
+        .until("the edit arrives", |state| {
+            state.stored[&id].text.contains("altered revision") && state.stored[&id].is_complete()
+        })
+        .await;
+    assert!(!world.stored(&id).text.contains("failing revision"));
+}
+
+#[tokio::test]
+async fn a_session_rewritten_halfway_through_its_upload_starts_again() {
+    let mut world = World::new().await;
+    let path = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+    let text = codex(ONE) + &codex_message(&"mango ".repeat(3000)).repeat(20);
+    world.write(&path, &text, 1);
+    world.state().batch_answers.extend([
+        None,
+        None,
+        Some(Answer::Reply(json!({"_tag":"Unavailable"}))),
+    ]);
+    world.start();
+    world
+        .until("half the session is stored", |state| {
+            state.batches.len() == 3
+        })
+        .await;
+    fs::write(
+        world.path(&path),
+        text.replace("failing revision", "altered revision"),
+    )
+    .unwrap();
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+    let stored = world.stored(&id).text;
+    assert!(stored.contains("altered revision") && !stored.contains("failing revision"));
 }
 
 #[tokio::test]
