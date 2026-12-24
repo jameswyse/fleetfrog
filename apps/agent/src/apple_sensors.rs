@@ -26,13 +26,8 @@ unsafe extern "C" {
 
 const HANDLE_REQUEST: u32 = 2;
 const READ_VALUE: u8 = 5;
-const KEY_AT_INDEX: u8 = 8;
-const DESCRIBE_KEY: u8 = 9;
 
-const KEY_COUNT: u32 = u32::from_be_bytes(*b"#KEY");
-const FLOAT: u32 = u32::from_be_bytes(*b"flt ");
-const FIRST_PERFORMANCE_CORE: u32 = u32::from_be_bytes(*b"Tp\0\0");
-const AFTER_PERFORMANCE_CORES: u32 = u32::from_be_bytes(*b"Tq\0\0");
+const CPU_AVERAGE: u32 = u32::from_be_bytes(*b"TCMb");
 
 #[repr(C)]
 #[derive(Clone, Copy, Default)]
@@ -58,10 +53,10 @@ struct Message {
 
 const _: () = assert!(size_of::<Message>() == 80);
 
-struct Controller(IoObject);
+pub struct AppleSensors(IoObject);
 
-impl Controller {
-    fn open() -> Option<Self> {
+impl AppleSensors {
+    pub fn open() -> Option<Self> {
         #[expect(
             deprecated,
             reason = "libc points to the mach2 crate, which would be a new dependency for one function"
@@ -115,71 +110,9 @@ impl Controller {
         answer.value.first_chunk().copied()
     }
 
-    fn key_at(&self, index: u32) -> Option<u32> {
-        self.ask(Message {
-            index,
-            request: KEY_AT_INDEX,
-            ..Message::default()
-        })
-        .map(|answer| answer.key)
-    }
+    pub fn cpu_celsius(&self) -> Option<f64> {
+        let celsius = f32::from_le_bytes(self.read(CPU_AVERAGE)?);
 
-    fn is_float(&self, key: u32) -> bool {
-        self.ask(Message {
-            key,
-            request: DESCRIBE_KEY,
-            ..Message::default()
-        })
-        .is_some_and(|answer| answer.value_kind.kind == FLOAT)
-    }
-
-    fn first_index_from(&self, key: u32, count: u32) -> Option<u32> {
-        let mut range = 0..count;
-
-        while !range.is_empty() {
-            let middle = range.start + (range.end - range.start) / 2;
-
-            if self.key_at(middle)? < key {
-                range.start = middle + 1;
-            } else {
-                range.end = middle;
-            }
-        }
-
-        Some(range.start)
-    }
-}
-
-pub struct AppleSensors {
-    controller: Controller,
-    keys: Vec<u32>,
-}
-
-impl AppleSensors {
-    pub fn of_performance_cores() -> Option<Self> {
-        let controller = Controller::open()?;
-        let count = u32::from_be_bytes(controller.read(KEY_COUNT)?);
-        let keys = (controller.first_index_from(FIRST_PERFORMANCE_CORE, count)?..count)
-            .map_while(|index| {
-                controller
-                    .key_at(index)
-                    .filter(|key| *key < AFTER_PERFORMANCE_CORES)
-            })
-            .filter(|key| controller.is_float(*key))
-            .collect();
-
-        Some(Self { controller, keys })
-    }
-
-    pub fn average_celsius(&self) -> Option<f64> {
-        let readings: Vec<f64> = self
-            .keys
-            .iter()
-            .filter_map(|key| self.controller.read(*key))
-            .map(|value| f32::from_le_bytes(value).into())
-            .filter(|celsius: &f64| celsius.is_finite() && *celsius > 0.0)
-            .collect();
-
-        (!readings.is_empty()).then(|| readings.iter().sum::<f64>() / readings.len() as f64)
+        (celsius.is_finite() && celsius > 0.0).then_some(celsius.into())
     }
 }
