@@ -1,7 +1,7 @@
 use std::borrow::Cow;
 use std::sync::LazyLock;
 
-use regex::Regex;
+use regex::{Match, Regex};
 use serde_json::Value;
 
 static KNOWN_TOKEN: LazyLock<Regex> = LazyLock::new(|| {
@@ -115,6 +115,8 @@ static COOKIES: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(&(first + others)).unwrap()
 });
 
+const REDACTED: &str = "[redacted]";
+
 fn credentials() -> [&'static Regex; 7] {
     [
         &KNOWN_TOKEN,
@@ -127,11 +129,108 @@ fn credentials() -> [&'static Regex; 7] {
     ]
 }
 
-pub(super) fn clean(text: &str) -> String {
-    if text.contains("PRIVATE KEY-----") || text.contains("PRIVATE KEY BLOCK-----") {
-        return "[redacted]".into();
+static KEY_MARKER: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(
+        r"(?x)
+        (?:-----(?P<name>BEGIN|END)\ (?:[A-Z0-9]+\ )*)?
+        PRIVATE\ KEY(?:\ BLOCK)?-----",
+    )
+    .unwrap()
+});
+
+static KEY_DATA: LazyLock<Regex> = LazyLock::new(|| {
+    Regex::new(r"[A-Za-z0-9+/=]{40}|[A-Za-z+/=]{0,39}[0-9+][A-Za-z0-9+/=]{0,39}").unwrap()
+});
+
+static FIRST_KEY_LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^(?:\s|\\[nr])+[A-Za-z0-9+/=]{16}").unwrap());
+
+static LAST_KEY_LINE: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"[A-Za-z0-9+/=]{16}(?:\s|\\[nr])+$").unwrap());
+
+const LINE_BREAKS: [char; 3] = ['\n', '\r', '\\'];
+const KEY_REACH: usize = 256;
+const SHORTEST_KEY_DATA: usize = 16;
+
+fn has_key_data(text: &str) -> bool {
+    KEY_DATA
+        .find_iter(text)
+        .any(|data| data.len() >= SHORTEST_KEY_DATA)
+}
+
+fn key_follows(text: &str) -> bool {
+    let near = &text[..text.floor_char_boundary(KEY_REACH)];
+
+    FIRST_KEY_LINE.is_match(near) || has_key_data(near)
+}
+
+fn key_precedes(text: &str) -> bool {
+    let near = &text[text.ceil_char_boundary(text.len().saturating_sub(KEY_REACH))..];
+
+    LAST_KEY_LINE.is_match(near) || has_key_data(near)
+}
+
+fn holds_a_key(between_markers: &str) -> bool {
+    between_markers.starts_with(LINE_BREAKS) || has_key_data(between_markers)
+}
+
+fn without_private_keys(text: &str) -> Cow<'_, str> {
+    if !text.contains("PRIVATE KEY") {
+        return Cow::Borrowed(text);
     }
-    let mut cleaned = text.replace('\0', "�");
+
+    let mut kept = String::new();
+    let mut from = 0;
+    let mut opened: Option<Match> = None;
+
+    for marker in KEY_MARKER.captures_iter(text) {
+        let whole = marker.get(0).unwrap();
+        let after = &text[whole.end()..];
+
+        match (marker.name("name").map(|name| name.as_str()), opened) {
+            (Some("END"), Some(opening)) => {
+                if holds_a_key(&text[opening.end()..whole.start()]) {
+                    kept.push_str(&text[from..opening.start()]);
+                    kept.push_str(REDACTED);
+                    from = whole.end();
+                }
+                opened = None;
+            }
+            (Some("END"), None) => {
+                if key_precedes(&text[from..whole.start()]) {
+                    kept.push_str(REDACTED);
+                    from = whole.end();
+                }
+            }
+            (Some(_), Some(opening)) if key_follows(&text[opening.end()..whole.start()]) => (),
+            (Some(_), _) => opened = Some(whole),
+            (None, None) if after.starts_with(LINE_BREAKS) && key_follows(after) => {
+                opened = Some(whole);
+            }
+            _ => (),
+        }
+    }
+
+    match opened {
+        Some(opening) if holds_an_opened_key(&text[opening.start()..]) => {
+            kept.push_str(&text[from..opening.start()]);
+            kept.push_str(REDACTED);
+        }
+        _ if from == 0 => return Cow::Borrowed(text),
+        _ => kept.push_str(&text[from..]),
+    }
+
+    Cow::Owned(kept)
+}
+
+fn holds_an_opened_key(text: &str) -> bool {
+    KEY_MARKER
+        .find_iter(text)
+        .any(|marker| key_follows(&text[marker.end()..]))
+}
+
+pub(super) fn clean(text: &str) -> String {
+    let mut cleaned = without_private_keys(text).replace('\0', "�");
     for credential in credentials() {
         if let Cow::Owned(redacted) =
             credential.replace_all(&cleaned, "${before}[redacted]${after}")
@@ -459,16 +558,96 @@ mod tests {
         }
     }
 
+    const KEY_LINE: &str = "MC4CAQAwBQYDK2VwBCIEIAbCdEf0123456789AbCdEf0123456789AbCdEf01234";
+
     #[test]
-    fn hides_a_whole_text_that_holds_a_private_key() {
+    fn removes_a_private_key_and_keeps_the_text_around_it() {
         for kind in ["", "OPENSSH ", "RSA "] {
-            let key =
-                format!("-----BEGIN {kind}PRIVATE KEY-----\nAbCd\n-----END {kind}PRIVATE KEY-----");
-            assert_eq!(clean(&format!("Saved:\n{key}\nDone")), "[redacted]");
+            let begin = format!("-----BEGIN {kind}PRIVATE KEY-----");
+            let end = format!("-----END {kind}PRIVATE KEY-----");
+            let short = format!("{begin}\nAbCd\n{end}");
+            let long = format!("{begin}\n{KEY_LINE}\n{KEY_LINE}\n{end}");
+            let escaped = long.replace('\n', "\\n");
+
+            for key in [&short, &long, &escaped] {
+                for (text, cleaned) in [
+                    (format!("Saved:\n{key}\nDone"), "Saved:\n[redacted]\nDone"),
+                    (
+                        format!("{key} and {key}, twice"),
+                        "[redacted] and [redacted], twice",
+                    ),
+                ] {
+                    assert_eq!(clean(&text), cleaned);
+                }
+            }
         }
-        assert_eq!(
-            clean("AbCd\n-----END PGP PRIVATE KEY BLOCK-----"),
-            "[redacted]"
-        );
+    }
+
+    #[test]
+    fn removes_what_is_left_of_a_private_key_that_was_cut() {
+        let begin = "-----BEGIN PGP PRIVATE KEY BLOCK-----";
+        let end = "-----END PGP PRIVATE KEY BLOCK-----";
+
+        for (text, cleaned) in [
+            (
+                format!("$ cat key\n{begin}\n\n{KEY_LINE}\n{KEY_LINE}"),
+                "$ cat key\n[redacted]",
+            ),
+            (
+                format!("{KEY_LINE}\n{KEY_LINE}\n{end}\nDone"),
+                "[redacted]\nDone",
+            ),
+            (
+                format!("RIVATE\n{begin}\nMIIEvQIBADANBgkqhkiG"),
+                "RIVATE\n[redacted]",
+            ),
+            (
+                format!("GIN PRIVATE KEY-----\n{KEY_LINE}\nMore"),
+                "GIN [redacted]",
+            ),
+            (
+                format!("{begin}\n{KEY_LINE}\n{end}\n{begin}\n{KEY_LINE}"),
+                "[redacted]\n[redacted]",
+            ),
+            (
+                format!("{begin}\n{KEY_LINE}\n{begin}\n{KEY_LINE}\n{end}\nDone"),
+                "[redacted]\nDone",
+            ),
+            (
+                format!("Look for {begin} first.\n{begin}\n{KEY_LINE}\n{end}\nDone"),
+                "Look for -----BEGIN PGP PRIVATE KEY BLOCK----- first.\n[redacted]\nDone",
+            ),
+        ] {
+            assert_eq!(clean(&text), cleaned, "{text}");
+        }
+    }
+
+    #[test]
+    fn keeps_text_that_only_names_a_private_key() {
+        for text in [
+            "Look for PRIVATE KEY----- in the file.",
+            r#"if text.contains("PRIVATE KEY-----") || text.contains("PRIVATE KEY BLOCK-----") {"#,
+            "A key starts with -----BEGIN PRIVATE KEY----- on its own line.",
+            "The file has no -----END RSA PRIVATE KEY----- line, so generateReplacementKeyPair runs.",
+            "grep -rn 'BEGIN OPENSSH PRIVATE KEY-----' orchard",
+            "The PRIVATE KEY is on the server.",
+            "It runs from -----BEGIN PRIVATE KEY----- to -----END PRIVATE KEY-----, both included.",
+        ] {
+            assert_eq!(clean(text), text);
+        }
+    }
+
+    #[test]
+    fn finds_the_keys_in_a_long_text_quickly() {
+        for repeated in [
+            "-----BEGIN PRIVATE KEY----- ",
+            "-----END PRIVATE KEY----- ",
+            "PRIVATE KEY-----\n",
+            "-----BEGIN A A A A A A A ",
+        ] {
+            let started = Instant::now();
+            clean(&repeated.repeat(500_000 / repeated.len()));
+            assert!(started.elapsed() < Duration::from_secs(10), "{repeated}");
+        }
     }
 }

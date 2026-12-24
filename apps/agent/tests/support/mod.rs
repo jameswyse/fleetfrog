@@ -86,6 +86,7 @@ pub struct State {
     pub positions_answers: VecDeque<Answer>,
     pub batch_answers: VecDeque<Option<Answer>>,
     pub takes_activity: bool,
+    pub event_version: Option<u32>,
     pub activity: Vec<Value>,
     pub activity_answers: VecDeque<Option<Answer>>,
     pub connections: usize,
@@ -157,6 +158,9 @@ impl State {
             })
             .collect();
         let mut reply = json!({"_tag":"Positions","positions":positions});
+        if let Some(version) = self.event_version {
+            reply["events"] = json!(version);
+        }
         if self.takes_activity {
             reply["activity"] = sessions
                 .iter()

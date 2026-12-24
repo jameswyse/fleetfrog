@@ -42,13 +42,14 @@ const KNOWN_ROWS: [&str; 26] = [
     "tools-used",
 ];
 
-const KNOWN_SYSTEM_ROWS: [&str; 8] = [
+const KNOWN_SYSTEM_ROWS: [&str; 9] = [
     "api_error",
     "away_summary",
     "compact_boundary",
     "informational",
     "local_command",
     "microcompact_boundary",
+    "model_refusal_fallback",
     "stop_hook_summary",
     "turn_duration",
 ];

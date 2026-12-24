@@ -16,6 +16,7 @@ use crate::sha256_hex;
 
 const LONG_LINE: u64 = 8 * 1024 * 1024;
 const MAX_EVENT: usize = 64 * 1024 * 1024;
+const EXTENDED_EVENTS: u32 = 2;
 const PIECE_BYTES: usize = 4096;
 const TAIL_BYTES: u64 = 64 * 1024;
 
@@ -106,8 +107,39 @@ enum Transcript {
     GrokBuild(String),
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum EventForm {
+    #[default]
+    Original,
+    Extended,
+}
+
+impl EventForm {
+    pub fn read_by(hub: Option<u32>) -> Self {
+        if hub >= Some(EXTENDED_EVENTS) {
+            Self::Extended
+        } else {
+            Self::Original
+        }
+    }
+
+    fn express(self, mut event: Value) -> Value {
+        if self == Self::Original
+            && let Some(fields) = event.as_object_mut()
+        {
+            if fields["kind"] == "compaction" {
+                fields["kind"] = json!("user");
+            }
+            fields.remove("responseId");
+        }
+        event
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Checkpoint {
+    #[serde(default)]
+    form: EventForm,
     pub offset: u64,
     pub events: u64,
     pub position: HistoryPosition,
@@ -118,8 +150,9 @@ pub struct Checkpoint {
 }
 
 impl Checkpoint {
-    pub fn start(tool: HistoryTool) -> Self {
+    pub fn start(tool: HistoryTool, form: EventForm) -> Self {
         Self {
+            form,
             offset: 0,
             events: 0,
             position: HistoryPosition::default(),
@@ -132,6 +165,14 @@ impl Checkpoint {
             tail: String::new(),
             activity: Some(activity::Progress::start(tool)),
         }
+    }
+
+    pub fn beginning(&self, tool: HistoryTool) -> Self {
+        Self::start(tool, self.form)
+    }
+
+    pub fn is_in(&self, form: EventForm) -> bool {
+        self.form == form
     }
 
     pub fn without_activity(self) -> Self {
@@ -219,6 +260,7 @@ pub enum Reading<'a> {
 }
 
 struct Events<'a, V> {
+    form: EventForm,
     count: &'a mut u64,
     position: &'a mut HistoryPosition,
     emitted: &'a mut Emitted,
@@ -226,7 +268,8 @@ struct Events<'a, V> {
 }
 
 impl<V: FnMut(Reading<'_>) -> io::Result<()>> Events<'_, V> {
-    fn emit(&mut self, event: &Value) -> io::Result<()> {
+    fn emit(&mut self, event: Value) -> io::Result<()> {
+        let event = &self.form.express(event);
         let text = encode(event);
         let mut remaining = text.as_str();
 
@@ -284,12 +327,14 @@ pub fn read(
     let main = file.key.recording.subagent.is_none();
     let mut facts = Vec::new();
     let mut emitted = Emitted::default();
-    let mut grok = file.grok.as_deref().map(|session| {
-        (
-            grok::Transcript::new(session),
-            activity::grok::Reader::new(session),
-        )
-    });
+    let mut grok = match file.grok.as_deref() {
+        Some(session) => Some((
+            session,
+            grok::Transcript::new(session).map_err(|_| io::ErrorKind::ResourceBusy)?,
+            activity::grok::Reader::default(),
+        )),
+        None => None,
+    };
 
     end.activity = end.activity.filter(activity::Progress::is_current);
 
@@ -307,15 +352,16 @@ pub fn read(
         emitted.begin(end.events);
 
         let mut events = Events {
+            form: end.form,
             count: &mut end.events,
             position: &mut end.position,
             emitted: &mut emitted,
             visit: &mut visit,
         };
-        let mut emit = |event: Value| events.emit(&event);
+        let mut emit = |event: Value| events.emit(event);
 
         match &mut end.transcript {
-            Transcript::GrokBuild(_) => grok.as_mut().unwrap().0.visit(row, &mut emit)?,
+            Transcript::GrokBuild(_) => grok.as_mut().unwrap().1.visit(row, &mut emit)?,
             Transcript::Deepseek(transcript) => {
                 transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
             }
@@ -324,8 +370,8 @@ pub fn read(
         }
 
         if let (Some(row), Some(activity)) = (row, &mut end.activity) {
-            if let Some((_, reader)) = &mut grok {
-                reader.visit(row, &emitted);
+            if let Some((_, _, reader)) = &mut grok {
+                reader.visit(&emitted);
             }
             activity.visit(row, main, &emitted, &mut facts);
             record_activity(&mut facts, &emitted, activity, &mut visit)?;
@@ -337,19 +383,22 @@ pub fn read(
         }
     }
 
-    if let Some((transcript, reader)) = grok {
+    if let Some((session, transcript, reader)) = grok {
+        emitted.begin(end.events);
+
         let mut events = Events {
+            form: end.form,
             count: &mut end.events,
             position: &mut end.position,
             emitted: &mut emitted,
             visit: &mut visit,
         };
-        let fingerprint = transcript.finish(|event| events.emit(&event))?;
+        let recorded = transcript.finish(|event| events.emit(event))?;
 
-        end.transcript = Transcript::GrokBuild(fingerprint);
-        end.activity = end.activity.filter(|_| reader.finish(&mut facts).is_ok());
+        end.transcript = Transcript::GrokBuild(session.fingerprint().to_owned());
 
         if let Some(activity) = &mut end.activity {
+            reader.finish(session, &recorded, &mut facts);
             record_activity(&mut facts, &emitted, activity, &mut visit)?;
         }
     } else if !file.is_compressed() {

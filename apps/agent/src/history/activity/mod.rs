@@ -17,7 +17,7 @@ use crate::protocol::{ActivityPosition, HistoryTool};
 use crate::sha256_hex;
 use crate::time::Utc;
 
-pub const READER: u32 = 1;
+pub const READER: u32 = 2;
 
 const TARGET_CHARACTERS: usize = 200;
 const CALL_CHARACTERS: usize = 8_000;
@@ -134,7 +134,7 @@ impl Emitted {
                 self.results
                     .extend(event["call"].as_str().map(str::to_owned));
             }
-            Some("user") => {
+            Some("user" | "compaction") => {
                 self.user.get_or_insert(ordinal);
             }
             _ => (),

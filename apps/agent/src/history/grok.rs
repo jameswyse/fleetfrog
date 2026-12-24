@@ -1,5 +1,5 @@
 use std::cmp::Reverse;
-use std::collections::{BTreeSet, HashMap};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
@@ -13,6 +13,7 @@ use serde_json::{Value, json};
 
 use super::activity::shortened;
 use super::content::{clean, identifier, tokens};
+use super::grok_calls::RecordedCalls;
 use super::origin::folder;
 use super::sources::{SessionFile, session_file};
 use crate::config::is_uuid;
@@ -48,6 +49,7 @@ pub(super) struct Run {
     pub finished: Option<Utc>,
     counts: Option<Counts>,
     result: Option<String>,
+    last_event: Option<i64>,
 }
 
 #[derive(Clone, Debug, Serialize)]
@@ -83,6 +85,14 @@ fn counts(usage: &Value) -> Option<Counts> {
     })
 }
 
+impl Run {
+    fn key(&self) -> String {
+        self.id
+            .as_deref()
+            .map_or_else(|| self.turn.to_string(), |id| sha256_hex(id.as_bytes()))
+    }
+}
+
 impl Session {
     fn merge(&mut self, other: Self) {
         if self.folder.is_none() || other.folder.is_some() && other.updated > self.updated {
@@ -102,7 +112,14 @@ impl Session {
             let quality = |r: &Run| Reverse((r.counts.is_some(), r.finished, r.started));
             a.id.cmp(&b.id).then_with(|| quality(a).cmp(&quality(b)))
         });
-        self.runs.dedup_by(|a, b| a.id.is_some() && a.id == b.id);
+        self.runs.dedup_by(|other, kept| {
+            let is_same = other.id.is_some() && other.id == kept.id;
+
+            if is_same {
+                kept.last_event = kept.last_event.max(other.last_event);
+            }
+            is_same
+        });
         self.runs.sort_by_key(|run| (run.turn, run.started));
         if !self.runs.is_empty() {
             self.updated = None;
@@ -113,12 +130,14 @@ impl Session {
         self.runs
             .iter()
             .filter(|run| run.counts.is_some())
-            .map(|run| {
-                run.id
-                    .as_deref()
-                    .map(|id| sha256_hex(id.as_bytes()))
-                    .unwrap_or_else(|| run.turn.to_string())
-            })
+            .map(Run::key)
+            .collect()
+    }
+
+    pub(super) fn last_events(&self) -> BTreeMap<String, i64> {
+        self.runs
+            .iter()
+            .filter_map(|run| Some((run.key(), run.last_event?)))
             .collect()
     }
 
@@ -228,6 +247,15 @@ pub(super) fn open_index(path: &Path) -> rusqlite::Result<Connection> {
     Ok(db)
 }
 
+pub(super) fn records_events(index: &Connection) -> rusqlite::Result<bool> {
+    index
+        .prepare(
+            "select count(*)=4 from pragma_table_info('run_events')
+              where name in ('run_id','seq','payload_json','created_at')",
+        )?
+        .query_one([], |row| row.get(0))
+}
+
 fn reasoning_effort(parameters: &str) -> Option<String> {
     let parameters: Value = serde_json::from_str(parameters).ok()?;
     let effort = parameters
@@ -252,9 +280,14 @@ fn index(path: &Path) -> rusqlite::Result<Index> {
             "null".to_owned()
         }
     });
+    let last_event = if records_events(&db)? {
+        "(select max(e.seq) from run_events e where e.run_id=r.run_id)"
+    } else {
+        "null"
+    };
     let mut query = db.prepare(&format!(
         "select a.agent_id,a.workspace_ref,a.name,a.created_at,a.updated_at,
-                r.run_id,r.turn_number,r.started_at,r.finished_at,r.model,r.usage_json,r.result,{}
+                r.run_id,r.turn_number,r.started_at,r.finished_at,r.model,r.usage_json,r.result,{},{last_event}
            from agents a left join runs r on a.agent_id=r.agent_id",
         recorded.join(",")
     ))?;
@@ -284,6 +317,7 @@ fn index(path: &Path) -> rusqlite::Result<Index> {
                 started: time(7),
                 finished: time(8),
                 result: text(11).map(transcript_answer).filter(|s| !s.is_empty()),
+                last_event: row.get(16)?,
                 counts: text(10)
                     .and_then(|raw| serde_json::from_str(raw).ok())
                     .as_ref()
@@ -410,21 +444,30 @@ pub(super) fn list(root: &Path) -> Vec<SessionFile> {
 
 pub(super) struct Transcript<'a> {
     session: &'a Session,
+    recorded: RecordedCalls,
+    unanswered: Vec<&'a Run>,
     started: bool,
     calls: u64,
 }
 
 impl<'a> Transcript<'a> {
-    pub(super) fn new(session: &'a Session) -> Self {
-        Self {
+    pub(super) fn new(session: &'a Session) -> rusqlite::Result<Self> {
+        Ok(Self {
             session,
+            recorded: RecordedCalls::read(session)?,
+            unanswered: session
+                .runs
+                .iter()
+                .filter(|run| run.result.is_some())
+                .collect(),
             started: false,
             calls: 0,
-        }
+        })
     }
 
-    fn answer(&self, block: &str) -> Option<&str> {
-        self.session
+    fn answer(&mut self, block: &str) -> Option<&'a str> {
+        let answer = self
+            .session
             .runs
             .iter()
             .filter_map(|run| run.result.as_deref())
@@ -433,7 +476,16 @@ impl<'a> Transcript<'a> {
                     .strip_prefix(*result)
                     .is_some_and(|rest| rest.is_empty() || rest.starts_with("\n\n"))
             })
-            .max_by_key(|result| result.len())
+            .max_by_key(|result| result.len())?;
+
+        if let Some(place) = self
+            .unanswered
+            .iter()
+            .position(|run| run.result.as_deref() == Some(answer))
+        {
+            self.unanswered.remove(place);
+        }
+        Some(answer)
     }
 
     fn usage(&self, mut emit: impl FnMut(Value) -> io::Result<()>) -> io::Result<()> {
@@ -483,6 +535,7 @@ impl<'a> Transcript<'a> {
             emit(event)
         };
         let mut text = String::new();
+        let mut results = Vec::new();
         for block in blocks {
             if block["type"] == "text"
                 && let Some(body) = block["text"].as_str()
@@ -506,8 +559,13 @@ impl<'a> Transcript<'a> {
                 && block["input"].is_object()
             {
                 self.calls += 1;
+                let call = format!("grok:{}", self.calls);
+
+                if let Some(body) = self.recorded.claim(&call, &block["name"], &block["input"]) {
+                    results.push(json!({"kind":"result","call":call,"body":body}));
+                }
                 send(
-                    json!({"kind":"call","name":name,"call":format!("grok:{}",self.calls),"body":clean(&block["input"].to_string())}),
+                    json!({"kind":"call","name":name,"call":call,"body":clean(&block["input"].to_string())}),
                 )?;
             } else {
                 send(json!({"kind":"gap"}))?;
@@ -516,19 +574,25 @@ impl<'a> Transcript<'a> {
         if !text.is_empty() {
             send(json!({"kind":"user","body":clean(&text)}))?;
         }
-        Ok(())
+        results.into_iter().try_for_each(send)
     }
 
     pub(super) fn finish(
         self,
         mut emit: impl FnMut(Value) -> io::Result<()>,
-    ) -> io::Result<String> {
-        if self.started
-            && let Some(at) = self.session.updated
-        {
-            emit(json!({"kind":"notice","at":at,"model":null,"turn":null}))?;
+    ) -> io::Result<RecordedCalls> {
+        if self.started {
+            for run in &self.unanswered {
+                emit(json!({
+                    "kind":"assistant","body":clean(run.result.as_deref().unwrap_or_default()),
+                    "at":run.finished,"model":run.model,"turn":null
+                }))?;
+            }
+            if let Some(at) = self.session.updated {
+                emit(json!({"kind":"notice","at":at,"model":null,"turn":null}))?;
+            }
         }
-        Ok(self.session.fingerprint().to_string())
+        Ok(self.recorded)
     }
 }
 

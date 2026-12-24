@@ -55,6 +55,22 @@ pub(super) struct Transcript {
     model: Option<String>,
     turn: Option<String>,
     speed: Option<Speed>,
+    #[serde(default)]
+    response: Option<Response>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Response {
+    id: String,
+    counts: Value,
+}
+
+fn own_turn(row: &Value) -> Option<&str> {
+    let payload = &row["payload"];
+
+    payload["turn_id"]
+        .as_str()
+        .or(payload["internal_chat_message_metadata_passthrough"]["turn_id"].as_str())
 }
 
 impl Transcript {
@@ -96,6 +112,11 @@ impl Transcript {
                 let info = &payload["info"];
                 let total = counts(&info["total_token_usage"]);
                 let last = counts(&info["last_token_usage"]);
+                let response = self
+                    .response
+                    .take_if(|_| last.is_some())
+                    .filter(|response| Some(&response.counts) == last.as_ref());
+
                 (total.is_some() || last.is_some()).then(|| {
                     let mut usage = json!({
                         "kind": "usage",
@@ -105,6 +126,9 @@ impl Transcript {
                     });
                     if let Some(speed) = self.speed {
                         usage["speed"] = json!(speed.name());
+                    }
+                    if let Some(response) = response {
+                        usage["responseId"] = json!(response.id);
                     }
                     usage
                 })
@@ -117,12 +141,26 @@ impl Transcript {
                 }
                 Some(json!({"kind": "notice"}))
             }
+            Some("token_usage_record") => {
+                self.response = identifier(&payload["response_id"])
+                    .zip(counts(&payload["usage"]))
+                    .map(|(id, counts)| Response {
+                        id: id.to_owned(),
+                        counts,
+                    });
+                None
+            }
             _ => None,
         }
         .unwrap_or_else(|| json!({"kind": "gap"}));
         event["at"] = json!(row["timestamp"].as_str().and_then(Utc::parse));
         event["model"] = json!(self.model);
-        event["turn"] = json!(self.turn);
+        event["turn"] = match own_turn(row) {
+            Some(turn) if self.turn.as_deref() != Some(turn) => {
+                json!(identifier(&json!(turn)).or(self.turn.as_deref()))
+            }
+            _ => json!(self.turn),
+        };
         event
     }
 }
@@ -192,6 +230,57 @@ mod tests {
             assert_eq!(speed_after(Some(tier)), Some(speed.clone()));
             assert_eq!(speed_after(None), Some(speed));
         }
+    }
+
+    #[test]
+    fn an_event_belongs_to_the_turn_its_own_row_names() {
+        let mut transcript = Transcript::default();
+        let mut turn = |row: Value| transcript.event(&row)["turn"].clone();
+        let message = |passthrough: Value| {
+            json!({"type":"response_item","payload":{
+                "type":"message","role":"assistant","content":"Pears",
+                "internal_chat_message_metadata_passthrough":passthrough
+            }})
+        };
+        let usage = json!({"type":"event_msg","payload":{
+            "type":"token_count","info":{"last_token_usage":{"input_tokens":4,"output_tokens":2}}
+        }});
+
+        assert_eq!(
+            turn(json!({"type":"event_msg","payload":{"type":"task_started","turn_id":"one"}})),
+            "one"
+        );
+        assert_eq!(turn(usage.clone()), Value::Null);
+        assert_eq!(
+            turn(json!({"type":"turn_context","payload":{"turn_id":"one","cwd":"/orchard"}})),
+            "one"
+        );
+        assert_eq!(turn(message(json!({"turn_id":"two"}))), "two");
+        assert_eq!(turn(message(Value::Null)), "one");
+        assert_eq!(turn(message(json!({"turn_id":"not an identifier"}))), "one");
+        assert_eq!(turn(usage), "one");
+    }
+
+    #[test]
+    fn names_the_response_only_on_the_usage_it_reported() {
+        let mut transcript = Transcript::default();
+        let counts = |output: u64| json!({"input_tokens":4,"output_tokens":output});
+        let record = |id: &str, output: u64| json!({"type":"token_usage_record","payload":{"response_id":id,"usage":counts(output)}});
+        let count = |output: u64| {
+            json!({"type":"event_msg","payload":{
+                "type":"token_count","info":{"last_token_usage":counts(output)}
+            }})
+        };
+        let limits = json!({"type":"event_msg","payload":{"type":"token_count","info":null}});
+        let mut response = |row: Value| transcript.event(&row).get("responseId").cloned();
+
+        assert_eq!(response(record("resp_1", 2)), None);
+        assert_eq!(response(limits), None);
+        assert_eq!(response(count(2)), Some(json!("resp_1")));
+        assert_eq!(response(count(2)), None);
+        response(record("resp_2", 7));
+        assert_eq!(response(count(8)), None);
+        assert_eq!(response(count(7)), None);
     }
 
     #[test]
