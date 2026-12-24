@@ -4,28 +4,33 @@ import { DateTime, Effect, Layer } from "effect";
 import { RpcTest } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
+import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { FleetRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
+import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive.ts";
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
-import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { demoMachines } from "../demo/demoFleetData.ts";
 import { machineInfo, sampleUsage } from "../demo/demoWorld.ts";
 import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { FleetHandlers } from "./fleetHandlers.ts";
 
-const dashboard = Layer.merge(FleetHandlers, DashboardAuthenticationLive).pipe(
-  Layer.provideMerge(HubServices),
-  Layer.provide(testHubConfig({ demo: true })),
-);
+const dashboard = Layer.mergeAll(
+  FleetHandlers,
+  DashboardAuthenticationLive,
+  AgentHandlers,
+  AgentAuthenticationLive,
+).pipe(Layer.provideMerge(HubServices), Layer.provide(testHubConfig({ demo: true })));
 
 const signIn = Effect.fnUntraced(function* (role: "admin" | "user") {
   const users = yield* UserStore;
@@ -47,6 +52,7 @@ const signIn = Effect.fnUntraced(function* (role: "admin" | "user") {
 const addMachine = Effect.gen(function* () {
   const machineId = MachineId.make(randomUUID());
   const now = yield* DateTime.now;
+  const { token, tokenHash } = issueAgentToken();
   const [spec] = demoMachines;
   assert(spec);
 
@@ -56,14 +62,14 @@ const addMachine = Effect.gen(function* () {
       owner: null,
       purpose: null,
       features: { repositories: true, sessions: true },
-      tokenHash: machineId,
+      tokenHash,
       info: machineInfo(spec, now, "1.0.0"),
       discoveryRoots: ["~/Code"],
       pairedAt: now,
     }),
   );
 
-  return { machineId, spec, now };
+  return { machineId, spec, now, agent: { headers: { authorization: `Bearer ${token}` } } };
 });
 
 test(
@@ -111,27 +117,32 @@ test(
       const client = yield* RpcTest.makeClient(FleetRpcs);
       const feed = yield* FleetFeed;
       const admin = yield* signIn("admin");
-      const { machineId, now } = yield* addMachine;
+      const { machineId, now, agent } = yield* addMachine;
+      const reports = yield* RpcTest.makeClient(AgentRpcs);
 
-      yield* CheckoutStore.use((checkouts) =>
-        checkouts.replace({
-          machineId,
-          checkouts: [
-            {
-              path: "/work/pump",
-              identity: { _tag: "Remote", host: "example.test", path: "orchard/pump" },
-              originUrl: null,
-              directoryName: "pump",
-              worktree: { _tag: "Main" },
-              placement: { _tag: "Repositories" },
-              status: { _tag: "Failed", message: "Not read" },
-              github: null,
-              scannedAt: now,
-            },
-          ],
-        }),
+      yield* reports.Report(
+        {
+          report: {
+            _tag: "Discovery",
+            roots: [],
+            completedAt: now,
+            checkouts: [
+              {
+                path: "/work/pump",
+                identity: { _tag: "Remote", host: "example.test", path: "orchard/pump" },
+                originUrl: null,
+                directoryName: "pump",
+                worktree: { _tag: "Main" },
+                placement: { _tag: "Repositories" },
+                status: { _tag: "Failed", message: "Not read" },
+                github: null,
+                scannedAt: now,
+              },
+            ],
+          },
+        },
+        agent,
       );
-      yield* feed.invalidate;
 
       const shown = feed.current.pipe(
         Effect.map(({ machines, repositories }) => ({
@@ -148,6 +159,10 @@ test(
       assert.deepEqual(yield* shown, { folders: [], repositories: [] });
       yield* client.SetMachinePurpose({ machineId, purpose: "development" }, admin);
       assert.deepEqual(yield* shown, { folders: [], repositories: [] });
+      yield* reports.Report(
+        { report: { _tag: "Discovery", roots: [], completedAt: now, checkouts: [] } },
+        agent,
+      );
       yield* client.SetMachineFeature({ ...repositories, enabled: true }, admin);
       assert.deepEqual(yield* shown, everything);
     }).pipe(Effect.provide(dashboard)),

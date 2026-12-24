@@ -40,6 +40,7 @@ const Offer = Schema.Struct({
 const Pairing = UiSchema.TaggedEnum({
   Idle: {},
   Active: { offer: Offer },
+  Outdated: {},
   Expired: {},
   Failed: { message: Schema.String },
 });
@@ -109,8 +110,28 @@ const Model = Schema.Struct({
 
 type Pairings = ReadonlyArray<Pick<Machine, "id" | "pairedAt">>;
 
-const codeNeeded = (pairing: typeof Pairing.Type) =>
-  pairing._tag === "Active" ? Pairing.Idle() : pairing;
+const withChangedSettings = (pairing: typeof Pairing.Type) =>
+  pairing._tag === "Active" ? Pairing.Outdated() : pairing;
+
+function pairingStatus({ _tag }: typeof Pairing.Type) {
+  switch (_tag) {
+    case "Active":
+      return "Waiting for the machine to pair…";
+    case "Outdated":
+      return "Settings changed. Create a new code to use them. Until it expires, the last command still adds the machine with the old ones.";
+    case "Expired":
+      return "This code has expired. Create a new code to pair.";
+    case "Idle":
+    case "Failed":
+      return "";
+
+    default: {
+      const _exhaustive: never = _tag;
+
+      return _exhaustive;
+    }
+  }
+}
 
 function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | undefined) {
   if (again === undefined) {
@@ -176,6 +197,7 @@ function instructions(
             ),
           ),
       ];
+    case "Outdated":
     case "Expired":
       return [...steps, newCode("primary")];
 
@@ -307,7 +329,7 @@ export const PairMachine = Html.component({
       ChosePurpose: ($, { purpose }) =>
         $.evolve({
           settings: { purpose, features: suggestedFeatures(purpose) },
-          pairing: codeNeeded($.model.pairing),
+          pairing: withChangedSettings($.model.pairing),
         }),
       SwitchedFeature: ($, { feature, enabled }) =>
         $.evolve({
@@ -315,7 +337,7 @@ export const PairMachine = Html.component({
             ...$.model.settings,
             features: { ...$.model.settings.features, [feature]: enabled },
           },
-          pairing: codeNeeded($.model.pairing),
+          pairing: withChangedSettings($.model.pairing),
         }),
       CreatedCode: ($, { offer }) =>
         $.model.paired === null ? $.evolve({ pairing: Pairing.Active({ offer }) }) : $.model,
@@ -359,7 +381,6 @@ export const PairMachine = Html.component({
       }
 
       const machine = fleet.machines.find((item) => item.id === model.paired);
-      const waiting = model.pairing._tag === "Active" ? "Waiting for the machine to pair…" : "";
 
       return h.div.class("mx-auto w-full max-w-2xl space-y-5").children(
         h.h2
@@ -401,11 +422,7 @@ export const PairMachine = Html.component({
             .attr("role", "status")
             .class(machine === undefined ? "text-ink-muted" : "")
             .children(
-              machine !== undefined
-                ? pairedStatus(h, machine)
-                : model.pairing._tag === "Expired"
-                  ? "This code has expired. Create a new code to pair."
-                  : waiting,
+              machine === undefined ? pairingStatus(model.pairing) : pairedStatus(h, machine),
             ),
           machine !== undefined &&
             h.a

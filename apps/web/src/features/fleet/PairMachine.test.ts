@@ -196,7 +196,11 @@ test("changing a new machine's settings asks for a new code, and pairing again o
   assert(scene.query(Locator.tag("code")));
   scene.click(sessions);
   assert.equal(scene.query(Locator.tag("code")), undefined);
-  assert(scene.query(HtmlLocator.role("button", { name: "Create pairing code" })));
+  assert.match(
+    Locator.textOf(scene.get(HtmlLocator.role("status"))),
+    /the last command still adds the machine with the old ones/,
+  );
+  assert(scene.query(HtmlLocator.role("button", { name: "New code" })));
 
   const again = HtmlScene.start(PairMachine, {
     route: AppRoute.Pair({ search: { machine: machine.id } }),
