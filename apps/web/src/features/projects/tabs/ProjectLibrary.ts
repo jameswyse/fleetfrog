@@ -6,13 +6,8 @@ import { AppRoute } from "#/app/routes.ts";
 
 import { LibraryOverview } from "../../library/LibraryOverview.ts";
 import { LibraryPatch } from "../../library/libraryView.ts";
-import {
-  listedIn,
-  OpenProjectLibrary,
-  projectOverview,
-  Searched,
-} from "../../library/OpenProjectLibrary.ts";
 import { SearchText } from "../../sessions/sessionQueries.ts";
+import { listedIn, OpenProjectList, projectLibrary, Searched } from "../OpenProjectList.ts";
 
 const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
@@ -24,11 +19,11 @@ export const ProjectLibrary = Html.component({
   props: Schema.Struct({ owner: Schema.String, route: AppRoute.subset(["Project"]) }),
   model: Schema.Null,
   message: Message,
-  reads: { open: OpenProjectLibrary },
+  reads: { open: OpenProjectList },
 }).make({
   init: () => null,
   update: {
-    Searched: ($, { text }) => $.send(OpenProjectLibrary, Searched({ text })),
+    Searched: ($, { text }) => $.send(OpenProjectList, Searched({ text })),
     Narrowed: ($, { search: { projects: _, ...search } }) =>
       $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop)),
   },
@@ -40,9 +35,9 @@ export const ProjectLibrary = Html.component({
       key: "items",
       props: {
         owner,
-        overview: projectOverview(route),
+        overview: projectLibrary(route),
         shown: true,
-        text: listedIn(project, h.reads.open).text,
+        text: listedIn(project, "library", h.reads.open).text,
         project,
       },
       onEmit: (event) => event,

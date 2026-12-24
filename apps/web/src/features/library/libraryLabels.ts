@@ -36,11 +36,19 @@ export function makerName(
   return savedBy === null ? addedByHand : madeOn(places, source?.machine ?? null);
 }
 
-export function resultNote<M>(
-  h: Html.H<M>,
-  { title, confirmed, version }: LibraryListing["results"][number],
-  latest: number,
-) {
+type Result = LibraryListing["results"][number];
+
+export function confirmedTick<M>(h: Html.H<M>, { title, version }: Result, latest: number) {
+  const label =
+    `Confirmed result: ${title}` + (version === latest ? "" : ` for ${versionLabel(version)}`);
+
+  return h.span
+    .attr("title", label)
+    .class("shrink-0 text-clean")
+    .children(Icon(h, Check, "size-3.5"), h.span.class("sr-only").children(label));
+}
+
+export function resultNote<M>(h: Html.H<M>, { title, confirmed, version }: Result, latest: number) {
   return h.span
     .class(
       "flex min-w-0 items-center gap-1 text-[0.8125rem] " +

@@ -211,6 +211,33 @@ test(
 );
 
 test(
+  "a session opened from a search in a project goes back to that search and its filters, which stays out of the address",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const tab = AppRoute.Project({
+        params: { projectId: ProjectId.make(orchard) },
+        search: { tab: "sessions", agents: ["claude-code"] },
+      });
+
+      const { play, go, follow, pass, address } = yield* openPage(tab);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      assert.equal(address(), AppRoute.print(tab));
+      yield* follow(link(/Which pump/));
+      yield* play.expect(Locator.text("Match 1 of 1")).toExist();
+      assert(address()?.includes("order") === false);
+
+      yield* follow(link("Back to project"));
+      assert.equal(address(), AppRoute.print(tab));
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "sent. order");
+
+      yield* go(AppRoute.print(list));
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a longer search loads the rest of a match that the loaded text cuts off",
   testEffect(() =>
     Effect.gen(function* () {

@@ -28,7 +28,7 @@ const tabs = [
 ] as const;
 
 export const PanelEvents = UiSchema.TaggedEnum({
-  Selected: RepositorySelection.fields,
+  Selected: { ...RepositorySelection.fields, summarySection: Schema.optionalKey(Schema.String) },
   ChosePath: { path: Schema.String },
   ChoseTab: { tab: CellTab },
   Closed: {},
