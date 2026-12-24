@@ -16,7 +16,7 @@ Keep the file on another machine, with copies of `compose.yaml` and `.env`. It h
 
 An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there when you save the settings, then every day.
 
-Use an access key that can read, write, list and delete objects in that bucket, and nothing in any other. On AWS, it also needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. If several installations share a bucket, give each its own folder. Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
+Use an access key that can read, write, list and delete objects in that bucket, and nothing in any other. On AWS, it also needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. If several installations share a bucket, give each its own folder. If the bucket keeps old versions of files, as Backblaze B2 does by default, set it to delete them, or old backups go on taking up space. Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
 
 ## Restore
 
