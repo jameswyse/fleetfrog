@@ -179,7 +179,7 @@ test(
 );
 
 test(
-  "sends the trash, the archive, disks and load to admins only, at first and as they change",
+  "sends the trash and the archive to admins only, at first and as they change",
   liveEffect(() =>
     Effect.gen(function* () {
       const client = yield* RpcTest.makeClient(FleetRpcs);
@@ -274,7 +274,7 @@ test(
           repositories: [`listed-${name}`],
           archive: [],
           trash: [],
-          load: [false],
+          load: [true],
           folders: ["~/Code"],
         },
         admin: {
