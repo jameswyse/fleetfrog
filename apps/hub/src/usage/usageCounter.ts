@@ -2,23 +2,18 @@ import { Context, Effect, Layer, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { SessionId, Usage } from "@fleetfrog/protocol/domain/history";
-import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { catchUpSessions, type StaleSession } from "../history/catchUpSessions.ts";
 import { lockHistory } from "../history/lockHistory.ts";
 import { readTime } from "../history/sessionSummary.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
-import {
-  isDatabaseUnavailable,
-  logStorageFailure,
-  type StorageError,
-} from "../persistence/storageFailure.ts";
 import { modelResponses, type ModelResponse } from "./modelResponses.ts";
 import { totalsBy, usageRows } from "./usageTotals.ts";
 
-const decodeStale = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ owner: UserId, session: SessionId })),
-);
+import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 const decodeUsage = Schema.decodeUnknownResult(
   Schema.Array(Schema.Struct({ details: Schema.fromJsonString(Usage) })),
@@ -28,14 +23,11 @@ const decodeCopies = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ session: SessionId, key: Schema.String })),
 );
 
-type StaleSession = Effect.Success<ReturnType<typeof decodeStale>>[number];
-
 export interface HeldResponse extends ModelResponse {
   readonly key: string;
   readonly at: string;
 }
 
-const sessionsPerRead = 100;
 export const bucketMillis = 15 * 60 * 1000;
 
 export function heldResponses(
@@ -159,53 +151,11 @@ export class UsageCounter extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const oneAtATime = yield* Semaphore.make(1);
-      let previousFailures = new Map<string, StaleSession>();
 
-      const countStale = Effect.gen(function* () {
-        const failed = new Map<string, StaleSession>();
-        let sqlFailure: StorageError | undefined;
-
-        for (;;) {
-          const stale = yield* sql`select owner,session from history_sessions
-            where counted_chain is distinct from chain
-              and (owner,session) not in (
-                select owner,session from jsonb_to_recordset(${JSON.stringify([...failed.values()])}::jsonb)
-                  as skipped(owner text,session uuid)
-              )
-            limit ${sessionsPerRead}`.pipe(Effect.flatMap(decodeStale));
-
-          if (stale.length === 0) {
-            previousFailures = failed;
-
-            return yield* sqlFailure ?? Effect.void;
-          }
-
-          for (const item of stale) {
-            const error = yield* sql
-              .withTransaction(countSession(item))
-              .pipe(Effect.catch(Effect.succeed));
-
-            if (!error) {
-              continue;
-            }
-
-            if (error._tag === "SqlError") {
-              if (isDatabaseUnavailable(error)) {
-                return yield* error;
-              }
-
-              sqlFailure = error;
-            }
-
-            const key = `${error._tag}/${item.session}/${item.owner}`;
-            failed.set(key, item);
-
-            if (!previousFailures.has(key)) {
-              yield* logStorageFailure(error).pipe(Effect.annotateLogs({ session: item.session }));
-            }
-          }
-        }
-      }).pipe(
+      const countStale = catchUpSessions(
+        (statement) => statement`counted_chain is distinct from chain`,
+        (session) => sql.withTransaction(countSession(session)),
+      ).pipe(
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.withTracerEnabled(false),
         oneAtATime.withPermits(1),

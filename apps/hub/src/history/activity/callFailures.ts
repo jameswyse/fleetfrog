@@ -33,7 +33,10 @@ function nameOf({ session, call }: { readonly session: string; readonly call: st
   return `${session} ${call}`;
 }
 
-function outcomeOf(record: CallRecord | undefined, result: number | null) {
+export function recordedOutcome(
+  record: Pick<CallRecord, "hasRow" | "outcome" | "covered"> | undefined,
+  result: number | null,
+) {
   if (record === undefined || record.hasRow) {
     return record?.outcome ?? null;
   }
@@ -61,10 +64,10 @@ export const recordedFailures = Effect.fnUntraced(function* (
   const recorded = new Map(records.map((record) => [nameOf(record), record]));
 
   return {
-    isKnown: (call: Call) => outcomeOf(recorded.get(nameOf(call)), call.result) !== null,
+    isKnown: (call: Call) => recordedOutcome(recorded.get(nameOf(call)), call.result) !== null,
     failureOf: (call: Call, guess: ToolFailure | null): ToolFailure | null => {
       const record = recorded.get(nameOf(call));
-      const outcome = outcomeOf(record, call.result);
+      const outcome = recordedOutcome(record, call.result);
 
       if (outcome === null) {
         return guess;
