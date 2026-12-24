@@ -441,36 +441,32 @@ async fn list_branches_tags_and_fetched_refs(
         .collect())
 }
 
-async fn count_commits_on_no_remote(
+async fn list_commits_on_no_remote(
     path: &str,
-    tips: &[&str],
+    options: &[&str],
     remote: &RemoteCheck,
     remote_refs: &RemoteRefLines,
     stop: &Cancel,
-) -> Result<Count, GitError> {
+) -> Result<String, GitError> {
     let excluded: &[&str] = if *remote == RemoteCheck::Fetched {
         &["--stdin"]
     } else {
         &["--not", "--remotes"]
     };
-    let args = [&["rev-list", "--count", "--ignore-missing"], tips, excluded].concat();
+    let args = [&["rev-list", "--ignore-missing"], options, excluded].concat();
     let on_remotes: HashSet<&str> = remote_refs
         .iter()
         .filter_map(|line| line.split('\t').next())
         .collect();
     let output = ActionOutput::capturing();
-    let counting = GitAction {
+    let listing = GitAction {
         input: Some(on_remotes.iter().map(|id| format!("^{id}\n")).collect()),
         environment: &[("GIT_NO_LAZY_FETCH", "1")],
         ..GitAction::new(path, &args, &output)
     };
 
-    run_git_action(counting, stop).await?;
-    output
-        .captured()
-        .lines()
-        .find_map(|line| line.parse().ok())
-        .ok_or_else(|| GitError::Failed("Git could not count the unpushed commits.".into()))
+    run_git_action(listing, stop).await?;
+    Ok(output.captured())
 }
 
 async fn read_unpushed_tags(
@@ -665,8 +661,15 @@ pub async fn inspect_checkout(
 ) -> Result<Inspection, GitError> {
     let (remote, remote_refs) = check_remotes(location, fetch, stop).await?;
     let status = git::read_git_status(location).await?;
+    let list_unpushed = async |options: &[&str]| {
+        list_commits_on_no_remote(&location.path, options, &remote, &remote_refs, stop).await
+    };
     let count_unpushed = async |tips: &[&str]| {
-        count_commits_on_no_remote(&location.path, tips, &remote, &remote_refs, stop).await
+        list_unpushed(&[&["--count"], tips].concat())
+            .await?
+            .lines()
+            .find_map(|line| line.parse::<Count>().ok())
+            .ok_or_else(|| GitError::Failed("Git could not count the unpushed commits.".into()))
     };
     // Every ref counts, including notes and the trash's, and HEAD too, since a detached HEAD can
     // hold commits no branch has. Stashes are counted on their own.
@@ -708,7 +711,7 @@ pub async fn inspect_checkout(
     let on_no_remote = digest(&[
         &(remote == RemoteCheck::Fetched).to_string(),
         &unpushed_commits.to_string(),
-        &serde_json::to_string(&unpushed_branches).expect("branches encode as JSON"),
+        &list_unpushed(&tips).await?,
         &unpushed_tags.join("\n"),
     ]);
     let parent = paths::dirname(&location.path);

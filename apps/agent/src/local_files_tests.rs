@@ -366,6 +366,54 @@ async fn other_unpushed_work_than_was_reviewed_stops_permanent_deletion() {
 }
 
 #[tokio::test]
+async fn a_remote_branch_rewritten_after_the_inspection_stops_permanent_deletion() {
+    let home = Sandbox::new();
+    let (source, _) = worktree_pair(&home).await;
+    let checkout = clone(&home, &source).await;
+
+    git(&checkout.path, &["switch", "-q", "-c", "side"]).await;
+    commit_file(&checkout.path, "side", "content").await;
+    git(&checkout.path, &["switch", "-q", "main"]).await;
+    commit_file(&checkout.path, "shared", "content").await;
+    git(&checkout.path, &["merge", "-q", "--no-edit", "side"]).await;
+    git(&checkout.path, &["branch", "-D", "side"]).await;
+    git(
+        &checkout.path,
+        &["push", "-q", "origin", "main^1:refs/heads/shared"],
+    )
+    .await;
+
+    let inspection = inspect_clone(&checkout).await;
+
+    git(
+        &checkout.path,
+        &[
+            "push",
+            "-q",
+            "--force",
+            "origin",
+            "main^2:refs/heads/shared",
+        ],
+    )
+    .await;
+
+    let unpushed_now = inspect_clone(&checkout).await.unpushed_commits;
+    let outcome = delete(&checkout, &inspection, true).await;
+
+    assert_eq!((inspection.unpushed_commits, unpushed_now), (2, 2));
+    assert!(
+        matches!(
+            outcome,
+            ActionOutcome::Skipped {
+                reason: SkipReason::ChangedSinceInspection
+            }
+        ),
+        "{outcome:?}"
+    );
+    assert!(Path::new(&home.path("clone/shared")).exists());
+}
+
+#[tokio::test]
 async fn a_tag_its_remote_has_with_other_notes_needs_consent_to_delete() {
     let home = Sandbox::new();
     let (source, _) = worktree_pair(&home).await;
