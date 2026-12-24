@@ -43,6 +43,7 @@ const Message = UiSchema.TaggedEnum({
   Closed: {},
   LeftPanel: { selection: Schema.NullOr(RepositorySelection) },
   ChangedViewport: { narrow: Schema.Boolean },
+  ChangedToolbarWidth: { compact: Schema.Boolean },
 });
 
 export const EscapeSelection = pageEscape(
@@ -109,7 +110,7 @@ function selectedCell({ search }: Extract<AppRoute, { _tag: "Repositories" }>) {
 export const RepositoriesPage = Html.component({
   name: "RepositoriesPage",
   props: Schema.Struct({ route: AppRoute.subset(["Repositories"]) }),
-  model: Schema.Struct({ narrow: Schema.Boolean }),
+  model: Schema.Struct({ narrow: Schema.Boolean, compact: Schema.Boolean }),
   message: Message,
   queries: {
     hub: { query: LiveFleet, args: () => ({}) },
@@ -118,7 +119,7 @@ export const RepositoriesPage = Html.component({
   },
 })
   .make({
-    init: () => ({ narrow: false }),
+    init: () => ({ narrow: false, compact: false }),
     onPropsChange: ({ route }, previous) => {
       const { search } = route;
       const { repo, summary } = previous.route.search;
@@ -131,6 +132,9 @@ export const RepositoriesPage = Html.component({
       HtmlSubscription.onMediaQuery("(width < 64rem)", (narrow) =>
         Message.ChangedViewport({ narrow }),
       ),
+      HtmlSubscription.onMediaQuery("(width < 46rem) or (64rem <= width < 76rem)", (compact) =>
+        Message.ChangedToolbarWidth({ compact }),
+      ),
     ],
     update: {
       ChangedViewport: ($, { narrow }) => {
@@ -142,6 +146,7 @@ export const RepositoriesPage = Html.component({
           ? next.run(FocusFullScreenPanel.make().pipe(Command.asNoop))
           : next;
       },
+      ChangedToolbarWidth: ($, { compact }) => $.evolve({ compact }),
       Searched: ($, { query }) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { q: query || undefined }).pipe(
@@ -206,7 +211,7 @@ export const RepositoriesPage = Html.component({
         );
       },
     },
-    view: (h, { narrow }) => {
+    view: (h, { narrow, compact }) => {
       const { hub, session, layout } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
       const heading = h.h1.class("sr-only").children("Repos");
@@ -293,6 +298,7 @@ export const RepositoriesPage = Html.component({
                 ...props,
                 archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
                 covered: narrow && (selection !== null || summary),
+                compact,
               },
               onEmit: {
                 Searched: Message.Searched,
