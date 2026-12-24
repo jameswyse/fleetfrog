@@ -31,7 +31,9 @@ export function missingRepository<M>(
                   .class("text-accent-text underline-offset-2 hover:underline")
                   .children(" See the archive"),
             ]
-          : "No machine has it any more, or it was matched with another repository.",
+          : admin
+            ? "No machine has it any more, or it was matched with another repository."
+            : "It may have been archived, removed or matched with another repository.",
       ),
   };
 }

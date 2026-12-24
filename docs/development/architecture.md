@@ -54,7 +54,7 @@ A link in a project never grants access to anything.
 
 The agent opens the connection, so machines don't need an open port. The hub asks for named actions, never commands. The agent checks each one against the machine's own policy and records it in a log that the hub can't change.
 
-An agent treats a refused connection as its removal from the fleet. So when PostgreSQL is down, the hub must say it's unavailable, not that the agent isn't allowed.
+An agent stops when the hub answers a request with `Unauthorised`, which means its machine was removed. If the connection itself is refused, it only tries again. So the hub gives an agent it doesn't know that answer, on a short-lived connection that accepts only small messages. When PostgreSQL is down, the hub must say it's unavailable, not that the agent isn't allowed.
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
