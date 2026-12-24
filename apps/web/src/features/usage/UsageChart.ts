@@ -46,6 +46,10 @@ function seriesName(
   return ids.length === 1 ? groupName(by, only, names) : groupingLabels[by].others;
 }
 
+function gridLine<M>(h: Html.H<M>, y: string) {
+  return h.line.key(y).attrs({ x1: "0", x2: "100%", y1: y, y2: y }).class("stroke-line stroke-1");
+}
+
 function bar<M>(
   h: Html.H<M>,
   options: {
@@ -77,7 +81,7 @@ function bar<M>(
             .key(String(position))
             .attrs({ y: percentage(1 - below / top), height: percentage(value / top) })
             .class(
-              `${seriesPaint(series[position]?.color ?? null).fill} [x:max(13%,calc(50%-1.75rem))] [width:min(74%,3.5rem)] stroke-surface stroke-1`,
+              `${seriesPaint(series[position]?.color ?? null).fill} [x:max(13%,calc(50%-3rem))] [width:min(74%,6rem)] stroke-surface stroke-1`,
             );
         }),
       )
@@ -194,13 +198,10 @@ export function UsageChart<M>(
                         height: "100%",
                       })
                       .class("fill-fill-hover"),
-                  ["0%", "50%", "100%"].map((y) =>
-                    h.line
-                      .key(y)
-                      .attrs({ x1: "0", x2: "100%", y1: y, y2: y })
-                      .class("stroke-line stroke-1"),
-                  ),
+                  gridLine(h, "0%"),
+                  gridLine(h, "50%"),
                   slots.map((item, index) => bar(h, { slot: item, series, index, count, top })),
+                  gridLine(h, "100%"),
                 ),
               h.input
                 .attrs({

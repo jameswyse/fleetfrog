@@ -1,61 +1,153 @@
+import { Schema } from "effect";
+import { AsyncResult } from "effect/reactivity";
+import { Component, UiSchema } from "effect/ui";
+import { Html } from "effect/ui/html";
 import { TriangleAlert } from "lucide";
 
+import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
+import { ReadDiskHistory, refreshDiskHistory } from "./diskHistory.ts";
+import { diskTrend } from "./diskTrend.ts";
+import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { sectionTitle } from "./MachineFacts.ts";
-import { describeDiskAmount, percent } from "./systemFormat.ts";
+import {
+  describeDiskAmount,
+  describeDiskChange,
+  describeForecast,
+  freeSpace,
+  percent,
+} from "./systemFormat.ts";
 
-import type { Html } from "effect/ui/html";
+import type { Disk } from "@fleetfrog/protocol/domain/disk";
 
-import type { FleetMachine } from "./fleetView.ts";
+import type { DiskTrend } from "./diskTrend.ts";
 
-export function MachineDisks<M>(
-  h: Html.H<M>,
-  { machine: { usage }, nearlyFullDisks }: FleetMachine,
-) {
-  const disks = usage?.disks ?? [];
+const Message = UiSchema.TaggedEnum({ Retried: {} });
+type Message = typeof Message.Type;
 
-  return (
-    disks.length > 1 &&
-    h.section
-      .key("disks")
-      .attr("aria-labelledby", "disks-title")
-      .class("space-y-2")
+function trendFigures(h: Html.H<Message>, trend: DiskTrend, problem: boolean) {
+  return [
+    h.span
+      .key("change")
+      .class("inline-flex items-center gap-1.5")
       .children(
-        h.h3.attr("id", "disks-title").class(sectionTitle).children("Disks"),
-        h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
-          disks.map((disk) => {
-            const share = diskShare(disk) ?? 0;
-            const problem = nearlyFullDisks.includes(disk);
-
-            return h.li
-              .key(disk.name)
-              .class(
-                "grid min-h-11 grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-2.5 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
-              )
-              .children(
-                h.span.attr("title", disk.name).class("truncate font-medium").children(disk.name),
-                h.span
-                  .class("@max-[40rem]:order-last @max-[40rem]:col-span-3")
-                  .children(Gauge(h, { share, problem })),
-                h.span
-                  .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
-                  .children(describeDiskAmount(disk)),
-                h.span
-                  .class(
-                    "flex items-center justify-end gap-1 font-semibold tabular-nums " +
-                      (problem ? "text-danger" : ""),
-                  )
-                  .children(
-                    problem && Icon(h, TriangleAlert, "size-3.5"),
-                    percent.format(share),
-                    problem && h.span.class("sr-only").children("nearly full"),
-                  ),
-              );
-          }),
-        ),
-      )
-  );
+        trend.addedBytes > 0 &&
+          h.span
+            .attr("aria-hidden", "true")
+            .class(`size-2.5 rounded-xs opacity-45 ${problem ? "bg-danger" : "bg-clean"}`),
+        describeDiskChange(trend),
+      ),
+    trend.daysUntilFull !== null &&
+      h.span
+        .key("forecast")
+        .class("font-medium text-ink")
+        .children(describeForecast(trend.daysUntilFull)),
+  ];
 }
+
+function diskRow(
+  h: Html.H<Message>,
+  disk: Disk,
+  { trend, problem }: { readonly trend: DiskTrend | null; readonly problem: boolean },
+) {
+  const share = diskShare(disk) ?? 0;
+  const { free, purgeable } = freeSpace(disk);
+  const addedShare = Math.min(share, Math.max(0, trend?.addedBytes ?? 0) / disk.totalBytes);
+
+  return h.li
+    .key(disk.name)
+    .class(
+      "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-3 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
+    )
+    .children(
+      h.span.attr("title", disk.name).class("truncate font-medium").children(disk.name),
+      h.span
+        .class("@max-[40rem]:order-1 @max-[40rem]:col-span-3")
+        .children(Gauge(h, { share, addedShare, problem })),
+      h.span
+        .class("text-end text-[0.8125rem] text-ink-muted tabular-nums")
+        .children(describeDiskAmount(disk)),
+      h.span
+        .class(
+          "flex items-center justify-end gap-1 font-semibold tabular-nums " +
+            (problem ? "text-danger" : ""),
+        )
+        .children(
+          problem && Icon(h, TriangleAlert, "size-3.5"),
+          percent.format(share),
+          problem && h.span.class("sr-only").children("nearly full"),
+        ),
+      h.p
+        .class(
+          "order-2 col-span-3 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.8125rem] text-ink-muted tabular-nums @min-[40rem]:col-start-2",
+        )
+        .children(
+          h.span.children(
+            `${free} free${purgeable === null ? "" : `, including ${purgeable} macOS can purge`}`,
+          ),
+          trend && trendFigures(h, trend, problem),
+        ),
+    );
+}
+
+export const MachineDisks = Html.component({
+  name: "MachineDisks",
+  props: Schema.Struct({ machine: Machine }),
+  model: Schema.Null,
+  message: Message,
+  queries: {
+    history: {
+      query: ReadDiskHistory,
+      args: ({ props: { machine } }) =>
+        machine.usage?.disks.length ? { machineId: machine.id } : undefined,
+    },
+  },
+})
+  .make({
+    init: () => null,
+    update: { Retried: ($) => $.run(refreshDiskHistory.make({})) },
+    view: (h) => {
+      const { machine } = h.props;
+      const disks = machine.usage?.disks ?? [];
+      const { nearlyFullDisks } = currentReadings(machine);
+      const result = h.queries.history;
+      const history = loadedValue(result) ?? [];
+
+      if (disks.length === 0) {
+        return h.text("");
+      }
+
+      return h.section
+        .attr("aria-labelledby", "disks-title")
+        .class("space-y-2")
+        .children(
+          h.h3
+            .attr("id", "disks-title")
+            .class(sectionTitle)
+            .children(disks.length === 1 ? "Disk" : "Disks"),
+          h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
+            disks.map((disk) =>
+              diskRow(h, disk, {
+                trend: diskTrend(disk, history),
+                problem: nearlyFullDisks.includes(disk),
+              }),
+            ),
+          ),
+          AsyncResult.isFailure(result) &&
+            !result.waiting &&
+            h.div
+              .attr("role", "alert")
+              .class("flex items-center gap-3 text-[0.8125rem] text-ink-muted")
+              .children(
+                "Unable to load how much disk use has changed.",
+                Button(h, { size: "compact", onPress: Message.Retried() }).children("Try again"),
+              ),
+        );
+    },
+  })
+  .pipe(Component.provide(ReadDiskHistory.layer));

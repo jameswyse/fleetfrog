@@ -90,7 +90,7 @@ export const MachinePage = Html.component({
       overview: () => [
         MachineNotices(h, { described, hubVersion: fleet.hubVersion }),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
-        MachineDisks(h, described),
+        MachineDisks(h, { key: "disks", props: { machine } }),
         owner !== null &&
           (features.repositories || features.sessions) &&
           MachineProjects(h, { key: "projects", props: { owner, machineId } }),

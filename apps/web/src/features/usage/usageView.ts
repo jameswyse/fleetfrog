@@ -130,13 +130,14 @@ function chartedKeys({ by, groups }: Pick<UsagePeriod, "by" | "groups">, measure
     (left, right) => amountOf(measure, right).value - amountOf(measure, left).value,
   );
 
+  const most = groups.length === chartedGroups + 1 ? groups.length : chartedGroups;
   const charted = new Map<string, ReadonlyArray<SeriesColor>>();
 
   for (const { id } of largestFirst) {
     const choices = colorsFor(by, id);
     const sharing = [...charted.values()].filter(([first]) => first === choices[0]).length;
 
-    if (charted.size < chartedGroups && sharing < choices.length) {
+    if (charted.size < most && sharing < choices.length) {
       charted.set(groupKey(id), choices);
     }
   }

@@ -1,0 +1,79 @@
+import { DateTime, Effect, Exit, Queue } from "effect";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { MachineDisks } from "./MachineDisks.ts";
+import { controlledHub, machine } from "./testFleet.ts";
+
+const gigabyte = 1e9;
+const daysAgo = (days: number) => DateTime.makeUnsafe(Date.UTC(2026, 8, 8 - days, 10));
+
+const disk = {
+  name: "Data",
+  holdsHome: true,
+  totalBytes: 1000 * gigabyte,
+  freeBytes: 140 * gigabyte,
+  purgeableBytes: 0,
+};
+
+const measured = {
+  ...machine,
+  usage: {
+    cpuUsedShare: null,
+    memoryUsedBytes: null,
+    disks: [disk, { ...disk, name: "New", holdsHome: false, freeBytes: 500 * gigabyte }],
+    loadAverage: [1, 2, 3] as const,
+    sampledAt: daysAgo(0),
+  },
+};
+
+test(
+  "each disk shows its free space at once, then its change and forecast, and a failed read can be retried",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, write, hub } = yield* controlledHub;
+
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachineDisks, { machine: measured });
+        yield* play.expect(HtmlLocator.role("heading", { name: "Disks" })).toExist();
+        yield* play.expect(Locator.text("140 GB free")).toExist();
+        yield* play.expect(Locator.text("500 GB free")).toExist();
+
+        const failed = yield* Queue.take(sent);
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: failed.id,
+          exit: Exit.die("no answer"),
+        });
+        yield* TestHost.settle;
+        yield* play.click(HtmlLocator.role("button", { name: "Try again" }));
+
+        const request = yield* Queue.take(sent);
+        assert.deepEqual(request.payload, { machineId: machine.id });
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: request.id,
+          exit: Exit.succeed([
+            {
+              name: "Data",
+              readings: [7, 6, 5, 4, 3, 2, 1, 0].map((days) => ({
+                at: daysAgo(days),
+                usedBytes: (860 - days * 10) * gigabyte,
+              })),
+            },
+          ]),
+        });
+        yield* TestHost.settle;
+
+        yield* play.expect(Locator.text("70 GB added in 7 days")).toExist();
+        yield* play.expect(Locator.text("Full in about 14 days at this rate")).toExist();
+        yield* play.expect(Locator.text("No real change in 7 days")).toBeAbsent();
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

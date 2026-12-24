@@ -123,6 +123,24 @@ test("models take shades of their provider's colour, wherever they ran", () => {
   );
 });
 
+test("a model left over alone keeps its provider's colour, and two or more share the neutral one", () => {
+  const models = [
+    group("claude-opus-5-6", 90),
+    group("claude-sonnet-5-6", 80),
+    group("claude-haiku-5-5", 70),
+    group("gpt-6.3-astra", 60),
+    group("gpt-6.2-sol", 50),
+    group("deepseek-v4p1", 40),
+    group("grok-4.7", 30),
+  ];
+
+  const colorsOf = (groups: typeof models) =>
+    assignColors({}, period(groups, { by: "model" }), "tokens");
+
+  assert.equal(colorsOf(models)["grok-4.7"], "xai-1");
+  assert.equal(colorsOf([...models, group("grok-4.6", 20)])["grok-4.7"], undefined);
+});
+
 test("the smallest projects share one neutral series and none of their tokens are lost", () => {
   const usage = period(eight, {
     series: eight.map(({ id, output }) => ({

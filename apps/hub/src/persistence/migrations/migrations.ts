@@ -48,6 +48,7 @@ import { optionalWorkarounds } from "./0047_optionalWorkarounds.ts";
 import { searchWithinSessions } from "./0048_searchWithinSessions.ts";
 import { longerSearchList } from "./0049_longerSearchList.ts";
 import { wrappedPrompts } from "./0050_wrappedPrompts.ts";
+import { diskReadings } from "./0051_diskReadings.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -100,4 +101,5 @@ export const migrations = {
   "0048_searchWithinSessions": searchWithinSessions,
   "0049_longerSearchList": longerSearchList,
   "0050_wrappedPrompts": wrappedPrompts,
+  "0051_diskReadings": diskReadings,
 };

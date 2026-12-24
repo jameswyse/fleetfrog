@@ -1,5 +1,7 @@
 import { Duration, Schema } from "effect";
 
+import { Amount } from "./count.ts";
+import { Disk } from "./disk.ts";
 import { Share } from "./machine.ts";
 
 export const ReadingRange = Schema.Literals(["hour", "day", "week"]);
@@ -15,7 +17,6 @@ export const MachineReading = Schema.Struct({
   at: Schema.DateTimeUtc,
   cpu: Schema.NullOr(Share),
   memory: Schema.NullOr(Share),
-  disk: Schema.NullOr(Share),
 });
 export type MachineReading = typeof MachineReading.Type;
 
@@ -24,3 +25,9 @@ export const MachineReadings = Schema.Struct({
   readings: Schema.Array(MachineReading),
 });
 export type MachineReadings = typeof MachineReadings.Type;
+
+export const DiskReadings = Schema.Struct({
+  name: Disk.fields.name,
+  readings: Schema.Array(Schema.Struct({ at: Schema.DateTimeUtc, usedBytes: Amount })),
+});
+export type DiskReadings = typeof DiskReadings.Type;
