@@ -51,9 +51,7 @@ const setUp = Effect.fnUntraced(function* () {
       ...boat,
       connection,
       until,
-      open: presence.watch.pipe(
-        Effect.flatMap((beats) => Effect.forkScoped(Stream.runDrain(Stream.fromQueue(beats)))),
-      ),
+      open: Effect.forkScoped(Stream.runDrain(presence.watch)),
     };
   }).pipe(Effect.provideContext(context));
 });

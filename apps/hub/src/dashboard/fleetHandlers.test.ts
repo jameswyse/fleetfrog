@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Layer, Queue, Stream } from "effect";
+import { DateTime, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { RpcTest } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
@@ -25,6 +25,7 @@ import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { DashboardPresence } from "./dashboardPresence.ts";
 import { FleetHandlers } from "./fleetHandlers.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
@@ -290,6 +291,10 @@ test(
       assert.deepEqual(
         { user: yield* userSees("first"), admin: yield* adminSees("first") },
         shownTo("first"),
+      );
+      assert.equal(
+        yield* DashboardPresence.use(({ watchers }) => SubscriptionRef.get(watchers)),
+        0,
       );
       yield* reportAll("second");
       assert.deepEqual(

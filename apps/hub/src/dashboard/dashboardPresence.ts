@@ -1,6 +1,6 @@
-import { Context, Duration, Effect, Layer, Queue, SubscriptionRef } from "effect";
+import { Context, Duration, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
 
-import type { Cause, Scope } from "effect";
+import type { Cause } from "effect";
 
 const beatInterval = Duration.seconds(15);
 const longestSilence = Duration.seconds(15);
@@ -9,7 +9,7 @@ export class DashboardPresence extends Context.Service<
   DashboardPresence,
   {
     readonly watchers: SubscriptionRef.SubscriptionRef<number>;
-    readonly watch: Effect.Effect<Queue.Dequeue<void, Cause.Done>, never, Scope.Scope>;
+    readonly watch: Stream.Stream<void>;
   }
 >()("fleetfrog/DashboardPresence") {
   static readonly layer = Layer.effect(this)(
@@ -31,13 +31,10 @@ export class DashboardPresence extends Context.Service<
 
       return {
         watchers,
-        watch: Effect.gen(function* () {
-          const beats = yield* Queue.bounded<void, Cause.Done>(1);
-
-          yield* whileAnswering(beats).pipe(Effect.andThen(Queue.end(beats)), Effect.forkScoped);
-
-          return beats;
-        }),
+        watch: Stream.callback<void>(
+          (beats) => whileAnswering(beats).pipe(Effect.andThen(Queue.end(beats))),
+          { bufferSize: 1 },
+        ),
       };
     }),
   );
