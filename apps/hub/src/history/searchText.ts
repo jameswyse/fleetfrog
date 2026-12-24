@@ -6,14 +6,22 @@ import { SearchTimeout } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const snippetMargin = 80;
+const hasTrigram = /[\p{L}\p{N}]{3}|[^\p{L}\p{N}][\p{L}\p{N}]|[\p{L}\p{N}]{2}[^\p{L}\p{N}]/u;
 
 export function containsText(sql: SqlClient.SqlClient, text: string, event = "e") {
   return sql`(${sql(event)}.kind not in ('session','context')
-    and ${sql(event)}.body ilike ${"%" + text.replace(/[\\%_]/g, "\\$&") + "%"})`;
+    and ${sql(event)}.body collate pg_c_utf8 ilike ${"%" + text.replace(/[\\%_]/g, "\\$&") + "%"})`;
+}
+
+export function inSessions(sql: SqlClient.SqlClient, sessions: readonly string[], text: string) {
+  return hasTrigram.test(text)
+    ? sql`array[e.session] && ${sessions}::uuid[]`
+    : sql`e.session=any(${sessions}::uuid[])`;
 }
 
 export function matchedText(sql: SqlClient.SqlClient, text: string) {
-  const start = sql`greatest(1,strpos(lower(translate(e.body,'İ','i')),lower(translate(${text},'İ','i'))))`;
+  const start = sql`greatest(1,strpos(
+    lower(translate(e.body,'İ','i') collate pg_c_utf8),lower(translate(${text},'İ','i') collate pg_c_utf8)))`;
 
   return {
     offset: sql`${start}-1`,

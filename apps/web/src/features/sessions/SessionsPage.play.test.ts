@@ -702,6 +702,33 @@ test(
 );
 
 test(
+  "a search that paused before finding anything says how far back it got and goes on from there",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* hub.pauseSearches;
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(Locator.text('No matches for "sent. order" yet.')).toExist();
+      yield* play.expect(Locator.text("Searched back to ")).toExist();
+
+      yield* play
+        .expect(
+          Locator.and(
+            HtmlLocator.role("status"),
+            Locator.text("4 sessions found. Searched back to "),
+          ),
+        )
+        .toExist();
+
+      yield* play.click(button("Search older sessions"));
+      yield* play.expect(link(/Compare the valves/)).toExist();
+      assert.equal(play.root.query(button("Search older sessions")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a session with more than fifty beneath it offers the rest",
   testEffect(() =>
     Effect.gen(function* () {

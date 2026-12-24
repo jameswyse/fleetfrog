@@ -134,7 +134,8 @@ const messages = {
     "Access denied. Plan limits require a token that can read sessions in all projects.",
   Denied:
     "Access denied. In Settings › Clients, check the projects this token covers and whether it can make changes or read sessions.",
-  SearchTimeout: "That search took too long. Try a longer or less common phrase.",
+  SearchTimeout:
+    "That search took too long. Use a longer phrase, or narrow it with the filters this command has.",
   LibraryChecksumNeeded: "Give the SHA-256 checksum of every file.",
   LibraryFileMissing:
     "That file isn't in this version, or the hub no longer has it. Check the path against the version's files.",

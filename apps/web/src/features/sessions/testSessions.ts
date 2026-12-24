@@ -269,6 +269,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const signedOut = yield* Ref.make(false);
   const interrupted = yield* Ref.make<(tag: string, payload: unknown) => boolean>(() => false);
   const older = yield* Ref.make(false);
+  const pausesSearches = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const addedBySubagent = yield* Ref.make(0);
   const helpers = yield* Ref.make(0);
@@ -530,7 +531,16 @@ export const makeTestHub = Effect.fnUntraced(function* (
         return (yield* Ref.get(purged)).length;
       }),
       Sessions: answer("Sessions", ({ text, startedBy, before }) =>
-        Effect.zipWith(allowed, Ref.get(older), (items, more) => {
+        Effect.gen(function* () {
+          const items = yield* allowed;
+          const more = yield* Ref.get(older);
+
+          if (text !== undefined && before === undefined && (yield* Ref.get(pausesSearches))) {
+            const searchedTo = "2026-06-04T02:00:00.000Z";
+
+            return { sessions: [], before: `${searchedTo}/${pumpSession}`, searchedTo };
+          }
+
           if (text !== undefined) {
             const match = { ordinal: 502, kind: "result", offset: 6, snippet: "Sent. Order 81" };
 
@@ -725,6 +735,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       Ref.set(signedOut, false),
     ),
     keepOlder: Ref.set(older, true),
+    pauseSearches: Ref.set(pausesSearches, true),
     addLidHelpers: (count: number) => Ref.set(helpers, count),
     addEvent: Ref.update(added, (count) => count + 1),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
