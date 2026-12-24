@@ -6,7 +6,7 @@ use aws_lc_rs::digest;
 use aws_lc_rs::signature::{ED25519, UnparsedPublicKey};
 use base64::Engine;
 
-/// The key releases are signed with, which `docs/releasing.md` describes. A test checks that
+/// The key releases are signed with, which `docs/development/releasing.md` describes. A test checks that
 /// `scripts/release/install.sh` carries the same key, and the release workflow checks each new
 /// signature against the script's copy.
 pub const RELEASE_KEY: &str =

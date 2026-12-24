@@ -135,7 +135,7 @@ function instructions(
     released
       ? h.p.children(
           "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you turn that off first. ",
-          guideLink(h, "Keep sessions on the machine", "hosting.md#add-a-machine"),
+          guideLink(h, "Keep sessions on the machine", "sessions.md#keep-sessions-on-a-machine"),
         )
       : h.p.children(
           "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you run fleetfrog deny sessions first.",

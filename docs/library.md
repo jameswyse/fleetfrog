@@ -1,0 +1,35 @@
+# Library
+
+The Library keeps files worth keeping, such as documents, images, videos, 3D models and small websites. They're saved on your hub, so you can open them from any computer.
+
+Your Library is private. Other people on the same hub can't see it.
+
+## Save something
+
+Choose **Save item** to add files yourself, or ask an agent, such as "Save that report to the Library". Agents need to be [connected](mcp.md) and allowed to save.
+
+An item can have one file or several. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
+
+## Find and open items
+
+Filter by type, project or machine, or search by title, file name and the text inside common text files.
+
+Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs and 3D models (STL and 3MF) open in the dashboard. A website shows its files, but its code doesn't run. You can download anything else.
+
+## Versions
+
+Saving a changed file to the same item adds a new version, and the earlier ones stay. **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
+
+## Show an item in a chat
+
+Ask your agent to show an item, such as "Show me the lid that fitted". In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), it appears in the conversation. Other clients give you a link. [Connect your agents](mcp.md#items-in-a-chat) has the details.
+
+## Delete an item
+
+Deleted items and versions go to the trash for 30 days, then they're deleted for good. To restore one, open **Trash** at the bottom of the Library.
+
+## Storage
+
+Files can be up to 2 GB each. Admins can change the limit in **Settings › Library**, which also shows how much space the Library uses.
+
+The files are kept in the hub's Docker volume. You can [keep them in another folder](hosting.md#keep-library-files-in-a-folder), such as one on a NAS.

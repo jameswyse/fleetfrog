@@ -1,6 +1,6 @@
 # While changesets are pending, keeps a Version packages pull request up to date. Merging it
 # releases that version: the agent binaries and the hub image are built, then published together
-# with a GitHub release. docs/releasing.md explains the process.
+# with a GitHub release. docs/development/releasing.md explains the process.
 name: Release
 
 on:
