@@ -127,11 +127,15 @@ const placeSessions = Effect.fnUntraced(function* (
   yield* sql`update history_sessions h set started_by=placed.starter
     from (
       select c.session,
-        case when count(s.session)=1 then min(s.session::text)::uuid end as starter
+        case when count(distinct running.started_at)=1 then (array_agg(running.session
+          order by running.fork_seen_at nulls first,running.active_at,running.session))[1] end as starter
       from history_sessions c
-      left join history_threads t on t.owner=c.owner and t.thread=c.sender
-      left join history_sessions s on s.owner=t.owner and s.session=t.session
-        and s.responded_at<c.started_at and s.active_at>=c.started_at
+      left join lateral (
+        select s.session,s.started_at,s.active_at,s.fork_seen_at
+        from history_threads t join history_sessions s using(owner,session)
+        where t.owner=c.owner and t.thread=c.sender and s.responded_at<c.started_at
+        order by least(s.active_at,c.started_at) desc fetch first 1 row with ties
+      ) running on true
       where c.owner=${owner}
         and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
       group by c.session
