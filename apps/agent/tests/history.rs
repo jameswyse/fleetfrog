@@ -2313,18 +2313,21 @@ async fn opencode_reads_sessions_imported_from_version_1_beside_one_without_mess
         })
         .await;
     let stored = world.stored(&id);
-    let first = |rows: &[Value], kind: &str| {
-        rows.iter()
-            .find(|row| row["kind"] == kind)
-            .cloned()
-            .unwrap()
-    };
-    let call = first(&stored.events(), "call");
-    let tool = first(&stored.activity.rows, "tool");
+    let events = stored.events();
+    let call = events
+        .iter()
+        .find(|event| event["kind"] == "call" && event["call"] == "call_2_1")
+        .unwrap();
+    let tool = stored
+        .activity
+        .rows
+        .iter()
+        .find(|row| row["kind"] == "tool" && row["key"] == "call_2_1")
+        .unwrap();
 
-    assert_eq!(call["at"], "2026-12-24T17:55:36.487Z");
-    assert_eq!(tool["at"], "2026-12-24T17:55:36.487Z");
-    assert_eq!(tool["until"], "2026-12-24T17:55:36.637Z");
+    assert_eq!(call["at"], "2026-12-24T17:55:36.489Z");
+    assert_eq!(tool["at"], "2026-12-24T17:55:36.489Z");
+    assert_eq!(tool["until"], "2026-12-24T17:55:36.632Z");
 }
 
 #[tokio::test]
