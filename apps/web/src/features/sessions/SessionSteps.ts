@@ -11,6 +11,7 @@ import { ConversationEntry } from "@fleetfrog/protocol/domain/history";
 import { toggled } from "../overview/overviewMenus.ts";
 import { eventProps, EventText } from "./EventText.ts";
 import { shows, type Step } from "./sessionTurns.ts";
+import { failedCallsMark, toolFailureMark } from "./stepLabels.ts";
 
 const Message = UiSchema.TaggedEnum({
   Toggled: {},
@@ -19,7 +20,11 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const isStep = (entry: ConversationEntry): entry is Step =>
-  entry.kind !== "user" && entry.kind !== "assistant";
+  entry.kind === "call" || entry.kind === "result" || entry.kind === "setup";
+
+const isFailed = (step: Step) =>
+  step.kind === "call" &&
+  (step.failure?.outcome === "failed" || step.failure?.outcome === "timed-out");
 
 function targeted(
   steps: ReadonlyArray<ConversationEntry>,
@@ -30,10 +35,10 @@ function targeted(
     : steps.filter(isStep).find((step) => shows(step, target.ordinal))?.ordinal;
 }
 
-const row =
+export const disclosureRow =
   "flex min-h-9 w-full items-center gap-2 rounded-md px-2 text-start text-sm hover:bg-surface-raised";
 
-function chevron<M>(h: Html.H<M>, open: boolean) {
+export function chevron<M>(h: Html.H<M>, open: boolean) {
   return Icon(
     h,
     ChevronRight,
@@ -112,6 +117,7 @@ export const SessionSteps = Html.component({
   view: (h, { open, shown }) => {
     const { steps: _, ...event } = h.props;
     const steps = h.props.steps.filter(isStep);
+    const failed = steps.filter(isFailed).length;
 
     const body = (ordinal: number, label: string, kind: "input" | "output" | "setup") =>
       h.div
@@ -126,12 +132,13 @@ export const SessionSteps = Html.component({
       h.button
         .attrs({ type: "button", "aria-expanded": open ? "true" : "false" })
         .on("click", Message.Toggled())
-        .class("-ms-2 text-ink-muted " + row)
+        .class("-ms-2 text-ink-muted " + disclosureRow)
         .children(
           chevron(h, open),
           h.span
             .class("shrink-0")
             .children(steps[0]?.kind === "setup" ? "Setup" : plural(steps.length, "tool call")),
+          failed > 0 && failedCallsMark(h, failed),
           !open &&
             h.span
               .attr("dir", "ltr")
@@ -151,10 +158,13 @@ export const SessionSteps = Html.component({
                 h.button
                   .attrs({ type: "button", "aria-expanded": expanded ? "true" : "false" })
                   .on("click", Message.ToggledStep({ ordinal }))
-                  .class(row)
+                  .class(disclosureRow)
                   .children(
                     chevron(h, expanded),
                     h.span.class("shrink-0 font-medium").children(stepName(step)),
+                    step.kind === "call" &&
+                      step.failure !== null &&
+                      toolFailureMark(h, step.failure),
                     step.kind === "call" &&
                       h.span
                         .attr("dir", "ltr")

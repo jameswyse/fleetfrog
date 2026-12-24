@@ -60,10 +60,10 @@ pub(super) struct Transcript {
 impl Transcript {
     pub(super) fn visit(
         &mut self,
-        row: Option<Value>,
+        row: Option<&Value>,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<()> {
-        let mut event = self.event(row.unwrap_or_default());
+        let mut event = self.event(row.unwrap_or(&Value::Null));
         let opening = event["kind"] == "session";
 
         if self.started && opening {
@@ -78,7 +78,7 @@ impl Transcript {
         emit(event)
     }
 
-    fn event(&mut self, row: Value) -> Value {
+    fn event(&mut self, row: &Value) -> Value {
         let payload = &row["payload"];
         let mut event = match row["type"].as_str() {
             Some("session_meta") => payload["cwd"]
@@ -169,12 +169,12 @@ mod tests {
         let mut speed_after = |tier: Option<Value>| {
             if let Some(tier) = tier {
                 let settings = json!({"service_tier":tier});
-                transcript.event(json!({"type":"event_msg","payload":{
+                transcript.event(&json!({"type":"event_msg","payload":{
                     "type":"thread_settings_applied","thread_settings":settings
                 }}));
             }
             let tokens = json!({"input_tokens":4,"output_tokens":2});
-            let usage = transcript.event(json!({"type":"event_msg","payload":{
+            let usage = transcript.event(&json!({"type":"event_msg","payload":{
                 "type":"token_count","info":{"last_token_usage":tokens}
             }}));
             usage.get("speed").cloned()
@@ -206,7 +206,7 @@ mod tests {
             json!({"type":"function_call_output","call_id":"one","output":blocks}),
         ] {
             let event =
-                Transcript::default().event(json!({"type":"response_item","payload":payload}));
+                Transcript::default().event(&json!({"type":"response_item","payload":payload}));
             assert_eq!(event["body"], "before\n[omitted]\nafter");
             assert_eq!(event["call"], payload["call_id"]);
         }
@@ -215,7 +215,7 @@ mod tests {
     #[test]
     fn removes_credentials_from_commands_and_their_output() {
         let event = |payload: Value| {
-            Transcript::default().event(json!({"type":"response_item","payload":payload}))
+            Transcript::default().event(&json!({"type":"response_item","payload":payload}))
         };
         let command = json!({"cmd":"db --password hunter2 --verbose"}).to_string();
         let output = "cache_key=sample\nTOKEN=hunter2\ntotal_tokens: 12";

@@ -92,6 +92,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
         ),
       HistoryPositions: (payload) => CurrentMachine.use(({ id }) => history.positions(id, payload)),
       HistoryBatch: (payload) => CurrentMachine.use(({ id }) => history.append(id, payload)),
+      HistoryActivity: (payload) =>
+        CurrentMachine.use(({ id }) => history.saveActivity(id, payload)),
       Heartbeat: () => CurrentMachine.use(({ id }) => sessions.heartbeat(id)),
       Advertise: ({ capabilities }) =>
         CurrentMachine.use(({ id }) => sessions.advertise({ machineId: id, capabilities })),

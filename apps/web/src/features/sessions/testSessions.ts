@@ -154,11 +154,18 @@ const longResult = {
 
 const conversation: ReadonlyArray<ConversationEntry> = [
   said(0, "user", "Which pump suits the orchard?"),
-  { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2 },
+  { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2, failure: null },
   said(3, "assistant", "The diaphragm pump."),
   said(4, "assistant", "It lifts 40 m."),
   said(500, "user", "Order the spare valves"),
-  { ordinal: 501, kind: "call", name: "Bash", summary: "order valves", result: 502 },
+  {
+    ordinal: 501,
+    kind: "call",
+    name: "Bash",
+    summary: "order valves",
+    result: 502,
+    failure: { outcome: "failed", exitCode: 2 },
+  },
   said(503, "assistant", "Ordered."),
 ];
 
@@ -185,6 +192,7 @@ function outline(session: ListedSession): SessionOutline {
     otherCopies: 0,
     earlierCopies: [],
     eventsWithSubagents: session.events,
+    activityVersion: "4 a",
     counted: true,
   };
 }
@@ -232,7 +240,7 @@ export const orderedValves: PromptSteps = {
       cost: { known: 1.5, complete: true },
       steps: [
         replied(501, [0, 10], null),
-        { ...ran(501, [10, 30], "order valves"), failure: { exitCode: 2 } },
+        { ...ran(501, [10, 30], "order valves"), failure: { outcome: "failed", exitCode: 2 } },
         replied(503, [80, 100], "Ordered."),
       ],
     },
@@ -284,6 +292,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const pausesSearches = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const addedBySubagent = yield* Ref.make(0);
+  const recordsFailure = yield* Ref.make(false);
   const helpers = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
   const steps = yield* Ref.make(orderedValves);
@@ -631,16 +640,29 @@ export const makeTestHub = Effect.fnUntraced(function* (
             cost: { known: 13.74, complete: false },
             counted: yield* Ref.get(counted),
             eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
+            activityVersion: (yield* Ref.get(recordsFailure)) ? "4 b" : "4 a",
           };
         }),
       ),
       Conversation: answer("Conversation", ({ session, from }) =>
-        Effect.zipWith(open(session), Ref.get(added), (_session, count) => {
-          const later = Array.from({ length: count }, (_, index) =>
+        Effect.gen(function* () {
+          yield* open(session);
+          const isRecorded = yield* Ref.get(recordsFailure);
+
+          const later = Array.from({ length: yield* Ref.get(added) }, (_, index) =>
             said(600 + index, "assistant", `Later reply ${index + 1}.`),
           );
 
-          const rest = [...conversation, ...later].filter(({ ordinal }) => ordinal >= from);
+          const described = conversation.map((entry) =>
+            entry.kind === "call" && isRecorded
+              ? {
+                  ...entry,
+                  failure: { outcome: "failed" as const, exitCode: 2, recorded: true as const },
+                }
+              : entry,
+          );
+
+          const rest = [...described, ...later].filter(({ ordinal }) => ordinal >= from);
 
           return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
         }),
@@ -780,6 +802,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     continueAt: (session: typeof SessionId.Type, at: string) =>
       Ref.update(continued, (latest) => new Map(latest).set(session, at)),
     addEvent: Ref.update(added, (count) => count + 1),
+    recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(

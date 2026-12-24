@@ -1,0 +1,33 @@
+{"type":"session","version":4,"id":"0f8fad5b-d9cb-469f-a165-70867728950e","createdAt":1797760800000,"cwd":"/orchard","isSeeded":false}
+{"type":"model/selection","time":1797760800000,"seq":1,"data":{"provider":"example","model":"swift","reasoningEffort":"high"}}
+{"type":"permission/preset","time":1797760800000,"seq":2,"data":{"preset":"workspace-write"}}
+{"type":"request/context","time":1797760800000,"seq":3,"data":{"contextWindow":163840,"model":"swift"}}
+{"type":"agent/inbox/spliced","time":1797760800000,"seq":4,"data":{"target":"main","start":0,"inserted":[{"source":{"kind":"user"}}]}}
+{"type":"turn/start","time":1797760801000,"seq":5,"data":{"turn":1}}
+{"type":"agent/inbox/spliced","time":1797760801000,"seq":6,"data":{"target":"main","start":0,"removedCount":1,"inserted":[]}}
+{"type":"user/message","time":1797760801000,"seq":7,"data":{"source":{"kind":"user"},"content":[{"type":"text","text":"Pick the ripe mangoes."}]}}
+{"type":"assistant/message","time":1797760802000,"seq":8,"data":{"message":{"id":"fruit-1","content":[{"type":"text","text":"Picking."}],"source":{"kind":"model","model":"swift","replayState":{"response":{"responseId":"resp-1","stopReason":"toolUse"}}}},"usage":{"inputTokens":10,"outputTokens":2}}}
+{"type":"tool/call","time":1797760803000,"seq":9,"data":{"callId":"pick","name":"bash","arguments":"{}","turn":1}}
+{"type":"approval/asked","time":1797760803000,"seq":10,"data":{"id":"approval-1","callId":"pick","toolName":"bash","reason":"Outside the orchard"}}
+{"type":"approval/decided","time":1797760804000,"seq":11,"data":{"id":"approval-1","outcome":"allowed-once"}}
+{"type":"job/registered","time":1797760804000,"seq":12,"data":{"jobId":"job-1","kind":"bash","toolCall":{"callId":"pick","rootCallId":"pick"}}}
+{"type":"job/settled","time":1797760805000,"seq":13,"data":{"jobId":"job-1","kind":"bash","status":"completed","cause":"producer","detail":"exit code: 2","finishedAt":1797760805000,"toolCall":{"callId":"pick","rootCallId":"pick"}}}
+{"type":"tool/result","time":1797760805000,"seq":14,"data":{"message":{"toolCallId":"pick","content":[{"type":"text","text":"no ladder\n[exit code: 2]"}],"isError":false},"meta":{},"turn":1},"surfaceOp":"append"}
+{"type":"tool/call","time":1797760806000,"seq":15,"data":{"callId":"water","name":"bash","arguments":"{}","turn":1}}
+{"type":"job/registered","time":1797760806000,"seq":16,"data":{"jobId":"job-2","kind":"bash","toolCall":{"callId":"water","rootCallId":"water"}}}
+{"type":"tool/result","time":1797760807000,"seq":17,"data":{"message":{"toolCallId":"water","content":[{"type":"text","text":"Started in the background"}],"isError":false},"meta":{},"turn":1},"surfaceOp":"append"}
+{"type":"tool/call","time":1797760808000,"seq":18,"data":{"callId":"read","name":"read","arguments":"{}","turn":1}}
+{"type":"tool/result","time":1797760808000,"seq":19,"data":{"message":{"toolCallId":"read","content":[{"type":"text","text":"Missing"}],"isError":true},"meta":{},"turn":1,"error":{"code":"FS_NOT_FOUND","name":"ToolError"}},"surfaceOp":"append"}
+{"type":"tool/call","time":1797760809000,"seq":20,"data":{"callId":"edit","name":"edit","arguments":"{}","turn":1}}
+{"type":"tool/result","time":1797760809000,"seq":21,"data":{"message":{"toolCallId":"edit","content":[{"type":"text","text":"Edited"}],"isError":false},"meta":{"truncated":true,"diffs":[{"path":"/orchard/labels.txt","oldText":"fruit\nlime\n","newText":"fruit\nlemon\nmango\n"}]},"turn":1},"surfaceOp":"append"}
+{"type":"tool/call","time":1797760810000,"seq":22,"data":{"callId":"old","name":"bash","arguments":"{}","turn":1}}
+{"type":"tool/result","time":1797760810000,"seq":23,"data":{"message":{"toolCallId":"old","content":[{"type":"text","text":"oops\n[exit code: 1]"}],"isError":false},"meta":{},"turn":1},"surfaceOp":"append"}
+{"type":"agent/inbox/spliced","time":1797760811000,"seq":24,"data":{"target":"main","start":0,"inserted":[{"source":{"kind":"user"}}]}}
+{"type":"agent/inbox/spliced","time":1797760812000,"seq":25,"data":{"target":"main","start":0,"removedCount":1,"inserted":[]}}
+{"type":"job/settled","time":1797760813000,"seq":26,"data":{"jobId":"job-2","kind":"bash","status":"killed","cause":"user","detail":"killed","finishedAt":1797760813000,"toolCall":{"callId":"water","rootCallId":"water"}}}
+{"type":"turn/end","time":1797760814000,"seq":27,"data":{"turn":1,"reason":{"kind":"completed"}}}
+{"type":"turn/start","time":1797760820000,"seq":28,"data":{"turn":2}}
+{"type":"turn/end","time":1797760821000,"seq":29,"data":{"turn":2,"reason":{"kind":"aborted","reason":{}}}}
+{"type":"turn/start","time":1797760822000,"seq":30,"data":{"turn":3}}
+{"type":"turn/end","time":1797760823000,"seq":31,"data":{"turn":3,"reason":{"kind":"model_error"}}}
+{"type":"harvest/report","time":1797760824000,"seq":32,"data":{}}

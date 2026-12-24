@@ -54,6 +54,7 @@ impl Upload {
                     }
                     return Ok(());
                 }
+                Reading::Activity { .. } => return Ok(()),
             };
 
             if piece.before.pieces < self.resume.pieces {
