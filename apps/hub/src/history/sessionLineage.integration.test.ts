@@ -16,7 +16,7 @@ import { sessionLibrary, workshop } from "./testSessions.ts";
 import type { Schema } from "effect";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
-import type { SessionId } from "@fleetfrog/protocol/domain/history";
+import type { HistoryRead, SessionId } from "@fleetfrog/protocol/domain/history";
 
 import type { RecordedSession } from "./testSessions.ts";
 
@@ -143,6 +143,7 @@ test(
           startedAt: time(10),
           activeAt: time(11),
           started: 0,
+          startedTools: [],
           cost: firstCost,
         },
         {
@@ -151,9 +152,50 @@ test(
           startedAt: time(20),
           activeAt: time(21),
           started: 1,
+          startedTools: ["codex"],
           cost: secondCost,
         },
       ]);
+    }),
+  ),
+);
+
+test(
+  "a session names the tools of the sessions it started, leaving out those a reader can't open",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, limitReader, project, otherProject } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [starter] = yield* record([
+        inThread("orchard", 0, 30),
+        { ...sentFrom("orchard", 10), tool: "claude-code" },
+        { ...sentFrom("orchard", 11), tool: "claude-code" },
+        sentFrom("orchard", 12),
+        { ...sentFrom("orchard", 13), tool: "pi", project: otherProject },
+        { ...inThread("pond", 14, 30), tool: "claude-code" },
+        { ...sentFrom("pond", 20), tool: "opencode", project: otherProject },
+      ]);
+
+      const readable = { started: 3, startedTools: ["claude-code", "codex"] } as const;
+
+      const listed = (search: HistoryRead["Sessions"]) =>
+        client("Sessions", { ...search, startedBy: null }).pipe(
+          Effect.map(({ sessions }) => sessions.find(({ session }) => session === starter)),
+        );
+
+      assert.match(yield* listed({}), { started: 4, startedTools: ["claude-code", "codex", "pi"] });
+      assert.match(yield* listed({ projects: [project] }), readable);
+
+      yield* limitReader([project]);
+      assert.match(yield* listed({}), readable);
+      assert.match(yield* client("Session", { session: starter }), { session: readable });
+
+      const { sessions } = yield* client("Sessions", { startedBy: null });
+      assert.match(
+        sessions.map(({ startedTools }) => startedTools),
+        [[], ["claude-code", "codex"]],
+      );
     }),
   ),
 );
@@ -255,6 +297,68 @@ test(
 
       assert(running && placed);
       assert.match(yield* startedBy(reader.client, placed), { session: running });
+    }),
+  ),
+);
+
+test(
+  "a session is placed at once when its starter had finished before it began",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const [starter] = yield* record([inThread("orchard", 0, 9)]);
+      const [child] = yield* record([sentFrom("orchard", 10)]);
+
+      assert.match(yield* startedBy(reader.client, child), { session: starter });
+    }),
+  ),
+);
+
+test(
+  "when every session of a thread had finished, the last one active is the starter, unless two tie",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+
+      const [, last, child] = yield* record([
+        { ...inThread("orchard", 0, 5), tool: "claude-code" },
+        inThread("orchard", 6, 9),
+        sentFrom("orchard", 10),
+      ]);
+
+      assert(last && child);
+      assert.match(yield* startedBy(reader.client, child), { session: last });
+
+      yield* record([inThread("orchard", 7, 9)]);
+      assert.deepEqual(yield* startedBy(reader.client, child), unknownStarter);
+    }),
+  ),
+);
+
+test(
+  "a copy of a conversation leaves what the conversation already started beneath it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, copyFinder } = yield* sessionLibrary;
+      const conversation = inThread("orchard", 0, 30);
+      const [starter] = yield* record([conversation]);
+      const [child] = yield* record([sentFrom("orchard", 10)]);
+
+      const [copy] = yield* record([
+        {
+          ...conversation,
+          events: [
+            ...(conversation.events ?? []),
+            { kind: "assistant", body: "Carried on.", at: time(40) },
+          ],
+        },
+      ]);
+
+      assert.match(yield* startedBy(reader.client, child), { session: starter });
+
+      yield* copyFinder.findCopies;
+      const { sessions } = yield* reader.client("Sessions", { startedBy: null });
+      assert.match(sessions, [{ session: copy, started: 1 }]);
     }),
   ),
 );

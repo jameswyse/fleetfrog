@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { NodeServices } from "@effect/platform-node";
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Schema, Struct } from "effect";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
@@ -24,6 +24,10 @@ import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath, connect, connectToHub } from "./testCli.ts";
+
+const decodeEvents = Schema.decodeEffect(
+  Schema.fromJsonString(SessionPage.mapFields(Struct.pick(["events", "usage"]))),
+);
 
 test(
   "the CLI returns a complete History event larger than a default RPC frame",
@@ -54,7 +58,7 @@ test(
         ),
       );
 
-      const page = yield* Schema.decodeEffect(Schema.fromJsonString(SessionPage))(output);
+      const page = yield* decodeEvents(output);
       const first = page.events[0]?.event;
       assert(first?.kind === "assistant");
       assert.equal(first.body.length, size);
@@ -452,7 +456,7 @@ test(
     Effect.gen(function* () {
       const { cli, key, text, firstPart } = yield* cliHistory;
       const full = yield* cli("history-session", "--session", key.session, "--from", "2");
-      const page = yield* Schema.decodeEffect(Schema.fromJsonString(SessionPage))(full);
+      const page = yield* decodeEvents(full);
       assert.match(page, {
         events: [{ ordinal: 2, event: { body: firstPart + text } }, { ordinal: 3 }],
       });

@@ -5,7 +5,7 @@ import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { SessionPage } from "@fleetfrog/protocol/domain/history";
 
 import { latestCopy } from "./copies/conversationCopies.ts";
-import { startedBy, startedCount } from "./sessionHeader.ts";
+import { startedBy, startedSessions } from "./sessionHeader.ts";
 import { readableBy, visibleHistory } from "./visibleHistory.ts";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
@@ -24,10 +24,9 @@ export const openSession = Effect.fnUntraced(function* (
   const [header] =
     yield* sql`select project,matched_project as "matchedProject",tool,native_session as "nativeSession",
      coalesce(required_projects,'{}') as "requiredProjects",machine,events,numbering,events<target as incomplete,
-     title,${latestCopy(sql, reader, "s")} as latest,${startedBy(sql, reader)},${startedCount(sql, reader, readableBy(sql, reader, "c"))}
-   from retained_history_sessions s where ${visible} and s.session=${session} for share`.pipe(
-      Effect.flatMap(decodeSessions),
-    );
+     title,${latestCopy(sql, reader, "s")} as latest,${startedBy(sql, reader)},started_sessions.*
+   from retained_history_sessions s cross join ${startedSessions(sql, reader, readableBy(sql, reader, "c"))}
+   where ${visible} and s.session=${session} for share of s`.pipe(Effect.flatMap(decodeSessions));
 
   return header ?? (yield* new Denied());
 });
