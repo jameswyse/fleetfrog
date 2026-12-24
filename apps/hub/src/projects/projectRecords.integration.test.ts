@@ -443,8 +443,8 @@ test(
         pieces: call("two", later, saved),
       });
       assert.match(yield* read, [
-        { recordId: saved.recordId, source: { session } },
-        { recordId: receipt.recordId, source: { session: key.session } },
+        { recordId: saved.recordId, source: { session, from: 4 } },
+        { recordId: receipt.recordId, source: { session: key.session, from: 2 } },
       ]);
     }),
   ),

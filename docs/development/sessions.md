@@ -87,7 +87,7 @@ Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sess
 
 ## What a session saved
 
-The hub links a record, a problem report or a Library version to the session whose tool result holds the save's receipt. An agent that saves from a script often hides the receipt, so [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) also looks for a tool call that wrote the same text just before the save. The view `client_saves` says what text to look for.
+The hub links a record, a problem report or a Library version to the session whose tool result holds the save's receipt. An agent that saves from a script often hides the receipt, so [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) also looks for a tool call that wrote the same text just before the save. `source.from` is the place of that result or call in the session, and `history-session` takes it as `from`. The view `client_saves` says what text to look for.
 
 A wrong link is worse than none, so keep the evidence strict. An ID alone isn't enough, because later sessions read the same item or problem, so a match on an ID also needs a word that only the saving call has. A call with no recorded time never matches, which leaves out Grok Build.
 

@@ -675,7 +675,8 @@ test(
       yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
       yield* play.expect(Locator.text("Preview unavailable")).toExist();
-      yield* play.expect(link("Which pump suits the orchard?")).toExist();
+      const session = play.root.get(link("Which pump suits the orchard?")).attrs?.href;
+      assert.match(String(session), /[?&]at=501\b/);
       assert.equal(play.root.get(link("Download")).attrs?.href, undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),

@@ -11,6 +11,7 @@ import { button, createProject, link, linkRepository, testOwner } from "./testOw
 
 import type { Browser } from "@e2e-dev/web";
 import type { Locator } from "e2e";
+import type { Schema } from "effect";
 
 const recorded = {
   id: "0f8fad5b-d9cb-469f-a165-70867728950e",
@@ -110,6 +111,63 @@ testOwner(
     await more.press("Enter");
     await expect(rows).toHaveCount(onePage + 2);
     await expect(rows.nth(onePage)).toBeFocused();
+  },
+);
+
+testOwner(
+  "[deterministic] the last Show more in a session and in a long output keeps keyboard focus there",
+  async ({ fleet, browser, screen }) => {
+    const folder = path.join(fleet.directory, ".codex/sessions");
+    const file = path.join(folder, `rollout-${recorded.id}.jsonl`);
+    recordCodexSession(fleet.directory);
+
+    const response = (payload: Schema.JsonObject) =>
+      JSON.stringify({ timestamp: "2026-12-20T01:00:00Z", type: "response_item", payload });
+
+    const said = (role: string, type: string, text: string) =>
+      response({ type: "message", role, content: [{ type, text }] });
+
+    const pruned = Array.from({ length: 110 }, (_, index) => index + 1).flatMap((tree) => [
+      response({
+        type: "function_call",
+        name: "exec_command",
+        arguments: JSON.stringify({ cmd: `prune --tree=${tree}` }),
+        call_id: `tree_${tree}`,
+      }),
+      response({ type: "function_call_output", call_id: `tree_${tree}`, output: "pruned" }),
+    ]);
+
+    const added = [
+      said("user", "input_text", "Prune every tree."),
+      ...pruned,
+      said("assistant", "output_text", "Every tree is pruned."),
+    ];
+
+    const log = readFileSync(file, "utf8").replace("passed\\n", "passed\\n".repeat(1500));
+    writeFileSync(file, `${log.trimEnd()}\n${added.join("\n")}\n`);
+
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Find the failing revision/ });
+    await waitUntilCollected(browser, session);
+    await session.click();
+
+    const more = screen.getByRole("button", { name: "Show more", exact: true });
+    await expect(more).toBeVisible();
+    await expect(screen.getByText("Every tree is pruned.")).toBeHidden();
+    await more.press("Enter");
+    await expect(more).toBeHidden();
+    await expect(screen.getByText("Every tree is pruned.")).toBeAttached();
+    await expect
+      .poll(() => browser.evaluate("document.activeElement.textContent"))
+      .toMatch(/^110 tool calls/);
+
+    await screen.getByRole("button", { name: /1 tool call/ }).click();
+    await screen.getByRole("button", { name: /test --revision/ }).click();
+    const output = screen.getByRole("region", { name: "Output" });
+    const rest = screen.getByRole("button", { name: /^Show more, .* characters left/ });
+    await rest.press("Enter");
+    await expect(rest).toBeHidden();
+    await expect(output).toBeFocused();
   },
 );
 

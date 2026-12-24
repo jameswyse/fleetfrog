@@ -1,8 +1,9 @@
 import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
+import { SessionSource } from "../domain/history.ts";
 import { Id } from "./projectFields.ts";
-import { RecordSource, recordText } from "./projectRecord.ts";
+import { recordText } from "./projectRecord.ts";
 
 export const problemLimits = { title: 240, workaround: 1000 } as const;
 
@@ -45,7 +46,7 @@ export const ProjectProblem = Schema.Struct({
   reports: Count,
   reportedAt: Schema.String,
   reportedBy: Schema.NullOr(Id),
-  source: Schema.NullOr(RecordSource),
+  source: Schema.NullOr(SessionSource),
   closing: Schema.NullOr(
     Schema.Struct({
       recordId: Id,

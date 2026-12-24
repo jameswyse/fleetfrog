@@ -182,6 +182,14 @@ export const AuditLogFilters = Html.component({
         )
         .toSorted((a, b) => a.label.localeCompare(b.label));
 
+      const inUse = Object.entries({
+        Kind: kinds,
+        Person: people,
+        Outcome: outcomes,
+        Machine: machines,
+        Repository: repositories,
+      }).flatMap(([name, chosen]) => (chosen.length > 0 ? [name] : []));
+
       return h.section
         .attr("aria-labelledby", "audit-log-filters")
         .class("border-t border-line px-3 py-2 md:py-4")
@@ -192,9 +200,15 @@ export const AuditLogFilters = Html.component({
             )
             .children(
               h.h2
-                .attr("id", "audit-log-filters")
-                .class("me-auto text-sm font-medium")
-                .children("Filters"),
+                .class("me-auto min-w-0 text-sm font-medium")
+                .children(
+                  h.span.attr("id", "audit-log-filters").children("Filters"),
+                  !shown &&
+                    inUse.length > 0 &&
+                    h.span
+                      .class("font-normal text-ink-muted md:hidden")
+                      .children(`: ${inUse.join(", ")}`),
+                ),
               isFiltered(route.search) &&
                 h.button
                   .attr("type", "button")
