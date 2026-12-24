@@ -23,6 +23,7 @@ const session = (
   startedAt: from === null ? null : time(from),
   activeAt: until === null ? null : time(until),
   started: 0,
+  startedTools: [],
   cost: null,
 });
 
