@@ -1,10 +1,11 @@
 import { Function, Schema } from "effect";
 import { Html } from "effect/ui/html";
-import { ChevronRight, CircleX } from "lucide";
+import { ChevronRight } from "lucide";
 
 import { formatShortDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 
+import { toolFailureMark } from "../stepLabels.ts";
 import { elapsedTicks } from "./axisTicks.ts";
 import { BriefCost } from "./BriefCost.ts";
 import { revealSelected } from "./revealSelected.ts";
@@ -130,13 +131,7 @@ export function timelineTable<M>({
               level > 1 && h.span.class("sr-only").children(`Level ${level}: `),
               h.span.class("max-w-[60%] shrink-0 truncate font-medium").children(rowName(row)),
               " ",
-              item.kind === "tool" &&
-                item.failure !== null &&
-                h.span
-                  .class(
-                    "inline-flex shrink-0 items-center gap-1 text-xs font-semibold text-danger",
-                  )
-                  .children(Icon(h, CircleX, "size-3.5"), "Failed"),
+              item.kind === "tool" && item.failure !== null && toolFailureMark(h, item.failure),
               " ",
               summary !== null &&
                 h.span
@@ -159,9 +154,11 @@ export function timelineTable<M>({
           .attr("role", "cell")
           .class("text-end whitespace-nowrap tabular-nums")
           .children(
-            duration === null
-              ? h.span.class("text-ink-muted").children("Unknown")
-              : formatShortDuration(duration),
+            item.kind === "compaction"
+              ? null
+              : duration === null
+                ? h.span.class("text-ink-muted").children("Unknown")
+                : formatShortDuration(duration),
           ),
         h.td
           .attr("role", "cell")

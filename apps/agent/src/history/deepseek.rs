@@ -71,7 +71,7 @@ fn seed_end(path: &str) -> io::Result<u64> {
     end.ok_or(io::ErrorKind::InvalidData.into())
 }
 
-fn call_id(value: &Value) -> Option<String> {
+pub(super) fn call_id(value: &Value) -> Option<String> {
     let id = value.as_str()?;
     if id.contains('|') {
         return Some(format!("dsh:{}", crate::sha256_hex(id.as_bytes())));
@@ -121,7 +121,7 @@ fn reported_usage(data: &Value) -> Option<&Value> {
     Some(usage)
 }
 
-fn instant(value: &Value) -> Option<Utc> {
+pub(super) fn instant(value: &Value) -> Option<Utc> {
     value
         .as_i64()
         .filter(|ms| (0..=253_402_300_799_999).contains(ms))
@@ -143,12 +143,12 @@ pub(super) enum Transcript {
 impl Transcript {
     pub(super) fn visit(
         &mut self,
-        row: Option<Value>,
+        row: Option<&Value>,
         session: &str,
         path: &str,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<()> {
-        let row = row.unwrap_or_default();
+        let row = row.unwrap_or(&Value::Null);
         if matches!(self, Self::Header) {
             if row["type"] != "session"
                 || row["version"] != 4

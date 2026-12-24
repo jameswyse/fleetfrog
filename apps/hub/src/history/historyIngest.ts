@@ -1,9 +1,12 @@
 import { createHash } from "node:crypto";
 
-import { Array, Context, Effect, Layer, Schema, Semaphore } from "effect";
+import { Array, Context, Effect, Layer, Option, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  ActivityPosition,
+  HistoryActivity,
+  HistoryActivityReply,
   HistoryBatch,
   HistoryKeys,
   HistoryPosition,
@@ -17,17 +20,18 @@ import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { logStorageFailure } from "../persistence/storageFailure.ts";
+import { detachActivity, saveActivity } from "./activity/saveActivity.ts";
 import { joinConversation } from "./conversationProject.ts";
 import { lockCollectionOwner } from "./lockCollectionOwner.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
 import { receiptKeys } from "./receiptSources.ts";
+import { hubSessionId } from "./recordingId.ts";
 import { SearchIndexer } from "./searchIndexer.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 import { usageFormats } from "./usageFormats.ts";
 
-import type { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -45,7 +49,9 @@ const StoredSession = Schema.Struct({
   elsewhere: Schema.Boolean,
 });
 
-const decodeStored = Schema.decodeUnknownEffect(Schema.Array(StoredSession));
+const decodeStored = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ...StoredSession.fields, activity: ActivityPosition })),
+);
 
 const decodeProgress = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -69,32 +75,6 @@ const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Event), {
 const maxEventBytes = 64 * 1024 * 1024;
 const maxBatchBytes = 256 * 1024;
 const maxPieceBytes = 4096;
-
-interface Recording {
-  readonly session: typeof NativeSessionId.Type;
-  readonly subagent: typeof SubagentId.Type | null;
-}
-
-export function hubSessionId(tool: HistoryTool, { session, subagent }: Recording) {
-  if (tool === "codex" && subagent === null) {
-    return SessionId.make(session);
-  }
-
-  const bytes = createHash("sha256")
-    .update(`fleetfrog:${tool}:${session}${subagent === null ? "" : `:${subagent}`}`)
-    .digest();
-
-  bytes[6] = (bytes.readUInt8(6) & 0x0f) | 0x80;
-  bytes[8] = (bytes.readUInt8(8) & 0x3f) | 0x80;
-
-  const hex = bytes.toString("hex", 0, 16);
-
-  return SessionId.make(
-    [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join(
-      "-",
-    ),
-  );
-}
 
 const claimAbandoned = Effect.fnUntraced(function* (
   machine: MachineId,
@@ -129,23 +109,31 @@ const readPositions = Effect.fnUntraced(function* (
   yield* claimAbandoned(machine, owner, ids);
 
   const stored = yield* sql`select h.session,h.pieces,h.chain,h.purged,
-      h.machine is distinct from ${machine} as elsewhere
+      h.machine is distinct from ${machine} as elsewhere,
+      json_build_object('reader',h.activity_reader,'events',h.activity_events,
+        'rows',h.activity_rows,'chain',h.activity_chain)
+        as activity
     from history_sessions h where h.owner=${owner} and ${sql.in("h.session", ids)}`.pipe(
     Effect.flatMap(decodeStored),
   );
 
   const bySession = new Map(stored.map((row) => [row.session, row]));
 
+  const stands = ids.map((id) => {
+    const row = bySession.get(id);
+
+    if (row === undefined) {
+      return { transcript: empty, activity: { reader: 0, events: 0, rows: 0, chain: "" } };
+    }
+
+    return row.purged || row.elsewhere
+      ? { transcript: null, activity: null }
+      : { transcript: { pieces: row.pieces, chain: row.chain }, activity: row.activity };
+  });
+
   return HistoryPositions.cases.Positions.make({
-    positions: ids.map((id) => {
-      const row = bySession.get(id);
-
-      if (row === undefined) {
-        return empty;
-      }
-
-      return row.purged || row.elsewhere ? null : { pieces: row.pieces, chain: row.chain };
-    }),
+    positions: stands.map(({ transcript }) => transcript),
+    activity: stands.map(({ activity }) => activity),
   });
 });
 
@@ -233,12 +221,17 @@ const restart = Effect.fnUntraced(function* (
     prompts: 0,
     title: null,
     reply: null,
+    activity_reader: 0,
+    activity_events: 0,
+    activity_rows: 0,
+    activity_chain: "",
   })},repository=case
       when excluded.folder is not distinct from history_sessions.folder
       then coalesce(history_sessions.repository,excluded.repository)
       else excluded.repository end`;
 
   yield* sql`delete from history_parts where owner=${owner} and session=${session}`;
+  yield* detachActivity(owner, session);
 
   yield* matchSession(owner, session);
   yield* joinConversation(owner, session);
@@ -408,9 +401,13 @@ const append = Effect.fnUntraced(function* (machine: MachineId, batch: HistoryBa
   return position(end);
 });
 
+function fits(request: HistoryBatch | HistoryActivity) {
+  return Buffer.byteLength(JSON.stringify(request)) <= maxBatchBytes;
+}
+
 function acceptable(batch: HistoryBatch) {
   return (
-    Buffer.byteLength(JSON.stringify(batch)) <= maxBatchBytes &&
+    fits(batch) &&
     batch.pieces.every(
       (piece) =>
         piece.isWellFormed() &&
@@ -425,7 +422,7 @@ function textBytes({ pieces }: HistoryBatch) {
   return pieces.reduce((bytes, piece) => bytes + Buffer.byteLength(piece), 0);
 }
 
-function recordOutcome(reply: HistoryReply | HistoryPositions) {
+function recordOutcome(reply: HistoryReply | HistoryPositions | HistoryActivityReply) {
   return reply._tag === "Position" || reply._tag === "Positions"
     ? Effect.void
     : Effect.annotateCurrentSpan("fleetfrog.outcome", reply._tag);
@@ -436,6 +433,10 @@ export class HistoryIngest extends Context.Service<
   {
     readonly positions: (machine: MachineId, payload: unknown) => Effect.Effect<HistoryPositions>;
     readonly append: (machine: MachineId, payload: unknown) => Effect.Effect<HistoryReply>;
+    readonly saveActivity: (
+      machine: MachineId,
+      payload: unknown,
+    ) => Effect.Effect<HistoryActivityReply>;
   }
 >()("fleetfrog/HistoryIngest") {
   static readonly layer = Layer.effect(
@@ -490,6 +491,30 @@ export class HistoryIngest extends Context.Service<
           Effect.catchTag("Held", () => Effect.succeed(held)),
           Effect.catchTag(["SqlError", "SchemaError"], (error) =>
             logStorageFailure(error).pipe(Effect.as(unavailable)),
+          ),
+          Effect.tap(recordOutcome),
+        ),
+        saveActivity: Effect.fn("History.saveActivity", diagnostic("history"))(
+          function* (machine, payload) {
+            const activity = yield* Schema.decodeUnknownEffect(HistoryActivity, {
+              onExcessProperty: "error",
+            })(payload).pipe(
+              Effect.tapError(() =>
+                Effect.logWarning(
+                  "The hub doesn't recognise how an agent described a session's work. Check that the agent and the hub run the same version.",
+                ).pipe(Effect.annotateLogs({ machine })),
+              ),
+              Effect.option,
+            );
+
+            return Option.isSome(activity) && fits(activity.value)
+              ? yield* transact(saveActivity(machine, activity.value))
+              : HistoryActivityReply.cases.Held.make({});
+          },
+          Effect.catchTag(["SqlError", "SchemaError"], (error) =>
+            logStorageFailure(error).pipe(
+              Effect.as(HistoryActivityReply.cases.Unavailable.make({})),
+            ),
           ),
           Effect.tap(recordOutcome),
         ),
