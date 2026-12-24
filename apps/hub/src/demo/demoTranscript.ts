@@ -183,7 +183,7 @@ export function demoTranscript(recording: Recording): ReadonlyArray<Event> {
   );
 
   const worked = turns.map(({ prompt, steps = [], reply }, index): ReadonlyArray<Moment> => {
-    const about = { at, model, turn: `turn-${index + 1}` };
+    const about = { at, model, turn: `turn-${digest(id).slice(0, 8)}-${index + 1}` };
 
     const reports = shareOut(
       usages[index] ?? [],

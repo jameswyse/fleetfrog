@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 
+import { CallPreparer } from "../history/activity/callPreparer.ts";
 import { CopyFinder } from "../history/copies/copyFinder.ts";
 import { SessionDescriber } from "../history/sessionDescriber.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
@@ -26,6 +27,7 @@ export const DemoWork = Layer.effectDiscard(
     yield* UsageCounter.use(({ countStale }) => countStale);
     yield* SessionDescriber.use(({ describeUnread }) => describeUnread);
     yield* CopyFinder.use(({ findCopies }) => findCopies);
+    yield* CallPreparer.use(({ prepareStale }) => prepareStale);
 
     yield* Effect.logInfo(
       "Demo mode: the dashboard shows simulated machines, and nothing is saved when the hub stops",

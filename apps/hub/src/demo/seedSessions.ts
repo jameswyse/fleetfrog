@@ -7,11 +7,12 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { demoPastedSession } from "./demoPastedSession.ts";
 import { demoAgents, demoSessions } from "./demoSessionData.ts";
 import { demoTranscript } from "./demoTranscript.ts";
-import { uuidFrom } from "./demoWorld.ts";
+import { digest, uuidFrom } from "./demoWorld.ts";
 
 import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
 import type { Event } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 
 import type { DemoMachineKey } from "./demoFleetData.ts";
 import type { DemoEarlierCopy, DemoSession } from "./demoSessionData.ts";
@@ -26,6 +27,38 @@ interface Upload {
   readonly subagent: typeof SubagentId.Type | null;
   readonly origin: HistoryOrigin;
   readonly events: ReadonlyArray<Event>;
+}
+
+function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity> {
+  const answered = new Set(
+    events.flatMap(({ kind, turn }) => (kind === "assistant" && turn !== null ? [turn] : [])),
+  );
+
+  const exitCodes = new Map(
+    events.flatMap((event) =>
+      event.kind === "result"
+        ? [[event.call, Number(/^Exit code (\d+)/.exec(event.body)?.[1] ?? 0)]]
+        : [],
+    ),
+  );
+
+  return events.flatMap((event, ordinal): ReadonlyArray<SessionActivity> => {
+    if (event.kind === "user" && event.turn !== null) {
+      const outcome = answered.has(event.turn) ? "finished" : "interrupted";
+
+      return [{ kind: "turn", key: event.turn, event: ordinal, outcome }];
+    }
+
+    if (event.kind !== "call") {
+      return [];
+    }
+
+    const exitCode = exitCodes.get(event.call) ?? 0;
+
+    return exitCode === 0
+      ? []
+      : [{ kind: "tool", key: event.call, event: ordinal, outcome: "failed", exitCode }];
+  });
 }
 
 const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...recording }: Upload) {
@@ -49,6 +82,22 @@ const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...reco
     }
 
     ({ position } = reply);
+  }
+
+  const rows = activityOf(events);
+  const read = { reader: 1, events: 0, rows: 0, chain: "" };
+
+  const activity = yield* history.saveActivity(machineId, {
+    version: 4,
+    ...recording,
+    transcript: position,
+    from: read,
+    to: { ...read, events: target, rows: rows.length, chain: digest(position.chain).slice(0, 32) },
+    rows,
+  });
+
+  if (activity._tag !== "Position") {
+    return yield* Effect.die(new Error(`The hub refused a demo session's work: ${activity._tag}`));
   }
 
   return undefined;
