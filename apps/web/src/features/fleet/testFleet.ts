@@ -62,6 +62,7 @@ export const machine: RepositoryMachine = {
   diskFigure: { _tag: "AllDisks" },
   update: null,
   purpose: null,
+  links: [],
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   trash: [],

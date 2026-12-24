@@ -56,6 +56,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     trash: [],
     update: null,
     purpose: null,
+    links: [],
     features: { repositories: true, sessions: true },
     sessionCollection: [],
   } satisfies Machine;

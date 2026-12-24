@@ -11,6 +11,7 @@ import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/
 import { MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
+import { MachineLinks } from "@fleetfrog/protocol/domain/machineLink";
 import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
@@ -50,6 +51,7 @@ const MachineRow = Schema.Struct({
   last_status_at: Schema.NullOr(Timestamp),
   uncollected_tools: Schema.Array(HistoryTool),
   purpose: Schema.NullOr(MachinePurpose),
+  links_json: JsonColumn(MachineLinks),
   has_repositories: Schema.Boolean,
   has_sessions: Schema.Boolean,
 });
@@ -61,6 +63,7 @@ export interface MachineRecord {
   readonly customIcon: MachineIcon | null;
   readonly groupId: MachineGroupId | null;
   readonly purpose: MachinePurpose | null;
+  readonly links: MachineLinks;
   readonly features: MachineFeatures;
   readonly discoveryRoots: ReadonlyArray<string>;
   readonly archiveFolder: string | null;
@@ -97,6 +100,7 @@ const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
 const encodeRoots = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoot)));
 const encodeDiskFigure = Schema.encodeSync(JsonColumn(DiskFigure));
+const encodeLinks = Schema.encodeSync(JsonColumn(MachineLinks));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
 const encodeCollectionCounts = Schema.encodeSync(JsonColumn(Schema.Array(CollectionCounts)));
 const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashedCheckout)));
@@ -173,6 +177,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly purpose: MachinePurpose | null;
     }) => Effect.Effect<void, StorageError | MachineNotFound>;
+    readonly setLinks: (update: {
+      readonly machineId: MachineId;
+      readonly links: MachineLinks;
+    }) => Effect.Effect<void, StorageError | MachineNotFound>;
     readonly setFeature: (update: {
       readonly machineId: MachineId;
       readonly feature: MachineFeature;
@@ -222,6 +230,7 @@ export class MachineStore extends Context.Service<
               customIcon: row.custom_icon_json,
               groupId: row.group_id,
               purpose: row.purpose,
+              links: row.links_json,
               features: { repositories: row.has_repositories, sessions: row.has_sessions },
               discoveryRoots: row.discovery_roots_json,
               archiveFolder: row.archive_folder,
@@ -389,6 +398,12 @@ export class MachineStore extends Context.Service<
           updateOne(
             machineId,
             sql`update machines set purpose = ${purpose} where id = ${machineId} returning id`,
+          ),
+        ),
+        setLinks: Effect.fn("MachineStore.setLinks")(({ machineId, links }) =>
+          updateOne(
+            machineId,
+            sql`update machines set links_json = ${encodeLinks(links)} where id = ${machineId} returning id`,
           ),
         ),
         setFeature: Effect.fn("MachineStore.setFeature")(({ machineId, feature, enabled }) =>

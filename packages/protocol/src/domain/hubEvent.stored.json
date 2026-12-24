@@ -127,6 +127,12 @@
       "purpose": null
     },
     {
+      "_tag": "MachineLinksChanged",
+      "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
+      "machineName": "Studio",
+      "links": [{ "name": "Monitoring", "address": "http://monitor.example.test:8090" }]
+    },
+    {
       "_tag": "LibrarySettingsChanged",
       "maximumFileBytes": 104857600
     },

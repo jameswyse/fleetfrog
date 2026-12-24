@@ -87,6 +87,11 @@ export const HubEvent = Schema.TaggedUnion({
     machineName: Schema.String,
     purpose: Schema.NullOr(MachinePurpose),
   },
+  MachineLinksChanged: {
+    machineId: MachineId,
+    machineName: Schema.String,
+    links: Schema.Array(Schema.Struct({ name: Schema.String, address: Schema.String })),
+  },
   SessionCollectionChanged: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -158,6 +163,7 @@ const eventRules = {
   ArchiveFolderChanged: { kind: "Machines", audience: "Everyone" },
   MachineFeatureChanged: { kind: "Machines", audience: "Everyone" },
   MachinePurposeChanged: { kind: "Machines", audience: "Everyone" },
+  MachineLinksChanged: { kind: "Machines", audience: "Everyone" },
   RepositoryFolderCreated: { kind: "Machines", audience: "Everyone" },
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },

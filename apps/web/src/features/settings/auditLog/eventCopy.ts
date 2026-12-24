@@ -181,6 +181,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       purpose === null
         ? `Removed the purpose of ${machineName}`
         : `Set the purpose of ${machineName} to ${purposeLabels[purpose]}`,
+    MachineLinksChanged: ({ machineName, links }) =>
+      links.length === 0
+        ? `Removed every link on ${machineName}`
+        : `Set the links on ${machineName} to ${links.map((link) => `${link.name} (${link.address})`).join(", ")}`,
     RepositoryFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
     AgentUpdateStarted: ({ machineName, version: target }) =>
       `Started updating ${machineName} to ${target}`,

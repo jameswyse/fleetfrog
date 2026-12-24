@@ -11,11 +11,12 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineDiskField } from "./MachineDiskField.ts";
 import { MachineGroupField } from "./MachineGroupField.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
+import { MachineLinksField } from "./MachineLinksField.ts";
 import { MachinePurposeField } from "./MachinePurposeField.ts";
 import { saveSummary } from "./saveSummary.ts";
 import { afterReport, latest } from "./submittedValues.ts";
 
-const Field = Schema.Literals(["name", "icon", "group", "purpose", "disk"]);
+const Field = Schema.Literals(["name", "icon", "group", "purpose", "links", "disk"]);
 
 const input = Html.ref("display-name", "input");
 
@@ -47,6 +48,7 @@ const Saves = Schema.Struct({
   icon: SaveState,
   group: SaveState,
   purpose: SaveState,
+  links: SaveState,
   disk: SaveState,
 });
 
@@ -69,6 +71,7 @@ export const MachineConfiguration = Html.component({
         icon: SaveState.Idle(),
         group: SaveState.Idle(),
         purpose: SaveState.Idle(),
+        links: SaveState.Idle(),
         disk: SaveState.Idle(),
       },
     }),
@@ -173,6 +176,18 @@ export const MachineConfiguration = Html.component({
               props: { id: purposeId, machineId: machine.id, purpose: machine.purpose },
               onEmit: (state) => Message.ChangedSave({ field: "purpose", state }),
             }),
+          }),
+          SettingsRow(h, {
+            title: "Links",
+            description:
+              "Other pages about this machine, such as its monitoring or a runbook. They don't grant access. Leave out credentials.",
+            children: [
+              MachineLinksField(h, {
+                key: "links",
+                props: { machineId: machine.id, links: machine.links },
+                onEmit: (state) => Message.ChangedSave({ field: "links", state }),
+              }),
+            ],
           }),
           disks.length > 1 &&
             SettingsRow(h, {

@@ -1,4 +1,4 @@
-import { Effect, Stream } from "effect";
+import { Effect, Equal, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -121,6 +121,21 @@ export const FleetHandlers = FleetRpcs.toLayer(
           yield* machines.setPurpose(update);
           yield* recordChange({
             _tag: "MachinePurposeChanged",
+            machineName: machineLabel(machine),
+            ...update,
+          });
+        }).pipe(commitMachineChange(), rpcStorage),
+      SetMachineLinks: (update) =>
+        Effect.gen(function* () {
+          const machine = yield* machines.find(update.machineId);
+
+          if (Equal.equals(machine.links, update.links)) {
+            return;
+          }
+
+          yield* machines.setLinks(update);
+          yield* recordChange({
+            _tag: "MachineLinksChanged",
             machineName: machineLabel(machine),
             ...update,
           });
