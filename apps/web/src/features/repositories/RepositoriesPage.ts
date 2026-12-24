@@ -7,12 +7,14 @@ import { AppRoute } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
+import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
+import { nextFrame } from "#/ui/nextFrame.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
-import { findGridCell } from "./gridMessages.ts";
+import { findGridCell, findSummaryRow } from "./gridMessages.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
 import { RepositoryPanel, repositoryPanelId } from "./panel/RepositoryPanel.ts";
@@ -20,7 +22,7 @@ import { repositoryFleet } from "./repositoryFleet.ts";
 import { RepositoryGrid, GridEvents } from "./RepositoryGrid.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
-import { RepositoryToolbar, ToolbarEvents } from "./RepositoryToolbar.ts";
+import { RepositoryToolbar, summaryButtonId, ToolbarEvents } from "./RepositoryToolbar.ts";
 
 import type { View } from "effect/ui";
 
@@ -39,7 +41,7 @@ const Message = UiSchema.TaggedEnum({
   ChoseTab: { tab: CellTab },
   ChosePath: { path: Schema.String },
   Closed: {},
-  ClearedSelection: { selection: RepositorySelection },
+  LeftPanel: { selection: Schema.NullOr(RepositorySelection) },
   ChangedViewport: { narrow: Schema.Boolean },
 });
 
@@ -74,16 +76,20 @@ class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
   );
 }
 
-class RestoreGridFocus extends Command.Service<RestoreGridFocus>()("web/RestoreGridFocus", {
-  args: { selection: RepositorySelection },
+export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFocus", {
+  args: { selection: Schema.NullOr(RepositorySelection), inSummary: Schema.Boolean },
 }) {
-  static readonly layer = this.toLayer(({ selection }) =>
-    Effect.sync(() => {
+  static readonly layer = this.toLayer(({ selection, inSummary }) =>
+    Effect.map(nextFrame, () => {
       const active = document.activeElement;
 
       if (active === document.body || active?.closest("#" + repositoryPanelId)) {
         const target =
-          findGridCell(selection) ??
+          (selection === null
+            ? document.getElementById(summaryButtonId)
+            : inSummary
+              ? findSummaryRow(selection)
+              : findGridCell(selection)) ??
           document.querySelector<HTMLElement>(
             '[data-fills-viewport] :is(input[type="search"], button)',
           );
@@ -114,10 +120,11 @@ export const RepositoriesPage = Html.component({
   .make({
     init: () => ({ narrow: false }),
     onPropsChange: ({ route }, previous) => {
-      const selection = selectedCell(previous.route);
+      const { search } = route;
+      const { repo, summary } = previous.route.search;
 
-      return selection !== null && route.search.repo === undefined
-        ? Message.ClearedSelection({ selection })
+      return search.repo === undefined && (repo !== undefined || (summary && !search.summary))
+        ? Message.LeftPanel({ selection: selectedCell(previous.route) })
         : undefined;
     },
     subscriptions: () => [
@@ -129,7 +136,9 @@ export const RepositoriesPage = Html.component({
       ChangedViewport: ($, { narrow }) => {
         const next = $.evolve({ narrow });
 
-        return narrow && $.props.route.search.repo !== undefined
+        const { repo, summary } = $.props.route.search;
+
+        return narrow && (repo !== undefined || summary)
           ? next.run(FocusFullScreenPanel.make().pipe(Command.asNoop))
           : next;
       },
@@ -145,7 +154,7 @@ export const RepositoriesPage = Html.component({
             filter: filter === "all" ? undefined : filter,
           }).pipe(Command.asNoop),
         ),
-      Selected: ($, { selection, history }) =>
+      Selected: ($, { selection }) =>
         $.run(
           Router.patchSearch(
             AppRoute,
@@ -155,7 +164,7 @@ export const RepositoriesPage = Html.component({
               machine: selection.machine ?? undefined,
               path: undefined,
             },
-            { history },
+            { history: $.props.route.search.repo === undefined ? "push" : "replace" },
           ).pipe(Command.asNoop),
         ).run(ScrollToCell.make({ selection }).pipe(Command.asNoop)),
       ChoseTab: ($, { tab }) =>
@@ -170,22 +179,32 @@ export const RepositoriesPage = Html.component({
             Command.asNoop,
           ),
         ),
-      ClearedSelection: ($, { selection }) =>
-        $.run(RestoreGridFocus.make({ selection }).pipe(Command.asNoop)),
-      Closed: ($) =>
+      LeftPanel: ($, { selection }) => {
+        const inSummary = $.model.narrow && $.props.route.search.summary === true;
+
+        return $.run(RestoreFocus.make({ selection, inSummary }).pipe(Command.asNoop));
+      },
+      OpenedSummary: ($) =>
         $.run(
-          Router.patchSearch(
-            AppRoute,
-            $.props.route,
-            {
-              repo: undefined,
-              machine: undefined,
-              path: undefined,
-              tab: undefined,
-            },
-            { history: "push" },
-          ).pipe(Command.asNoop),
+          Router.patchSearch(AppRoute, $.props.route, { summary: true }, { history: "push" }).pipe(
+            Command.asNoop,
+          ),
         ),
+      Closed: ($) => {
+        const { filter, q, repo, summary } = $.props.route.search;
+
+        return $.run(
+          closePanel(
+            AppRoute.Repositories({
+              search: {
+                ...(filter && { filter }),
+                ...(q !== undefined && { q }),
+                ...(repo !== undefined && summary && { summary }),
+              },
+            }),
+          ),
+        );
+      },
     },
     view: (h, { narrow }) => {
       const { hub, session, layout } = h.queries;
@@ -245,6 +264,7 @@ export const RepositoriesPage = Html.component({
       const { search } = h.props.route;
 
       const selection = selectedCell(h.props.route);
+      const summary = narrow && selection === null && search.summary === true;
 
       const props = {
         fleet,
@@ -255,7 +275,7 @@ export const RepositoriesPage = Html.component({
       };
 
       const page =
-        selection === null
+        selection === null && !summary
           ? h.div
           : h.div
               .attr("data-repository-open", narrow ? "fullscreen" : "sidebar")
@@ -272,9 +292,13 @@ export const RepositoriesPage = Html.component({
               props: {
                 ...props,
                 archived: isAdmin(session) ? archivedCheckouts(fleet).length : 0,
-                covered: narrow && selection !== null,
+                covered: narrow && (selection !== null || summary),
               },
-              onEmit: { Searched: Message.Searched, Filtered: Message.Filtered },
+              onEmit: {
+                Searched: Message.Searched,
+                Filtered: Message.Filtered,
+                OpenedSummary: () => Message.OpenedSummary(),
+              },
             }),
             RepositoryGrid(h, {
               key: "grid",
@@ -290,10 +314,11 @@ export const RepositoriesPage = Html.component({
               selection,
               path: search.path ?? null,
               tab: search.tab ?? "working-trees",
+              summary,
             },
             onEmit: {
               Selected: ({ repository, machine }) =>
-                Message.Selected({ selection: { repository, machine }, history: "push" }),
+                Message.Selected({ selection: { repository, machine } }),
               ChoseTab: Message.ChoseTab,
               ChosePath: Message.ChosePath,
               Closed: () => Message.Closed(),
@@ -305,5 +330,6 @@ export const RepositoriesPage = Html.component({
   .pipe(
     Component.provide(ScrollToCell.layer),
     Component.provide(FocusFullScreenPanel.layer),
-    Component.provide(RestoreGridFocus.layer),
+    Component.provide(RestoreFocus.layer),
+    Component.provide(ClosePanel.layer),
   );

@@ -38,7 +38,7 @@ import { RepositorySelection } from "./RepositorySelection.ts";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 export const GridEvents = {
-  Selected: { selection: RepositorySelection, history: Schema.Literals(["push", "replace"]) },
+  Selected: { selection: RepositorySelection },
 };
 
 const Events = UiSchema.TaggedEnum(GridEvents);
@@ -91,7 +91,7 @@ export const RepositoryGrid = Html.component({
         ? undefined
         : Message.ChangedPins({ previous: prev.layout.pinned }),
     update: {
-      Selected: ($, { selection }) => $.emit(Events.Selected({ selection, history: "push" })),
+      Selected: ($, { selection }) => $.emit(Events.Selected({ selection })),
       Navigated: ($, { selection }) => {
         if (selection === null) {
           return $.model;
@@ -99,9 +99,7 @@ export const RepositoryGrid = Html.component({
 
         const focused = $.run(HtmlCommand.focus(cellRef(selection), () => Component.noop));
 
-        return $.props.selection === null
-          ? focused
-          : focused.emit(Events.Selected({ selection, history: "replace" }));
+        return $.props.selection === null ? focused : focused.emit(Events.Selected({ selection }));
       },
       StartedDrag: ($, { dragged }) => $.evolve({ dragged, over: null }),
       EnteredSection: ($, { id }) => $.evolve({ over: id }),

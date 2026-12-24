@@ -40,7 +40,7 @@ import {
 } from "../../actions/testActionTargets.ts";
 import { pressEscape } from "../../cleanup/testCleanupDialog.ts";
 import { AuditLogFilters } from "./AuditLogFilters.ts";
-import { AuditLogPage } from "./AuditLogPage.ts";
+import { AuditLogPage, FocusOlderEntry } from "./AuditLogPage.ts";
 import { CancelButton } from "./CancelButton.ts";
 import { describeEvent } from "./eventCopy.ts";
 import { RunningPage } from "./RunningPage.ts";
@@ -311,6 +311,57 @@ test(
 );
 
 test(
+  "an audit log entry keeps the focus when a newer one arrives",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, requests, write } = yield* testDashboard;
+      const route = AppRoute.AuditLog();
+
+      const play = yield* HtmlPlay.make(AuditLogPage, { route }).pipe(
+        Effect.provide(
+          yield* Layer.build(
+            Layer.mergeAll(
+              Router.memory({ ...routing, url: AppRoute.print(route) }),
+              Layer.mock(Hub, hub),
+              LiveFleet.toLayer(() => Stream.never),
+              TestHost.layer(),
+            ),
+          ),
+        ),
+      );
+
+      const request = yield* Queue.take(requests);
+      assert.equal(request.tag, "WatchActivity");
+
+      const renamed = (recordedAt: number, to: string) => ({
+        _tag: "Event" as const,
+        at: DateTime.makeUnsafe(recordedAt),
+        event: { _tag: "MachineRenamed" as const, machineId: machine.id, from: "old", to },
+        by: null,
+        detail: null,
+      });
+
+      const show = (entries: ReadonlyArray<ReturnType<typeof renamed>>) =>
+        write({
+          _tag: "Chunk",
+          clientId: 0,
+          requestId: request.id,
+          values: [{ entries, hasMore: false }],
+        });
+
+      const shown = [renamed(2, "second"), renamed(1, "first")];
+      const first = HtmlLocator.role("row", { name: /first/ });
+      yield* show(shown);
+      yield* play.expect(first).toExist();
+      yield* play.focus(first);
+      yield* show([renamed(3, "third"), ...shown]);
+      yield* play.expect(HtmlLocator.role("row", { name: /third/ })).toExist();
+      yield* play.expect(first).toBeFocused();
+    }),
+  ),
+);
+
+test(
   "the audit log keeps an oversized filter in the URL until it is cleared without sending it to the hub",
   testEffect(() =>
     Effect.gen(function* () {
@@ -392,6 +443,8 @@ test(
         tag: "WatchActivity",
         payload: { limit: activityPageSize * 2, filter },
       });
+      yield* play.expect(HtmlLocator.role("link", { name: /Fetch shop/ })).toExist();
+      assert.equal(play.root.get(button("Show older")).attrs?.["aria-disabled"], "true");
     }),
   ),
 );
@@ -404,11 +457,12 @@ test("the audit log links past the most entries it can show at once, and back to
     value: { entries: [{ _tag: "Batch", batch }], hasMore: true },
   } as const;
 
+  scene.loaded("page", page);
+
   for (let shown = activityPageSize; shown < activityLimit; shown += activityPageSize) {
-    scene.loaded("page", page).click(button("Show older"));
+    scene.click(button("Show older")).loaded("page", page).keepPending(FocusOlderEntry);
   }
 
-  scene.loaded("page", page);
   assert(!scene.query(button("Show older")));
 
   const older = AppRoute.AuditLog({ search: { ...search, before: at } });

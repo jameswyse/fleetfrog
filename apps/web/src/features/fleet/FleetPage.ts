@@ -52,8 +52,7 @@ export const FleetPage = Html.component({
       list: MachineSidebar(h, {
         key: "machines",
         props: {
-          machineId: current._tag === "Machine" ? current.params.machineId : null,
-          tab: current._tag === "Machine" ? current.search.tab : undefined,
+          open: current._tag === "Machine" ? current : null,
           owner,
           overviewUrl: AppRoute.print(model.overview),
         },

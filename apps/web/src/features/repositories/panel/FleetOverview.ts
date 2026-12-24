@@ -17,6 +17,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { Glyph, problemTones, problemWords } from "../CellContent.ts";
 import { cellFor, openPullRequests } from "../cellSummary.ts";
+import { selectionKey } from "../RepositorySelection.ts";
 import { PanelHeader } from "./PanelHeader.ts";
 import { PanelSection } from "./PanelSection.ts";
 import { ShortList } from "./ShortList.ts";
@@ -62,10 +63,12 @@ function CellRow<M>(
     readonly children: View.Children<M, never>;
   },
 ) {
+  const selection = { repository: item.repository.key, machine: item.machine.id };
+
   return h.li.key(JSON.stringify([item.repository.key, item.machine.id])).children(
     h.button
-      .attr("type", "button")
-      .on("click", onSelect({ repository: item.repository.key, machine: item.machine.id }))
+      .attrs({ type: "button", "data-summary-selection": selectionKey(selection) })
+      .on("click", onSelect(selection))
       .class(
         "flex w-full flex-wrap items-center gap-x-3 rounded-lg px-1.5 py-1 text-start text-sm hover:bg-fill",
       )
@@ -145,10 +148,12 @@ export function FleetOverview<M>(
     fleet,
     onSelect,
     admin,
+    onClose,
   }: {
     readonly admin: boolean;
     readonly fleet: RepositoryFleet;
     readonly onSelect: (selection: RepositorySelection) => M;
+    readonly onClose: M | null;
   },
 ) {
   const { machines, repositories } = fleet;
@@ -176,8 +181,9 @@ export function FleetOverview<M>(
 
   return [
     PanelHeader(h, {
-      title: "Fleet",
+      title: "Summary",
       subtitle: `${plural(repositories.length, "repository", "repositories")} on ${plural(machines.length, "machine")}`,
+      ...(onClose !== null && { focusKey: "summary", onClose }),
     }),
     h.div.class("space-y-3 px-4 pb-6").children(
       PanelSection(h, {

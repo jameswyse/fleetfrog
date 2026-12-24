@@ -11,7 +11,7 @@ import {
   repository,
 } from "../actions/testActionTargets.ts";
 import { groupChoices, ungrouped } from "../overview/overviewSections.ts";
-import { describeFleet, fleetSections } from "./fleetView.ts";
+import { countPassing, describeFleet, fleetSections } from "./fleetView.ts";
 import { cloud, fleet, homelab, machine, offline } from "./testFleet.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
@@ -70,6 +70,21 @@ test("a search finds machines by their group and hides the groups without a matc
 test("choosing a group, or the machines without one, shows only those", () => {
   assert.deepEqual(shown([laptop, nas], { selection: homelab.id }), [["Homelab", ["nas"]]]);
   assert.deepEqual(shown([laptop, nas], { selection: ungrouped }), [[null, ["laptop"]]]);
+});
+
+test("a filter counts only the machines in the chosen group that match the search", () => {
+  const spare = named(3, "spare nas", { groupId: homelab.id, connection: offline.connection });
+  const value: Fleet = { ...fleet, groups: [homelab], machines: [laptop, nas, spare] };
+
+  const counts = (selection: typeof homelab.id | null, search: string) => {
+    const count = countPassing(value, describeFleet(value), { selection, search });
+
+    return [count("online"), count("offline")];
+  };
+
+  assert.deepEqual(counts(null, ""), [2, 1]);
+  assert.deepEqual(counts(homelab.id, ""), [1, 1]);
+  assert.deepEqual(counts(homelab.id, "spare"), [0, 1]);
 });
 
 test("turning groups off lists every machine together", () => {

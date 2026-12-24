@@ -6,6 +6,7 @@ import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import {
   overviewSections,
+  searchedItems,
   type GroupSelection,
   type OverviewSection,
 } from "../overview/overviewSections.ts";
@@ -97,7 +98,7 @@ export function describeFleet(fleet: Fleet) {
 export const describeMachine = (fleet: Fleet, machine: Machine) =>
   describe(machine, cellsByMachine(fleet).get(machine.id) ?? []);
 
-export function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
+function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
   switch (filter) {
     case "online":
       return online;
@@ -155,6 +156,17 @@ function sortValue(machine: FleetMachine, by: FleetColumn, costs: RecentCosts | 
       return _exhaustive;
     }
   }
+}
+
+export function countPassing(
+  { groups }: Fleet,
+  machines: ReadonlyArray<FleetMachine>,
+  options: { readonly selection: GroupSelection; readonly search: string },
+) {
+  const searched = searchedItems(groups, machines, { ...options, words: searchedWords });
+
+  return (filter: MachineFilter) =>
+    searched.filter((machine) => passesFilter(machine, filter)).length;
 }
 
 export function fleetSections(

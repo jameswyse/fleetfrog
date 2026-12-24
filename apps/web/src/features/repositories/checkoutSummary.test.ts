@@ -119,14 +119,13 @@ describe("summariseCheckout", () => {
     });
   });
 
-  test("counts stashes as changes and flags unmerged files as conflicts", () => {
+  test("flags unmerged files as conflicts", () => {
     const summary = summariseCheckout(
       checkout({
         changed: {
           items: [{ path: "a.ts", originalPath: null, staged: "U", unstaged: "U" }],
           total: 1,
         },
-        stashes: { items: [{ index: 0, message: "wip", sha: null }], total: 1 },
       }),
     );
 
@@ -168,8 +167,18 @@ describe("repositoryMatches", () => {
     assert.equal(repositoryMatches({ repository: behind, filter: "out-of-sync", query: "" }), true);
   });
 
-  test("does not count commits to pull as changes", () => {
+  test("counts only uncommitted files as changes, not commits to pull or stashes", () => {
+    const stashed = repository("web", [
+      checkout({ stashes: { items: [{ index: 0, message: "wip", sha: null }], total: 1 } }),
+    ]);
+
+    const untracked = repository("docs", [
+      checkout({ untracked: { items: ["notes.md"], total: 1 } }),
+    ]);
+
     assert.equal(repositoryMatches({ repository: behind, filter: "changes", query: "" }), false);
+    assert.equal(repositoryMatches({ repository: stashed, filter: "changes", query: "" }), false);
+    assert.equal(repositoryMatches({ repository: untracked, filter: "changes", query: "" }), true);
   });
 
   test("keeps unreadable checkouts in every filter", () => {

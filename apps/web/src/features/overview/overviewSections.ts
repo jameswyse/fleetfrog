@@ -35,6 +35,9 @@ function groupFinder(groups: ReadonlyArray<Group>) {
   return ({ groupId }: Grouped) => (groupId === null ? null : (byId.get(groupId) ?? null));
 }
 
+const isChosen = (selection: GroupSelection, group: Group | null) =>
+  selection === null || selection === (group?.id ?? ungrouped);
+
 function compareItems<Item extends Grouped, Column extends string>(
   { by, descending }: Sort<Column>,
   value: SortValue<Item, Column>,
@@ -84,6 +87,29 @@ export function groupChoices(
   ];
 }
 
+export function searchedItems<Item extends Grouped>(
+  groups: ReadonlyArray<Group>,
+  items: ReadonlyArray<Item>,
+  options: {
+    readonly selection: GroupSelection;
+    readonly search: string;
+    readonly words: (item: Item) => ReadonlyArray<string | null | undefined>;
+  },
+): ReadonlyArray<Item> {
+  const { selection, words } = options;
+  const search = options.search.trim().toLowerCase();
+  const groupOf = groupFinder(groups);
+
+  return items.filter((item) => {
+    const group = groupOf(item);
+
+    return (
+      isChosen(selection, group) &&
+      [item.name, group?.name, ...words(item)].some((text) => text?.toLowerCase().includes(search))
+    );
+  });
+}
+
 export function overviewSections<Item extends Grouped, Column extends string>(
   groups: ReadonlyArray<Group>,
   items: ReadonlyArray<Item>,
@@ -96,25 +122,12 @@ export function overviewSections<Item extends Grouped, Column extends string>(
     readonly sortValue: SortValue<Item, Column>;
   },
 ): ReadonlyArray<OverviewSection<Item>> {
-  const { selection, words, passes, sortValue } = options;
+  const { selection, search, passes, sortValue } = options;
   const { sort, grouped, hideEmptyGroups } = options.view;
-  const search = options.search.trim().toLowerCase();
-  const narrowed = search !== "" || passes !== null;
-
+  const narrowed = search.trim() !== "" || passes !== null;
   const groupOf = groupFinder(groups);
-
-  const chosen = (group: Group | null) =>
-    selection === null || selection === (group?.id ?? ungrouped);
-
-  const found = items.filter((item) => {
-    const group = groupOf(item);
-
-    return (
-      chosen(group) &&
-      (passes === null || passes(item)) &&
-      [item.name, group?.name, ...words(item)].some((text) => text?.toLowerCase().includes(search))
-    );
-  });
+  const searched = searchedItems(groups, items, options);
+  const found = passes === null ? searched : searched.filter(passes);
 
   const sorted = sort === null ? found : found.toSorted(compareItems(sort, sortValue));
 
@@ -122,7 +135,11 @@ export function overviewSections<Item extends Grouped, Column extends string>(
     return sorted.length === 0 ? [] : [{ group: null, items: sorted }];
   }
 
-  return [...groups, null].filter(chosen).flatMap((group) => {
+  return [...groups, null].flatMap((group) => {
+    if (!isChosen(selection, group)) {
+      return [];
+    }
+
     const members = sorted.filter((item) => groupOf(item) === group);
     const shown = members.length > 0 || (group !== null && !narrowed && !hideEmptyGroups);
 

@@ -106,6 +106,7 @@ export const AppRoute = Route.union({
       mode: retired,
       q: Schema.optionalKey(searchText),
       tab: Schema.optionalKey(Schema.Literal("about")),
+      summary: Schema.optionalKey(Schema.Literal(true)),
     },
   }),
   Archive: Route.make("/repos/archive"),

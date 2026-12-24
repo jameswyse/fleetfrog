@@ -38,6 +38,7 @@ const props = {
   receivedAt: machine.pairedAt,
   path: null,
   tab: "working-trees",
+  summary: false,
 } as const;
 
 const layer = Layer.mergeAll(

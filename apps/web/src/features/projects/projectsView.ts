@@ -1,6 +1,10 @@
 import { DateTime, Schema } from "effect";
 
-import { overviewSections, type GroupSelection } from "../overview/overviewSections.ts";
+import {
+  overviewSections,
+  searchedItems,
+  type GroupSelection,
+} from "../overview/overviewSections.ts";
 import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
 import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
 import { costRank } from "../usage/recentCosts.ts";
@@ -126,11 +130,6 @@ const filterCount = ({ repositories, openProblems }: OverviewProject, filter: Pr
 const passesFilter = (item: OverviewProject, filter: ProjectFilter) =>
   (filterCount(item, filter) ?? 0) > 0;
 
-export const countPassing = (projects: ReadonlyArray<OverviewProject>, filter: ProjectFilter) =>
-  projects.some((item) => filterCount(item, filter) === null)
-    ? null
-    : projects.filter((item) => passesFilter(item, filter)).length;
-
 const searchedWords = ({ repositoryNames, services, machines, project }: OverviewProject) => [
   ...repositoryNames,
   ...services,
@@ -156,6 +155,19 @@ function sortValue(item: OverviewProject, by: ProjectColumn, costs: RecentCosts 
       return _exhaustive;
     }
   }
+}
+
+export function countPassing(
+  { directory }: Snapshot,
+  projects: ReadonlyArray<OverviewProject>,
+  options: { readonly selection: GroupSelection; readonly search: string },
+) {
+  const searched = searchedItems(directory.groups, projects, { ...options, words: searchedWords });
+
+  return (filter: ProjectFilter) =>
+    searched.some((item) => filterCount(item, filter) === null)
+      ? null
+      : searched.filter((item) => passesFilter(item, filter)).length;
 }
 
 export function projectSections(

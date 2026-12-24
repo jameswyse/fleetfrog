@@ -67,11 +67,11 @@ export const CollectionSwitch = Html.component({
 
       const lines = ({ sessions, days }: typeof CollectedText.Type) => [
         h.p.key("sessions").children(sessions),
-        days !== null && h.p.key("days").class("text-xs @max-2xl:hidden").children(days),
+        days !== null && h.p.key("days").class("text-xs").children(days),
       ];
 
       return h.div.class("space-y-1").children(
-        h.div.class("flex flex-wrap items-start gap-x-2 @2xl:flex-nowrap").children(
+        h.div.class("flex items-start gap-x-2").children(
           h.label
             .class("-mx-2.5 -mt-2 -mb-3 grid size-9 shrink-0 cursor-pointer place-items-center")
             .children(

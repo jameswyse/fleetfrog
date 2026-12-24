@@ -4,13 +4,12 @@ import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { TriangleAlert } from "lucide";
 
-import { AppRoute, MachineTab } from "#/app/routes.ts";
+import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
-import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
 import { ungrouped } from "../overview/overviewSections.ts";
@@ -20,6 +19,7 @@ import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
 import { describeFleet, fleetSections, isNearlyFull } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
+import { shownTab } from "./machineTabs.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { readingMetrics } from "./readingSeries.ts";
 import { percent } from "./systemFormat.ts";
@@ -36,6 +36,9 @@ const Message = UiSchema.TaggedEnum({
   OpenedMachine: {},
 });
 type Message = typeof Message.Type;
+
+const MachineRoute = AppRoute.subset(["Machine"]);
+type MachineRoute = typeof MachineRoute.Type;
 
 const searchRef = Html.ref("Sidebar search", "input");
 
@@ -68,20 +71,19 @@ function gauges(h: Html.H<Message>, machine: FleetMachine) {
   );
 }
 
-function machineLink(
-  h: Html.H<Message>,
-  described: FleetMachine,
-  { current, tab }: { current: boolean; tab: MachineTab | undefined },
-) {
+function machineLink(h: Html.H<Message>, described: FleetMachine, open: MachineRoute | null) {
   const { machine, name, online } = described;
   const diskNearlyFull = described.nearlyFullDisks.length > 0;
+  const current = open?.params.machineId === machine.id;
+  const { tab: openTab, ...charted } = open?.search ?? {};
+  const tab = shownTab(machine, openTab);
 
   return h.li.key(machine.id).children(
     h.a
       .attrs({
         href: AppRoute.Machine.href({
           params: { machineId: machine.id },
-          search: tab === undefined ? {} : { tab },
+          search: tab === undefined ? charted : { ...charted, tab },
         }),
         "aria-current": current ? "page" : undefined,
         "aria-label": name,
@@ -131,8 +133,7 @@ function machineLink(
 export const MachineSidebar = Html.component({
   name: "MachineSidebar",
   props: Schema.Struct({
-    machineId: Schema.NullOr(MachineId),
-    tab: Schema.UndefinedOr(MachineTab),
+    open: Schema.NullOr(MachineRoute),
     owner: Schema.NullOr(Schema.String),
     overviewUrl: Schema.String,
   }),
@@ -158,8 +159,10 @@ export const MachineSidebar = Html.component({
 })
   .make({
     init: () => ({ search: "", folded: [], listed: false }),
-    onPropsChange: ({ machineId }, previous) =>
-      machineId === previous.machineId ? undefined : Message.OpenedMachine(),
+    onPropsChange: ({ open }, previous) =>
+      open?.params.machineId === previous.open?.params.machineId
+        ? undefined
+        : Message.OpenedMachine(),
     update: {
       Searched: ($, { search }) => $.evolve({ search, listed: true }),
       RequestedSearch: ($) =>
@@ -177,7 +180,7 @@ export const MachineSidebar = Html.component({
       ChoseMachine: ($) => $.evolve({ listed: false }),
       OpenedMachine: ($) => {
         const opened = currentFleet($.queries.fleet)?.machines.find(
-          ({ id }) => id === $.props.machineId,
+          ({ id }) => id === $.props.open?.params.machineId,
         );
 
         return $.evolve({
@@ -189,7 +192,7 @@ export const MachineSidebar = Html.component({
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { search, folded, listed }) => {
-      const { machineId, tab } = h.props;
+      const { open } = h.props;
       const { preferences } = h.queries;
       const fleet = currentFleet(h.queries.fleet);
       const view = AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
@@ -207,16 +210,14 @@ export const MachineSidebar = Html.component({
             });
 
       const rows = (machines: FleetSection["items"]) =>
-        machines.map((described) =>
-          machineLink(h, described, { current: described.machine.id === machineId, tab }),
-        );
+        machines.map((described) => machineLink(h, described, open));
 
       const grouped = view.grouped && (fleet?.groups.length ?? 0) > 0;
 
       return OverviewSidebar(h, {
         kind: "machine",
         overviewUrl: h.props.overviewUrl,
-        current: machineId,
+        current: open?.params.machineId ?? null,
         loaded: fleet !== null,
         listed,
         search,
