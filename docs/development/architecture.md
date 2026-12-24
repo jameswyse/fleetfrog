@@ -56,7 +56,7 @@ Work that runs more often while someone uses FleetFrog follows [`DashboardPresen
 
 ## Telling open pages what changed
 
-A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed.
+A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed, or after 30 seconds when a read failed.
 
 When a request changes something that a page shows, annotate its RPC with `Changes`. For a change that doesn't come from an RPC, call `publish` through `sql.afterCommit`, so that no page loads the old data.
 
