@@ -8,8 +8,8 @@
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
  * problem, green is clean, and teal is section headings. Status colours always travel with a symbol
- * or a label. Providers and code are the exceptions: providers keep their own colours, and code
- * borrows any hue but blue.
+ * or a label. Providers, charts and the colours people choose for groups are exceptions, and so is
+ * code, which borrows any hue but blue.
  */
 :root {
   color-scheme: light dark;
