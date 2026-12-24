@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Schema, Redacted, Stream } from "effect";
+import { Effect, Option, Schema, Redacted, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
 import { IssuedGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
@@ -26,8 +27,8 @@ test(
       const project = randomUUID();
       const other = randomUUID();
 
-      const create = (projectId: string, name: string, editor = client) =>
-        execute(editor, {
+      const create = (projectId: string, name: string) =>
+        execute(client, {
           _tag: "Create",
           commandId: randomUUID(),
           projectId,
@@ -74,8 +75,8 @@ test(
 
       yield* create(other, "Personal");
 
-      const link = (projectId: string, purpose: string, editor = client) =>
-        execute(editor, {
+      const link = (projectId: string, purpose: string) =>
+        execute(client, {
           _tag: "Link",
           commandId: randomUUID(),
           projectId,
@@ -125,15 +126,6 @@ test(
       assert.match(yield* reader("ReadProjects", {}), {
         projects: [{ projectId: project, links: [{ copies: [{ archived: true, machineId }] }] }],
         repositories: [{ key: "remote:example.test/personal", label: "personal" }],
-      });
-      const { client: user } = yield* grant(yield* signIn("user", "user"), "edit");
-      const usersProject = randomUUID();
-      yield* create(usersProject, "Orchard", user);
-      yield* link(usersProject, "", user);
-      const unlisted = { projects: [{ projectId: usersProject, links: [{ copies: [] }] }] };
-      assert.match(yield* user("ReadProjects", {}), unlisted);
-      assert.match(yield* user("WatchProjects", {}).pipe(Stream.runHead), {
-        value: unlisted,
       });
 
       const update = {
@@ -437,6 +429,52 @@ test(
         ],
       );
       assert.equal((yield* rpc(owner, { ...update, revision: 3 })).outcome, "Denied");
+    }),
+  ),
+);
+
+test(
+  "a client shows archived copies while its owner is an admin, and its open watch ends when they stop being one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant, scan, users } = yield* installationWithMachine;
+      yield* signIn("owner");
+      const { client } = yield* grant(yield* signIn("gardener"), "edit");
+      const projectId = randomUUID();
+      const ids = () => ({ projectId, commandId: randomUUID() });
+      const email = Email.make("gardener@example.test");
+      yield* scan("orchard", "Archive");
+      yield* execute(client, { _tag: "Create", ...ids(), name: "Orchard" });
+      yield* execute(client, {
+        _tag: "Link",
+        ...ids(),
+        linkId: randomUUID(),
+        key: "remote:example.test/orchard",
+        purpose: "",
+      });
+
+      const watchEnd = yield* client("WatchProjects", {}).pipe(
+        Stream.runForEach((seen) =>
+          Effect.gen(function* () {
+            assert.match(seen, { projects: [{ links: [{ copies: [{ archived: true }] }] }] });
+            const gardener = Option.getOrThrow(yield* users.findByEmail(email));
+            yield* users.update({
+              userId: gardener.id,
+              email,
+              displayName: gardener.displayName,
+              role: "user",
+              actorId: null,
+            });
+            yield* execute(client, { _tag: "Rename", ...ids(), revision: 2, name: "Plot" });
+          }),
+        ),
+        Effect.flip,
+      );
+
+      assert.equal(watchEnd._tag, "Denied");
+      const hidden = { projects: [{ name: "Plot", links: [{ copies: [] }] }] };
+      assert.match(yield* client("ReadProjects", {}), hidden);
+      assert.match(yield* client("WatchProjects", {}).pipe(Stream.runHead), { value: hidden });
     }),
   ),
 );

@@ -152,7 +152,7 @@ export const authenticateClient = Effect.fn(
   const check = (operation: "projects" | "history") =>
     lookup(operation).pipe(
       Effect.filterOrFail(
-        (grant) => grant.owner === owner,
+        (grant) => grant.owner === owner && grant.role === role,
         () => denied,
       ),
       Effect.map((grant) => grant.projects),
