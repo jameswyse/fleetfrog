@@ -1,6 +1,6 @@
 # Session formats
 
-What DeepSeek Harness and Grok Build write to disk, and how FleetFrog reads it. Both tools record conversations and token usage locally. DeepSeek keeps them in the same log. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Neither requires access to T3 or an account.
+What DeepSeek Harness, Grok Build and Pi write to disk, and how FleetFrog reads it. All three record conversations and token usage locally. DeepSeek and Pi keep them in the same log. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
 
 ## DeepSeek Harness
 
@@ -58,3 +58,27 @@ The same model reports input in two ways. Reconcile each run independently. Reas
 The older ACP folders under `~/.cursor/acp-sessions/<uuid>/` contained only `meta.json` with a version and working folder in the Linux sample. They supply no transcript. Their IDs differ from the newer project records. Older `~/.cursor/chats/<hash>/<uuid>/meta.json` files can include dates and a title. The companion database contains blobs whose order cannot establish conversation order. A last selected model cannot identify the model for each response.
 
 The standalone `grok` 1.0.106 guide at `~/.grok/docs/user-guide/17-sessions.md` describes a separate layout under `$GROK_HOME/sessions/<encoded-folder>/<session>/`. The default home is `~/.grok`. It documents `summary.json` for metadata and parent links, `updates.jsonl` for ordered ACP events and `grok usage <session-id>` for per-turn counts. Totals can include inherited turns. There were no standalone sessions to check. This layout is outside the project reader's scope.
+
+## Pi
+
+The [sample session](../../apps/agent/tests/fixtures/activity/pi.jsonl) came from [Pi Coding Agent](https://pi.dev) 1.11.0, talking to a scripted model. That version writes version 3 of its [session format](https://github.com/earendil-works/pi). Pi rewrites a version 1 or 2 file when someone opens it, so FleetFrog reads only version 3.
+
+Each session is one file, `sessions/--<folder>--/<time>_<id>.jsonl` under `$PI_CODING_AGENT_DIR`, normally `~/.pi/agent`. When `PI_CODING_AGENT_SESSION_DIR` is set, the files go straight into that folder. The agent finds it only if its own environment has the variable. It doesn't read the folder from Pi's settings or from `--session-dir`.
+
+An ID is a UUID unless someone chose one with `--session-id`. The same chosen ID can be used in several folders, so the agent makes a UUID from a hash of `fleetfrog:pi:<folder>/<id>`, as it does for DeepSeek.
+
+The first row has the version, ID, time and working folder. Every other row is an entry with an eight-character ID, its parent's ID and a time. Entry IDs are too short to identify anything alone, so FleetFrog always joins one with its time.
+
+FleetFrog keeps prompts, replies, tool calls and results, compaction and branch summaries, and messages that an extension gave the model. A command someone ran with `!` becomes context. One run with `!!` is left out, because Pi keeps it from the model. Also left out are reasoning, signatures, images, system prompts, labels and an extension's own data.
+
+### Branches and forks
+
+A file is a tree, because `/tree` can return to an earlier point. Pi still adds each entry to the end, starting with the new prompt, so in file order each reply follows its own prompt. An extension can start a reply on another branch without a prompt, and two Pi processes can write to one file. Those replies appear under the last prompt before them in the file.
+
+A fork or clone is a new file that starts with copied entries. They keep their IDs and times, so they are older than the new file's first row. The first row names the original in `parentSession`. An extension can also set that for a new session with nothing copied, so the agent reports a fork only when the first entry is a copy. It leaves out the usage of copied entries while the original's file is in the same sessions folder. Otherwise the fork sends it, so a deleted original isn't missed.
+
+### Tokens and models
+
+Ordinary input, cache reads and cache writes are separate, and reasoning is part of output. A compaction, a branch summary and a tool result can report usage too. Pi doesn't record which model they used, so they count as tokens with no cost. Pi's `/session` adds up the same entries. Its total for a fork is higher, because it includes the copied ones.
+
+Pi reaches models through many providers, and several gateways use the maker's own model names. FleetFrog has prices for Anthropic, Fireworks, OpenAI and xAI, so the agent sends a plain model name only for those. Any other provider goes in front of the name, as in `github-copilot/claude-opus-5-6`, which has no price.
