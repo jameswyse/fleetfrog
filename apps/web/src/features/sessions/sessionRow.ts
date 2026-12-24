@@ -4,6 +4,7 @@ import { TriangleAlert } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
+import { formatDuration } from "#/ui/formatDuration.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { PickedIcon } from "#/ui/PickedIcon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -21,13 +22,12 @@ import { highlighted, nearMatch } from "./highlighted.ts";
 import { shortDate } from "./sessionDates.ts";
 import { lengthOf } from "./sessionQueries.ts";
 import {
+  dayOf,
   instant,
   machineName,
   projectOf,
   sessionTitle,
-  startDay,
   starterText,
-  startOf,
 } from "./sessionsView.ts";
 
 import type { View } from "effect/ui";
@@ -44,8 +44,10 @@ export const sessionTableColumns = [
   { column: "machine", label: "Machine" },
   { column: "agent", label: "Provider" },
   { column: "prompts", label: "Prompts" },
-  { column: "active", label: "Last activity" },
+  { column: "active", label: "Last active" },
   { column: "started", label: "Started" },
+  { column: "duration", label: "Duration" },
+  { column: "working", label: "Working time" },
 ] as const satisfies ReadonlyArray<OverviewColumn<SessionColumn>>;
 
 export const sessionNameWidth = "@machines:min-w-53 @machines:grow @machines:basis-120 ";
@@ -57,6 +59,8 @@ export const sessionColumnWidths = {
   prompts: "@machines:basis-14 @machines:shrink-0 ",
   active: "@machines:basis-30 @machines:shrink-0 ",
   started: "@machines:basis-20 @machines:shrink-0 ",
+  duration: "@machines:basis-27 @machines:shrink-0 ",
+  working: "@machines:basis-27 @machines:shrink-0 ",
 } satisfies Record<SessionColumn, string>;
 
 export function projectLabel<M>(h: Html.H<M>, key: string, { name, icon, group }: SessionProject) {
@@ -101,6 +105,12 @@ export function placeOf(
   text: typeof SearchText.Type,
 ) {
   return { at: ordinal, offset, length: lengthOf(text) };
+}
+
+function inMinutes(milliseconds: number) {
+  const seconds = Math.round(milliseconds / 1000);
+
+  return formatDuration(seconds < 60 ? milliseconds : (seconds - (seconds % 60)) * 1000);
 }
 
 const excerptId = (session: string) => `match-${session}`;
@@ -223,8 +233,8 @@ export function sessionLink<M>(
   const { compact, hiddenColumns } = view;
   const { session, match, startedBy, latest } = item;
   const nested = depth > 0;
-  const started = startOf(item);
-  const startedOn = startDay(item, zone);
+  const started = instant(item.startedAt);
+  const startedOn = dayOf(item.startedAt, zone);
   const active = instant(item.activeAt);
   const cellClass = "min-w-0 truncate ";
   const wideOnly = nested ? "@max-machines:hidden " : "";
@@ -259,7 +269,7 @@ export function sessionLink<M>(
         .class(cellClass + sessionColumnWidths.active + "text-ink-muted")
         .children(
           active === null
-            ? h.span.class("sr-only").children("Last activity unknown")
+            ? h.span.class("sr-only").children("Last active time unknown")
             : [
                 h.span.class("@machines:sr-only").children("Active "),
                 RelativeTime(h, { key: item.session, props: { at: active } }),
@@ -278,10 +288,32 @@ export function sessionLink<M>(
                   title: dateAndTime.format(DateTime.toEpochMillis(started)),
                 })
                 .children(
+                  !nested && h.span.class("@machines:sr-only").children("Started "),
                   startedOn === null || startedOn === date
                     ? timeOfDay.format(DateTime.toEpochMillis(started))
                     : shortDate(startedOn),
                 ),
+        ),
+    duration: () =>
+      h.span
+        .key("duration")
+        .class(cellClass + wideOnly + sessionColumnWidths.duration + "text-ink-muted tabular-nums")
+        .children(
+          started === null || active === null
+            ? h.span.class("sr-only").children("Duration unknown")
+            : [
+                h.span.class("@machines:sr-only").children("Lasted "),
+                inMinutes(DateTime.toEpochMillis(active) - DateTime.toEpochMillis(started)),
+              ],
+        ),
+    working: () =>
+      h.span
+        .key("working")
+        .class(cellClass + wideOnly + sessionColumnWidths.working + "text-ink-muted tabular-nums")
+        .children(
+          item.worked === 0
+            ? h.span.class("sr-only").children("Working time unknown")
+            : [h.span.class("@machines:sr-only").children("Worked "), inMinutes(item.worked)],
         ),
   } satisfies Record<SessionColumn, () => View.Content<M>>;
 

@@ -1,6 +1,7 @@
 import { Effect, Schema, Struct } from "effect";
 
 import { LibrarySort } from "../library/libraryItem.ts";
+import { SessionOrder } from "./history.ts";
 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
@@ -54,18 +55,24 @@ export const sessionColumns = [
   "prompts",
   "active",
   "started",
+  "duration",
+  "working",
 ] as const;
 export type SessionColumn = (typeof sessionColumns)[number];
 
 export const SessionsView = Schema.Struct({
+  order: SessionOrder.pipe(Schema.withDecodingDefaultKey(Effect.succeed("active" as const))),
+  nested: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(true))),
   compact: Schema.Boolean,
   hiddenColumns: Schema.Array(Schema.Literals(sessionColumns)),
 });
 export type SessionsView = typeof SessionsView.Type;
 
 export const defaultSessionsView: SessionsView = {
+  order: "active",
+  nested: true,
   compact: false,
-  hiddenColumns: ["active"],
+  hiddenColumns: ["started", "duration", "working"],
 };
 
 export const libraryColumns = ["project", "version", "machine", "files", "size", "saved"] as const;

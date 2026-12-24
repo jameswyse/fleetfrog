@@ -7,7 +7,7 @@ import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { dateFacets, facetOptions, listOrNothing, tally } from "../overview/facetFields.ts";
 import { toggled } from "../overview/overviewMenus.ts";
-import { SessionPeriod, startedBetween } from "../sessions/sessionDates.ts";
+import { SessionPeriod, chosenDays } from "../sessions/sessionDates.ts";
 import { machineName, projectOf } from "../sessions/sessionsView.ts";
 import { kinds, LibraryType, typeNames } from "./libraryTypes.ts";
 
@@ -67,7 +67,7 @@ export function libraryFilter(search: LibrarySearch, day: Day): LibraryFilter {
     ...(hasItems(wanted) && { kinds: wanted }),
     ...(hasItems(projects) && { projects }),
     ...(hasItems(machines) && { machines }),
-    ...startedBetween(search, day),
+    ...chosenDays(search, day),
   };
 }
 
