@@ -14,12 +14,13 @@ import type { Locator } from "e2e";
 
 const recorded = {
   id: "0f8fad5b-d9cb-469f-a165-70867728950e",
+  startedAt: "2026-12-20T00:00",
   prompt: "Find the failing revision.",
   reply: "Fixed by switching to revision two.",
 };
 
 function recordCodexSession(directory: string, session: Partial<typeof recorded> = {}) {
-  const { id, prompt, reply } = { ...recorded, ...session };
+  const { id, startedAt, prompt, reply } = { ...recorded, ...session };
   const folder = path.join(directory, ".codex/sessions");
   mkdirSync(folder, { recursive: true });
   const log = readFileSync("apps/agent/tests/fixtures/codex.jsonl", "utf8");
@@ -27,6 +28,7 @@ function recordCodexSession(directory: string, session: Partial<typeof recorded>
     path.join(folder, `rollout-${id}.jsonl`),
     log
       .replaceAll(recorded.id, id)
+      .replaceAll(recorded.startedAt, startedAt)
       .replaceAll("/orchard/api", fixturePaths(directory).clean)
       .replace("failed Result_50%", "passed\\n".repeat(60) + "failed Result_50%")
       .replace(JSON.stringify(recorded.prompt), () => JSON.stringify(prompt))
@@ -92,8 +94,11 @@ testOwner(
     const onePage = 50;
 
     for (let index = 1; index <= onePage + 2; index += 1) {
-      const id = `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`;
-      recordCodexSession(fleet.directory, { id, prompt: `Prune row ${index}.` });
+      recordCodexSession(fleet.directory, {
+        id: `0f8fad5b-d9cb-469f-a165-${String(index).padStart(12, "0")}`,
+        startedAt: `2026-12-20T00:${String(index).padStart(2, "0")}`,
+        prompt: `Prune row ${index}.`,
+      });
     }
 
     await browser.goto(`${fleet.url}/history?view=sources`);
