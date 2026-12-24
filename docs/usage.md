@@ -24,4 +24,3 @@ If a plan is missing:
 
 - Check that its program is installed and signed in on a machine in your fleet, and that you've used it in the last week.
 - Check that the machine [allows sessions](fleet.md#choose-what-the-hub-can-do) and that the tool is on for it in **Settings › Sessions**.
-- If the program has moved since you installed the FleetFrog agent, run `fleetfrog service install` on that machine.

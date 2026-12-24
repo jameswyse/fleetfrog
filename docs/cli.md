@@ -40,8 +40,6 @@ A token can read but not change anything. To let an agent record decisions, repo
 | `fleetfrog-cli --help`                  | Every command                       |
 | `fleetfrog-cli history-sessions --help` | Every option of one command         |
 
-In the output of `machines`, `usage.disks` lists [the disks the agent reports](fleet.md#choose-which-disk-fleet-shows), and `holdsHome` marks the one with the home folder.
-
 Results are JSON, so you can pass them to a tool such as `jq`. If a command fails, it exits with code 1 and says why on standard error.
 
 ## Projects
@@ -73,8 +71,6 @@ fleetfrog-cli plan-limits
 ```
 
 `history-sessions` finds sessions, and `history-search` finds each match inside one. Lists come back a page at a time. To get the next page, pass the `before` or `after` value from the last one.
-
-Costs are estimates in US dollars. If `complete` is `false`, some of the usage isn't counted.
 
 ## Library
 

@@ -95,17 +95,12 @@ Session search matches an exact phrase, so a word or two that someone probably u
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 
-`library-save` and `library-download` give the agent a private address for each file, which works without signing in. The agent needs a shell, or another way to make web requests, to use them.
-
 ## Items in a chat
 
 In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), such as T3 Code, an agent can show a Library item in the conversation. You can page through its files, turn a 3D model or fill the screen. An item's own code never runs.
 
 - The device you're reading on loads the files straight from the hub, so it needs to be able to reach it.
-- The files open for a day, or until the hub restarts. After that, choose **Try again** or use the link.
-- Anyone who can open the conversation can see the files during that day.
-
-If you connect through Executor or something similar, it must pass on the hub's `_meta` and `structuredContent` unchanged, and offer both `library-show` and `library-show-files`.
+- Anyone who can open the conversation can see the files for a day.
 
 ## Use a token instead
 
@@ -142,11 +137,8 @@ If a client can only start a local program, use [the command line's MCP server](
 | ---------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
 | The sign-in page never opens, or the addresses don't match | [Check the address your hub gives clients](#check-the-hubs-address).                                                   |
 | "Turn on sign-in to connect a client"                      | The hub runs [without sign-in](accounts.md#turn-sign-in-off). Turn sign-in on.                                         |
-| "This sign-in link doesn't work"                           | Start again from the client.                                                                                           |
-| "This request is for another address"                      | Give the client the address the page shows.                                                                            |
 | Your sign-in provider shows an error                       | Add `https://hub.example.com/auth/oidc/callback` as a redirect URI at the provider.                                    |
 | 401 Unauthorized                                           | The token is missing, wrong or revoked. Connect the client again.                                                      |
-| 403 Forbidden                                              | The client sent an `Origin` header, which the hub doesn't accept.                                                      |
 | 404 Not Found                                              | The hub restarted. Reconnect the client.                                                                               |
 | "Access denied" from a tool                                | Check what the client can do in **Settings › Clients**.                                                                |
 | An item in a chat says "This device can't reach FleetFrog" | Connect to the hub's network and choose **Try again**. If that doesn't help, close the conversation and open it again. |
