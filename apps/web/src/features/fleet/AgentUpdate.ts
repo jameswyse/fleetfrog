@@ -246,13 +246,13 @@ export const UpdateAllAgents = Html.component({
       return updatable === 0
         ? h.text("")
         : Button(h, {
-            className: "shrink-0 max-md:px-2.5",
+            className: "shrink-0 max-lg:px-2.5",
             disabled: model.pending,
             onPress: UpdateAllAgentsMessage.RequestedUpdateAll(),
           }).children(
             Icon(h, Download),
             h.span
-              .class("max-md:sr-only")
+              .class("max-lg:sr-only")
               .children(model.pending ? "Updating…" : `Update ${plural(updatable, "agent")}`),
           );
     },
