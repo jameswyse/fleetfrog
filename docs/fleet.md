@@ -71,7 +71,7 @@ The hub can never send its own commands. It can only ask for the actions above, 
 
 ## Update an agent
 
-Each agent should run the same version as the hub. When some are behind, the button at the top of Fleet updates them all. To update one, use its settings or run `fleetfrog update` on the computer.
+Each agent should run the same version as the hub. When some are behind, update them all from the status menu in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.
 
 ## Reconnect or remove a machine
 

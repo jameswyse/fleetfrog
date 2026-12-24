@@ -127,8 +127,20 @@ function describeVersion(machine: Machine, hubVersion: string) {
 
 const updateFailure = "update-agents";
 
-const updatableMachines = (fleet: Fleet) =>
-  fleet.machines.filter((machine) => canUpdateAgent(machine, fleet.hubVersion));
+export const clearUpdateFailure = { _tag: "RequestedClose", id: updateFailure } as const;
+
+export const reportUpdateFailure = (message: string) =>
+  ({
+    _tag: "RequestedAdd",
+    toast: { id: updateFailure, title: message, type: "error", timeout: 0 },
+  }) as const;
+
+export const updateEveryAgent = ({ machines, hubVersion }: Fleet) =>
+  UpdateAgents.make({
+    machineIds: machines
+      .filter((machine) => canUpdateAgent(machine, hubVersion))
+      .map((machine) => machine.id),
+  });
 
 export const AgentUpdate = Html.component({
   name: "AgentUpdate",
@@ -210,9 +222,11 @@ export function describeAgentUpdate(machine: Machine, hubVersion: string) {
       : ({ state: "failed", label: "Agent update failed", tone: "danger" } as const);
   }
 
-  return canUpdateAgent(machine, hubVersion)
-    ? ({ state: "available", label: "Agent update available", tone: "changes" } as const)
-    : ({ state: "blocked", label: "Agent out of date", tone: "changes" } as const);
+  return {
+    state: canUpdateAgent(machine, hubVersion) ? "available" : "blocked",
+    label: "Agent out of date",
+    tone: "changes",
+  } as const;
 }
 
 export const UpdateAllAgents = Html.component({
@@ -229,21 +243,15 @@ export const UpdateAllAgents = Html.component({
         $.model.pending
           ? $.model
           : $.evolve({ pending: true })
-              .send(ToastProvider, { _tag: "RequestedClose", id: updateFailure })
-              .run(
-                UpdateAgents.make({
-                  machineIds: updatableMachines($.props.fleet).map((machine) => machine.id),
-                }),
-              ),
+              .send(ToastProvider, clearUpdateFailure)
+              .run(updateEveryAgent($.props.fleet)),
       SucceededUpdateAgents: ($) => $.evolve({ pending: false }),
       FailedUpdateAgents: ($, { message }) =>
-        $.evolve({ pending: false }).send(ToastProvider, {
-          _tag: "RequestedAdd",
-          toast: { id: updateFailure, title: message, type: "error", timeout: 0 },
-        }),
+        $.evolve({ pending: false }).send(ToastProvider, reportUpdateFailure(message)),
     },
     view: (h, model) => {
-      const updatable = updatableMachines(h.props.fleet).length;
+      const { machines, hubVersion } = h.props.fleet;
+      const updatable = machines.filter((machine) => canUpdateAgent(machine, hubVersion)).length;
 
       return updatable === 0
         ? h.text("")

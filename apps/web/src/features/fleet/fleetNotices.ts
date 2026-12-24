@@ -22,8 +22,14 @@ interface Notice {
 }
 
 export interface MachinesNotice extends Notice {
-  readonly kind: "disks" | "failedUpdates" | "offline" | "updating" | "agentUpdates";
+  readonly kind: "disks" | "failedUpdates" | "offline" | "updating";
   readonly href: string;
+}
+
+export interface AgentUpdatesNotice extends Notice {
+  readonly kind: "agentUpdates";
+  readonly href: string;
+  readonly version: string;
 }
 
 export interface ReleaseNotice extends Notice {
@@ -41,7 +47,12 @@ export interface GithubNotice extends Notice {
   readonly href: string;
 }
 
-export type FleetNotice = MachinesNotice | BackupNotice | GithubNotice | ReleaseNotice;
+export type FleetNotice =
+  | MachinesNotice
+  | AgentUpdatesNotice
+  | BackupNotice
+  | GithubNotice
+  | ReleaseNotice;
 
 const offlineGrace = Duration.toMillis("5 minutes");
 
@@ -59,15 +70,16 @@ function offlineForAWhile(machine: Machine, now: number) {
 export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNotice> {
   const { hubVersion, newerVersion, failedBackup, githubTokenRejected, machines } = fleet;
 
-  const about = (
+  const about = <Kind extends string>(
     concerned: ReadonlyArray<Machine>,
-    notice: Pick<MachinesNotice, "kind" | "tone" | "icon" | "label"> & {
+    notice: Pick<Notice, "tone" | "icon" | "label"> & {
+      readonly kind: Kind;
       readonly one: (machine: Machine) => string;
       readonly several: string;
       readonly tab?: "settings";
       readonly filter?: MachineFilter;
     },
-  ): ReadonlyArray<MachinesNotice> => {
+  ) => {
     const { one, several, tab, filter, ...shown } = notice;
     const [machine, ...others] = concerned;
 
@@ -202,10 +214,10 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       kind: "agentUpdates",
       tone: "changes",
       icon: Download,
-      label: "Agent update available",
-      one: () => `The agent can update to ${hubVersion}.`,
-      several: `${plural(updatable.length, "agent")} can update to ${hubVersion}`,
+      label: "Agent out of date",
+      one: () => "The agent is out of date.",
+      several: `${plural(updatable.length, "agent")} are out of date`,
       tab: "settings",
-    }),
+    }).map((notice) => ({ ...notice, version: hubVersion })),
   ];
 }

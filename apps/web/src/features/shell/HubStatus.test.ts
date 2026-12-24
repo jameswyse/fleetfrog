@@ -1,18 +1,21 @@
-import { DateTime, Effect } from "effect";
+import { DateTime, Effect, Layer, Queue } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { Hub } from "#/rpc/Hub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { fleet, machine } from "../fleet/testFleet.ts";
+import { controlledHub, fleet, machine } from "../fleet/testFleet.ts";
 import { HubStatus } from "./HubStatus.ts";
 
 import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 
 const start = DateTime.makeUnsafe(0);
+
+const connected = Layer.merge(TestHost.layer(), Layer.mock(Hub, {}));
 
 const named = (index: number, name: string, changes: Partial<Machine> = {}): Machine => ({
   ...machine,
@@ -78,7 +81,7 @@ test(
         play.root.get(link(/^Atlas/)).attrs?.href,
         "/fleet/aaaaaaaa-0000-4000-8000-000000000001",
       );
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(connected)),
   ),
 );
 
@@ -108,7 +111,7 @@ test(
         "/fleet/aaaaaaaa-0000-4000-8000-000000000002?tab=settings",
       );
       assert.equal(play.root.get(link(/^The last backup failed/)).attrs?.href, "/settings/backups");
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(connected)),
   ),
 );
 
@@ -137,6 +140,40 @@ test(
       yield* play.click(button(nothing));
       yield* play.expect(HtmlLocator.role("dialog", { name: nothing })).toExist();
       assert.equal(play.root.query(HtmlLocator.role("listitem")), undefined);
+    }).pipe(Effect.provide(connected)),
+  ),
+);
+
+test(
+  "every agent the hub can update starts updating from the notice, which then closes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent } = yield* controlledHub;
+
+      yield* Effect.gen(function* () {
+        const atlas = named(1, "Atlas", outdated);
+        const beacon = named(2, "Beacon", outdated);
+
+        const play = yield* status({
+          machines: [atlas, beacon, named(3, "Asleep", { ...outdated, ...seenAtStart })],
+        });
+
+        yield* play.click(button("Agent out of date"));
+        yield* play.expect(link(/^2 agents are out of date.*Atlas and Beacon/u)).toExist();
+        yield* play.click(button("Update to 1.1.0"));
+
+        const asked = [yield* Queue.take(sent), yield* Queue.take(sent)];
+
+        assert.deepEqual(
+          asked.map(({ tag, payload }) => ({ tag, payload })),
+          [atlas, beacon].map(({ id }) => ({
+            tag: "UpdateAgent" as const,
+            payload: { machineId: id },
+          })),
+        );
+        yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+        assert.equal(yield* Queue.size(sent), 0);
+      }).pipe(Effect.provide(hub));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -149,6 +186,6 @@ test(
 
       yield* play.click(button("GitHub token not accepted"));
       assert.equal(play.root.get(link(/token/)).attrs?.href, "/settings/github");
-    }).pipe(Effect.provide(TestHost.layer())),
+    }).pipe(Effect.provide(connected)),
   ),
 );
