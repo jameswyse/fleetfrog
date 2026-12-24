@@ -6,15 +6,11 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
+import { sectionBody } from "#/ui/sectionBand.ts";
 import { AwakeSandbox, BoatStatus, EndedSandbox } from "@fleetfrog/protocol/domain/boat";
 import { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
-import {
-  columnHeading,
-  emptyOverviewCell,
-  overviewCard,
-  overviewGroup,
-} from "../overview/OverviewTable.ts";
+import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/OverviewTable.ts";
 import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
 import { describeAwake, sandboxGroup } from "./sandboxGroup.ts";
@@ -91,7 +87,7 @@ export const CloudSandboxes = Html.component({
                     ]
                   : [],
               ),
-        content: h.div.class(overviewCard).children(
+        content: h.div.class(sectionBody).children(
           total > 0 &&
             h.ul.class("border-b border-line").children(
               awake
