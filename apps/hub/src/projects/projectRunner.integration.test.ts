@@ -65,7 +65,7 @@ const startHub = Effect.fnUntraced(function* (database: string, dataDirectory: s
       FLEETFROG_AGENT_PORT: String(agentPort),
     },
     extendEnv: true,
-    stdout: "ignore",
+    stdout: "inherit",
     stderr: "inherit",
     forceKillAfter: "5 seconds",
   });
