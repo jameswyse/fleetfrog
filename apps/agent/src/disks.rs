@@ -360,8 +360,8 @@ impl DiskReader {
     }
 
     async fn read_linux_disks(&self) -> Vec<Disk> {
-        let mounts =
-            parse_mounts(&std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default());
+        let mountinfo = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+        let mounts = parse_mounts(&String::from_utf8_lossy(&mountinfo));
         let home = std::fs::canonicalize(paths::home())
             .map(|home| home.to_string_lossy().into_owned())
             .unwrap_or_else(|_| paths::home());
