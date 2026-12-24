@@ -18,10 +18,14 @@ mod hub;
 mod inspect;
 mod instance;
 mod limits;
+mod live_usage;
 #[cfg(test)]
 mod local_files_tests;
 mod log;
+#[cfg(target_os = "macos")]
+mod mach_host;
 mod machine;
+mod memory_usage;
 mod network_usage;
 mod output;
 mod pairing;
