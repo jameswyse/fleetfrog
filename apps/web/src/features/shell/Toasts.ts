@@ -49,7 +49,7 @@ export function Toasts<M>(
       toasts
         .root({
           element: h.div.class(
-            "toast flex items-start gap-3 rounded-xl border border-line bg-surface py-3 ps-4 pe-2 text-sm text-ink shadow-xl data-limited:hidden",
+            "toast flex items-start gap-3 rounded-xl border border-line bg-surface py-3 ps-4 pe-2 text-sm text-ink shadow-xl",
           ),
           toast,
         })

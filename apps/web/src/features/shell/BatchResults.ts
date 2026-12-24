@@ -45,11 +45,26 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
 const startedBy = (userId: UserId | null, by: Actor) =>
   by === null ? userId === null : by.userId === userId && by.viaClient === undefined;
 
-const Started = Schema.Struct({ id: BatchId, page: Schema.String });
+const Started = Schema.Struct({ id: BatchId, panel: Schema.NullOr(Schema.String) });
 
-function showsResult(route: AppRoute, { id, page }: typeof Started.Type) {
+function openPanel(route: AppRoute) {
+  if (route._tag !== "Repositories" && route._tag !== "Project") {
+    return null;
+  }
+
+  const { repo, machine, path = "", tab = "" } = route.search;
+
+  return repo === undefined || machine === undefined
+    ? null
+    : [AppRoute.printPath(route), repo, machine, path, tab].join("|");
+}
+
+const endsInPanel = ({ kind, scope }: ActionBatch) =>
+  scope._tag === "Checkout" || (kind === "Clone" && scope._tag === "Repository");
+
+function showsResult(route: AppRoute, { id, panel }: typeof Started.Type) {
   if (route._tag !== "Running" && route._tag !== "AuditLog") {
-    return AppRoute.printPath(route) === page;
+    return panel !== null && panel === openPanel(route);
   }
 
   const listsEverything =
@@ -82,7 +97,7 @@ export const BatchResults = Html.component({
     update: {
       ChangedActiveBatches: ($, { active }) => {
         const { route, userId } = $.props;
-        const page = AppRoute.printPath(route);
+        const panel = openPanel(route);
         const isActive = ({ id }: { readonly id: BatchId }) => active.some((b) => b.id === id);
         const finished = $.model.filter((started) => !isActive(started));
 
@@ -91,7 +106,10 @@ export const BatchResults = Html.component({
             startedBy(userId, requestedBy) && !$.model.some((started) => started.id === id),
         );
 
-        return $.set([...$.model.filter(isActive), ...added.map(({ id }) => ({ id, page }))]).run(
+        return $.set([
+          ...$.model.filter(isActive),
+          ...added.map((batch) => ({ id: batch.id, panel: endsInPanel(batch) ? panel : null })),
+        ]).run(
           ...finished
             .filter((started) => !showsResult(route, started))
             .map(({ id }) => ReadResult.make({ batchId: id })),

@@ -3,10 +3,10 @@ import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
-import { Story, TestHost } from "effect/ui/testing";
+import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { fleet, machine } from "#/features/actions/testActionTargets.ts";
+import { checkout, fleet, machine, repository } from "#/features/actions/testActionTargets.ts";
 import { FileUpload } from "#/features/library/adding/FileUpload.ts";
 import {
   CurrentPreferences,
@@ -243,10 +243,21 @@ const batch: ActionBatch = {
 
 const result = HtmlLocator.role("dialog", { name: "Fetch every repository in Homelab" });
 
-const slowFetch = Effect.fnUntraced(function* (started: Partial<ActionBatch> = {}) {
-  const app = yield* dashboard(AppRoute.Repositories(), signedIn("admin"));
+const slowFetch = Effect.fnUntraced(function* (
+  started: Partial<ActionBatch> = {},
+  {
+    from = AppRoute.Repositories(),
+    batches = [batch.id],
+  }: { readonly from?: AppRoute; readonly batches?: ReadonlyArray<BatchId> } = {},
+) {
+  const app = yield* dashboard(from, signedIn("admin"));
   const active = { ...batch, ...started };
-  yield* SubscriptionRef.update(app.runs, (r) => ({ ...r, activeBatches: [active] }));
+
+  yield* SubscriptionRef.update(app.runs, (r) => ({
+    ...r,
+    activeBatches: batches.map((id) => ({ ...active, id })),
+  }));
+
   yield* app.settle;
 
   const finish = Effect.fnUntraced(function* (counts: Partial<ActionBatch["counts"]>) {
@@ -255,7 +266,7 @@ const slowFetch = Effect.fnUntraced(function* (started: Partial<ActionBatch> = {
 
     const reads = (yield* Queue.clear(app.requests)).filter(({ tag }) => tag === "WatchBatch");
 
-    for (const { id } of reads) {
+    for (const [index, { id }] of reads.entries()) {
       yield* app.write({
         _tag: "Chunk",
         clientId: 0,
@@ -264,6 +275,7 @@ const slowFetch = Effect.fnUntraced(function* (started: Partial<ActionBatch> = {
           {
             batch: {
               ...active,
+              id: batches[index] ?? batch.id,
               finishedAt: active.requestedAt,
               counts: { ...active.counts, Running: 0, ...counts },
             },
@@ -313,13 +325,81 @@ test(
   ),
 );
 
+const panel = (shown: { readonly path?: string; readonly tab?: "about" } = {}) =>
+  AppRoute.Repositories({ search: { repo: repository.key, machine: machine.id, ...shown } });
+
+const onCheckout: Partial<ActionBatch> = {
+  kind: "Pull",
+  scope: {
+    _tag: "Checkout",
+    machineName: "Studio",
+    repositoryName: repository.label,
+    path: checkout.path,
+  },
+};
+
+const anyResult = HtmlLocator.role("button", { name: "Dismiss" });
+
+for (const { who, started, from, to, shown } of [
+  {
+    who: "someone whose panel still shows the checkout",
+    started: onCheckout,
+    from: panel(),
+    to: panel(),
+    shown: false,
+  },
+  {
+    who: "someone who opened another checkout",
+    started: onCheckout,
+    from: panel(),
+    to: panel({ path: "/somewhere/else" }),
+    shown: true,
+  },
+  {
+    who: "someone who opened the panel's About tab",
+    started: onCheckout,
+    from: panel(),
+    to: panel({ tab: "about" }),
+    shown: true,
+  },
+  {
+    who: "someone who stayed on Repos, which only shows running work",
+    started: {},
+    from: AppRoute.Repositories(),
+    to: AppRoute.Repositories(),
+    shown: true,
+  },
+  {
+    who: "someone who fetched a group beside an open panel",
+    started: {},
+    from: panel(),
+    to: panel(),
+    shown: true,
+  },
+]) {
+  test(
+    `a result ${shown ? "reaches" : "isn't repeated to"} ${who}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, router, settle, finish } = yield* slowFetch(started, { from });
+        yield* router.navigate(AppRoute.print(to));
+        yield* settle;
+        yield* finish({ Failed: 1 });
+        assert.equal(play.root.query(anyResult) !== undefined, shown);
+      }),
+    ),
+  );
+}
+
 test(
-  "a result isn't repeated to someone still on the page that shows it",
+  "every failure can be reached when several arrive together",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, finish } = yield* slowFetch();
+      const batches = Array.from({ length: 5 }, () => BatchId.make(crypto.randomUUID()));
+      const { play, finish } = yield* slowFetch({}, { batches });
       yield* finish({ Failed: 3 });
-      assert.equal(play.root.query(result), undefined);
+      yield* play.expect(result).toHaveCount(5);
+      assert.equal(play.root.query(Locator.and(result, Locator.attr("inert", ""))), undefined);
     }),
   ),
 );
