@@ -98,3 +98,11 @@ The [Library](library.md) keeps its files in the hub's Docker volume. To use a f
 Mount a NAS on the host, not through Docker, and use `soft` and `nofail` in `/etc/fstab`. If the NAS is offline, only the Library's files are unavailable. If you mount it after the hub starts, run `docker compose restart hub`.
 
 If you lose the files, you can [get them back from a backup](backups.md#restore-only-the-librarys-files).
+
+## Turn off the check for new versions
+
+Once a day, the hub asks GitHub for the latest version of FleetFrog so it can tell admins about it. It sends nothing about your hub. To turn this off, add this to `.env`, then run `docker compose up -d --wait`:
+
+```sh
+FLEETFROG_CHECK_FOR_RELEASES=false
+```
