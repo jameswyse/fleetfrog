@@ -9,6 +9,7 @@ import { addressUnder } from "@fleetfrog/protocol/library/libraryItem";
 import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 import { markdownViews } from "../../markdown/markdownViews.ts";
+import { countingHighlighter } from "../../sessions/highlighted.ts";
 import { fileBeside } from "./fileBeside.ts";
 import { measureHeight } from "./measureHeight.ts";
 import { previewLoading } from "./previewNotice.ts";
@@ -39,7 +40,7 @@ function documentViews(
   files: ReadonlyArray<ShownFile>,
   path: string,
 ): Partial<Markdown.Views<Message>> {
-  const views = markdownViews<Message>("");
+  const views = markdownViews<Message>(countingHighlighter(""));
 
   return {
     ...views,

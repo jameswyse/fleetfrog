@@ -13,6 +13,7 @@ import { lidSession, orchard, pumpCopy, pumpSession, valveSession } from "./test
 const link = (name: RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const searchBox = HtmlLocator.role("searchbox", { name: "Search messages and tools" });
+const readerSearch = HtmlLocator.role("searchbox", { name: "Search this session" });
 const list = AppRoute.Sessions();
 
 const reader = (at?: number) =>
@@ -30,7 +31,7 @@ test(
       assert.equal(address(), "/sessions");
 
       yield* follow(link(/Which pump/));
-      assert.equal(address(), `/sessions/${pumpSession}?at=502`);
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6&length=11`);
       yield* play.expect(Locator.text("Match 1 of 1")).toExist();
       yield* play.expect(Locator.text("from event 502")).toExist();
 
@@ -45,26 +46,34 @@ test(
   ),
 );
 
-test(
-  "a link to a match deep in a long result marks the text there",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const { play, address, follow } = yield* openPage(
-        AppRoute.Session({ params: { session: pumpSession }, search: { at: 502, offset: 48_000 } }),
-      );
+for (const [name, length, marked] of [
+  ["all of it", { length: 12 }, "Spare valves"],
+  ["its first word when the link has no length", {}, "Spare"],
+] as const) {
+  test(
+    `a link to a match deep in a long result marks ${name}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, address, follow } = yield* openPage(
+          AppRoute.Session({
+            params: { session: pumpSession },
+            search: { at: 502, offset: 48_000, ...length },
+          }),
+        );
 
-      yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
-      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare");
-      yield* follow(link(/^Timeline$/));
-      yield* play.expect(Locator.tag("mark")).toBeAbsent();
-      yield* follow(link(/^Conversation$/));
-      yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
-      assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), "Spare");
-      yield* play.click(button(/Order the spare valves/));
-      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
+        assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), marked);
+        yield* follow(link(/^Timeline$/));
+        yield* play.expect(Locator.tag("mark")).toBeAbsent();
+        yield* follow(link(/^Conversation$/));
+        yield* play.expect(Locator.text("Spare valves are out of stock.")).toExist();
+        assert.equal(Locator.textOf(play.root.get(Locator.tag("mark"))), marked);
+        yield* play.click(button(/Order the spare valves/));
+        assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "choosing a prompt that hasn't loaded opens the conversation there, with nothing marked as found",
@@ -125,9 +134,97 @@ test(
       yield* play.expect(Locator.text("Match 50 of 51")).toExist();
       yield* play.click(button("Next match"));
       yield* play.expect(Locator.text("Match 51 of 51")).toExist();
-      assert.equal(address(), `/sessions/${pumpSession}?at=503`);
+      assert.equal(address(), `/sessions/${pumpSession}?at=503&offset=0&length=11`);
       yield* back;
       yield* play.expect(link(/Which pump/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open session can be searched, one place at a time, without changing the list's search",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass, address } = yield* openPage(list);
+
+      yield* Ref.set(hub.matches, [
+        { ordinal: 502, offset: 6 },
+        { ordinal: 502, offset: 100 },
+        { ordinal: 502, offset: 40_000 },
+        { ordinal: 503, offset: 0 },
+      ]);
+
+      yield* follow(link(/Which pump/));
+      yield* play.type(readerSearch, "or");
+      yield* pass("300 millis");
+      yield* play.expect(Locator.text("Type at least 3 characters")).toExist();
+      yield* play.type(readerSearch, "order");
+      yield* pass("300 millis");
+      yield* play.expect(Locator.text("4 matches")).toExist();
+      assert.equal(address(), `/sessions/${pumpSession}`);
+
+      yield* play.keydown(readerSearch, "Enter");
+      yield* play.expect(Locator.text("Match 1 of 4")).toExist();
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6&length=5`);
+
+      yield* play.type(readerSearch, "gasket");
+      yield* play.keydown(readerSearch, "Enter");
+      yield* play.expectIgnored();
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6&length=5`);
+      yield* play.type(readerSearch, "order");
+      yield* pass("300 millis");
+
+      const windowsRead = () => hub.requests.filter(({ tag }) => tag === "Event").length;
+      const before = windowsRead();
+      yield* play.click(button("Next match"));
+      yield* play.expect(Locator.text("Match 2 of 4")).toExist();
+      assert.equal(windowsRead(), before);
+
+      yield* play.click(button("Next match"));
+      yield* play.expect(Locator.text("Match 3 of 4")).toExist();
+      yield* play.expect(button("Show from the start")).toExist();
+      yield* play.click(button("Next match"));
+      yield* play.expect(Locator.text("Match 4 of 4")).toExist();
+      yield* play.keydown(readerSearch, "Enter", { shift: true });
+      yield* play.expect(Locator.text("Match 3 of 4")).toExist();
+      assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=40000&length=5`);
+
+      yield* play.type(readerSearch, "or");
+      yield* play.expect(Locator.tag("mark")).toBeAbsent();
+      assert.equal(address(), `/sessions/${pumpSession}?at=502`);
+      yield* play.expect(button("Show from the start")).toExist();
+
+      yield* follow(link(/All sessions/));
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a longer search loads the rest of a match that the loaded text cuts off",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list);
+
+      yield* Ref.set(hub.matches, [
+        { ordinal: 502, offset: 6 },
+        { ordinal: 502, offset: 8184 },
+      ]);
+
+      yield* follow(link(/Which pump/));
+      yield* play.type(readerSearch, "ord");
+      yield* pass("300 millis");
+      yield* play.keydown(readerSearch, "Enter");
+      yield* play.click(button("Next match"));
+      yield* play.expect(Locator.text("Match 2 of 2")).toExist();
+      yield* play.expect(button("Show from the start")).toBeAbsent();
+
+      const windowsRead = () => hub.requests.filter(({ tag }) => tag === "Event").length;
+      const before = windowsRead();
+      yield* play.type(readerSearch, "order the pump");
+      yield* pass("300 millis");
+      yield* play.expect(button("Show from the start")).toExist();
+      assert.equal(windowsRead(), before + 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

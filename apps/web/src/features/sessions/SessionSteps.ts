@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ChevronRight } from "lucide";
@@ -88,7 +88,7 @@ export const SessionSteps = Html.component({
   },
   onPropsChange: ({ steps, target }, previous) =>
     target !== null &&
-    target.ordinal !== previous.target?.ordinal &&
+    !Equal.equals(target, previous.target) &&
     targeted(steps, target) !== undefined
       ? Message.Targeted()
       : undefined,

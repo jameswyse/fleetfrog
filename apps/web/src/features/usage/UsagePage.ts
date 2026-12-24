@@ -19,11 +19,12 @@ import {
   defaultUsageView,
   usageColumns,
 } from "@fleetfrog/protocol/domain/preferences";
-import { totalTokens, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
+import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
+import { Today } from "../sessions/sessionQueries.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
@@ -53,12 +54,13 @@ import type { UsageScope } from "./usageView.ts";
 
 const UsageRoute = AppRoute.subset(["Usage"]);
 type UsageRoute = typeof UsageRoute.Type;
-const OpenMenu = Schema.Literals(["filter", "view"]);
+const OpenMenu = Schema.Literals(["range", "filter", "view"]);
 const FilterName = Schema.Literals(filterNames);
 const GroupId = Schema.NullOr(Schema.String);
 
 const Message = UiSchema.TaggedEnum({
   ChoseRange: { range: UsageRange },
+  ChoseDays: { from: UsageDay, to: UsageDay },
   Grouped: { by: UsageGrouping },
   Measured: { measure: UsageMeasure },
   Filtered: { name: FilterName, id: Schema.UndefinedOr(GroupId) },
@@ -148,6 +150,7 @@ export const UsageView = Html.component({
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
+    day: { query: Today, args: () => ({}) },
     projects: { query: LiveProjects, args: ({ props: { owner } }) => ({ owner }) },
     usage: {
       query: ReadUsage,
@@ -184,13 +187,14 @@ export const UsageView = Html.component({
     Equal.equals(route, previous.route) ? undefined : Message.Refined(),
   update: {
     ChoseRange: ($, { range }) =>
-      $.run(
+      $.evolve({ menu: null }).run(
         patch($.props.route, {
           range: range === defaultRange ? undefined : range,
           from: undefined,
           to: undefined,
         }),
       ),
+    ChoseDays: ($, { from, to }) => $.run(patch($.props.route, { range: undefined, from, to })),
     Grouped: ($, { by }) =>
       $.run(
         patch($.props.route, {
@@ -287,8 +291,15 @@ export const UsageView = Html.component({
         props: { owner: h.props.owner, holdsPage: !refined && !AsyncResult.isFailure(usage) },
       }),
       UsageToolbar(h, {
-        range,
-        days: chosenDays(route),
+        range: {
+          range,
+          chosen: chosenDays(route),
+          today: loadedValue(h.queries.day)?.today ?? null,
+          open: menu === "range",
+          onOpenChange: toggle("range"),
+          onRange: (next) => Message.ChoseRange({ range: next }),
+          onDays: (days) => Message.ChoseDays(days),
+        },
         by,
         filter: {
           triggerRef: filterRef,
@@ -325,7 +336,6 @@ export const UsageView = Html.component({
           onOpenChange: toggle("view"),
           onChange: (next) => Message.ChoseColumns({ columns: next }),
         },
-        onRange: (next) => Message.ChoseRange({ range: next }),
         onGroup: (next) => Message.Grouped({ by: next }),
       }),
       saved._tag === "Failed" &&
@@ -435,6 +445,7 @@ export const UsagePage = UsageView.pipe(
     ReadLimits.layer,
     RefreshLimits.layer,
     LiveProjects.layer,
+    Today.layer,
     SavePreference.layer,
   ]),
 );

@@ -161,7 +161,7 @@ test(
 
       const installed = yield* ask(yield* connect(reader.env));
       const hosted = yield* ask(yield* connectToHub(reader.env));
-      const link = `${reader.env.FLEETFROG_HUB_URL}/sessions/${key.session}?at=2&offset=8192`;
+      const link = `${reader.env.FLEETFROG_HUB_URL}/sessions/${key.session}?at=2&offset=8192&length=${text.length}`;
       assert.match(installed.found.structuredContent, { sessions: [{ link }] });
       assert.deepEqual(hosted, installed);
     }).pipe(Effect.provide(NodeServices.layer)),

@@ -110,6 +110,35 @@ test("a single day is charted by the hour", () => {
   assert.match(slots.at(-1), { start: "2026-03-30T23:00", total: { value: 7 } });
 });
 
+test("a range too long for a bar a day is charted by the month", () => {
+  const usage = period([group(null, 9)], {
+    from: "2025-11-20",
+    to: "2026-04-01",
+    series: [
+      { start: "2025-11-20", id: null, tokens: 1, cost: null, unpriced: 1 },
+      { start: "2026-03-01", id: null, tokens: 3, cost: null, unpriced: 3 },
+      { start: "2026-03-31", id: null, tokens: 5, cost: null, unpriced: 5 },
+    ],
+  });
+
+  const { slots } = chartUsage(usage, {
+    colors: assignColors([], usage, "tokens"),
+    measure: "tokens",
+  });
+
+  assert.deepEqual(
+    slots.map(({ start, total }) => [start, total.value]),
+    [
+      ["2025-11", 1],
+      ["2025-12", 0],
+      ["2026-01", 0],
+      ["2026-02", 0],
+      ["2026-03", 8],
+      ["2026-04", 0],
+    ],
+  );
+});
+
 test("reasoning that was never reported sorts below a reported zero", () => {
   const sorted = sortGroups(
     [group("silent", 3), group("some", 1, { reasoning: 4 }), group("zero", 2, { reasoning: 0 })],

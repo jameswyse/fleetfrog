@@ -5,7 +5,9 @@ import { assert, test } from "ubqtest";
 
 import { FormattedPrompt } from "./FormattedPrompt.ts";
 
-const open = (body: string, { phrase = "", match }: { phrase?: string; match?: number } = {}) =>
+import type { FoundText } from "../sessionQueries.ts";
+
+const open = (body: string, { phrase = "", match }: { phrase?: string; match?: FoundText } = {}) =>
   HtmlScene.start(FormattedPrompt, {
     body,
     text: Redacted.make(phrase),
@@ -34,7 +36,9 @@ test("a long block a program added stays closed until a search finds something i
 });
 
 test("a link to one place in a prompt opens the block around it", () => {
-  const scene = open(reminder, { match: reminder.indexOf("Rule 17") });
+  const scene = open(reminder, {
+    match: { offset: reminder.indexOf("Rule 17"), length: "Rule 17".length },
+  });
 
   assert.equal(scene.get(blocks).attrs?.open, "");
   assert.equal(scene.all(marks).length, 1);
@@ -52,6 +56,29 @@ test("a slash command reads as the line someone typed", () => {
 
 test("a search still finds the tags a slash command leaves out", () => {
   assert.notEqual(open(review, { phrase: "command-message" }).all(marks).length, 0);
+});
+
+test("a search shows both places a slash command's name is recorded", () => {
+  const scene = open(review, { phrase: "review" });
+
+  assert.equal(scene.all(marks).length, 2);
+  assert(!Locator.textOf(scene.root).includes("<command-name>"));
+});
+
+test("a search for a word in a closing tag shows the recorded prompt", () => {
+  const scene = open("<rule>Fit the rule</rule>", { phrase: "rule" });
+
+  assert.equal(scene.all(marks).length, 3);
+});
+
+test("each part of a match says which match it belongs to, whatever holds it", () => {
+  const matchesShown = (body: string, phrase: string) =>
+    open(body, { phrase })
+      .all(marks)
+      .map(({ attrs }) => attrs?.["data-match"]);
+
+  assert.deepEqual(matchesShown("# Check\n\n# Check", "# Check"), ["0", "0", "1", "1"]);
+  assert.deepEqual(matchesShown("<rule>\nFit\nit\n</rule>", "rule>"), ["0", "1"]);
 });
 
 test("a prompt can hold several code blocks", () => {

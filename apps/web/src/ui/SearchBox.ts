@@ -17,6 +17,7 @@ export function SearchBox<M>(
     className: string;
     onSearch: (query: string) => M;
     onClear: M;
+    onEnter?: (pressed: { readonly shift: boolean }) => M | undefined;
   },
 ) {
   const { shortcut = true } = options;
@@ -38,6 +39,12 @@ export function SearchBox<M>(
       })
       .value(options.value)
       .on("input", ({ value }) => options.onSearch(value))
+      .on(
+        "keydown",
+        ({ key, shift, composing }) =>
+          key === "Enter" && !composing ? options.onEnter?.({ shift }) : undefined,
+        { preventDefault: true },
+      )
       .class(
         "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:hidden",
       ),

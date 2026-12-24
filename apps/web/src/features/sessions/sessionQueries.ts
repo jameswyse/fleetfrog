@@ -29,6 +29,12 @@ import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
 export const SearchText = Schema.Redacted(Schema.String);
 
+export const FoundText = Schema.Struct({
+  offset: Count,
+  length: Schema.UndefinedOr(Count),
+});
+export type FoundText = typeof FoundText.Type;
+
 const listed = HistoryRead.Sessions.fields;
 
 export const SessionFilter = Schema.Struct({
@@ -53,6 +59,10 @@ const read = <A>(
 
 export function isSearchable(text: typeof SearchText.Type) {
   return isLongEnoughToSearch(Redacted.value(text).trim());
+}
+
+export function lengthOf(text: typeof SearchText.Type) {
+  return Array.from(Redacted.value(text).trim()).length;
 }
 
 function phrase(text: typeof SearchText.Type) {
