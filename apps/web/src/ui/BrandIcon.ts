@@ -12,6 +12,7 @@ const colors = {
   deepseek: "text-deepseek-1",
   xai: "text-xai-1",
   pi: "text-pi-1",
+  opencode: "text-ink",
 } satisfies Record<Brand, string>;
 
 const spokes = ["0", "30", "60", "90", "120", "150"];
@@ -37,6 +38,18 @@ function mark<M>(h: Html.H<M>, brand: Brand) {
         h.path.key("blocks").attrs({
           d: "M3 3h13.5v9H12v4.5H7.5V21H3zM7.5 7.5V12H12V7.5zM16.5 12H21v9h-4.5z",
           fill: "currentColor",
+          stroke: "none",
+        }),
+      ];
+    case "opencode":
+      return [
+        h.path
+          .key("frame")
+          .attrs({ d: "M4 2h16v20H4zM8 6v12h8V6z", fill: "currentColor", stroke: "none" }),
+        h.path.key("shade").attrs({
+          d: "M8 10h8v8H8z",
+          fill: "currentColor",
+          "fill-opacity": "0.2",
           stroke: "none",
         }),
       ];

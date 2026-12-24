@@ -754,6 +754,172 @@
       "until": "2026-12-20T10:00:40.000Z"
     }
   ],
+  "opencode": [
+    {
+      "at": "2026-12-24T17:55:36.459Z",
+      "key": "2026-12-24T17:55:36.459Z",
+      "kind": "settings",
+      "mode": "build",
+      "version": "2.6.7"
+    },
+    {
+      "at": "2026-12-24T17:55:36.499Z",
+      "event": 5,
+      "exitCode": 3,
+      "key": "call_2_1",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "1b232ceee97de5e8efe9c0a7a5d43f037fc38aff846a965604ffec4b51797c13",
+      "until": "2026-12-24T17:55:36.632Z"
+    },
+    {
+      "at": "2026-12-24T17:55:36.710Z",
+      "event": 9,
+      "files": [
+        {
+          "added": 2,
+          "path": "rows.txt",
+          "removed": 1
+        }
+      ],
+      "key": "call_3_0",
+      "kind": "tool",
+      "outcome": "ok",
+      "turn": "1b232ceee97de5e8efe9c0a7a5d43f037fc38aff846a965604ffec4b51797c13",
+      "until": "2026-12-24T17:55:36.741Z"
+    },
+    {
+      "at": "2026-12-24T17:55:36.715Z",
+      "event": 10,
+      "key": "call_3_1",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "1b232ceee97de5e8efe9c0a7a5d43f037fc38aff846a965604ffec4b51797c13",
+      "until": "2026-12-24T17:55:36.736Z"
+    },
+    {
+      "at": "2026-12-24T17:55:36.429Z",
+      "event": 1,
+      "key": "1b232ceee97de5e8efe9c0a7a5d43f037fc38aff846a965604ffec4b51797c13",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-24T17:55:36.788Z"
+    },
+    {
+      "at": "2026-12-24T17:55:36.858Z",
+      "background": true,
+      "event": 19,
+      "key": "call_5_0",
+      "kind": "tool",
+      "outcome": "ok",
+      "turn": "1cef94fbcc5cd6d5d6ed119fc579fce18feaedb5c14c82a54e1c0dfce5d9bebf",
+      "until": "2026-12-24T17:55:36.872Z"
+    },
+    {
+      "at": "2026-12-24T17:55:36.828Z",
+      "event": 17,
+      "key": "1cef94fbcc5cd6d5d6ed119fc579fce18feaedb5c14c82a54e1c0dfce5d9bebf",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-24T17:55:36.937Z"
+    },
+    {
+      "at": "2026-12-24T17:55:36.828Z",
+      "event": 17,
+      "key": "1cef94fbcc5cd6d5d6ed119fc579fce18feaedb5c14c82a54e1c0dfce5d9bebf",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-24T17:55:37.175Z"
+    },
+    {
+      "at": "2026-12-24T17:55:37.572Z",
+      "event": 26,
+      "key": "msg_2a931b7db001l6hwWWEdRmclye",
+      "kind": "compaction",
+      "trigger": "requested"
+    },
+    {
+      "at": "2026-12-24T17:55:37.679Z",
+      "key": "2026-12-24T17:55:37.679Z",
+      "kind": "settings",
+      "mode": "plan",
+      "version": "2.6.7"
+    },
+    {
+      "at": "2026-12-24T17:55:37.666Z",
+      "event": 28,
+      "key": "76fe10fc35aa00b6bfa153fb0925db34038b861a6369cf6536b73b1721a2026a",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-24T17:55:37.697Z"
+    },
+    {
+      "at": "2026-12-24T17:55:37.757Z",
+      "key": "msg_2a931b88b0019qkjwyJmaW0eK1",
+      "kind": "response",
+      "stop": "error",
+      "turn": "a3512954ac9ad8d29f0e658d6d09096adc406b87c851781b54551534c0677c07"
+    },
+    {
+      "at": "2026-12-24T17:55:37.729Z",
+      "error": "The scale is broken",
+      "event": 31,
+      "key": "a3512954ac9ad8d29f0e658d6d09096adc406b87c851781b54551534c0677c07",
+      "kind": "turn",
+      "outcome": "failed",
+      "until": "2026-12-24T17:55:37.757Z"
+    },
+    {
+      "at": "2026-12-24T17:55:37.811Z",
+      "event": 33,
+      "key": "msg_2a931b8be001jCOpDJrsLKgQ4Q",
+      "kind": "response",
+      "stop": "error",
+      "turn": "f07f84832653cf8dad3eb165d676fde8dce04a095766e27439bb4d68681e4524"
+    },
+    {
+      "at": "2026-12-24T17:55:37.810Z",
+      "event": 34,
+      "key": "call_12_0",
+      "kind": "tool",
+      "outcome": "denied",
+      "turn": "f07f84832653cf8dad3eb165d676fde8dce04a095766e27439bb4d68681e4524",
+      "until": "2026-12-24T17:55:38.018Z"
+    },
+    {
+      "at": "2026-12-24T17:55:37.783Z",
+      "event": 32,
+      "key": "f07f84832653cf8dad3eb165d676fde8dce04a095766e27439bb4d68681e4524",
+      "kind": "turn",
+      "outcome": "interrupted",
+      "until": "2026-12-24T17:55:38.022Z"
+    },
+    {
+      "at": "2026-12-24T17:55:38.105Z",
+      "event": 37,
+      "key": "msg_2a931b9d7001hHJDY9Tn0KHtjp",
+      "kind": "response",
+      "stop": "error",
+      "turn": "f0245bfc53a8f20a7f67dc38975cf6a38e1ea7d0b71e97c220605d933d8ea258"
+    },
+    {
+      "at": "2026-12-24T17:55:38.101Z",
+      "event": 39,
+      "key": "call_13_0",
+      "kind": "tool",
+      "outcome": "cancelled",
+      "turn": "f0245bfc53a8f20a7f67dc38975cf6a38e1ea7d0b71e97c220605d933d8ea258",
+      "until": "2026-12-24T17:55:39.561Z"
+    },
+    {
+      "at": "2026-12-24T17:55:38.060Z",
+      "event": 36,
+      "key": "f0245bfc53a8f20a7f67dc38975cf6a38e1ea7d0b71e97c220605d933d8ea258",
+      "kind": "turn",
+      "outcome": "interrupted",
+      "until": "2026-12-24T17:55:39.563Z"
+    }
+  ],
   "pi": [
     {
       "at": "2026-12-24T16:08:51.692Z",

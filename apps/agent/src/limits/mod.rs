@@ -86,7 +86,7 @@ async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
     };
     let reading = async {
         match home.tool {
-            HistoryTool::Deepseek | HistoryTool::Pi => Ok(None),
+            HistoryTool::Deepseek | HistoryTool::Pi | HistoryTool::Opencode => Ok(None),
             HistoryTool::ClaudeCode => claude::read(&selected).await,
             HistoryTool::Codex => codex::read(&selected).await,
             HistoryTool::GrokBuild => grok::read(&selected).await,

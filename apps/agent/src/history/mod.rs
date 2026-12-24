@@ -8,11 +8,14 @@ mod event_examples;
 mod grok;
 mod grok_calls;
 mod long_rows;
+mod opencode;
+mod opencode_database;
 mod origin;
 mod pace;
 mod pi;
 mod record;
 pub mod sources;
+mod sqlite;
 mod transcript;
 mod upload;
 
@@ -750,12 +753,15 @@ impl Collector {
     }
 
     async fn scan(&mut self, file: &SessionFile) {
-        let earlier = self.progress.record.grown_from(file).cloned();
+        let earlier = self.progress.record.earlier(file).cloned();
         let stopping = self.client.stop_retries.clone();
         let scanned = file.clone();
         let form = self.progress.record.form;
         let result = in_background(move || {
-            let earlier = earlier.filter(|earlier| earlier.precedes(&scanned));
+            let earlier = match earlier {
+                Some(earlier) if earlier.precedes(&scanned)? => Some(earlier),
+                _ => None,
+            };
             let continued = earlier.is_some();
             let from = earlier.unwrap_or_else(|| Checkpoint::start(scanned.key.tool, form));
 

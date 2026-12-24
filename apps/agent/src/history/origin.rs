@@ -61,7 +61,10 @@ fn claude(message: &Value, file: &SessionFile) -> HistoryOrigin {
 }
 
 pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
-    if let Some(session) = &file.grok {
+    if let Some(session) = file.opencode() {
+        return Ok(super::opencode::origin(session));
+    }
+    if let Some(session) = file.grok() {
         let recording = &file.key.recording;
         return Ok(HistoryOrigin {
             folder: session.folder.clone(),
