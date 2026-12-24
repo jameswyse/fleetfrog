@@ -30,7 +30,7 @@ const events = Array.make(
 );
 
 const upgrade = upgradedTestDatabase(
-  "0051_sessionActivity",
+  "0052_sessionActivity",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
@@ -44,7 +44,9 @@ const upgrade = upgradedTestDatabase(
       ...transcript,
       events: events.length,
       target: transcript.pieces,
+      read_events: events.length,
       prompts: 1,
+      worked: 240_000,
       started_at: at,
       active_at: at,
     })}`;
@@ -63,7 +65,7 @@ const upgrade = upgradedTestDatabase(
 );
 
 test(
-  "a session collected before an upgrade takes its activity without being sent again",
+  "a session collected before an upgrade keeps its working time, takes its activity without being sent again, and loses both when purged",
   liveEffect(() =>
     Effect.gen(function* () {
       yield* AuthSettingsStore.use((auth) =>
@@ -80,6 +82,14 @@ test(
       ).pipe(Effect.map(({ entries }) => entries));
 
       assert.match(yield* read, [{ failure: failed }, { kind: "result" }, { kind: "user" }]);
+
+      const sql = yield* SqlClient.SqlClient;
+
+      const kept = sql`select prompts,worked::integer as worked,activity_rows as rows,
+          (select count(*)::integer from history_activity) as stored
+        from history_sessions`;
+
+      assert.deepEqual(yield* kept, [{ prompts: 1, worked: 240_000, rows: 0, stored: 0 }]);
 
       const from = { reader: 0, events: 0, rows: 0, chain: "" };
 
@@ -110,8 +120,10 @@ test(
         { kind: "compaction" },
       ]);
 
-      const sql = yield* SqlClient.SqlClient;
-      assert.deepEqual(yield* sql`select prompts from history_sessions`, [{ prompts: 0 }]);
+      assert.deepEqual(yield* kept, [{ prompts: 0, worked: 240_000, rows: 2, stored: 2 }]);
+
+      yield* sql`select purge_codex_session(${owner},${session})`;
+      assert.deepEqual(yield* kept, [{ prompts: 0, worked: 0, rows: 0, stored: 0 }]);
     }).pipe(
       Effect.provide(
         HistoryIngest.layer.pipe(

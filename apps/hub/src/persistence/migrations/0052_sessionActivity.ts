@@ -43,6 +43,7 @@ export const sessionActivity = Effect.gen(function* () {
     new.prompts := 0;
     new.title := null;
     new.reply := null;
+    new.worked := 0;
     new.activity_reader := 0;
     new.activity_events := 0;
     new.activity_rows := 0;

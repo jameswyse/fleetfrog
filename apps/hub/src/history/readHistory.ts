@@ -15,7 +15,7 @@ import { callFailures } from "./activity/callFailures.ts";
 import { readCompactions } from "./activity/readCompactions.ts";
 import { inNoLaterCopy, isEarlierCopy, latestCopy } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
-import { findNewestMatches, matchRows, newestFirst, startedAfter } from "./newestMatches.ts";
+import { findNewestMatches, listedAfter, matchRows, newestFirst } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { containsText, inSessions, matchedText, runSearch } from "./searchText.ts";
@@ -71,7 +71,7 @@ export const searchHistory = Effect.fnUntraced(function* (
     and ${said.sessions} ${session ? sql`and s.session=${session}` : sql``}`;
 
   const [, resumed, passed] = before?.split("/") ?? [];
-  const sessions = before ? startedAfter(sql, before, sql`true`) : sql`true`;
+  const sessions = before ? listedAfter(sql, { before, order: "started" }, sql`true`) : sql`true`;
 
   const [following, direction] =
     session && order === "newest" ? [sql`<`, sql`desc`] : [sql`>`, sql`asc`];
@@ -88,7 +88,7 @@ export const searchHistory = Effect.fnUntraced(function* (
           s.parent,s.sender,s.starter,s.copy_of,m.ordinal
         from retained_history_sessions s join ${said.among(matches)} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
-      ) s order by ${newestFirst(sql)},s.ordinal ${direction} limit ${limit + 1}
+      ) s order by ${newestFirst(sql, "started")},s.ordinal ${direction} limit ${limit + 1}
     )
     select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,
       e.skipped+${offset} as "offset",
@@ -96,7 +96,9 @@ export const searchHistory = Effect.fnUntraced(function* (
       ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt",
       e.details::json->>'at' as at
     from page s join ${said.recorded} e using(owner,session,ordinal)
-    order by ${newestFirst(sql)},s.ordinal ${direction}`.pipe(Effect.flatMap(decodeHits));
+    order by ${newestFirst(sql, "started")},s.ordinal ${direction}`.pipe(
+      Effect.flatMap(decodeHits),
+    );
 
   const findIn = Effect.fnUntraced(function* (chosen: typeof session) {
     if (chosen) {
@@ -111,6 +113,7 @@ export const searchHistory = Effect.fnUntraced(function* (
       text,
       isEarlierCopy: isEarlierCopy(sql, reader, "s"),
       shownFromEarlierCopy: inNoLaterCopy(sql, reader),
+      order: "started",
       remaining: { sessions, events: sql`${unread(sql`e.ordinal`)} and ${said.events("e")}` },
       matchesPerSession: limit + 1,
       limit: limit + 1,
@@ -123,12 +126,18 @@ export const searchHistory = Effect.fnUntraced(function* (
   const hits = found.slice(0, limit);
 
   const last =
-    found.length > limit ? hits.at(-1) : stoppedAfter && { ...stoppedAfter, ordinal: lastOrdinal };
+    found.length > limit
+      ? hits.at(-1)
+      : stoppedAfter && {
+          startedAt: stoppedAfter.at,
+          session: stoppedAfter.session,
+          ordinal: lastOrdinal,
+        };
 
   return {
     hits,
     before: last ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}` : null,
-    ...(stoppedAfter && { searchedTo: stoppedAfter.startedAt }),
+    ...(stoppedAfter && { searchedTo: stoppedAfter.at }),
   };
 });
 

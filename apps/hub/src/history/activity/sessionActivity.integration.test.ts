@@ -18,9 +18,9 @@ const at = "2026-09-01T10:00:00.000Z";
 const summary = "This session continues an earlier one";
 const said = (kind: "user" | "assistant", body: string) => line({ ...common, at, kind, body });
 
-const shell = (call: string, output: string) => [
-  line({ ...common, at, kind: "call", call, name: "shell", body: "{}" }),
-  line({ ...common, at, kind: "result", call, body: output }),
+const shell = (call: string, output: string, time = at) => [
+  line({ ...common, at: time, kind: "call", call, name: "shell", body: "{}" }),
+  line({ ...common, at: time, kind: "result", call, body: output }),
 ];
 
 const pieces = [
@@ -173,6 +173,62 @@ test(
         prompts: [{ ordinal: 2 }],
       });
       assert.equal((yield* reader.client("PromptTotals", { session })).length, 1);
+    }),
+  ),
+);
+
+test(
+  "a compaction counts as work, and activity doesn't change when a session was last active",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { history, machineId, key, position, describer, reader } = yield* setup;
+      const time = (minute: number) => `2026-09-01T10:0${minute}:00.000Z`;
+
+      const events = [
+        header,
+        line({ ...common, at: time(0), kind: "user", body: "Fill the pond." }),
+        ...shell("pump", "The pump is offline.", time(1)),
+        line({ ...common, at: time(2), kind: "assistant", body: "Checking the hose." }),
+        line({ ...common, at: time(4), kind: "user", body: summary }),
+        line({ ...common, at: time(5), kind: "assistant", body: "The pond is full." }),
+      ];
+
+      const saved = yield* history.append(machineId, {
+        ...key,
+        position,
+        target: events.length,
+        pieces: events,
+      });
+
+      assert(saved._tag === "Position");
+      yield* describer.describeUnread;
+
+      const listed = reader
+        .client("Sessions", {})
+        .pipe(
+          Effect.map(({ sessions }) =>
+            sessions.map(({ worked, activeAt }) => ({ worked, activeAt })),
+          ),
+        );
+
+      const send = { ...key, transcript: saved.position };
+      const minutes = (count: number) => [{ worked: count * 60_000, activeAt: time(5) }];
+      assert.deepEqual(yield* listed, minutes(3));
+
+      const rows = [{ kind: "tool", key: "pump", event: 2, until: time(8) }] as const;
+      const first = yield* history.activity(machineId, { ...send, rows });
+      assert(first._tag === "Position");
+      yield* describer.describeUnread;
+      assert.deepEqual(yield* listed, minutes(3));
+
+      yield* history.activity(machineId, {
+        ...send,
+        from: first.position,
+        rows: [{ kind: "compaction", key: "one", event: 5 }],
+        chain: "b".repeat(32),
+      });
+      yield* describer.describeUnread;
+      assert.deepEqual(yield* listed, minutes(5));
     }),
   ),
 );

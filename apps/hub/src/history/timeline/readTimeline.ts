@@ -10,7 +10,8 @@ import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
 import { usageFormats } from "../usageFormats.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
-import { measurePrompts, timeTaken } from "./measurePrompts.ts";
+import { measurePrompts } from "./measurePrompts.ts";
+import { timeTaken } from "./promptActivity.ts";
 import { readStartedSessions } from "./readStartedTotals.ts";
 import { addCosts } from "./runTotals.ts";
 
