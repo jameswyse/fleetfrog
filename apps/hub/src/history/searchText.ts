@@ -31,13 +31,13 @@ export function inSessions(
     : sql`${sql(event)}.session=any(${sessions}::uuid[])`;
 }
 
-export function matchedText(sql: SqlClient.SqlClient, text: string) {
+export function matchedText(sql: SqlClient.SqlClient, text: string, searched = sql`e.body`) {
   const start = sql`greatest(1,strpos(
-    lower(translate(e.body,'İ','i') collate pg_c_utf8),lower(translate(${text},'İ','i') collate pg_c_utf8)))`;
+    lower(translate(${searched},'İ','i') collate pg_c_utf8),lower(translate(${text},'İ','i') collate pg_c_utf8)))`;
 
   return {
     offset: sql`${start}-1`,
-    snippet: sql`substring(e.body from greatest(1,${start}-${snippetMargin}::integer)
+    snippet: sql`substring(${searched} from greatest(1,${start}-${snippetMargin}::integer)
       for length(${text}::text)+${2 * snippetMargin}::integer)`,
   };
 }

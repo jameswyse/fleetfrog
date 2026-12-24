@@ -195,12 +195,13 @@ test(
     Effect.gen(function* () {
       const { upload, prepare, reader } = yield* countedHub;
       const command = 'pnpm test "pump house"';
+      const longCommand = `${"pnpm build && ".repeat(20)}${command}${" && pnpm lint".repeat(20)}`;
       const flood = `Starting\n${"drip ".repeat(400)}\nThe pump stopped`;
 
       const { session } = yield* upload({
         events: [
           said("user", 0),
-          ...ran("one", command, minute(1), flood),
+          ...ran("one", longCommand, minute(1), flood),
           ...ran("two", "pnpm build", minute(2)),
           ...ran("three", "git push", minute(3), "Permission denied"),
           ...ran("four", "cargo build", minute(4), "No answer"),
@@ -239,7 +240,11 @@ test(
       assert(newest.before);
 
       const rest = yield* listFailures(reader.client, { limit: 2, before: newest.before });
-      assert.match(rest, { calls: [{ ordinal: 2, exitCode: 1 }], before: null, uncounted: 0 });
+      assert.match(rest, {
+        calls: [{ ordinal: 2, input: longCommand.slice(0, 160), exitCode: 1 }],
+        before: null,
+        uncounted: 0,
+      });
 
       const output = rest.calls[0]?.output;
       assert(output);
@@ -255,6 +260,10 @@ test(
       assert.deepEqual(yield* only({ program: "pnpm" }), [2]);
       assert.deepEqual(yield* only({ text: "GIT push" }), [6]);
       assert.deepEqual(yield* only({ text: command }), [2]);
+
+      const { calls } = yield* listFailures(reader.client, { text: "PUMP house" });
+      const start = longCommand.indexOf("pump house") - 80;
+      assert.equal(calls[0]?.input, longCommand.slice(start, start + 170));
       assert.deepEqual(yield* only({ text: "Permission" }), []);
       assert.deepEqual(yield* only({ to: "2026-06-09" }), []);
     }),
