@@ -717,21 +717,28 @@ test(
     Effect.gen(function* () {
       const { upload, reader } = yield* countedHub;
 
-      const recording = (day: number) =>
-        ({
+      const recording = (day: number) => {
+        const ended = `2026-06-${day}T10:00:00.000Z`;
+
+        return {
           tool: "codex",
-          events: [said("user", 0)],
-          rows: [
-            { kind: "turn", key: "turn", until: `2026-06-${day}T10:00:00.000Z`, outcome: "failed" },
+          events: [
+            said("user", 0),
+            line({ ...common, at: ended, kind: "assistant", body: "The pond leaks." }),
           ],
-        }) as const;
+          rows: [{ kind: "turn", key: "turn", until: ended, outcome: "failed" }],
+        } as const;
+      };
 
       const original = yield* upload(recording(11));
       yield* upload({ ...recording(13), place: { forkedFrom: original.native } });
 
-      assert.match(yield* countTurns(reader.client, { by: "day" }), {
-        total: { turns: 1, failed: 1 },
-      });
+      const { total, groups } = yield* countTurns(reader.client, { by: "day" });
+      assert.equal(total.turns, 1);
+      assert.match(
+        groups.filter(({ turns }) => turns > 0),
+        [{ id: "2026-06-11", failed: 1 }],
+      );
       assert.match(yield* countTurns(reader.client, { from: "2026-06-13" }), {
         total: { turns: 0 },
       });
