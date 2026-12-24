@@ -66,11 +66,12 @@ export function showMore<M, E>(
   options: {
     readonly more: Query.More<E>;
     readonly label: string;
+    readonly note?: string | null;
     readonly describe: (error: E) => string;
     readonly onPress: M;
   },
 ) {
-  const { more, label, describe, onPress } = options;
+  const { more, label, note, describe, onPress } = options;
 
   return (
     more._tag !== "End" &&
@@ -80,6 +81,7 @@ export function showMore<M, E>(
       .children(
         more._tag === "Failed" &&
           h.p.attr("role", "alert").class("text-danger").children(describe(more.error)),
+        note && h.p.key("note").class("text-ink-muted").children(note),
         Button(h, {
           disabled: more._tag === "Loading",
           focusableWhenDisabled: true,

@@ -71,11 +71,13 @@ export const SessionsAnswer = Schema.Struct({
     }),
   ),
   before: SessionList.fields.before,
+  searchedTo: SessionList.fields.searchedTo,
 });
 
 export const SearchAnswer = Schema.Struct({
   hits: Schema.Array(Schema.Struct({ ...SearchResults.fields.hits.value.fields, ...place })),
   before: SearchResults.fields.before,
+  searchedTo: SearchResults.fields.searchedTo,
 });
 
 const { at, model, turn, call, name, body } = ToolCall.fields;

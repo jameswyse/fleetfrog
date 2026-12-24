@@ -15,7 +15,7 @@ import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 import { facetOptions, tally, type FacetOption } from "../overview/facetFields.ts";
 import { ungrouped, type GroupChoice, type GroupSelection } from "../overview/overviewSections.ts";
 import { projectTitle } from "../projects/projectLabels.ts";
-import { startedBetween } from "./sessionDates.ts";
+import { formatDate, startedBetween } from "./sessionDates.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
 
@@ -241,6 +241,14 @@ export function startDay(session: Pick<ListedSession, "startedAt">, zone: DateTi
   const at = startOf(session);
 
   return at === null ? null : calendarDay(at, zone);
+}
+
+export function describeSearched(searchedTo: string | null, zone: DateTime.TimeZone) {
+  const day = startDay({ startedAt: searchedTo }, zone);
+
+  return day === null
+    ? "Some sessions haven’t been searched yet."
+    : `Searched back to ${formatDate(day)}.`;
 }
 
 export function sessionTitle({ title }: Pick<ListedSession, "title">) {

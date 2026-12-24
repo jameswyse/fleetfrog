@@ -1,3 +1,4 @@
+import { hasPhrase } from "./searchText.ts";
 import { beforeOwnWords, openingAgentNote } from "./sessionSummary.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
@@ -25,8 +26,6 @@ export function saidByAnyone(sql: Sql): Said {
 }
 
 export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, text: string): Said {
-  const phrase = `%${text.replace(/[\\%_]/g, "\\$&")}%`;
-
   const ownWords = (body: Statement.Fragment) => sql`regexp_replace(${body},${beforeOwnWords},'')`;
 
   const saidEvents = (event: string) => {
@@ -38,8 +37,8 @@ export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, tex
       and own.owner=${sql(event)}.owner and own.session=${sql(event)}.session)`;
 
     const matchingPrompt = (sent: Statement.Fragment) =>
-      sql`case when ${sql(event)}.prompt and ${body} ilike ${phrase}
-        then ${ownWords(body)} ilike ${phrase} and ${sent} else false end`;
+      sql`case when ${sql(event)}.prompt and ${hasPhrase(sql, body, text)}
+        then ${hasPhrase(sql, ownWords(body), text)} and ${sent} else false end`;
 
     switch (speaker) {
       case "person":

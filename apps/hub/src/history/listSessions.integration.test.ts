@@ -1,11 +1,14 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Effect } from "effect";
+import { Array, Clock, Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { readSessionCounts, readSessions } from "./listSessions.ts";
+import { findMatches, searchHistory } from "./readHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -253,6 +256,137 @@ test(
         before: null,
       });
       assert.equal(yield* reader.client("SessionCounts", { text: "valve" }), null);
+    }),
+  ),
+);
+
+const secondsEachRead = (seconds: number) =>
+  Effect.clockWith((clock) => {
+    let now = 0n;
+    const tick = () => (now += BigInt(seconds) * 1_000_000_000n);
+
+    return Effect.succeed<Clock.Clock>({
+      currentTimeMillisUnsafe: () => clock.currentTimeMillisUnsafe(),
+      currentTimeMillis: clock.currentTimeMillis,
+      currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+      currentTimeNanos: clock.currentTimeNanos,
+      monotonicTimeNanosUnsafe: tick,
+      monotonicTimeNanos: Effect.sync(tick),
+      sleep: (duration) => clock.sleep(duration),
+    });
+  });
+
+test(
+  "a slow search stops early, says how far back it got and finds the rest from there",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, database, account } = yield* sessionLibrary;
+
+      const quiet = Array.makeBy(320, () => ({
+        at: "2026-09-05T00:00:00Z",
+        events: [say("Prune")],
+      }));
+
+      const [newest] = yield* record([{ at: "2026-09-09T00:00:00Z", events: [say("Valve")] }]);
+      yield* record(quiet);
+      const [oldest] = yield* record([{ at: "2026-09-01T00:00:00Z", events: [say("Valve")] }]);
+      const reader = { owner: account, projects: "all" } as const;
+      const text = "valve";
+
+      const slowly = <A, E>(read: Effect.Effect<A, E, SqlClient.SqlClient>) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const clock = yield* secondsEachRead(3);
+
+          return yield* sql.withTransaction(read).pipe(Effect.provideService(Clock.Clock, clock));
+        }).pipe(Effect.provide(database));
+
+      const searches = [
+        (before?: string) =>
+          readSessions(reader, { text, ...(before && { before }) }).pipe(
+            Effect.map(({ sessions, ...page }) => ({
+              ...page,
+              found: sessions.map(({ session }) => session),
+            })),
+          ),
+        (before?: string) =>
+          searchHistory(reader, { text, ...(before && { before }) }).pipe(
+            Effect.map(({ hits, ...page }) => ({
+              ...page,
+              found: hits.map(({ session }) => session),
+            })),
+          ),
+      ];
+
+      for (const search of searches) {
+        const first = yield* slowly(search());
+
+        assert.match(first, {
+          found: [newest],
+          searchedTo: "2026-09-05T00:00:00.000Z",
+        });
+
+        const second = yield* slowly(search(first.before ?? undefined));
+        assert.match(second, { found: [], searchedTo: "2026-09-05T00:00:00.000Z" });
+
+        const last = yield* slowly(search(second.before ?? undefined));
+        assert.deepEqual(last, { found: [oldest], before: null });
+      }
+
+      assert.equal(yield* slowly(readSessionCounts(reader, { text })), null);
+    }),
+  ),
+);
+
+test(
+  "a search reads neither the other texts in the sessions it covers nor the phrase's matches elsewhere",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, database, account, project, otherProject } = yield* sessionLibrary;
+      const draining = "The pond is draining. ".repeat(60);
+
+      const repeated = (body: string, place: string) =>
+        Array.makeBy(200, () => ({
+          project: place,
+          at: "2026-09-02T00:00:00Z",
+          events: Array.replicate(say(body), 20),
+        }));
+
+      yield* record(repeated(`Valve closed. ${draining}`, otherProject));
+      yield* record(repeated(draining, project));
+      const [here] = yield* record([{ at: "2026-09-01T00:00:00Z", events: [say("Valve C++")] }]);
+      assert(here);
+      const reader = { owner: account, projects: "all" } as const;
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        yield* sql`select gin_clean_pending_list('history_search')`;
+        yield* sql`analyze history_events`;
+
+        const eventsRead = sql`select (seq_tup_read+idx_tup_fetch)::integer as read
+          from pg_stat_xact_user_tables where relid='history_events'::regclass`.pipe(
+          Effect.map(([events]) => Number(events?.read)),
+        );
+
+        const readingFew = Effect.fnUntraced(function* <A, E, R>(search: Effect.Effect<A, E, R>) {
+          yield* sql`set local max_parallel_workers=0`;
+          const before = yield* eventsRead;
+          const found = yield* search;
+          const read = (yield* eventsRead) - before;
+          assert(read > 0 && read < 20, `${read} events were read`);
+
+          return found;
+        }, sql.withTransaction);
+
+        const list = yield* readingFew(
+          readSessions(reader, { text: "valve", projects: [project] }),
+        );
+
+        assert.match(list.sessions, [{ session: here }]);
+
+        const matches = yield* readingFew(findMatches(reader, { session: here, text: "c++" }));
+        assert.deepEqual(matches, [{ ordinal: 1, offset: 6 }]);
+      }).pipe(Effect.provide(database));
     }),
   ),
 );

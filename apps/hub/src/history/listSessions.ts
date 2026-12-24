@@ -10,7 +10,13 @@ import {
   latestCopy,
   noLaterCopyMatches,
 } from "./copies/conversationCopies.ts";
-import { countableMatches, newestFirst, readNewestMatches, startedAfter } from "./newestMatches.ts";
+import {
+  countableMatches,
+  findNewestMatches,
+  matchRows,
+  newestFirst,
+  startedAfter,
+} from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { matchedText, runSearch, withoutWorkers } from "./searchText.ts";
@@ -127,7 +133,7 @@ const listSessions = Effect.fnUntraced(function* (
     });
 
   if (!text) {
-    return yield* list(sql`s.*`, sql``);
+    return { found: yield* list(sql`s.*`, sql``), stoppedAfter: null };
   }
 
   const { offset, snippet } = matchedText(sql, text);
@@ -138,24 +144,23 @@ const listSessions = Effect.fnUntraced(function* (
     from ${said.recorded} e where e.owner=s.owner and e.session=s.session
       and e.ordinal=s.first_match) as match`;
 
-  return yield* readNewestMatches(
-    {
-      visible: sql`${visible} and ${said.sessions}`,
-      text,
-      isEarlierCopy: isEarlierCopy(sql, reader, "s"),
-      shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text, said),
-      remaining: { sessions: remaining, events: said.events("e") },
-      matchesPerSession: 1,
-      limit: most,
-    },
-    (matches) =>
-      list(
-        sql`s.*,m.first_match`,
-        sql`join (select session,min(ordinal) as first_match from ${said.among(matches)} m(session,ordinal)
-          group by session) m using(session)`,
-        match,
-      ).pipe(withoutWorkers),
-  );
+  const { matches, stoppedAfter } = yield* findNewestMatches({
+    visible: sql`${visible} and ${said.sessions}`,
+    text,
+    isEarlierCopy: isEarlierCopy(sql, reader, "s"),
+    shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text, said),
+    remaining: { sessions: remaining, events: said.events("e") },
+    matchesPerSession: 1,
+    limit: most,
+  });
+
+  const found = yield* list(
+    sql`s.*,m.first_match`,
+    sql`join ${said.among(matchRows(sql, matches))} m(session,first_match) using(session)`,
+    match,
+  ).pipe(withoutWorkers);
+
+  return { found, stoppedAfter };
 });
 
 export const readSessions = Effect.fnUntraced(function* (reader: HistoryReader, input: Sessions) {
@@ -167,13 +172,14 @@ export const readSessions = Effect.fnUntraced(function* (reader: HistoryReader, 
 
   const counted = yield* chosenSessions(reader, input, "c");
   const list = listSessions(reader, { visible, counted }, input, limit + 1);
-  const found = yield* input.text ? runSearch(list) : list;
+  const { found, stoppedAfter } = yield* input.text ? runSearch(list) : list;
   const sessions = found.slice(0, limit);
-  const last = sessions.at(-1);
+  const last = found.length > limit ? sessions.at(-1) : stoppedAfter;
 
   return {
     sessions,
-    before: last && found.length > limit ? `${last.startedAt ?? ""}/${last.session}` : null,
+    before: last ? `${last.startedAt ?? ""}/${last.session}` : null,
+    ...(stoppedAfter && { searchedTo: stoppedAfter.startedAt }),
   };
 });
 

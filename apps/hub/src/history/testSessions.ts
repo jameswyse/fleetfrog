@@ -5,12 +5,12 @@ import { SqlClient } from "effect/sql";
 import { assert } from "ubqtest";
 
 import { Event, SessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { promptText, summarise } from "./sessionSummary.ts";
 import { setup } from "./testHistory.ts";
 
 import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 export const workshop = randomUUID();
 export const helper = SubagentId.make("helper");
@@ -124,5 +124,5 @@ export const sessionLibrary = Effect.gen(function* () {
     assert.equal((yield* rpc(owner, change)).outcome, "Success");
   });
 
-  return { ...hub, otherProject, record, limitReader };
+  return { ...hub, account: UserId.make(String(account.owner)), otherProject, record, limitReader };
 });
