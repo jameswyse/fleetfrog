@@ -19,10 +19,15 @@ export function containsText(sql: SqlClient.SqlClient, text: string, event = "e"
     and ${hasPhrase(sql, sql`${sql(event)}.body`, text)})`;
 }
 
-export function inSessions(sql: SqlClient.SqlClient, sessions: readonly string[], text: string) {
+export function inSessions(
+  sql: SqlClient.SqlClient,
+  sessions: readonly string[] | Statement.Fragment,
+  text: string,
+  event = "e",
+) {
   return hasTrigram.test(text)
-    ? sql`array[e.session] && ${sessions}::uuid[]`
-    : sql`e.session=any(${sessions}::uuid[])`;
+    ? sql`array[${sql(event)}.session] && ${sessions}::uuid[]`
+    : sql`${sql(event)}.session=any(${sessions}::uuid[])`;
 }
 
 export function matchedText(sql: SqlClient.SqlClient, text: string) {
