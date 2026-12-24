@@ -28,6 +28,7 @@ const props = {
   receivedAt: machine.pairedAt,
   selectedPath: checkout.path,
   ignoredBranches: [],
+  pullRequests: [],
 };
 
 const withFeature = (feature: typeof checkout) => ({
@@ -192,4 +193,36 @@ test("tidy keeps the linked worktree selected when the main checkout disappears"
     checkout: featureCheckout,
     initiallyChosen: ["local"],
   });
+});
+
+test("a branch pushed to a fork shows the pull request its machine found, with the hub's latest title", () => {
+  const pull = {
+    number: 12,
+    title: "Old title",
+    url: "https://github.com/acme/shop/pull/12",
+    branch: "current",
+    draft: false,
+  };
+
+  const github = {
+    defaultBranch: "main",
+    remoteSha: "main-sha",
+    trackingSha: null,
+    pullRequests: [pull],
+    mergedPullRequests: [],
+    checkedAt: machine.pairedAt,
+  };
+
+  const scene = HtmlScene.start(WorkingTreesTab, {
+    ...props,
+    repository: {
+      ...repository,
+      checkouts: [{ machineId: machine.id, checkout: { ...checkout, github } }],
+    },
+    pullRequests: [{ ...pull, title: "New title", branch: "stranger:current" }],
+  })
+    .loaded("session", session)
+    .loaded("runs", runs);
+
+  assert(scene.query(HtmlLocator.role("link", { name: /New title/ })));
 });

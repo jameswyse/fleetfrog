@@ -3,11 +3,13 @@ import { Equal, Schema, Stream } from "effect";
 import { buildFleet, groupCheckouts } from "./buildFleet.ts";
 import { Checkout } from "./checkout.ts";
 import { Fleet, Machine } from "./fleet.ts";
+import { PullRequestReading } from "./github.ts";
 import { MachineId } from "./machine.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 
 import type { FleetMachine, FleetParts, GroupedCheckouts } from "./buildFleet.ts";
 
-const { hubVersion, newerVersion, groups, polling, cleanup } = Fleet.fields;
+const { hubVersion, newerVersion, groups, polling, cleanup, githubTokenRejected } = Fleet.fields;
 
 const MachineChange = Schema.Struct({
   machine: Machine,
@@ -22,14 +24,17 @@ export const FleetChange = Schema.Struct({
   groups,
   polling,
   cleanup,
+  githubTokenRejected,
+  changedPullRequests: Schema.Array(PullRequestReading),
+  removedPullRequests: Schema.Array(RepositoryKey),
   changedMachines: Schema.Array(MachineChange),
   removedMachines: Schema.Array(MachineId),
 });
 export type FleetChange = typeof FleetChange.Type;
 
-type Machines = FleetParts["machines"];
+type Known = Pick<FleetParts, "machines" | "pullRequests">;
 
-const noMachines = (): Machines => new Map();
+const nothingKnown = (): Known => ({ machines: new Map(), pullRequests: new Map() });
 
 function machineChange(
   before: FleetMachine | undefined,
@@ -55,26 +60,47 @@ function machineChange(
     : [{ machine, changedCheckouts, removedPaths }];
 }
 
-function changeSince(before: Machines, { machines, ...rest }: FleetParts): FleetChange {
+function changeSince(before: Known, { machines, pullRequests, ...rest }: FleetParts): FleetChange {
   return {
     ...rest,
-    changedMachines: [...machines].flatMap(([id, next]) => machineChange(before.get(id), next)),
-    removedMachines: [...before.keys()].filter((id) => !machines.has(id)),
+    changedMachines: [...machines].flatMap(([id, next]) =>
+      machineChange(before.machines.get(id), next),
+    ),
+    removedMachines: [...before.machines.keys()].filter((id) => !machines.has(id)),
+    changedPullRequests: [...pullRequests.values()].filter(
+      (reading) => !Equal.equals(before.pullRequests.get(reading.key), reading),
+    ),
+    removedPullRequests: [...before.pullRequests.keys()].filter((key) => !pullRequests.has(key)),
   };
 }
 
 function withChange(
-  before: Machines,
-  { changedMachines, removedMachines, ...rest }: FleetChange,
+  before: Known,
+  {
+    changedMachines,
+    removedMachines,
+    changedPullRequests,
+    removedPullRequests,
+    ...rest
+  }: FleetChange,
 ): FleetParts {
-  const machines = new Map(before);
+  const machines = new Map(before.machines);
+  const pullRequests = new Map(before.pullRequests);
+
+  for (const key of removedPullRequests) {
+    pullRequests.delete(key);
+  }
+
+  for (const reading of changedPullRequests) {
+    pullRequests.set(reading.key, reading);
+  }
 
   for (const id of removedMachines) {
     machines.delete(id);
   }
 
   for (const { machine, changedCheckouts, removedPaths } of changedMachines) {
-    const checkouts = new Map(before.get(machine.id)?.checkouts);
+    const checkouts = new Map(before.machines.get(machine.id)?.checkouts);
 
     for (const path of removedPaths) {
       checkouts.delete(path);
@@ -87,21 +113,21 @@ function withChange(
     machines.set(machine.id, { machine, checkouts });
   }
 
-  return { ...rest, machines };
+  return { ...rest, machines, pullRequests };
 }
 
-export const fleetChanges = Stream.mapAccum(noMachines, (before, next: FleetParts) => [
-  next.machines,
+export const fleetChanges = Stream.mapAccum(nothingKnown, (before, next: FleetParts) => [
+  next,
   [changeSince(before, next)],
 ]);
 
 interface Shown {
-  readonly machines: Machines;
+  readonly known: Known;
   readonly grouped: GroupedCheckouts;
 }
 
 const nothingShown = (): Shown => ({
-  machines: noMachines(),
+  known: nothingKnown(),
   grouped: { repositories: [], archive: [] },
 });
 
@@ -112,8 +138,8 @@ const changesCheckouts = ({ changedMachines, removedMachines }: FleetChange) =>
   );
 
 export const fleetsFrom = Stream.mapAccum(nothingShown, (shown, change: FleetChange) => {
-  const parts = withChange(shown.machines, change);
+  const parts = withChange(shown.known, change);
   const grouped = changesCheckouts(change) ? groupCheckouts(parts.machines) : shown.grouped;
 
-  return [{ machines: parts.machines, grouped }, [buildFleet(parts, grouped)]];
+  return [{ known: parts, grouped }, [buildFleet(parts, grouped)]];
 });

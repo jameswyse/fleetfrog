@@ -16,6 +16,8 @@ import { UserStore } from "./auth/userStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { DashboardPresence } from "./dashboard/dashboardPresence.ts";
+import { GithubReadings } from "./github/githubReadings.ts";
+import { GithubStore } from "./github/githubStore.ts";
 import { CopyFinder } from "./history/copies/copyFinder.ts";
 import { HistoryIngest } from "./history/historyIngest.ts";
 import { SaveWriters } from "./history/saveWriters.ts";
@@ -46,6 +48,7 @@ const Stores = Layer.mergeAll(
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,
+  GithubStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -60,6 +63,7 @@ const Pairing = PairingOffers.layer.pipe(Layer.provideMerge(AgentCertificate.lay
 const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
   Layer.provide(ReleaseCheck.layer),
+  Layer.provideMerge(GithubReadings.layer),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(DashboardPresence.layer),
 );

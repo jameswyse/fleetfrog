@@ -1,6 +1,8 @@
+import { DateTime } from "effect";
+
 import { summariseCheckout } from "./checkoutSummary.ts";
 
-import type { MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Fleet, MachineCheckout, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { CheckoutSummary } from "./checkoutSummary.ts";
@@ -98,19 +100,29 @@ export function cellFor(repository: Repository, machineId: MachineId): CellSumma
   return summariseCell(repository.checkouts.filter((entry) => entry.machineId === machineId));
 }
 
-export function openPullRequests(repository: Repository) {
-  const pulls = new Map(
-    repository.checkouts.flatMap(({ checkout }) =>
-      (checkout.github?.pullRequests ?? []).map((pull) => [pull.number, pull] as const),
+export function githubSummary(
+  { pullRequests }: Pick<Fleet, "pullRequests">,
+  repository: Repository,
+) {
+  const byHub = pullRequests.find(({ key }) => key === repository.key);
+
+  const byMachines = repository.checkouts
+    .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
+    .toSorted((left, right) => DateTime.Order(right.checkedAt, left.checkedAt));
+
+  const sinceHub = byMachines.filter(
+    ({ checkedAt }) => byHub === undefined || DateTime.isGreaterThan(checkedAt, byHub.readAt),
+  );
+
+  const open = new Map(
+    [byHub, ...sinceHub.toReversed()].flatMap((source) =>
+      (source?.pullRequests ?? []).map((pull) => [pull.number, pull] as const),
     ),
   );
 
-  return [...pulls.values()].toSorted((left, right) => right.number - left.number);
-}
-
-export function latestGithub(repository: Repository) {
-  return repository.checkouts
-    .flatMap(({ checkout }) => (checkout.github === null ? [] : [checkout.github]))
-    .toSorted((left, right) => right.checkedAt.epochMilliseconds - left.checkedAt.epochMilliseconds)
-    .at(0);
+  return {
+    defaultBranch: byMachines[0]?.defaultBranch ?? null,
+    checkedAt: byHub?.readAt ?? byMachines[0]?.checkedAt ?? null,
+    pullRequests: [...open.values()].toSorted((left, right) => right.number - left.number),
+  };
 }

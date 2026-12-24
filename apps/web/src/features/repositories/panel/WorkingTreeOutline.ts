@@ -16,6 +16,7 @@ import { WorkingTreeDetail } from "./WorkingTreeDetail.ts";
 import type { DateTime } from "effect";
 import type { Html } from "effect/ui/html";
 
+import type { PullRequest } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import type { CloneOutline, WorkingTree } from "../workingTrees.ts";
@@ -89,6 +90,7 @@ function TreeRow<M>(
     repository,
     machine,
     receivedAt,
+    pullRequests,
     clonePath,
     tree,
     expanded,
@@ -99,6 +101,7 @@ function TreeRow<M>(
     readonly repository: Repository;
     readonly machine: Machine;
     readonly receivedAt: DateTime.Utc;
+    readonly pullRequests: ReadonlyArray<PullRequest>;
     readonly clonePath: string;
     readonly tree: WorkingTree;
     readonly expanded: boolean;
@@ -174,6 +177,7 @@ function TreeRow<M>(
           repository,
           machine,
           receivedAt,
+          pullRequests,
           tree,
           checkout: tree.entry.checkout,
           onShowWorkingTree: onChoosePath,
@@ -194,6 +198,7 @@ export function WorkingTreeOutline<M>(
     repository,
     machine,
     receivedAt,
+    pullRequests,
     clone,
     title,
     selectedPath,
@@ -208,6 +213,7 @@ export function WorkingTreeOutline<M>(
     readonly repository: Repository;
     readonly machine: Machine;
     readonly receivedAt: DateTime.Utc;
+    readonly pullRequests: ReadonlyArray<PullRequest>;
     readonly clone: CloneOutline;
     readonly title: string | null;
     readonly selectedPath: string;
@@ -234,6 +240,7 @@ export function WorkingTreeOutline<M>(
       repository,
       machine,
       receivedAt,
+      pullRequests,
       clonePath: clone.path,
       tree,
       expanded: tree.path === expandedPath,

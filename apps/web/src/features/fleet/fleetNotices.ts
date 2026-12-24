@@ -31,7 +31,12 @@ export interface ReleaseNotice extends Notice {
   readonly version: string;
 }
 
-export type FleetNotice = MachinesNotice | ReleaseNotice;
+export interface GithubNotice extends Notice {
+  readonly kind: "github";
+  readonly href: string;
+}
+
+export type FleetNotice = MachinesNotice | ReleaseNotice | GithubNotice;
 
 const offlineGrace = Duration.toMillis("5 minutes");
 
@@ -47,7 +52,7 @@ function offlineForAWhile(machine: Machine, now: number) {
 }
 
 export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNotice> {
-  const { hubVersion, newerVersion, machines } = fleet;
+  const { hubVersion, newerVersion, machines, githubTokenRejected } = fleet;
 
   const about = (
     concerned: ReadonlyArray<Machine>,
@@ -127,6 +132,19 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       tab: "settings",
       filter: "attention",
     }),
+    ...(githubTokenRejected
+      ? [
+          {
+            kind: "github" as const,
+            tone: "danger" as const,
+            icon: TriangleAlert,
+            label: "GitHub token not accepted",
+            title: "GitHub doesn't accept the token",
+            detail: "Pull requests may be out of date until you replace it.",
+            href: AppRoute.GithubSettings.href(),
+          },
+        ]
+      : []),
     ...about(offline, {
       kind: "offline",
       tone: "changes",

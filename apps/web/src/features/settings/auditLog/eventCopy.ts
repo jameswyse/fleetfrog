@@ -190,6 +190,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         : `Stopped collecting ${agentNames[tool]} sessions from ${machineName}`,
     LibrarySettingsChanged: ({ maximumFileBytes }) =>
       `Set the maximum upload size to ${formatBytes(maximumFileBytes)}`,
+    GithubConnected: ({ login }) => `Connected GitHub as ${login}`,
+    GithubDisconnected: () => "Disconnected GitHub",
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`

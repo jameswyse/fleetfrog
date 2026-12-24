@@ -76,6 +76,8 @@ export const offline = {
 export const fleet: RepositoryFleet = {
   hubVersion: "1.1.0",
   newerVersion: null,
+  pullRequests: [],
+  githubTokenRejected: false,
   machines: [machine],
   groups: [],
   repositories: [],

@@ -19,6 +19,7 @@ import type {
   Checkout,
   FileState,
   GitStatus,
+  PullRequest,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
@@ -170,6 +171,7 @@ export function WorkingTreeDetail<M>(
     repository,
     machine,
     receivedAt,
+    pullRequests,
     tree,
     checkout,
     onShowWorkingTree,
@@ -178,6 +180,7 @@ export function WorkingTreeDetail<M>(
     readonly repository: Repository;
     readonly machine: Machine;
     readonly receivedAt: DateTime.Utc;
+    readonly pullRequests: ReadonlyArray<PullRequest>;
     readonly tree: WorkingTree;
     readonly checkout: Checkout;
     readonly onShowWorkingTree: (path: string) => M;
@@ -186,10 +189,12 @@ export function WorkingTreeDetail<M>(
   const { git, problem } = tree;
   const head = git?.head ?? null;
 
+  const branch = head?._tag === "Branch" ? head.name : null;
+  const byMachine = checkout.github?.pullRequests.find((pull) => pull.branch === branch);
+
   const pullRequest =
-    head?._tag === "Branch"
-      ? (checkout.github?.pullRequests.find(({ branch }) => branch === head.name) ?? null)
-      : null;
+    pullRequests.find((pull) => pull.branch === branch || pull.number === byMachine?.number) ??
+    null;
 
   const files: ReadonlyArray<{ readonly path: string; readonly file: ChangedFile | null }> =
     git === null

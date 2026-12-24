@@ -4,6 +4,7 @@ import { Html } from "effect/ui/html";
 
 import { canRun } from "#/rpc/viewerRole.ts";
 import { folderName } from "#/ui/folderName.ts";
+import { PullRequest } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
@@ -76,6 +77,7 @@ export const WorkingTreesTab = Html.component({
     machine: Machine,
     receivedAt: Schema.DateTimeUtc,
     ignoredBranches: Schema.Array(Schema.String),
+    pullRequests: Schema.Array(PullRequest),
     selectedPath: Schema.String,
   }),
   model: Schema.Struct({
@@ -172,6 +174,7 @@ export const WorkingTreesTab = Html.component({
             .children(
               WorkingTreeOutline(h, {
                 receivedAt: h.props.receivedAt,
+                pullRequests: h.props.pullRequests,
                 repository,
                 machine,
                 clone,

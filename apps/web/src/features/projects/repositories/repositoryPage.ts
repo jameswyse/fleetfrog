@@ -5,9 +5,10 @@ import { ChevronLeft } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 import { keepTabInView } from "#/ui/PageTabs.ts";
 import { isPlainClick } from "#/ui/plainClick.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
-import { cellFor, openPullRequests } from "../../repositories/cellSummary.ts";
+import { cellFor, githubSummary } from "../../repositories/cellSummary.ts";
 import { machineCell } from "../../repositories/machineCell.ts";
 import { AboutTab } from "../../repositories/panel/AboutTab.ts";
 import { CloneSections } from "../../repositories/panel/CloneSections.ts";
@@ -113,13 +114,18 @@ export function repositoryPage<M>(
   const machine =
     options.machine === null ? machines[0] : machines.find(({ id }) => id === options.machine);
 
-  const pullRequests = openPullRequests(repository);
+  const { pullRequests, checkedAt } = githubSummary(fleet, repository);
 
   const pulls =
     pullRequests.length > 0 &&
     ListSection(h, {
       title: "Pull requests",
       count: pullRequests.length,
+      action:
+        checkedAt !== null &&
+        h.span
+          .class("text-xs text-ink-muted")
+          .children("Checked ", RelativeTime(h, { key: "github", props: { at: checkedAt } })),
       children: [h.div.class("p-1").children(pullRequestList(h, pullRequests))],
     });
 
@@ -142,6 +148,7 @@ export function repositoryPage<M>(
                 machine: chosen,
                 receivedAt,
                 ignoredBranches,
+                pullRequests,
                 selectedPath: shown.checkout.path,
               },
               onEmit: { ChosePath: (event) => options.onChoosePath(event.path) },

@@ -7,12 +7,15 @@ import { DashboardServer } from "./dashboard/dashboardServer.ts";
 import { DemoFleet } from "./demo/demoFleet.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demo/demoVisitor.ts";
 import { DemoWork } from "./demo/demoWork.ts";
+import { keepReadingGithub } from "./github/keepReadingGithub.ts";
 import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
 
-const PairedHub = Layer.merge(AgentServer, DashboardServer).pipe(
+const ReadGithub = Layer.effectDiscard(Effect.forkScoped(keepReadingGithub));
+
+const PairedHub = Layer.mergeAll(AgentServer, DashboardServer, ReadGithub).pipe(
   Layer.provide(Layer.effectDiscard(announceAccess)),
 );
 

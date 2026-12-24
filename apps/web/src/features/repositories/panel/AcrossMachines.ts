@@ -8,7 +8,7 @@ import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RunActivity } from "../../actions/RunActivity.ts";
 import { activeCloneFor, activeRunOn } from "../../actions/runLookup.ts";
 import { CellContent } from "../CellContent.ts";
-import { cellFor, latestGithub, openPullRequests } from "../cellSummary.ts";
+import { cellFor, githubSummary } from "../cellSummary.ts";
 import { RepositoryActions } from "../RepositoryActions.ts";
 import { PanelHeader } from "./PanelHeader.ts";
 import { Fact, Facts, PanelSection } from "./PanelSection.ts";
@@ -56,8 +56,7 @@ export function AcrossMachines<M>(
     readonly runs: RunsSnapshot;
   },
 ) {
-  const github = latestGithub(repository);
-  const pullRequests = openPullRequests(repository);
+  const { defaultBranch, checkedAt, pullRequests } = githubSummary(fleet, repository);
 
   return [
     PanelHeader(h, {
@@ -68,7 +67,7 @@ export function AcrossMachines<M>(
       onClose,
     }),
     h.div.class("space-y-3 px-4 pb-6").children(
-      github !== undefined &&
+      checkedAt !== null &&
         PanelSection(h, {
           title: "GitHub",
           icon: HostIcon(h, { name: "GitHub", logo: "github", colour: null }, "size-3.5"),
@@ -76,10 +75,12 @@ export function AcrossMachines<M>(
           children: [
             Facts(h, {
               children: [
-                ...Fact(h, {
-                  term: "Default branch",
-                  children: [h.span.class("font-mono text-[13px]").children(github.defaultBranch)],
-                }),
+                ...(defaultBranch === null
+                  ? []
+                  : Fact(h, {
+                      term: "Default branch",
+                      children: [h.span.class("font-mono text-[13px]").children(defaultBranch)],
+                    })),
                 ...Fact(h, {
                   term: "Pull requests",
                   children: [
@@ -90,7 +91,7 @@ export function AcrossMachines<M>(
                 }),
                 ...Fact(h, {
                   term: "Checked",
-                  children: [RelativeTime(h, { key: "github", props: { at: github.checkedAt } })],
+                  children: [RelativeTime(h, { key: "github", props: { at: checkedAt } })],
                 }),
               ],
             }),

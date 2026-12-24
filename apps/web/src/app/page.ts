@@ -12,6 +12,7 @@ import { AuditLogPage } from "#/features/settings/auditLog/AuditLogPage.ts";
 import { RunningPage } from "#/features/settings/auditLog/RunningPage.ts";
 import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts";
 import { ClientSettings } from "#/features/settings/clients/ClientSettings.ts";
+import { GithubPage } from "#/features/settings/github/GithubPage.ts";
 import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts";
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
@@ -64,6 +65,7 @@ export function page<M>(
     CleanupSettings: (route) => CleanupSettings(h, { key, props: { route } }),
     SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
     LibrarySettings: () => owner && LibrarySettings(h, { key, props: { owner } }),
+    GithubSettings: () => GithubPage(h, { key, props: {} }),
     ClientSettings: () => owner && h.div(ClientSettings(h, { key, props: { owner } })),
     Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
     Users: (route) => UsersSettings(h, { key, props: { route } }),

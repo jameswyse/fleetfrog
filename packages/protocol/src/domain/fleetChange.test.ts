@@ -1,10 +1,11 @@
-import { Effect, Ref, Schema, Stream } from "effect";
+import { DateTime, Effect, Ref, Schema, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { buildFleet } from "./buildFleet.ts";
 import { FleetChange, fleetChanges, fleetsFrom } from "./fleetChange.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 import { desktop, laptop, testCheckout, testFleet, testMachine } from "./testFleet.ts";
 
 import type { FleetParts } from "./buildFleet.ts";
@@ -26,6 +27,20 @@ const states = [
   ),
   testFleet([testMachine(desktop), [pump]]),
 ];
+
+const reading = (path: string, number: number) => {
+  const key = RepositoryKey.make(`remote:github.com/${path}`);
+
+  const pull = {
+    number,
+    title: "Mend the hinge",
+    url: `https://github.com/${path}/pull/${number}`,
+    branch: "hinge",
+    draft: false,
+  };
+
+  return [key, { key, pullRequests: [pull], readAt: DateTime.makeUnsafe(number) }] as const;
+};
 
 const Wire = Schema.fromJsonString(Schema.toCodecJson(FleetChange));
 const encode = Schema.encodeEffect(Wire);
@@ -125,6 +140,39 @@ test(
         },
         { machines: [], removedMachines: [laptop] },
       ]);
+    }),
+  ),
+);
+
+test(
+  "a dashboard is sent only the pull requests that changed, and forgets those the hub forgot",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const gate1 = reading("orchard/gate", 1);
+      const pump2 = reading("orchard/pump", 2);
+      const pump3 = reading("orchard/pump", 3);
+
+      const read = [[gate1, pump2], [gate1, pump3], [pump3], []].map((readings) => ({
+        ...testFleet(),
+        pullRequests: new Map(readings),
+      }));
+
+      const changes = send(Stream.fromIterable(read));
+      const shown = yield* changes.pipe(fleetsFrom, Stream.runCollect);
+
+      assert.deepEqual(
+        shown.map(({ pullRequests }) =>
+          pullRequests.flatMap((repository) => repository.pullRequests.map(({ number }) => number)),
+        ),
+        [[1, 2], [1, 3], [3], []],
+      );
+
+      const sizes = yield* changes.pipe(
+        Stream.map(({ changedPullRequests }) => changedPullRequests.length),
+        Stream.runCollect,
+      );
+
+      assert.deepEqual(sizes, [2, 1, 0, 0]);
     }),
   ),
 );

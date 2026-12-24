@@ -15,6 +15,7 @@ import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
 import { FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
+import { GithubStatus, GithubToken } from "../domain/github.ts";
 import { HistoryTool } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { MachineFeature, MachineFeatures, MachinePurpose } from "../domain/machineFeature.ts";
@@ -440,10 +441,24 @@ export const LibrarySettingsRpcs = RpcGroup.make(
   Rpc.make("SetLibrarySettings", { payload: { settings: LibrarySettings } }),
 ).middleware(DashboardAuthentication);
 
+export class GithubRejected extends Schema.TaggedError<
+  GithubRejected,
+  { readonly brand: unique symbol }
+>()("GithubRejected", { message: Schema.String }) {}
+
+export const GithubRpcs = RpcGroup.make(
+  Rpc.make("WatchGithub", { success: Schema.NullOr(GithubStatus), stream: true }),
+  Rpc.make("ConnectGithub", { payload: { token: GithubToken }, error: GithubRejected }),
+  Rpc.make("DisconnectGithub"),
+)
+  .annotateRpcs(Access, "signedInAdmin")
+  .middleware(DashboardAuthentication);
+
 export class DashboardRpcs extends FleetRpcs.merge(
   ActivityRpcs,
   AccountRpcs,
   UserRpcs,
   AuthenticationRpcs,
   LibrarySettingsRpcs,
+  GithubRpcs,
 ) {}

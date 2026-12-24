@@ -5,6 +5,7 @@ import {
   BrushCleaning,
   ChevronDown,
   CirclePlay,
+  GitPullRequest,
   ScrollText,
   KeyRound,
   LibraryBig,
@@ -127,6 +128,9 @@ export const SettingsSidebar = Html.component({
             admin &&
               signedIn &&
               link("top", AppRoute.LibrarySettings.href(), "Library", LibraryBig),
+            admin &&
+              signedIn &&
+              link("top", AppRoute.GithubSettings.href(), "GitHub", GitPullRequest),
             admin && link("top", AppRoute.CleanupSettings.href(), "Cleanup", BrushCleaning),
             admin &&
               signedIn &&

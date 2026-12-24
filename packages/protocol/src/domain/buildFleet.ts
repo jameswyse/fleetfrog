@@ -4,6 +4,7 @@ import { repositoryKey } from "./repositoryIdentity.ts";
 
 import type { Checkout } from "./checkout.ts";
 import type { Fleet, Machine, MachineCheckout, Repository } from "./fleet.ts";
+import type { PullRequestReading } from "./github.ts";
 import type { MachineId } from "./machine.ts";
 import type { RepositoryKey } from "./repositoryIdentity.ts";
 
@@ -12,8 +13,12 @@ export interface FleetMachine {
   readonly checkouts: ReadonlyMap<string, Checkout>;
 }
 
-export interface FleetParts extends Omit<Fleet, "machines" | "repositories" | "archive"> {
+export interface FleetParts extends Omit<
+  Fleet,
+  "machines" | "repositories" | "archive" | "pullRequests"
+> {
   readonly machines: ReadonlyMap<MachineId, FleetMachine>;
+  readonly pullRequests: ReadonlyMap<RepositoryKey, PullRequestReading>;
 }
 
 export type GroupedCheckouts = Pick<Fleet, "repositories" | "archive">;
@@ -141,12 +146,13 @@ const pairingOrder = Order.combine(
 );
 
 export function buildFleet(
-  { machines, ...settings }: FleetParts,
+  { machines, pullRequests, ...settings }: FleetParts,
   grouped = groupCheckouts(machines),
 ): Fleet {
   return {
     ...settings,
     ...grouped,
+    pullRequests: [...pullRequests.values()],
     machines: [...machines.values()].map(({ machine }) => machine).toSorted(pairingOrder),
   };
 }

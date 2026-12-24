@@ -178,6 +178,8 @@ export const target = { repository, machine, checkout, git: mainGit };
 export const fleet: RepositoryFleet = {
   hubVersion: "1.0.0",
   newerVersion: null,
+  pullRequests: [],
+  githubTokenRejected: false,
   groups: [],
   machines: [machine],
   repositories: [repository],

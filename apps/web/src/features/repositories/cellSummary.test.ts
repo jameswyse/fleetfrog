@@ -2,8 +2,9 @@ import { DateTime } from "effect";
 import { assert, describe, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
-import { summariseCell } from "./cellSummary.ts";
+import { githubSummary, summariseCell } from "./cellSummary.ts";
 
 import type { Checkout, GitStatus, MergedPullRequest } from "@fleetfrog/protocol/domain/checkout";
 
@@ -158,5 +159,72 @@ describe("summariseCell", () => {
 
   test("has no cell without checkouts", () => {
     assert.equal(summariseCell([]), null);
+  });
+});
+
+describe("open pull requests across the hub and the machines", () => {
+  const key = RepositoryKey.make("remote:github.com/acme/shop");
+  const readAt = DateTime.add(at, { minutes: 10 });
+
+  const pull = (number: number, title: string) => ({
+    number,
+    title,
+    url: `https://github.com/acme/shop/pull/${number}`,
+    branch: `branch-${number}`,
+    draft: false,
+  });
+
+  const checked = (minute: number, ...pullRequests: ReadonlyArray<ReturnType<typeof pull>>) => {
+    const { machineId, checkout } = entry(`/p/shop-${minute}`, { branch: "main" });
+
+    return {
+      machineId,
+      checkout: {
+        ...checkout,
+        github: checkout.github && {
+          ...checkout.github,
+          pullRequests,
+          checkedAt: DateTime.add(at, { minutes: minute }),
+        },
+      },
+    };
+  };
+
+  const shown = (
+    byHub: ReadonlyArray<ReturnType<typeof pull>> | null,
+    ...checkouts: ReadonlyArray<ReturnType<typeof checked>>
+  ) =>
+    githubSummary(
+      { pullRequests: byHub === null ? [] : [{ key, pullRequests: byHub, readAt }] },
+      {
+        key,
+        name: "shop",
+        label: "shop",
+        identity: { _tag: "Remote", host: "github.com", path: "acme/shop" },
+        checkouts,
+      },
+    ).pullRequests.map(({ number, title }) => `${number} ${title}`);
+
+  test("a pull request both know shows once, as whoever looked last saw it", () => {
+    assert.deepEqual(
+      shown(
+        [pull(3, "Hub"), pull(4, "Hub")],
+        checked(5, pull(3, "Old")),
+        checked(15, pull(4, "New")),
+      ),
+      ["4 New", "3 Hub"],
+    );
+  });
+
+  test("one that closed since a machine looked is gone, and one opened since the hub looked shows", () => {
+    assert.deepEqual(shown([], checked(5, pull(1, "Closed")), checked(15, pull(2, "Opened"))), [
+      "2 Opened",
+    ]);
+  });
+
+  test("without the hub, what the machines found shows as before", () => {
+    assert.deepEqual(shown(null, checked(5, pull(1, "Early")), checked(15, pull(1, "Late"))), [
+      "1 Late",
+    ]);
   });
 });

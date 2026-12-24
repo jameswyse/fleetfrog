@@ -13,6 +13,12 @@ Repos shows every Git repo down the side and every machine across the top. Each 
 
 Choose a cell to see its branches, worktrees, stashes and pull requests. You can pin repos to the top, put them in groups and filter them by state.
 
+## Show pull requests from GitHub
+
+Where the GitHub CLI is signed in, a machine finds the pull requests for the branches it has. To see every open pull request, including when all your machines are asleep, an admin can connect GitHub in **Settings › GitHub**.
+
+It needs a [fine-grained token](https://github.com/settings/personal-access-tokens/new?name=FleetFrog&pull_requests=read) that can only read pull requests. Everyone who can see a repo in FleetFrog then sees its open pull requests, even if they can't open it on GitHub.
+
 ## Fetch, pull and clone
 
 Use the menu on a repo, a group or the whole page to fetch or pull several at once. Everyone who can sign in can do this.
