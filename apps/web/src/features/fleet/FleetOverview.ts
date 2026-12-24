@@ -222,9 +222,9 @@ export const FleetOverview = Html.component({
 
       const { route } = h.props;
       const machines = describeFleet(fleet);
-      const several = machines.length > 1;
-      const search = (several && route.search.q) || "";
-      const filters = (several && route.search.filters) || [];
+      const searchable = machines.length > 1 || active !== null;
+      const search = (searchable && route.search.q) || "";
+      const filters = (searchable && route.search.filters) || [];
       const costs = recentCosts(h.queries.usage);
 
       const offeredColumns = machineColumns.filter(
@@ -308,7 +308,7 @@ export const FleetOverview = Html.component({
             }),
           },
           lead: UpdateAllAgents(h, { key: "updates", props: { fleet } }),
-          find: several
+          find: searchable
             ? {
                 inputRef: searchRef,
                 label: "Search machines",

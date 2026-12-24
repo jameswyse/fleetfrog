@@ -656,6 +656,26 @@ test(
 );
 
 test(
+  "sandboxes can be searched beside a single machine",
+  testEffect(() =>
+    withFleet(
+      ({ play }) =>
+        Effect.gen(function* () {
+          assert.match(isShown(play), { sandboxes: false, nas: true });
+
+          yield* play.type(searchBox, "green");
+          assert.match(isShown(play), { greenhouse: true, nas: false });
+        }),
+      {
+        route: AppRoute.Fleet({ search: { q: "nas" } }),
+        shown: { ...grouped, machines: grouped.machines.slice(0, 1) },
+        boat: boatStatus,
+      },
+    ),
+  ),
+);
+
+test(
   "machines wait for Boat's first reading, and a hub that restarts doesn't take the group away",
   testEffect(() =>
     withFleet(
