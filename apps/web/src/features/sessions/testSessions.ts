@@ -357,9 +357,11 @@ export const makeTestHub = Effect.fnUntraced(function* (
             : item,
       ),
       ...Array.from({ length: count }, (_, index) => lidHelper(index + 1)),
-    ]
-      .filter(({ session }) => !gone.includes(session))
-      .map((item) => ({ ...item, activeAt: latest.get(item.session) ?? item.activeAt }));
+    ].flatMap((item) =>
+      gone.includes(item.session)
+        ? []
+        : [{ ...item, activeAt: latest.get(item.session) ?? item.activeAt }],
+    );
   });
 
   const allowed = Effect.gen(function* () {
@@ -576,6 +578,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
           const beneath = items.filter(
             (item) => startedBy === undefined || (item.startedBy?.session ?? null) === startedBy,
           );
+
           const from = before === undefined ? 0 : pageSize;
 
           return {
