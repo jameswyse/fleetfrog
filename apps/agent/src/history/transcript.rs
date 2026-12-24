@@ -367,9 +367,7 @@ pub fn read(
             Transcript::Deepseek(transcript) => {
                 transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
             }
-            Transcript::Pi(transcript) => {
-                transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
-            }
+            Transcript::Pi(transcript) => transcript.visit(row, &file.path, &mut emit)?,
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
         }

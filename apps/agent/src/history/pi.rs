@@ -8,7 +8,6 @@ use super::content::{call_id, clean, content, identifier, tokens};
 use super::origin;
 use super::sources::hashed_key;
 use super::transcript::{open, read_line};
-use crate::config::is_uuid;
 use crate::protocol::{HistoryOrigin, Recording};
 use crate::time::Utc;
 
@@ -23,27 +22,11 @@ fn file_name(path: &Path) -> Option<&str> {
     path.file_name()?.to_str()
 }
 
-fn is_made_by_pi(id: &str) -> bool {
-    is_uuid(id) && id.as_bytes()[14] == b'7' && !id.bytes().any(|byte| byte.is_ascii_uppercase())
-}
-
-fn session_key(file: &str, id: &str) -> String {
-    if is_made_by_pi(id) {
-        id.to_owned()
-    } else {
-        hashed_key(&format!("fleetfrog:pi:{file}"))
-    }
-}
-
-fn file_stem(path: &Path) -> Option<&str> {
-    file_name(path)?.strip_suffix(".jsonl")
-}
-
 fn key_of(path: &Path) -> Option<String> {
-    let file = file_stem(path)?;
+    let file = file_name(path)?.strip_suffix(".jsonl")?;
     let (_, id) = file.split_once('_')?;
 
-    (!id.is_empty()).then(|| session_key(file, id))
+    (!id.is_empty()).then(|| hashed_key(&format!("fleetfrog:pi:{file}")))
 }
 
 pub(super) fn recording(relative: &Path) -> Option<Recording> {
@@ -189,13 +172,8 @@ pub(super) struct Transcript {
 }
 
 impl Transcript {
-    fn read_header(&mut self, row: &Value, session: &str, path: &Path) -> io::Result<()> {
-        let file = file_stem(path).unwrap_or_default();
-        let belongs = row["id"]
-            .as_str()
-            .is_some_and(|id| session_key(file, id) == session);
-
-        if !is_supported(row) || !belongs {
+    fn read_header(&mut self, row: &Value, path: &Path) -> io::Result<()> {
+        if !is_supported(row) {
             return Err(io::ErrorKind::InvalidData.into());
         }
 
@@ -212,14 +190,13 @@ impl Transcript {
     pub(super) fn visit(
         &mut self,
         row: Option<&Value>,
-        session: &str,
         path: &str,
         mut emit: impl FnMut(Value) -> io::Result<()>,
     ) -> io::Result<()> {
         let row = row.unwrap_or(&Value::Null);
 
         if self.stage == Stage::Header {
-            return self.read_header(row, session, Path::new(path));
+            return self.read_header(row, Path::new(path));
         }
 
         let at = recorded_at(row);

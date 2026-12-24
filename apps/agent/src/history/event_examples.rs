@@ -90,11 +90,10 @@ fn read_deepseek() -> io::Result<Vec<Value>> {
 }
 
 fn read_pi() -> io::Result<Vec<Value>> {
-    let session = "0f8fad5b-d9cb-769f-a165-70867728950e";
     let mut transcript = pi::Transcript::default();
     let mut events = Vec::new();
     for row in rows(PI) {
-        transcript.visit(Some(&row), session, "pi.jsonl", |event| {
+        transcript.visit(Some(&row), "pi.jsonl", |event| {
             events.push(event);
             Ok(())
         })?;

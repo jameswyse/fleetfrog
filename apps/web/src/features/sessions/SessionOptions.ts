@@ -132,10 +132,6 @@ function newCommand() {
   return { linkId: SecureRandom.uuidV4Unsafe(), commandId: SecureRandom.uuidV4Unsafe() };
 }
 
-function isHashedName(nativeSession: string) {
-  return nativeSession[14] === "8";
-}
-
 export function describeCopies(otherCopies: number) {
   return plural(otherCopies, "other copy", "other copies");
 }
@@ -281,7 +277,7 @@ export const SessionOptions = Html.component({
           ? [
               {
                 label:
-                  tool === "deepseek" || (tool === "pi" && isHashedName(nativeSession))
+                  tool === "deepseek" || tool === "pi"
                     ? `${agentNames[tool]} recording key`
                     : `${agentNames[tool]} session ID`,
                 value: tool === "grok-build" ? `agent-${nativeSession}` : nativeSession,

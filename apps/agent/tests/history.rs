@@ -1659,19 +1659,24 @@ async fn deepseek_distinguishes_headless_ids_and_links_an_sdk_fork_without_repla
 }
 
 const PI: &str = include_str!("fixtures/activity/pi.jsonl");
-const PI_ORIGINAL: &str = "0f8fad5b-d9cb-769f-a165-70867728950e";
-const PI_FORK: &str = "11111111-1111-7111-8111-111111111111";
-const PI_ORPHAN: &str = "22222222-2222-7222-8222-222222222222";
-const PI_GONE: &str = "33333333-3333-7333-8333-333333333333";
-const PI_BESIDE: &str = "44444444-4444-7444-8444-444444444444";
-const PI_OLDER: &str = "55555555-5555-7555-8555-555555555555";
-const PI_UPGRADED: &str = "66666666-6666-7666-8666-666666666666";
 const PI_STARTED: &str = "2026-12-24T16:08:51.546Z";
 const PI_FORKED: &str = "2026-12-24T16:20:00.000Z";
 const PI_CONTINUED: &str = "2026-12-24T16:21:00.000Z";
 
 fn pi_file(folder: &str, id: &str) -> String {
     format!(".pi/agent/sessions/--{folder}--/2026-12-24T16-08-51-546Z_{id}.jsonl")
+}
+
+fn pi_key(id: &str) -> &'static str {
+    match id {
+        FIXTURE_ID => "2172f995-4a78-8c41-952b-345d86225499",
+        ONE => "c9a0dc08-54ee-8db8-94e0-627d7fc37fde",
+        TWO => "7e78933b-5785-8525-a361-3176999b9a27",
+        THREE => "9e65b923-faf7-8be5-ad51-b9d26d6a1ea6",
+        FOUR => "b7b74596-2cea-8627-acc7-aea213f8d8be",
+        "upgraded" => "a3ef82db-8103-8691-bf18-ac843a99211a",
+        _ => panic!("{id} has no recorded key"),
+    }
 }
 
 fn pi_header(id: &str, at: &str, original: Option<String>) -> Value {
@@ -1733,46 +1738,45 @@ fn reported_output(events: &[Value]) -> Vec<&Value> {
 async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_not_collected() {
     let mut world = World::new().await;
     world.collect(&["pi"]);
-    let original = pi_file("orchard", PI_ORIGINAL);
+    let original = pi_file("orchard", FIXTURE_ID);
     world.write(&original, PI, 30);
     world.write(
-        &pi_file("mill", PI_FORK),
-        pi_fork(PI_FORK, world.text_path(&original)),
+        &pi_file("mill", ONE),
+        pi_fork(ONE, world.text_path(&original)),
         20,
     );
     world.write(
-        &pi_file("orchard", PI_ORPHAN),
-        pi_fork(PI_ORPHAN, world.text_path(&pi_file("orchard", PI_GONE))),
+        &pi_file("orchard", TWO),
+        pi_fork(TWO, world.text_path(&pi_file("orchard", THREE))),
         10,
     );
-    let older = pi_file("orchard", PI_OLDER);
+    let older = pi_file("orchard", "older");
     let written = PI
         .replacen("\"version\":3", "\"version\":2", 1)
-        .replace(PI_ORIGINAL, PI_OLDER);
+        .replace(FIXTURE_ID, "older");
     world.write(&older, written, 30);
     world.write(
-        &pi_file("mill", PI_UPGRADED),
-        pi_fork(PI_UPGRADED, world.text_path(&older)),
+        &pi_file("mill", "upgraded"),
+        pi_fork("upgraded", world.text_path(&older)),
         10,
     );
     world.write(
-        &pi_file("orchard", PI_BESIDE),
+        &pi_file("orchard", FOUR),
         pi_prompt(
-            pi_header(PI_BESIDE, PI_FORKED, Some(world.text_path(&original))),
+            pi_header(FOUR, PI_FORKED, Some(world.text_path(&original))),
             "Started beside the original",
         ),
         5,
     );
     world.start();
-    let keys =
-        [PI_ORIGINAL, PI_FORK, PI_ORPHAN, PI_UPGRADED, PI_BESIDE].map(|id| key("pi", id, None));
+    let keys = [FIXTURE_ID, ONE, TWO, "upgraded", FOUR].map(|id| key("pi", pi_key(id), None));
     world.until_collected(&keys).await;
     let [first, fork, orphan, upgraded, beside] = keys.map(|key| world.stored(&key));
 
     assert_eq!(first.origin["folder"], "/orchard");
     assert_eq!(first.origin["forkedFrom"], Value::Null);
-    assert_eq!(fork.origin["forkedFrom"], PI_ORIGINAL);
-    assert_eq!(orphan.origin["forkedFrom"], PI_GONE);
+    assert_eq!(fork.origin["forkedFrom"], pi_key(FIXTURE_ID));
+    assert_eq!(orphan.origin["forkedFrom"], pi_key(THREE));
     assert_eq!(beside.origin["forkedFrom"], Value::Null);
 
     assert!(bodies(&fork.events()).contains(&"There are 42 mangoes."));
@@ -1782,29 +1786,20 @@ async fn pi_counts_a_copied_response_in_the_original_unless_the_original_is_not_
 }
 
 #[tokio::test]
-async fn pi_tells_sessions_with_chosen_ids_apart_and_skips_a_version_it_does_not_know() {
+async fn pi_tells_sessions_that_share_an_id_apart_and_skips_a_version_it_does_not_know() {
     let mut world = World::new().await;
+    let made_by_pi = "019f8fad-d9cb-769f-a165-70867728950e";
     world.collect(&["pi"]);
     for (file, id, text) in [
         (
-            ".pi/agent/sessions/--orchard--/2026-12-24T16-08-51-546Z",
-            "picking",
+            ".pi/agent/sessions/--orchard--/2026-12-24T16-12-51-546Z",
+            made_by_pi,
             "In the orchard",
         ),
         (
-            ".pi/agent/sessions/--mill--/2026-12-24T16-09-51-546Z",
-            "picking",
-            "At the mill",
-        ),
-        (
-            ".pi/agent/sessions/--orchard--/2026-12-24T16-12-51-546Z",
-            ONE,
-            "With an ID an app chose",
-        ),
-        (
             ".pi/agent/sessions/--mill--/2026-12-24T16-13-51-546Z",
-            ONE,
-            "With that ID again",
+            made_by_pi,
+            "At the mill",
         ),
         (
             "harvest/2026-12-24T16-10-51-546Z",
@@ -1823,17 +1818,17 @@ async fn pi_tells_sessions_with_chosen_ids_apart_and_skips_a_version_it_does_not
             10,
         );
     }
-    let mut later = pi_header(PI_ORIGINAL, PI_STARTED, None);
+    let mut later = pi_header(FIXTURE_ID, PI_STARTED, None);
     later["version"] = json!(4);
     world.write(
-        &pi_file("orchard", PI_ORIGINAL),
+        &pi_file("orchard", FIXTURE_ID),
         pi_prompt(later, "Unknown"),
         10,
     );
     world.start_with("PI_CODING_AGENT_SESSION_DIR", "~/harvest");
     world
-        .until("every session with a chosen ID", |state| {
-            state.counts == json!([{"tool":"pi","found":7,"collected":6}])
+        .until("every session that shares an ID", |state| {
+            state.counts == json!([{"tool":"pi","found":5,"collected":4}])
         })
         .await;
 }
@@ -1850,7 +1845,7 @@ async fn pi_leaves_out_private_content_and_names_the_provider_a_model_was_reache
     let mut note = entry("custom_message");
     note["content"] = json!("The orchard is wet");
     let rows = [
-        pi_header(PI_ORIGINAL, PI_STARTED, None),
+        pi_header(FIXTURE_ID, PI_STARTED, None),
         pi_message(
             "0000000a",
             PI_CONTINUED,
@@ -1884,12 +1879,12 @@ async fn pi_leaves_out_private_content_and_names_the_provider_a_model_was_reache
         note,
     ];
     world.write(
-        &pi_file("orchard", PI_ORIGINAL),
+        &pi_file("orchard", FIXTURE_ID),
         rows.map(|row| format!("{row}\n")).concat(),
         10,
     );
     world.start();
-    let id = key("pi", PI_ORIGINAL, None);
+    let id = key("pi", pi_key(FIXTURE_ID), None);
     world.until_collected(std::slice::from_ref(&id)).await;
     let events = world.stored(&id).events();
 
