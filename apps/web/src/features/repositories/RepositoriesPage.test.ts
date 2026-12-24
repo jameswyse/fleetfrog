@@ -98,7 +98,12 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
   assert.deepEqual(scene.pending.at(-1)?.command.args, { closed: summary });
   scene.keepPending(ClosePanel);
 
-  scene.props({ route: summary }).keepPending(RestoreFocus);
+  scene.props({ route: summary });
+  assert.deepEqual(scene.pending.at(-1)?.command.args, {
+    selection: { repository: repository.key, machine: null },
+    inSummary: true,
+  });
+  scene.keepPending(RestoreFocus);
   scene.childEmit(RepositoryPanel, "panel", { _tag: "Closed" });
   assert.deepEqual(scene.pending.at(-1)?.command.args, { closed: grid });
 });
@@ -119,6 +124,7 @@ test("returning from a full-screen checkout restores the previous cell on histor
   scene.props({ route: grid });
   assert.deepEqual(scene.pending[0]?.command.args, {
     selection: { repository: repository.key, machine: machine.id },
+    inSummary: false,
   });
 });
 

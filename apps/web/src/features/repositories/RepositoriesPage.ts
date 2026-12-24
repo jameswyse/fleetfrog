@@ -9,11 +9,12 @@ import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
+import { nextFrame } from "#/ui/nextFrame.ts";
 import { pageEscape } from "#/ui/pageEscape.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 
 import { archivedCheckouts } from "../archive/archiveAvailability.ts";
-import { findGridCell } from "./gridMessages.ts";
+import { findGridCell, findSummaryRow } from "./gridMessages.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
 import { RepositoryPanel, repositoryPanelId } from "./panel/RepositoryPanel.ts";
@@ -76,17 +77,19 @@ class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
 }
 
 export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFocus", {
-  args: { selection: Schema.NullOr(RepositorySelection) },
+  args: { selection: Schema.NullOr(RepositorySelection), inSummary: Schema.Boolean },
 }) {
-  static readonly layer = this.toLayer(({ selection }) =>
-    Effect.sync(() => {
+  static readonly layer = this.toLayer(({ selection, inSummary }) =>
+    Effect.map(nextFrame, () => {
       const active = document.activeElement;
 
       if (active === document.body || active?.closest("#" + repositoryPanelId)) {
         const target =
           (selection === null
             ? document.getElementById(summaryButtonId)
-            : findGridCell(selection)) ??
+            : inSummary
+              ? findSummaryRow(selection)
+              : findGridCell(selection)) ??
           document.querySelector<HTMLElement>(
             '[data-fills-viewport] :is(input[type="search"], button)',
           );
@@ -176,7 +179,11 @@ export const RepositoriesPage = Html.component({
             Command.asNoop,
           ),
         ),
-      LeftPanel: ($, { selection }) => $.run(RestoreFocus.make({ selection }).pipe(Command.asNoop)),
+      LeftPanel: ($, { selection }) => {
+        const inSummary = $.model.narrow && $.props.route.search.summary === true;
+
+        return $.run(RestoreFocus.make({ selection, inSummary }).pipe(Command.asNoop));
+      },
       OpenedSummary: ($) =>
         $.run(
           Router.patchSearch(AppRoute, $.props.route, { summary: true }, { history: "push" }).pipe(
