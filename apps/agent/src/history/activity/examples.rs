@@ -2,11 +2,15 @@ use std::path::{Path, PathBuf};
 
 use rusqlite::Connection;
 use serde_json::{Map, Value, json};
+use tokio::sync::mpsc;
 
 use super::super::grok;
 use super::super::sources::{SessionFile, session_file};
-use super::super::transcript::{Checkpoint, read_with_activity};
-use crate::protocol::{ActivityPosition, HistoryTool, Recording};
+use super::super::transcript::{Checkpoint, Reading, read};
+use super::super::upload::Ended;
+use super::beginning;
+use super::upload::{ActivityUpload, Batch};
+use crate::protocol::{HistoryTool, Recording};
 use crate::test_support::Sandbox;
 
 const RECORDED: &str = concat!(
@@ -68,14 +72,15 @@ fn facts_from(
     until: Option<u64>,
 ) -> (Vec<Value>, Checkpoint) {
     let mut facts = Vec::new();
-    let end = read_with_activity(
+    let end = read(
         file,
         from,
         until,
         || false,
-        |_| Ok(()),
-        |fact, _: &ActivityPosition| {
-            facts.push(fact);
+        |reading| {
+            if let Reading::Activity { row, .. } = reading {
+                facts.push(row);
+            }
             Ok(())
         },
     )
@@ -135,5 +140,75 @@ fn stopping_after_any_row_and_saving_the_checkpoint_changes_nothing() {
             assert_eq!(facts, whole);
             assert_eq!(resumed.activity, end.activity);
         }
+    }
+}
+
+fn uploaded(upload: ActivityUpload) -> (Vec<Batch>, Ended) {
+    let (sizes, requested) = mpsc::channel(1);
+    let (sender, mut received) = mpsc::channel(1);
+    let reading =
+        std::thread::spawn(move || upload.read_batches(|| false, requested, sender).unwrap());
+    let mut batches = Vec::new();
+
+    loop {
+        let _ = sizes.blocking_send(600);
+        let Some(batch) = received.blocking_recv() else {
+            return (batches, reading.join().unwrap().0);
+        };
+        batches.push(batch);
+    }
+}
+
+#[test]
+fn an_upload_resumed_after_any_batch_sends_exactly_the_rest() {
+    let home = Sandbox::new();
+
+    for tool in TOOLS {
+        let file = file(tool, &home);
+        let start = Checkpoint::start(tool);
+        let (facts, end) = facts_from(&file, &start, None);
+        let upload = |from: &Checkpoint, resume| {
+            uploaded(ActivityUpload {
+                file: file.clone(),
+                from: from.clone(),
+                resume,
+                end: end.clone(),
+            })
+        };
+        let (batches, ended) = upload(&start, beginning());
+        let rows = |batches: &[Batch]| -> Vec<Value> {
+            batches
+                .iter()
+                .flat_map(|batch| batch.rows.clone())
+                .collect()
+        };
+        let mut sent = &start;
+
+        assert_eq!(ended, Ended::Complete);
+        assert!(batches.len() > 1);
+        assert_eq!(rows(&batches), facts);
+        assert_eq!(
+            batches.last().unwrap().to,
+            end.activity.as_ref().unwrap().position
+        );
+
+        for (index, batch) in batches.iter().enumerate() {
+            sent = batch.checkpoint.as_ref().unwrap_or(sent);
+
+            for from in [sent, &start] {
+                let (rest, ended) = upload(from, batch.to.clone());
+
+                assert_eq!(ended, Ended::Complete);
+                assert_eq!(rows(&rest), rows(&batches[index + 1..]));
+            }
+        }
+
+        let mut elsewhere = batches[0].to.clone();
+
+        elsewhere.chain = "0".repeat(32);
+
+        let (none, ended) = upload(&start, elsewhere);
+
+        assert_eq!((none.len(), ended), (0, Ended::Diverged));
     }
 }

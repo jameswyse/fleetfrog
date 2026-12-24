@@ -23,6 +23,22 @@ pub struct Stored {
     pub pieces: u64,
     pub chain: String,
     pub target: u64,
+    pub activity: Activity,
+}
+
+#[derive(Clone)]
+pub struct Activity {
+    pub position: Value,
+    pub rows: Vec<Value>,
+}
+
+impl Default for Activity {
+    fn default() -> Self {
+        Self {
+            position: json!({"reader":0,"events":0,"rows":0,"chain":""}),
+            rows: Vec::new(),
+        }
+    }
 }
 
 impl Stored {
@@ -69,7 +85,11 @@ pub struct State {
     pub counts: Value,
     pub positions_answers: VecDeque<Answer>,
     pub batch_answers: VecDeque<Option<Answer>>,
+    pub takes_activity: bool,
+    pub activity: Vec<Value>,
+    pub activity_answers: VecDeque<Option<Answer>>,
     pub connections: usize,
+    pub bytes_per_second: Option<u64>,
     pub configuration: Value,
 }
 
@@ -105,7 +125,49 @@ impl State {
                     .map_or(json!({"pieces":0,"chain":""}), Stored::position)
             })
             .collect();
-        Answer::Reply(json!({"_tag":"Positions","positions":positions}))
+        let mut reply = json!({"_tag":"Positions","positions":positions});
+        if self.takes_activity {
+            reply["activity"] = sessions
+                .iter()
+                .map(|recording| {
+                    let key = payload_key(&payload["tool"], recording);
+                    let stored = self.stored.get(&key).cloned().unwrap_or_default();
+                    (!self.held.contains(&key)).then_some(stored.activity.position)
+                })
+                .collect();
+        }
+        Answer::Reply(reply)
+    }
+
+    fn save_activity(&mut self, request: &Value) -> Answer {
+        assert!(self.takes_activity);
+        assert!(request.to_string().len() <= 240 * 1024);
+        self.activity.push(request.clone());
+        if let Some(Some(answer)) = self.activity_answers.pop_front() {
+            return answer;
+        }
+        let stored = self
+            .stored
+            .entry(payload_key(&request["tool"], request))
+            .or_default();
+        if stored.position() != request["transcript"] {
+            return Answer::Reply(json!({"_tag":"Held"}));
+        }
+        let (from, to) = (&request["from"], &request["to"]);
+        let rows = request["rows"].as_array().unwrap();
+        assert_eq!(
+            to["rows"].as_u64().unwrap() - from["rows"].as_u64().unwrap(),
+            rows.len() as u64
+        );
+        let starts_again = from["rows"] == 0;
+        if starts_again {
+            stored.activity = Activity::default();
+        }
+        if starts_again || stored.activity.position == *from {
+            stored.activity.rows.extend(rows.iter().cloned());
+            stored.activity.position = to.clone();
+        }
+        Answer::Reply(json!({"_tag":"Position","position":stored.activity.position}))
     }
 
     fn append(&mut self, batch: &Value) -> Answer {
@@ -158,6 +220,7 @@ impl State {
         match tag {
             "HistoryPositions" => self.positions(payload),
             "HistoryBatch" => self.append(payload),
+            "HistoryActivity" => self.save_activity(payload),
             "Report" => {
                 self.reports.push(payload["report"].clone());
                 Answer::Reply(Value::Null)
@@ -430,6 +493,10 @@ async fn serve(
         let Some(Ok(Message::Text(text))) = frame else {
             return;
         };
+        let speed = state.lock().unwrap().bytes_per_second;
+        if let Some(speed) = speed {
+            tokio::time::sleep(Duration::from_millis(text.len() as u64 * 1000 / speed)).await;
+        }
         let request: Value = serde_json::from_str(&text).unwrap();
         let reply = match request["_tag"].as_str().unwrap() {
             "Ping" => json!({"_tag":"Pong"}),

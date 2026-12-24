@@ -1077,7 +1077,7 @@ pub struct HistoryPosition {
     pub chain: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ActivityPosition {
     pub reader: u32,
     pub events: u64,

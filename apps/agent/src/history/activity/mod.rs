@@ -4,6 +4,7 @@ pub(super) mod deepseek;
 #[cfg(test)]
 mod examples;
 pub(super) mod grok;
+pub(super) mod upload;
 
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
@@ -339,6 +340,15 @@ enum Reader {
     GrokBuild,
 }
 
+pub fn beginning() -> ActivityPosition {
+    ActivityPosition {
+        reader: READER,
+        events: 0,
+        rows: 0,
+        chain: String::new(),
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Progress {
     pub position: ActivityPosition,
@@ -348,12 +358,7 @@ pub struct Progress {
 impl Progress {
     pub(super) fn start(tool: HistoryTool) -> Self {
         Self {
-            position: ActivityPosition {
-                reader: READER,
-                events: 0,
-                rows: 0,
-                chain: String::new(),
-            },
+            position: beginning(),
             reader: match tool {
                 HistoryTool::Codex => Reader::Codex(Default::default()),
                 HistoryTool::ClaudeCode => Reader::ClaudeCode(Default::default()),

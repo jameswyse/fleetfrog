@@ -9,12 +9,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::activity::{self, Emitted};
+use super::long_rows::LongRow;
 use super::sources::SessionFile;
 use super::{claude, codex, deepseek, grok};
 use crate::protocol::{ActivityPosition, HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
-const MAX_LINE: u64 = 64 * 1024 * 1024;
+const LONG_LINE: u64 = 8 * 1024 * 1024;
 const MAX_EVENT: usize = 64 * 1024 * 1024;
 const PIECE_BYTES: usize = 4096;
 const TAIL_BYTES: u64 = 64 * 1024;
@@ -59,16 +60,18 @@ fn open_file(path: &str) -> io::Result<File> {
 
 pub(super) fn open(path: &str, offset: u64) -> io::Result<BufReader<Box<dyn Read>>> {
     let mut file = open_file(path)?;
-
-    file.seek(SeekFrom::Start(offset))?;
-
-    let input: Box<dyn Read> = match Path::new(path).extension().and_then(|s| s.to_str()) {
+    let mut input: Box<dyn Read> = match Path::new(path).extension().and_then(|s| s.to_str()) {
         Some("gz") => Box::new(flate2::read::MultiGzDecoder::new(file)),
         Some("zst" | "zstd") => Box::new(Zstd(
             StreamingDecoder::new(BufReader::new(file)).map_err(|_| io::ErrorKind::InvalidData)?,
         )),
-        _ => Box::new(file),
+        _ => {
+            file.seek(SeekFrom::Start(offset))?;
+            return Ok(BufReader::with_capacity(64 * 1024, Box::new(file)));
+        }
     };
+
+    io::copy(&mut input.by_ref().take(offset), &mut io::sink())?;
 
     Ok(BufReader::with_capacity(64 * 1024, input))
 }
@@ -82,25 +85,43 @@ pub(super) fn read_line(
     input: &mut impl BufRead,
     buffer: &mut Vec<u8>,
 ) -> io::Result<Option<Line>> {
-    let mut length = 0;
+    buffer.clear();
+
+    let mut length = input.take(LONG_LINE).read_until(b'\n', buffer)? as u64;
+
+    if buffer.last() == Some(&b'\n') {
+        let row = serde_json::from_slice(buffer).ok();
+
+        return Ok(Some(Line { length, row }));
+    }
+    if length < LONG_LINE {
+        return Ok(None);
+    }
+
+    let mut long = LongRow::default();
+
+    long.push(&std::mem::take(buffer));
 
     loop {
-        buffer.clear();
+        let available = input.fill_buf()?;
 
-        let read = input.take(MAX_LINE).read_until(b'\n', buffer)? as u64;
-
-        length += read;
-
-        if buffer.last() == Some(&b'\n') {
-            let row = (length <= MAX_LINE)
-                .then(|| serde_json::from_slice(buffer).ok())
-                .flatten();
-
-            return Ok(Some(Line { length, row }));
+        if available.is_empty() {
+            return Ok(None);
         }
 
-        if read < MAX_LINE {
-            return Ok(None);
+        let end = available.iter().position(|&byte| byte == b'\n');
+        let used = end.map_or(available.len(), |end| end + 1);
+
+        long.push(&available[..used]);
+        input.consume(used);
+        length += used as u64;
+
+        if end.is_some() {
+            let row = long
+                .finish()
+                .and_then(|row| serde_json::from_slice(&row).ok());
+
+            return Ok(Some(Line { length, row }));
         }
     }
 }
@@ -138,6 +159,19 @@ impl Checkpoint {
             },
             tail: String::new(),
             activity: Some(activity::Progress::start(tool)),
+        }
+    }
+
+    pub fn without_activity(self) -> Self {
+        Self {
+            activity: None,
+            ..self
+        }
+    }
+
+    fn cover_events(&mut self) {
+        if let Some(activity) = &mut self.activity {
+            activity.position.events = self.events;
         }
     }
 
@@ -203,14 +237,23 @@ pub struct Piece<'a> {
     pub after: &'a HistoryPosition,
 }
 
+pub enum Reading<'a> {
+    Piece(Piece<'a>),
+    Activity {
+        row: Value,
+        after: &'a ActivityPosition,
+    },
+    RowEnd(&'a Checkpoint),
+}
+
 struct Events<'a, V> {
     count: &'a mut u64,
     position: &'a mut HistoryPosition,
-    emitted: Emitted,
-    visit: V,
+    emitted: &'a mut Emitted,
+    visit: &'a mut V,
 }
 
-impl<V: FnMut(Piece<'_>) -> io::Result<()>> Events<'_, V> {
+impl<V: FnMut(Reading<'_>) -> io::Result<()>> Events<'_, V> {
     fn emit(&mut self, event: &Value) -> io::Result<()> {
         let text = encode(event);
         let mut remaining = text.as_str();
@@ -224,11 +267,11 @@ impl<V: FnMut(Piece<'_>) -> io::Result<()>> Events<'_, V> {
             let before = self.position.clone();
 
             self.position.advance(piece);
-            (self.visit)(Piece {
+            (self.visit)(Reading::Piece(Piece {
                 text: piece,
                 before: &before,
                 after: self.position,
-            })?;
+            }))?;
             remaining = rest;
         }
 
@@ -236,52 +279,47 @@ impl<V: FnMut(Piece<'_>) -> io::Result<()>> Events<'_, V> {
     }
 }
 
+fn record_activity(
+    facts: &mut Vec<Value>,
+    emitted: &Emitted,
+    activity: &mut activity::Progress,
+    visit: &mut impl FnMut(Reading<'_>) -> io::Result<()>,
+) -> io::Result<()> {
+    for row in facts
+        .drain(..)
+        .filter_map(|fact| activity::unless_implied(fact, emitted))
+    {
+        activity.advance(&row);
+        visit(Reading::Activity {
+            row,
+            after: &activity.position,
+        })?;
+    }
+
+    Ok(())
+}
+
 pub fn read(
     file: &SessionFile,
     from: &Checkpoint,
     until: Option<u64>,
     stopped: impl Fn() -> bool,
-    visit: impl FnMut(Piece<'_>) -> io::Result<()>,
-) -> io::Result<Checkpoint> {
-    read_with_activity(file, from, until, stopped, visit, |_, _| Ok(()))
-}
-
-pub fn read_with_activity(
-    file: &SessionFile,
-    from: &Checkpoint,
-    until: Option<u64>,
-    stopped: impl Fn() -> bool,
-    visit: impl FnMut(Piece<'_>) -> io::Result<()>,
-    mut note: impl FnMut(Value, &ActivityPosition) -> io::Result<()>,
+    mut visit: impl FnMut(Reading<'_>) -> io::Result<()>,
 ) -> io::Result<Checkpoint> {
     let mut input = open(&file.path, from.offset)?;
     let mut buffer = Vec::new();
     let mut end = from.clone();
     let main = file.key.recording.subagent.is_none();
-    let mut activity = end.activity.take().filter(activity::Progress::is_current);
     let mut facts = Vec::new();
-    let mut record =
-        |facts: &mut Vec<Value>, emitted: &Emitted, activity: &mut activity::Progress| {
-            facts
-                .drain(..)
-                .filter_map(|fact| activity::unless_implied(fact, emitted))
-                .try_for_each(|fact| {
-                    activity.advance(&fact);
-                    note(fact, &activity.position)
-                })
-        };
-    let mut events = Events {
-        count: &mut end.events,
-        position: &mut end.position,
-        emitted: Emitted::default(),
-        visit,
-    };
+    let mut emitted = Emitted::default();
     let mut grok = file.grok.as_deref().map(|session| {
         (
             grok::Transcript::new(session),
             activity::grok::Reader::new(session),
         )
     });
+
+    end.activity = end.activity.filter(activity::Progress::is_current);
 
     while until.is_none_or(|until| end.offset < until) {
         if stopped() {
@@ -294,8 +332,14 @@ pub fn read_with_activity(
         let row = line.row.as_ref();
 
         end.offset += line.length;
-        events.emitted.begin(*events.count);
+        emitted.begin(end.events);
 
+        let mut events = Events {
+            count: &mut end.events,
+            position: &mut end.position,
+            emitted: &mut emitted,
+            visit: &mut visit,
+        };
         let mut emit = |event: Value| events.emit(&event);
 
         match &mut end.transcript {
@@ -307,30 +351,39 @@ pub fn read_with_activity(
             Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
         }
 
-        if let (Some(row), Some(activity)) = (row, &mut activity) {
+        if let (Some(row), Some(activity)) = (row, &mut end.activity) {
             if let Some((_, reader)) = &mut grok {
-                reader.visit(row, &events.emitted);
+                reader.visit(row, &emitted);
             }
-            activity.visit(row, main, &events.emitted, &mut facts);
-            record(&mut facts, &events.emitted, activity)?;
+            activity.visit(row, main, &emitted, &mut facts);
+            record_activity(&mut facts, &emitted, activity, &mut visit)?;
+        }
+
+        if grok.is_none() {
+            end.cover_events();
+            visit(Reading::RowEnd(&end))?;
         }
     }
 
     if let Some((transcript, reader)) = grok {
-        end.transcript = Transcript::GrokBuild(transcript.finish(|event| events.emit(&event))?);
+        let mut events = Events {
+            count: &mut end.events,
+            position: &mut end.position,
+            emitted: &mut emitted,
+            visit: &mut visit,
+        };
+        let fingerprint = transcript.finish(|event| events.emit(&event))?;
 
-        activity = activity.filter(|_| reader.finish(&mut facts).is_ok());
-        if let Some(activity) = &mut activity {
-            record(&mut facts, &events.emitted, activity)?;
+        end.transcript = Transcript::GrokBuild(fingerprint);
+        end.activity = end.activity.filter(|_| reader.finish(&mut facts).is_ok());
+
+        if let Some(activity) = &mut end.activity {
+            record_activity(&mut facts, &emitted, activity, &mut visit)?;
         }
     } else if !file.is_compressed() {
         end.tail = read_tail(&file.path, end.offset)?;
     }
 
-    if let Some(activity) = &mut activity {
-        activity.position.events = end.events;
-    }
-
-    end.activity = activity;
+    end.cover_events();
     Ok(end)
 }
