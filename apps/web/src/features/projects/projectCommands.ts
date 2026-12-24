@@ -1,7 +1,8 @@
-import { Effect, Function, Predicate, Queue, Schedule, Schema, Stream } from "effect";
+import { Effect, Function, Predicate, Schedule, Schema, Stream } from "effect";
 import { Command, Query } from "effect/ui";
 
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { tabVisible } from "#/rpc/tabVisible.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { ProjectReceipt } from "@fleetfrog/protocol/projects";
@@ -10,19 +11,6 @@ import { Message, Snapshot, ProjectWrite } from "./directoryModel.ts";
 import { nextLink } from "./projectEdits.ts";
 
 import type { OwnerConnection } from "#/rpc/OwnerClient.ts";
-
-const tabVisible = Stream.callback<boolean>(
-  Effect.fnUntraced(function* (queue) {
-    const visibility = yield* Query.Visibility;
-
-    yield* Effect.acquireRelease(
-      Effect.sync(() => visibility.subscribe((visible) => Queue.offerUnsafe(queue, visible))),
-      (unsubscribe) => Effect.sync(unsubscribe),
-    );
-
-    yield* Queue.offer(queue, visibility.get());
-  }),
-);
 
 export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/watch", {
   args: { owner: Schema.String },
