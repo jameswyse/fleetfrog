@@ -209,6 +209,7 @@ const serveTailnet = Effect.gen(function* () {
         status: response.statusCode,
         userId: session._tag === "SignedIn" ? session.user.id : null,
         startedSession: response.headers["set-cookie"] !== undefined,
+        tailscaleLogin: session._tag === "SignedIn" ? session.tailscaleLogin : undefined,
       };
     });
 });
@@ -764,6 +765,7 @@ test(
         status: 200,
         userId: admin.id,
         startedSession: false,
+        tailscaleLogin: "ada@example.com",
       });
       assert.match(yield* users.find(providerAccount), { role: "user", tailscaleLogin: null });
       assert.match(yield* asTailnet("ada@example.com"), { status: 200, userId: admin.id });
@@ -801,17 +803,18 @@ test(
 
       yield* auth.update((current) => ({ ...current, passwords: true, tailscale: true }));
       const other = yield* asTailnet("ada@example.com");
-      yield* auth.update((current) => ({ ...current, tailscale: false }));
+      const cookie = `${sessions.cookie}=${yield* sessions.start(admin.id)}`;
 
+      assert.match(
+        yield* asTailnet("ada@example.com", { change: { _tag: "DisableTailscale" }, cookie }),
+        { status: 200, userId: admin.id, tailscaleLogin: "ada@example.com" },
+      );
       assert.deepEqual(
-        yield* asTailnet("ada@example.com", {
-          change: { _tag: "EnableTailscale" },
-          cookie: `${sessions.cookie}=${yield* sessions.start(admin.id)}`,
-        }),
+        yield* asTailnet("ada@example.com", { change: { _tag: "EnableTailscale" }, cookie }),
         {
           status: 409,
           refusal:
-            "The FleetFrog user ada@example.com already signs in with your Tailscale login. Turn on Tailscale sign-in from that account, or delete it under Users if you don't need it.",
+            "The FleetFrog user ada@example.com already signs in with your Tailscale login. Turn on Tailscale sign-in as that user, who needs to be an admin, or delete them under Users if you don't need them.",
         },
       );
       assert.equal((yield* auth.current).tailscale, false);

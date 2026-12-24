@@ -30,6 +30,7 @@ const settings = {
 const confirmation = {
   settings: { ...settings, tailscale: true },
   method: "DisablePasswords",
+  tailscaleLogin: null,
 } as const;
 
 test("cancelling a method change clears the pending confirmation", () => {
@@ -173,6 +174,39 @@ const signedIn = Session.cases.SignedIn.make({
   repositoryLayout: unsavedRepositoryLayout,
   methods: { passwords: true, provider: null, tailscale: null },
 });
+
+test(
+  "turning on Tailscale names the login that will be linked",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, requests, write } = yield* testDashboard;
+
+      const play = yield* HtmlPlay.make(AuthenticationSettings, {
+        route: AppRoute.Authentication(),
+      }).pipe(
+        Effect.provide([
+          TestHost.layer(),
+          Layer.mock(SessionService, {}),
+          Layer.mock(Hub, hub),
+          LiveFleet.toLayer(() => Stream.never),
+          CurrentSession.toLayer(() =>
+            Stream.make({ ...signedIn, tailscaleLogin: "ada@example.com" }),
+          ),
+        ]),
+      );
+
+      const auth = yield* Queue.take(requests);
+      yield* write({
+        _tag: "Chunk",
+        clientId: 0,
+        requestId: auth.id,
+        values: [{ ...settings, tailscaleAvailable: true }],
+      });
+      yield* play.click(HtmlLocator.role("switch", { name: "Tailscale" }));
+      assert(play.root.query(Locator.text("Tailscale login ada@example.com will be linked")));
+    }),
+  ),
+);
 
 const tailnet = Session.cases.SignedIn.make({
   ...signedIn,

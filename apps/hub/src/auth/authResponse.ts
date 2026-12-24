@@ -79,7 +79,7 @@ export function authResponse<R>(
       TailscaleLoginTaken: ({ email }) =>
         Effect.succeed(
           refuse(
-            `The FleetFrog user ${email} already signs in with your Tailscale login. Turn on Tailscale sign-in from that account, or delete it under Users if you don't need it.`,
+            `The FleetFrog user ${email} already signs in with your Tailscale login. Turn on Tailscale sign-in as that user, who needs to be an admin, or delete them under Users if you don't need them.`,
           ),
         ),
       LinkedToAnotherTailscaleLogin: ({ login }) =>
@@ -123,12 +123,13 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
   }
 
   const { passwords, provider, tailscale } = yield* auth.methods;
+  const identity = Option.getOrNull(tailscaleIdentity(request));
 
   const methods: SignInMethods = {
     passwords,
     provider:
       provider && oidc !== null ? { name: oidc.providerName, icon: icon?.id ?? null } : null,
-    tailscale: tailscale ? { identity: Option.getOrNull(tailscaleIdentity(request)) } : null,
+    tailscale: tailscale ? { identity } : null,
   };
 
   if (userId === null) {
@@ -141,6 +142,7 @@ const describeSession = Effect.fnUntraced(function* (userId: UserId | null) {
 
   return Session.cases.SignedIn.make({
     methods,
+    ...(identity !== null && { tailscaleLogin: identity.login }),
     user,
     preferences: yield* preferences.get(userId),
     repositoryLayout: yield* repositoryLayouts.get(userId),
