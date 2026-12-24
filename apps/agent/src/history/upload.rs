@@ -6,13 +6,25 @@ use super::sources::SessionFile;
 use super::transcript::{Checkpoint, Reading, read};
 use crate::protocol::HistoryPosition;
 
-const BATCH_PIECES: usize = 64;
+pub const LARGEST_PLAIN_BATCH: BatchLimit = BatchLimit {
+    bytes: 224 * 1024,
+    pieces: 64,
+};
+pub const LARGEST_BATCH: BatchLimit = BatchLimit {
+    bytes: 960 * 1024,
+    pieces: 2048,
+};
+
+#[derive(Clone, Copy)]
+pub struct BatchLimit {
+    pub bytes: usize,
+    pub pieces: usize,
+}
 
 pub struct Batch {
     pub start: HistoryPosition,
     pub end: HistoryPosition,
     pub pieces: Vec<String>,
-    pub bytes: usize,
     pub checkpoint: Option<Checkpoint>,
 }
 
@@ -34,11 +46,12 @@ impl Upload {
     pub fn read_batches(
         self,
         stopped: impl Fn() -> bool,
-        mut sizes: mpsc::Receiver<usize>,
+        mut limits: mpsc::Receiver<BatchLimit>,
         batches: mpsc::Sender<Batch>,
     ) -> io::Result<Ended> {
         let mut batch: Option<Batch> = None;
-        let mut size = 0;
+        let mut limit = LARGEST_PLAIN_BATCH;
+        let mut bytes = 0;
         let mut diverged = false;
         let send = |batch| {
             batches
@@ -67,21 +80,21 @@ impl Upload {
 
             let encoded = serde_json::to_string(piece.text)?.len() + 1;
 
-            if let Some(full) = batch
-                .take_if(|batch| batch.bytes + encoded > size || batch.pieces.len() == BATCH_PIECES)
-            {
+            if let Some(full) = batch.take_if(|batch| {
+                bytes + encoded > limit.bytes || batch.pieces.len() == limit.pieces
+            }) {
                 send(full)?;
             }
 
             let batch = match &mut batch {
                 Some(batch) => batch,
                 None => {
-                    size = sizes.blocking_recv().ok_or(io::ErrorKind::BrokenPipe)?;
+                    limit = limits.blocking_recv().ok_or(io::ErrorKind::BrokenPipe)?;
+                    bytes = 0;
                     batch.insert(Batch {
                         start: piece.before.clone(),
                         end: piece.before.clone(),
                         pieces: Vec::new(),
-                        bytes: 0,
                         checkpoint: None,
                     })
                 }
@@ -89,7 +102,7 @@ impl Upload {
 
             batch.pieces.push(piece.text.to_owned());
             batch.end.clone_from(piece.after);
-            batch.bytes += encoded;
+            bytes += encoded;
             Ok(())
         };
         let read = read(
@@ -117,8 +130,6 @@ impl Upload {
 mod tests {
     use std::io::Write;
 
-    use ruzstd::encoding::{CompressionLevel, compress_to_vec};
-
     use super::*;
     use crate::history::sources::session_file;
     use crate::protocol::{HistoryTool, Recording};
@@ -136,7 +147,10 @@ mod tests {
         let mut batches = Vec::new();
 
         loop {
-            let _ = sizes.blocking_send(600);
+            let _ = sizes.blocking_send(BatchLimit {
+                bytes: 600,
+                pieces: 64,
+            });
             let Some(batch) = received.blocking_recv() else {
                 return (batches, reading.join().unwrap());
             };
@@ -152,7 +166,7 @@ mod tests {
             gzip.write_all(text.as_bytes()).unwrap();
             gzip.finish().unwrap()
         };
-        let zstd = |text: &str| compress_to_vec(text.as_bytes(), CompressionLevel::Fastest);
+        let zstd = |text: &str| zstd::encode_all(text.as_bytes(), 0).unwrap();
         let long = CODEX.replace("failed Result_50%", &"kiwi 🥝 ".repeat(2000));
 
         for (name, tool, contents) in [

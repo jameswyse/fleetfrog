@@ -4,6 +4,7 @@
 //! connection.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -27,6 +28,8 @@ const SILENCE_LIMIT: Duration = Duration::from_secs(45);
 /// As long as Effect's WebSocket waits for the hub to accept the connection.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
+const SMALLEST_COMPRESSED: usize = 1024;
+const COMPRESSION_LEVEL: i32 = 3;
 
 #[derive(Debug, Clone)]
 pub enum RpcError {
@@ -52,6 +55,12 @@ impl std::fmt::Display for RpcError {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Sent {
+    pub message_bytes: usize,
+    pub wire_bytes: usize,
+}
+
 /// An item of a streamed response.
 pub enum StreamItem {
     Value(Value),
@@ -65,7 +74,6 @@ enum Pending {
 
 #[derive(Default)]
 struct State {
-    next_id: u64,
     pending: HashMap<u64, Pending>,
     closed: bool,
 }
@@ -73,6 +81,8 @@ struct State {
 pub struct HubClient {
     outgoing: mpsc::UnboundedSender<Message>,
     state: Arc<Mutex<State>>,
+    next_id: AtomicU64,
+    decompressed_limit: AtomicUsize,
     /// Cancelled once the socket drops.
     pub dropped: Cancel,
     pub stop_retries: Cancel,
@@ -191,6 +201,16 @@ impl State {
             }
             _ => None,
         }
+    }
+}
+
+fn frame(message: String, decompressed_limit: usize) -> Message {
+    if (SMALLEST_COMPRESSED..=decompressed_limit).contains(&message.len())
+        && let Ok(compressed) = zstd::bulk::compress(message.as_bytes(), COMPRESSION_LEVEL)
+    {
+        Message::binary(compressed)
+    } else {
+        Message::text(message)
     }
 }
 
@@ -333,33 +353,73 @@ impl HubClient {
         Ok(HubClient {
             outgoing,
             state,
+            next_id: AtomicU64::new(0),
+            decompressed_limit: AtomicUsize::new(0),
             stop_retries: dropped.child(),
             dropped,
             tasks: Mutex::new(vec![pinger, writer, reader]),
         })
     }
 
-    fn send_request(&self, request: &AgentRequest, pending: Pending) -> Result<(), RpcError> {
+    pub fn compress_up_to(&self, decompressed_limit: Option<usize>) {
+        self.decompressed_limit
+            .store(decompressed_limit.unwrap_or(0), Ordering::Relaxed);
+    }
+
+    pub fn compresses(&self) -> bool {
+        self.decompressed_limit() > 0
+    }
+
+    fn decompressed_limit(&self) -> usize {
+        self.decompressed_limit.load(Ordering::Relaxed)
+    }
+
+    fn next_message(&self, request: &AgentRequest) -> (u64, String) {
+        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
+
+        (id, request.message(id).to_string())
+    }
+
+    fn send(&self, id: u64, frame: Message, pending: Pending) -> Result<(), RpcError> {
         let mut state = self.state.lock().unwrap();
 
         if state.closed {
             return Err(RpcError::Disconnected);
         }
 
-        let id = state.next_id;
-        let request = request.message(id);
-
-        state.next_id += 1;
         state.pending.insert(id, pending);
         self.outgoing
-            .send(Message::text(request.to_string()))
+            .send(frame)
             .map_err(|_| RpcError::Disconnected)
     }
 
-    async fn call_once(&self, request: &AgentRequest) -> Result<Value, RpcError> {
+    async fn reply_to(&self, id: u64, frame: Message) -> Result<Value, RpcError> {
         let (reply, result) = oneshot::channel();
-        self.send_request(request, Pending::Call(reply))?;
+
+        self.send(id, frame, Pending::Call(reply))?;
         result.await.unwrap_or(Err(RpcError::Disconnected))
+    }
+
+    async fn call_once(&self, request: &AgentRequest) -> Result<Value, RpcError> {
+        let (id, message) = self.next_message(request);
+
+        self.reply_to(id, frame(message, self.decompressed_limit()))
+            .await
+    }
+
+    pub async fn upload(&self, request: &AgentRequest) -> Result<(Value, Sent), RpcError> {
+        let (id, message) = self.next_message(request);
+        let message_bytes = message.len();
+        let limit = self.decompressed_limit();
+        let frame = tokio::task::spawn_blocking(move || frame(message, limit))
+            .await
+            .map_err(|_| RpcError::Disconnected)?;
+        let sent = Sent {
+            message_bytes,
+            wire_bytes: frame.len(),
+        };
+
+        self.reply_to(id, frame).await.map(|value| (value, sent))
     }
 
     /// Sends a request and waits for its result.
@@ -401,8 +461,13 @@ impl HubClient {
         request: AgentRequest,
     ) -> Result<mpsc::UnboundedReceiver<StreamItem>, RpcError> {
         let (items, received) = mpsc::unbounded_channel();
+        let (id, message) = self.next_message(&request);
 
-        self.send_request(&request, Pending::Stream(items))?;
+        self.send(
+            id,
+            frame(message, self.decompressed_limit()),
+            Pending::Stream(items),
+        )?;
 
         Ok(received)
     }
@@ -451,6 +516,137 @@ mod tests {
         assert!(!client.dropped.is_cancelled());
         client.close().await;
         hub.await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn compresses_only_what_the_hub_says_it_can_read() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = AgentConfig {
+            agent_url: format!("ws://{}", listener.local_addr().unwrap()),
+            machine_id: "test".into(),
+            token: "test".into(),
+            certificate_pem: None,
+        };
+        let hub = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let mut kinds = Vec::new();
+
+            while let Some(Ok(frame)) = socket.next().await {
+                let text = match &frame {
+                    Message::Text(text) => text.to_string(),
+                    Message::Binary(compressed) => {
+                        String::from_utf8(zstd::bulk::decompress(compressed, 8000).unwrap())
+                            .unwrap()
+                    }
+                    _ => continue,
+                };
+                let request: Value = serde_json::from_str(&text).unwrap();
+                kinds.push(frame.is_binary());
+                let reply =
+                    json!({"_tag":"Exit","requestId":request["id"],"exit":{"_tag":"Success"}});
+                socket.send(Message::text(reply.to_string())).await.unwrap();
+            }
+            kinds
+        });
+        let client = HubClient::connect(&config).await.unwrap();
+
+        for (limit, length) in [
+            (None, 5000),
+            (Some(8000), 10),
+            (Some(8000), 5000),
+            (Some(8000), 9000),
+        ] {
+            client.compress_up_to(limit);
+            client
+                .call(AgentRequest::ReportAction {
+                    run_id: "x".repeat(length),
+                    update: ActionUpdate::Started,
+                })
+                .await
+                .unwrap();
+        }
+        client.close().await;
+        assert_eq!(hub.await.unwrap(), [false, false, true, false]);
+    }
+
+    async fn connected_to_an_answering_hub() -> (HubClient, mpsc::UnboundedReceiver<usize>) {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = AgentConfig {
+            agent_url: format!("ws://{}", listener.local_addr().unwrap()),
+            machine_id: "test".into(),
+            token: "test".into(),
+            certificate_pem: None,
+        };
+        let (received, lengths) = mpsc::unbounded_channel();
+        tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+
+            while let Some(Ok(frame)) = socket.next().await {
+                let text = match frame {
+                    Message::Text(text) => text.as_bytes().to_vec(),
+                    Message::Binary(compressed) => {
+                        zstd::bulk::decompress(&compressed, 2_000_000).unwrap()
+                    }
+                    _ => continue,
+                };
+                let request: Value = serde_json::from_slice(&text).unwrap();
+                let reply =
+                    json!({"_tag":"Exit","requestId":request["id"],"exit":{"_tag":"Success"}});
+                let _ = received.send(text.len());
+                let _ = socket.send(Message::text(reply.to_string())).await;
+            }
+        });
+        let client = HubClient::connect(&config).await.unwrap();
+        client.compress_up_to(Some(2_000_000));
+        (client, lengths)
+    }
+
+    fn report(length: usize) -> AgentRequest {
+        AgentRequest::ReportAction {
+            run_id: "mango".repeat(length / 5),
+            update: ActionUpdate::Started,
+        }
+    }
+
+    #[tokio::test]
+    async fn reports_reach_the_hub_in_the_order_they_were_made() {
+        let (client, mut lengths) = connected_to_an_answering_hub().await;
+        let (older, newer) = tokio::join!(client.call(report(500_000)), client.call(report(10)));
+
+        older.unwrap();
+        newer.unwrap();
+        assert!(lengths.recv().await.unwrap() > 500_000);
+        assert!(lengths.recv().await.unwrap() < 1000);
+    }
+
+    #[test]
+    fn compressing_an_upload_holds_up_nothing_else() {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .max_blocking_threads(1)
+            .build()
+            .unwrap();
+
+        runtime.block_on(async {
+            let (client, mut lengths) = connected_to_an_answering_hub().await;
+            let (finish, busy) = std::sync::mpsc::channel::<()>();
+            tokio::task::spawn_blocking(move || busy.recv());
+            let request = report(500_000);
+            let mut upload = std::pin::pin!(client.upload(&request));
+
+            tokio::select! {
+                biased;
+                _ = &mut upload => panic!("compressed on the connection's thread"),
+                reply = client.call(AgentRequest::Heartbeat(())) => reply.unwrap(),
+            };
+            assert!(lengths.recv().await.unwrap() < 1000);
+
+            drop(finish);
+            let (_, sent) = upload.await.unwrap();
+            assert!(sent.wire_bytes * 100 < sent.message_bytes);
+        });
     }
 
     #[tokio::test]

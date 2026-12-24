@@ -128,6 +128,7 @@ const stream = [
   tag("Configure", {
     ...configuration,
     archiveFolder: "/fixture/archive",
+    decompressedMessageLimit: 2_097_152,
   }),
   tag("Refresh"),
   tag("RefreshLimits"),

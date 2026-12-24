@@ -1,4 +1,5 @@
 import { randomUUID } from "node:crypto";
+import { zstdCompressSync } from "node:zlib";
 
 import { NodeHttpServer, NodeWS } from "@effect/platform-node";
 import { Context, DateTime, Effect, Layer, Schema } from "effect";
@@ -82,8 +83,10 @@ const ask = (socket: NodeWS.WebSocket, message: unknown) =>
       assert(Buffer.isBuffer(data));
       resume(Effect.succeed({ _tag: "Message", message: decodeMessage(data.toString()) }));
     });
-    socket.send(JSON.stringify(message));
+    socket.send(Buffer.isBuffer(message) ? message : JSON.stringify(message));
   });
+
+const compress = (message: unknown) => zstdCompressSync(JSON.stringify(message));
 
 const targetVersion = (id: number, headers: ReadonlyArray<unknown> = []) => ({
   _tag: "Request",
@@ -176,6 +179,36 @@ test(
       assert.match(yield* ask(paired, targetVersion(2)), {
         message: { exit: { _tag: "Failure", cause: [{ error: { _tag: "Unauthorised" } }] } },
       });
+    }),
+  ),
+);
+
+test(
+  "answers a compressed request, and refuses one it can't read without disturbing any agent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { address, context } = yield* startHub;
+      const { token } = yield* pairedMachine.pipe(Effect.provide(context));
+      const socket = yield* connect(address, token);
+      const other = yield* connect(address, token);
+      const answered = { message: { _tag: "Exit", exit: { _tag: "Success" } } };
+      const expanding = compress(targetVersion(1, [["padding", "x".repeat(64 * 1024 * 1024)]]));
+
+      assert(expanding.byteLength < 8 * 1024);
+      assert.match(yield* ask(socket, compress(largeRequest)), answered);
+
+      for (const unreadable of [
+        expanding,
+        compress(largeRequest).subarray(0, 60),
+        Buffer.from(JSON.stringify(targetVersion(2))),
+        Buffer.alloc(0),
+        compress([targetVersion(3), targetVersion(4)]),
+        compress({ _tag: "Ping" }),
+      ]) {
+        assert.match(yield* ask(socket, unreadable), { message: { _tag: "Defect" } });
+        assert.match(yield* ask(socket, compress(targetVersion(5))), answered);
+        assert.match(yield* ask(other, targetVersion(6)), answered);
+      }
     }),
   ),
 );

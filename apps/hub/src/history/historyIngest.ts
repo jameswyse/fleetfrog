@@ -73,7 +73,7 @@ const decodeEvent = Schema.decodeUnknownEffect(Schema.fromJsonString(Event), {
 });
 
 const maxEventBytes = 64 * 1024 * 1024;
-const maxBatchBytes = 256 * 1024;
+const maxBatchBytes = 1024 * 1024;
 const maxPieceBytes = 4096;
 
 const claimAbandoned = Effect.fnUntraced(function* (

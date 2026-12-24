@@ -854,6 +854,8 @@ pub struct Configuration {
     pub collect_sessions: Vec<HistoryTool>,
     #[serde(default = "first_limit_tools")]
     pub limit_tools: Vec<HistoryTool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub decompressed_message_limit: Option<usize>,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {

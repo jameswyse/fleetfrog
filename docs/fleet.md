@@ -23,7 +23,7 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 
 - **Overview** has charts of CPU and memory use, how full each disk is, and the machine's projects and usage.
 - **Repos** lists the repos on the machine.
-- **Settings** has its name, group, icon, purpose, features, folders and which disk to show.
+- **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page.
 
 ### Turn off what a machine doesn't need
 

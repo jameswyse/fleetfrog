@@ -37,7 +37,7 @@ use pace::Pace;
 use record::{Record, Scan};
 use sources::{SessionFile, SessionKey};
 use transcript::{Checkpoint, read};
-use upload::{Ended, Upload};
+use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
 const POLL_INTERVAL: Duration = Duration::from_secs(15);
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
@@ -251,22 +251,31 @@ impl Collector {
         serde_json::from_value(reply).ok()
     }
 
-    async fn request_at_pace<T: DeserializeOwned>(
-        &mut self,
-        request: AgentRequest,
-        bytes: usize,
-    ) -> Option<T> {
+    async fn request_at_pace<T: DeserializeOwned>(&mut self, request: AgentRequest) -> Option<T> {
         let begun = Instant::now();
 
         self.progress.pace.sending();
 
-        let reply = self.request(request).await;
+        let (reply, sent) = tokio::time::timeout(REPLY_TIMEOUT, self.client.upload(&request))
+            .await
+            .ok()?
+            .ok()?;
 
-        if reply.is_some() {
-            self.progress.pace.answered(bytes, begun.elapsed());
+        self.progress.pace.answered(sent, begun.elapsed());
+        serde_json::from_value(reply).ok()
+    }
+
+    fn batch_limit(&mut self) -> BatchLimit {
+        let limit = if self.client.compresses() {
+            LARGEST_BATCH
+        } else {
+            LARGEST_PLAIN_BATCH
+        };
+
+        BatchLimit {
+            bytes: self.progress.pace.batch_bytes().min(limit.bytes),
+            ..limit
         }
-
-        reply
     }
 
     async fn collect_once(&mut self) -> Pass {
@@ -530,7 +539,7 @@ impl Collector {
         });
 
         loop {
-            let _ = sizes.send(self.progress.pace.batch_bytes()).await;
+            let _ = sizes.send(self.batch_limit().bytes).await;
             let batch = batches.recv().await;
 
             *rereading += reading_since.elapsed();
@@ -558,7 +567,7 @@ impl Collector {
                 rows: batch.rows,
             });
 
-            match self.request_at_pace(request, batch.bytes).await {
+            match self.request_at_pace(request).await {
                 Some(HistoryActivityReply::Position { position }) if position == batch.to => {
                     self.retry_delay = FIRST_RETRY_DELAY;
                     self.deferred.clear();
@@ -841,14 +850,14 @@ impl Collector {
         let file = upload.file.clone();
         let target = upload.end.events;
         let stopping = self.client.stop_retries.clone();
-        let (sizes, requested) = mpsc::channel(1);
+        let (limits, requested) = mpsc::channel(1);
         let (sender, mut batches) = mpsc::channel(1);
         let reading = tokio::task::spawn_blocking(move || {
             upload.read_batches(|| stopping.is_cancelled(), requested, sender)
         });
 
         loop {
-            let _ = sizes.send(self.progress.pace.batch_bytes()).await;
+            let _ = limits.send(self.batch_limit()).await;
             let Some(batch) = batches.recv().await else {
                 break;
             };
@@ -876,7 +885,7 @@ impl Collector {
             };
             let starting = matches!(request, HistoryBatch::Start { .. });
             let reply = self
-                .request_at_pace(AgentRequest::HistoryBatch(request), batch.bytes)
+                .request_at_pace(AgentRequest::HistoryBatch(request))
                 .await;
 
             match reply {
