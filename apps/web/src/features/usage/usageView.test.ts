@@ -28,7 +28,7 @@ function group(
 
 function period(
   groups: ReadonlyArray<UsageGroup>,
-  changes: Partial<Pick<UsagePeriod, "from" | "to" | "by" | "series">> = {},
+  changes: Partial<Pick<UsagePeriod, "from" | "to" | "by" | "series" | "agents">> = {},
 ): UsagePeriod {
   return {
     from: "2026-03-30",
@@ -82,6 +82,17 @@ test("a provider has the same colour whichever others are shown and whoever used
   assert.deepEqual(assignColors({}, period([group("claude-code", 1)], { by: "agent" }), "tokens"), {
     "claude-code": "anthropic-1",
   });
+});
+
+test("days keep a provider's colour when nothing else was used, and one colour of their own otherwise", () => {
+  const colorOf = (agents: ReadonlyArray<string>) =>
+    chartUsage(
+      period([group("2026-03-31", 9)], { by: "day", agents: agents.map((id) => group(id, 9)) }),
+      { colors: {}, measure: "tokens" },
+    ).series[0]?.color;
+
+  assert.equal(colorOf(["claude-code"]), "anthropic-1");
+  assert.equal(colorOf(["claude-code", "codex"]), "chart-1");
 });
 
 test("models take shades of their provider's colour, wherever they ran", () => {

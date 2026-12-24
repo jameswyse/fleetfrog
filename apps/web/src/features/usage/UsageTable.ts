@@ -3,7 +3,7 @@ import { ArrowDown, ArrowUp } from "lucide";
 import { Icon } from "#/ui/Icon.ts";
 
 import { AmountFigure } from "./AmountFigure.ts";
-import { seriesPaint, totalColor } from "./seriesColors.ts";
+import { seriesPaint } from "./seriesColors.ts";
 import {
   amountText,
   columnLabels,
@@ -20,7 +20,7 @@ import {
   shortMoney,
   wholeNumber,
 } from "./usageLabels.ts";
-import { amountOf, groupKey, sortGroups, UsageMeasure } from "./usageView.ts";
+import { amountOf, dayColor, groupKey, sortGroups, UsageMeasure } from "./usageView.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -203,7 +203,10 @@ export function UsageTable<M>(
           const name = groupName(by, id, names);
           const amount = amountOf(measure, group);
           const share = all === 0 ? 0 : amount.value / all;
-          const paint = seriesPaint(by === "day" ? totalColor : (colors[groupKey(id)] ?? null));
+
+          const paint = seriesPaint(
+            by === "day" ? dayColor(period) : (colors[groupKey(id)] ?? null),
+          );
 
           const row = h.tbody
             .key(groupKey(id))

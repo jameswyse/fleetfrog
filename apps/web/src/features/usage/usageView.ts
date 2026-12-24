@@ -186,6 +186,12 @@ export function chartedColors(
   );
 }
 
+export function dayColor({ agents }: Pick<UsagePeriod, "agents">): SeriesColor {
+  const [first = totalColor] = agents.length === 1 ? colorsFor("agent", agents[0]?.id ?? null) : [];
+
+  return first;
+}
+
 const mostDailySlots = 124;
 
 export type ChartStep = "hour" | "day" | "month";
@@ -259,7 +265,7 @@ export function chartUsage(
 
   const series: ReadonlyArray<ChartSeries> =
     by === "day"
-      ? [{ color: totalColor, ids: groups.map(({ id }) => id) }]
+      ? [{ color: dayColor(period), ids: groups.map(({ id }) => id) }]
       : rest.length > 0
         ? [...charted, { color: null, ids: rest }]
         : charted;

@@ -50,8 +50,8 @@ test("a single large copy counts as change, and doesn't predict a full disk when
 
 test("a disk that was just cleaned up, or is already full, predicts nothing", () => {
   const cleaned = diskTrend(
-    backups,
-    hourly(169, (day) => (day < 7 ? 830 + 10 * day : 815)),
+    { ...backups, freeBytes: 185 * gigabyte },
+    hourly(169, (day) => 830 + 10 * day),
   );
 
   const full = diskTrend(

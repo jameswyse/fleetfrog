@@ -63,7 +63,7 @@ export function diskTrend(disk: Disk, history: ReadonlyArray<DiskReadings>): Dis
 
   const latest = DateTime.toEpochMillis(last.at);
   const days = Math.round((latest - DateTime.toEpochMillis(first.at)) / dayLength);
-  const change = last.usedBytes - first.usedBytes;
+  const change = diskUsedBytes(disk) - first.usedBytes;
   const addedBytes = Math.abs(change) < disk.totalBytes * noticeableShare ? 0 : change;
 
   return days === 0
