@@ -255,6 +255,28 @@ async fn count_local_commits(
     Ok(count)
 }
 
+/// Commits a detached HEAD holds that no branch, tag or remote has. The trash doesn't count as
+/// having them, because deleting the clone deletes its trash too.
+async fn count_detached_unpushed_commits(directory: &str) -> Result<Count, CommandFailed> {
+    let output = run_git(
+        directory,
+        &[
+            "rev-list",
+            "--count",
+            "HEAD",
+            "--not",
+            "--branches",
+            "--tags",
+            "--remotes",
+        ],
+    )
+    .await?;
+
+    output.trim().parse().map_err(|_| CommandFailed {
+        message: "Git could not count the detached commits.".into(),
+    })
+}
+
 /// Adds to each branch where its tip is: in the default branch, on a remote, or only here. A tip is
 /// on a remote exactly when no commit before it is only here.
 async fn read_branch_tips(
@@ -481,10 +503,16 @@ pub async fn read_worktree_status(
     } else {
         Vec::new()
     };
+    let head = match status.head {
+        Some(head) => head,
+        None => Head::Detached {
+            unpushed_commits: count_detached_unpushed_commits(&location.path).await?,
+        },
+    };
     let last_commit = match &status.commit {
         None => None,
         Some(sha) => match shared.tips.iter().find(|tip| tip.sha == *sha) {
-            Some(tip) if status.head != Head::Detached => Some(tip.clone()),
+            Some(tip) if !matches!(head, Head::Detached { .. }) => Some(tip.clone()),
             _ => Some(read_commit(&location.path).await?),
         },
     };
@@ -495,7 +523,7 @@ pub async fn read_worktree_status(
     } = shared;
 
     Ok(GitStatus {
-        head: status.head,
+        head,
         operation,
         last_commit,
         changed: status.changed,

@@ -27,7 +27,7 @@ pub fn pull_blocker(git: &GitStatus) -> Option<SkipReason> {
     }
 
     let upstream = match &git.head {
-        Head::Detached => return Some(SkipReason::Detached),
+        Head::Detached { .. } => return Some(SkipReason::Detached),
         Head::Unborn { .. } => return Some(SkipReason::NoCommits),
         Head::Branch { upstream: None, .. } => return Some(SkipReason::NoUpstream),
         Head::Branch {
@@ -318,7 +318,7 @@ pub async fn switch_branch(
             }
         }
 
-        let saved_commits = if status.head == Head::Detached {
+        let saved_commits = if matches!(status.head, Head::Detached { .. }) {
             keep_detached_commits(&location.path, "HEAD", context).await?
         } else {
             0
