@@ -152,7 +152,7 @@ export function unconfirmedHub(stream = Stream.make(live(fleet))) {
 }
 
 export const controlledHub = Effect.gen(function* () {
-  const { requests, write, hub: client } = yield* testDashboard;
+  const { requests, write, interrupts, hub: client } = yield* testDashboard;
   const state = yield* SubscriptionRef.make(live(fleet));
   const stream = SubscriptionRef.changes(state);
 
@@ -167,5 +167,10 @@ export const controlledHub = Effect.gen(function* () {
     Layer.mock(OwnerClient, {}),
   );
 
-  return { sent: requests, write, hub, state };
+  return { sent: requests, write, interrupts, hub, state };
 });
+
+export const takeRequest = <Request extends { readonly tag: string }>(
+  sent: Queue.Dequeue<Request>,
+  tag: Request["tag"],
+) => Queue.take(sent).pipe(Effect.repeat({ until: (request) => request.tag === tag }));

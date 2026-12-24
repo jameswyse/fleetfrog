@@ -105,22 +105,28 @@ function Marker<M>(h: Html.H<M>, places: ReadonlyArray<Place>, { guide }: { guid
     );
 }
 
+interface NewestReading {
+  readonly values: ReadonlyArray<number>;
+  readonly topSpeed: number;
+}
+
 export function ReadingChart<M>(
   h: Html.H<M>,
   options: {
     readonly history: MachineHistory;
+    readonly newest: NewestReading | null;
     readonly metric: ChartedMetric;
     readonly label: string;
     readonly cursor: number | null;
     readonly onPoint: (position: number | null) => M;
   },
 ) {
-  const { history, metric, label, cursor, onPoint } = options;
+  const { history, newest, metric, label, cursor, onPoint } = options;
   const { range } = history;
   const points = readingSeries(history, metric);
   const latest = points.at(-1);
   const pointed = cursor === null ? null : pointNear(points, cursor, range);
-  const newest = points.length - 1;
+  const lastIndex = points.length - 1;
   const [start, middle] = timeLabels[range];
 
   if (latest === undefined) {
@@ -129,12 +135,17 @@ export function ReadingChart<M>(
       .children("No readings from this time.");
   }
 
-  const scale = readingScale(
-    metric,
-    points.flatMap(({ values }) => values),
-  );
+  const drawn =
+    newest === null || newest.values.length === 0
+      ? points
+      : [...points, { at: history.until, position: 1, values: newest.values }];
 
-  const runs = unbrokenRuns(points, range);
+  const scale = readingScale(metric, [
+    ...drawn.flatMap(({ values }) => values),
+    ...(newest !== null && metric === "network" ? [newest.topSpeed] : []),
+  ]);
+
+  const runs = unbrokenRuns(drawn, range);
   const lines = latest.values.map((_, line) => placeOn(scale, line));
   const { lowest, highest } = scale;
   const filled = lines.length === 1 && lowest === 0;
@@ -193,7 +204,7 @@ export function ReadingChart<M>(
             ),
           Marker(
             h,
-            lines.map((place) => place(latest)),
+            lines.map((place) => place(drawn.at(-1) ?? latest)),
             { guide: false },
           ),
           pointed !== null &&
@@ -206,12 +217,12 @@ export function ReadingChart<M>(
             .attrs({
               type: "range",
               min: "0",
-              max: String(newest),
+              max: String(lastIndex),
               step: "1",
               "aria-label": `${label} over time`,
               "aria-valuetext": describeReading(metric, pointed ?? latest, range),
             })
-            .value(String(pointed === null ? newest : points.indexOf(pointed)))
+            .value(String(pointed === null ? lastIndex : points.indexOf(pointed)))
             .on("focus", onPoint(latest.position))
             .on("blur", onPoint(null))
             .on("input", ({ value }) => onPoint(points[Number(value)]?.position ?? null))

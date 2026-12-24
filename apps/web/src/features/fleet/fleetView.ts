@@ -13,6 +13,7 @@ import {
 import { summariseCell, type CellSummary } from "../repositories/cellSummary.ts";
 import { repositoryTotals, type RepositoryTotals } from "../repositories/repositoryTotals.ts";
 import { costRank } from "../usage/recentCosts.ts";
+import { valuesOf, type ChartedMetric } from "./readingSeries.ts";
 import { shortProcessorName } from "./systemFormat.ts";
 
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
@@ -61,6 +62,18 @@ function cellsByMachine({ repositories }: Fleet) {
 
 export const currentUsage = ({ connection, usage }: Machine) =>
   connection._tag === "Online" ? usage : null;
+
+export function currentValues(machine: Machine, metric: ChartedMetric) {
+  const usage = currentUsage(machine);
+
+  if (usage === null) {
+    return [];
+  }
+
+  const { networkSpeed: network = null, cpuCelsius = null } = usage;
+
+  return valuesOf({ ...usageShares(usage, machine.info.system), network, cpuCelsius }, metric);
+}
 
 export function currentReadings(machine: Machine): CurrentReadings {
   const { info, diskFigure } = machine;

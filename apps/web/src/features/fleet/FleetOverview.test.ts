@@ -22,6 +22,7 @@ import {
   homelab,
   live,
   machine,
+  takeRequest,
   testPreferences,
 } from "./testFleet.ts";
 
@@ -31,6 +32,7 @@ const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const link = (name: string) => HtmlLocator.role("link", { name });
 
 const laptopId = MachineId.make("eeeeeeee-0000-4000-8000-000000000000");
+const startedId = MachineId.make("cccccccc-0000-4000-8000-000000000001");
 
 const noFeatures = { repositories: false, sessions: false };
 
@@ -253,18 +255,17 @@ test(
     withFleet(
       ({ play }) =>
         Effect.gen(function* () {
-          const received = Locator.text("Received 2.4 MB/s");
+          const speeds = Locator.text("2.4 MB/s received, 48 KB/s sent");
 
           yield* play.expect(link("nas")).toExist();
-          yield* play.expect(received).toBeAbsent();
+          yield* play.expect(speeds).toBeAbsent();
 
           yield* play.click(button("View options"));
           yield* play.click(HtmlLocator.role("checkbox", { name: "Network" }));
           yield* play.click(HtmlLocator.role("checkbox", { name: "Temperature" }));
 
-          yield* play.expect(Locator.inside(link("nas"), received)).toExist();
-          yield* play.expect(Locator.inside(link("nas"), Locator.text("Sent 48 KB/s"))).toExist();
-          assert(play.root.query(Locator.inside(link("nas"), Locator.text("61°C"))));
+          yield* play.expect(Locator.inside(link("nas"), speeds)).toExist();
+          assert.match(Locator.textOf(play.root.get(link("nas"))), /CPU temperature 61°C/);
 
           for (const reading of ["Network", "CPU temperature"]) {
             yield* play
@@ -582,4 +583,79 @@ test(
       },
     ),
   ),
+);
+
+test(
+  "live figures change in place, while row order and screen readers keep the last minute's",
+  testEffect(() => {
+    const using = (cpuUsedShare: number | null) => ({
+      cpuUsedShare,
+      memoryUsedBytes: null,
+      loadAverage: [0, 0, 0] as const,
+    });
+
+    const stored = (cpu: number | null) => ({
+      ...using(cpu),
+      disks: [],
+      sampledAt: machine.pairedAt,
+    });
+
+    const measured = (celsius: number, received: number) => ({
+      cpuCelsius: celsius,
+      networkSpeed: { receivedBytesPerSecond: received, sentBytesPerSecond: 48_000 },
+    });
+
+    const busy = {
+      ...machine,
+      customName: "busy",
+      usage: { ...stored(0.9), ...measured(61, 2_400_000) },
+    };
+
+    const idle = { ...machine, id: laptopId, customName: "idle", usage: stored(0.1) };
+    const started = { ...machine, id: startedId, customName: "started", usage: stored(null) };
+
+    return withFleet(
+      ({ play, dashboard, preferences }) =>
+        Effect.gen(function* () {
+          yield* SubscriptionRef.update(preferences.state, (saved) => ({
+            ...saved,
+            fleet: { ...saved.fleet, sort: { by: "cpu" as const, descending: true } },
+          }));
+          const { id } = yield* takeRequest(dashboard.sent, "WatchLiveReadings");
+
+          yield* dashboard.write({
+            _tag: "Chunk",
+            clientId: 0,
+            requestId: id,
+            values: [
+              {
+                at: machine.pairedAt,
+                changed: [
+                  {
+                    machineId: busy.id,
+                    usage: { ...using(0.05), ...measured(72, 9_600_000) },
+                    stopped: false,
+                  },
+                  { machineId: idle.id, usage: using(0.95), stopped: false },
+                  { machineId: started.id, usage: using(0.4), stopped: false },
+                ],
+              },
+            ],
+          });
+          yield* TestHost.settle;
+
+          const rows = play.root.all(HtmlLocator.role("link", { name: /^(?:busy|idle|started)$/ }));
+
+          assert.deepEqual(
+            rows.map((row) => /CPU (\S+%(?:no reading)?)/.exec(Locator.textOf(row))?.[1]),
+            ["5%90%", "95%10%", "40%no reading"],
+          );
+
+          const shown = Locator.textOf(play.root.get(link("busy")));
+          assert.match(shown, /2\.4 MB\/s received, 48 KB\/s sent9\.6 MB\/s/);
+          assert.match(shown, /61°C72°C/);
+        }),
+      { shown: { ...fleet, machines: [started, idle, busy] } },
+    );
+  }),
 );

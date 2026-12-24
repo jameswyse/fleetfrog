@@ -1,0 +1,59 @@
+import { Schema } from "effect";
+import { Component } from "effect/ui";
+import { Html } from "effect/ui/html";
+
+import { Machine } from "@fleetfrog/protocol/domain/fleet";
+
+import { FigureCell } from "./FigureCell.ts";
+import {
+  describeLiveReading,
+  liveReadingOf,
+  WatchedReadings,
+  withLiveReading,
+} from "./liveReadings.ts";
+import { ReadingCell } from "./ReadingCell.ts";
+import { ChartedMetric } from "./readingSeries.ts";
+
+export const LiveReadingCell = Html.component({
+  name: "LiveReadingCell",
+  props: Schema.Struct({
+    machine: Machine,
+    reading: ChartedMetric,
+    compact: Schema.Boolean,
+    live: Schema.Boolean,
+  }),
+  model: Schema.Null,
+  message: Schema.Never,
+  queries: {
+    readings: {
+      query: WatchedReadings,
+      args: ({ props: { live } }) => (live ? {} : undefined),
+    },
+  },
+})
+  .make({
+    init: () => null,
+    update: () => null,
+    view: (h) => {
+      const { machine, reading, compact } = h.props;
+
+      if (reading === "network" || reading === "temperature") {
+        const live = liveReadingOf(h.queries.readings, machine.id);
+
+        return FigureCell(h, {
+          stored: machine,
+          machine: withLiveReading(machine, live),
+          reading,
+          compact,
+          stopped: live?.stopped ?? false,
+        });
+      }
+
+      return ReadingCell(h, {
+        ...describeLiveReading(h.queries.readings, machine, reading),
+        reading,
+        compact,
+      });
+    },
+  })
+  .pipe(Component.provide(WatchedReadings.layer));

@@ -305,6 +305,7 @@ export const FleetOverview = Html.component({
                   machineRow(h, machine, {
                     hubVersion: fleet.hubVersion,
                     compact: view.compact,
+                    live: h.props.shown,
                     columns,
                     costs,
                   }),
@@ -336,4 +337,11 @@ export const FleetOverview = Html.component({
       );
     },
   })
-  .pipe(Component.provide([SavePreference.layer, ReadUsage.layer, machineGroupCommands]));
+  .pipe(
+    Component.provide([
+      SavePreference.layer,
+      ReadUsage.layer,
+
+      machineGroupCommands,
+    ]),
+  );

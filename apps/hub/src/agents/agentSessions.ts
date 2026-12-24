@@ -12,6 +12,7 @@ import {
   Schema,
   Semaphore,
   Stream,
+  Struct,
   SubscriptionRef,
 } from "effect";
 
@@ -24,6 +25,7 @@ import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
+import { LiveUsage, liveUsageSeconds } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
 import { outliveFailures, repeatInBackground } from "../persistence/repeatInBackground.ts";
@@ -52,13 +54,17 @@ interface Session extends OnlineAgent {
   configuration: Configuration | null;
 }
 
-function sendConfiguration(session: Session, configuration: Configuration) {
+function sendConfiguration(session: Session, configuration: Configuration, watched: boolean) {
   const supported = supportedHistoryTools(session.capabilities);
 
   const next = {
     ...configuration,
     collectSessions: configuration.collectSessions.filter((tool) => supported.includes(tool)),
     limitTools: configuration.limitTools.filter((tool) => supported.includes(tool)),
+    schedule: {
+      ...Struct.omit(configuration.schedule, ["liveUsageSeconds"]),
+      ...(watched && session.capabilities.reportsLiveUsage === true && { liveUsageSeconds }),
+    },
   };
 
   if (session.configuration !== null && sameConfiguration(session.configuration, next)) {
@@ -94,6 +100,7 @@ export class AgentSessions extends Context.Service<
       const machines = yield* MachineStore;
       const polling = yield* PollingStore;
       const presence = yield* DashboardPresence;
+      const liveUsage = yield* LiveUsage;
       const sessions = yield* SubscriptionRef.make<ReadonlyMap<MachineId, Session>>(new Map());
       const online = SubscriptionRef.get(sessions);
 
@@ -151,6 +158,11 @@ export class AgentSessions extends Context.Service<
 
       const reconfiguring = yield* Semaphore.make(1);
 
+      const readingsWatched = Effect.map(
+        SubscriptionRef.get(liveUsage.watchers),
+        (count) => count > 0,
+      );
+
       const reconfigure = Effect.fn("AgentSessions.reconfigure")(
         function* (machineId: MachineId) {
           if (!(yield* online).has(machineId)) {
@@ -161,7 +173,7 @@ export class AgentSessions extends Context.Service<
           const session = (yield* online).get(machineId);
 
           if (session !== undefined) {
-            sendConfiguration(session, next);
+            sendConfiguration(session, next, yield* readingsWatched);
           }
         },
         (effect, machineId) =>
@@ -192,6 +204,23 @@ export class AgentSessions extends Context.Service<
           ),
         ),
         (work) => repeatInBackground(work, "Sending settings to agents"),
+      );
+
+      const followWatchedMachines = Effect.gen(function* () {
+        const watched = yield* readingsWatched;
+
+        for (const session of (yield* online).values()) {
+          if (session.configuration !== null) {
+            sendConfiguration(session, session.configuration, watched);
+          }
+        }
+      }).pipe(Semaphore.withPermits(reconfiguring, 1));
+
+      yield* SubscriptionRef.changes(liveUsage.watchers).pipe(
+        Stream.map((count) => count > 0),
+        Stream.changes,
+        Stream.runForEach(() => followWatchedMachines),
+        Effect.forkScoped,
       );
 
       const expireSilentAgents = Effect.gen(function* () {

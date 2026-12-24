@@ -84,7 +84,7 @@ test("free space is what the used amount leaves of the total, with the part macO
 
   const [disk] = fixture.usage.disks;
 
-  assert.equal(freeMemory(fixture), "16 GB");
+  assert.equal(freeMemory(fixture), "16.0 GB");
   assert.deepEqual(freeSpace(disk), { free: "500 GB", purgeable: null });
   assert.deepEqual(
     freeSpace({ ...disk, freeBytes: 400 * 1000 ** 3, purgeableBytes: 100 * 1000 ** 3 }),
