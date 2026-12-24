@@ -79,7 +79,7 @@ interface TailnetUser {
 export class TailscaleLoginTaken extends Schema.TaggedError<
   TailscaleLoginTaken,
   { readonly brand: unique symbol }
->()("TailscaleLoginTaken", {}) {}
+>()("TailscaleLoginTaken", { email: Schema.String }) {}
 
 export class LinkedToAnotherTailscaleLogin extends Schema.TaggedError<
   LinkedToAnotherTailscaleLogin,
@@ -659,8 +659,12 @@ export class UserStore extends Context.Service<
                 return yield* new LinkedToAnotherTailscaleLogin({ login: account.tailscaleLogin });
               }
 
-              if ((yield* records).some(({ tailscaleLogin }) => tailscaleLogin === login)) {
-                return yield* new TailscaleLoginTaken();
+              const holder = (yield* records).find(
+                ({ tailscaleLogin }) => tailscaleLogin === login,
+              );
+
+              if (holder !== undefined) {
+                return yield* new TailscaleLoginTaken({ email: holder.email });
               }
 
               return yield* saveTailscaleLogin(account, login);

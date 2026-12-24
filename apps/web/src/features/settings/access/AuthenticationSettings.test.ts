@@ -346,9 +346,7 @@ test(
 
       const active = yield* tab(client);
 
-      const submission = yield* active
-        .changeMethods({ _tag: "EnableTailscale" })
-        .pipe(Effect.forkChild);
+      const submission = yield* active.signInWithTailscale.pipe(Effect.forkChild);
 
       yield* Deferred.await(sent);
       yield* tab(client);

@@ -754,7 +754,12 @@ test(
 
       const cookie = `${sessions.cookie}=${yield* sessions.start(admin.id)}`;
       const turnOn = { change: { _tag: "EnableTailscale" }, cookie } as const;
+      const memberCookie = `${sessions.cookie}=${yield* sessions.start(providerAccount)}`;
 
+      assert.match(yield* asTailnet("ada@example.com", { ...turnOn, cookie: memberCookie }), {
+        status: 403,
+      });
+      assert.equal((yield* auth.current).tailscale, false);
       assert.deepEqual(yield* asTailnet("ada@example.com", turnOn), {
         status: 200,
         userId: admin.id,
@@ -806,7 +811,7 @@ test(
         {
           status: 409,
           refusal:
-            "Another FleetFrog user already signs in with your Tailscale login. Delete that user under Users if you don't need it, then try again.",
+            "The FleetFrog user ada@example.com already signs in with your Tailscale login. Turn on Tailscale sign-in from that account, or delete it under Users if you don't need it.",
         },
       );
       assert.equal((yield* auth.current).tailscale, false);

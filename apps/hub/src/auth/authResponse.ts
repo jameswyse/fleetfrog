@@ -76,10 +76,10 @@ export function authResponse<R>(
     httpStorage,
     Effect.catchTags({
       TailscaleRejected: ({ reason }) => Effect.succeed(refuse(tailscaleMessages[reason])),
-      TailscaleLoginTaken: () =>
+      TailscaleLoginTaken: ({ email }) =>
         Effect.succeed(
           refuse(
-            "Another FleetFrog user already signs in with your Tailscale login. Delete that user under Users if you don't need it, then try again.",
+            `The FleetFrog user ${email} already signs in with your Tailscale login. Turn on Tailscale sign-in from that account, or delete it under Users if you don't need it.`,
           ),
         ),
       LinkedToAnotherTailscaleLogin: ({ login }) =>
