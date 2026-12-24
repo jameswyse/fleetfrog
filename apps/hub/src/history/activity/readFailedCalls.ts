@@ -5,7 +5,7 @@ import { FailedCalls } from "@fleetfrog/protocol/domain/activityReport";
 import { ToolFailure } from "@fleetfrog/protocol/domain/history";
 
 import { callSummary, mainArgument } from "../callSummary.ts";
-import { hasPhrase } from "../searchText.ts";
+import { hasPhrase, matchedText } from "../searchText.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { chosenCalls } from "./chosenCalls.ts";
 
@@ -45,6 +45,8 @@ export const readFailedCalls = Effect.fnUntraced(function* (
         and e.ordinal=c.ordinal and ${hasPhrase(sql, mainArgument(sql), text)})`
     : sql`true`;
 
+  const input = text ? matchedText(sql, text, mainArgument(sql)).snippet : callSummary(sql);
+
   const newestFirst = sql`c.at desc,c.session desc,c.ordinal desc`;
 
   const [page] = yield* sql`with page as (
@@ -54,7 +56,7 @@ export const readFailedCalls = Effect.fnUntraced(function* (
       order by ${newestFirst} limit ${limit + 1}
     ), described as (
       select c.session,c.title,c.agent,c.project,c.machine,c.numbering,c.ordinal,
-        ${isoTime(sql, sql`c.at`)} as at,c.model,c.tool,c.programs,${callSummary(sql)} as input,
+        ${isoTime(sql, sql`c.at`)} as at,c.model,c.tool,c.programs,${input} as input,
         c.outcome,recorded."exitCode",recorded.error,result.output
       from page c join history_events e using(owner,session,ordinal)
         left join lateral (
