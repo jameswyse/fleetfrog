@@ -22,6 +22,7 @@ import {
   homelab,
   live,
   machine,
+  takeRequest,
   testPreferences,
 } from "./testFleet.ts";
 
@@ -531,4 +532,55 @@ test(
       },
     ),
   ),
+);
+
+test(
+  "live figures change in place, so rows sorted by CPU stay where the last minute put them",
+  testEffect(() => {
+    const using = (cpuUsedShare: number) => ({
+      cpuUsedShare,
+      memoryUsedBytes: null,
+      loadAverage: [0, 0, 0] as const,
+    });
+
+    const stored = (cpu: number) => ({ ...using(cpu), disks: [], sampledAt: machine.pairedAt });
+
+    const busy = { ...machine, customName: "busy", usage: stored(0.9) };
+    const idle = { ...machine, id: laptopId, customName: "idle", usage: stored(0.1) };
+
+    return withFleet(
+      ({ play, dashboard, preferences }) =>
+        Effect.gen(function* () {
+          yield* SubscriptionRef.update(preferences.state, (saved) => ({
+            ...saved,
+            fleet: { ...saved.fleet, sort: { by: "cpu" as const, descending: true } },
+          }));
+          const { id } = yield* takeRequest(dashboard.sent, "WatchLiveReadings");
+
+          yield* dashboard.write({
+            _tag: "Chunk",
+            clientId: 0,
+            requestId: id,
+            values: [
+              {
+                at: machine.pairedAt,
+                changed: [
+                  { machineId: busy.id, usage: using(0.05), stopped: false },
+                  { machineId: idle.id, usage: using(0.95), stopped: false },
+                ],
+              },
+            ],
+          });
+          yield* TestHost.settle;
+
+          const rows = play.root.all(HtmlLocator.role("link", { name: /^(?:busy|idle)$/ }));
+
+          assert.deepEqual(
+            rows.map((row) => /CPU (\S+%)/.exec(Locator.textOf(row))?.[1]),
+            ["5%90%", "95%10%"],
+          );
+        }),
+      { shown: { ...fleet, machines: [idle, busy] } },
+    );
+  }),
 );

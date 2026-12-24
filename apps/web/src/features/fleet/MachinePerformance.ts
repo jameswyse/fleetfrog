@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { Pause } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -15,7 +16,9 @@ import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import { currentUsage } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
+import { liveReadingOf, WatchedReadings, withLiveReading } from "./liveReadings.ts";
 import { ReadMachineHistory, refreshMachineHistory } from "./machineHistory.ts";
+import { notUpdating } from "./ReadingCell.ts";
 import { formatTime, ReadingChart } from "./ReadingChart.ts";
 import { linePaints, networkDirections, readingIcons, readingLabels } from "./readingLabels.ts";
 import { describeValues, formatReading } from "./readingScale.ts";
@@ -72,8 +75,7 @@ function networkFigures(h: Html.H<Message>, values: ReadonlyArray<number>) {
         .class("flex items-center gap-1 whitespace-nowrap")
         .children(
           Icon(h, arrow, "size-3.5 text-ink-muted"),
-          formatReading.network(values[line] ?? 0),
-          h.span.class("sr-only").children(line === 0 ? ` ${name}, ` : ` ${name}`),
+          h.span.class("min-w-18 text-end").children(formatReading.network(values[line] ?? 0)),
         ),
     ),
   );
@@ -101,10 +103,22 @@ function currentFigure(h: Html.H<Message>, metric: ChartedMetric, values: Readon
   return metric === "network" ? networkFigures(h, values) : formatReading[metric](value);
 }
 
+function spokenFigure(stored: Machine, metric: ChartedMetric, stopped: boolean) {
+  const values = currentValues(stored, metric);
+  const isShare = metric === "cpu" || metric === "memory";
+  const amount = isShare ? describeReadingAmount(stored, metric) : null;
+
+  return [
+    values.length === 0 ? "No reading" : describeValues(metric, values),
+    ...(amount === null ? [] : [amount]),
+    ...(stopped ? [notUpdating.toLowerCase()] : []),
+  ].join(", ");
+}
+
 function metricButton(
   h: Html.H<Message>,
-  machine: Machine,
-  { metric, chosen }: { metric: ChartedMetric; chosen: boolean },
+  { stored, machine }: { readonly stored: Machine; readonly machine: Machine },
+  { metric, chosen, stopped }: { metric: ChartedMetric; chosen: boolean; stopped: boolean },
 ) {
   const values = currentValues(machine, metric);
   const isShare = metric === "cpu" || metric === "memory";
@@ -117,23 +131,34 @@ function metricButton(
       "grid min-h-17 content-center gap-2 rounded-lg px-3 py-2.5 text-start hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
     )
     .children(
-      h.span
-        .class("flex items-center gap-2.5")
-        .children(
-          Icon(h, readingIcons[metric], "text-ink-muted"),
-          h.span.class("shrink-0 text-[0.9375rem] font-semibold").children(readingLabels[metric]),
-          isShare &&
-            h.span
-              .class("min-w-0 truncate text-[0.8125rem] text-ink-muted")
-              .children(describeReadingAmount(machine, metric)),
+      h.span.class("flex items-center gap-2.5").children(
+        Icon(h, readingIcons[metric], "text-ink-muted"),
+        h.span.class("shrink-0 text-[0.9375rem] font-semibold").children(readingLabels[metric]),
+        isShare &&
           h.span
-            .class(
-              (metric === "network" ? "" : "shrink-0 ") +
-                "ms-auto text-[0.9375rem] font-semibold tabular-nums",
-            )
-            .children(currentFigure(h, metric, values)),
-        ),
-      isShare && Gauge(h, { share: values[0] ?? 0, problem: false, ticks: false }),
+            .attr("aria-hidden", "true")
+            .class("min-w-0 truncate text-[0.8125rem] text-ink-muted tabular-nums")
+            .children(stopped ? notUpdating : describeReadingAmount(machine, metric)),
+        h.span.class("sr-only").children(` ${spokenFigure(stored, metric, stopped)}`),
+        h.span
+          .attr("aria-hidden", "true")
+          .class(
+            (metric === "network" ? "" : "shrink-0 ") +
+              "ms-auto flex items-center gap-1 text-[0.9375rem] font-semibold tabular-nums " +
+              (stopped ? "text-ink-muted" : ""),
+          )
+          .children(
+            stopped && Icon(h, Pause, "size-3.5 shrink-0"),
+            currentFigure(h, metric, values),
+          ),
+      ),
+      isShare &&
+        Gauge(h, {
+          share: values[0] ?? 0,
+          problem: false,
+          ticks: false,
+          ...(stopped && { fill: "fill-ink-muted opacity-50" }),
+        }),
     );
 }
 
@@ -293,6 +318,7 @@ export const MachinePerformance = Html.component({
               range: route.search.range ?? defaultRange,
             },
     },
+    readings: { query: WatchedReadings, args: () => ({}) },
   },
 })
   .make({
@@ -314,7 +340,10 @@ export const MachinePerformance = Html.component({
       Retried: ($) => $.run(refreshMachineHistory.make({})),
     },
     view: (h, { cursor }) => {
-      const { machine, route } = h.props;
+      const { route } = h.props;
+      const live = liveReadingOf(h.queries.readings, h.props.machine.id);
+      const stopped = live?.stopped ?? false;
+      const machine = withLiveReading(h.props.machine, live);
       const { range = defaultRange } = route.search;
       const metrics = shownMetrics(machine);
       const metric = metrics.find((item) => item === route.search.metric) ?? defaultMetric;
@@ -333,7 +362,11 @@ export const MachinePerformance = Html.component({
             .class("grid content-start gap-1")
             .children(
               metrics.map((item) =>
-                metricButton(h, machine, { metric: item, chosen: item === metric }),
+                metricButton(
+                  h,
+                  { stored: h.props.machine, machine },
+                  { metric: item, chosen: item === metric, stopped },
+                ),
               ),
             ),
           h.div.class("flex min-w-0 flex-col gap-4 px-2 py-1.5 sm:ps-0 sm:pe-3").children(
@@ -363,6 +396,13 @@ export const MachinePerformance = Html.component({
                   .children(
                     ReadingChart(h, {
                       history,
+                      newest:
+                        history.range === "hour" && live !== null && !stopped
+                          ? {
+                              values: currentValues(machine, metric),
+                              topSpeed: live.topSpeed.bytesPerSecond,
+                            }
+                          : null,
                       metric,
                       label,
                       cursor,
@@ -391,4 +431,4 @@ export const MachinePerformance = Html.component({
         );
     },
   })
-  .pipe(Component.provide(ReadMachineHistory.layer));
+  .pipe(Component.provide([ReadMachineHistory.layer, WatchedReadings.layer]));

@@ -11,8 +11,9 @@ import { Machine } from "@fleetfrog/protocol/domain/fleet";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachinePerformance } from "./MachinePerformance.ts";
-import { controlledHub, machine } from "./testFleet.ts";
+import { controlledHub, machine, takeRequest } from "./testFleet.ts";
 
+import type { LiveReadings } from "@fleetfrog/protocol/domain/liveReadings";
 import type { MachineReadings } from "@fleetfrog/protocol/domain/machineReading";
 
 const minute = (offset: number) => DateTime.makeUnsafe(Date.UTC(2026, 8, 1, 10, offset));
@@ -64,7 +65,7 @@ test(
       const { sent, write, hub } = yield* controlledHub;
 
       const reply = Effect.fnUntraced(function* (memory: number | null) {
-        const request = yield* Queue.take(sent);
+        const request = yield* takeRequest(sent, "ReadMachineReadings");
 
         yield* write({
           _tag: "Exit",
@@ -136,7 +137,7 @@ const openPanel = Effect.fnUntraced(function* (
   search: (typeof MachineRoute.Type)["search"],
   readings: MachineReadings["readings"],
 ) {
-  const { sent, write, hub } = yield* controlledHub;
+  const { sent, write, hub, interrupts } = yield* controlledHub;
   const route = AppRoute.Machine({ params: { machineId: machine.id }, search });
   const history = Router.memoryHistory(AppRoute.print(route));
 
@@ -144,17 +145,28 @@ const openPanel = Effect.fnUntraced(function* (
 
   return yield* Effect.gen(function* () {
     const play = yield* HtmlPlay.make(Performance, { route, machine: shown });
-    const request = yield* Queue.take(sent);
+    const requests = yield* Queue.takeN(sent, 2);
+    const past = requests.find(({ tag }) => tag === "ReadMachineReadings");
+    const live = requests.find(({ tag }) => tag === "WatchLiveReadings");
 
+    assert(past && live);
     yield* write({
       _tag: "Exit",
       clientId: 0,
-      requestId: request.id,
+      requestId: past.id,
       exit: Exit.succeed({ until: minute(0), readings }),
     });
     yield* TestHost.settle;
 
-    return play;
+    const report = (...changed: LiveReadings["changed"]) =>
+      write({
+        _tag: "Chunk",
+        clientId: 0,
+        requestId: live.id,
+        values: [{ at: minute(0), changed }],
+      }).pipe(Effect.andThen(TestHost.settle));
+
+    return { play, live, report, interrupts };
   }).pipe(Effect.provide(services));
 });
 
@@ -163,18 +175,21 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const rows = HtmlLocator.role("button", { name: /^(?:CPU|Memory|Network)/ });
-      const full = yield* openPanel(reportsEverything, {}, []);
+      const { play: full } = yield* openPanel(reportsEverything, {}, []);
 
       assert.deepEqual(full.root.all(rows).map(Locator.textOf), [
-        "CPU42%",
-        "Memory–",
-        "Network2.4 MB/s received, 48 KB/s sent",
-        "CPU temperature52°C",
+        "CPU 42%42%",
+        "Memory No reading–",
+        "Network 2.4 MB/s received, 48 KB/s sent2.4 MB/s48 KB/s",
+        "CPU temperature 52°C52°C",
       ]);
 
-      const older = yield* openPanel(measured(0), { metric: "temperature" }, []);
+      const { play: older } = yield* openPanel(measured(0), { metric: "temperature" }, []);
 
-      assert.deepEqual(older.root.all(rows).map(Locator.textOf), ["CPU42%", "Memory–"]);
+      assert.deepEqual(older.root.all(rows).map(Locator.textOf), [
+        "CPU 42%42%",
+        "Memory No reading–",
+      ]);
       yield* older.expect(pressed(/^CPU/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -192,7 +207,7 @@ test(
         cpuCelsius: null,
       });
 
-      const play = yield* openPanel(reportsEverything, { metric: "network" }, [
+      const { play } = yield* openPanel(reportsEverything, { metric: "network" }, [
         reading(-2, 7_300_000, 20_000),
         reading(-1, 1_000_000, 310_000),
       ]);
@@ -201,6 +216,68 @@ test(
 
       assert.contains(text, "PeakReceived7.3 MB/sSent310 KB/s");
       assert.contains(text, "8 MB/s4 MB/s0 MB/s");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "figures move as readings arrive while a screen reader keeps the minute's, and say when they stop",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, live, report, interrupts } = yield* openPanel(measured(0), {}, []);
+      const cpu = () => Locator.textOf(play.root.get(button(/^CPU/)));
+      const { usage } = measured(0);
+
+      const reading = {
+        machineId: machine.id,
+        usage: { ...usage, cpuUsedShare: 0.87 },
+        stopped: false,
+      };
+
+      yield* report(reading);
+      assert.equal(cpu(), "CPU 42%87%");
+
+      yield* report({ ...reading, stopped: true });
+      assert.equal(cpu(), "CPUNot updating 42%, not updating87%");
+
+      yield* TestHost.setVisible(false);
+      yield* TestHost.settle;
+      assert.equal(yield* Queue.take(interrupts), live.id);
+      assert.equal(cpu(), "CPU 42%42%");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a burst on the network keeps the chart's scale after it passes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, report } = yield* openPanel(reportsEverything, { metric: "network" }, [
+        {
+          at: minute(-1),
+          cpu: null,
+          memory: null,
+          network: { receivedBytesPerSecond: 1_000_000, sentBytesPerSecond: 20_000 },
+          cpuCelsius: null,
+        },
+      ]);
+
+      const receiving = (receivedBytesPerSecond: number) =>
+        report({
+          machineId: machine.id,
+          usage: {
+            ...reportsEverything.usage,
+            networkSpeed: { receivedBytesPerSecond, sentBytesPerSecond: 0 },
+          },
+          stopped: false,
+        });
+
+      const chart = () => Locator.textOf(play.root.get(HtmlLocator.role("region")));
+
+      yield* receiving(55_000_000);
+      assert.contains(chart(), "60 MB/s30 MB/s0 MB/s");
+      yield* receiving(1_000_000);
+      assert.contains(chart(), "60 MB/s30 MB/s0 MB/s");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

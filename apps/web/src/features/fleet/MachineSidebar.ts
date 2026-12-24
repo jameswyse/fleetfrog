@@ -18,10 +18,8 @@ import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
 import { describeFleet, fleetSections, isNearlyFull } from "./fleetView.ts";
-import { Gauge } from "./Gauge.ts";
 import { shownTab } from "./machineTabs.ts";
-import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { readingMetrics } from "./readingSeries.ts";
+import { LiveSidebarReading, SidebarReading } from "./SidebarReading.ts";
 import { percent } from "./systemFormat.ts";
 
 import type { FleetMachine, FleetSection } from "./fleetView.ts";
@@ -42,31 +40,19 @@ type MachineRoute = typeof MachineRoute.Type;
 
 const searchRef = Html.ref("Sidebar search", "input");
 
-function gauges(h: Html.H<Message>, machine: FleetMachine) {
-  return h.span.class("mt-2 grid grid-cols-3 gap-3").children(
-    readingMetrics.map((metric) => {
-      const share = machine[metric];
-      const problem = metric === "disk" && isNearlyFull(share);
-      const diskName = metric === "disk" ? machine.diskName : null;
+function gauges(h: Html.H<Message>, { machine, disk, diskName }: FleetMachine) {
+  const spokenDisk = disk === null ? "–" : percent.format(disk);
 
-      return h.span
-        .key(metric)
-        .class("grid gap-1")
-        .attr("title", diskName ?? undefined)
-        .children(
-          h.span
-            .class(
-              "flex items-center gap-1.5 text-xs font-medium tabular-nums " +
-                (problem ? "text-danger" : ""),
-            )
-            .children(
-              Icon(h, readingIcons[metric], "size-3.25 " + (problem ? "" : "text-ink-muted")),
-              h.span.class("sr-only").children(readingLabels[metric] + " "),
-              share === null ? "–" : percent.format(share),
-              h.span.class("sr-only").children(diskName === null ? "," : ` on ${diskName},`),
-            ),
-          Gauge(h, { share: share ?? 0, problem, ticks: false }),
-        );
+  return h.span.class("mt-2 grid grid-cols-3 gap-3").children(
+    (["cpu", "memory"] as const).map((reading) =>
+      LiveSidebarReading(h, { key: `${reading}-${machine.id}`, props: { machine, reading } }),
+    ),
+    SidebarReading(h, {
+      reading: "disk",
+      share: disk,
+      spoken: diskName === null ? spokenDisk : `${spokenDisk} on ${diskName}`,
+      problem: isNearlyFull(disk),
+      title: diskName ?? undefined,
     }),
   );
 }
