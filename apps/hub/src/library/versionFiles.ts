@@ -42,7 +42,7 @@ const decodeFile = Schema.decodeUnknownEffect(
   ),
 );
 
-type VersionFile = Effect.Success<ReturnType<typeof decodeFile>>[number];
+export type VersionFile = Effect.Success<ReturnType<typeof decodeFile>>[number];
 
 export const openVersion = (
   sql: SqlClient.SqlClient,
@@ -68,7 +68,7 @@ export const findFile = Effect.fnUntraced(function* (
   return file;
 });
 
-const readBytes = Effect.fnUntraced(function* (file: VersionFile, range: FileRange) {
+export const readBytes = Effect.fnUntraced(function* (file: VersionFile, range: FileRange) {
   const storage = yield* LibraryStorage;
   const content = yield* storage.read(file, range);
 

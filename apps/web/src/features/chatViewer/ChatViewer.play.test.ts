@@ -4,6 +4,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { SavedPage } from "@fleetfrog/protocol/library/savedPage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { measureHeight } from "../library/preview/measureHeight.ts";
@@ -36,6 +37,11 @@ const executorResult = {
   content: [{ type: "text", text: JSON.stringify(visible) }],
   structuredContent: visible,
 };
+
+const pageWithScripts = SavedPage.cases.Page.make({
+  address: "/library-pages/report.html",
+  scripts: "off",
+});
 
 const openedAgain = { structuredContent: filesAt(second) };
 
@@ -71,6 +77,10 @@ const openChat = Effect.fnUntraced(function* ({
   });
 
   const files = HttpClient.make((request, url) => {
+    if (url.searchParams.has("page")) {
+      return Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(pageWithScripts)));
+    }
+
     const found = readable.some((address) => url.href.startsWith(`${address}/`));
 
     return Effect.succeed(
@@ -293,6 +303,41 @@ const oneFile = {
     },
   },
 };
+
+test(
+  "a web page opens from the hub at the tallest height, with no way to turn its scripts on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const page = { ...textFile("report.html"), mediaType: "text/html" };
+      const { play, send, heights } = yield* openChat({});
+
+      yield* send(
+        inline("library-show"),
+        gave({
+          ...directResult,
+          _meta: {
+            "fleetfrog.dev/library-files": {
+              address: first,
+              lead: page,
+              files: [page],
+              fileCount: 1,
+            },
+          },
+        }),
+      );
+
+      const frame = Locator.tag("iframe");
+      const { attrs } = play.root.get(frame);
+      assert.equal(attrs?.src, "https://hub.example.test/library-pages/report.html");
+      assert.equal(attrs?.sandbox, "");
+      yield* play.fire(frame, "load", {});
+      assert.deepEqual(yield* heights, [480]);
+
+      yield* play.expect(Locator.text("Scripts don’t run in chats.")).toExist();
+      assert.equal(play.root.all(button("Enable scripts")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a document gets the height it needs, up to 480 pixels",

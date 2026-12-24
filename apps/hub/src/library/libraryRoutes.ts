@@ -13,6 +13,7 @@ import {
   LibraryUploadError,
   libraryUploadsPath,
 } from "@fleetfrog/protocol/library/libraryItem";
+import { largestPage } from "@fleetfrog/protocol/library/savedPage";
 
 import { authenticate } from "../client/clientAuthenticationLive.ts";
 import { byteRange } from "../http/byteRange.ts";
@@ -22,8 +23,17 @@ import { requireLibrary } from "./installedLibrary.ts";
 import { libraryReader } from "./libraryAccess.ts";
 import { downloadRoute, openDownload } from "./libraryDownloads.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
+import {
+  callerHoldsPage,
+  describeSavedPage,
+  isShownInFrame,
+  openSavedPage,
+  renderSavedPage,
+  savedPageRoute,
+  type PageHolder,
+} from "./savedPages.ts";
 import { receiveFile } from "./saveToLibrary.ts";
-import { findFile, openVersion, VersionAddress } from "./versionFiles.ts";
+import { findFile, openVersion, VersionAddress, type VersionFile } from "./versionFiles.ts";
 
 import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -42,6 +52,18 @@ const anyPageCanRead = {
   "cross-origin-resource-policy": "cross-origin",
 };
 
+const shownInAnyFrame = {
+  ...anyPageCanRead,
+  "referrer-policy": "no-referrer",
+  "x-dns-prefetch-control": "off",
+  "x-frame-options": "ALLOWALL",
+};
+
+const ownPolicy = ({ headers }: HttpServerResponse.HttpServerResponse) =>
+  headers["content-security-policy"] === undefined
+    ? {}
+    : { "content-security-policy": headers["content-security-policy"] };
+
 const privately = "private, no-cache, no-transform";
 
 const notFound = HttpServerResponse.text("No such file.", { status: 404 });
@@ -51,10 +73,28 @@ const downloadNotFound = HttpServerResponse.text(
   { status: 404 },
 );
 
+const pageNotFound = HttpServerResponse.text(
+  "No such file, or this page has been open for a while. Open it again from the Library.",
+  { status: 404 },
+);
+
+interface Delivery {
+  readonly contentType: string;
+  readonly attached: boolean;
+}
+
+const isPage = ({ path }: { readonly path: string }) => mediaTypeOf(path) === "text/html";
+
+function servedType(path: string) {
+  const mediaType = mediaTypeOf(path);
+
+  return isText(mediaType) ? `${mediaType}; charset=utf-8` : mediaType;
+}
+
 const shownInBrowser = (mediaType: string) =>
   /^(?:image|video)\//u.test(mediaType) || mediaType === "application/pdf";
 
-function delivery(path: string, download: boolean) {
+function delivery(path: string, download: boolean): Delivery {
   const mediaType = mediaTypeOf(path);
 
   if (shownInBrowser(mediaType)) {
@@ -104,35 +144,36 @@ const requestedVersion = Effect.gen(function* () {
   const caller = yield* authenticate(headers);
   const reader = yield* libraryReader.pipe(Effect.provideService(CurrentCaller, caller));
 
-  return { reader, version: address.value };
+  return { reader, version: address.value, holder: yield* callerHoldsPage(caller) };
 });
 
 const downloadedVersion = HttpRouter.params.pipe(Effect.flatMap(openDownload));
 
-const requestedFile = <E, R>(
-  opened: Effect.Effect<{ reader: LibraryReader; version: LibraryVersion } | null, E, R>,
+const pageVersion = HttpRouter.params.pipe(Effect.flatMap(openSavedPage));
+
+const requestedFile = <Found extends { reader: LibraryReader; version: LibraryVersion }, E, R>(
+  opened: Effect.Effect<Found | null, E, R>,
 ) =>
   Effect.gen(function* () {
     const path = decodePath((yield* HttpRouter.params)["*"]);
     const found = yield* opened;
 
-    return found === null || Option.isNone(path)
-      ? undefined
-      : yield* findFile(found.reader, found.version, path.value);
+    if (found === null || Option.isNone(path)) {
+      return null;
+    }
+
+    const file = yield* findFile(found.reader, found.version, path.value);
+
+    return file ? { ...found, file } : null;
   }).pipe(transaction);
 
 const sendFile = Effect.fnUntraced(function* (
-  file: Effect.Success<ReturnType<typeof findFile>>,
-  { download }: { readonly download: boolean },
+  file: VersionFile,
+  { contentType, attached }: Delivery,
 ) {
-  if (!file) {
-    return notFound;
-  }
-
   const request = yield* HttpServerRequest.HttpServerRequest;
   const { headers } = request;
   const { size, sha256, path } = file;
-  const { contentType, attached } = delivery(path, download);
   const etag = `"${sha256}"`;
 
   const described = {
@@ -177,19 +218,62 @@ const sendFile = Effect.fnUntraced(function* (
   });
 });
 
-const serveFile = Effect.gen(function* () {
-  const file = yield* requestedFile(requestedVersion);
+interface RequestedPage {
+  readonly file: VersionFile;
+  readonly version: LibraryVersion;
+  readonly holder: PageHolder;
+}
 
-  return yield* sendFile(file, {
-    download: "download" in (yield* HttpServerRequest.ParsedSearchParams),
-  });
+const describePage = ({ file, version, holder }: RequestedPage) =>
+  file.size > largestPage || !isPage(file)
+    ? Effect.succeed(notFound)
+    : describeSavedPage(file, version, holder).pipe(
+        Effect.map(HttpServerResponse.setHeader("cache-control", "no-store")),
+      );
+
+const serveFile = Effect.gen(function* () {
+  const requested = yield* requestedFile(requestedVersion);
+  const search = yield* HttpServerRequest.ParsedSearchParams;
+
+  if (requested === null) {
+    return notFound;
+  }
+
+  return yield* "page" in search
+    ? describePage(requested)
+    : sendFile(requested.file, delivery(requested.file.path, "download" in search));
 });
 
-const serveDownload = requestedFile(downloadedVersion).pipe(
-  Effect.flatMap((file) =>
-    file ? sendFile(file, { download: true }) : Effect.succeed(downloadNotFound),
-  ),
-);
+const serveDownload = Effect.gen(function* () {
+  const requested = yield* requestedFile(downloadedVersion);
+
+  if (requested === null) {
+    return downloadNotFound;
+  }
+
+  return yield* "page" in (yield* HttpServerRequest.ParsedSearchParams)
+    ? describePage(requested)
+    : sendFile(requested.file, delivery(requested.file.path, true));
+});
+
+const servePage = Effect.gen(function* () {
+  const requested = yield* requestedFile(pageVersion);
+
+  if (requested === null) {
+    return pageNotFound;
+  }
+
+  const { file, version, holder } = requested;
+
+  if (!isPage(file)) {
+    return yield* sendFile(file, { contentType: servedType(file.path), attached: true });
+  }
+
+  return yield* isShownInFrame(yield* HttpServerRequest.HttpServerRequest) &&
+  file.size <= largestPage
+    ? renderSavedPage(file, version, holder)
+    : sendFile(file, delivery(file.path, false));
+});
 
 const servePreview = Effect.gen(function* () {
   const sql = yield* SqlClient.SqlClient;
@@ -218,6 +302,7 @@ const servePreview = Effect.gen(function* () {
 const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServerResponse, E, R>) =>
   response.pipe(
     Effect.catchTags({
+      LibraryFileMissing: () => Effect.succeed(notFound),
       Denied: () => Effect.succeed(HttpServerResponse.text("Sign in first.", { status: 401 })),
       LibraryUnavailable: () =>
         Effect.succeed(
@@ -225,7 +310,9 @@ const answerReader = <E, R>(response: Effect.Effect<HttpServerResponse.HttpServe
         ),
     }),
     httpStorage,
-    Effect.map(HttpServerResponse.setHeaders(safeHeaders)),
+    Effect.map((answer) =>
+      HttpServerResponse.setHeaders(answer, { ...safeHeaders, ...ownPolicy(answer) }),
+    ),
   );
 
 const uploadStatus: Readonly<Record<LibraryUploadError["_tag"], number>> = {
@@ -274,6 +361,12 @@ export const LibraryRoutes = Layer.mergeAll(
     "GET",
     downloadRoute,
     answerReader(serveDownload).pipe(Effect.map(HttpServerResponse.setHeaders(anyPageCanRead))),
+    { redactedParams: ["signature"] },
+  ),
+  HttpRouter.add(
+    "GET",
+    savedPageRoute,
+    answerReader(servePage).pipe(Effect.map(HttpServerResponse.setHeaders(shownInAnyFrame))),
     { redactedParams: ["signature"] },
   ),
   HttpRouter.add("GET", `${libraryPreviewsPath}/:item/:version`, answerReader(servePreview)),

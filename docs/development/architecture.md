@@ -68,6 +68,8 @@ PostgreSQL holds titles, versions and checksums. The files go in a folder, one f
 
 Saved files can contain code from anyone. The hub serves them with headers that sandbox them, so they can't act as the person signed in.
 
+A web page opens in a sandboxed frame. The browser sends no cookies from there, so the page and its files load from a signed address that covers one version for an hour. The page's policy lets it load only from that address, and the dashboard's policy stops the frame moving anywhere else. In a chat, scripts never run, because FleetFrog doesn't control the page around the frame.
+
 In a chat, the MCP App is a small script that loads the viewer from the hub. The address of the item's files travels in `_meta`, which the client gives to the page and not to the agent.
 
 ## Backups and upgrades

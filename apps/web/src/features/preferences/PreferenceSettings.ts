@@ -19,7 +19,7 @@ const Message = UiSchema.TaggedEnum({
 
 export const PreferenceSettings = Html.component({
   name: "PreferenceSettings",
-  props: Schema.Struct({ title: Schema.String }),
+  props: Schema.Struct({ title: Schema.String, hasLibrary: Schema.Boolean }),
   model: SaveState,
   message: Message,
   queries: { preferences: { query: CurrentPreferences, args: () => ({}) } },
@@ -40,7 +40,7 @@ export const PreferenceSettings = Html.component({
         return h.div();
       }
 
-      const { colorScheme, blurPersonal } = prefs.value;
+      const { colorScheme, blurPersonal, libraryScripts } = prefs.value;
       const change = (patch: PreferencesPatch) => Message.ChangedPreference({ patch });
 
       return SettingsSection(h, {
@@ -68,6 +68,20 @@ export const PreferenceSettings = Html.component({
               onToggle: (on) => change({ blurPersonal: on }),
             }),
           }),
+          h.props.hasLibrary &&
+            SettingsRow(h, {
+              title: "Run scripts in Library pages",
+              description:
+                "Some web pages need scripts for charts and buttons. A page that runs scripts can send its own files to other sites.",
+              htmlFor: "library-scripts",
+              control: Switch(h, {
+                id: "library-scripts",
+                descriptionId: "library-scripts-description",
+                label: "Run scripts in Library pages",
+                checked: libraryScripts,
+                onToggle: (on) => change({ libraryScripts: on }),
+              }),
+            }),
         ],
       });
     },

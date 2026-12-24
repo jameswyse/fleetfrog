@@ -1,5 +1,3 @@
-import { createHmac, randomBytes, timingSafeEqual } from "node:crypto";
-
 import { DateTime, Effect, Option, Schema, type Duration } from "effect";
 import { SqlClient } from "effect/sql";
 
@@ -14,9 +12,8 @@ import {
 
 import { transaction } from "../persistence/transaction.ts";
 import { libraryReader, type LibraryReader } from "./libraryAccess.ts";
+import { isSigned, sign } from "./signedAddress.ts";
 import { openVersion, VersionAddress } from "./versionFiles.ts";
-
-const key = randomBytes(32);
 
 const decodeDownload = Schema.decodeUnknownOption(
   Schema.Struct({
@@ -40,16 +37,6 @@ interface Download extends LibraryVersion {
 
 const describeDownload = ({ item, version, grant, expires }: Download) =>
   [item, version, grant, expires].join("/");
-
-const sign = (download: Download) =>
-  createHmac("sha256", key).update(describeDownload(download)).digest("base64url");
-
-function isSigned(download: Download & { readonly signature: string }) {
-  const expected = Buffer.from(sign(download));
-  const actual = Buffer.from(download.signature);
-
-  return actual.length === expected.length && timingSafeEqual(actual, expected);
-}
 
 export const startDownload = Effect.fn("Library.startDownload")(function* (
   { item, version }: LibraryVersion,
@@ -79,26 +66,39 @@ export const startDownload = Effect.fn("Library.startDownload")(function* (
   };
 
   return {
-    address: `${libraryDownloadsPath}/${describeDownload(download)}/${sign(download)}`,
+    address: `${libraryDownloadsPath}/${describeDownload(download)}/${sign(describeDownload(download))}`,
     expiresAt: DateTime.formatIso(expiresAt),
   };
 }, transaction);
 
-export const openDownload = Effect.fnUntraced(function* (address: unknown) {
-  const now = DateTime.toEpochMillis(yield* DateTime.now);
-  const download = decodeDownload(address).pipe(Option.filter(isSigned));
-
-  if (Option.isNone(download) || download.value.expires <= now) {
-    return null;
-  }
-
-  const { grant, item, version } = download.value;
+export const clientReader = Effect.fnUntraced(function* (grant: string) {
   const sql = yield* SqlClient.SqlClient;
 
   const [client] = yield* sql`select owner,coalesce(to_json(project_ids),'"all"'::json) as projects
     from project_grants where id=${grant} for share`.pipe(Effect.flatMap(decodeReaders));
 
-  return client
-    ? { reader: { ...client, trash: false } satisfies LibraryReader, version: { item, version } }
-    : null;
+  return client ? ({ ...client, trash: false } satisfies LibraryReader) : null;
+});
+
+export const openDownload = Effect.fnUntraced(function* (address: unknown) {
+  const now = DateTime.toEpochMillis(yield* DateTime.now);
+
+  const download = decodeDownload(address).pipe(
+    Option.filter((asked) => isSigned(describeDownload(asked), asked.signature)),
+  );
+
+  if (Option.isNone(download) || download.value.expires <= now) {
+    return null;
+  }
+
+  const { grant, item, version, expires } = download.value;
+  const reader = yield* clientReader(grant);
+
+  return (
+    reader && {
+      reader,
+      version: { item, version },
+      holder: { by: "client", id: grant, expires } as const,
+    }
+  );
 });

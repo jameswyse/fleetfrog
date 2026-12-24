@@ -70,6 +70,7 @@ export function loadCopy(): Preferences {
     sessions: sessionsCopy.load(),
     library: libraryCopy.load(),
     usage: usageCopy.load(),
+    libraryScripts: false,
   } satisfies Preferences;
 }
 
