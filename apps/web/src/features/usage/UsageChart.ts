@@ -3,6 +3,7 @@ import { Mount } from "effect/ui";
 import { followPointer } from "#/ui/followPointer.ts";
 
 import { AmountFigure } from "./AmountFigure.ts";
+import { seriesPaint } from "./seriesColors.ts";
 import {
   amountText,
   axisText,
@@ -18,25 +19,14 @@ import { addAmounts, axisTop, chartUsage } from "./usageView.ts";
 import type { Html } from "effect/ui/html";
 
 import type { UsageNames } from "./usageLabels.ts";
-import type { ChartSeries, ChartSlot, ChartStep, UsageMeasure, UsagePeriod } from "./usageView.ts";
-
-const fills = [
-  "fill-chart-1",
-  "fill-chart-2",
-  "fill-chart-3",
-  "fill-chart-4",
-  "fill-chart-5",
-  "fill-chart-6",
-];
-
-const swatches = [
-  "bg-chart-1",
-  "bg-chart-2",
-  "bg-chart-3",
-  "bg-chart-4",
-  "bg-chart-5",
-  "bg-chart-6",
-];
+import type {
+  ChartSeries,
+  ChartSlot,
+  ChartStep,
+  SeriesColors,
+  UsageMeasure,
+  UsagePeriod,
+} from "./usageView.ts";
 
 const stepLabels = {
   hour: "Hourly",
@@ -45,17 +35,6 @@ const stepLabels = {
 } satisfies Record<ChartStep, string>;
 
 const axisLabels = { hour: 5, day: 5, month: 4 } satisfies Record<ChartStep, number>;
-const widestBarShare = 0.74;
-const barSharePerSlot = 0.027;
-
-export function seriesFill(color: number | null) {
-  return (color !== null && fills[color]) || "fill-chart-rest";
-}
-
-export function seriesSwatch(color: number | null) {
-  return (color !== null && swatches[color]) || "bg-chart-rest";
-}
-
 const percentage = (part: number) => `${(part * 100).toFixed(3)}%`;
 
 function seriesName(
@@ -65,6 +44,10 @@ function seriesName(
   const [only = null] = ids;
 
   return ids.length === 1 ? groupName(by, only, names) : groupingLabels[by].others;
+}
+
+function gridLine<M>(h: Html.H<M>, y: string) {
+  return h.line.key(y).attrs({ x1: "0", x2: "100%", y1: y, y2: y }).class("stroke-line stroke-1");
 }
 
 function bar<M>(
@@ -78,26 +61,31 @@ function bar<M>(
   },
 ) {
   const { slot, series, index, count, top } = options;
-  const width = Math.min(widestBarShare, count * barSharePerSlot);
   let below = 0;
 
-  return slot.values.map(({ value }, position) => {
-    if (value === 0) {
-      return null;
-    }
+  return (
+    slot.total.value > 0 &&
+    h.svg
+      .key(slot.start)
+      .attrs({ x: percentage(index / count), width: percentage(1 / count), height: "100%" })
+      .class("overflow-visible")
+      .children(
+        slot.values.map(({ value }, position) => {
+          if (value === 0) {
+            return null;
+          }
 
-    below += value;
+          below += value;
 
-    return h.rect
-      .key(`${slot.start}/${position}`)
-      .attrs({
-        x: percentage((index + (1 - width) / 2) / count),
-        y: percentage(1 - below / top),
-        width: percentage(width / count),
-        height: percentage(value / top),
-      })
-      .class(seriesFill(series[position]?.color ?? null) + " stroke-surface stroke-1");
-  });
+          return h.rect
+            .key(String(position))
+            .attrs({ y: percentage(1 - below / top), height: percentage(value / top) })
+            .class(
+              `${seriesPaint(series[position]?.color ?? null).fill} [x:max(13%,calc(50%-3rem))] [width:min(74%,6rem)] stroke-surface stroke-1`,
+            );
+        }),
+      )
+  );
 }
 
 function timeAxis<M>(h: Html.H<M>, step: ChartStep, slots: ReadonlyArray<ChartSlot>) {
@@ -133,7 +121,7 @@ export function UsageChart<M>(
     readonly period: UsagePeriod;
     readonly measure: UsageMeasure;
     readonly names: UsageNames;
-    readonly colors: ReadonlyArray<string>;
+    readonly colors: SeriesColors;
     readonly cursor: number | null;
     readonly onPoint: (position: number | null) => M;
   },
@@ -210,13 +198,10 @@ export function UsageChart<M>(
                         height: "100%",
                       })
                       .class("fill-fill-hover"),
-                  ["0%", "50%", "100%"].map((y) =>
-                    h.line
-                      .key(y)
-                      .attrs({ x1: "0", x2: "100%", y1: y, y2: y })
-                      .class("stroke-line stroke-1"),
-                  ),
-                  slots.flatMap((item, index) => bar(h, { slot: item, series, index, count, top })),
+                  gridLine(h, "0%"),
+                  gridLine(h, "50%"),
+                  slots.map((item, index) => bar(h, { slot: item, series, index, count, top })),
+                  gridLine(h, "100%"),
                 ),
               h.input
                 .attrs({
@@ -262,12 +247,12 @@ export function UsageChart<M>(
           .children(
             series.map((item, index) =>
               h.li
-                .key(item.color === null ? "rest" : String(item.color))
+                .key(item.color ?? "rest")
                 .class("flex min-w-0 items-center gap-2")
                 .children(
                   h.span
                     .attr("aria-hidden", "true")
-                    .class("size-2.5 shrink-0 rounded-xs " + seriesSwatch(item.color)),
+                    .class("size-2.5 shrink-0 rounded-xs " + seriesPaint(item.color).swatch),
                   h.span.class("truncate").children(seriesName(item, { by, names })),
                   h.span
                     .class("ms-auto shrink-0 text-ink-muted tabular-nums")

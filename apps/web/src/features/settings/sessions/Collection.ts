@@ -9,6 +9,7 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { agentNames } from "#/ui/agentNames.ts";
+import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
@@ -157,7 +158,11 @@ export const Collection = Html.component({
                           .key(tool)
                           .attr("scope", "col")
                           .class(cell + " font-normal")
-                          .children(agentNames[tool]),
+                          .children(
+                            h.span
+                              .class("flex items-center gap-2")
+                              .children(AgentIcon(h, tool), agentNames[tool]),
+                          ),
                       ),
                     ),
                   ),
@@ -182,9 +187,9 @@ export const Collection = Html.component({
                                 .class(cell + " @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-2")
                                 .children(
                                   h.label
-                                    .class("cursor-pointer @2xl:hidden")
+                                    .class("flex cursor-pointer items-center gap-2 @2xl:hidden")
                                     .attr("for", collectionSwitchId(machine.id, tool))
-                                    .children(agentNames[tool]),
+                                    .children(AgentIcon(h, tool), agentNames[tool]),
                                   CollectionSwitch(h, {
                                     key: `${machine.id}:${tool}`,
                                     props: {

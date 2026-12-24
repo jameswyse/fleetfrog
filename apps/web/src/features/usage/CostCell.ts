@@ -4,7 +4,7 @@ import { Icon } from "#/ui/Icon.ts";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { AmountFigure } from "./AmountFigure.ts";
-import { seriesFill } from "./UsageChart.ts";
+import { seriesPaint, totalColor } from "./seriesColors.ts";
 import { countingText, describeUnpriced } from "./usageLabels.ts";
 
 import type { Html } from "effect/ui/html";
@@ -45,7 +45,7 @@ function dailyBars<M>(
               width: String(barWidth),
               height: height.toFixed(3),
             })
-            .class(seriesFill(0))
+            .class(seriesPaint(totalColor).fill)
         );
       }),
     );

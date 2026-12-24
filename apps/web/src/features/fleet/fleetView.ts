@@ -58,13 +58,14 @@ function cellsByMachine({ repositories }: Fleet) {
 
 export function currentReadings({ connection, usage, info, diskFigure }: Machine): CurrentReadings {
   const current = connection._tag === "Online" ? usage : null;
-  const shares = current && usageShares(current, info.system, diskFigure);
+  const shares = current && usageShares(current, info.system);
+  const shown = current && shownDisk(current.disks, diskFigure);
 
   return {
     cpu: shares?.cpu ?? null,
     memory: shares?.memory ?? null,
-    disk: shares?.disk ?? null,
-    diskName: (current && shownDisk(current.disks, diskFigure))?.name ?? null,
+    disk: shown && diskShare(shown),
+    diskName: shown?.name ?? null,
     nearlyFullDisks: current?.disks.filter((disk) => isNearlyFull(diskShare(disk))) ?? [],
   };
 }

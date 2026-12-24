@@ -36,6 +36,7 @@ export interface DemoMachine {
     readonly totalGiB: number;
     readonly freeGiB: number;
     readonly purgeableGiB?: number;
+    readonly growthGiBPerDay?: number;
   }>;
   readonly memoryUsedGiB: number;
   readonly load: number;
@@ -149,7 +150,15 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     cpu: { model: "Apple M4 Max", cores: 16 },
     memoryGiB: 64,
     memoryUsedGiB: 41,
-    disks: [{ name: "Macintosh HD", totalGiB: 1858, freeGiB: 612, purgeableGiB: 96 }],
+    disks: [
+      {
+        name: "Macintosh HD",
+        totalGiB: 1858,
+        freeGiB: 612,
+        purgeableGiB: 96,
+        growthGiBPerDay: 5.5,
+      },
+    ],
     load: 3.2,
     bootedDaysAgo: 6,
     pairedDaysAgo: 142,
@@ -184,7 +193,15 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     cpu: { model: "Apple M3 Ultra", cores: 28 },
     memoryGiB: 96,
     memoryUsedGiB: 58,
-    disks: [{ name: "Macintosh HD", totalGiB: 3720, freeGiB: 2210, purgeableGiB: 184 }],
+    disks: [
+      {
+        name: "Macintosh HD",
+        totalGiB: 3720,
+        freeGiB: 2210,
+        purgeableGiB: 184,
+        growthGiBPerDay: -9,
+      },
+    ],
     load: 5.8,
     bootedDaysAgo: 23,
     pairedDaysAgo: 131,
@@ -239,7 +256,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     memoryUsedGiB: 19,
     disks: [
       { name: "rpool", totalGiB: 225, freeGiB: 126 },
-      { name: "backups", totalGiB: 1862, freeGiB: 121 },
+      { name: "backups", totalGiB: 1862, freeGiB: 121, growthGiBPerDay: 4.6 },
       { name: "tank", totalGiB: 21_600, freeGiB: 8440 },
     ],
     load: 0.9,
@@ -293,7 +310,7 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     memoryUsedGiB: 47,
     disks: [
       { name: "/", totalGiB: 464, freeGiB: 402 },
-      { name: "tank", totalGiB: 44_700, freeGiB: 17_320 },
+      { name: "tank", totalGiB: 44_700, freeGiB: 17_320, growthGiBPerDay: 38 },
     ],
     load: 0.7,
     bootedDaysAgo: 88,

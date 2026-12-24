@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import { Amount } from "@fleetfrog/protocol/domain/count";
 import { DiskFigure } from "@fleetfrog/protocol/domain/disk";
 import { HistoryTool, CollectionCounts } from "@fleetfrog/protocol/domain/history";
 import { MachineId, MachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
@@ -14,17 +15,21 @@ import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
-import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
 import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
+import { readingRow } from "./readingRow.ts";
 
 import type { SqlError } from "effect/sql";
 
 import type { SessionCollection } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineFeature, MachineFeatures } from "@fleetfrog/protocol/domain/machineFeature";
 import type { MachineIconChoice } from "@fleetfrog/protocol/domain/machineIcon";
-import type { MachineReadings, ReadingRange } from "@fleetfrog/protocol/domain/machineReading";
+import type {
+  DiskReadings,
+  MachineReadings,
+  ReadingRange,
+} from "@fleetfrog/protocol/domain/machineReading";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
@@ -82,6 +87,12 @@ const decodeReadings = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ ...MachineReading.fields, at: Schema.DateTimeUtcFromDate })),
 );
 
+const decodeDiskReadings = Schema.decodeUnknownEffect(
+  Schema.Array(
+    Schema.Struct({ name: Schema.String, at: Schema.DateTimeUtcFromDate, usedBytes: Amount }),
+  ),
+);
+
 const featureColumns = {
   repositories: "has_repositories",
   sessions: "has_sessions",
@@ -90,7 +101,7 @@ const featureColumns = {
 const encodeIcon = Schema.encodeSync(JsonColumn(MachineIcon));
 
 const decodeReadingContext = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct(Struct.pick(MachineRow.fields, ["info_json", "disk_figure_json"]))),
+  Schema.Array(Schema.Struct(Struct.pick(MachineRow.fields, ["info_json"]))),
 );
 
 const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
@@ -153,6 +164,9 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly range: ReadingRange;
     }) => Effect.Effect<MachineReadings, StorageError>;
+    readonly diskReadings: (
+      machineId: MachineId,
+    ) => Effect.Effect<ReadonlyArray<DiskReadings>, StorageError>;
     readonly recordRootStatuses: (report: {
       readonly machineId: MachineId;
       readonly roots: ReadonlyArray<ReportedRoot>;
@@ -316,7 +330,7 @@ export class MachineStore extends Context.Service<
         }, Effect.asVoid),
         recordUsage: Effect.fn("MachineStore.recordUsage")(function* ({ machineId, usage }) {
           const [machine] =
-            yield* sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId} returning info_json, disk_figure_json`.pipe(
+            yield* sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId} returning info_json`.pipe(
               Effect.flatMap(decodeReadingContext),
             );
 
@@ -326,11 +340,9 @@ export class MachineStore extends Context.Service<
 
           const at = yield* DateTime.now;
 
-          yield* sql`insert into machine_readings ${sql.insert({
-            machine_id: machineId,
-            at: DateTime.formatIso(at),
-            ...usageShares(usage, machine.info_json.system, machine.disk_figure_json),
-          })} on conflict (machine_id, at) do nothing`;
+          yield* sql`insert into machine_readings ${sql.insert(
+            readingRow({ machineId, at, usage, system: machine.info_json.system }),
+          )} on conflict (machine_id, at) do nothing`;
           yield* sql`delete from machine_readings where machine_id = ${machineId} and at < ${DateTime.formatIso(DateTime.subtract(at, readingsKept))}`;
         }, sql.withTransaction),
         readings: Effect.fn("MachineStore.readings")(function* ({ machineId, range }) {
@@ -340,12 +352,28 @@ export class MachineStore extends Context.Service<
 
           const readings =
             yield* sql`select date_bin(make_interval(secs => ${Duration.toSeconds(step)}), at, 'epoch') as at,
-              avg(cpu) as cpu, avg(memory) as memory, avg(disk) as disk
+              avg(cpu) as cpu, avg(memory) as memory
             from machine_readings
             where machine_id = ${machineId} and at > ${DateTime.formatIso(since)}
             group by 1 order by 1`.pipe(Effect.flatMap(decodeReadings));
 
           return { until, readings };
+        }),
+        diskReadings: Effect.fn("MachineStore.diskReadings")(function* (machineId) {
+          const { length, step } = readingRanges.week;
+          const since = DateTime.subtractDuration(yield* DateTime.now, length);
+
+          const rows =
+            yield* sql`select disk.name, date_bin(make_interval(secs => ${Duration.toSeconds(step)}), at, 'epoch') as at,
+              avg(disk.used::double precision) as "usedBytes"
+            from machine_readings, jsonb_each_text(disks_json::jsonb) as disk(name, used)
+            where machine_id = ${machineId} and at > ${DateTime.formatIso(since)}
+            group by 1, 2 order by 1, 2`.pipe(Effect.flatMap(decodeDiskReadings));
+
+          return [...Map.groupBy(rows, ({ name }) => name)].map(([name, readings]) => ({
+            name,
+            readings: readings.map(({ at, usedBytes }) => ({ at, usedBytes })),
+          }));
         }),
         recordRootStatuses: Effect.fn("MachineStore.recordRootStatuses")(
           ({ machineId, roots }) =>

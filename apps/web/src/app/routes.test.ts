@@ -264,3 +264,9 @@ test("a link to a project's usage by tokens from before the tabs opens its Usage
   assert.equal(redirectFor(parse(target), "admin"), null);
   assert.equal(redirectFor(parse(path), "admin"), null);
 });
+
+test("an old link to a machine's disk chart still opens the machine", () => {
+  const route = parse("/fleet/aaaaaaaa-0000-4000-8000-000000000000?metric=disk&range=week");
+  assert.equal(route._tag, "Machine");
+  assert.deepEqual(route.search, { range: "week" });
+});

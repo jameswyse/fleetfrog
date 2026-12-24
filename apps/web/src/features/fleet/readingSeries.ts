@@ -5,8 +5,11 @@ import { readingRanges } from "@fleetfrog/protocol/domain/machineReading";
 import type { MachineHistory } from "./machineHistory.ts";
 
 export const readingMetrics = ["cpu", "memory", "disk"] as const;
-export const ReadingMetric = Schema.Literals(readingMetrics);
-export type ReadingMetric = typeof ReadingMetric.Type;
+export type ReadingMetric = (typeof readingMetrics)[number];
+
+export const chartedMetrics = ["cpu", "memory"] as const satisfies ReadonlyArray<ReadingMetric>;
+export const ChartedMetric = Schema.Literals(chartedMetrics);
+export type ChartedMetric = typeof ChartedMetric.Type;
 
 export interface ReadingPoint {
   readonly at: DateTime.Utc;
@@ -18,7 +21,7 @@ const longestGapInSteps = 2.5;
 
 export function readingSeries(
   { range, until, readings }: MachineHistory,
-  metric: ReadingMetric,
+  metric: ChartedMetric,
 ): ReadonlyArray<ReadingPoint> {
   const length = Duration.toMillis(readingRanges[range].length);
   const from = DateTime.toEpochMillis(until) - length;
