@@ -669,6 +669,77 @@ test(
 );
 
 test(
+  "a client learns how a compaction carried on only from copies it can read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader, editor, create, owner, rpc, project } = yield* countedHub;
+      yield* create(randomUUID(), editor.client, "remote:example.test/hidden");
+
+      const events = [
+        said("user", 0),
+        said("assistant", 1),
+        said("user", 3, "This session continues an earlier one"),
+      ];
+
+      const compaction = { kind: "compaction", at: minute(3), event: 3 } as const;
+      const original = yield* upload({ events, rows: [{ ...compaction, key: "compacted" }] });
+
+      yield* upload({
+        events: [...events, said("user", 4), said("assistant", 5)],
+        rows: [
+          { ...compaction, key: "compacted-again" },
+          { kind: "turn", key: "next", at: minute(4), event: 4, outcome: "finished" },
+        ],
+        place: {
+          forkedFrom: original.native,
+          repository: { _tag: "Remote", host: "example.test", path: "hidden" },
+        },
+      });
+
+      assert.match(yield* countTurns(reader.client), {
+        total: { compactions: { count: 1, next: { finished: 1, none: 0 } } },
+      });
+
+      const narrow = { _tag: "Update", id: reader.id, label: "Planner", historyRead: true };
+      const change = { ...narrow, revision: 2, projects: [project] };
+      assert.equal((yield* rpc(owner, change)).outcome, "Success");
+
+      assert.match(yield* countTurns(reader.client), {
+        total: { turns: 0, compactions: { count: 1, next: { finished: 0, none: 1 } } },
+      });
+    }),
+  ),
+);
+
+test(
+  "a Codex turn copied without its start counts once, on the day it first ended",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, reader } = yield* countedHub;
+
+      const recording = (day: number) =>
+        ({
+          tool: "codex",
+          events: [said("user", 0)],
+          rows: [
+            { kind: "turn", key: "turn", until: `2026-06-${day}T10:00:00.000Z`, outcome: "failed" },
+          ],
+        }) as const;
+
+      const original = yield* upload(recording(11));
+      yield* upload({ ...recording(13), place: { forkedFrom: original.native } });
+
+      assert.match(yield* countTurns(reader.client, { by: "day" }), {
+        total: { turns: 1, failed: 1 },
+      });
+      assert.match(yield* countTurns(reader.client, { from: "2026-06-13" }), {
+        total: { turns: 0 },
+      });
+    }),
+  ),
+);
+
+test(
   "a period in which a conversation only ran tools still has an example",
   liveEffect(() =>
     Effect.gen(function* () {

@@ -61,7 +61,7 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
 
   const everyCall = sql`select c.*,
       c.identity is null
-        or ${isFirstCopy(sql, sql`c.identity`, placeInTime(sql, "p", sql`c.at`))} as original
+        or ${isFirstCopy(sql, sql`c.identity`, sql`${placeInTime(sql, "p", sql`c.at`)},c.ordinal`)} as original
     from history_tool_calls c join retained_history_sessions p using(owner,session)
     where p.calls_prepared and ${readableBy(sql, reader, "p")}`;
 
