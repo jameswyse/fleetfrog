@@ -20,6 +20,7 @@ import {
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
+import { libraryTab } from "../projects/OpenProjectList.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces } from "../sessions/sessionList.ts";
@@ -39,7 +40,6 @@ import { describeFailure } from "./libraryFailure.ts";
 import { kindLabel } from "./libraryLabels.ts";
 import { listArgs } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
-import { projectLibrary } from "./OpenProjectLibrary.ts";
 import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
 import { ChangeItem, ChangeOutcome } from "./trash/ChangeItem.ts";
@@ -280,7 +280,7 @@ export const LibraryItemPage = Html.component({
         project === undefined
           ? { href: AppRoute.print(overview), label: "Back to the Library" }
           : {
-              href: AppRoute.print(projectLibrary(project, overview.search)),
+              href: AppRoute.print(libraryTab(project, overview.search)),
               label: "Back to project",
             };
 

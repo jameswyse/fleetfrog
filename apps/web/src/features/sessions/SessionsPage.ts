@@ -5,6 +5,7 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
+import { listedIn, OpenProjectList, projectSessions } from "../projects/OpenProjectList.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { SessionsPatch } from "./sessionFilterMenu.ts";
 import { noText } from "./sessionList.ts";
@@ -32,6 +33,7 @@ export const SessionsPage = Html.component({
   props: Schema.Struct({ route: SessionsPageRoute, owner: Schema.String }),
   model: Model,
   message: Message,
+  reads: { open: OpenProjectList },
   queries: { purges: { query: Purges, args: ({ props: { owner } }) => ({ owner }) } },
   children: ({ model, props: { route, owner }, queries }) => ({
     overview: Component.child(SessionsOverview, {
@@ -93,15 +95,20 @@ export const SessionsPage = Html.component({
         return page.children(heading, h.children.overview());
       }
 
-      const listed =
-        route.search.project === undefined
-          ? { overview, text: isSearchable(text) ? text : noText }
-          : { overview: AppRoute.Sessions(), text: noText };
+      const { project } = route.search;
+      const opened = project === undefined ? null : listedIn(project, "sessions", h.reads.open);
+      const typed = opened === null ? text : opened.text;
 
       return page.children(
         SessionReader(h, {
           key: route.params.session,
-          props: { owner, purges: count, route, ...listed },
+          props: {
+            owner,
+            purges: count,
+            route,
+            overview: opened === null ? overview : projectSessions(opened.route),
+            text: isSearchable(typed) ? typed : noText,
+          },
         }),
       );
     },

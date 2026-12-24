@@ -16,7 +16,6 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
 import { FileUpload } from "../library/adding/FileUpload.ts";
-import { OpenProjectLibrary } from "../library/OpenProjectLibrary.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
 import { CurrentLayout, RepositoryLayoutService } from "../repositories/RepositoryLayoutService.ts";
 import {
@@ -26,6 +25,7 @@ import {
   workshop as workshopId,
 } from "../sessions/testSessions.ts";
 import { usageCosting } from "../usage/testUsage.ts";
+import { OpenProjectList } from "./OpenProjectList.ts";
 import { Projects } from "./Projects.ts";
 import { type ProjectRoute, ProjectsRoute } from "./projectSelection.ts";
 import { other, projectId, snapshot, testProblem } from "./testProjects.ts";
@@ -70,7 +70,7 @@ const ProjectsPage = Html.component({
   .pipe(
     Component.provide([
       {
-        provider: OpenProjectLibrary,
+        provider: OpenProjectList,
         props: (_: { readonly route: ProjectsRoute }, route: ProjectsRoute) => ({
           owner: "tester",
           route,

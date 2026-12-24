@@ -10,7 +10,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { openPage } from "./openSessionsPage.ts";
 import { lidSession, orchard, pumpCopy, pumpSession, valveSession } from "./testSessions.ts";
 
-const link = (name: RegExp) => HtmlLocator.role("link", { name });
+const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const searchBox = HtmlLocator.role("searchbox", { name: "Search messages and tools" });
 const readerSearch = HtmlLocator.role("searchbox", { name: "Search this session" });
@@ -195,6 +195,31 @@ test(
       yield* play.expect(button("Show from the start")).toExist();
 
       yield* follow(link(/All sessions/));
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session opened from a search in a project goes back to that search and its filters, which stays out of the address",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const tab = AppRoute.Project({
+        params: { projectId: ProjectId.make(orchard) },
+        search: { tab: "sessions", agents: ["claude-code"] },
+      });
+
+      const { play, go, follow, pass, address } = yield* openPage(tab);
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* follow(link(/Which pump/));
+      yield* play.expect(Locator.text("Match 1 of 1")).toExist();
+
+      yield* follow(link("Back to project"));
+      assert.equal(address(), AppRoute.print(tab));
+      assert.equal(HtmlLocator.value(play.root.get(searchBox)), "sent. order");
+
+      yield* go(AppRoute.print(list));
       assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
     }).pipe(Effect.provide(TestHost.layer())),
   ),

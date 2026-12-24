@@ -28,7 +28,8 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
-import { openedFrom, projectTab } from "../projects/openedFrom.ts";
+import { openedFrom } from "../projects/openedFrom.ts";
+import { sessionsTab } from "../projects/OpenProjectList.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn } from "./conversation.ts";
@@ -298,7 +299,9 @@ const listRoute = ({
   readonly route: SessionRoute;
   readonly overview: Extract<AppRoute, { _tag: "Sessions" }>;
 }) =>
-  route.search.project === undefined ? overview : projectTab(route.search.project, "sessions");
+  route.search.project === undefined
+    ? overview
+    : sessionsTab(route.search.project, overview.search);
 
 const refreshConversation = Command.make(
   "Sessions/refreshConversation",
