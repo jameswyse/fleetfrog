@@ -23,10 +23,9 @@ fn file_name(path: &Path) -> Option<&str> {
 }
 
 fn key_of(path: &Path) -> Option<String> {
-    let file = file_name(path)?.strip_suffix(".jsonl")?;
-    let (_, id) = file.split_once('_')?;
-
-    (!id.is_empty()).then(|| hashed_key(&format!("fleetfrog:pi:{file}")))
+    file_name(path)?
+        .strip_suffix(".jsonl")
+        .map(|file| hashed_key(&format!("fleetfrog:pi:{file}")))
 }
 
 pub(super) fn recording(relative: &Path) -> Option<Recording> {

@@ -65,7 +65,7 @@ The [sample session](../../apps/agent/tests/fixtures/activity/pi.jsonl) came fro
 
 Each session is one file, `sessions/--<folder>--/<time>_<id>.jsonl` under `$PI_CODING_AGENT_DIR`, normally `~/.pi/agent`. When `PI_CODING_AGENT_SESSION_DIR` is set, the files go straight into that folder. The agent finds it only if its own environment has the variable. It doesn't read the folder from Pi's settings or from `--session-dir`.
 
-Pi looks an ID up only in the current folder, so two sessions can have the same one when someone uses `--session-id`. The agent identifies a session by a UUID made from a hash of `fleetfrog:pi:<time>_<id>`, so the app shows a recording key instead of Pi's ID, as it does for DeepSeek.
+Pi looks an ID up only in the current folder, so two sessions can have the same one when someone uses `--session-id`. The agent identifies a session by a UUID made from a hash of `fleetfrog:pi:` and the file's name without `.jsonl`, so the app shows a recording key instead of Pi's ID, as it does for DeepSeek. An imported session keeps the name of the file it came from, so the name can be anything.
 
 The first row has the version, ID, time and working folder. Every other row is an entry with an eight-character ID, its parent's ID and a time. Entry IDs are too short to identify anything alone, so FleetFrog always joins one with its time.
 

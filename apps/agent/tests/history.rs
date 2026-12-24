@@ -1818,6 +1818,14 @@ async fn pi_tells_sessions_that_share_an_id_apart_and_skips_a_version_it_does_no
             10,
         );
     }
+    world.write(
+        ".pi/agent/sessions/--orchard--/session-2026-12-24T16-14-51-546Z.jsonl",
+        pi_prompt(
+            pi_header(made_by_pi, PI_STARTED, None),
+            "Exported, then imported",
+        ),
+        10,
+    );
     let mut later = pi_header(FIXTURE_ID, PI_STARTED, None);
     later["version"] = json!(4);
     world.write(
@@ -1828,7 +1836,7 @@ async fn pi_tells_sessions_that_share_an_id_apart_and_skips_a_version_it_does_no
     world.start_with("PI_CODING_AGENT_SESSION_DIR", "~/harvest");
     world
         .until("every session that shares an ID", |state| {
-            state.counts == json!([{"tool":"pi","found":5,"collected":4}])
+            state.counts == json!([{"tool":"pi","found":6,"collected":5}])
         })
         .await;
 }
