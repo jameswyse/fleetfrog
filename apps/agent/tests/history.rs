@@ -1950,6 +1950,50 @@ fn forget_opencode_session(db: &rusqlite::Connection, id: &str) {
     .unwrap();
 }
 
+fn milliseconds_now() -> u128 {
+    SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis()
+}
+
+fn opencode_prompt(session: &str, seq: u64, text: &str) -> String {
+    let now = milliseconds_now();
+
+    format!(
+        "insert into session_message values('{session}_{seq}','{session}','user',{seq},{now},{now},
+           '{}');
+         update event_sequence set seq={seq} where aggregate_id='{session}'",
+        json!({"time":{"created":now},"text":text})
+    )
+}
+
+async fn read_opencode_again(world: &World, db: &rusqlite::Connection) {
+    for _ in 0..2 {
+        let text = format!("Marker {}", milliseconds_now());
+
+        db.execute_batch(&format!(
+            "begin;
+             insert into session_v2(id,project_id,slug,directory,version,time_created,time_updated)
+             values('{text}','orchard','marker','/orchard','2.6.7',1,1);
+             insert into event_sequence values('{text}',1,null);
+             {};
+             commit",
+            opencode_prompt(&text, 1, &text)
+        ))
+        .unwrap();
+        world.check_again();
+        world
+            .until("a later session arrives", |state| {
+                state
+                    .stored
+                    .values()
+                    .any(|stored| stored.is_complete() && stored.text.contains(&text))
+            })
+            .await;
+    }
+}
+
 #[tokio::test]
 async fn opencode_sends_a_session_its_subagent_and_its_fork_and_never_a_credential() {
     let mut world = World::new().await;
@@ -1985,6 +2029,17 @@ async fn opencode_sends_a_session_its_subagent_and_its_fork_and_never_a_credenti
     assert!(bodies(&fork.events()).contains(&"There are three lemon trees."));
     assert_eq!(reported_output(&fork.events()), [7]);
 
+    let turns = |stored: &support::Stored| -> Vec<Value> {
+        let rows = stored.activity.rows.iter();
+
+        rows.filter(|row| row["kind"] == "turn")
+            .map(|row| row["key"].clone())
+            .collect()
+    };
+
+    assert_eq!(turns(&fork).len(), 4);
+    assert_eq!(turns(&fork)[..3], turns(&session)[..3]);
+
     let state = world.state();
     let sent = json!([state.batches, state.activity, state.reports, state.limits]).to_string();
     let logged = fs::read_to_string(log).unwrap();
@@ -1998,11 +2053,14 @@ async fn opencode_sends_a_session_its_subagent_and_its_fork_and_never_a_credenti
 }
 
 #[tokio::test]
-async fn opencode_counts_a_copied_response_as_the_original_when_the_original_is_gone() {
+async fn opencode_counts_a_copied_response_as_the_original_when_the_original_no_longer_holds_it() {
     let mut world = World::new().await;
     world.collect(&["opencode"]);
     let db = opencode_database(&world, OPENCODE_DATABASE);
-    forget_opencode_session(&db, OPENCODE_SESSION);
+    db.execute_batch(&format!(
+        "delete from session_message where session_id='{OPENCODE_SESSION}' and seq>=48"
+    ))
+    .unwrap();
     world.start();
     let id = key("opencode", opencode_key(OPENCODE_FORK), None);
     world.until_collected(std::slice::from_ref(&id)).await;
@@ -2010,20 +2068,34 @@ async fn opencode_counts_a_copied_response_as_the_original_when_the_original_is_
         "../../../packages/protocol/src/domain/history.recorded.json"
     ))
     .unwrap();
-    let copied = |events: &[Value]| -> Vec<Value> {
+    let responses = |events: &[Value]| -> Vec<Value> {
         events
             .iter()
             .filter(|event| event["kind"] == "usage")
             .map(|event| event["response"].clone())
-            .take(7)
             .collect()
     };
+    let recorded = responses(examples["opencode"].as_array().unwrap());
+    let undone = responses(&world.stored(&id).events());
 
-    assert_eq!(
-        copied(&world.stored(&id).events()),
-        copied(examples["opencode"].as_array().unwrap())
-    );
-    assert_eq!(reported_output(&world.stored(&id).events()).len(), 8);
+    assert_eq!(undone.len(), 5);
+    assert_eq!(undone[..4], recorded[3..7]);
+
+    forget_opencode_session(&db, OPENCODE_SESSION);
+    db.execute_batch(&opencode_prompt(OPENCODE_FORK, 100, "And the limes?"))
+        .unwrap();
+    let mut elsewhere = World::new().await;
+    elsewhere.collect(&["opencode"]);
+    let copy = elsewhere.path(OPENCODE_DATABASE);
+    fs::create_dir_all(copy.parent().unwrap()).unwrap();
+    db.execute("vacuum into ?1", [copy.to_str().unwrap()])
+        .unwrap();
+    elsewhere.start();
+    elsewhere.until_collected(std::slice::from_ref(&id)).await;
+    let deleted = responses(&elsewhere.stored(&id).events());
+
+    assert_eq!(deleted.len(), 8);
+    assert_eq!(deleted[..7], recorded[..7]);
 }
 
 #[tokio::test]
@@ -2139,6 +2211,83 @@ async fn opencode_waits_for_an_unfinished_step_and_keeps_what_someone_undid() {
             .count()
     };
     assert_eq!(starts(&world.state()), 1);
+}
+
+#[tokio::test]
+async fn opencode_carries_on_after_an_undo_removes_a_row_it_never_sent() {
+    let mut world = World::new().await;
+    world.collect(&["opencode"]);
+    let db = opencode_database(&world, OPENCODE_DATABASE);
+    let id = key("opencode", opencode_key(OPENCODE_SESSION), None);
+    db.execute_batch(&format!(
+        "update session_v2 set time_updated={}",
+        milliseconds_now()
+    ))
+    .unwrap();
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    db.execute_batch(&format!(
+        "begin;
+         insert into session_message select 'msg_switched',session_id,type,127,{0},{0},data
+           from session_message where session_id='{OPENCODE_SESSION}' and type='model-switched'
+           limit 1;
+         update event_sequence set seq=127 where aggregate_id='{OPENCODE_SESSION}';
+         commit",
+        milliseconds_now()
+    ))
+    .unwrap();
+    read_opencode_again(&world, &db).await;
+    db.execute_batch(&format!(
+        "begin;
+         delete from session_message where session_id='{OPENCODE_SESSION}' and seq>=114;
+         {};
+         commit",
+        opencode_prompt(OPENCODE_SESSION, 130, "Count the plums instead")
+    ))
+    .unwrap();
+    read_opencode_again(&world, &db).await;
+
+    let stored = world.stored(&id);
+    assert!(stored.text.contains("Water slowly"));
+    assert!(stored.text.contains("Count the plums instead"));
+}
+
+#[tokio::test]
+async fn opencode_reads_an_older_copy_of_its_database_from_the_start() {
+    let mut world = World::new().await;
+    world.collect(&["opencode"]);
+    let db = opencode_database(&world, OPENCODE_DATABASE);
+    let id = key("opencode", opencode_key(OPENCODE_SESSION), None);
+    db.execute_batch(&format!(
+        "update session_v2 set time_updated={}",
+        milliseconds_now()
+    ))
+    .unwrap();
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    db.execute_batch(&format!(
+        "begin;
+         delete from session_message where session_id='{OPENCODE_SESSION}' and seq>80;
+         update event_sequence set seq=80 where aggregate_id='{OPENCODE_SESSION}';
+         commit"
+    ))
+    .unwrap();
+    read_opencode_again(&world, &db).await;
+    db.execute_batch(&opencode_prompt(OPENCODE_SESSION, 90, "Restored prompt 90"))
+        .unwrap();
+    read_opencode_again(&world, &db).await;
+    let prompts: Vec<String> = (130..210)
+        .map(|seq| opencode_prompt(OPENCODE_SESSION, seq, &format!("Restored prompt {seq}")))
+        .collect();
+    db.execute_batch(&format!("begin; {}; commit", prompts.join(";")))
+        .unwrap();
+    read_opencode_again(&world, &db).await;
+
+    let stored = world.stored(&id);
+    assert!(stored.text.contains("Restored prompt 90"));
+    assert!(stored.text.contains("Restored prompt 209"));
 }
 
 #[tokio::test]

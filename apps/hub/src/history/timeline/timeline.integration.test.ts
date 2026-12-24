@@ -389,6 +389,18 @@ test(
         ["reply", "shell"],
         ["reply", "shell"],
       ]);
+
+      const [first] = totals;
+      assert(first);
+      const { runs } = yield* client("PromptSteps", { session, at: first.ordinal });
+
+      const toolTimes = runs[0].steps.flatMap((step) =>
+        step.kind === "tool" && step.start !== null && step.end !== null
+          ? [step.end - step.start]
+          : [],
+      );
+
+      assert.deepEqual(toolTimes, [141, 133, 31, 21, 18]);
     }),
   ),
 );

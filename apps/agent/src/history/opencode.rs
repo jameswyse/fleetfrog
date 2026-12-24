@@ -47,13 +47,13 @@ pub(super) fn answered_at(data: &Value) -> Option<Utc> {
     let time = &data["time"];
 
     instant(&time["streamed"])
-        .or_else(|| {
-            tools(data)
-                .filter_map(|tool| instant(&tool["time"]["ran"]))
-                .min()
-        })
+        .or_else(|| tools(data).filter_map(ran_at).min())
         .or_else(|| instant(&time["completed"]))
         .or_else(|| instant(&time["created"]))
+}
+
+pub(super) fn ran_at(tool: &Value) -> Option<Utc> {
+    instant(&tool["time"]["ran"])
 }
 
 pub(super) fn tool_call(tool: &Value) -> Option<String> {
@@ -166,10 +166,6 @@ impl Transcript {
 
         let data = &row["data"];
         let at = created(data);
-        let counts_in_original = session.original_is_held
-            && at
-                .zip(session.copied_before)
-                .is_some_and(|(at, forked)| at < forked);
         let mut send = |mut event: Value, at: Option<Utc>, model: Option<&str>| {
             if !self.started {
                 let mut header = json!({
@@ -190,7 +186,7 @@ impl Transcript {
         let model = model(&data["model"]);
         let model = model.as_deref();
         let has_usage = data["tokens"].is_object()
-            && !counts_in_original
+            && row["countsInOriginal"] == false
             && data["model"]["providerID"] != CLAUDE_CODE_PROVIDER;
 
         match row["type"].as_str() {
@@ -231,7 +227,7 @@ impl Transcript {
                     send(usage(end, data), at, model)?;
                 }
                 for tool in tools(data) {
-                    send(call(tool), at, model)?;
+                    send(call(tool), ran_at(tool).or(at), model)?;
                 }
 
                 let mut results: Vec<_> = tools(data)

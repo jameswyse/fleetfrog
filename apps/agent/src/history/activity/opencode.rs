@@ -1,11 +1,12 @@
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 
-use super::super::content::{identifier, instant};
-use super::super::opencode::{answered_at, created, tool_call, tools};
+use super::super::content::{clean, identifier, instant};
+use super::super::opencode::{answered_at, created, ran_at, tool_call, tools};
 use super::{Emitted, Fact, Files, Outcome, SettingsInUse, Turn, Unread, shortened, update};
+use crate::sha256_hex;
 use crate::time::Utc;
 
 const KNOWN_ROWS: [&str; 7] = [
@@ -24,6 +25,16 @@ pub(in super::super) struct Reader {
     unread: Unread,
     turn: Option<Turn>,
     working: bool,
+}
+
+fn turn_id(prompt: &Value) -> String {
+    let text = clean(prompt["text"].as_str().unwrap_or_default());
+
+    sha256_hex(
+        json!([prompt["time"]["created"], text])
+            .to_string()
+            .as_bytes(),
+    )
 }
 
 fn outcome(state: &Value) -> Option<Outcome> {
@@ -110,8 +121,8 @@ impl Reader {
             return;
         }
 
-        self.turn = identifier(&row["id"]).map(|id| Turn {
-            id: id.to_owned(),
+        self.turn = Some(Turn {
+            id: turn_id(&row["data"]),
             event: emitted.user,
             at,
         });
@@ -203,7 +214,7 @@ impl Reader {
 
         if let (Some(id), Some(outcome)) = (tool_call(tool), outcome(state)) {
             facts.push(
-                Fact::new("tool", &id, answered)
+                Fact::new("tool", &id, ran_at(tool).or(answered))
                     .with("event", events.get(id.as_str()))
                     .time("until", instant(&tool["time"]["completed"]))
                     .with("turn", self.turn_id())

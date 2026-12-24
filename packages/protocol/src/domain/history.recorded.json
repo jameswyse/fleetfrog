@@ -966,7 +966,7 @@
       "turn": null
     },
     {
-      "at": "2026-12-24T17:55:36.503Z",
+      "at": "2026-12-24T17:55:36.496Z",
       "body": "{\"command\":\"wc -l rows.txt\"}",
       "call": "call_2_0",
       "kind": "call",
@@ -975,7 +975,7 @@
       "turn": null
     },
     {
-      "at": "2026-12-24T17:55:36.503Z",
+      "at": "2026-12-24T17:55:36.499Z",
       "body": "{\"command\":\"echo 'plot two is locked' && exit 3\"}",
       "call": "call_2_1",
       "kind": "call",
@@ -1017,7 +1017,7 @@
       "turn": null
     },
     {
-      "at": "2026-12-24T17:55:36.724Z",
+      "at": "2026-12-24T17:55:36.710Z",
       "body": "{\"newString\":\"lemon\\nlemon\\nfig\\n\",\"oldString\":\"lime\\nfig\\n\",\"path\":\"rows.txt\"}",
       "call": "call_3_0",
       "kind": "call",
@@ -1026,7 +1026,7 @@
       "turn": null
     },
     {
-      "at": "2026-12-24T17:55:36.724Z",
+      "at": "2026-12-24T17:55:36.715Z",
       "body": "{\"path\":\"missing.txt\"}",
       "call": "call_3_1",
       "kind": "call",
@@ -1035,7 +1035,7 @@
       "turn": null
     },
     {
-      "at": "2026-12-24T17:55:36.724Z",
+      "at": "2026-12-24T17:55:36.721Z",
       "body": "{\"content\":\"4 rows\\n\",\"path\":\"tally.txt\"}",
       "call": "call_3_2",
       "kind": "call",
@@ -1116,7 +1116,7 @@
       "turn": null
     },
     {
-      "at": "2026-12-24T17:55:36.859Z",
+      "at": "2026-12-24T17:55:36.858Z",
       "body": "{\"agent\":\"general\",\"description\":\"Count crates\",\"prompt\":\"Count the crates in the shed\"}",
       "call": "call_5_0",
       "kind": "call",
@@ -1275,7 +1275,7 @@
       "turn": null
     },
     {
-      "at": "2026-12-24T17:55:37.811Z",
+      "at": "2026-12-24T17:55:37.810Z",
       "body": "{\"command\":\"prune everything\"}",
       "call": "call_12_0",
       "kind": "call",
@@ -1323,7 +1323,7 @@
       "turn": null
     },
     {
-      "at": "2026-12-24T17:55:38.105Z",
+      "at": "2026-12-24T17:55:38.101Z",
       "body": "{\"command\":\"sleep 30\"}",
       "call": "call_13_0",
       "kind": "call",

@@ -108,7 +108,7 @@ fn read_opencode() -> io::Result<Vec<Value>> {
     let file = example(&home);
     let session = file.opencode().unwrap();
     let mut transcript = opencode::Transcript::default();
-    let mut messages = Messages::open(session, 0, false)?;
+    let mut messages = Messages::open(session, 0, None, false)?;
     let mut events = Vec::new();
     while let Some(message) = messages.next()? {
         transcript.visit(message.seq + 1, &message.row, session, |event| {

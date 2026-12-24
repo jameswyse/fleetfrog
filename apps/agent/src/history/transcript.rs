@@ -358,6 +358,7 @@ impl<'a> Rows<'a> {
                 Self::Opencode(opencode_database::Messages::open(
                     session,
                     offset,
+                    until,
                     waits_for_last_step,
                 )?)
             }

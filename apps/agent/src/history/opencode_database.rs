@@ -1,4 +1,4 @@
-use std::collections::{BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeSet, VecDeque};
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, LazyLock};
@@ -6,7 +6,6 @@ use std::sync::{Arc, LazyLock};
 use rusqlite::{Connection, ErrorCode, Row, Statement, params};
 use serde_json::{Value, json};
 
-use super::content::instant;
 use super::long_rows::LongRow;
 use super::sources::{ACTIVE_FOR, SessionFile, SessionKey, Source, hashed_key};
 use super::sqlite::{self, Readings};
@@ -21,16 +20,21 @@ const LONG_DATA: usize = 8 * 1024 * 1024;
 
 const SESSIONS: &str = "
     select s.id, s.parent_id, s.fork_session_id, s.directory, s.title, s.version,
-           s.time_created, s.time_updated, e.seq,
+           s.time_updated, e.seq,
            (select m.time_created from session_message m
              where m.session_id = s.id order by m.seq desc limit 1)
       from session_v2 s join event_sequence e on e.aggregate_id = s.id";
 
 const MESSAGES: &str = "
-    select seq, id, type,
-           case when type in ('user', 'assistant', 'synthetic', 'skill', 'compaction', 'idle')
-                then data end
-      from session_message where session_id = ?1 and seq >= ?2 order by seq";
+    select m.seq, m.id, m.type,
+           case when m.type in ('user', 'assistant', 'synthetic', 'skill', 'compaction', 'idle')
+                then m.data end,
+           exists(select 1 from session_v2 s
+                    join session_message original
+                      on original.session_id = s.fork_session_id and original.seq = m.seq
+                   where s.id = m.session_id and m.time_created < s.time_created)
+      from session_message m
+     where m.session_id = ?1 and m.seq >= ?2 and m.seq < ?3 order by m.seq";
 
 const PARTS: &str = "
     select data from session_part
@@ -52,8 +56,6 @@ pub(super) struct Session {
     id: String,
     pub parent: Option<String>,
     pub forked_from: Option<String>,
-    pub copied_before: Option<Utc>,
-    pub original_is_held: bool,
     pub folder: String,
     pub title: Option<String>,
     version: String,
@@ -62,44 +64,26 @@ pub(super) struct Session {
 }
 
 fn session(database: &Path, row: &Row) -> rusqlite::Result<Session> {
-    let created: i64 = row.get(6)?;
-    let updated: i64 = row.get(7)?;
-    let last_message: Option<i64> = row.get(9)?;
-    let forked_from: Option<String> = row.get(2)?;
+    let updated: i64 = row.get(6)?;
+    let last_message: Option<i64> = row.get(8)?;
 
     Ok(Session {
         database: database.to_path_buf(),
         id: row.get(0)?,
         parent: row.get(1)?,
-        copied_before: forked_from
-            .is_some()
-            .then(|| instant(&json!(created)))
-            .flatten(),
-        forked_from,
-        original_is_held: false,
+        forked_from: row.get(2)?,
         folder: row.get(3)?,
         title: row.get(4)?,
         version: row.get(5)?,
-        revision: row.get(8)?,
+        revision: row.get(7)?,
         changed: last_message.map_or(updated, |last| last.max(updated)),
     })
 }
 
 fn sessions(db: &Connection, path: &Path) -> rusqlite::Result<Vec<Arc<Session>>> {
-    let mut found = db
-        .prepare(SESSIONS)?
-        .query_map([], |row| session(path, row))?
-        .collect::<Result<Vec<_>, _>>()?;
-    let ids: HashSet<String> = found.iter().map(|session| session.id.clone()).collect();
-
-    for session in &mut found {
-        session.original_is_held = session
-            .forked_from
-            .as_ref()
-            .is_some_and(|original| ids.contains(original));
-    }
-
-    Ok(found.into_iter().map(Arc::new).collect())
+    db.prepare(SESSIONS)?
+        .query_map([], |row| session(path, row).map(Arc::new))?
+        .collect()
 }
 
 pub(super) fn session_key(id: &str) -> String {
@@ -136,7 +120,7 @@ impl Session {
     }
 
     pub(super) fn last_message(&self, end: u64) -> io::Result<String> {
-        let mut messages = Messages::open(self, end.saturating_sub(1), false)?;
+        let mut messages = Messages::open(self, end.saturating_sub(1), Some(end), false)?;
 
         Ok(messages
             .next()?
@@ -201,6 +185,7 @@ pub(super) struct Messages<'a> {
     db: Connection,
     session: &'a Session,
     next: u64,
+    until: i64,
     has_parts: bool,
     waits_for_last_step: bool,
     page: VecDeque<Message>,
@@ -242,6 +227,7 @@ impl<'a> Messages<'a> {
     pub(super) fn open(
         session: &'a Session,
         from: u64,
+        until: Option<u64>,
         waits_for_last_step: bool,
     ) -> io::Result<Self> {
         let db = sqlite::open(&session.database).map_err(failure)?;
@@ -253,6 +239,7 @@ impl<'a> Messages<'a> {
             db,
             session,
             next: from,
+            until: until.map_or(i64::MAX, |until| until as i64),
             has_parts,
             waits_for_last_step,
             page: VecDeque::new(),
@@ -280,7 +267,7 @@ impl<'a> Messages<'a> {
             None
         };
         let mut messages = snapshot.prepare(MESSAGES)?;
-        let mut rows = messages.query(params![id, self.next])?;
+        let mut rows = messages.query(params![id, self.next, self.until])?;
         let mut bytes = 0;
 
         while let Some(row) = rows.next()? {
@@ -336,7 +323,13 @@ fn message(
 
     let message = Message {
         seq: row.get(0)?,
-        row: json!({"type":kind,"id":id,"version":session.version,"data":data}),
+        row: json!({
+            "type":kind,
+            "id":id,
+            "version":session.version,
+            "countsInOriginal":row.get::<_, bool>(4)?,
+            "data":data
+        }),
     };
 
     Ok((message, bytes))

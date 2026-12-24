@@ -253,7 +253,8 @@ impl Record {
             .filter(|entry| {
                 self.is_read_as_now(entry)
                     && entry.inode == file.inode
-                    && (entry.size < file.size || file.opencode().is_some())
+                    && (entry.size < file.size
+                        || file.opencode().is_some() && entry.size == file.size)
             })
             .map(|entry| &entry.end)
     }
@@ -268,7 +269,10 @@ impl Record {
                 let end = Box::new(entry.end);
 
                 (
-                    entry.sent.or(Some(end.clone())),
+                    entry
+                        .sent
+                        .filter(|sent| sent.position != end.position)
+                        .or(Some(end.clone())),
                     entry.described.or(Some(end)),
                 )
             }

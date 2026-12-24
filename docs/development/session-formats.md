@@ -87,7 +87,7 @@ Pi reaches models through many providers, and several gateways use the maker's o
 
 The [sample sessions](../../apps/agent/tests/fixtures/activity/opencode.sql) came from [OpenCode](https://opencode.ai) 2.6.7, talking to a scripted model. FleetFrog reads the tables that OpenCode 2 writes. OpenCode 2 imports the sessions of version 1 the first time it starts, so FleetFrog doesn't read the older tables or JSON files.
 
-Every session is in one SQLite database, `opencode.db`, in `$XDG_DATA_HOME/opencode`, normally `~/.local/share/opencode`. `OPENCODE_DB` can name another file, relative to that folder unless it's absolute. The agent finds it only if its own environment has the variable.
+Every session is in one SQLite database, `opencode.db`, in `$XDG_DATA_HOME/opencode`, normally `~/.local/share/opencode`. `OPENCODE_DB` can name another file, relative to that folder unless it's absolute. The agent reads that file as well, but only if its own environment has the variable.
 
 The same database holds the sign-ins for people's model providers. [`opencode_database.rs`](../../apps/agent/src/history/opencode_database.rs) is the only file that opens it. It opens the database read-only and names every column it reads, from these tables:
 
@@ -98,7 +98,7 @@ The same database holds the sign-ins for people's model providers. [`opencode_da
 | `session_message` | Prompts, replies, compactions and other messages, in `seq` order  |
 | `session_part`    | The text and tool calls of each reply, since OpenCode 2.2.2       |
 
-Never select anything else, copy the file or put a row in an error. Reasoning stays in the database. The agent reads a session in short pages, so it doesn't hold up OpenCode's own writes.
+Never select anything else, copy the file or put a row in an error. Reasoning stays in the database. SQLite may still create or update the `-wal` and `-shm` files beside the database, which is how readers and writers share it. The agent reads a session in short pages, so it doesn't hold up OpenCode's own writes.
 
 A session's `event_sequence` number stands in for a file's size, so the agent reads messages only when it changes. OpenCode edits a reply in place until its tools finish. The agent waits for the last reply to finish, or for the session to be quiet for 10 minutes.
 
@@ -108,9 +108,9 @@ Left out are reasoning, data that OpenCode replays to a provider, images and att
 
 ### Undo and forks
 
-Undo deletes messages from the end of a session once someone sends another prompt. FleetFrog keeps the messages it already has and adds the new ones after them.
+Undo deletes messages from the end of a session once someone sends another prompt. FleetFrog keeps the messages it already has and adds the new ones after them. Such a session can't be read again from the start, so from then on the agent always waits for the last reply to finish, however long that takes.
 
-A fork starts with copied messages. They keep their times, so they are older than the fork. The agent leaves out their usage while the original is in the same database. Otherwise the fork sends it.
+A fork starts with copied messages. They keep their times, so they are older than the fork. The agent leaves out a copied reply's usage while the original session still holds that reply. Otherwise the fork sends it.
 
 ### OpenCode's tokens and models
 
