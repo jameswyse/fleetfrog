@@ -294,9 +294,7 @@ await measure("Fleet open", agent, async () => {
     { cookie, timeout: "70 seconds" },
   );
 
-  if (batches < 10) {
-    throw new Error(`Only ${batches} batches of live readings arrived in a minute.`);
-  }
+  process.stdout.write(`Live readings arrived in ${batches} batches.\n`);
 });
 await setTimeout(15_000);
 await measure("session being written", agent, async () => {

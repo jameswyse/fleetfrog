@@ -17,7 +17,6 @@ import type { LiveReading, LiveReadings } from "@fleetfrog/protocol/domain/liveR
 import type { LiveUsage as Usage, MachineId } from "@fleetfrog/protocol/domain/machine";
 
 interface Held {
-  readonly shown: Usage;
   readonly usage: Usage;
   readonly receivedAt: number;
 }
@@ -29,15 +28,16 @@ const longestSilence = Duration.seconds(15);
 const longestGap = Duration.seconds(10);
 const lingerTime = Duration.seconds(10);
 
-const toFigures = (figures: number) => (amount: number) => Number(amount.toPrecision(figures));
-const threeFigures = toFigures(3);
-const fourFigures = toFigures(4);
+const threeFigures = (amount: number) => Number(amount.toPrecision(3));
+
+const megabyte = 1024 ** 2;
+const wholeMegabytes = (bytes: number) => Math.round(bytes / megabyte) * megabyte;
 
 function atShownPrecision({ cpuUsedShare, memoryUsedBytes, ...usage }: Usage): Usage {
   return {
     ...usage,
     cpuUsedShare: cpuUsedShare === null ? null : Math.round(cpuUsedShare * 100) / 100,
-    memoryUsedBytes: memoryUsedBytes === null ? null : fourFigures(memoryUsedBytes),
+    memoryUsedBytes: memoryUsedBytes === null ? null : wholeMegabytes(memoryUsedBytes),
     ...(usage.networkSpeed && {
       networkSpeed: {
         receivedBytesPerSecond: threeFigures(usage.networkSpeed.receivedBytesPerSecond),
@@ -112,19 +112,12 @@ export class LiveUsage extends Context.Service<
           }
 
           const shown = atShownPrecision(usage);
-          const last = held.get(machineId);
-          const receivedAt = yield* Clock.currentTimeMillis;
+          const last = held.get(machineId)?.usage;
 
-          held.set(
-            machineId,
-            last !== undefined && Equal.equals(last.shown, shown)
-              ? { ...last, receivedAt }
-              : {
-                  shown,
-                  usage: { ...shown, memoryUsedBytes: usage.memoryUsedBytes },
-                  receivedAt,
-                },
-          );
+          held.set(machineId, {
+            usage: last !== undefined && Equal.equals(last, shown) ? last : shown,
+            receivedAt: yield* Clock.currentTimeMillis,
+          });
         }),
         watch: Stream.callback<LiveReadings>(
           (batches) =>
