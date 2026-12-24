@@ -1,57 +1,21 @@
-import { Array, Effect, Schema } from "effect";
-import { SqlClient } from "effect/sql";
+import { Effect } from "effect";
 
 import { addTokens } from "../../usage/modelResponses.ts";
 import { responseCosts } from "../../usage/responseCosts.ts";
-import { belongsToPrompt } from "../usageFormats.ts";
-import { eventTime, offsetFrom } from "./eventTime.ts";
 import { placeFamily } from "./placeFamily.ts";
 import { runsWithWork } from "./placeRuns.ts";
+import { readActivity, workingTime } from "./promptActivity.ts";
 import { addRuns, responsesCountedHere, totalsWithSubagents } from "./runTotals.ts";
 
 import type { SessionId, TokenCounts } from "@fleetfrog/protocol/domain/history";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { HistoryReader } from "../visibleHistory.ts";
 import type { Run } from "./placeRuns.ts";
 import type { RunTotal } from "./runTotals.ts";
 
-const decodeActivity = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ at: Schema.NullOr(Schema.String), worked: Schema.Boolean })),
-);
-
-const readActivity = Effect.fnUntraced(function* (owner: UserId, runs: readonly Run[]) {
-  const sql = yield* SqlClient.SqlClient;
-  const spans = JSON.stringify(runs.map(({ session, from, to }) => ({ session, from, to })));
-
-  const activity = yield* sql`select a.at,a.worked
-    from jsonb_array_elements(${spans}::jsonb) with ordinality r(span,position)
-    left join retained_history_sessions s
-      on s.owner=${owner} and s.session=(r.span->>'session')::uuid
-    cross join lateral (
-      select max(at) filter (where at like '____-__-__T__:__:__%Z') as at,
-        coalesce(bool_or(kind in ('assistant','call')),false) as worked
-      from (
-        select e.kind,e.details::json->>'at' as at from history_events e
-        where e.owner=s.owner and e.session=s.session
-          and e.ordinal>=(r.span->>'from')::integer and e.ordinal<(r.span->>'to')::integer
-          and e.kind in ('assistant','call','result','usage') and ${belongsToPrompt(sql)}
-        offset 0
-      ) recorded
-    ) a order by r.position`.pipe(Effect.flatMap(decodeActivity));
-
-  return new Map(
-    Array.zip(runs, activity).map(([run, { at, worked }]) => [run, { at: eventTime(at), worked }]),
-  );
-});
-
 export interface PromptTotal extends RunTotal {
   readonly tokens: TokenCounts | null;
   readonly usageIncluded: boolean;
-}
-
-export function timeTaken(from: number | null, until: number | null) {
-  return from === until ? null : offsetFrom(from, until);
 }
 
 export const measurePrompts = Effect.fnUntraced(function* (
@@ -105,7 +69,6 @@ export const measurePrompts = Effect.fnUntraced(function* (
     prompts: asked.length === 0 || totals.has(opening) ? prompts : asked,
     runs,
     totals,
-    ownDuration: (prompt: Run) =>
-      workedItself(prompt) ? timeTaken(prompt.at, activity.get(prompt)?.at ?? null) : 0,
+    ownDuration: (prompt: Run) => workingTime(prompt, activity.get(prompt)),
   };
 });

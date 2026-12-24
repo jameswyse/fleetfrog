@@ -16,6 +16,7 @@ import {
   SessionId,
   SessionList,
   SessionMatches,
+  SessionOrder,
   SessionOutline,
   StartedTotals,
   isLongEnoughToSearch,
@@ -42,8 +43,8 @@ export const SessionFilter = Schema.Struct({
   machines: listed.machines,
   tools: listed.tools,
   startedBy: listed.startedBy,
-  from: listed.from,
-  to: listed.to,
+  activeFrom: listed.activeFrom,
+  activeTo: listed.activeTo,
 });
 export type SessionFilter = typeof SessionFilter.Type;
 
@@ -51,6 +52,13 @@ const { ordinal } = HistoryRead.Event.fields;
 const reader = { owner: Schema.String, purges: Count };
 const session = { ...reader, session: SessionId };
 const options = { error: ClientError, staleTime: "30 seconds", idleTimeToLive: 0 } as const;
+
+export const ListedBy = Schema.Struct({
+  ...reader,
+  text: SearchText,
+  filter: SessionFilter,
+  order: SessionOrder,
+});
 
 const read = <A>(
   owner: string,
@@ -119,7 +127,7 @@ const sessionPages = {
 
 const readSessions = (
   owner: string,
-  request: SessionFilter & { readonly text?: string },
+  request: SessionFilter & { readonly text?: string; readonly order?: SessionOrder },
   cursor: Option.Option<string>,
 ) =>
   read(owner, (client) =>
@@ -132,15 +140,15 @@ const readSessions = (
 export class ListSessions extends Query.InfiniteService<ListSessions>()("Sessions/list", {
   ...options,
   ...sessionPages,
-  args: { ...reader, text: SearchText, filter: SessionFilter },
+  args: ListedBy.fields,
   refetchInterval: (result, { text }) =>
     AsyncResult.isSuccess(result) && (isSearchable(text) || result.value.length > 1)
       ? undefined
       : "30 seconds",
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, text, filter }, cursor) =>
-      readSessions(owner, { ...filter, ...phrase(text) }, cursor),
+    stayRefused(({ owner, text, filter, order }, cursor) =>
+      readSessions(owner, { ...filter, ...phrase(text), order }, cursor),
     ),
   );
 }
@@ -162,7 +170,12 @@ export class ListStarted extends Query.InfiniteService<ListStarted>()("Sessions/
 
 export class CountSessions extends Query.Service<CountSessions>()("Sessions/counts", {
   ...options,
-  args: { ...reader, text: SearchText, from: listed.from, to: listed.to },
+  args: {
+    ...reader,
+    text: SearchText,
+    activeFrom: listed.activeFrom,
+    activeTo: listed.activeTo,
+  },
   success: SessionCounts,
   refetchInterval: (result, { text }) =>
     isSearchable(text) && AsyncResult.isSuccess(result) ? undefined : "30 seconds",

@@ -7,6 +7,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
+import { addedWorkingTime } from "./addedWorkingTime.ts";
 import {
   appToolNames,
   readAppCalls,
@@ -40,6 +41,7 @@ const decodeUnread = Schema.decodeUnknownEffect(
       title: text,
       prompts: Schema.Array(Schema.String),
       respondedAt: text,
+      startedAt: Schema.NullOr(Schema.Finite),
     }),
   ),
 );
@@ -63,11 +65,12 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`with unread as materialized (
-      select owner,session,read_events,events,parent,title,active_at from history_sessions
+      select owner,session,read_events,events,parent,title,started_at,active_at from history_sessions
       where owner=${owner} and read_events<events
       order by active_at desc nulls last,session limit ${sessionsPerPass}
     )
     select s.session,s.read_events as read,s.events,s.parent is not null as subagent,
+      (extract(epoch from s.started_at)*1000)::double precision as "startedAt",
       case when s.read_events>0 then s.title else (
         select e.details::json->>'sourceTitle' from history_events e
         where e.owner=s.owner and e.session=s.session and e.ordinal=0 and e.kind='session'
@@ -142,6 +145,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   yield* lockHistory(owner);
   const unread = yield* readUnread(owner);
   const calls = Map.groupBy(yield* readCalls(owner, unread), ({ session }) => session);
+  const worked = yield* addedWorkingTime(owner, unread);
 
   const described = unread.map(({ session, events, subagent, title, prompts, respondedAt }) => {
     const facts = (calls.get(session) ?? []).flatMap(readAppCalls);
@@ -154,6 +158,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
       title: given ?? givenTitle(withoutPlaceholder(title)) ?? opening.title,
       sender: subagent ? null : opening.sender,
       responded: readTime(respondedAt),
+      worked: worked.get(session) ?? 0,
       threads: facts.flatMap(({ thread }) => thread ?? []),
     };
   });
@@ -176,9 +181,10 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     on conflict do nothing`;
 
   yield* sql`update history_sessions h set title=d.title,read_events=d.events,
-      responded_at=d.responded,sender=d.sender
+      responded_at=d.responded,sender=d.sender,
+      worked=case when h.read_events=0 then 0 else h.worked end+d.worked
     from jsonb_to_recordset(${JSON.stringify(described)}::jsonb)
-      as d(session uuid,title text,events integer,responded timestamptz,sender text)
+      as d(session uuid,title text,events integer,responded timestamptz,sender text,worked bigint)
     where h.owner=${owner} and h.session=d.session`;
 
   yield* markWritersIn(owner, unread);

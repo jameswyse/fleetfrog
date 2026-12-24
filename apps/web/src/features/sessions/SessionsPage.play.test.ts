@@ -688,7 +688,7 @@ test(
       yield* pass("300 millis");
       assert.equal(address(), "/sessions?projects=" + encodeURIComponent("[null]"));
       const last = hub.requests.findLast(({ tag }) => tag === "Sessions");
-      assert.deepEqual(last?.payload, { projects: [null], startedBy: null });
+      assert.deepEqual(last?.payload, { projects: [null], startedBy: null, order: "active" });
       yield* play.expect(link(/Print a lid/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -746,10 +746,57 @@ test(
       yield* play.expect(link(/Check the stock/)).toBeAbsent();
 
       assert.deepEqual(filtersAsked(hub.requests), [
-        { startedBy: null },
+        { startedBy: null, order: "active" },
         { startedBy: pumpSession },
         { startedBy: valveSession },
       ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session that carries on keeps its place in the list until the latest are asked for",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      const pumpFirst = /Which pump.*Print a lid/s;
+      const lidFirst = /Print a lid.*Which pump/s;
+      const listedTitles = () => Locator.textOf(play.root.get(HtmlLocator.role("list")));
+      assert.match(listedTitles(), pumpFirst);
+
+      yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
+      yield* pass("30 seconds");
+      assert.match(listedTitles(), pumpFirst);
+
+      yield* play.click(button("Show latest"));
+      assert.match(listedTitles(), lidFirst);
+      yield* play.expect(button("Show latest")).toBeAbsent();
+
+      yield* hub.continueAt(pumpSession, "2026-09-01T06:00:00.000Z");
+      yield* TestHost.setVisible(false);
+      yield* pass("30 seconds");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert.match(listedTitles(), pumpFirst);
+      yield* play.expect(button("Show latest")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the view options list started sessions as rows of their own, and by when sessions started",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* TestHost.settle;
+      yield* play.expect(link(/Compare the valves/)).toExist();
+      assert.equal(play.root.query(startedByPump), undefined);
+
+      yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
+      yield* TestHost.settle;
+      assert.deepEqual(filtersAsked(hub.requests).at(-1), { order: "started" });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -172,6 +172,91 @@ test(
   ),
 );
 
+test(
+  "sessions listed by last activity put a long conversation above a newer one, in every page",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const on = (day: number) => `2026-09-${String(day).padStart(2, "0")}T09:00:00Z`;
+      const pumping = (day: number) => [{ ...say("Pump"), at: on(day) }];
+
+      const [long, middle, undated, newest] = yield* record([
+        { at: on(1), events: pumping(24) },
+        { at: on(21), events: pumping(22) },
+        { at: null, events: [say("Pump")] },
+        { at: on(23) },
+      ]);
+
+      const read = Effect.fnUntraced(function* (text?: string) {
+        const listed = { ...(text && { text }), order: "active", limit: 1 } as const;
+        const sessions: string[] = [];
+        let page = yield* reader.client("Sessions", listed);
+
+        for (;;) {
+          sessions.push(...page.sessions.map(({ session }) => session));
+
+          if (page.before === null) {
+            return sessions;
+          }
+
+          page = yield* reader.client("Sessions", { ...listed, before: page.before });
+        }
+      });
+
+      assert.deepEqual<unknown>(yield* read(), [long, newest, middle, undated]);
+      assert.deepEqual<unknown>(yield* read("pump"), [long, middle, undated]);
+    }),
+  ),
+);
+
+for (const [day, expected] of [
+  [20, []],
+  [21, ["long"]],
+  [22, ["long", "short"]],
+  [24, ["long"]],
+  [25, []],
+] as const) {
+  test(
+    `the sessions active on day ${day} are listed, and their counts agree`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { reader, record } = yield* sessionLibrary;
+
+        const [long, short] = yield* record([
+          {
+            at: "2026-09-21T09:00:00Z",
+            events: [{ ...say("Still pumping"), at: "2026-09-24T09:00:00Z" }],
+          },
+          { at: "2026-09-22T00:00:00Z" },
+          { at: null },
+        ]);
+
+        const dates = {
+          activeFrom: `2026-09-${day}T00:00:00.000Z`,
+          activeTo: `2026-09-${day + 1}T00:00:00.000Z`,
+        };
+
+        const names = new Map([
+          [long, "long"],
+          [short, "short"],
+        ]);
+
+        const { sessions } = yield* reader.client("Sessions", { ...dates, order: "active" });
+        const counts = yield* reader.client("SessionCounts", dates);
+
+        assert.deepEqual<unknown>(
+          sessions.map(({ session }) => names.get(session)),
+          expected,
+        );
+        assert.deepEqual(
+          counts?.map((row) => row.sessions),
+          expected.length === 0 ? [] : [expected.length],
+        );
+      }),
+    ),
+  );
+}
+
 const allPages = Effect.fnUntraced(function* (client: Client, text?: string) {
   const pages: Array<typeof SessionList.Type> = [];
   let before: string | null = null;

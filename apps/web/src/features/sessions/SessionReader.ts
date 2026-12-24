@@ -28,6 +28,7 @@ import {
 } from "@fleetfrog/protocol/domain/history";
 
 import { revealCurrent } from "../overview/OverviewSidebar.ts";
+import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { openedFrom, projectTab } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
@@ -331,6 +332,7 @@ export const SessionReader = Html.component({
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
+    preferences: { query: CurrentPreferences, args: () => ({}) },
     sessions: {
       query: ListSessions,
       args: ({ props, queries }) =>
@@ -770,7 +772,7 @@ export const SessionReader = Html.component({
       const facts = [
         `${agent} on ${machineName(places, session.machine)}`,
         from === null ? null : dateAndTime.format(DateTime.toEpochMillis(from)),
-        duration === null || duration < 1000 ? null : formatDuration(duration),
+        duration === null || duration < 1000 ? null : `Lasted ${formatDuration(duration)}`,
         plural(prompts.length, "prompt"),
         otherCopies === 0 ? null : describeCopies(otherCopies),
         tokens === null
@@ -894,8 +896,8 @@ export const SessionReader = Html.component({
                         .children(title),
                     ),
                   h.div.class("flex gap-1.5 sm:row-span-2").children(
-                    neighbour(-1, "Newer session"),
-                    neighbour(1, "Older session"),
+                    neighbour(-1, "Previous session"),
+                    neighbour(1, "Next session"),
                     SessionOptions(h, {
                       key: id,
                       props: {

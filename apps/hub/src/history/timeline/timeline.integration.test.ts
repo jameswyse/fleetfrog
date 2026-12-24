@@ -1,4 +1,5 @@
 import { Array, Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
@@ -1372,6 +1373,62 @@ test(
       assert.match(yield* hub.reader.client("Timeline", { session: helper, order: "time" }), {
         total: { tokens: null, complete: false },
       });
+    }),
+  ),
+);
+
+test(
+  "a session's working time adds up its prompts' own time, however its events arrive",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session, database, describer } = yield* openRecording([
+        say("10:00:03", "Ready."),
+        ask("10:01:00", "Which pump?"),
+        call("10:01:05", "one", "ls pond"),
+        result("10:01:20", "one"),
+        say("10:01:30", "The blue one."),
+        ask("11:00:00", "And the valve?"),
+        ask("12:00:00", "Hello?"),
+        say("12:00:10", "The red one."),
+        { ...say("12:00:20", "Anything else?"), at: null },
+      ]);
+
+      const worked = client("Sessions", {}).pipe(
+        Effect.map(({ sessions }) => sessions.map((listed) => listed.worked)),
+      );
+
+      const totals = yield* client("PromptTotals", { session });
+      const seconds = [3, 30, 0, 10].map((length) => length * 1000);
+
+      assert.deepEqual(
+        totals.map(({ ownDuration }) => ownDuration),
+        seconds,
+      );
+      assert.deepEqual(yield* worked, [43_000]);
+
+      const arrive = (events: number) =>
+        SqlClient.SqlClient.use((sql) => sql`update history_sessions set events=${events}`).pipe(
+          Effect.andThen(describer.describeUnread),
+          Effect.provide(database),
+        );
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set events=0,read_events=0`,
+      ).pipe(Effect.provide(database));
+
+      for (const [events, expected] of [
+        [1, 0],
+        [2, 3000],
+        [4, 8000],
+        [5, 23_000],
+        [6, 33_000],
+        [7, 33_000],
+        [9, 43_000],
+        [10, 43_000],
+      ] as const) {
+        yield* arrive(events);
+        assert.deepEqual(yield* worked, [expected], `after ${events} events`);
+      }
     }),
   ),
 );

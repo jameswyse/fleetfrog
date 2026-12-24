@@ -9,7 +9,7 @@ export type SessionPeriod = typeof SessionPeriod.Type;
 
 const daysBack = { today: 0, week: 6, month: 29 } satisfies Record<SessionPeriod, number>;
 
-export function startedBetween(
+export function chosenDays(
   filter: {
     readonly period?: SessionPeriod | undefined;
     readonly from?: string | undefined;

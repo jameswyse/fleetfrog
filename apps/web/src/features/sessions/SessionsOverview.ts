@@ -10,6 +10,7 @@ import { pageLoadingMark, paneLoadingMark, PanelLoading } from "#/ui/Loading.ts"
 import { plural } from "#/ui/plural.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { SaveState } from "#/ui/SaveState.ts";
+import { Switch } from "#/ui/TextField.ts";
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
@@ -21,12 +22,11 @@ import {
 import {
   defaultSessionsView,
   SessionsView,
-  type Preferences,
   type SessionColumn,
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
-import { ViewMenu } from "../overview/overviewMenus.ts";
+import { menuChoice, menuRow, ViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
 import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
@@ -47,6 +47,7 @@ import {
   loadedPlaces,
   noPlaces,
   noText,
+  savedView,
   settled,
   typedArgs,
   inProject,
@@ -61,13 +62,8 @@ import {
   TypedText,
 } from "./sessionQueries.ts";
 import { sessionTableColumns } from "./sessionRow.ts";
-import {
-  describeCounts,
-  describeSearched,
-  sessionDays,
-  sessionFilter,
-  shownGroup,
-} from "./sessionsView.ts";
+import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
+import { describeCounts, describeSearched, sessionFilter, shownGroup } from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
 export const SessionsRoute = AppRoute.subset(["Sessions"]);
@@ -97,6 +93,8 @@ const Message = UiSchema.TaggedEnum({
   RequestedMore: {},
   Read: { refused: Schema.Boolean },
   Refined: {},
+  RequestedLatest: {},
+  Returned: {},
   Retried: {},
 });
 type Message = typeof Message.Type;
@@ -104,12 +102,16 @@ type Message = typeof Message.Type;
 const searchRef = Html.ref("Session search", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop);
 const filterButton = Html.ref("Session filter", "button");
+const firstDay = Html.ref("First day of sessions", "h2");
+
+const nestLabel = "Nest sessions agents started";
+
+const orders = [
+  { value: "active", label: "Last active" },
+  { value: "started", label: "Started" },
+] as const;
 
 const narrowTo = (search: typeof SessionsPatch.Type) => Events.Narrowed({ search });
-
-function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
-  return AsyncResult.isSuccess(preferences) ? preferences.value.sessions : defaultSessionsView;
-}
 
 export const SessionsOverview = Html.component({
   name: "SessionsOverview",
@@ -129,6 +131,7 @@ export const SessionsOverview = Html.component({
     find: Schema.String,
     refused: Schema.Boolean,
     refined: Schema.Boolean,
+    held: Schema.NullOr(HeldRows),
   }),
   message: Message,
   events: Events,
@@ -160,6 +163,7 @@ export const SessionsOverview = Html.component({
       find: "",
       refused: false,
       refined: false,
+      held: null,
     }),
     onPropsChange: ({ shown, route, text }, previous) =>
       shown && previous.shown && !Equal.equals([route, text], [previous.route, previous.text])
@@ -195,16 +199,27 @@ export const SessionsOverview = Html.component({
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       RequestedMore: ($) => $.loadMore("sessions"),
-      Read: ($, { refused }) => $.evolve({ refused }),
+      Read: ($, { refused }) => {
+        const listing = listArgs(settled($.props, $.queries.typed), $.queries);
+        const list = loadedValue($.queries.sessions);
+
+        return listing === undefined || list === null
+          ? $.evolve({ refused })
+          : $.evolve({ refused, held: (held) => holdRows(held, listing, list) });
+      },
       Refined: ($) => $.evolve({ refined: true }),
+      RequestedLatest: ($) =>
+        $.evolve({ held: null }).run(HtmlCommand.focus(firstDay, () => Component.noop)),
+      Returned: ($) => $.evolve({ held: null }),
       Retried: ($) => $.run(refreshSessions.make({})),
     },
     subscriptions: ({ props }) => [
       props.shown &&
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+      HtmlSubscription.onVisibility((visible) => (visible ? Message.Returned() : undefined)),
     ],
-    view: (h, { menu, folded, opened, saved, find, refused, refined }) => {
+    view: (h, { menu, folded, opened, saved, find, refused, refined, held }) => {
       const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -286,7 +301,10 @@ export const SessionsOverview = Html.component({
       const unmatched =
         paused === null ? `No sessions match "${typed}".` : `No matches for "${typed}" yet.`;
 
-      const sections = list === null || day === null ? [] : sessionDays(list.items, day);
+      const { sections, outdated } =
+        list === null || day === null
+          ? { sections: [], outdated: false }
+          : arrangeRows(held?.sessions ?? list.pages[0]?.sessions ?? [], list, view.order, day);
 
       return page.children(
         OverviewToolbar(h, {
@@ -322,6 +340,24 @@ export const SessionsOverview = Html.component({
             view,
             defaultView: defaultSessionsView,
             columns: sessionTableColumns.filter(({ column }) => offers(column)),
+            order: [
+              menuChoice(h, {
+                legend: "Order",
+                choices: orders,
+                value: view.order,
+                onChange: (order) => Message.ChangedView({ view: { ...view, order } }),
+              }),
+            ],
+            grouping: [
+              h.div.class(menuRow).children(
+                h.span.attr("aria-hidden", "true").children(nestLabel),
+                Switch(h, {
+                  label: nestLabel,
+                  checked: view.nested,
+                  onToggle: (nested) => Message.ChangedView({ view: { ...view, nested } }),
+                }),
+              ),
+            ],
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
             onChange: (next) => Message.ChangedView({ view: next }),
@@ -375,6 +411,8 @@ export const SessionsOverview = Html.component({
                   day,
                   heading: project === null ? "h2" : "h3",
                   complete: index < sections.length - 1 || more._tag === "End",
+                  ...(index === 0 && { headingRef: firstDay }),
+                  ...(index === 0 && outdated && { onShowLatest: Message.RequestedLatest() }),
                   branch: {
                     owner,
                     purges,

@@ -1,5 +1,6 @@
 import { CalendarDays } from "lucide";
 
+import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import { overviewCell, overviewGrids } from "../overview/OverviewTable.ts";
@@ -7,6 +8,7 @@ import { dayName } from "./sessionDates.ts";
 import { sessionColumnWidths, sessionNameWidth, sessionTableColumns } from "./sessionRow.ts";
 import { sessionBranch } from "./SessionTree.ts";
 
+import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { ListedSession } from "@fleetfrog/protocol/domain/history";
@@ -20,11 +22,24 @@ export function sessionDaySection<M>(
     readonly day: Day;
     readonly heading: "h2" | "h3";
     readonly complete: boolean;
+    readonly headingRef?: Renderer.Ref<HTMLHeadingElement>;
+    readonly onShowLatest?: M;
     readonly branch: Omit<Parameters<typeof sessionBranch<M>>[2], "depth" | "date" | "zone">;
   },
 ) {
-  const { day, heading, complete, branch } = options;
+  const { day, heading, complete, headingRef, onShowLatest, branch } = options;
   const id = "sessions-" + (date ?? "undated");
+
+  const title = h[heading]
+    .attr("id", id)
+    .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
+    .children(
+      date === null ? "Time unknown" : dayName(date, day.today),
+      complete &&
+        h.span
+          .class("text-sm font-normal text-ink-muted tabular-nums")
+          .children(String(items.length)),
+    );
 
   return h.section
     .key(id)
@@ -36,15 +51,10 @@ export function sessionDaySection<M>(
           .class(overviewCell + sessionNameWidth + "col-span-6 flex min-h-9 items-center gap-2.5")
           .children(
             Icon(h, CalendarDays, "size-4.5 text-ink-muted"),
-            h[heading]
-              .attr("id", id)
-              .class("flex min-w-0 items-baseline gap-2 text-base font-semibold")
-              .children(
-                date === null ? "Start time unknown" : dayName(date, day.today),
-                complete &&
-                  h.span
-                    .class("text-sm font-normal text-ink-muted tabular-nums")
-                    .children(String(items.length)),
+            headingRef === undefined ? title : title.ref(headingRef).attr("tabindex", "-1"),
+            onShowLatest !== undefined &&
+              Button(h, { tone: "quiet", size: "compact", onPress: onShowLatest }).children(
+                "Show latest",
               ),
           ),
         sessionTableColumns
