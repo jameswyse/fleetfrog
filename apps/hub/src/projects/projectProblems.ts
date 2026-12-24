@@ -3,12 +3,14 @@ import { SqlClient } from "effect/sql";
 
 import { Conflict, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import {
+  OpenProblems,
   ProjectProblem,
   RecordReceipt,
   type ProblemClosing,
   type ProblemReport,
 } from "@fleetfrog/protocol/projects";
 
+import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "./projectStore.ts";
@@ -17,7 +19,7 @@ import { recordSource } from "./recordSource.ts";
 
 interface Scope {
   readonly owner: string;
-  readonly projectId: string;
+  readonly projectId?: string;
 }
 
 export const isReport = (sql: SqlClient.SqlClient, row: string) =>
@@ -25,22 +27,24 @@ export const isReport = (sql: SqlClient.SqlClient, row: string) =>
 
 const problemsIn = (sql: SqlClient.SqlClient, { owner, projectId }: Scope) => sql`
   entries as (
-    select *,${isReport(sql, "r")} as reported from project_records r where owner=${owner} and project_id=${projectId}
+    select *,${isReport(sql, "r")} as reported from project_records r where owner=${owner}
+      ${projectId === undefined ? sql`` : sql`and project_id=${projectId}`}
       and title is not null and kind in ('problem','fixed','dismissed')
   ),
   problems as (
-    select p.series,p.problem,p.title,p.reports,p.reported,p.workaround,p.cost,closing.record_id as closing,
+    select p.project_id,p.series,p.problem,p.title,p.reports,p.reported,p.workaround,p.cost,closing.record_id as closing,
       coalesce(p.fixed<p.reported,false) as came_back,coalesce(closing.kind,'open') as status
     from (
-      select series,(array_agg(record_id order by sequence))[1] as problem,
+      select project_id,series,(array_agg(record_id order by sequence))[1] as problem,
         count(*) filter(where reported)::integer as reports,
         max(sequence) filter(where reported) as reported,
         max(sequence) filter(where kind<>'problem') as closed,
         min(sequence) filter(where kind='fixed') as fixed,
         (array_agg(title order by sequence desc))[1] as title,
-        (array_agg(workaround order by sequence desc) filter(where workaround is not null))[1] as workaround,
+        (array_agg(workaround order by sequence desc)
+          filter(where workaround is not null or (kind='problem' and not reported)))[1] as workaround,
         (array_agg(cost order by sequence desc) filter(where cost is not null))[1] as cost
-      from entries group by series
+      from entries group by project_id,series
     ) p left join entries closing on closing.sequence=p.closed
       and (closing.kind='dismissed' or closing.sequence>p.reported)
   )`;
@@ -69,6 +73,18 @@ export const readProblems = Effect.fn("Problems.read")(function* ({
     from problems p join entries latest on latest.sequence=p.reported
     order by p.reports desc,p.reported desc`.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(ProjectProblem))),
+  );
+}, transaction);
+
+export const countOpenProblems = Effect.fn("Problems.countOpen")(function* () {
+  yield* ProjectStore.use((store) => store.requireReady);
+  const { owner } = yield* requireOwner;
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* sql`with ${problemsIn(sql, { owner })}
+    select project_id as "projectId",count(*)::integer as problems
+    from problems where status='open' group by project_id`.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(OpenProblems)),
   );
 }, transaction);
 

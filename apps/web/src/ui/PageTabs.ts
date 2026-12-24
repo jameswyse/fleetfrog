@@ -7,20 +7,31 @@ import type { Html } from "effect/ui/html";
 
 const highestShown = 99;
 
-export const centreCurrent = Mount.make(
-  "CentreCurrentTab",
+const showFocused = ({ target }: FocusEvent) => {
+  if (target instanceof HTMLElement && target.matches(":focus-visible")) {
+    target.scrollIntoView({ block: "nearest", inline: "nearest" });
+  }
+};
+
+export const keepTabInView = Mount.make(
+  "KeepTabInView",
   { args: { current: Schema.String } },
   (list: HTMLElement, _args, changes) =>
-    changes.pipe(
-      Stream.runForEach(() =>
-        Effect.sync(() => {
-          const tab = list.querySelector("[aria-current]")?.getBoundingClientRect();
-          const area = list.getBoundingClientRect();
+    Effect.acquireRelease(
+      Effect.sync(() => list.addEventListener("focusin", showFocused)),
+      () => Effect.sync(() => list.removeEventListener("focusin", showFocused)),
+    ).pipe(
+      Effect.andThen(
+        Stream.runForEach(changes, () =>
+          Effect.sync(() => {
+            const tab = list.querySelector("[aria-current]")?.getBoundingClientRect();
+            const area = list.getBoundingClientRect();
 
-          if (tab) {
-            list.scrollLeft += tab.left - area.left - (area.width - tab.width) / 2;
-          }
-        }),
+            if (tab) {
+              list.scrollLeft += tab.left - area.left - (area.width - tab.width) / 2;
+            }
+          }),
+        ),
       ),
       Effect.as(Component.noop),
     ),
@@ -57,7 +68,7 @@ export function PageTabs<M>(
   return h.nav
     .attr("aria-label", name)
     .class("fades-at-ends relative -mx-3 -mb-px flex gap-1 overflow-x-auto overscroll-x-contain")
-    .onMount(centreCurrent({ current: tabs.find(({ current }) => current)?.label ?? "" }))
+    .onMount(keepTabInView({ current: tabs.find(({ current }) => current)?.label ?? "" }))
     .children(
       tabs.map(({ label, href, current, total }) =>
         h.a

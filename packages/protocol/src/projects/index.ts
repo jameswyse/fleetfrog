@@ -19,6 +19,7 @@ export { VisibleMachine } from "./visibleMachine.ts";
 export { linkedFolders, locateProjects, ProjectClue } from "./locateProjects.ts";
 export {
   ClosedAs,
+  OpenProblems,
   ProblemClosing,
   problemLimits,
   ProblemReport,
