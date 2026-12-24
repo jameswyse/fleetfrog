@@ -121,7 +121,7 @@ export const operations = [
   operation(
     "repos",
     [],
-    "Show repository copies with work that isn't committed or pushed, on every machine or machineId's. In state, uncommitted counts changed and untracked files, ahead commits not pushed, and behind commits not pulled. stashes and unpushedBranches cover the whole clone, so linked worktrees leave them out. A null state or unpushedBranches couldn't be read. An offline machine keeps its last state, from observedAt. clean counts the rest.",
+    "Show repository copies with uncommitted or unpushed work, on every machine or just machineId. In state, uncommitted counts changed and untracked files, ahead unpushed commits, and behind unpulled ones. Commits on a detached HEAD aren't counted. Linked worktrees leave out the clone's stashes and unpushedBranches. A null state or unpushedBranches couldn't be read. An offline machine's state is from observedAt. clean counts the rest.",
     Schema.Struct({ machineId: Schema.optionalKey(VisibleMachine.fields.machineId) }),
     (client, { machineId }) =>
       client("ReadRepositories", {}).pipe(
