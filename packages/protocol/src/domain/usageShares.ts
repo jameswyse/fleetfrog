@@ -1,22 +1,21 @@
+import { diskShare, shownDisk } from "./disk.ts";
+
+import type { DiskFigure } from "./disk.ts";
 import type { SystemInfo, SystemUsage } from "./machine.ts";
 
-export function diskUsedBytes(disk: NonNullable<SystemUsage["disk"]>) {
-  return Math.max(0, disk.totalBytes - disk.freeBytes - disk.purgeableBytes);
-}
-
-function share(used: number, total: number) {
-  return total === 0 ? null : Math.min(1, used / total);
-}
-
-export function usageShares(usage: SystemUsage, system: SystemInfo | null) {
-  const { cpuUsedShare, memoryUsedBytes, disk } = usage;
+export function usageShares(
+  { cpuUsedShare, memoryUsedBytes, disks }: SystemUsage,
+  system: SystemInfo | null,
+  diskFigure: DiskFigure,
+) {
+  const disk = shownDisk(disks, diskFigure);
 
   return {
     cpu: cpuUsedShare,
     memory:
-      memoryUsedBytes === null || system === null
+      memoryUsedBytes === null || system === null || system.memoryBytes === 0
         ? null
-        : share(memoryUsedBytes, system.memoryBytes),
-    disk: disk === null ? null : share(diskUsedBytes(disk), disk.totalBytes),
+        : Math.min(1, memoryUsedBytes / system.memoryBytes),
+    disk: disk && diskShare(disk),
   };
 }

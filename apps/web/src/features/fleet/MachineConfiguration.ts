@@ -9,12 +9,13 @@ import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
+import { MachineDiskField } from "./MachineDiskField.ts";
 import { MachineGroupField } from "./MachineGroupField.ts";
 import { MachineIconControl } from "./MachineIconControl.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
 import { afterReport, latest } from "./submittedValues.ts";
 
-const Field = Schema.Literals(["name", "icon", "group", "roots", "archive"]);
+const Field = Schema.Literals(["name", "icon", "group", "disk", "roots", "archive"]);
 
 const input = Html.ref("display-name", "input");
 
@@ -45,6 +46,7 @@ const Saves = Schema.Struct({
   name: SaveState,
   icon: SaveState,
   group: SaveState,
+  disk: SaveState,
   roots: SaveState,
   archive: SaveState,
 });
@@ -78,6 +80,7 @@ export const MachineConfiguration = Html.component({
         name: SaveState.Idle(),
         icon: SaveState.Idle(),
         group: SaveState.Idle(),
+        disk: SaveState.Idle(),
         roots: SaveState.Idle(),
         archive: SaveState.Idle(),
       },
@@ -125,6 +128,8 @@ export const MachineConfiguration = Html.component({
       const { machine, fleet } = h.props;
       const nameId = "name-" + machine.id;
       const groupId = "group-" + machine.id;
+      const diskId = "disk-" + machine.id;
+      const disks = machine.usage?.disks ?? [];
       const id = "archive-" + machine.id;
       const computerName = machine.info.prettyName ?? machine.info.hostname;
 
@@ -179,6 +184,18 @@ export const MachineConfiguration = Html.component({
                 key: "group",
                 props: { id: groupId, machine, groups: fleet.groups },
                 onEmit: (state) => Message.ChangedSave({ field: "group", state }),
+              }),
+            }),
+          disks.length > 1 &&
+            SettingsRow(h, {
+              title: "Disk use",
+              description:
+                "What Fleet and the chart show for this machine. Earlier readings in the chart don't change.",
+              htmlFor: diskId,
+              control: MachineDiskField(h, {
+                key: "disk",
+                props: { id: diskId, machineId: machine.id, disks, figure: machine.diskFigure },
+                onEmit: (state) => Message.ChangedSave({ field: "disk", state }),
               }),
             }),
           SettingsRow(h, {

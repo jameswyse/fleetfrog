@@ -120,7 +120,7 @@ export const operations = [
   operation(
     "machines",
     [],
-    "Show each machine's operating system, hardware and latest CPU, memory and disk reading. An offline machine keeps its last reading, so check usage.sampledAt before relying on it. usage.disk is the disk that holds the home folder of the user running the agent. Installed apps aren't reported. Supply a machineId to see one machine.",
+    "Show each machine's operating system, hardware and latest CPU, memory and disk readings. An offline machine keeps its last reading, so check usage.sampledAt before relying on it. usage.disks lists every ZFS pool and local disk on Linux, and the startup disk on a Mac. holdsHome marks the one that holds the home folder of the user running the agent. Installed apps aren't reported. Supply a machineId to see one machine.",
     Schema.Struct({ machineId: Schema.optionalKey(VisibleMachine.fields.machineId) }),
     (client, { machineId }) =>
       client("ReadMachines", {}).pipe(

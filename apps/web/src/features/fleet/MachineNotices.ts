@@ -5,7 +5,7 @@ import { forwardLink } from "#/ui/forwardLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
-import { diskUsedBytes } from "@fleetfrog/protocol/domain/usageShares";
+import { diskShare, diskUsedBytes } from "@fleetfrog/protocol/domain/disk";
 
 import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { formatDiskSize, percent } from "./systemFormat.ts";
@@ -19,7 +19,7 @@ import type { FleetMachine } from "./fleetView.ts";
 export function MachineNotices<M>(
   h: Html.H<M>,
   {
-    described: { machine, disk, diskNearlyFull, repositories },
+    described: { machine, nearlyFullDisks, repositories },
     hubVersion,
   }: { readonly described: FleetMachine; readonly hubVersion: string },
 ) {
@@ -70,16 +70,15 @@ export function MachineNotices<M>(
                 ],
           ),
         ),
-      diskNearlyFull &&
-        disk !== null &&
-        usage?.disk &&
+      ...nearlyFullDisks.map((disk) =>
         notice(
-          "disk",
+          "disk:" + disk.name,
           TriangleAlert,
           "danger",
-          `Disk is ${percent.format(disk)} full, with ${formatDiskSize(usage.disk.totalBytes - diskUsedBytes(usage.disk))} free.`,
-          forwardLink(h, AppRoute.Trash.href(), "Open Trash"),
+          `${usage?.disks.length === 1 ? "Disk" : `Disk ${disk.name}`} is ${percent.format(diskShare(disk) ?? 0)} full, with ${formatDiskSize(disk.totalBytes - diskUsedBytes(disk))} free.`,
+          disk.holdsHome ? forwardLink(h, AppRoute.Trash.href(), "Open Trash") : undefined,
         ),
+      ),
       repositories.problems > 0 &&
         notice(
           "repositories",

@@ -18,7 +18,7 @@ import { OverviewSidebar, SidebarGroup } from "../overview/OverviewSidebar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
-import { describeFleet, fleetSections } from "./fleetView.ts";
+import { describeFleet, fleetSections, isNearlyFull } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { readingMetrics } from "./readingSeries.ts";
@@ -43,11 +43,13 @@ function gauges(h: Html.H<Message>, machine: FleetMachine) {
   return h.span.class("mt-2 grid grid-cols-3 gap-3").children(
     readingMetrics.map((metric) => {
       const share = machine[metric];
-      const problem = metric === "disk" && machine.diskNearlyFull;
+      const problem = metric === "disk" && isNearlyFull(share);
+      const diskName = metric === "disk" ? machine.diskName : null;
 
       return h.span
         .key(metric)
         .class("grid gap-1")
+        .attr("title", diskName ?? undefined)
         .children(
           h.span
             .class(
@@ -58,7 +60,7 @@ function gauges(h: Html.H<Message>, machine: FleetMachine) {
               Icon(h, readingIcons[metric], "size-3.25 " + (problem ? "" : "text-ink-muted")),
               h.span.class("sr-only").children(readingLabels[metric] + " "),
               share === null ? "–" : percent.format(share),
-              h.span.class("sr-only").children(","),
+              h.span.class("sr-only").children(diskName === null ? "," : ` on ${diskName},`),
             ),
           Gauge(h, { share: share ?? 0, problem, ticks: false }),
         );
@@ -71,7 +73,8 @@ function machineLink(
   described: FleetMachine,
   { current, tab }: { current: boolean; tab: MachineTab | undefined },
 ) {
-  const { machine, name, online, diskNearlyFull } = described;
+  const { machine, name, online } = described;
+  const diskNearlyFull = described.nearlyFullDisks.length > 0;
 
   return h.li.key(machine.id).children(
     h.a
@@ -243,7 +246,7 @@ export const MachineSidebar = Html.component({
                 folded: folded.includes(id),
                 searching,
                 foldedNote:
-                  items.some(({ diskNearlyFull }) => diskNearlyFull) &&
+                  items.some(({ nearlyFullDisks }) => nearlyFullDisks.length > 0) &&
                   h.span
                     .class("text-danger")
                     .children(

@@ -254,18 +254,22 @@ test(
 );
 
 test(
-  "an MCP client compares the free disk of machines, including one that is offline",
+  "an MCP client compares the free space on each machine's disks, including one that is offline",
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, signIn, machines, feed, machineId, now } = yield* installationWithMachine;
       const { env } = yield* grant(yield* signIn("owner"), "read");
-      const disk = { totalBytes: 500, freeBytes: 120, purgeableBytes: 0 };
+
+      const disks = [
+        { name: "/", holdsHome: true, totalBytes: 500, freeBytes: 120, purgeableBytes: 0 },
+        { name: "crates", holdsHome: false, totalBytes: 9000, freeBytes: 40, purgeableBytes: 0 },
+      ];
 
       yield* machines.recordUsage({
         machineId,
         usage: {
           cpuUsedShare: 0.5,
-          disk,
+          disks,
           memoryUsedBytes: 8,
           loadAverage: [1, 1, 1],
           sampledAt: now,
@@ -289,7 +293,7 @@ test(
           {
             machineId,
             connection: { _tag: "Offline", lastSeenAt: null },
-            usage: { disk, sampledAt: DateTime.formatIso(now) },
+            usage: { disks, sampledAt: DateTime.formatIso(now) },
           },
         ],
       });
