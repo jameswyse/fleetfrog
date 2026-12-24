@@ -89,7 +89,11 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await screen.getByRole("link", { name: "Add machine" }).press("Enter");
   await expect(screen.getByRole("heading", { name: "Add a machine", exact: true })).toBeFocused();
   await expect(screen.getByRole("button", { name: "Create pairing code" })).toBeVisible();
+  await openPage(screen, "Repos");
+  await expect(filters).toBeVisible();
+  await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeFocused();
   await openPage(screen, "Settings");
+  await expect(screen.getByRole("heading", { name: "Scanning", exact: true })).toBeFocused();
   await expect(
     screen.getByRole("spinbutton", { name: "Git status when a dashboard is open" }),
   ).toBeVisible();
@@ -98,13 +102,14 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await expect(cleanup).toBeHidden();
   const allSettings = settings.getByRole("button", { name: "All settings", exact: true });
 
-  for (const current of ["Scanning", "Cleanup"]) {
-    await expect(screen.getByRole("heading", { name: current, exact: true })).toBeVisible();
+  const heading = screen.getByRole("heading", { name: "Cleanup", exact: true });
+
+  for (const focused of [heading, allSettings]) {
     await allSettings.click();
     await cleanup.press("Enter");
-    await expect(screen.getByRole("heading", { name: "Cleanup", exact: true })).toBeVisible();
+    await expect(heading).toBeVisible();
     await expect(cleanup).toBeHidden();
-    await expect(allSettings).toBeFocused();
+    await expect(focused).toBeFocused();
   }
 });
 

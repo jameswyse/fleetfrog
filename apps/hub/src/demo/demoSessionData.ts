@@ -435,7 +435,7 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
         steps: [
           {
             command: "pnpm vitest run packages/effect/test/Stream.test.ts -t timeout",
-            output: " ✗ keeps the final element when the source ends on the deadline",
+            output: "Exit code 1\n ✗ keeps the final element when the source ends on the deadline",
           },
         ],
         reply:

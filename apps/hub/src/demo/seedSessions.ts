@@ -3,15 +3,17 @@ import { Array as Arr, DateTime, Effect } from "effect";
 import { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 
 import { HistoryIngest } from "../history/historyIngest.ts";
+import { toolFailure } from "../history/toolFailure.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { demoPastedSession } from "./demoPastedSession.ts";
 import { demoAgents, demoSessions } from "./demoSessionData.ts";
 import { demoTranscript } from "./demoTranscript.ts";
-import { uuidFrom } from "./demoWorld.ts";
+import { digest, uuidFrom } from "./demoWorld.ts";
 
 import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
 import type { Event } from "@fleetfrog/protocol/domain/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
+import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 
 import type { DemoMachineKey } from "./demoFleetData.ts";
 import type { DemoEarlierCopy, DemoSession } from "./demoSessionData.ts";
@@ -26,6 +28,48 @@ interface Upload {
   readonly subagent: typeof SubagentId.Type | null;
   readonly origin: HistoryOrigin;
   readonly events: ReadonlyArray<Event>;
+}
+
+function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity> {
+  const failures = new Map(
+    events.flatMap((event) => {
+      const failure = event.kind === "result" ? toolFailure(event.body) : null;
+
+      return event.kind === "result" && failure !== null ? [[event.call, failure]] : [];
+    }),
+  );
+
+  return events.flatMap((event, ordinal): ReadonlyArray<SessionActivity> => {
+    if (event.kind === "user") {
+      const [answers] = Arr.span(events.slice(ordinal + 1), ({ kind }) => kind !== "user");
+      const until = answers.at(-1)?.at ?? null;
+
+      return [
+        {
+          kind: "turn",
+          key: event.turn ?? `run-${ordinal}`,
+          event: ordinal,
+          ...(event.at !== null && { at: event.at }),
+          ...(until !== null && { until }),
+          outcome: answers.some(({ kind }) => kind === "assistant") ? "finished" : "interrupted",
+        },
+      ];
+    }
+
+    const failure = event.kind === "call" ? failures.get(event.call) : undefined;
+
+    return event.kind !== "call" || failure === undefined
+      ? []
+      : [
+          {
+            kind: "tool",
+            key: event.call,
+            event: ordinal,
+            outcome: failure.outcome,
+            ...(failure.exitCode !== null && { exitCode: failure.exitCode }),
+          },
+        ];
+  });
 }
 
 const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...recording }: Upload) {
@@ -49,6 +93,22 @@ const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...reco
     }
 
     ({ position } = reply);
+  }
+
+  const rows = activityOf(events);
+  const read = { reader: 1, events: 0, rows: 0, chain: "" };
+
+  const activity = yield* history.saveActivity(machineId, {
+    version: 4,
+    ...recording,
+    transcript: position,
+    from: read,
+    to: { ...read, events: target, rows: rows.length, chain: digest(position.chain).slice(0, 32) },
+    rows,
+  });
+
+  if (activity._tag !== "Position") {
+    return yield* Effect.die(new Error(`The hub refused a demo session's work: ${activity._tag}`));
   }
 
   return undefined;
@@ -84,7 +144,7 @@ function eventsBeforeCopy(
 
   return [
     ...events.slice(0, index),
-    { at, model: null, turn, kind: "user", body: interruptedPrompt },
+    { at, model: null, turn: `${turn}-interrupted`, kind: "user", body: interruptedPrompt },
   ];
 }
 

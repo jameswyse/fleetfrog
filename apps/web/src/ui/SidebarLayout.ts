@@ -33,17 +33,19 @@ export function SidebarPage<M, R>(
   options: {
     title: string;
     heading?: Renderer.Ref<HTMLHeadingElement>;
+    opensAtFragment?: true;
     parents?: ReadonlyArray<{ label: string; href: string }>;
     action?: View.Content<M, R>;
     aside?: View.Content<M, R>;
     content: View.Children<M, R>;
   },
 ) {
-  const title = h.h1.class("min-w-0 scroll-mt-20 text-base font-semibold");
+  const title = h.h1
+    .attrs({ tabindex: "-1", autofocus: options.opensAtFragment ? undefined : "" })
+    .class("min-w-0 scroll-mt-20 text-base font-semibold")
+    .children(options.title);
 
-  const heading = (
-    options.heading ? title.ref(options.heading).attr("tabindex", "-1") : title
-  ).children(options.title);
+  const heading = options.heading ? title.ref(options.heading) : title;
 
   return h.div(
     h.div
