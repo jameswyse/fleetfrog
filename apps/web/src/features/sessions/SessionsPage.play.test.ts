@@ -403,12 +403,15 @@ test(
 );
 
 test(
-  "the first sessions show their titles as soon as the hub has worked them out",
+  "a new session shows its title soon after the hub has worked it out",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub, pass } = yield* openPage(list, ({ titled }) => Ref.set(titled, false));
+      const { play, hub, pass } = yield* openPage(list, ({ lidTitled }) =>
+        Ref.set(lidTitled, false),
+      );
+
       assert.equal(play.root.query(link(/Print a lid/)), undefined);
-      yield* Ref.set(hub.titled, true);
+      yield* Ref.set(hub.lidTitled, true);
       yield* pass("5 seconds");
       assert(play.root.query(link(/Print a lid/)));
     }).pipe(Effect.provide(TestHost.layer())),
