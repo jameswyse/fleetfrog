@@ -170,6 +170,8 @@ export const readPullRequests = Effect.fnUntraced(function* <R extends GithubRep
   return Array.map(repositories, (repository, index) => {
     const answer = answered[`repository${index}`];
 
-    return { repository, answer: Predicate.isNullish(answer) ? null : answerFor(answer) };
+    return Predicate.isNullish(answer)
+      ? { repository, answer: null, isPrivate: false }
+      : { repository, answer: answerFor(answer), isPrivate: answer.isPrivate };
   });
 });

@@ -1,5 +1,3 @@
-import { timingSafeEqual } from "node:crypto";
-
 import { Effect, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
 
 import {
@@ -18,19 +16,13 @@ import { fetchProviderIcon } from "../auth/fetchProviderIcon.ts";
 import { lockoutReason } from "../auth/lockoutReason.ts";
 import { OidcSignIn } from "../auth/oidcSignIn.ts";
 import { iconType, ProviderIconStore } from "../auth/providerIconStore.ts";
+import { sameSecret } from "../auth/sameSecret.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { logStorageFailure, rpcStorage } from "../persistence/storageFailure.ts";
 import { dashboardActor } from "./dashboardActor.ts";
 
 const sameProvider = Schema.toEquivalence(AuthSettings.fields.oidc);
-
-function sameSecret(previous: string, next: string) {
-  const saved = Buffer.from(previous);
-  const submitted = Buffer.from(next);
-
-  return saved.length === submitted.length && timingSafeEqual(saved, submitted);
-}
 
 function changedFields(previous: OidcSettings | null, next: OidcSettings) {
   return Struct.keys(OidcSettings.fields).filter((field) =>

@@ -78,7 +78,7 @@ export const fleet: RepositoryFleet = {
   hubVersion: "1.1.0",
   newerVersion: null,
   failedBackup: null,
-  githubTokenRejected: false,
+  rejectedGithubOwners: [],
   machines: [machine],
   groups: [],
   repositories: [],

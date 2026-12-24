@@ -12,7 +12,7 @@ export const keepReadingBoat = Effect.gen(function* () {
   return yield* followConnection({
     connection,
     readings,
-    nothingRead,
+    readingsFrom: () => nothingRead,
     read: ({ key }) =>
       Effect.result(readSandboxes(key)).pipe(
         Effect.flatMap((outcome) =>
