@@ -35,7 +35,12 @@ export const Saving = UiSchema.TaggedEnum({
     project: Schema.NullOr(Id),
     projects: Schema.NullOr(Schema.Array(Schema.Struct({ id: Id, name: Schema.String }))),
   },
-  Version: { item: Id, expectedVersion: Schema.Int, severalFiles: Schema.Boolean },
+  Version: {
+    item: Id,
+    expectedVersion: Schema.Int,
+    severalFiles: Schema.Boolean,
+    inFolders: Schema.Boolean,
+  },
 });
 
 const Events = UiSchema.TaggedEnum({ Closed: {}, Added: { item: Id } });
@@ -302,6 +307,14 @@ export const AddItem = Html.component({
             .on("submit", Message.Submitted())
             .class("space-y-4 text-sm")
             .children(
+              saving._tag === "Version" &&
+                saving.inFolders &&
+                h.p
+                  .key("folders")
+                  .class("rounded-md bg-changes-soft px-4 py-2 text-changes")
+                  .children(
+                    "This item has files in folders, which uploading here doesn’t keep. Ask an agent to add the version instead.",
+                  ),
               picker,
               files.length > 0 && list,
               saving._tag === "New" && details(saving),

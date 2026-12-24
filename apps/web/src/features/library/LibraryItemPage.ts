@@ -529,6 +529,7 @@ export const LibraryItemPage = Html.component({
                           item: item.item,
                           expectedVersion: item.versions[0].version,
                           severalFiles: item.versions[0].files > 1,
+                          inFolders: item.shown.files.some((other) => other.path.includes("/")),
                         }),
                       }),
                     }).children(Icon(h, Plus), "Add version"),

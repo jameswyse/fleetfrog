@@ -806,6 +806,22 @@ test(
   ),
 );
 
+test(
+  "adding a version by hand warns that folders aren't kept, only for an item that has them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, visit } = yield* openPage(latest(2));
+      const warning = Locator.text("Ask an agent to add the version instead.");
+      yield* play.click(button("Add version"));
+      assert(play.root.query(warning.pipe(inDialog("Add version"))));
+      yield* visit(AppRoute.print(latest(1)));
+      yield* play.click(button("Add version"));
+      assert(play.root.query(versionForm));
+      assert(!play.root.query(warning));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 const startInterruptedUpload = Effect.gen(function* () {
   const page = yield* openPage(AppRoute.Library());
   yield* page.play.click(button("Save item"));
