@@ -137,7 +137,7 @@ const listSessions = Effect.fnUntraced(function* (
   }
 
   const { offset, snippet } = matchedText(sql, text);
-  const said = speaker ? saidBy(sql, speaker, text) : saidByAnyone(sql);
+  const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
 
   const match = sql`,(select json_build_object(
       'ordinal',e.ordinal,'kind',e.kind,'offset',e.skipped+${offset},'snippet',${snippet})
@@ -156,7 +156,7 @@ const listSessions = Effect.fnUntraced(function* (
 
   const found = yield* list(
     sql`s.*,m.first_match`,
-    sql`join ${matchRows(sql, matches)} m(session,first_match) using(session)`,
+    sql`join ${said.among(matchRows(sql, matches))} m(session,first_match) using(session)`,
     match,
   ).pipe(withoutWorkers);
 

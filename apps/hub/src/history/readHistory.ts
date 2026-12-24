@@ -61,7 +61,7 @@ export const searchHistory = Effect.fnUntraced(function* (
     yield* openSession(reader, session);
   }
 
-  const said = speaker ? saidBy(sql, speaker, text) : saidByAnyone(sql);
+  const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
   const { offset, snippet } = matchedText(sql, text);
 
   const visible = sql`${yield* visibleHistory(reader, project === undefined ? project : [project])}
@@ -83,7 +83,7 @@ export const searchHistory = Effect.fnUntraced(function* (
       select * from (
         select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.title,s.events,s.target,
           s.parent,s.sender,s.starter,s.copy_of,m.ordinal
-        from retained_history_sessions s join ${matches} m(session,ordinal) using(session)
+        from retained_history_sessions s join ${said.among(matches)} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
       ) s order by ${newestFirst(sql)},s.ordinal ${direction} limit ${limit + 1}
     )
@@ -98,8 +98,7 @@ export const searchHistory = Effect.fnUntraced(function* (
   const findIn = Effect.fnUntraced(function* (chosen: typeof session) {
     if (chosen) {
       const hits = yield* readHits(sql`(select e.session,e.ordinal from history_events e
-        where e.owner=${reader.owner} and ${inSessions(sql, [chosen], text)}
-          and ${containsText(sql, text)} and ${said.events("e")})`);
+        where e.owner=${reader.owner} and ${inSessions(sql, [chosen], text)} and ${containsText(sql, text)})`);
 
       return { found: hits, stoppedAfter: null };
     }

@@ -1,14 +1,18 @@
+import { hasPhrase } from "./searchText.ts";
 import { beforeOwnWords, openingAgentNote } from "./sessionSummary.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
 
 import type { Speaker } from "@fleetfrog/protocol/domain/history";
 
+import type { HistoryReader } from "./visibleHistory.ts";
+
 type Sql = SqlClient.SqlClient;
 
 export interface Said {
   readonly sessions: Statement.Fragment;
   readonly events: (event: string) => Statement.Fragment;
+  readonly among: (matches: Statement.Fragment) => Statement.Fragment;
   readonly recorded: Statement.Fragment;
 }
 
@@ -16,13 +20,12 @@ export function saidByAnyone(sql: Sql): Said {
   return {
     sessions: sql`true`,
     events: () => sql`true`,
+    among: (matches) => matches,
     recorded: sql`(select *,0 as skipped from history_events)`,
   };
 }
 
-export function saidBy(sql: Sql, speaker: Speaker, text: string): Said {
-  const phrase = `%${text.replace(/[\\%_]/g, "\\$&")}%`;
-
+export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, text: string): Said {
   const ownWords = (body: Statement.Fragment) => sql`regexp_replace(${body},${beforeOwnWords},'')`;
 
   const saidEvents = (event: string) => {
@@ -34,8 +37,8 @@ export function saidBy(sql: Sql, speaker: Speaker, text: string): Said {
       and own.owner=${sql(event)}.owner and own.session=${sql(event)}.session)`;
 
     const matchingPrompt = (sent: Statement.Fragment) =>
-      sql`case when ${sql(event)}.prompt and ${body} ilike ${phrase}
-        then ${ownWords(body)} ilike ${phrase} and ${sent} else false end`;
+      sql`case when ${sql(event)}.prompt and ${hasPhrase(sql, body, text)}
+        then ${hasPhrase(sql, ownWords(body), text)} and ${sent} else false end`;
 
     switch (speaker) {
       case "person":
@@ -56,6 +59,9 @@ export function saidBy(sql: Sql, speaker: Speaker, text: string): Said {
   return {
     sessions: speaker === "person" ? sql`s.parent is null` : sql`true`,
     events: saidEvents,
+    among: (matches) => sql`(select m.session,m.ordinal from ${matches} m(session,ordinal)
+      join history_events e on e.owner=${owner} and e.session=m.session and e.ordinal=m.ordinal
+      where ${saidEvents("e")})`,
     recorded: sql`(select r.owner,r.session,r.ordinal,r.kind,r.details,message.body,
         length(r.body)-length(message.body) as skipped
       from history_events r cross join lateral (
