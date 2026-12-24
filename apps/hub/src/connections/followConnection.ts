@@ -1,4 +1,4 @@
-import { Duration, Effect, Stream, SubscriptionRef } from "effect";
+import { Duration, Effect, Option, Stream, SubscriptionRef } from "effect";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { outliveFailures } from "../persistence/repeatInBackground.ts";
@@ -7,6 +7,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 import type { ConnectionFailure } from "./connectionFailure.ts";
 
 const shortestRetry = Duration.minutes(1);
+const freshFor = Duration.minutes(1);
 
 export const followConnection = Effect.fnUntraced(function* <
   Connection,
@@ -34,6 +35,12 @@ export const followConnection = Effect.fnUntraced(function* <
     Stream.runHead,
   );
 
+  const anotherDashboardOpened = SubscriptionRef.changes(presence.watchers).pipe(
+    Stream.zipWithPrevious,
+    Stream.filter(([before, watchers]) => Option.exists(before, (count) => watchers > count)),
+    Stream.runHead,
+  );
+
   const follow = (connection: Connection) =>
     Effect.gen(function* () {
       yield* dashboardOpen;
@@ -42,7 +49,13 @@ export const followConnection = Effect.fnUntraced(function* <
 
       const pause = failure === null ? Duration.zero : Duration.max(failure.wait, shortestRetry);
 
-      yield* Effect.sleep(Duration.max(yield* interval, pause));
+      const longest = Duration.max(yield* interval, pause);
+      const shortest = Duration.min(longest, Duration.max(freshFor, pause));
+
+      yield* Effect.sleep(shortest);
+      yield* Effect.sleep(Duration.subtract(longest, shortest)).pipe(
+        Effect.raceFirst(anotherDashboardOpened),
+      );
     }).pipe(Effect.forever);
 
   const untilReconnected = Effect.gen(function* () {

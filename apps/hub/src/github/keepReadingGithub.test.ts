@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 
-import { Effect, Layer, Stream, SubscriptionRef } from "effect";
+import { Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -157,6 +157,30 @@ test(
 );
 
 test(
+  "opening another dashboard reads GitHub again once the last reading is a minute old",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, requests, settled } = yield* setUp(["orchard/pump"]);
+      const first = yield* open;
+      yield* settled(1);
+
+      yield* TestClock.adjust("50 seconds");
+      yield* open;
+      yield* TestClock.adjust("20 seconds");
+      assert.equal(requests.length, 1);
+
+      yield* open;
+      yield* settled(2);
+
+      yield* TestClock.adjust("2 minutes");
+      yield* Fiber.interrupt(first);
+      yield* TestClock.adjust("1 minute");
+      assert.equal(requests.length, 2);
+    }),
+  ),
+);
+
+test(
   "45 repositories take three requests, all to GitHub's API",
   testEffect(() =>
     Effect.gen(function* () {
@@ -245,7 +269,9 @@ test(
       const { failure } = yield* settled(1);
       assert.equal(failure?.reason, "RateLimited");
 
-      yield* TestClock.adjust("59 minutes");
+      yield* TestClock.adjust("30 minutes");
+      yield* open;
+      yield* TestClock.adjust("29 minutes");
       assert.equal(requests.length, 1);
       yield* TestClock.adjust("1 minute");
       yield* settled(2);
