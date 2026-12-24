@@ -7,6 +7,7 @@ import { Layers, Plus } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
+import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -155,6 +156,7 @@ export const FleetOverview = Html.component({
 
       const page = h.div.class(
         "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
+        clearsAppHeader,
       );
 
       if (fleet === null) {
