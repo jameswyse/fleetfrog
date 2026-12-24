@@ -66,6 +66,22 @@ Otherwise the session stays at the top level with `startedBy.session` set to nul
 
 Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 so the hub reads every session again.
 
+## What a session saved
+
+The hub links a record, a problem report or a Library version to the session that saved it. The proof is the receipt in the save's reply, which [`receiptSources.ts`](../../apps/hub/src/history/receiptSources.ts) reads from tool results as they arrive.
+
+An agent that saves from a script often prints only part of the reply, so no session holds the receipt. Then [`saveWriters.ts`](../../apps/hub/src/history/saveWriters.ts) looks for the tool call that wrote what was saved:
+
+- The call ran between 10 minutes before the save and 30 seconds after it, which allows for clocks that differ. A call with no time never counts, so Grok Build sessions aren't linked this way.
+- It contains the title of a record, a new problem or a new Library item, or the workaround of a repeated problem report. For a new version of an existing item, it contains the item's ID and an expected version, because a call that only reads the item has no expected version.
+- Backslashes and quotes are ignored on both sides, so text escaped inside JSON or a program still matches. Text shorter than 16 characters proves too little and never matches.
+
+Something saved in the dashboard has no session, so it's never matched. Neither is a fix, because nothing shows the session that made it.
+
+Two passes find these calls, and either order of arrival works. When the hub reads a session's new events, it compares them with what was saved while the session ran. Every two seconds, it also searches the collected calls once for each new save, then sets `writer_searched`. Each match is stored beside the receipts in `history_events.record_receipts`, so deleting a session or sending it again treats both alike.
+
+The link itself is worked out on each read. A receipt always beats matching text, copies of one conversation count once and link the earliest that holds the proof, and more than one conversation means no link. A link can still be wrong when another session wrote the same text in those 10 minutes and the session that saved it wasn't collected, or didn't write the text itself, such as when one agent writes a file that another saves.
+
 ## Copies of a conversation
 
 An app can carry a conversation on in a copy. T3 Code prepares the compaction of a long Claude conversation in a fork, then switches to it, so one thread can leave dozens of sessions with the same start. FleetFrog shows them as one session, with the latest in front.

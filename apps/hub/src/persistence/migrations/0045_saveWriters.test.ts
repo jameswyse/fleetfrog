@@ -9,6 +9,7 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { SaveWriters } from "../../history/saveWriters.ts";
+import { readItem } from "../../library/readLibrary.ts";
 import { recordSource } from "../../projects/recordSource.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
@@ -16,6 +17,9 @@ const owner = UserId.make(randomUUID());
 const projectId = randomUUID();
 const session = randomUUID();
 const title = "Lid revision seven fits the plug";
+const item = randomUUID();
+const save = randomUUID();
+const drawing = "Drawing of the pump's lid";
 const savedAt = "2026-09-01T10:00:00Z";
 
 const upgrade = upgradedTestDatabase(
@@ -29,6 +33,12 @@ const upgrade = upgradedTestDatabase(
       (owner,project_id,command_id,series,recorded_by,kind,title,recorded_at)
       values (${owner},${projectId},gen_random_uuid(),gen_random_uuid(),gen_random_uuid(),'result',${title},${savedAt}),
         (${owner},${projectId},gen_random_uuid(),gen_random_uuid(),null,'result',${title},${savedAt})`;
+    yield* sql`insert into library_items(id,owner,title,last_version) values (${item},${owner},${drawing},1)`;
+    yield* sql`insert into library_versions
+      (save_id,item_id,number,expected,request,kind,lead,saved_by,started_at,saved_at)
+      values (${save},${item},1,0,'request','document',0,gen_random_uuid(),${savedAt},${savedAt})`;
+    yield* sql`insert into library_files(save_id,position,path,size,sha256,received)
+      values (${save},0,'lid.md',3,'abc',true)`;
     yield* sql`insert into history_sessions ${sql.insert({
       owner,
       session,
@@ -46,14 +56,14 @@ const upgrade = upgradedTestDatabase(
       session,
       ordinal: 0,
       kind: "call",
-      body: JSON.stringify({ title }),
+      body: JSON.stringify([{ title }, { title: drawing }]),
       details: JSON.stringify({ kind: "call", at: savedAt, call: "one", name: "record" }),
     })}`;
   }),
 );
 
 test(
-  "records saved by clients before an upgrade are linked to their sessions after it",
+  "records and files that clients saved before an upgrade are linked to their sessions after it",
   liveEffect(() =>
     Effect.gen(function* () {
       yield* SaveWriters.use(({ findWriters }) => findWriters).pipe(
@@ -61,20 +71,24 @@ test(
       );
       const sql = yield* SqlClient.SqlClient;
 
-      const source = yield* recordSource(
-        CurrentCaller.of({
-          _tag: "Owner",
-          owner,
-          projects: Effect.succeed("all"),
-          history: Effect.succeed("all"),
-          write: Effect.void,
-        }),
-      );
+      const caller = CurrentCaller.of({
+        _tag: "Owner",
+        owner,
+        projects: Effect.succeed("all"),
+        history: Effect.succeed("all"),
+        write: Effect.void,
+      });
 
-      const records = yield* sql`select ${source}->>'session' as session
+      const records = yield* sql`select ${yield* recordSource(caller)}->>'session' as session
         from project_records r order by sequence`;
 
       assert.deepEqual(records, [{ session }, { session: null }]);
+
+      const { versions } = yield* readItem({ item }).pipe(
+        Effect.provideService(CurrentCaller, caller),
+      );
+
+      assert.match(versions, [{ source: { session } }]);
     }).pipe(Effect.provide(upgrade)),
   ),
 );
