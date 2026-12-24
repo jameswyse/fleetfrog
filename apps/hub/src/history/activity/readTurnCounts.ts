@@ -9,6 +9,7 @@ import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts
 import {
   groupFields,
   groupsByPeriod,
+  isFirstCopy,
   latestExample,
   nestGroups,
   periodOf,
@@ -60,30 +61,6 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
     return sql`${groupings[by]} as first,${split ? groupings[split] : sql`null`} as second`;
   };
 
-  const happenedAt = (row: string, session: string) =>
-    sql`coalesce(${sql(row)}.at,${sql(row)}.until,${sql(session)}.started_at)`;
-
-  const at = happenedAt("a", "s");
-
-  const isCopy = (kind: "turn" | "compaction", sameEvent: Statement.Fragment) =>
-    sql`exists(
-      select 1 from history_activity o join retained_history_sessions p using(owner,session)
-      where o.owner=a.owner and o.source='log' and o.kind=${kind} and ${sameEvent}
-        and o.session<>a.session and o.reader>0 and p.tool=s.tool and ${readableBy(sql, reader, "p")}
-        and ${placeInTime(sql, "p", happenedAt("o", "p"))}<${placeInTime(sql, "s", at)}
-    )`;
-
-  const recorded = (kind: "turn" | "compaction") =>
-    sql.and([
-      sql`a.owner=${reader.owner} and a.source='log' and a.kind=${kind} and a.reader>0`,
-      period.holds(at),
-      period.overlaps,
-      visible,
-      ...chosen,
-      sql`not ${isCopy(kind, sql`o.key=a.key and o.at=a.at`)}`,
-      sql`not ${isCopy(kind, sql`o.key=case when s.tool='codex' then a.key end`)}`,
-    ]);
-
   const worked = sql`e.owner=c.owner and e.session=c.session and e.kind in ('assistant','call')`;
 
   const carriedOn = sql`e.owner=c.owner and e.session=c.session and e.ordinal>c.event
@@ -111,27 +88,45 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
       then 'unknown' else 'none' end
   ) end`;
 
-  const nextOutcome = sql`(
-    select next.outcome
-    from history_activity c join retained_history_sessions p using(owner,session)
-      cross join lateral (select ${outcomeAfterCompaction} as outcome) next
-    where c.owner=a.owner and c.source='log' and c.kind='compaction' and c.key=a.key and c.reader>0
-      and (c.session=a.session or (p.tool=s.tool and (s.tool='codex' or c.at=a.at)
-        and ${readableBy(sql, reader, "p")}))
-    order by array_position(array['unknown','none'],next.outcome) nulls first,
-      ${placeInTime(sql, "p", happenedAt("c", "p"))} limit 1
-  )`;
+  const everyCopy = (kind: "turn" | "compaction", outcome: Statement.Fragment) => {
+    const sameEvent = sql`tool,case when tool='codex' or kind='turn' then key end,
+      case when tool<>'codex' then happened end`;
 
-  const facts = sql`select 'turn' as kind,${placed(period.localTime(at))},
-      a.details->>'outcome' as outcome,null as trigger,null::uuid as conversation,
-      ${at} as at,a.session,a.event
-    from history_activity a join retained_history_sessions s using(owner,session)
-    where ${recorded("turn")}
-    union all
-    select 'compaction',${placed(period.localTime(at))},
-      ${nextOutcome},a.details->>'trigger',${conversation},${at},a.session,a.event
-    from history_activity a join retained_history_sessions s using(owner,session)
-    where ${recorded("compaction")}
+    const place = placeInTime(sql, "copies", sql`happened`);
+
+    return sql`(
+      with copies as materialized (
+        select c.*,p.tool,p.fork_seen_at,coalesce(c.at,c.until,p.started_at) as happened,
+          ${outcome} as outcome
+        from history_activity c join retained_history_sessions p using(owner,session)
+        where c.source='log' and c.kind=${kind} and c.reader>0 and ${readableBy(sql, reader, "p")}
+      )
+      select kind,owner,session,event,happened,details->>'trigger' as trigger,
+        ${isFirstCopy(sql, sameEvent, place)} as original,
+        first_value(outcome) over (partition by ${sameEvent}
+          order by array_position(array['unknown','none'],outcome) nulls first,${place}) as outcome
+      from copies
+    )`;
+  };
+
+  const originals = (
+    kind: "turn" | "compaction",
+    outcome: Statement.Fragment,
+    counted: Statement.Fragment,
+  ) =>
+    sql`select a.kind,${placed(period.localTime(sql`a.happened`))},a.outcome,a.trigger,
+        ${counted} as conversation,a.happened as at,a.session,a.event
+      from ${everyCopy(kind, outcome)} a join retained_history_sessions s using(owner,session)
+      where ${sql.and([
+        sql`a.original`,
+        period.holds(sql`a.happened`),
+        period.overlaps,
+        visible,
+        ...chosen,
+      ])}`;
+
+  const facts = sql`${originals("turn", sql`c.details->>'outcome'`, sql`null::uuid`)}
+    union all ${originals("compaction", outcomeAfterCompaction, conversation)}
     union all
     select 'conversation',${placed(sql`days.day`)},null,null,${conversation},
       coalesce(s.started_at,'-infinity'),s.session,null

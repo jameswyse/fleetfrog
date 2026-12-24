@@ -1,7 +1,7 @@
 import { Predicate, Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
-import { HistoryTool, SessionId } from "../domain/history.ts";
+import { SessionSource } from "../domain/history.ts";
 import { MachineId } from "../domain/machine.ts";
 import { isStorableText } from "../domain/storableText.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
@@ -77,15 +77,6 @@ export type LibraryRead = {
   [Name in keyof typeof LibraryRead]: (typeof LibraryRead)[Name]["Type"];
 };
 
-const Source = Schema.NullOr(
-  Schema.Struct({
-    session: SessionId,
-    title: Schema.NullOr(Schema.String),
-    tool: HistoryTool,
-    machine: Schema.String,
-  }),
-);
-
 const Result = Schema.Struct({ record: Id, title: Schema.String, confirmed: Schema.Boolean });
 
 const savedVersion = {
@@ -93,7 +84,7 @@ const savedVersion = {
   kind: LibraryKind,
   savedAt: Schema.String,
   savedBy: Schema.NullOr(Id),
-  source: Source,
+  source: Schema.NullOr(SessionSource),
   size: Count,
   files: Count,
   filesMissing: Schema.Boolean,

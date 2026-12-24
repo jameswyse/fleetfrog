@@ -30,6 +30,5 @@ export {
   RecordInput,
   recordLimits,
   RecordReceipt,
-  RecordSource,
   RecordTarget,
 } from "./projectRecord.ts";

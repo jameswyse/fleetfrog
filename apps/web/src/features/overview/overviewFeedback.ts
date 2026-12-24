@@ -1,7 +1,7 @@
 import { X } from "lucide";
 
 import { Button, Spinner } from "#/ui/Button.ts";
-import { focusNewRows } from "#/ui/focusNewRows.ts";
+import { focusNewRows, rowControls } from "#/ui/focusNewRows.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import type { Query } from "effect/ui";
@@ -78,7 +78,7 @@ export function showMore<M, E>(
     more._tag !== "End" &&
     h.div
       .key("more")
-      .onMount(focusNewRows({}))
+      .onMount(focusNewRows({ rows: rowControls }))
       .class("flex flex-col items-center gap-2 text-sm")
       .children(
         more._tag === "Failed" &&
