@@ -21,6 +21,27 @@ export const percent = new Intl.NumberFormat(undefined, {
   maximumFractionDigits: 0,
 });
 
+const celsius = new Intl.NumberFormat(undefined, {
+  style: "unit",
+  unit: "celsius",
+  maximumFractionDigits: 0,
+});
+
+export const formatCelsius = (degrees: number) => celsius.format(degrees);
+
+const speedUnits = [
+  { unit: "GB/s", size: 1000 ** 3 },
+  { unit: "MB/s", size: 1000 ** 2 },
+  { unit: "KB/s", size: 1000 },
+] as const;
+
+export function formatSpeed(bytesPerSecond: number, unitFor = bytesPerSecond): string {
+  const { unit, size } = speedUnits.find((candidate) => unitFor >= candidate.size) ?? speedUnits[2];
+  const amount = bytesPerSecond / size;
+
+  return `${(amount < 10 ? oneDecimal : wholeNumber).format(amount)} ${unit}`;
+}
+
 interface Size {
   readonly value: string;
   readonly unit: "MB" | "GB" | "TB";

@@ -50,11 +50,19 @@ export const SystemInfo = Schema.Struct({
 });
 export type SystemInfo = typeof SystemInfo.Type;
 
+export const NetworkSpeed = Schema.Struct({
+  receivedBytesPerSecond: Amount,
+  sentBytesPerSecond: Amount,
+});
+export type NetworkSpeed = typeof NetworkSpeed.Type;
+
 export const SystemUsage = Schema.Struct({
   cpuUsedShare: Schema.NullOr(Share),
   disks: ReportedList(Disk),
   memoryUsedBytes: Schema.NullOr(Amount),
   loadAverage: Schema.Tuple([Schema.Finite, Schema.Finite, Schema.Finite]),
+  networkSpeed: Schema.optionalKey(NetworkSpeed),
+  cpuCelsius: Schema.optionalKey(Schema.Finite),
   sampledAt: Schema.DateTimeUtc,
 });
 export type SystemUsage = typeof SystemUsage.Type;

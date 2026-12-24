@@ -25,6 +25,9 @@ export function readingRow({
     machine_id: machineId,
     at: DateTime.formatIso(at),
     ...usageShares(usage, system),
+    network_received: usage.networkSpeed?.receivedBytesPerSecond ?? null,
+    network_sent: usage.networkSpeed?.sentBytesPerSecond ?? null,
+    cpu_celsius: usage.cpuCelsius ?? null,
     disks_json: encodeUsedBytes(
       Object.fromEntries(usage.disks.map((disk) => [disk.name, diskUsedBytes(disk)])),
     ),

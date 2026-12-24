@@ -9,6 +9,8 @@ const reading = (time: string, cpu: number | null) => ({
   at: DateTime.makeUnsafe(`2026-09-01T${time}:00Z`),
   cpu,
   memory: null,
+  network: null,
+  cpuCelsius: null,
 });
 
 const history: MachineHistory = {
@@ -27,7 +29,7 @@ const points = readingSeries(history, "cpu");
 
 test("readings sit where they fall in the range, without the ones that had no value", () => {
   assert.deepEqual(
-    points.map(({ position, share }) => [Number(position.toFixed(3)), share]),
+    points.map(({ position, values }) => [Number(position.toFixed(3)), ...values]),
     [
       [0, 0.1],
       [0.033, 0.2],
@@ -39,12 +41,12 @@ test("readings sit where they fall in the range, without the ones that had no va
 
 test("one missed reading joins up, while time offline leaves a gap in the line", () => {
   assert.deepEqual(
-    unbrokenRuns(points, "hour").map((run) => run.map(({ share }) => share)),
+    unbrokenRuns(points, "hour").map((run) => run.flatMap(({ values }) => values)),
     [[0.1, 0.2], [0.3], [0.4]],
   );
 });
 
 test("pointing at a gap finds no reading", () => {
-  assert.equal(pointNear(points, 0.51, "hour")?.share, 0.3);
+  assert.deepEqual(pointNear(points, 0.51, "hour")?.values, [0.3]);
   assert.equal(pointNear(points, 0.25, "hour"), null);
 });
