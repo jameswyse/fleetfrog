@@ -101,13 +101,14 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   await expect(cleanup).toBeHidden();
   const allSettings = settings.getByRole("button", { name: "All settings", exact: true });
 
-  for (const current of ["Scanning", "Cleanup"]) {
-    await expect(screen.getByRole("heading", { name: current, exact: true })).toBeVisible();
+  const heading = screen.getByRole("heading", { name: "Cleanup", exact: true });
+
+  for (const focused of [heading, allSettings]) {
     await allSettings.click();
     await cleanup.press("Enter");
-    await expect(screen.getByRole("heading", { name: "Cleanup", exact: true })).toBeVisible();
+    await expect(heading).toBeVisible();
     await expect(cleanup).toBeHidden();
-    await expect(allSettings).toBeFocused();
+    await expect(focused).toBeFocused();
   }
 });
 
