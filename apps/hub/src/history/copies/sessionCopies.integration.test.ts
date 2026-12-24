@@ -360,6 +360,26 @@ test(
 );
 
 test(
+  "words the latest copy also has are found only there",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const first = yield* record([...turns(1), prompt("Is the C++ parser done?")]);
+
+      const latest = yield* record([...turns(2), reply(9, "The C++ parser is done")], {
+        from: first,
+      });
+
+      for (const text of ["parser", "c++"]) {
+        assert.match((yield* reader.client("Sessions", { text })).sessions, [
+          { session: latest.id, latest: null },
+        ]);
+      }
+    }),
+  ),
+);
+
+test(
   "a prompt sent again in the latest copy is no longer only in an earlier one",
   liveEffect(() =>
     Effect.gen(function* () {
