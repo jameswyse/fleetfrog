@@ -7,7 +7,6 @@ import { AppRoute } from "#/app/routes.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
-import { ShortList } from "../repositories/panel/ShortList.ts";
 import { LiveBoat } from "../settings/boat/liveBoat.ts";
 import { money } from "../usage/usageLabels.ts";
 
@@ -76,19 +75,13 @@ export const CloudSandboxes = Html.component({
               ),
           ),
         awake.length > 0 &&
-          h.div.class("overflow-hidden rounded-xl border border-line bg-surface").children(
-            ShortList(h, {
-              key: "awake",
-              items: awake,
-              total: awake.length,
-              noun: "sandboxes",
-              listClassName: "divide-y divide-line",
-              footerClassName: "mb-3 px-4",
-              movesFocus: true,
-              render: ({ id, name, awakeSince, dollarsThisMonth }) =>
+          h.ul
+            .class("divide-y divide-line rounded-xl border border-line bg-surface text-sm")
+            .children(
+              awake.map(({ id, name, awakeSince, dollarsThisMonth }) =>
                 h.li
                   .key(id)
-                  .class("flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3 text-sm")
+                  .class("flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3")
                   .children(
                     h.span
                       .class("w-full min-w-0 font-medium wrap-anywhere sm:w-auto sm:flex-1")
@@ -103,8 +96,8 @@ export const CloudSandboxes = Html.component({
                       .class("min-w-16 text-end font-medium tabular-nums")
                       .children(money(dollarsThisMonth)),
                   ),
-            }),
-          ),
+              ),
+            ),
       );
     },
   })

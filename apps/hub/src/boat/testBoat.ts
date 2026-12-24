@@ -30,14 +30,21 @@ export function testBoat(key: string, sandboxes: Array<TestSandbox>) {
         : [{ ...sandbox, id: `bx_${index}` }],
     );
 
-    const awakeFirst = kept.toSorted((one, other) =>
+    const longestAwakeFirst = kept.toSorted((one, other) =>
       (one.awakeSince ?? "9999").localeCompare(other.awakeSince ?? "9999"),
     );
+
+    const ordered =
+      searchParams.get("orderBy") !== "awakeSince"
+        ? kept
+        : searchParams.get("sort") === "asc"
+          ? longestAwakeFirst
+          : longestAwakeFirst.toReversed();
 
     return Response.json({
       ok: true,
       type: "sandbox.list",
-      sandboxes: (searchParams.get("orderBy") === "awakeSince" ? awakeFirst : kept)
+      sandboxes: ordered
         .slice(start, end)
         .map(({ id, name, state = "running", awakeSince = null, dollars = 0 }) => ({
           id,

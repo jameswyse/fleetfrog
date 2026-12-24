@@ -71,7 +71,7 @@ export function disconnectButton({
                   h.p(consequence),
                   h.p
                     .attr("role", "status")
-                    .class("text-danger empty:hidden")
+                    .class("text-danger empty:sr-only")
                     .children(state._tag === "Failed" && state.message),
                   h.div.class("flex flex-wrap justify-end gap-3").children(
                     Button(h, { onPress: Message.Closed(), disabled: pending }).children("Cancel"),

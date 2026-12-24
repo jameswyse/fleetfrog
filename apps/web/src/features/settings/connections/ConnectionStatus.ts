@@ -31,7 +31,7 @@ export function ConnectionStatus<M, R>(
     children: [
       h.div
         .attr("role", "status")
-        .class("empty:hidden")
+        .class("empty:sr-only")
         .children(
           failure !== null &&
             h.p
