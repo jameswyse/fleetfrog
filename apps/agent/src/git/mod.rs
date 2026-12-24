@@ -239,7 +239,7 @@ async fn count_local_commits(
 
     let output = run_git(
         directory,
-        &["rev-list", "--count", sha, "--not", "--remotes"],
+        &["rev-list", "--count", sha, "--not", "--remotes", "--"],
     )
     .await?;
     let count = output.trim().parse().unwrap_or(0);
@@ -262,7 +262,13 @@ pub async fn count_commits_only_in(
     other_refs: &[&str],
 ) -> Result<Count, CommandFailed> {
     let refs = ["--not", "--branches", "--tags", "--remotes"];
-    let args = [&["rev-list", "--count", sha], &refs[..], other_refs].concat();
+    let args = [
+        &["rev-list", "--count", sha],
+        &refs[..],
+        other_refs,
+        &["--"],
+    ]
+    .concat();
     let output = run_git(directory, &args).await?;
 
     output.trim().parse().map_err(|_| CommandFailed {
