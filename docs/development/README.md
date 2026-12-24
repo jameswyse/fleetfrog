@@ -29,7 +29,7 @@ Then run `pnpm install` at the repository root. It downloads the Node version th
 pnpm dev:demo
 ```
 
-This starts the hub, the dashboard and the website, with a temporary database and five made-up machines. Open the dashboard address that Vite prints. `pnpm demo` does the same with a built dashboard, on its own port.
+This starts the hub, the dashboard and the website, with a temporary database and made-up machines. Open the dashboard address that Vite prints. `pnpm demo` starts only the hub and a built dashboard, on one port.
 
 Anyone who can open the demo is signed in, so keep it on your own computer.
 
