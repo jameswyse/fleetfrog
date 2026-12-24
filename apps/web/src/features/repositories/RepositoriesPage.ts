@@ -75,7 +75,7 @@ class FocusFullScreenPanel extends Command.Service<FocusFullScreenPanel>()(
   );
 }
 
-class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFocus", {
+export class RestoreFocus extends Command.Service<RestoreFocus>()("web/RestoreFocus", {
   args: { selection: Schema.NullOr(RepositorySelection) },
 }) {
   static readonly layer = this.toLayer(({ selection }) =>
@@ -118,11 +118,9 @@ export const RepositoriesPage = Html.component({
     init: () => ({ narrow: false }),
     onPropsChange: ({ route }, previous) => {
       const { search } = route;
-
       const { repo, summary } = previous.route.search;
-      const wasOpen = repo !== undefined || summary;
 
-      return wasOpen && search.repo === undefined && !search.summary
+      return search.repo === undefined && (repo !== undefined || (summary && !search.summary))
         ? Message.LeftPanel({ selection: selectedCell(previous.route) })
         : undefined;
     },

@@ -20,7 +20,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, machine, repository } from "../actions/testActionTargets.ts";
 import { RepositoryPanel } from "./panel/RepositoryPanel.ts";
-import { EscapeSelection, RepositoriesPage } from "./RepositoriesPage.ts";
+import { EscapeSelection, RepositoriesPage, RestoreFocus } from "./RepositoriesPage.ts";
 import { RepositoryGrid } from "./RepositoryGrid.ts";
 import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 import { RepositoryToolbar } from "./RepositoryToolbar.ts";
@@ -98,7 +98,7 @@ test("on a narrow screen the summary opens over the grid, and a repository opene
   assert.deepEqual(scene.pending.at(-1)?.command.args, { closed: summary });
   scene.keepPending(ClosePanel);
 
-  scene.props({ route: summary });
+  scene.props({ route: summary }).keepPending(RestoreFocus);
   scene.childEmit(RepositoryPanel, "panel", { _tag: "Closed" });
   assert.deepEqual(scene.pending.at(-1)?.command.args, { closed: grid });
 });

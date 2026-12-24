@@ -1,11 +1,7 @@
 import { Effect, Schema, Stream } from "effect";
 import { Component, Mount } from "effect/ui";
 
-const nextFrame = Effect.callback<void>((resume) => {
-  const frame = requestAnimationFrame(() => resume(Effect.void));
-
-  return Effect.sync(() => cancelAnimationFrame(frame));
-});
+import { nextFrame } from "#/ui/nextFrame.ts";
 
 function openAround(found: Element) {
   let closed = found.closest("details:not([open])");

@@ -214,7 +214,7 @@ export const AuditLogFilters = Html.component({
           h.div
             .attr("id", "audit-log-filter-lists")
             .class(
-              `mt-2 grid-cols-2 gap-x-2 gap-y-5 max-md:max-h-[min(18rem,50dvh)] max-md:overflow-y-auto md:mt-0 md:block md:space-y-5 ${shown ? "grid" : "hidden"}`,
+              `mt-2 grid-cols-2 gap-x-2 gap-y-5 max-md:max-h-[clamp(8rem,100dvh-26rem,18rem)] max-md:overflow-y-auto md:mt-0 md:block md:space-y-5 ${shown ? "grid" : "hidden"}`,
             )
             .children(
               (!admin || listed !== null) && [

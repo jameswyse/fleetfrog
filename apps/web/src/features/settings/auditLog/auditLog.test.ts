@@ -10,7 +10,6 @@ import {
   SubscriptionRef,
 } from "effect";
 import { Router } from "effect/ui";
-import { HtmlCommand } from "effect/ui/html";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -41,7 +40,7 @@ import {
 } from "../../actions/testActionTargets.ts";
 import { pressEscape } from "../../cleanup/testCleanupDialog.ts";
 import { AuditLogFilters } from "./AuditLogFilters.ts";
-import { AuditLogPage } from "./AuditLogPage.ts";
+import { AuditLogPage, FocusOlderEntry } from "./AuditLogPage.ts";
 import { CancelButton } from "./CancelButton.ts";
 import { describeEvent } from "./eventCopy.ts";
 import { RunningPage } from "./RunningPage.ts";
@@ -410,10 +409,7 @@ test("the audit log links past the most entries it can show at once, and back to
   scene.loaded("page", page);
 
   for (let shown = activityPageSize; shown < activityLimit; shown += activityPageSize) {
-    scene
-      .click(button("Show older"))
-      .loaded("page", page)
-      .resolve(HtmlCommand.Focus, { found: true });
+    scene.click(button("Show older")).loaded("page", page).keepPending(FocusOlderEntry);
   }
 
   assert(!scene.query(button("Show older")));

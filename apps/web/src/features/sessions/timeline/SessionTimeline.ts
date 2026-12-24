@@ -228,7 +228,9 @@ export const SessionTimeline = Html.component({
           const key = rowKey(place);
           const next = $.evolve({ opened: [...open], focused: key });
 
-          return key === selected?.key ? next : next.run(select(route, place, "push"));
+          return key === selected?.key
+            ? next
+            : next.run(select(route, place, selected === undefined ? "push" : "replace"));
         },
         Pressed: ({ key, name }) => {
           const index = shown.findIndex((row) => row.key === key);
