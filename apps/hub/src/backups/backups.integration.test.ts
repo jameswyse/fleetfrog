@@ -109,34 +109,41 @@ test(
   ),
 );
 
-test(
-  "a backup that someone asked for starts again when the settings change during it",
-  liveEffect(() =>
-    Effect.gen(function* () {
-      const { backups, dashboard, headers, holdNextRequest, save, sql, status } = yield* setup;
-      yield* save();
-      yield* sql`insert into backup_runs ${sql.insert({
-        key: "garden/today.tar",
-        started_at: DateTime.toDateUtc(yield* DateTime.now),
-        ended_at: DateTime.toDateUtc(yield* DateTime.now),
-        bytes: 1,
-      })}`;
-      yield* Effect.forkScoped(backups.keepBackingUp);
-      yield* status.pipe(Effect.repeat({ until: ({ next }) => next !== null }));
+for (const [stage, mayHaveUpload] of [
+  ["it", false],
+  ["the cleanup before it", true],
+] as const) {
+  test(
+    `a backup that someone asked for starts again when the settings change during ${stage}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { backups, dashboard, headers, holdNextRequest, save, sql, status } = yield* setup;
+        yield* save();
+        yield* sql`insert into backup_runs ${sql.insert({
+          key: "garden/today.tar",
+          started_at: DateTime.toDateUtc(yield* DateTime.now),
+          ended_at: DateTime.toDateUtc(yield* DateTime.now),
+          bytes: 1,
+        })}`;
+        yield* Effect.forkScoped(backups.keepBackingUp);
+        yield* status.pipe(Effect.repeat({ until: ({ next }) => next !== null }));
 
-      const held = yield* Effect.forkChild(holdNextRequest, { startImmediately: true });
-      yield* dashboard.BackUpNow(undefined, { headers });
-      yield* Fiber.join(held);
-      yield* save({ keep: 3 });
+        yield* sql`update backup_runs set may_have_upload=${mayHaveUpload}`;
 
-      const { finished } = yield* status.pipe(
-        Effect.repeat({ until: ({ failed }) => failed !== null }),
-      );
+        const held = yield* Effect.forkChild(holdNextRequest, { startImmediately: true });
+        yield* dashboard.BackUpNow(undefined, { headers });
+        yield* Fiber.join(held);
+        yield* save({ keep: 3 });
 
-      assert.equal(finished?.bytes, 1);
-    }),
-  ),
-);
+        const { finished } = yield* status.pipe(
+          Effect.repeat({ until: ({ failed }) => failed !== null }),
+        );
+
+        assert.equal(finished?.bytes, 1);
+      }),
+    ),
+  );
+}
 
 test(
   "only an admin can see or change where backups go",

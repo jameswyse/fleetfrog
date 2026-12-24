@@ -107,7 +107,7 @@ test(
 );
 
 test(
-  "a key that can't read is refused before any backup",
+  "a bucket that can't show what it holds is refused before any backup",
   liveEffect(() =>
     Effect.gen(function* () {
       const { location, keys } = yield* testStorage();
@@ -118,6 +118,13 @@ test(
       );
 
       assert.match(failure.message, /denied access to .*the key can read/);
+
+      const unmeasured = yield* findBucket(location, "check").pipe(
+        answering((method) => (method === "HEAD" ? new Response("") : null)),
+        Effect.flip,
+      );
+
+      assert.match(unmeasured.message, /didn't report the size/);
       assert.deepEqual(yield* keys, []);
     }).pipe(overHttp),
   ),

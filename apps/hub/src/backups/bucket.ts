@@ -33,6 +33,7 @@ const largestAnswer = ByteSize.mebibytes(4);
 
 const nothing = new Uint8Array();
 const text = new TextEncoder();
+const testFile = text.encode("FleetFrog can write here.\n");
 
 const entities = new Map([
   ["&lt;", "<"],
@@ -195,10 +196,20 @@ export function openBucket(location: BucketLocation) {
   const check = Effect.fn("Bucket.check")(function* (key: string) {
     yield* list(key);
     yield* abandonUploads(key);
-    yield* call({ method: "PUT", key, body: text.encode("FleetFrog can write here.\n") });
-    const readable = yield* sizeOf(key).pipe(Effect.result);
+    yield* call({ method: "PUT", key, body: testFile });
+    const size = yield* sizeOf(key).pipe(Effect.result);
     yield* remove(key);
-    yield* Effect.fromResult(readable);
+
+    yield* Effect.fromResult(size).pipe(
+      Effect.filterOrFail(
+        (reported) => reported === testFile.byteLength,
+        () =>
+          new BucketFailure({
+            message: `${address.host} didn't report the size of a file that the hub saved there, so the hub couldn't check its backups.`,
+            passing: false,
+          }),
+      ),
+    );
   });
 
   const upload = Effect.fn("Bucket.upload")(function* <E, R>({

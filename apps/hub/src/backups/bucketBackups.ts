@@ -253,12 +253,7 @@ export class BucketBackups extends Context.Service<
           Effect.onInterrupt(() =>
             bucket
               .abandonUploads(key)
-              .pipe(
-                Effect.timeout("10 seconds"),
-                Effect.andThen(store.forget(key)),
-                Effect.ignore,
-                Effect.andThen(Queue.offer(requests, undefined)),
-              ),
+              .pipe(Effect.timeout("10 seconds"), Effect.andThen(store.forget(key)), Effect.ignore),
           ),
           Effect.exit,
         );
@@ -277,6 +272,8 @@ export class BucketBackups extends Context.Service<
             audit.record({ _tag: "BackupFinished", bytes }, null),
           ),
         );
+
+        yield* clearUploads(bucket);
 
         return yield* bucket.list(names.prefix).pipe(
           Effect.flatMap((keys) =>
@@ -307,8 +304,10 @@ export class BucketBackups extends Context.Service<
           );
 
         if (isDue) {
-          yield* clearUploads(bucket);
-          yield* backUp(settings, bucket);
+          yield* clearUploads(bucket).pipe(
+            Effect.andThen(backUp(settings, bucket)),
+            Effect.onInterrupt(() => Queue.offer(requests, undefined)),
+          );
           yield* Queue.clear(requests);
         }
       });

@@ -69,11 +69,11 @@ export const BackupHandlers = BackupRpcs.toLayer(
                 (field) => settings[field] !== (current?.[field] ?? null),
               );
 
-              const actor = yield* dashboardActor;
-
               return yield* fields.length === 0
                 ? Effect.void
-                : audit.record({ _tag: "BackupSettingsChanged", fields }, actor);
+                : Effect.flatMap(dashboardActor, (actor) =>
+                    audit.record({ _tag: "BackupSettingsChanged", fields }, actor),
+                  );
             }),
           );
         }).pipe(rpcStorage),
