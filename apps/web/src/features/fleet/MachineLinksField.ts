@@ -122,7 +122,9 @@ function entryForm(h: Html.H<Message>, { entry, editing, problem, saving }: type
         }),
       ),
       h.div.class("flex gap-2 sm:pt-6.5").children(
-        Button(h, { type: "submit", disabled: saving }).children(editing === null ? "Add" : "Save"),
+        Button(h, { type: "submit", disabled: saving }).children(
+          editing === null ? "Add link" : "Save",
+        ),
         editing !== null &&
           Button(h, {
             tone: "quiet",
