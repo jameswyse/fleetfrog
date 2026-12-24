@@ -267,12 +267,14 @@ impl Collector {
                 self.turns.get(&session.key).copied().filter(|_| active),
             )
         });
-        self.turn_ends = Instant::now() + POLL_INTERVAL;
 
         let Ok(found_positions) = self.find_positions(&sessions).await else {
             self.back_off().await;
             return Pass::Unfinished;
         };
+
+        self.turn_ends = Instant::now() + POLL_INTERVAL;
+
         let mut rereading = Duration::ZERO;
         let mut retrying = false;
 
