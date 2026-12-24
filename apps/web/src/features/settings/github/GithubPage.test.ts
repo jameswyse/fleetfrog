@@ -141,13 +141,13 @@ for (const { counts, found } of [
         );
 
         const { id: requestId } = yield* Queue.take(requests);
-        yield* write({
-          _tag: "Chunk",
-          clientId: 0,
-          requestId,
-          values: [{ ...status, checkedAt: readAt }],
-        });
+        const answer = { _tag: "Chunk" as const, clientId: 0, requestId };
 
+        yield* write({ ...answer, values: [status] });
+        yield* play.expect(Locator.text("Reading pull requests…")).toExist();
+        yield* play.expect(Locator.text(found)).toBeAbsent();
+
+        yield* write({ ...answer, values: [{ ...status, checkedAt: readAt }] });
         yield* play.expect(Locator.text(found)).toExist();
         const link = play.root.query(HtmlLocator.role("link", { name: found }));
         assert.equal(link?.attrs?.href, found.startsWith("No") ? undefined : "/repos?summary=true");
