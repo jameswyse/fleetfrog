@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { sentFromThread, wrappedForDeepSeek, wrappedForGrok } from "./apps/testT3Prompts.ts";
 import { readSessionCounts, readSessions } from "./listSessions.ts";
 import { findMatches, searchHistory } from "./readHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
@@ -812,6 +813,38 @@ test(
       assert.match(yield* hits("deck", "person"), [{ session: asked, snippet: "Sweep the deck" }]);
       assert.deepEqual(yield* hits("review", "agent"), []);
       assert.deepEqual(yield* hits("weekly", "person"), []);
+
+      for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
+        const typed = wrap("Mend the trellis");
+        const sent = wrap(sentFromThread("pond", "Prune the quince"));
+
+        const [wrapped] = yield* record([
+          {
+            events: [
+              { kind: "user", body: typed },
+              { kind: "user", body: sent },
+            ],
+          },
+        ]);
+
+        const found = (text: string, speaker: Speaker) =>
+          hits(text, speaker).pipe(
+            Effect.map((all) => all.filter(({ session: holder }) => holder === wrapped)),
+          );
+
+        assert.match(yield* found("trellis", "person"), [
+          { ordinal: 1, offset: typed.indexOf("trellis"), snippet: "Mend the trellis" },
+        ]);
+        assert.match(yield* found("quince", "agent"), [
+          { ordinal: 2, offset: sent.indexOf("quince"), snippet: "Prune the quince" },
+        ]);
+        assert.deepEqual(yield* found("quince", "person"), []);
+
+        for (const speaker of ["person", "agent"] as const) {
+          assert.deepEqual(yield* found("hinge", speaker), []);
+          assert.deepEqual(yield* found("greenhouse", speaker), []);
+        }
+      }
     }),
   ),
 );

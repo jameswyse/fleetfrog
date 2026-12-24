@@ -2,7 +2,13 @@ import { Array, Option, String } from "effect";
 
 import { personWords } from "@fleetfrog/protocol/transcript/personWords";
 
-import { agentNotes, appNotes, readAppPrompt } from "./apps/sessionApps.ts";
+import {
+  agentNotes,
+  appNotes,
+  readAppPrompt,
+  wrapperClosings,
+  wrapperOpenings,
+} from "./apps/sessionApps.ts";
 import { markdownText } from "./markdownText.ts";
 
 import type { Event } from "@fleetfrog/protocol/domain/history";
@@ -49,8 +55,12 @@ const setupBlocks = [
 
 const opening = (blocks: readonly string[]) => `^(?:\\s*(?:${blocks.join("|")}))*\\s*`;
 
-export const beforeOwnWords = opening([...setupBlocks, ...appNotes]);
-export const openingAgentNote = `${opening(setupBlocks)}(?:${agentNotes.join("|")})`;
+const anyOf = (patterns: readonly string[]) => `(?:${patterns.join("|")})`;
+
+export const beforeOwnWords = opening([...setupBlocks, ...wrapperOpenings, ...appNotes]);
+export const openingWrapper = opening(setupBlocks) + anyOf(wrapperOpenings);
+export const afterWrappedWords = `\\s*${anyOf(wrapperClosings)}`;
+export const openingAgentNote = opening([...setupBlocks, ...wrapperOpenings]) + anyOf(agentNotes);
 
 function setupEnd(text: string) {
   if (instructionFile.test(text)) {

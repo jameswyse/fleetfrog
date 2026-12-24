@@ -135,6 +135,17 @@ export const longReply = {
   text: "# Fitting the pump\n\n" + "- Tighten the clamp.\n".repeat(600),
 };
 
+export const wrappedPrompt = {
+  ordinal: 510,
+  text:
+    "<t3_code_instructions>\n" +
+    "Oil the hinge before you delegate.\n".repeat(231) +
+    "</t3_code_instructions>\n\n<user_request>\n" +
+    '[T3 Code: the agent in T3 thread "greenhouse" sent this message, not the user.]\n\n' +
+    "Drain the pond\n</user_request>\n\n" +
+    "<runtime_info>\nYou run in the greenhouse.\n</runtime_info>",
+};
+
 const longResult = {
   ordinal: 502,
   text: "Sent. Order 81 from event 502\n".padEnd(48_000, "-") + "Spare valves are out of stock.",
@@ -624,7 +635,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       Event: answer("Event", ({ session, ordinal, offset }) =>
         Effect.map(open(session), () => {
-          const long = [longReply, longResult].find((event) => event.ordinal === ordinal);
+          const long = [longReply, longResult, wrappedPrompt].find(
+            (event) => event.ordinal === ordinal,
+          );
+
           const text = long?.text ?? `Sent. Order 81 from event ${ordinal}`;
 
           return {
@@ -737,6 +751,12 @@ export const makeTestHub = Effect.fnUntraced(function* (
         interrupted,
         (tag, payload) =>
           tag === "Conversation" && Predicate.isObject(payload) && payload.from === from,
+      ),
+    interruptEventFrom: (offset: number) =>
+      Ref.set(
+        interrupted,
+        (tag, payload) =>
+          tag === "Event" && Predicate.isObject(payload) && payload.offset === offset,
       ),
     recover: Effect.andThen(
       Ref.set(interrupted, () => false),

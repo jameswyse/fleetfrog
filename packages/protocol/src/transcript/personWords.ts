@@ -4,6 +4,12 @@ const ownWords = /^(?:user|human)[-_](?:input|message|prompt|query|request)$/i;
 
 export const holdsOwnWords = (name: string) => ownWords.test(name);
 
+export function opensWithSetup(openingWindow: string) {
+  const [opening] = promptParts(openingWindow, { cut: true });
+
+  return opening?.kind === "tagged" && !holdsOwnWords(opening.name);
+}
+
 export function personWords(prompt: string, { cut }: { readonly cut: boolean }) {
   const parts = promptParts(prompt, { cut });
 

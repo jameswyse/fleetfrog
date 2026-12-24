@@ -1,11 +1,9 @@
 import { assert, test } from "ubqtest";
 
+import { sentFromThread, wrappedForDeepSeek, wrappedForGrok } from "./apps/testT3Prompts.ts";
 import { readOpening } from "./sessionTitle.ts";
 
 const titleOf = (...prompts: readonly string[]) => readOpening(prompts).title;
-
-const fromThread = (id: string, prompt: string) =>
-  `[T3 Code: the agent in T3 thread "${id}" sent this message, not the user.]\n\n${prompt}`;
 
 test("a title keeps what the person typed", () => {
   const typed = "Why does src/*/*.ts miss `pond.ts`, and is 2**3 + 4**5 right?";
@@ -58,7 +56,7 @@ test("a prompt that opens with a role is titled by the role and what follows it"
 });
 
 test("a note an app puts before a prompt names who sent it and stays out of the title", () => {
-  assert.deepEqual(readOpening([fromThread("shed-1", "Drain the pond"), "Thanks"]), {
+  assert.deepEqual(readOpening([sentFromThread("shed-1", "Drain the pond"), "Thanks"]), {
     sender: "t3-code:shed-1",
     title: "Drain the pond",
   });
@@ -76,6 +74,23 @@ test("a note an app puts before a prompt names who sent it and stays out of the 
   );
 });
 
+test("instructions an app wraps around a request hide neither the request nor who sent it", () => {
+  for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
+    assert.deepEqual(readOpening([wrap(sentFromThread("shed-1", "Drain the pond"))]), {
+      sender: "t3-code:shed-1",
+      title: "Drain the pond",
+    });
+    assert.deepEqual(readOpening([wrap("Feed the fish")]), {
+      sender: null,
+      title: "Feed the fish",
+    });
+    assert.equal(
+      titleOf(wrap("Explain what </user_request> closes")),
+      "Explain what </user_request> closes",
+    );
+  }
+});
+
 test("a task handed over by an app is known to come from an agent, whoever it was", () => {
   assert.deepEqual(
     readOpening(["Act as the review sub-agent for this task.\n\nInspect the pump"]),
@@ -83,25 +98,25 @@ test("a task handed over by an app is known to come from an agent, whoever it wa
   );
   assert.deepEqual(
     readOpening([
-      fromThread("shed-1", "Act as the review sub-agent for this task.\n\nInspect the pump"),
+      sentFromThread("shed-1", "Act as the review sub-agent for this task.\n\nInspect the pump"),
     ]),
     { sender: "t3-code:shed-1", title: "Inspect the pump" },
   );
 });
 
 test("only the first prompt can say who started a session", () => {
-  assert.deepEqual(readOpening(["Drain the pond", fromThread("shed-1", "Stop now")]), {
+  assert.deepEqual(readOpening(["Drain the pond", sentFromThread("shed-1", "Stop now")]), {
     sender: null,
     title: "Drain the pond",
   });
   assert.deepEqual(
-    readOpening([`Explain this: ${fromThread("shed-1", "Drain the pond")}`]).sender,
+    readOpening([`Explain this: ${sentFromThread("shed-1", "Drain the pond")}`]).sender,
     null,
   );
 });
 
 test("a first prompt without words of its own leaves the title to the next one", () => {
-  assert.deepEqual(readOpening([fromThread("shed-1", "").trim(), "Drain the pond"]), {
+  assert.deepEqual(readOpening([sentFromThread("shed-1", "").trim(), "Drain the pond"]), {
     sender: "t3-code:shed-1",
     title: "Drain the pond",
   });
