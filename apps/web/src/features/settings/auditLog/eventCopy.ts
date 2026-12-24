@@ -8,7 +8,10 @@ import {
   type ProjectChange,
 } from "@fleetfrog/protocol/domain/hubEvent";
 
+import { purposeLabels } from "../../fleet/purpose.ts";
+
 import type { ActivityEntry } from "@fleetfrog/protocol/domain/activity";
+import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
 type EventEntry = Extract<ActivityEntry, { _tag: "Event" }>;
 
@@ -38,6 +41,11 @@ const signInMethods = {
   provider: "OpenID Connect sign-in",
   tailscale: "Tailscale sign-in",
 } satisfies Record<Extract<HubEvent, { _tag: "SignInMethodChanged" }>["method"], string>;
+
+const featureNames = {
+  repositories: "repositories",
+  sessions: "agent sessions",
+} satisfies Record<MachineFeature, string>;
 
 const projectChanges = {
   RepositoryLinked: (project) => `Linked a repository to the project ${project}`,
@@ -167,6 +175,12 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       folder === null
         ? `Turned off archiving on ${machineName}`
         : `Set the Archive folder on ${machineName} to ${folder}`,
+    MachineFeatureChanged: ({ machineName, feature, enabled }) =>
+      `Turned ${enabled ? "on" : "off"} ${featureNames[feature]} on ${machineName}`,
+    MachinePurposeChanged: ({ machineName, purpose }) =>
+      purpose === null
+        ? `Removed the purpose of ${machineName}`
+        : `Set the purpose of ${machineName} to ${purposeLabels[purpose]}`,
     RepositoryFolderCreated: ({ machineName, path }) => `Created ${path} on ${machineName}`,
     AgentUpdateStarted: ({ machineName, version: target }) =>
       `Started updating ${machineName} to ${target}`,

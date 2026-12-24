@@ -11,6 +11,7 @@ import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { Project, ProjectSnapshot, RecordTarget } from "@fleetfrog/protocol/projects";
 
+import { repositoryFleet } from "../../repositories/repositoryFleet.ts";
 import { ReadRecentSessions } from "../../sessions/readRecentSessions.ts";
 import { failureOf } from "../../sessions/sessionFailure.ts";
 import { ChangeRecord, RecordOutcome } from "../changeRecord.ts";
@@ -227,7 +228,10 @@ export const ProjectOverview = Html.component({
                   ? emptyRow(h, "No repos linked yet.")
                   : live === null
                     ? emptyRow(h, "Can't reach the hub. Reconnecting…")
-                    : repositoryTable(h, { projectId, ...projectRepositories(links, live) }),
+                    : repositoryTable(h, {
+                        projectId,
+                        ...projectRepositories(links, repositoryFleet(live)),
+                      }),
             }),
             overviewPanel(h, {
               id: "sessions",

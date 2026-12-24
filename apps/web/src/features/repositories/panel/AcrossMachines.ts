@@ -18,8 +18,9 @@ import { RepositoryLink } from "./RepositoryLink.ts";
 import type { Html } from "effect/ui/html";
 
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
+import type { RepositoryFleet } from "../repositoryFleet.ts";
 import type { RepositorySelection } from "../RepositorySelection.ts";
 
 function MachineLine<M>(h: Html.H<M>, { machine }: { readonly machine: Machine }) {
@@ -48,7 +49,7 @@ export function AcrossMachines<M>(
     onClose,
     runs,
   }: {
-    readonly fleet: Fleet;
+    readonly fleet: RepositoryFleet;
     readonly repository: Repository;
     readonly onSelect: (selection: RepositorySelection) => M;
     readonly onClose: M;

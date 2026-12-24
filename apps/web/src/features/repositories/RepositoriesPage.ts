@@ -16,6 +16,7 @@ import { findGridCell } from "./gridMessages.ts";
 import { CellTab } from "./panel/CellPanel.ts";
 import { headingId } from "./panel/PanelHeader.ts";
 import { RepositoryPanel, repositoryPanelId } from "./panel/RepositoryPanel.ts";
+import { repositoryFleet } from "./repositoryFleet.ts";
 import { RepositoryGrid, GridEvents } from "./RepositoryGrid.ts";
 import { CurrentLayout } from "./RepositoryLayoutService.ts";
 import { RepositorySelection } from "./RepositorySelection.ts";
@@ -195,9 +196,10 @@ export const RepositoriesPage = Html.component({
         return h.div(heading, waitingForHub(h, hub, "page"));
       }
 
-      const { fleet, receivedAt } = state.snapshot;
+      const { receivedAt } = state.snapshot;
+      const fleet = repositoryFleet(state.snapshot.fleet);
 
-      if (fleet.machines.length === 0) {
+      if (state.snapshot.fleet.machines.length === 0) {
         return EmptyState(
           h,
           "No machines yet",
@@ -216,6 +218,23 @@ export const RepositoriesPage = Html.component({
                   ),
               ]
             : ["Ask an admin to add a machine to Fleet."],
+        );
+      }
+
+      if (fleet.machines.length === 0) {
+        return EmptyState(
+          h,
+          "No machine has repositories turned on",
+          isAdmin(session)
+            ? [
+                "Choose a machine in ",
+                h.a
+                  .attr("href", AppRoute.Fleet.href())
+                  .class("text-accent-text underline-offset-2 hover:underline")
+                  .children("Fleet"),
+                " and turn on Repositories in its settings.",
+              ]
+            : ["Ask an admin to turn them on in a machine’s settings."],
         );
       }
 

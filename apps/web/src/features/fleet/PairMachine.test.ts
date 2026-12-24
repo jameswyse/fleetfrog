@@ -144,3 +144,65 @@ test("a clock update after sleep hides the expired command and leaves a way to c
   assert(scene.query(HtmlLocator.role("button", { name: "New code" })));
   assert(scene.query(Locator.text("This code has expired")));
 });
+
+const purpose = HtmlLocator.role("combobox", { name: "Purpose" });
+const repositories = HtmlLocator.role("switch", { name: "Repositories" });
+const sessions = HtmlLocator.role("switch", { name: "Agent sessions" });
+
+test(
+  "a new machine's purpose suggests its features, and the code carries what was chosen",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, hub } = yield* controlledHub;
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(PairMachine, props);
+
+        yield* play.expect(repositories).toHaveAttribute("aria-checked", "true");
+        yield* play.change(purpose, { value: "storage" });
+        yield* play.expect(repositories).toHaveAttribute("aria-checked", "false");
+        yield* play.expect(sessions).toHaveAttribute("aria-checked", "false");
+        yield* play.click(repositories);
+        yield* play.submit(Locator.tag("form"));
+
+        const request = yield* Queue.take(sent);
+        assert.equal(request.tag, "CreatePairingOffer");
+        assert.deepEqual(request.payload, {
+          purpose: "storage",
+          features: { repositories: true, sessions: false },
+        });
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test("changing a new machine's settings asks for a new code, and pairing again offers none", () => {
+  const expiresAt = DateTime.makeUnsafe("2026-09-01T00:10:00Z");
+
+  const scene = HtmlScene.start(PairMachine, props)
+    .loaded("fleet", live(fleet))
+    .loaded("now", DateTime.toEpochMillis(expiresAt) - 1000);
+
+  scene.submit(Locator.tag("form")).resolve(
+    CreateOffer,
+    PairMessage.CreatedCode({
+      offer: {
+        expiresAt,
+        pairingString: Redacted.make(crypto.randomUUID()),
+        tailnet: false,
+        loopback: false,
+      },
+    }),
+  );
+  assert(scene.query(Locator.tag("code")));
+  scene.click(sessions);
+  assert.equal(scene.query(Locator.tag("code")), undefined);
+  assert(scene.query(HtmlLocator.role("button", { name: "Create pairing code" })));
+
+  const again = HtmlScene.start(PairMachine, {
+    route: AppRoute.Pair({ search: { machine: machine.id } }),
+  }).loaded("fleet", live(fleet));
+
+  assert(again.query(Locator.tag("form")));
+  assert.equal(again.query(purpose), undefined);
+  assert.equal(again.query(sessions), undefined);
+});

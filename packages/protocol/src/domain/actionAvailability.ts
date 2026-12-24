@@ -8,6 +8,10 @@ export function actionBlocker(
   kind: ActionKind,
   tier: Tier = actionTiers[kind],
 ): ActionOutcome | null {
+  if (!machine.features.repositories && kind !== "Purge") {
+    return ActionOutcome.cases.Skipped.make({ reason: SkipReason.cases.RepositoriesOff.make({}) });
+  }
+
   if (machine.connection._tag === "Offline") {
     return ActionOutcome.cases.MachineOffline.make({});
   }

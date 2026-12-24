@@ -19,12 +19,13 @@ import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
 import { RefreshTarget } from "@fleetfrog/protocol/dashboard/rpcs";
-import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
 import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { focusRing } from "./gridMessages.ts";
+import { RepositoryFleet } from "./repositoryFleet.ts";
 
 const trigger = Html.ref("Fleet actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
@@ -77,7 +78,7 @@ class Rescan extends Command.Service<Rescan>()("web/RescanFleet", {
 export const FleetActions = Html.component({
   name: "FleetActions",
   props: Schema.Struct({
-    fleet: Fleet,
+    fleet: RepositoryFleet,
     machine: Schema.NullOr(Machine),
     live: Schema.Boolean,
   }),

@@ -78,7 +78,8 @@ function machineLink(
       .attrs({
         href: AppRoute.Machine.href({
           params: { machineId: machine.id },
-          search: tab === undefined ? {} : { tab },
+          search:
+            tab === undefined || (tab === "repos" && !machine.features.repositories) ? {} : { tab },
         }),
         "aria-current": current ? "page" : undefined,
         "aria-label": name,

@@ -171,6 +171,7 @@ export const SkipReason = Schema.TaggedUnion({
   UniqueWork: {},
   NotAllowed: { tier: Tier },
   AgentOutdated: {},
+  RepositoriesOff: {},
 });
 export type SkipReason = typeof SkipReason.Type;
 

@@ -360,7 +360,10 @@ export async function startEnvironment(signal: AbortSignal, access: "open" | "ow
               XDG_STATE_HOME: path.join(directory, `${target.prefix}-state`),
             };
 
-            const offer = yield* client.CreatePairingOffer();
+            const offer = yield* client.CreatePairingOffer({
+              purpose: null,
+              features: { repositories: true, sessions: true },
+            });
 
             const invitation = encodePairingString({
               agentUrl,

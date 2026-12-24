@@ -10,7 +10,9 @@ import { describeOutcome, describeSkip } from "./actionCopy.ts";
 import type { ActionKind, SkipReason } from "@fleetfrog/protocol/domain/action";
 import type { ActionScope } from "@fleetfrog/protocol/domain/activity";
 import type { Checkout, GitStatus } from "@fleetfrog/protocol/domain/checkout";
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { RepositoryFleet } from "../repositories/repositoryFleet.ts";
 
 export function machineBlocker(machine: Machine, kind: ActionKind): string | null {
   const blocker = actionBlocker(machine, kind);
@@ -131,7 +133,7 @@ function inScope(repository: Repository, scope: PullScope) {
   return scope._tag !== "Repositories" || scope.repositoryKeys.includes(repository.key);
 }
 
-export function pullTargets(fleet: Fleet, scope: PullScope) {
+export function pullTargets(fleet: RepositoryFleet, scope: PullScope) {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
 
   return fleet.repositories
@@ -149,7 +151,7 @@ export function pullTargets(fleet: Fleet, scope: PullScope) {
     );
 }
 
-export function canFetch(fleet: Fleet, repositories: ReadonlyArray<Repository>): boolean {
+export function canFetch(fleet: RepositoryFleet, repositories: ReadonlyArray<Repository>): boolean {
   const machines = new Map(fleet.machines.map((machine) => [machine.id, machine]));
 
   return repositories.some(({ checkouts }) =>
@@ -161,6 +163,6 @@ export function canFetch(fleet: Fleet, repositories: ReadonlyArray<Repository>):
   );
 }
 
-export function canPull(fleet: Fleet, scope: PullScope): boolean {
+export function canPull(fleet: RepositoryFleet, scope: PullScope): boolean {
   return pullTargets(fleet, scope).some(({ skip }) => skip === null);
 }

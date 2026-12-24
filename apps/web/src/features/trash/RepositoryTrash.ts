@@ -141,6 +141,7 @@ const TrashRow = Html.component({
     view: (h, { pending, error }) => {
       const { entry, run } = h.props;
       const blocked = machineBlocker(entry.machine, "Restore");
+      const purgeBlocked = machineBlocker(entry.machine, "Purge");
       const icon = { Branch: GitBranch, Stash: Archive, Checkout: FolderGit2 }[entry.item._tag];
 
       return h.li.class("flex flex-wrap items-center gap-x-4 gap-y-2 px-4 py-3").children(
@@ -156,17 +157,18 @@ const TrashRow = Html.component({
           ),
         run !== undefined
           ? h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`)
-          : blocked !== null
-            ? h.span.class("text-sm text-ink-muted").children(blocked)
-            : h.div.class("flex flex-wrap gap-2").children(
-                Button(h, {
-                  disabled: pending,
-                  onPress: RowMessage.RequestedRestore(),
-                }).children("Restore"),
+          : h.div.class("flex flex-wrap items-center gap-2").children(
+              blocked === null
+                ? Button(h, {
+                    disabled: pending,
+                    onPress: RowMessage.RequestedRestore(),
+                  }).children("Restore")
+                : h.span.class("text-sm text-ink-muted").children(blocked),
+              purgeBlocked === null &&
                 Button(h, { tone: "quiet", onPress: RowMessage.RequestedPurge() }).children(
                   "Delete permanently",
                 ),
-              ),
+            ),
       );
     },
   })

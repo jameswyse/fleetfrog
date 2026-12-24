@@ -5,6 +5,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { FleetPage } from "./FleetPage.ts";
@@ -135,5 +136,90 @@ test(
       yield* TestHost.settle;
       assert.equal(play.root.get(tab(/^Overview/)).attrs?.href, AppRoute.print(summary));
     }).pipe(Effect.provide(unconfirmedHub())),
+  ),
+);
+
+test(
+  "a server without features shows only what it has, even from an old link to its Repos",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, state } = yield* controlledHub;
+
+      yield* SubscriptionRef.set(
+        state,
+        live({
+          ...fleet,
+          machines: [
+            { ...machine, purpose: "network", features: { repositories: false, sessions: false } },
+          ],
+        }),
+      );
+      yield* Effect.gen(function* () {
+        const params = { machineId: machine.id };
+        const overview = AppRoute.Fleet();
+
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: AppRoute.Machine({ params, search: { tab: "repos" } }),
+          owner: "tester",
+          overview,
+        });
+
+        yield* play
+          .expect(HtmlLocator.role("link", { name: "Overview" }))
+          .toHaveAttribute("aria-current", "page");
+        assert(play.root.query(Locator.text("Network")));
+        assert.equal(play.root.query(HtmlLocator.role("link", { name: /^Repos/ })), undefined);
+        assert.equal(play.root.query(HtmlLocator.role("button", { name: "Rescan" })), undefined);
+        assert.deepEqual(play.root.all(HtmlLocator.role("heading")).map(Locator.textOf), [
+          "studio",
+          "CPU",
+          "System",
+          "FleetFrog agent",
+        ]);
+
+        play.root.setProps({ route: settings(machine.id), owner: "tester", overview });
+        yield* TestHost.settle;
+        assert(play.root.query(HtmlLocator.role("switch", { name: "Repositories" })));
+        assert.equal(
+          play.root.query(HtmlLocator.role("textbox", { name: "Archive folder" })),
+          undefined,
+        );
+        assert(play.root.query(Locator.text("Agent updates allowed", { exact: true })));
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "turning a feature off saves it, and a refused change returns to the saved setting",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { sent, write, hub } = yield* controlledHub;
+      yield* Effect.gen(function* () {
+        const play = yield* HtmlPlay.make(MachinePage, {
+          route: settings(machine.id),
+          owner: null,
+          overview: AppRoute.Fleet(),
+        });
+
+        const sessions = HtmlLocator.role("switch", { name: "Agent sessions" });
+        yield* play.click(sessions);
+        const save = yield* Queue.take(sent);
+        assert.equal(save.tag, "SetMachineFeature");
+        assert.deepEqual(save.payload, {
+          machineId: machine.id,
+          feature: "sessions",
+          enabled: false,
+        });
+        yield* play.expect(sessions).toHaveAttribute("aria-checked", "false");
+        yield* write({
+          _tag: "Exit",
+          clientId: 0,
+          requestId: save.id,
+          exit: Exit.fail(new MachineNotFound({ machineId: machine.id })),
+        });
+        yield* play.expect(sessions).toHaveAttribute("aria-checked", "true");
+      }).pipe(Effect.provide(hub));
+    }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

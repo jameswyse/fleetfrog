@@ -16,6 +16,7 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import { MachineIconControl } from "./MachineIconControl.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
+import { purposeLabels } from "./purpose.ts";
 import { describeProcessorCount, formatMemory, shortProcessorName } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
@@ -84,13 +85,16 @@ const copySshCommand = Command.make(
 
 function facts<M>(
   h: Html.H<M>,
-  { connection, info: { system, platform } }: Machine,
+  { connection, purpose, info: { system, platform } }: Machine,
 ): View.Children<M, never> {
+  const intended = purpose === null ? [] : [purposeLabels[purpose]];
+
   if (system === null) {
-    return [platform === "darwin" ? "macOS" : "Linux"];
+    return [...intended, platform === "darwin" ? "macOS" : "Linux"];
   }
 
   const hardware = [
+    ...intended,
     shortProcessorName(system.cpu.model),
     describeProcessorCount(system),
     formatMemory(system.memoryBytes),
@@ -173,12 +177,13 @@ export const MachineHeader = Html.component({
                 ),
             ),
           h.div.class("flex gap-2 @2xl:row-span-2").children(
-            Button(h, {
-              disabled: !online || rescanning,
-              focusableWhenDisabled: true,
-              className: "max-sm:px-2.5",
-              onPress: Message.RequestedRescan(),
-            }).children(Icon(h, RefreshCw), h.span.class("max-sm:sr-only").children("Rescan")),
+            machine.features.repositories &&
+              Button(h, {
+                disabled: !online || rescanning,
+                focusableWhenDisabled: true,
+                className: "max-sm:px-2.5",
+                onPress: Message.RequestedRescan(),
+              }).children(Icon(h, RefreshCw), h.span.class("max-sm:sr-only").children("Rescan")),
             Menu(h, {
               key: "more",
               label: "More actions",

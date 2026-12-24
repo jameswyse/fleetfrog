@@ -164,6 +164,21 @@ test("empty states distinguish connection loss, an updated hub, missing machines
     snapshot: { ...live.snapshot, fleet: { ...fleet, repositories: [] } },
   });
   assert(scene.query(Locator.attr("data-loading", "page")));
+  scene.loaded("hub", {
+    ...live,
+    snapshot: {
+      ...live.snapshot,
+      fleet: {
+        ...fleet,
+        repositories: [],
+        machines: fleet.machines.map((each) => ({
+          ...each,
+          features: { repositories: false, sessions: true },
+        })),
+      },
+    },
+  });
+  assert(scene.query(Locator.text("No machine has repositories turned on")));
 });
 
 test(

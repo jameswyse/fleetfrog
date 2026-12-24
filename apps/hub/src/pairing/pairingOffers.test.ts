@@ -28,6 +28,7 @@ describe("PairingOffers", () => {
         const { code, certificateFingerprint } = yield* offers.create({
           kind: "NewMachine",
           createdBy: null,
+          settings: { purpose: null, features: { repositories: true, sessions: true } },
         });
 
         assert.equal(certificateFingerprint, "AB:CD");
@@ -42,7 +43,12 @@ describe("PairingOffers", () => {
     testEffect(() =>
       Effect.gen(function* () {
         const offers = yield* PairingOffers;
-        const { code } = yield* offers.create({ kind: "NewMachine", createdBy: null });
+
+        const { code } = yield* offers.create({
+          kind: "NewMachine",
+          createdBy: null,
+          settings: { purpose: null, features: { repositories: true, sessions: true } },
+        });
 
         yield* TestClock.adjust(Duration.minutes(pairingCodeLifetimeMinutes + 1));
         assert.equal((yield* offers.redeem(code).pipe(Effect.flip))._tag, "InvalidPairingCode");

@@ -16,6 +16,7 @@ import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { MachineFacts, sectionTitle } from "./MachineFacts.ts";
+import { MachineFeatures } from "./MachineFeatures.ts";
 import { MachineHeader } from "./MachineHeader.ts";
 import { MachineNotices } from "./MachineNotices.ts";
 import { MachinePerformance } from "./MachinePerformance.ts";
@@ -25,7 +26,7 @@ import { ActionsText } from "./MachineStatus.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
 
-const tabs = [
+const allTabs = [
   { tab: undefined, label: "Overview" },
   { tab: "repos", label: "Repos" },
   { tab: "settings", label: "Settings" },
@@ -81,19 +82,26 @@ export const MachinePage = Html.component({
       return unpairedMachine(h);
     }
 
-    const { tab, ...charted } = route.search;
+    const { tab: requested, ...charted } = route.search;
+    const { features } = machine;
+    const tabs = features.repositories ? allTabs : allTabs.filter(({ tab }) => tab !== "repos");
+    const tab = tabs.find((offered) => offered.tab === requested)?.tab;
     const described = describeMachine(fleet, machine);
+    const actions = ActionsText(h, { machine });
     const requestRemoval = Message.RequestedRemoval({ machine });
 
     const content = {
       overview: () => [
         MachineNotices(h, { described, hubVersion: fleet.hubVersion }),
         MachinePerformance(h, { key: "performance", props: { route, machine } }),
-        owner !== null && MachineProjects(h, { key: "projects", props: { owner, machineId } }),
+        owner !== null &&
+          (features.repositories || features.sessions) &&
+          MachineProjects(h, { key: "projects", props: { owner, machineId } }),
         h.div
           .class("space-y-6 peer-aria-busy/projects:invisible")
           .children(
             owner !== null &&
+              features.sessions &&
               UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
             h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { machine })),
           ),
@@ -102,16 +110,15 @@ export const MachinePage = Html.component({
       settings: () => [
         MachineConfiguration(h, {
           key: "configuration",
-          props: { fleet, machine, receivedAt },
+          props: { fleet, machine },
         }),
+        MachineFeatures(h, { key: "features", props: { fleet, machine, receivedAt } }),
         SettingsSection(h, {
           title: "Agent",
           children: [
             AgentUpdate(h, { key: "update", props: { fleet, machine } }),
-            SettingsRow(h, {
-              title: "What the hub can do",
-              description: ActionsText(h, { machine }),
-            }),
+            actions !== null &&
+              SettingsRow(h, { title: "What the hub can do", description: actions }),
             SettingsRow(h, {
               title: "Pair again",
               description:

@@ -1,10 +1,11 @@
 import { cellFor } from "../repositories/cellSummary.ts";
 import { repositoryTitle } from "./projectLabels.ts";
 
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { ProjectLink } from "@fleetfrog/protocol/projects";
 
 import type { CellSummary } from "../repositories/cellSummary.ts";
+import type { RepositoryFleet } from "../repositories/repositoryFleet.ts";
 
 export interface RepositoryCopies {
   readonly key: string;
@@ -21,7 +22,7 @@ export interface ProjectRepositories {
 
 export function projectRepositories(
   links: ReadonlyArray<ProjectLink>,
-  fleet: Fleet,
+  fleet: RepositoryFleet,
 ): ProjectRepositories {
   const found = new Map(
     fleet.repositories.map((repository) => [String(repository.key), repository]),

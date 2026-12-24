@@ -28,6 +28,8 @@ describe("canUpdateAgent", () => {
       },
     }),
     update: null,
+    purpose: null,
+    features: { repositories: true, sessions: true },
     sessionCollection: [],
   });
 

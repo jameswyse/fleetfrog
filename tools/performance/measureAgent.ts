@@ -261,7 +261,11 @@ const invitation = await withDashboard(
   (client) =>
     Effect.gen(function* () {
       yield* client.UpdatePolling({ patch: { idleStatusSeconds: 30, watchingStatusSeconds: 30 } });
-      const { code, certificateFingerprint } = yield* client.CreatePairingOffer();
+
+      const { code, certificateFingerprint } = yield* client.CreatePairingOffer({
+        purpose: null,
+        features: { repositories: true, sessions: true },
+      });
 
       return encodePairingString({ agentUrl, code, certificateFingerprint });
     }),

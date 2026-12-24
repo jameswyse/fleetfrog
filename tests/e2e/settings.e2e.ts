@@ -210,6 +210,13 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
   browser,
 }) => {
   await app.open("/fleet/pair");
+  const purpose = screen.getByRole("combobox", { name: "Purpose", exact: true });
+  const repositories = screen.getByRole("switch", { name: "Repositories", exact: true });
+  const sessions = screen.getByRole("switch", { name: "Agent sessions", exact: true });
+  await expect(repositories).toBeChecked();
+  await purpose.selectOption("Server");
+  await expect(repositories).not.toBeChecked();
+  await repositories.click();
   await screen.getByRole("button", { name: "Create pairing code", exact: true }).click();
 
   const readInvitation = async () =>
@@ -250,6 +257,9 @@ test("[deterministic] pairing codes rotate, pair a temporary agent and remove it
 
   await app.open(`/fleet/${config.machineId}?tab=settings`);
   await expect(screen.getByRole("button", { name: "Rescan", exact: true })).toBeDisabled();
+  await expect(purpose).toHaveValue("server");
+  await expect(repositories).toBeChecked();
+  await expect(sessions).not.toBeChecked();
   await screen.getByRole("button", { name: "Remove machine…", exact: true }).click();
   const dialog = screen.getByRole("dialog");
   await expect(dialog).toContainText("revokes its token");

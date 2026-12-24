@@ -22,7 +22,9 @@ import {
 import { GroupCloneDialog } from "./GroupCloneDialog.ts";
 import { MachineClones } from "./MachineClones.ts";
 
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { RepositoryFleet, RepositoryMachine } from "./repositoryFleet.ts";
 
 function repositoryAt(name: string, path: string): Repository {
   return {
@@ -48,31 +50,31 @@ const shop = repositoryAt("shop", "/work/shop");
 const docs = repositoryAt("docs", "/work/docs");
 const repositories = [shop, docs];
 
-const mini: Machine = {
+const mini: RepositoryMachine = {
   ...studio,
   id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000000"),
   customName: "mini",
 };
 
-const laptop: Machine = {
+const laptop: RepositoryMachine = {
   ...studio,
   id: MachineId.make("cccccccc-0000-4000-8000-000000000000"),
   customName: "laptop",
   discoveryRoots: [{ path: "/code", status: "Folder" }],
 };
 
-const offline: Machine = {
+const offline: RepositoryMachine = {
   ...mini,
   id: MachineId.make("dddddddd-0000-4000-8000-000000000000"),
   customName: "offline",
   connection: { _tag: "Offline", lastSeenAt: null },
 };
 
-function fleetOf(...machines: ReadonlyArray<Machine>): Fleet {
+function fleetOf(...machines: ReadonlyArray<RepositoryMachine>): RepositoryFleet {
   return { ...studioFleet, machines, repositories };
 }
 
-function propsFor(fleet: Fleet) {
+function propsFor(fleet: RepositoryFleet) {
   return { fleet, groupName: "Tools", repositories };
 }
 
@@ -250,7 +252,7 @@ test(
     Effect.gen(function* () {
       const { hub, requests, write } = yield* testDashboard;
 
-      const shallow: Machine = {
+      const shallow: RepositoryMachine = {
         ...mini,
         discoveryRoots: [{ path: "/work/team", status: "Folder" }],
       };

@@ -26,7 +26,9 @@ import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutServic
 import { SectionActions } from "./SectionActions.ts";
 
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
-import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { RepositoryMachine } from "./repositoryFleet.ts";
 
 const behindGit = {
   ...mainGit,
@@ -37,7 +39,7 @@ const behindGit = {
   },
 } as const;
 
-const mini: Machine = {
+const mini: RepositoryMachine = {
   ...machine,
   id: MachineId.make("bbbbbbbb-0000-4000-8000-000000000000"),
   customName: "mini",

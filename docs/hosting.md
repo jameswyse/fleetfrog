@@ -48,7 +48,7 @@ When you've lost a password, or your OpenID Connect provider isn't working, get 
 
 ## Add a machine
 
-The agent sends the hub the machine's Codex, Claude Code, DeepSeek Harness and Grok Build sessions. To keep them on the machine, run this there before you add it, from the account that owns your checkouts:
+The agent sends the hub the machine's Codex, Claude Code, DeepSeek Harness and Grok Build sessions, unless you turn off **Agent sessions** when you add it. To have the machine itself refuse, whatever the hub asks for, run this there before you add it, from the account that owns your checkouts:
 
 ```sh
 curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
@@ -57,7 +57,7 @@ curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/insta
 
 If agents should connect through a proxy or on another port, [set their address](#serve-it-over-https) first.
 
-1. Open **Fleet › Add machine** and choose **Create pairing code**.
+1. Open **Fleet › Add machine** and choose the machine's purpose. It turns **Repositories** and **Agent sessions** on for a development machine and off for any other, and you can change either. Then choose **Create pairing code**.
 2. Within ten minutes, run the command it gives you on the machine you're adding. Use the account that owns your checkouts. The machine needs Git, curl and OpenSSH.
 
 The command installs the agent that matches your hub in `~/.local/bin`, pairs it and starts it in the background. On Linux, also run `loginctl enable-linger` if it should keep running after you log out.
@@ -66,7 +66,7 @@ The machine appears in **Fleet** within a few seconds. If it doesn't, the comman
 
 On a Mac, `No route to host` in the log means macOS is keeping the agent from your local network. Allow **fleetfrog** in **System Settings › Privacy & Security › Local Network** on that Mac. macOS asks only on the Mac's own screen, so nothing appears if you added it over SSH. A hub that the Mac reaches through a VPN doesn't need this.
 
-The agent looks for checkouts in `~/Projects`, `~/projects`, `~/code`, `~/src` and `~/dev`. If yours are somewhere else, add that folder in the machine's settings.
+If **Repositories** is on, the agent looks for checkouts in `~/Projects`, `~/projects`, `~/code`, `~/src` and `~/dev`. If yours are somewhere else, add that folder in the machine's settings.
 
 Agents connect to port 7421 at the host name in the dashboard's address, and check the hub's own certificate against the pairing code.
 

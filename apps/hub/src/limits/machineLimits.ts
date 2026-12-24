@@ -242,7 +242,7 @@ const readAccounts = Effect.fnUntraced(function* (owner: UserId, now: DateTime.U
 
   const machines = yield* sql`select id as machine,uncollected_tools as uncollected,
       limits_json as limits
-    from machines where owner=${owner} and limits_json is not null order by id`.pipe(
+    from machines where owner=${owner} and has_sessions and limits_json is not null order by id`.pipe(
     Effect.flatMap(decodeMachines),
   );
 

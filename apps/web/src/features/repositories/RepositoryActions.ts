@@ -11,11 +11,11 @@ import {
   RepositoryTarget,
 } from "./RepositoryActionMenu.ts";
 
-import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { RepositoryFleet } from "./repositoryFleet.ts";
 
 export function RepositoryActionDialog<M>(
   h: Html.H<M>,
-  fleet: Fleet,
+  fleet: RepositoryFleet,
   dialog: typeof RepositoryDialog.Type,
   close: () => M,
 ) {

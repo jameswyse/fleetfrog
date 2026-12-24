@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { MachineFeatures } from "../domain/machineFeature.ts";
 import { Id, Name, Revision, link } from "./projectFields.ts";
 import { ProjectReference } from "./projectReference.ts";
 
@@ -34,7 +35,9 @@ export type Project = typeof Project.Type;
 
 export const ProjectSnapshot = Schema.Struct({
   projects: Schema.Array(Project),
-  machines: Schema.Array(Schema.Struct({ machineId: Id, label: Schema.String })),
+  machines: Schema.Array(
+    Schema.Struct({ machineId: Id, label: Schema.String, features: MachineFeatures }),
+  ),
   repositories: Schema.Array(Schema.Struct({ key: Schema.String, label: Schema.String })),
 });
 export type ProjectSnapshot = typeof ProjectSnapshot.Type;

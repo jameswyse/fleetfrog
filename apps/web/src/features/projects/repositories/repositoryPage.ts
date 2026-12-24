@@ -24,7 +24,9 @@ import type { DateTime } from "effect";
 import type { Html } from "effect/ui/html";
 
 import type { RunsSnapshot } from "@fleetfrog/protocol/domain/activity";
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { RepositoryFleet } from "../../repositories/repositoryFleet.ts";
 
 const focusOnOpen = Mount.make("FocusRepository", {}, (heading: HTMLElement) =>
   Effect.sync(() => {
@@ -88,7 +90,7 @@ function machineChoice<M>(
 export function repositoryPage<M>(
   h: Html.H<M>,
   options: {
-    readonly fleet: Fleet;
+    readonly fleet: RepositoryFleet;
     readonly receivedAt: DateTime.Utc;
     readonly runs: RunsSnapshot;
     readonly repository: Repository;

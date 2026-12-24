@@ -38,17 +38,26 @@ function savedReference(item: ProjectReference) {
   return [item.label, identifier, referenceContext(item)].filter(Boolean).join(" · ");
 }
 
-function machinePrompt(machines: ProjectSnapshot["machines"]) {
-  return machines.length ? "Choose a machine" : "Add a machine first";
+function machinePrompt(offered: number, paired: number) {
+  if (offered > 0) {
+    return "Choose a machine";
+  }
+
+  return paired === 0 ? "Add a machine first" : "No machine has repositories turned on";
 }
 
 function machineOptions(
   h: Html.H<Message>,
-  machines: ProjectSnapshot["machines"],
+  paired: ProjectSnapshot["machines"],
+  linkedMachineId: string | null,
   machineId: string,
 ) {
+  const machines = paired.filter(
+    (item) => item.features.repositories || item.machineId === linkedMachineId,
+  );
+
   return [
-    h.option.attr("value", "").children(machinePrompt(machines)),
+    h.option.attr("value", "").children(machinePrompt(machines.length, paired.length)),
     machineId &&
       !machines.some((item) => item.machineId === machineId) &&
       h.option.attr("value", machineId).children(`Unknown machine · ${machineId}`),
@@ -143,6 +152,8 @@ export const ReferenceEditor = Html.component({
     const { editing, kind, machineId } = value;
     const savedItem = project.references.find((item) => item.linkId === editing?.linkId);
 
+    const linkedMachineId = savedItem?.target._tag === "Folder" ? savedItem.target.machineId : null;
+
     const invalidJira = kind === "Jira" && value.jiraUrl !== "" && !jiraTarget(value.jiraUrl);
 
     return h.form
@@ -190,7 +201,7 @@ export const ReferenceEditor = Html.component({
                   .disabled(blocked)
                   .value(machineId)
                   .on("change", ({ value: id }) => update("machineId", id)),
-                children: machineOptions(h, snapshot.machines, machineId),
+                children: machineOptions(h, snapshot.machines, linkedMachineId, machineId),
               }),
             ),
           kind === "Folder" &&

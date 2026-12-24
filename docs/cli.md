@@ -24,7 +24,7 @@ To try an unreleased hub from a checkout, run `pnpm install --frozen-lockfile` a
 ## Create a token
 
 1. Sign in to the dashboard and open **Settings › Clients**. Choose **Create token**.
-2. Name the client, choose **Selected projects** and select the projects to share. The client can see their Library items, folder paths and repository copies, and the hostname, operating system, hardware, online status and latest reading of the machines they're on. **All projects** also shares new projects, everything in the Library, every machine's details, and active repository keys and labels across the fleet.
+2. Name the client, choose **Selected projects** and select the projects to share. The client can see their Library items, folder paths and repository copies, and the hostname, purpose, features, operating system, hardware, online status and latest reading of the machines they're on. **All projects** also shares new projects, everything in the Library, every machine's details, and active repository keys and labels across the fleet.
 3. Choose **Create token**, then **Copy token**. If your browser can't copy, choose **Show token**. Save the token in your secret manager before choosing **Done**, because you won't see it again.
 4. To let the client search and read collected conversations, choose **Edit**, select **Allow reading sessions**, then choose **Save access**. This can expose prompts and tool results. A client with selected projects can read a session only if it can read every project the hub recorded for that session. A client with session access to all projects can also read your Claude Code, Codex and Grok Build plan limits, credit balance, pay-as-you-go spending and available limit resets.
 
@@ -152,7 +152,7 @@ FleetFrog links an item to the session that saved it by finding the `SavingToLib
 
 ## Check machines, sessions and usage
 
-`machines` shows each machine's operating system, hardware, free disk space, memory use and whether it's online. The disk is the one that holds the home folder of the user running the agent. A machine that is offline keeps its last reading, with the time it was taken.
+`machines` shows each machine's purpose, whether repositories and agent sessions are on for it, its operating system, hardware, free disk space, memory use and whether it's online. The disk is the one that holds the home folder of the user running the agent. A machine that is offline keeps its last reading, with the time it was taken.
 
 ```bash
 fleetfrog-cli machines

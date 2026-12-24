@@ -22,6 +22,8 @@ const pair = Effect.fnUntraced(function* (hostname: string) {
     Effect.flatMap(DateTime.now, (pairedAt) =>
       machines.create({
         owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
         id,
         tokenHash: hostname,
         info: {

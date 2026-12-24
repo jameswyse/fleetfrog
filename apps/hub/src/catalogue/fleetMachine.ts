@@ -1,5 +1,7 @@
 import { Connection } from "@fleetfrog/protocol/domain/fleet";
 
+import { searchedFolders } from "../machines/searchedFolders.ts";
+
 import type { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -11,6 +13,7 @@ export function fleetMachine(
   agent: OnlineAgent | undefined,
   update: AgentUpdate | null,
 ): Machine {
+  const { discoveryRoots, archiveFolder } = searchedFolders(record);
   const statuses = new Map(rootStatuses.map(({ path, status }) => [path, status]));
 
   return {
@@ -19,12 +22,12 @@ export function fleetMachine(
       agent === undefined
         ? Connection.cases.Offline.make({ lastSeenAt })
         : Connection.cases.Online.make({ since: agent.since, capabilities: agent.capabilities }),
-    discoveryRoots: record.discoveryRoots.map((path) => ({
+    discoveryRoots: discoveryRoots.map((path) => ({
       path,
       status: statuses.get(path) ?? null,
     })),
-    archiveFolderStatus:
-      record.archiveFolder === null ? null : (statuses.get(record.archiveFolder) ?? null),
+    archiveFolder,
+    archiveFolderStatus: archiveFolder === null ? null : (statuses.get(archiveFolder) ?? null),
     update,
   };
 }

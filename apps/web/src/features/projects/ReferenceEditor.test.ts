@@ -83,3 +83,45 @@ for (const path of [
     });
   });
 }
+
+test("a folder can be linked on a machine with repositories, or stay on the one it is already linked to", () => {
+  const id = (digit: string) => `${digit.repeat(8)}-0000-4000-8000-000000000000`;
+
+  const paired = (machineId: string, label: string, repositories: boolean) => ({
+    machineId,
+    label,
+    features: { repositories, sessions: true },
+  });
+
+  const reference = {
+    linkId: id("a"),
+    revision: 1,
+    label: "Notes",
+    purpose: "Reading",
+    target: { _tag: "Folder", machineId: id("2"), path: "/srv/notes" },
+  } as const;
+
+  const withMachines = {
+    ...snapshot,
+    projects: snapshot.projects.map((project) => ({ ...project, references: [reference] })),
+    machines: [
+      paired(id("1"), "Studio", true),
+      paired(id("2"), "Files", false),
+      paired(id("3"), "Resolver", false),
+    ],
+  };
+
+  const offered = (initial: ReturnType<typeof draft>) =>
+    HtmlScene.start(ReferenceEditor, {
+      initial,
+      snapshot: withMachines,
+      projectId,
+      blocked: false,
+    })
+      .all(HtmlLocator.role("option"))
+      .map(Locator.textOf)
+      .filter((label) => ["Studio", "Files", "Resolver"].includes(label));
+
+  assert.deepEqual(offered(draft()), ["Studio"]);
+  assert.deepEqual(offered(draft(reference)), ["Studio", "Files"]);
+});

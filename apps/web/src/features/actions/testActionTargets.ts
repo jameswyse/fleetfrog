@@ -11,12 +11,14 @@ import type {
   LocalBranch,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Repository } from "@fleetfrog/protocol/domain/fleet";
+
+import type { RepositoryFleet, RepositoryMachine } from "../repositories/repositoryFleet.ts";
 
 const at = (iso: string) => DateTime.makeUnsafe(iso);
 const none = { items: [], total: 0 };
 
-export const machine: Machine = {
+export const machine: RepositoryMachine = {
   id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000000"),
   info: {
     hostname: "studio",
@@ -51,6 +53,8 @@ export const machine: Machine = {
   pairedAt: at("2026-09-01T00:00:00Z"),
   usage: null,
   update: null,
+  purpose: null,
+  features: { repositories: true, sessions: true },
   sessionCollection: [],
   trash: [],
 };
@@ -170,7 +174,7 @@ export const repository: Repository = {
 
 export const target = { repository, machine, checkout, git: mainGit };
 
-export const fleet: Fleet = {
+export const fleet: RepositoryFleet = {
   hubVersion: "1.0.0",
   groups: [],
   machines: [machine],

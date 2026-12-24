@@ -20,13 +20,15 @@ import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 
-import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
+import type { RepositoryFleet, RepositoryMachine } from "../repositories/repositoryFleet.ts";
+
 const at = DateTime.makeUnsafe("2026-09-01T00:00:00Z");
 
-export const machine: Machine = {
+export const machine: RepositoryMachine = {
   id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000000"),
   info: {
     hostname: "studio",
@@ -58,6 +60,8 @@ export const machine: Machine = {
   pairedAt: at,
   usage: null,
   update: null,
+  purpose: null,
+  features: { repositories: true, sessions: true },
   sessionCollection: [],
   trash: [],
 };
@@ -68,7 +72,7 @@ export const offline = {
   connection: { _tag: "Offline", lastSeenAt: null } as const,
 };
 
-export const fleet: Fleet = {
+export const fleet: RepositoryFleet = {
   hubVersion: "1.1.0",
   machines: [machine],
   groups: [],

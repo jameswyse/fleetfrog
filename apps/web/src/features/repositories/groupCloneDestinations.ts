@@ -8,10 +8,11 @@ import {
 import { checkoutPaths } from "../actions/actionAvailability.ts";
 import { draftFromSuggestion, draftPath, draftProblem } from "../actions/cloneDestinationDraft.ts";
 
-import type { Fleet, Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 
 import type { DestinationDraft } from "../actions/cloneDestinationDraft.ts";
+import type { RepositoryFleet } from "./repositoryFleet.ts";
 
 type CloneRow =
   | {
@@ -28,7 +29,11 @@ export function missingOn(repositories: ReadonlyArray<Repository>, machine: Mach
   );
 }
 
-function candidatesFor(fleet: Fleet, repositories: ReadonlyArray<Repository>, machine: Machine) {
+function candidatesFor(
+  fleet: RepositoryFleet,
+  repositories: ReadonlyArray<Repository>,
+  machine: Machine,
+) {
   const occupied = new Set(checkoutPaths(fleet.repositories, machine.id));
 
   return missingOn(repositories, machine).map((repository): CloneRow => {
@@ -52,7 +57,7 @@ function candidatesFor(fleet: Fleet, repositories: ReadonlyArray<Repository>, ma
 }
 
 export function rowsFor(options: {
-  readonly fleet: Fleet;
+  readonly fleet: RepositoryFleet;
   readonly repositories: ReadonlyArray<Repository>;
   readonly machine: Machine;
   readonly edits: Readonly<Record<string, DestinationDraft>>;
@@ -80,7 +85,7 @@ export function selectedDestinations(
 }
 
 export function problemsFor(options: {
-  readonly fleet: Fleet;
+  readonly fleet: RepositoryFleet;
   readonly machine: Machine;
   readonly chosen: ReadonlyArray<{
     readonly key: RepositoryKey;

@@ -293,6 +293,25 @@ test(
 );
 
 test(
+  "a machine whose repositories are off can delete its trash but not restore it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { context } = yield* connectedFleet({
+        ...trash,
+        machines: [
+          { ...machine, trash: [trashed], features: { repositories: false, sessions: true } },
+        ],
+      });
+
+      const bin = yield* openTrash(context);
+      yield* bin.expect(button("Delete permanently")).toExist();
+      assert(bin.root.query(button("Empty the repos trash")));
+      assert.equal(bin.root.query(button("Restore")), undefined);
+    }),
+  ),
+);
+
+test(
   "Trash shows an unconfirmed restore and waits for another click before retrying",
   testEffect(() =>
     Effect.gen(function* () {

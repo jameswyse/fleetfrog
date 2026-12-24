@@ -54,6 +54,8 @@ const twoMachines = Effect.gen(function* () {
     pairedAt: now,
     discoveryRoots: [],
     owner: null,
+    purpose: null,
+    features: { repositories: true, sessions: true },
   });
 
   const start = yield* Clock.currentTimeMillis;
@@ -303,6 +305,23 @@ test(
       ).pipe(Effect.provide(database));
       assert.deepEqual(yield* report(second, [read("shared", 10)]), wait(10));
       assert.deepEqual(yield* report(second, [unchanged]), wait(10));
+    }),
+  ),
+);
+
+test(
+  "turning sessions off for a machine refuses its limits and hides the ones it sent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, rpc, owner, machines } = yield* twoMachines;
+      const limits = rpc(owner, { _tag: "Limits" }).pipe(Effect.map(({ value }) => value));
+
+      yield* report(first, [read("shared", 10)]);
+      assert.match(yield* limits, [{ tool: "codex" }]);
+      yield* machines.setFeature({ machineId: first, feature: "sessions", enabled: false });
+      assert.deepEqual(yield* limits, []);
+      assert.deepEqual(yield* report(first, [unchanged]), wait(10));
+      assert.deepEqual(yield* report(first, [read("shared", 20)]), wait(10));
     }),
   ),
 );

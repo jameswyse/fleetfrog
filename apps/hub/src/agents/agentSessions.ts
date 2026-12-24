@@ -25,6 +25,7 @@ import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { MachineStore } from "../machines/machineStore.ts";
+import { searchedFolders } from "../machines/searchedFolders.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
@@ -110,17 +111,16 @@ export class AgentSessions extends Context.Service<
         const watching = (yield* SubscriptionRef.get(presence.watchers)) > 0;
 
         return HubCommand.cases.Configure.make({
-          discoveryRoots: machine.discoveryRoots,
+          ...searchedFolders(machine),
           schedule: {
             statusSeconds: watching ? settings.watchingStatusSeconds : settings.idleStatusSeconds,
             discoverySeconds: settings.discoverySeconds,
             githubSeconds: settings.githubSeconds,
           },
-          archiveFolder: machine.archiveFolder,
           collectSessions: machine.sessionCollection.flatMap(({ tool, enabled }) =>
-            enabled ? [tool] : [],
+            enabled && machine.features.sessions ? [tool] : [],
           ),
-          limitTools: LimitTool.literals,
+          limitTools: machine.features.sessions ? LimitTool.literals : [],
         });
       });
 

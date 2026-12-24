@@ -11,14 +11,22 @@ import { CopyButton } from "#/ui/CopyButton.ts";
 import { guideLink } from "#/ui/guideLink.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
+import { NewMachineSettings } from "@fleetfrog/protocol/dashboard/rpcs";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import {
+  MachineFeature,
+  MachinePurpose,
+  suggestedFeatures,
+} from "@fleetfrog/protocol/domain/machineFeature";
 import { encodePairingString } from "@fleetfrog/protocol/pairing/pairingString";
 
 import { addMachineCommand, isRelease } from "./addMachineCommand.ts";
+import { NewMachineFields } from "./NewMachineFields.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
 
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { MachineFeatures } from "@fleetfrog/protocol/domain/machineFeature";
 
 const openMachine = Html.ref("open-machine", "a");
 
@@ -39,6 +47,8 @@ const Pairing = UiSchema.TaggedEnum({
 export const PairMessage = UiSchema.TaggedEnum({
   ReceivedFleet: {},
   RequestedCode: {},
+  ChosePurpose: { purpose: Schema.NullOr(MachinePurpose) },
+  SwitchedFeature: { feature: MachineFeature, enabled: Schema.Boolean },
   CreatedCode: { offer: Offer },
   FailedCreation: { message: Schema.String },
   CheckedTime: {},
@@ -46,18 +56,18 @@ export const PairMessage = UiSchema.TaggedEnum({
 });
 
 export class CreateOffer extends Command.Service<CreateOffer>()("web/CreateOffer", {
-  args: { machineId: Schema.NullOr(MachineId) },
+  args: { machineId: Schema.NullOr(MachineId), settings: NewMachineSettings },
   success: PairMessage,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
       (hub) =>
-        ({ machineId }) =>
+        ({ machineId, settings }) =>
           hub
             .write((client) =>
               machineId === null
-                ? client.CreatePairingOffer()
+                ? client.CreatePairingOffer(settings)
                 : client.CreatePairingOfferFor({ machineId }),
             )
             .pipe(
@@ -94,9 +104,13 @@ const Model = Schema.Struct({
   ),
   paired: Schema.NullOr(MachineId),
   pairing: Pairing,
+  settings: NewMachineSettings,
 });
 
 type Pairings = ReadonlyArray<Pick<Machine, "id" | "pairedAt">>;
+
+const codeNeeded = (pairing: typeof Pairing.Type) =>
+  pairing._tag === "Active" ? Pairing.Idle() : pairing;
 
 function awaitedMachine(before: Pairings, now: Pairings, again: MachineId | undefined) {
   if (again === undefined) {
@@ -116,6 +130,7 @@ function instructions(
   pairing: typeof Pairing.Type,
   hubVersion: string,
   known: Machine | undefined,
+  features: MachineFeatures,
 ) {
   const creating = h.isRunning(CreateOffer);
   const name = known === undefined ? "the new machine" : machineLabel(known);
@@ -129,17 +144,19 @@ function instructions(
   const steps = [
     h.p(
       released
-        ? `Create a code, then run the command it gives you on ${name}, as the user who owns its repositories. The command installs the agent, pairs it with this hub and starts it.`
+        ? `Create a code, then run the command it gives you on ${name}${features.repositories ? ", as the user who owns its repositories" : ""}. The command installs the agent, pairs it with this hub and starts it.`
         : `This hub was built from source, so build the agent from the same revision on ${name}. Then create a code and run the command it gives you, which pairs the agent and starts it. If fleetfrog isn't on your PATH, use apps/agent/dist/fleetfrog in its place.`,
     ),
-    released
-      ? h.p.children(
-          "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you turn that off first. ",
-          guideLink(h, "Keep sessions on the machine", "hosting.md#add-a-machine"),
-        )
-      : h.p.children(
-          "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you run fleetfrog deny sessions first.",
-        ),
+    known !== undefined &&
+      features.sessions &&
+      (released
+        ? h.p.children(
+            "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you turn that off first. ",
+            guideLink(h, "Keep sessions on the machine", "hosting.md#add-a-machine"),
+          )
+        : h.p.children(
+            "The agent sends this hub the machine's Claude Code, Codex and other coding sessions, unless you run fleetfrog deny sessions first.",
+          )),
     h.p.class("text-ink-muted").children("A code works once and expires in 10 minutes."),
   ];
 
@@ -212,7 +229,9 @@ function pairedStatus(h: Html.H<typeof PairMessage.Type>, machine: Machine) {
   return [
     h.span.class("font-semibold").children(machineLabel(machine)),
     machine.connection._tag === "Online"
-      ? " is connected. The repositories it finds appear on the Repos page."
+      ? machine.features.repositories
+        ? " is connected. The repositories it finds appear on the Repos page."
+        : " is connected."
       : " is paired and connects when its agent starts. If it stays offline, run ~/.local/bin/fleetfrog status on it to see where the agent's log is.",
   ];
 }
@@ -228,7 +247,12 @@ export const PairMachine = Html.component({
   },
 })
   .make({
-    init: () => ({ before: null, paired: null, pairing: Pairing.Idle() }),
+    init: () => ({
+      before: null,
+      paired: null,
+      pairing: Pairing.Idle(),
+      settings: { purpose: null, features: suggestedFeatures(null) },
+    }),
     subscriptions: ({ model }) => [
       model.pairing._tag === "Active" &&
         Subscription.make(
@@ -274,7 +298,25 @@ export const PairMachine = Html.component({
       RequestedCode: ($) =>
         $.evolve({
           pairing: $.model.pairing._tag === "Failed" ? Pairing.Idle() : $.model.pairing,
-        }).run(CreateOffer.make({ machineId: $.props.route.search.machine ?? null })),
+        }).run(
+          CreateOffer.make({
+            machineId: $.props.route.search.machine ?? null,
+            settings: $.model.settings,
+          }),
+        ),
+      ChosePurpose: ($, { purpose }) =>
+        $.evolve({
+          settings: { purpose, features: suggestedFeatures(purpose) },
+          pairing: codeNeeded($.model.pairing),
+        }),
+      SwitchedFeature: ($, { feature, enabled }) =>
+        $.evolve({
+          settings: {
+            ...$.model.settings,
+            features: { ...$.model.settings.features, [feature]: enabled },
+          },
+          pairing: codeNeeded($.model.pairing),
+        }),
       CreatedCode: ($, { offer }) =>
         $.model.paired === null ? $.evolve({ pairing: Pairing.Active({ offer }) }) : $.model,
       FailedCreation: ($, { message }) => $.evolve({ pairing: Pairing.Failed({ message }) }),
@@ -337,8 +379,24 @@ export const PairMachine = Html.component({
           h.p
             .class("text-ink-muted")
             .children(`${machineLabel(known)} keeps its name, settings and history.`),
+        known === undefined &&
+          machine === undefined &&
+          NewMachineFields(h, {
+            settings: model.settings,
+            disabled: h.isRunning(CreateOffer),
+            onChoosePurpose: (purpose) => PairMessage.ChosePurpose({ purpose }),
+            onSwitch: (feature, enabled) => PairMessage.SwitchedFeature({ feature, enabled }),
+          }),
         h.div.class("space-y-4 rounded-xl border border-line bg-surface p-5").children(
-          machine === undefined ? instructions(h, model.pairing, fleet.hubVersion, known) : null,
+          machine === undefined
+            ? instructions(
+                h,
+                model.pairing,
+                fleet.hubVersion,
+                known,
+                known?.features ?? model.settings.features,
+              )
+            : null,
           h.p
             .attr("role", "status")
             .class(machine === undefined ? "text-ink-muted" : "")

@@ -2,9 +2,18 @@ import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 
 import type { Operation } from "@fleetfrog/protocol/domain/checkout";
 import type { MachineKind, Platform } from "@fleetfrog/protocol/domain/machine";
+import type { MachineFeatures, MachinePurpose } from "@fleetfrog/protocol/domain/machineFeature";
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 
-export type DemoMachineKey = "macbook" | "studio" | "workstation" | "homelab" | "devbox";
+export type DemoMachineKey =
+  | "macbook"
+  | "studio"
+  | "workstation"
+  | "homelab"
+  | "devbox"
+  | "nas"
+  | "dns-primary"
+  | "dns-backup";
 
 type DemoRoot = "repositories" | "work";
 
@@ -13,6 +22,8 @@ export interface DemoMachine {
   readonly hostname: string;
   readonly prettyName: string | null;
   readonly platform: Platform;
+  readonly purpose: MachinePurpose;
+  readonly features: MachineFeatures;
   readonly kind: MachineKind;
   readonly os: string;
   readonly model: { readonly name: string; readonly detail: string | null } | null;
@@ -127,6 +138,8 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     hostname: "kits-macbook-pro",
     prettyName: "MacBook Pro",
     platform: "darwin",
+    purpose: "development",
+    features: { repositories: true, sessions: true },
     kind: "laptop",
     os: "macOS 26.1",
     model: { name: "MacBook Pro", detail: "16-inch, 2024" },
@@ -160,6 +173,8 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     hostname: "studio",
     prettyName: "Mac Studio",
     platform: "darwin",
+    purpose: "development",
+    features: { repositories: true, sessions: true },
     kind: "mac-studio",
     os: "macOS 26.1",
     model: { name: "Mac Studio", detail: "2025" },
@@ -183,6 +198,8 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     hostname: "workstation",
     prettyName: null,
     platform: "linux",
+    purpose: "development",
+    features: { repositories: true, sessions: true },
     kind: "desktop",
     os: "Ubuntu 26.04 LTS",
     model: { name: "X870E Taichi", detail: "ASRock" },
@@ -206,6 +223,8 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     hostname: "homelab",
     prettyName: null,
     platform: "linux",
+    purpose: "server",
+    features: { repositories: true, sessions: true },
     kind: "server",
     os: "Debian GNU/Linux 13 (trixie)",
     model: { name: "Standard PC (Q35 + ICH9, 2009)", detail: "QEMU" },
@@ -229,6 +248,8 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     hostname: "devbox",
     prettyName: null,
     platform: "linux",
+    purpose: "development",
+    features: { repositories: true, sessions: true },
     kind: "cloud",
     os: "Ubuntu 24.04.3 LTS",
     model: null,
@@ -245,6 +266,81 @@ export const demoMachines: ReadonlyArray<DemoMachine> = [
     roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
     archive: "/home/kit/archive",
     gitVersion: "2.43.0",
+    trash: [],
+  },
+  {
+    key: "nas",
+    hostname: "nas",
+    prettyName: null,
+    platform: "linux",
+    purpose: "storage",
+    features: { repositories: false, sessions: false },
+    kind: "server",
+    os: "Debian GNU/Linux 13 (trixie)",
+    model: { name: "X11SCL-F", detail: "Supermicro" },
+    hypervisor: null,
+    architecture: "x86_64",
+    cpu: { model: "Intel(R) Xeon(R) E-2236", cores: 12 },
+    memoryGiB: 64,
+    memoryUsedGiB: 47,
+    disk: { totalGiB: 44_700, freeGiB: 17_320, purgeableGiB: 0 },
+    load: 0.7,
+    bootedDaysAgo: 88,
+    pairedDaysAgo: 41,
+    home: "/home/kit",
+    roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
+    archive: null,
+    gitVersion: "2.47.3",
+    trash: [],
+  },
+  {
+    key: "dns-primary",
+    hostname: "dns-primary",
+    prettyName: null,
+    platform: "linux",
+    purpose: "network",
+    features: { repositories: false, sessions: false },
+    kind: "server",
+    os: "Debian GNU/Linux 13 (trixie)",
+    model: { name: "Standard PC (Q35 + ICH9, 2009)", detail: "QEMU" },
+    hypervisor: "kvm",
+    architecture: "x86_64",
+    cpu: { model: "Intel(R) N305", cores: 2 },
+    memoryGiB: 4,
+    memoryUsedGiB: 1.6,
+    disk: { totalGiB: 32, freeGiB: 21, purgeableGiB: 0 },
+    load: 0.2,
+    bootedDaysAgo: 64,
+    pairedDaysAgo: 38,
+    home: "/home/kit",
+    roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
+    archive: null,
+    gitVersion: "2.47.3",
+    trash: [],
+  },
+  {
+    key: "dns-backup",
+    hostname: "dns-backup",
+    prettyName: null,
+    platform: "linux",
+    purpose: "network",
+    features: { repositories: false, sessions: false },
+    kind: "server",
+    os: "Debian GNU/Linux 13 (trixie)",
+    model: { name: "Standard PC (Q35 + ICH9, 2009)", detail: "QEMU" },
+    hypervisor: "kvm",
+    architecture: "aarch64",
+    cpu: { model: "Neoverse-N1", cores: 2 },
+    memoryGiB: 4,
+    memoryUsedGiB: 1.4,
+    disk: { totalGiB: 32, freeGiB: 23, purgeableGiB: 0 },
+    load: 0.1,
+    bootedDaysAgo: 18,
+    pairedDaysAgo: 36,
+    home: "/home/kit",
+    roots: { repositories: "/home/kit/src", work: "/home/kit/work" },
+    archive: null,
+    gitVersion: "2.47.3",
     trash: [],
   },
 ];
@@ -1031,7 +1127,16 @@ export const demoMachineGroups: ReadonlyArray<{
       color: "teal",
       icon: "server",
     },
-    machines: ["homelab"],
+    machines: ["homelab", "nas"],
+  },
+  {
+    group: {
+      id: MachineGroupId.make("e8b1f0a4-6c2d-4a7e-8b3f-9d0c1e2f3a4b"),
+      name: "Network",
+      color: "amber",
+      icon: "network",
+    },
+    machines: ["dns-primary", "dns-backup"],
   },
   {
     group: {

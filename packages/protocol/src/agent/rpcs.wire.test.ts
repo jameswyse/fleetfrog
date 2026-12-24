@@ -178,6 +178,7 @@ const notSentByAgents = [
   "IgnoredFiles",
   "Interrupted",
   "MachineOffline",
+  "RepositoriesOff",
   "StashesChanged",
   "UnreachableCommits",
 ];

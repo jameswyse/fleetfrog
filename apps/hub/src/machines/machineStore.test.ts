@@ -61,6 +61,8 @@ test(
       for (const id of [reporting, quiet]) {
         yield* machines.create({
           owner: null,
+          purpose: null,
+          features: { repositories: true, sessions: true },
           id,
           tokenHash: id,
           info,
@@ -100,6 +102,8 @@ test(
 
       yield* machines.create({
         owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
         id: machineId,
         tokenHash: machineId,
         info,
@@ -149,6 +153,8 @@ test(
       ] as const) {
         yield* machines.create({
           owner,
+          purpose: null,
+          features: { repositories: true, sessions: true },
           id: MachineId.make(randomUUID()),
           tokenHash,
           info,

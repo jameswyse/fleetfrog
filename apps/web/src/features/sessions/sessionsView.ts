@@ -10,6 +10,7 @@ import {
   type StartedBy,
 } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { machinesWith } from "@fleetfrog/protocol/domain/machineFeature";
 
 import { facetOptions, tally, type FacetOption } from "../overview/facetFields.ts";
 import { ungrouped, type GroupChoice, type GroupSelection } from "../overview/overviewSections.ts";
@@ -39,6 +40,7 @@ export interface SessionPlaces {
   readonly groups: ReadonlyArray<Group>;
   readonly projects: ReadonlyMap<string, SessionProject>;
   readonly machines: ReadonlyMap<string, string>;
+  readonly collecting: ReadonlyArray<string>;
 }
 
 export function sessionPlaces(snapshot: Snapshot): SessionPlaces {
@@ -64,6 +66,7 @@ export function sessionPlaces(snapshot: Snapshot): SessionPlaces {
       }),
     ),
     machines: new Map(snapshot.machines.map(({ machineId, label }) => [machineId, label])),
+    collecting: machinesWith(snapshot.machines, "sessions").map(({ machineId }) => machineId),
   };
 }
 
@@ -213,7 +216,7 @@ export function describeCounts(
     machines: facetOptions(
       rows && byMachine,
       [
-        ...(rows === null ? places.machines.keys() : rows.map(({ machine }) => machine)),
+        ...(rows === null ? places.collecting : rows.map(({ machine }) => machine)),
         ...(machines ?? []),
       ].filter(isMachineId),
       (id) => machineName(places, id),

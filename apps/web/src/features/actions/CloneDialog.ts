@@ -3,9 +3,10 @@ import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { suggestCloneDestination } from "@fleetfrog/protocol/domain/cloneDestination";
-import { Fleet, Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { Repository, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { RepositoryFleet } from "../repositories/repositoryFleet.ts";
 import { checkoutPaths, cloneBlocker } from "./actionAvailability.ts";
 import { ActionEvents, ActionForm, formMessages, ready, submission } from "./ActionForm.ts";
 import {
@@ -17,7 +18,7 @@ import {
 import { CloneDestinationField, destinationRef } from "./CloneDestinationField.ts";
 import { StartBatch, startBatch } from "./StartBatch.ts";
 
-const Props = Schema.Struct({ fleet: Fleet, repository: Schema.NullOr(Repository) });
+const Props = Schema.Struct({ fleet: RepositoryFleet, repository: Schema.NullOr(Repository) });
 
 const Message = UiSchema.TaggedEnum({
   ...formMessages,

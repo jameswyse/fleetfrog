@@ -39,6 +39,8 @@ test(
       assert(paired);
       yield* machines.create({
         owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
         id: MachineId.make(randomUUID()),
         tokenHash: randomUUID(),
         info: paired.info,
