@@ -107,11 +107,13 @@ export function anchorOf(turns: ReadonlyArray<Turn>, ordinal: number) {
   )?.anchor;
 }
 
-function promptAt(prompts: SessionOutline["prompts"], ordinal: number) {
+type PromptPlaces = ReadonlyArray<Pick<SessionOutline["prompts"][number], "ordinal">>;
+
+function promptAt(prompts: PromptPlaces, ordinal: number) {
   return prompts.findLastIndex((prompt) => prompt.ordinal <= ordinal);
 }
 
-export function startFor(prompts: SessionOutline["prompts"], ordinal: number) {
+export function startFor(prompts: PromptPlaces, ordinal: number) {
   const prompt = prompts[promptAt(prompts, ordinal)]?.ordinal ?? 0;
 
   return ordinal - prompt <= furthestPrompt ? prompt : ordinal - leadIn;

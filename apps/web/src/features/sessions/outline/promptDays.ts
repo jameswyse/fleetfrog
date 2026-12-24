@@ -1,0 +1,131 @@
+import { Array } from "effect";
+
+import { dayOf } from "../sessionsView.ts";
+
+import type { DateTime } from "effect";
+
+import type { PromptTotals, SessionOutline } from "@fleetfrog/protocol/domain/history";
+
+export type StartedSession = SessionOutline["started"][number];
+
+export interface ListedPrompt {
+  readonly ordinal: number;
+  readonly number: number | null;
+  readonly at: string | null;
+  readonly fromAgent: boolean;
+  readonly text: string;
+  readonly started: ReadonlyArray<StartedSession>;
+}
+
+type PromptRow =
+  | { readonly kind: "prompt"; readonly prompt: ListedPrompt }
+  | { readonly kind: "agents"; readonly prompts: Array.NonEmptyReadonlyArray<ListedPrompt> };
+
+interface PromptDay {
+  readonly date: string | null;
+  readonly prompts: Array.NonEmptyReadonlyArray<ListedPrompt>;
+}
+
+const mostWithoutDays = 30;
+
+export function listPrompts(
+  { prompts, started }: Pick<SessionOutline, "prompts" | "started">,
+  totals: PromptTotals | null,
+): ReadonlyArray<ListedPrompt> {
+  const byPrompt = Map.groupBy(started, ({ prompt }) => prompt);
+  const [first] = totals ?? [];
+
+  const opening =
+    first?.ordinal === 0 && prompts[0]?.ordinal !== 0
+      ? [
+          {
+            ordinal: 0,
+            number: null,
+            at: first.startedAt,
+            fromAgent: false,
+            text: prompts.length === 0 ? "No prompt recorded" : "Before the first prompt",
+            started: [],
+          },
+        ]
+      : [];
+
+  return [
+    ...opening,
+    ...prompts.map((prompt, index) => ({
+      ...prompt,
+      number: index + 1,
+      started: byPrompt.get(prompt.ordinal) ?? [],
+    })),
+  ];
+}
+
+function splitDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.TimeZone) {
+  const days: Array<{ date: string | null; prompts: Array.NonEmptyArray<ListedPrompt> }> = [];
+
+  for (const prompt of prompts) {
+    const day = days.at(-1);
+    const date = dayOf(prompt.at, zone) ?? day?.date ?? null;
+
+    if (day === undefined || (day.date !== null && day.date !== date)) {
+      days.push({ date, prompts: [prompt] });
+    } else {
+      day.date = date;
+      day.prompts.push(prompt);
+    }
+  }
+
+  return days;
+}
+
+const isOwn = ({ number, fromAgent }: ListedPrompt) => number !== null && !fromAgent;
+
+export function ownPrompts(prompts: ReadonlyArray<ListedPrompt>) {
+  const own = prompts.filter(isOwn);
+
+  return prompts.some(({ fromAgent }) => fromAgent) ? own : [];
+}
+
+function foldAgents(prompts: ReadonlyArray<ListedPrompt>) {
+  const rows: Array<PromptRow> = [];
+  let run: Array<ListedPrompt> = [];
+
+  const endRun = () => {
+    if (run.length > 1 && Array.isReadonlyArrayNonEmpty(run)) {
+      rows.push({ kind: "agents", prompts: run });
+    } else {
+      rows.push(...run.map((prompt) => ({ kind: "prompt" as const, prompt })));
+    }
+
+    run = [];
+  };
+
+  for (const prompt of prompts) {
+    if (prompt.fromAgent && prompt.number !== 1) {
+      run.push(prompt);
+    } else {
+      endRun();
+      rows.push({ kind: "prompt", prompt });
+    }
+  }
+
+  endRun();
+
+  return rows;
+}
+
+export function promptDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.TimeZone | null) {
+  const days: ReadonlyArray<PromptDay> =
+    zone !== null && prompts.length > mostWithoutDays
+      ? splitDays(prompts, zone)
+      : Array.isReadonlyArrayNonEmpty(prompts)
+        ? [{ date: null, prompts }]
+        : [];
+
+  const folds = prompts.some(isOwn);
+
+  return days.map(({ date, prompts: sent }) => ({
+    date,
+    prompts: sent,
+    rows: folds ? foldAgents(sent) : sent.map((prompt): PromptRow => ({ kind: "prompt", prompt })),
+  }));
+}

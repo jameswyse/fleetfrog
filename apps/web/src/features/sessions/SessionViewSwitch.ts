@@ -23,7 +23,9 @@ function inConversation({ step, subagent, view: _, ...place }: SessionPlace): Se
     : { at: ordinalOf(step), ...numbered(place.numbering), ...openedFrom(place.project) };
 }
 
-const whole = new Intl.NumberFormat();
+export function wholeSession({ step: _, subagent: __, ...place }: SessionPlace): SessionPlace {
+  return { ...place, view: "sessions" };
+}
 
 export function SessionViewSwitch<M>(
   h: Html.H<M>,
@@ -33,7 +35,10 @@ export function SessionViewSwitch<M>(
   const { params, search } = route;
   const shown = viewOf(route);
 
-  const view = (label: string, current: boolean, place: SessionPlace, count = 0) =>
+  const opensWhole =
+    shown === "sessions" || (shown === "conversation" && started > 0 && search.at === undefined);
+
+  const view = (label: string, current: boolean, place: SessionPlace) =>
     h.a
       .key(label)
       .attrs({
@@ -43,15 +48,7 @@ export function SessionViewSwitch<M>(
       .class(
         "flex min-h-8 items-center rounded border border-transparent px-2 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:text-ink aria-[current=page]:border-line aria-[current=page]:bg-surface aria-[current=page]:text-ink aria-[current=page]:shadow-xs sm:px-3",
       )
-      .children(
-        label,
-        count > 0 && [
-          " ",
-          h.span
-            .class("ms-1 font-normal text-ink-muted tabular-nums")
-            .children(whole.format(count)),
-        ],
-      );
+      .children(label);
 
   return h.nav
     .key("view")
@@ -59,8 +56,10 @@ export function SessionViewSwitch<M>(
     .class("flex w-fit flex-wrap rounded-md bg-fill-hover p-0.5")
     .children(
       view("Conversation", shown === "conversation", inConversation(search)),
-      view("Timeline", shown === "timeline", { ...search, view: "timeline" }),
-      (started > 0 || shown === "sessions") &&
-        view("Sessions", shown === "sessions", { ...search, view: "sessions" }, started),
+      view(
+        "Timeline",
+        shown !== "conversation",
+        opensWhole ? wholeSession(search) : { ...search, view: "timeline" },
+      ),
     );
 }

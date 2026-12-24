@@ -12,6 +12,7 @@ import { usageFormats } from "../usageFormats.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
 import { measurePrompts } from "./measurePrompts.ts";
 import { timeTaken } from "./promptActivity.ts";
+import { promptDuring } from "./promptDuring.ts";
 import { readStartedSessions } from "./readStartedTotals.ts";
 import { addCosts } from "./runTotals.ts";
 
@@ -92,12 +93,6 @@ function describeSubagents(runs: readonly Run[], totals: Totals) {
       own.reduce((sum, run) => addSpent(sum, spentDuring(totals.get(run))), nothingSpent),
     ),
   }));
-}
-
-function promptDuring(prompts: readonly Run[], time: number | null) {
-  return time === null
-    ? undefined
-    : (prompts.findLast(({ at }) => at !== null && at <= time) ?? prompts[0]);
 }
 
 export const readTimeline = Effect.fnUntraced(function* (

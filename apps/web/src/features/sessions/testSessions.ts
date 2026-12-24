@@ -170,6 +170,8 @@ const conversation: ReadonlyArray<ConversationEntry> = [
   said(503, "assistant", "Ordered."),
 ];
 
+const sentAt = "2026-09-01T03:00:00.000Z";
+
 function outline(session: ListedSession): SessionOutline {
   const { prompts: _, match: __, conversation: ___, ...header } = session;
 
@@ -186,10 +188,12 @@ function outline(session: ListedSession): SessionOutline {
     cost: null,
     prompts: [
       ...(session.session === pumpSession
-        ? [{ ordinal: 0, text: "Which pump suits the orchard?" }]
+        ? [{ ordinal: 0, at: sentAt, fromAgent: false, text: "Which pump suits the orchard?" }]
         : []),
-      { ordinal: 500, text: "Order the spare valves" },
+      { ordinal: 500, at: sentAt, fromAgent: false, text: "Order the spare valves" },
     ],
+    started: [],
+    startingPrompt: null,
     subagents: 0,
     otherCopies: 0,
     earlierCopies: [],
@@ -639,6 +643,16 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return {
             ...outline({ ...found, events, numbering: moved.length }),
             moves: moved,
+            started: (yield* visible)
+              .filter(({ startedBy }) => startedBy?.session === session)
+              .map(({ session: id, title, tool, started }) => ({
+                session: id,
+                title,
+                tool,
+                started,
+                prompt: 500,
+              })),
+            startingPrompt: found.startedBy?.session ? { ordinal: 500 } : null,
             otherCopies: (yield* Ref.get(copied)) && found.conversation === pumpSession ? 1 : 0,
             earlierCopies:
               session === pumpCopy

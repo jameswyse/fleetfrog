@@ -27,6 +27,21 @@ const decodeStarted = Schema.decodeUnknownEffect(
   ),
 );
 
+export function startedBeneath(
+  sql: SqlClient.SqlClient,
+  reader: HistoryReader,
+  starters: Statement.Fragment,
+) {
+  return sql`(select s.session,greatest(s.started_at,copied.until) as started_at
+    from retained_history_sessions s left join (
+      select r.session,max(r.at) as until
+      from history_responses p join history_responses r using(owner,key)
+      where p.owner=${reader.owner} and p.session=any(${starters}) group by r.session
+    ) copied on copied.session=s.session
+    where s.owner=${reader.owner} and s.starter=any(${starters})
+      and ${readableBy(sql, reader, "s")} and not ${isEarlierCopy(sql, reader, "s")})`;
+}
+
 export const readStartedSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
   starters: Statement.Fragment,
@@ -35,20 +50,14 @@ export const readStartedSessions = Effect.fnUntraced(function* (
 
   const started = sql`s.starter=any(${starters}) and not ${isEarlierCopy(sql, reader, "s")}`;
 
-  const startedAt = sql`greatest(s.started_at,copied.until)`;
-
   return yield* sql`select s.session,s.title,s.tool,s.machine,
       case when s.parent is null then 'app' else 'subagent' end as kind,
-      ${isoTime(sql, startedAt)} as "startedAt",${isoTime(sql, sql`s.active_at`)} as "activeAt",
+      ${isoTime(sql, sql`beneath.started_at`)} as "startedAt",${isoTime(sql, sql`s.active_at`)} as "activeAt",
       ${startedCount(sql, reader, readableBy(sql, reader, "c"))},t.known,t.complete,t.tokens
     from (${familyTotals(sql, reader, conversations(sql, reader, started))}) t
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=t.session
-    left join (
-      select r.session,max(r.at) as until
-      from history_responses p join history_responses r using(owner,key)
-      where p.owner=${reader.owner} and p.session=any(${starters}) group by r.session
-    ) copied on copied.session=s.session
-    order by ${startedAt} nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
+    join ${startedBeneath(sql, reader, starters)} beneath on beneath.session=s.session
+    order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 });
 
 export const readStartedTotals = Effect.fnUntraced(function* (
