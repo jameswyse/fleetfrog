@@ -35,7 +35,6 @@ export const FeatureSwitch = Html.component({
     machineId: MachineId,
     feature: MachineFeature,
     enabled: Schema.Boolean,
-    descriptionId: Schema.optionalKey(Schema.String),
   }),
   model: Schema.Struct({ chosen: Schema.NullOr(Schema.Boolean), saving: Schema.Boolean }),
   message: Message,
@@ -68,13 +67,13 @@ export const FeatureSwitch = Html.component({
       ReceivedSetting: ($) => $.evolve({ chosen: null }),
     },
     view: (h, { chosen }) => {
-      const { id, feature, enabled, descriptionId } = h.props;
+      const { id, feature, enabled } = h.props;
 
       return Switch(h, {
         id,
         label: featureLabels[feature],
         checked: chosen ?? enabled,
-        ...(descriptionId !== undefined && { descriptionId }),
+        descriptionId: id + "-description",
         onToggle: (next) => Message.Switched({ enabled: next }),
       });
     },
