@@ -51,6 +51,8 @@ const setUp = Effect.fnUntraced(function* (
     ]),
   );
 
+  const polling = yield* SubscriptionRef.make(defaultPollingSettings);
+
   const context = yield* Layer.build(
     Layer.mergeAll(
       GithubReadings.layer,
@@ -63,9 +65,7 @@ const setUp = Effect.fnUntraced(function* (
           ),
       }),
       Layer.mock(FleetFeed, { current: () => Effect.succeed(fleet) }),
-      Layer.mock(PollingStore, {
-        settings: yield* SubscriptionRef.make(defaultPollingSettings),
-      }),
+      Layer.mock(PollingStore, { settings: polling }),
     ),
   );
 
@@ -106,6 +106,7 @@ const setUp = Effect.fnUntraced(function* (
     return {
       ...github,
       connection,
+      polling,
       readings,
       settled,
       reading,
@@ -130,6 +131,25 @@ test(
       assert.equal(requests.length, 1);
 
       yield* TestClock.adjust("1 minute");
+      yield* settled(2);
+      assert.equal(requests.length, 2);
+    }),
+  ),
+);
+
+test(
+  "GitHub is read at most once a minute, however short the saved interval",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, polling, requests, settled } = yield* setUp(["orchard/pump"]);
+      yield* SubscriptionRef.set(polling, { ...defaultPollingSettings, githubSeconds: 5 });
+      yield* open;
+      yield* settled(1);
+
+      yield* TestClock.adjust("59 seconds");
+      assert.equal(requests.length, 1);
+
+      yield* TestClock.adjust("1 second");
       yield* settled(2);
       assert.equal(requests.length, 2);
     }),

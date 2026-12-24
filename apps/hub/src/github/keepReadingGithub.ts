@@ -19,6 +19,8 @@ import type { ConnectionFailure } from "../connections/connectionFailure.ts";
 import type { RepositoryReading } from "./githubReadings.ts";
 import type { GithubConnection, GithubConnections } from "./githubStore.ts";
 
+const shortestInterval = Duration.minutes(1);
+
 interface KnownRepository {
   readonly key: RepositoryKey;
   readonly path: string;
@@ -191,7 +193,9 @@ export const keepReadingGithub = Effect.gen(function* () {
     readingsFrom,
     read: readEveryRepository,
     interval: SubscriptionRef.get(settings).pipe(
-      Effect.map(({ githubSeconds }) => Duration.seconds(githubSeconds)),
+      Effect.map(({ githubSeconds }) =>
+        Duration.max(Duration.seconds(githubSeconds), shortestInterval),
+      ),
     ),
     task: "Reading pull requests from GitHub",
   });
