@@ -1,6 +1,6 @@
 import { DateTime, Schema } from "effect";
 
-import { diskShare } from "@fleetfrog/protocol/domain/disk";
+import { diskShare, shownDisk } from "@fleetfrog/protocol/domain/disk";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 import { usageShares } from "@fleetfrog/protocol/domain/usageShares";
 
@@ -28,6 +28,7 @@ interface CurrentReadings {
   readonly cpu: number | null;
   readonly memory: number | null;
   readonly disk: number | null;
+  readonly diskName: string | null;
   readonly nearlyFullDisks: ReadonlyArray<Disk>;
 }
 
@@ -62,6 +63,7 @@ export function currentReadings({ connection, usage, info, diskFigure }: Machine
     cpu: shares?.cpu ?? null,
     memory: shares?.memory ?? null,
     disk: shares?.disk ?? null,
+    diskName: (current && shownDisk(current.disks, diskFigure))?.name ?? null,
     nearlyFullDisks: current?.disks.filter((disk) => isNearlyFull(diskShare(disk))) ?? [],
   };
 }

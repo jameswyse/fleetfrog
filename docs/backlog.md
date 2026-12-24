@@ -39,11 +39,11 @@ The [v1 design](design/v1.md) records the decisions about the agent, hub and das
 - **Opening a dashboard on a very large fleet.** After it opens, a dashboard receives only what changed, but it starts with every machine and working copy. That's 1.7 MB for four machines with 50 working copies each, which show after about 1.4 seconds, and 42 MB for 100, which take the hub about 2 seconds to encode. Most of it is the branch list of each working copy, so sending those separately, or on request, would shrink it most. Effect's schema compiler (`effect/schema/SchemaJITCompiler`, still unstable) cut the encoding and decoding by a third to a half when tried.
 - **Agents at work.** Show how many coding agents are running or waiting for an answer on each machine. Agents don't report their processes yet.
 - **What fills a disk.** Break a machine's disk use down by projects, containers, caches and trash. Agents report only the totals.
-- **Attached drives on a Mac.** The agent reports only a Mac's startup disk. Telling an external drive from a Time Machine volume, a disk image or another volume that shares the same space needs `diskutil` for each volume, which is slow to run every minute.
-- **LVM thin pools.** The agent reports filesystems and ZFS pools. A thin pool that holds only virtual machines, such as `local-lvm` on Proxmox, isn't mounted, and reading its free space needs root.
 - **Sandboxes.** List cloud sandboxes, such as boat.dev instances, in a condensed section of their own with their cost.
 - **Recent activity on a machine.** Show a machine's latest actions and agent sessions on its page, linked to the audit log filtered by machine.
 - **Hardware model on Linux.** Linux agents don't report the model, so FleetFrog picks a picture from the kind of machine. Reading it from DMI would pick a closer one.
+- **Processor name on ARM Linux.** A Raspberry Pi's `/proc/cpuinfo` has no processor name, so its page says Unknown. `lscpu` works the name out from the implementer and part numbers.
+- **Disk use on ZFS.** The agent reads the filesystem that holds its home folder. On ZFS that's one dataset, so a 30 TB server can show as a small, nearly empty disk. Report the pool instead.
 - **An agent that macOS keeps off the local network.** Until someone allows it on the Mac's screen, the agent logs `No route to host` and the machine stays offline. `fleetfrog pair` and `fleetfrog status` could recognise that and say what to do.
 - **Machines without checkouts.** Add servers that only need monitoring, without giving their agent any Git access.
 

@@ -47,6 +47,7 @@ struct Mount {
     point: String,
     kind: String,
     source: String,
+    subvolume: Option<String>,
 }
 
 fn unescape(field: &str) -> String {
@@ -76,6 +77,12 @@ fn parse_mount(line: &str) -> Option<Mount> {
         point: unescape(point),
         kind: filesystem.next()?.to_string(),
         source: unescape(filesystem.next()?),
+        subvolume: filesystem
+            .next()
+            .into_iter()
+            .flat_map(|options| options.split(','))
+            .find_map(|option| option.strip_prefix("subvol="))
+            .map(unescape),
     })
 }
 
@@ -119,7 +126,7 @@ impl Mount {
     }
 
     fn shows_whole_filesystem(&self) -> bool {
-        self.point == "/" || self.subtree == "/" || self.kind == "btrfs"
+        self.point == "/" || self.subtree == "/" || self.subvolume.as_ref() == Some(&self.subtree)
     }
 
     fn pool(&self) -> &str {
@@ -479,6 +486,17 @@ mod tests {
         assert_eq!(
             local_filesystems(&mounts),
             [filesystem("253:1", "orchard-root", "/home/kit")]
+        );
+        let on_btrfs = parse_mounts(
+            "50 40 0:70 / / rw,relatime - overlay overlay rw
+51 50 0:30 /@/var/lib/docker/containers/c1/hosts /etc/hosts rw,relatime - btrfs /dev/nvme0n1p2 rw,subvolid=256,subvol=/@
+52 50 0:30 /@/srv/agent /home/kit rw,relatime - btrfs /dev/nvme0n1p2 rw,subvolid=256,subvol=/@
+",
+        );
+
+        assert_eq!(
+            local_filesystems(&on_btrfs),
+            [filesystem("/dev/nvme0n1p2", "nvme0n1p2", "/home/kit")]
         );
         assert_eq!(
             mount_holding(&mounts, "/home/kit/.config").map(Mount::filesystem),

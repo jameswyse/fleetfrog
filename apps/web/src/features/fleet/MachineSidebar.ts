@@ -44,10 +44,12 @@ function gauges(h: Html.H<Message>, machine: FleetMachine) {
     readingMetrics.map((metric) => {
       const share = machine[metric];
       const problem = metric === "disk" && isNearlyFull(share);
+      const diskName = metric === "disk" ? machine.diskName : null;
 
       return h.span
         .key(metric)
         .class("grid gap-1")
+        .attr("title", diskName ?? undefined)
         .children(
           h.span
             .class(
@@ -58,7 +60,7 @@ function gauges(h: Html.H<Message>, machine: FleetMachine) {
               Icon(h, readingIcons[metric], "size-3.25 " + (problem ? "" : "text-ink-muted")),
               h.span.class("sr-only").children(readingLabels[metric] + " "),
               share === null ? "–" : percent.format(share),
-              h.span.class("sr-only").children(","),
+              h.span.class("sr-only").children(diskName === null ? "," : ` on ${diskName},`),
             ),
           Gauge(h, { share: share ?? 0, problem, ticks: false }),
         );
