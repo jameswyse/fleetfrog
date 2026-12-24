@@ -91,10 +91,10 @@ export const CloudSandboxes = Html.component({
                   .class("flex flex-wrap items-baseline gap-x-4 gap-y-1 px-4 py-3 text-sm")
                   .children(
                     h.span
-                      .class("min-w-0 flex-1 basis-40 font-medium wrap-anywhere")
+                      .class("w-full min-w-0 font-medium wrap-anywhere sm:w-auto sm:flex-1")
                       .children(name),
                     h.span
-                      .class("text-ink-muted")
+                      .class("flex-1 text-ink-muted sm:flex-none")
                       .children(
                         "Started ",
                         RelativeTime(h, { key: id, props: { at: awakeSince } }),
