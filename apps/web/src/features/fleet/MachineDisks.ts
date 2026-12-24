@@ -105,7 +105,9 @@ export const MachineDisks = Html.component({
     history: {
       query: ReadDiskHistory,
       args: ({ props: { machine } }) =>
-        machine.usage?.disks.length ? { machineId: machine.id } : undefined,
+        machine.connection._tag === "Online" && machine.usage?.disks.length
+          ? { machineId: machine.id }
+          : undefined,
     },
   },
 })
