@@ -8,6 +8,7 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { LineLoading } from "#/ui/Loading.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
+import { opensWithSetup } from "@fleetfrog/protocol/transcript/personWords";
 
 import { FormattedReply } from "./FormattedReply.ts";
 import { findIn, highlighted, recordedText } from "./highlighted.ts";
@@ -17,6 +18,7 @@ import { FoundText, lengthOf, ReadEvent, SearchText } from "./sessionQueries.ts"
 import { ToolInput, toolOutput } from "./ToolText.ts";
 
 const Message = UiSchema.TaggedEnum({
+  Loaded: {},
   RequestedMore: {},
   RequestedStart: {},
   Targeted: {},
@@ -107,6 +109,8 @@ const EventWindows = Html.component({
         ordinal,
         start: model.start,
       }),
+      onChange: (result) =>
+        AsyncResult.isSuccess(result) && !result.waiting ? Message.Loaded() : undefined,
     },
   },
 })
@@ -121,6 +125,19 @@ const EventWindows = Html.component({
       return wanted && !stays ? Message.Targeted() : undefined;
     },
     update: {
+      Loaded: ($) => {
+        const event = loadedValue($.queries.event);
+        const [opening, ...later] = event?.pages ?? [];
+
+        return $.props.kind === "user" &&
+          $.model.start === 0 &&
+          opening !== undefined &&
+          later.length === 0 &&
+          event?.more._tag === "Available" &&
+          opensWithSetup(opening.body)
+          ? $.loadMore("event")
+          : $.model;
+      },
       RequestedMore: ($) => $.loadMore("event"),
       RequestedStart: () => ({ start: 0 }),
       Targeted: ($) => {
