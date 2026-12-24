@@ -48,6 +48,7 @@ export const DisconnectGithubDialog = Html.component({
         open: true,
         onClose: Message.Closed(),
         dismissible: !pending,
+        returnFocus: !pending,
         content: [
           h.div.class("space-y-4 text-sm").children(
             h.p(

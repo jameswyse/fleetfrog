@@ -20,6 +20,7 @@ const Message = UiSchema.TaggedEnum({
   Refused: {},
   Submitted: { token: Secret },
   Finished: { state: SaveState },
+  Disconnected: {},
 });
 
 export class ConnectGithub extends Command.Service<ConnectGithub>()("web/ConnectGithub", {
@@ -53,7 +54,13 @@ export const TokenForm = Html.component({
 })
   .make({
     init: () => ({ refused: false, state: SaveState.Idle(), saves: 0 }),
+    onPropsChange: ({ connected }, previous) =>
+      previous.connected && !connected ? Message.Disconnected() : undefined,
     update: {
+      Disconnected: ($) =>
+        $.evolve({ state: SaveState.Idle() }).run(
+          HtmlCommand.focus(tokenInput, () => Component.noop),
+        ),
       Refused: ($) =>
         $.evolve({ refused: true, state: SaveState.Idle() }).run(
           HtmlCommand.focus(tokenInput, () => Component.noop),
@@ -105,7 +112,9 @@ export const TokenForm = Html.component({
                     label: "Token",
                     error: refused
                       ? "Enter a fine-grained token. It starts with github_pat_."
-                      : undefined,
+                      : state._tag === "Failed"
+                        ? state.message
+                        : undefined,
                     element: h.input.ref(tokenInput).attrs({
                       type: "password",
                       autocomplete: "off",
@@ -117,7 +126,9 @@ export const TokenForm = Html.component({
                   }),
                 ),
                 h.div.class("flex flex-wrap items-center justify-between gap-3").children(
-                  SaveStatus(h, { state: saving ? SaveState.Idle() : state }),
+                  SaveStatus(h, {
+                    state: state._tag === "Saved" ? state : SaveState.Idle(),
+                  }),
                   Button(h, {
                     tone: "primary",
                     type: "submit",

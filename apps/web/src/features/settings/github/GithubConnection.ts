@@ -64,7 +64,7 @@ export const GithubConnection = Html.component({
             SettingsRow(h, {
               title: `This token can't read ${plural(unreadable.length, "repository", "repositories")}`,
               description:
-                "Give it access on GitHub to include them. Machines still show the pull requests they find.",
+                "Give the token access on GitHub. Until then, only machines can find pull requests there.",
               children: [
                 ShortList(h, {
                   key: "unreadable",
@@ -81,7 +81,7 @@ export const GithubConnection = Html.component({
             h.p
               .class("px-5 py-4 text-sm text-ink-muted")
               .children(
-                `From ${plural(onlyOwn, "public repository", "public repositories")} where ${login} isn't a collaborator, the hub adds only pull requests ${login} opened.`,
+                `From ${plural(onlyOwn, "public repository", "public repositories")} where ${login} has read-only access, the hub adds only pull requests ${login} opened.`,
               ),
         ],
       }),
