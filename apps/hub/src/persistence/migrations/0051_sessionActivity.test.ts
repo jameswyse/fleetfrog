@@ -30,7 +30,7 @@ const events = Array.make(
 );
 
 const upgrade = upgradedTestDatabase(
-  "0049_sessionActivity",
+  "0051_sessionActivity",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)

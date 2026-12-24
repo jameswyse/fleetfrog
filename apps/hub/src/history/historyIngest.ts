@@ -27,6 +27,7 @@ import { lockHistory } from "./lockHistory.ts";
 import { matchSession, matchSessions } from "./matchSessions.ts";
 import { receiptKeys } from "./receiptSources.ts";
 import { hubSessionId } from "./recordingId.ts";
+import { SearchIndexer } from "./searchIndexer.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 import { usageFormats } from "./usageFormats.ts";
@@ -417,6 +418,10 @@ function acceptable(batch: HistoryBatch) {
   );
 }
 
+function textBytes({ pieces }: HistoryBatch) {
+  return pieces.reduce((bytes, piece) => bytes + Buffer.byteLength(piece), 0);
+}
+
 function recordOutcome(reply: HistoryReply | HistoryPositions | HistoryActivityReply) {
   return reply._tag === "Position" || reply._tag === "Positions"
     ? Effect.void
@@ -439,6 +444,7 @@ export class HistoryIngest extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const auth = yield* AuthSettingsStore;
+      const indexer = yield* SearchIndexer;
       const permits = yield* Semaphore.make(2);
 
       const transact = <A, E>(
@@ -474,7 +480,13 @@ export class HistoryIngest extends Context.Service<
               onExcessProperty: "error",
             })(payload).pipe(Effect.mapError(() => held));
 
-            return acceptable(batch) ? yield* transact(append(machine, batch)) : held;
+            if (!acceptable(batch)) {
+              return held;
+            }
+
+            return yield* transact(append(machine, batch)).pipe(
+              Effect.tap(() => indexer.textAdded(textBytes(batch))),
+            );
           },
           Effect.catchTag("Held", () => Effect.succeed(held)),
           Effect.catchTag(["SqlError", "SchemaError"], (error) =>
@@ -508,5 +520,5 @@ export class HistoryIngest extends Context.Service<
         ),
       });
     }),
-  );
+  ).pipe(Layer.provide(SearchIndexer.layer));
 }
