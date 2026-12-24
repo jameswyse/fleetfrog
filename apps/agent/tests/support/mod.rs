@@ -70,6 +70,7 @@ pub struct State {
     pub positions_answers: VecDeque<Answer>,
     pub batch_answers: VecDeque<Option<Answer>>,
     pub connections: usize,
+    pub bytes_per_second: Option<u64>,
     pub configuration: Value,
 }
 
@@ -430,6 +431,10 @@ async fn serve(
         let Some(Ok(Message::Text(text))) = frame else {
             return;
         };
+        let speed = state.lock().unwrap().bytes_per_second;
+        if let Some(speed) = speed {
+            tokio::time::sleep(Duration::from_millis(text.len() as u64 * 1000 / speed)).await;
+        }
         let request: Value = serde_json::from_str(&text).unwrap();
         let reply = match request["_tag"].as_str().unwrap() {
             "Ping" => json!({"_tag":"Pong"}),

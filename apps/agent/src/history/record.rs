@@ -20,6 +20,15 @@ pub struct Entry {
     modified: i64,
     inode: u64,
     pub end: Checkpoint,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    sent: Option<Box<Checkpoint>>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    unchecked: bool,
+}
+
+pub struct Scan {
+    pub end: Checkpoint,
+    pub continued: bool,
 }
 
 #[derive(Serialize, Deserialize, PartialEq, Eq)]
@@ -117,8 +126,15 @@ impl Record {
 
     pub fn current(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.unchanged(file)
-            .filter(|entry| entry.parser == PARSER_VERSION)
+            .filter(|entry| entry.parser == PARSER_VERSION && (file.active || !entry.unchecked))
             .map(|entry| &entry.end)
+    }
+
+    pub fn sent(&self, file: &SessionFile) -> Option<&Checkpoint> {
+        self.unchanged(file)
+            .filter(|entry| entry.parser == PARSER_VERSION)?
+            .sent
+            .as_deref()
     }
 
     pub fn can_replace(&self, file: &SessionFile, position: &HistoryPosition) -> bool {
@@ -134,7 +150,19 @@ impl Record {
         }
     }
 
-    pub fn acknowledge(&mut self, file: &SessionFile, position: &HistoryPosition) {
+    pub fn acknowledge(
+        &mut self,
+        file: &SessionFile,
+        position: &HistoryPosition,
+        checkpoint: Option<Checkpoint>,
+    ) {
+        if let Some(entry) = self.files.get_mut(&file.path) {
+            if entry.end.position == *position {
+                entry.sent = None;
+            } else if let Some(checkpoint) = checkpoint {
+                entry.sent = Some(Box::new(checkpoint));
+            }
+        }
         if let Some(session) = &file.grok {
             self.grok_uploads.insert(
                 recording_key(&file.key.recording),
@@ -147,14 +175,33 @@ impl Record {
         }
     }
 
-    pub fn earlier(&self, file: &SessionFile) -> Option<&Checkpoint> {
+    pub fn grown_from(&self, file: &SessionFile) -> Option<&Checkpoint> {
         self.files
             .get(&file.path)
-            .filter(|entry| entry.parser == PARSER_VERSION && entry.inode == file.inode)
+            .filter(|entry| {
+                entry.parser == PARSER_VERSION
+                    && entry.inode == file.inode
+                    && entry.size < file.size
+                    && file.active
+            })
             .map(|entry| &entry.end)
     }
 
-    pub fn insert(&mut self, file: &SessionFile, end: Checkpoint) {
+    pub fn insert(&mut self, file: &SessionFile, scan: Scan) {
+        let earlier = self
+            .files
+            .remove(&file.path)
+            .filter(|entry| entry.parser == PARSER_VERSION);
+        let sent = earlier.and_then(|entry| {
+            if entry.end == scan.end {
+                entry.sent
+            } else if scan.continued {
+                entry.sent.or(Some(Box::new(entry.end)))
+            } else {
+                None
+            }
+        });
+
         self.files.insert(
             file.path.clone(),
             Entry {
@@ -162,9 +209,15 @@ impl Record {
                 size: file.size,
                 modified: file.modified,
                 inode: file.inode,
-                end,
+                end: scan.end,
+                sent,
+                unchecked: scan.continued,
             },
         );
+    }
+
+    pub fn forget(&mut self, file: &SessionFile) {
+        self.files.remove(&file.path);
     }
 
     pub fn keep_only(&mut self, files: &[SessionFile]) {

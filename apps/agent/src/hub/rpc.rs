@@ -1,12 +1,11 @@
 //! The agent's authenticated WebSocket client. The hub is always the server: the agent sends
 //! requests, streams its `Connect` request's commands, answers each chunk with an acknowledgement
-//! so the hub sends the next, and pings every five seconds, treating a missed pong as a dropped
+//! so the hub sends the next, and pings every five seconds, treating a long silence as a dropped
 //! connection.
 
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::{SinkExt, StreamExt};
 use serde_json::{Value, json};
@@ -24,6 +23,7 @@ use super::{hub_endpoint, tls};
 use crate::http::open_stream;
 
 const PING_INTERVAL: Duration = Duration::from_secs(5);
+const SILENCE_LIMIT: Duration = Duration::from_secs(45);
 /// As long as Effect's WebSocket waits for the hub to accept the connection.
 const OPEN_TIMEOUT: Duration = Duration::from_secs(10);
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(2);
@@ -223,12 +223,12 @@ impl HubClient {
         let (outgoing, mut queued) = mpsc::unbounded_channel::<Message>();
         let state = Arc::new(Mutex::new(State::default()));
         let dropped = Cancel::new();
-        let ponged = Arc::new(AtomicBool::new(true));
+        let heard_at = Arc::new(Mutex::new(Instant::now()));
         // Pings run on their own, so a send stalled on a dead network still meets the deadline.
         let pinger = {
             let dropped = dropped.clone();
             let state = state.clone();
-            let ponged = ponged.clone();
+            let heard_at = heard_at.clone();
             let outgoing = outgoing.clone();
 
             tokio::spawn(async move {
@@ -243,8 +243,7 @@ impl HubClient {
                         _ = pings.tick() => {}
                     }
 
-                    // The previous ping went unanswered, so the connection is gone.
-                    if !ponged.swap(false, Ordering::SeqCst) {
+                    if heard_at.lock().unwrap().elapsed() >= SILENCE_LIMIT {
                         state.lock().unwrap().close();
                         dropped.cancel();
                         break;
@@ -289,6 +288,7 @@ impl HubClient {
             let dropped = dropped.clone();
             let state = state.clone();
             let outgoing = outgoing.clone();
+            let heard_at = heard_at.clone();
 
             tokio::spawn(async move {
                 loop {
@@ -296,6 +296,9 @@ impl HubClient {
                         frame = source.next() => frame,
                         _ = dropped.cancelled() => break,
                     };
+
+                    *heard_at.lock().unwrap() = Instant::now();
+
                     let text = match frame {
                         Some(Ok(Message::Text(text))) => text.to_string(),
                         Some(Ok(Message::Binary(bytes))) => {
@@ -314,11 +317,6 @@ impl HubClient {
                     };
 
                     for message in messages {
-                        if message.get("_tag").and_then(Value::as_str) == Some("Pong") {
-                            ponged.store(true, Ordering::SeqCst);
-                            continue;
-                        }
-
                         let reply = state.lock().unwrap().receive(&message);
 
                         if let Some(reply) = reply {
@@ -425,6 +423,35 @@ impl HubClient {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn a_hub_that_answers_slowly_keeps_its_connection() {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let config = AgentConfig {
+            agent_url: format!("ws://{}", listener.local_addr().unwrap()),
+            machine_id: "test".into(),
+            token: "test".into(),
+            certificate_pem: None,
+        };
+        let hub = tokio::spawn(async move {
+            let (tcp, _) = listener.accept().await.unwrap();
+            let mut socket = tokio_tungstenite::accept_async(tcp).await.unwrap();
+            let request = socket.next().await.unwrap().unwrap().into_text().unwrap();
+            let request: Value = serde_json::from_str(&request).unwrap();
+
+            tokio::time::sleep(PING_INTERVAL * 5 / 2).await;
+
+            let reply = json!({"_tag":"Exit","requestId":request["id"],"exit":{"_tag":"Success"}});
+            socket.send(Message::text(reply.to_string())).await.unwrap();
+            while let Some(Ok(_)) = socket.next().await {}
+        });
+        let client = HubClient::connect(&config).await.unwrap();
+
+        client.call(AgentRequest::Heartbeat(())).await.unwrap();
+        assert!(!client.dropped.is_cancelled());
+        client.close().await;
+        hub.await.unwrap();
+    }
 
     #[tokio::test]
     async fn retries_only_the_report_when_storage_recovers() {
