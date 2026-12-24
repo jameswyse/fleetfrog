@@ -44,10 +44,10 @@ export class BackupStore extends Context.Service<
   BackupStore,
   {
     readonly settings: SubscriptionRef.SubscriptionRef<StoredBackups | null>;
-    readonly save: <R>(
+    readonly save: <E, R>(
       next: StoredBackups | null,
-      recordChange: (previous: StoredBackups | null) => Effect.Effect<void, StorageError, R>,
-    ) => Effect.Effect<void, StorageError, R>;
+      recordChange: (previous: StoredBackups | null) => Effect.Effect<void, E, R>,
+    ) => Effect.Effect<void, E | StorageError, R>;
     readonly runs: Effect.Effect<ReadonlyArray<BackupRun>, StorageError>;
     readonly start: (key: string, at: DateTime.Utc) => Effect.Effect<void, StorageError>;
     readonly finish: (key: string, bytes: number) => Effect.Effect<void, StorageError>;
@@ -68,9 +68,9 @@ export class BackupStore extends Context.Service<
       const settings = yield* SubscriptionRef.make(yield* read);
 
       const save = Effect.fn("BackupStore.save")(
-        <R>(
+        <E, R>(
           next: StoredBackups | null,
-          recordChange: (previous: StoredBackups | null) => Effect.Effect<void, StorageError, R>,
+          recordChange: (previous: StoredBackups | null) => Effect.Effect<void, E, R>,
         ) =>
           SubscriptionRef.updateEffect(settings, () =>
             Effect.gen(function* () {
@@ -102,7 +102,7 @@ export class BackupStore extends Context.Service<
         }),
         finish: Effect.fn("BackupStore.finish")(function* (key, bytes) {
           yield* sql`update backup_runs
-            set ended_at=clock_timestamp(),bytes=${bytes},may_have_upload=false where key=${key}`;
+            set ended_at=clock_timestamp(),bytes=${bytes} where key=${key}`;
           yield* sql`delete from backup_runs where key<>${key} and not may_have_upload`;
         }),
         fail: Effect.fn("BackupStore.fail")(function* (key, reason) {

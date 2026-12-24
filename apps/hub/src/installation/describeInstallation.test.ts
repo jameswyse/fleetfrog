@@ -20,7 +20,11 @@ test(
           ('c','gardener','c','Visitor','read','{orchard}',true),
           ('d','gardener','d','Watcher','read','{orchard,pond}',false)`;
 
-      const described = yield* describeInstallation({ takenAt: yield* DateTime.now, migration: 1 });
+      const described = yield* describeInstallation(
+        { takenAt: yield* DateTime.now, migration: 1 },
+        { replaced: false },
+      );
+
       const [, clients = ""] = described.split("Settings › Clients)\n");
 
       assert.deepEqual(clients.split("\n\n", 1).join("").split("\n"), [

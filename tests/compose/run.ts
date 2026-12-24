@@ -173,7 +173,8 @@ await step("A restore replaced nothing until it was told to", async () => {
   query(restored, "drop schema hub, runner cascade");
   assert.match(refusal(), /already holds a Library/);
 
-  restored.compose(["run", "--rm", "-T", "hub", ...restore, "--replace"], fromBucket);
+  const replacing = ["run", "--rm", "-T", "hub", ...restore, "--replace"];
+  assert.match(restored.compose(replacing, fromBucket).toString(), /keeps only the last 1 backup /);
   await restored.start();
   await checkOrchard(restored, { ...orchard, cookie: await recoverOwner(restored) }, 3);
 });

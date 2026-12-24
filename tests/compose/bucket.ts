@@ -13,6 +13,9 @@ const bucket = "orchard";
 const root = `/storage/${bucket}`;
 const ballast = "/data/library/items/ballast";
 
+const outcomeOf = ({ finished, failed }: Pick<BackupStatus, "finished" | "failed">) =>
+  JSON.stringify([finished?.at.epochMilliseconds, failed?.at.epochMilliseconds]);
+
 export function startStorage(hub: Installation, { cookie }: Orchard) {
   const inStorage = (script: string) => hub.compose(["exec", "-T", "storage", "sh", "-c", script]);
 
@@ -37,12 +40,9 @@ export function startStorage(hub: Installation, { cookie }: Orchard) {
 
   const backUpNow = () => withDashboard(hub.url, (client) => client.BackUpNow(), { cookie });
 
-  const finishedAfter = async (previous: BackupStatus["finished"]) => {
+  const finishedAfter = async (previous: string) => {
     const { failed } = await until(
-      ({ running, finished, failed: failure }) =>
-        running === null &&
-        (failure !== null ||
-          (finished !== null && finished.at.epochMilliseconds !== previous?.at.epochMilliseconds)),
+      (status) => status.running === null && outcomeOf(status) !== previous,
     );
 
     assert.equal(failed, null);
@@ -68,13 +68,12 @@ export function startStorage(hub: Installation, { cookie }: Orchard) {
         { cookie },
       );
 
-      await finishedAfter(null);
+      await finishedAfter(outcomeOf({ finished: null, failed: null }));
     },
     backUpAgain: async () => {
-      const { finished } = await until(({ next }) => next !== null);
+      const before = await until(({ running, next }) => running === null && next !== null);
       await backUpNow();
-      await until(({ running }) => running !== null);
-      await finishedAfter(finished);
+      await finishedAfter(outcomeOf(before));
     },
     growLibrary: () => {
       const inHub = (script: string) => hub.compose(["exec", "-T", "hub", "sh", "-c", script]);

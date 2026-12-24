@@ -17,7 +17,7 @@ const decodeTotals = Schema.decodeUnknownEffect(Schema.Tuple([Totals]));
 const decodeList = Schema.decodeUnknownEffect(Schema.Array(Listed));
 
 const decodeBucket = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ bucket: Schema.NullOr(Schema.String) })),
+  Schema.Array(Schema.Struct({ bucket: Schema.String, keep: Schema.Int })),
 );
 
 const count = (total: number, one: string, many: string) =>
@@ -50,7 +50,10 @@ function list(heading: string, entries: ReadonlyArray<typeof Listed.Type>) {
   ].join("\n");
 }
 
-export const describeInstallation = Effect.fnUntraced(function* (details: BackupDetails) {
+export const describeInstallation = Effect.fnUntraced(function* (
+  details: BackupDetails,
+  { replaced }: { readonly replaced: boolean },
+) {
   const sql = yield* SqlClient.SqlClient;
   const now = yield* DateTime.now;
 
@@ -81,8 +84,9 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
     Effect.flatMap(decodeList),
   );
 
-  const [backups] = yield* sql`select (to_jsonb(s)->>'backup_json')::jsonb->>'bucket' as bucket
-    from settings s where id=1`.pipe(Effect.flatMap(decodeBucket));
+  const [backups] = yield* sql`select stored->>'bucket' as bucket, (stored->>'keep')::int as keep
+    from (select (to_jsonb(s)->>'backup_json')::jsonb as stored from settings s where id=1) s
+    where stored is not null`.pipe(Effect.flatMap(decodeBucket));
 
   return Array.make(
     `Restored the backup from ${describeTime(details.takenAt)}, ${age(details, now)} ago, with ${count(totals.projects, "project", "projects")}, ${count(totals.sessions, "session", "sessions")} and ${count(totals.items, "Library item", "Library items")}.`,
@@ -90,9 +94,14 @@ export const describeInstallation = Effect.fnUntraced(function* (details: Backup
     list("Machines (Fleet)", machines),
     list("Clients (each person removes their own in Settings › Clients)", clients),
     "If the original hub kept running after that, compare these lists with what you've removed or restricted since. If someone or something has access again that shouldn't, or a password has changed, make the hub private before you start it. https://github.com/jameswyse/fleetfrog/blob/main/docs/backups.md#restore says how. Sessions deleted since then can also return, including from your machines, so delete them again.",
-    ...(backups?.bucket
+    ...(backups
       ? [
-          `This installation backs up to the bucket ${backups.bucket} from the moment it starts, under names of its own. If it's only a copy, turn that off in Settings › Backups.`,
+          `This installation backs up to the bucket ${backups.bucket} from the moment it starts. If it's only a copy, turn that off in Settings › Backups.`,
+          ...(replaced
+            ? [
+                `It keeps only the last ${count(backups.keep, "backup", "backups")} it made there. If the bucket has newer ones that you may still need, copy them before you start the hub.`,
+              ]
+            : []),
         ]
       : []),
     "Start the hub with docker compose up -d --wait. Everyone has to sign in again.",

@@ -14,12 +14,12 @@ test("only this installation's oldest backups in this folder expire", () => {
   );
 
   assert(first && second && third);
-  assert.equal(first, `garden/fleetfrog-${installation}-20261220T030512Z.tar`);
+  assert.equal(first, `garden/fleetfrog-${installation}-20261220T030512250Z.tar`);
 
   const others = [
-    `garden/fleetfrog-${randomUUID()}-20250101T000000Z.tar`,
+    `garden/fleetfrog-${randomUUID()}-20250101T000000000Z.tar`,
     `garden/fleetfrog-${installation}-notes.tar`,
-    `fleetfrog-${installation}-20250101T000000Z.tar`,
+    `fleetfrog-${installation}-20250101T000000000Z.tar`,
     "garden/seeds.txt",
   ];
 

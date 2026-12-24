@@ -16,7 +16,7 @@ Keep the file on another machine, with copies of `compose.yaml` and `.env`. It h
 
 An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there when you save the settings, then every day.
 
-Use an access key that can read, write, list and delete objects in that bucket and nothing else. Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
+Use an access key that can read, write, list and delete objects in that bucket, and nothing in any other. On AWS, it also needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. If several installations share a bucket, give each its own folder. Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
 
 ## Restore
 
@@ -46,13 +46,13 @@ Everyone has to sign in again. Your machines reconnect by themselves if the addr
 
 ### Restore from a bucket
 
-Download the newest file from the bucket and use it as `fleetfrog.tar` in the steps above. To restore without saving it first, pipe it in, such as with the AWS CLI:
+Download the newest file from the installation's folder in the bucket and use it as `fleetfrog.tar` in the steps above. To restore without saving it first, pipe it in, such as with the AWS CLI:
 
 ```sh
 aws s3 cp --endpoint-url https://s3.example.com s3://<bucket>/<file> - | docker compose run --rm -T hub fleetfrog-hub restore
 ```
 
-The new installation also backs up to that bucket. It never deletes the original's backups, so delete those yourself when you no longer need them.
+The new installation also backs up to that folder, with a different ID in its file names. It never deletes the original's backups, so delete those yourself when you no longer need them.
 
 ### Restore over an existing installation
 
@@ -63,7 +63,7 @@ docker compose stop hub
 docker compose run --rm -T hub fleetfrog-hub restore --replace < fleetfrog.tar
 ```
 
-Check the list it prints, as in step 3 of [Restore](#restore), then start the hub:
+Check the list it prints, as in step 3 of [Restore](#restore). If it backs up to a bucket, it keeps deleting the oldest backups there, so copy any you still need first. Then start the hub:
 
 ```sh
 docker compose up -d --wait

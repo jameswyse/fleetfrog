@@ -1,5 +1,5 @@
 import { NodeHttpClient } from "@effect/platform-node";
-import { DateTime, Effect, Option, Stream } from "effect";
+import { DateTime, Effect, Fiber, Option, Stream } from "effect";
 import { assert, test } from "ubqtest";
 
 import { BackupField, type BackupInput } from "@fleetfrog/protocol/domain/backup";
@@ -8,12 +8,13 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { installation } from "../client/testInstallation.ts";
 import { openBucket } from "./bucket.ts";
-import { testStorage } from "./testStorage.ts";
+import { testStorage, unreliableRoute } from "./testStorage.ts";
 
 const setup = Effect.gen(function* () {
   const hub = yield* installation;
   const { location, keys, unfinishedUploads } = yield* testStorage();
-  const { endpoint, region, bucket, accessKeyId, secretAccessKey } = location;
+  const { region, bucket, accessKeyId, secretAccessKey } = location;
+  const { endpoint, holdNextRequest } = yield* unreliableRoute(location.endpoint);
   const headers = { cookie: yield* hub.signIn("owner") };
 
   const settings = {
@@ -35,7 +36,17 @@ const setup = Effect.gen(function* () {
   const save = (changes: Partial<BackupInput> = {}) =>
     hub.dashboard.SetBackups({ settings: { ...settings, ...changes } }, { headers });
 
-  return { ...hub, headers, settings, location, keys, unfinishedUploads, status, save };
+  return {
+    ...hub,
+    headers,
+    settings,
+    location,
+    keys,
+    unfinishedUploads,
+    holdNextRequest,
+    status,
+    save,
+  };
 });
 
 test(
@@ -75,6 +86,54 @@ test(
         ],
       );
       assert(!JSON.stringify(entries).includes(secretAccessKey));
+    }),
+  ),
+);
+
+test(
+  "turning backups off while other settings are being checked keeps them off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, headers, holdNextRequest, save, status } = yield* setup;
+      yield* save();
+
+      const held = yield* Effect.forkChild(holdNextRequest, { startImmediately: true });
+      const saving = yield* Effect.forkChild(Effect.flip(save({ secretAccessKey: null, keep: 3 })));
+      const forward = yield* Fiber.join(held);
+      yield* dashboard.TurnOffBackups(undefined, { headers });
+      forward();
+
+      assert.equal((yield* Fiber.join(saving))._tag, "BucketRejected");
+      assert.equal((yield* status).settings, null);
+    }),
+  ),
+);
+
+test(
+  "a backup that someone asked for starts again when the settings change during it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { backups, dashboard, headers, holdNextRequest, save, sql, status } = yield* setup;
+      yield* save();
+      yield* sql`insert into backup_runs ${sql.insert({
+        key: "garden/today.tar",
+        started_at: DateTime.toDateUtc(yield* DateTime.now),
+        ended_at: DateTime.toDateUtc(yield* DateTime.now),
+        bytes: 1,
+      })}`;
+      yield* Effect.forkScoped(backups.keepBackingUp);
+      yield* status.pipe(Effect.repeat({ until: ({ next }) => next !== null }));
+
+      const held = yield* Effect.forkChild(holdNextRequest, { startImmediately: true });
+      yield* dashboard.BackUpNow(undefined, { headers });
+      yield* Fiber.join(held);
+      yield* save({ keep: 3 });
+
+      const { finished } = yield* status.pipe(
+        Effect.repeat({ until: ({ failed }) => failed !== null }),
+      );
+
+      assert.equal(finished?.bytes, 1);
     }),
   ),
 );

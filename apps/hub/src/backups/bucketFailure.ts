@@ -17,6 +17,8 @@ interface Answer {
 
 const passingStatuses = new Set([408, 429, 500, 502, 503, 504]);
 
+const passingCodes = new Set(["InternalError", "RequestTimeout", "ServiceUnavailable", "SlowDown"]);
+
 const fullCodes = new Set([
   "EntityTooLarge",
   "InsufficientCapacity",
@@ -46,7 +48,7 @@ function describeAnswer({ status, code }: Answer, { host, bucket }: BucketAddres
     case "SignatureDoesNotMatch":
       return "The secret access key doesn't match the access key ID.";
     case "AccessDenied":
-      return `${host} denied access to ${bucket}. Check the access key ID and secret, and that the key can read, write, list and delete objects in the bucket.`;
+      return `${host} denied access to ${bucket}. Check the access key ID and secret, and that the key can read, write, list and delete objects in the bucket, and list and cancel unfinished uploads.`;
     case "RequestTimeTooSkewed":
       return "The hub's clock is wrong, so the storage service refused its requests.";
     case "AuthorizationHeaderMalformed":
@@ -62,7 +64,9 @@ function describeAnswer({ status, code }: Answer, { host, bucket }: BucketAddres
 export const refused = (answer: Answer, address: BucketAddress) =>
   new BucketFailure({
     message: describeAnswer(answer, address),
-    passing: passingStatuses.has(answer.status) && !isFull(answer.code),
+    passing:
+      !isFull(answer.code) &&
+      (passingStatuses.has(answer.status) || passingCodes.has(answer.code ?? "")),
   });
 
 export const notStorage = ({ host }: BucketAddress) =>

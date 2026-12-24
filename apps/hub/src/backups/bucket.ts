@@ -178,18 +178,27 @@ export function openBucket(location: BucketLocation) {
     );
   });
 
-  const sizeOf = (key: string) =>
-    send({ method: "HEAD", key }).pipe(
-      Effect.map(({ status, headers }) =>
-        status === 200 ? Number(headers["content-length"]) : null,
-      ),
-    );
+  const sizeOf = Effect.fnUntraced(function* (key: string) {
+    const { status, headers } = yield* send({ method: "HEAD", key });
+
+    if (status === 404) {
+      return null;
+    }
+
+    if (status !== 200) {
+      return yield* refused({ status, code: status === 403 ? "AccessDenied" : null }, address);
+    }
+
+    return Number(headers["content-length"]);
+  });
 
   const check = Effect.fn("Bucket.check")(function* (key: string) {
     yield* list(key);
     yield* abandonUploads(key);
     yield* call({ method: "PUT", key, body: text.encode("FleetFrog can write here.\n") });
+    const readable = yield* sizeOf(key).pipe(Effect.result);
     yield* remove(key);
+    yield* Effect.fromResult(readable);
   });
 
   const upload = Effect.fn("Bucket.upload")(function* <E, R>({
@@ -265,7 +274,7 @@ export function openBucket(location: BucketLocation) {
       query: { uploadId },
       body: text.encode(`<CompleteMultipartUpload>${parts}</CompleteMultipartUpload>`),
       patience: "1 hour",
-    }).pipe(Effect.result);
+    }).pipe(persistently, Effect.result);
 
     const stored = yield* sizeOf(key).pipe(persistently);
 

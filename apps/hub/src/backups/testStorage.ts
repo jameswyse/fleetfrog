@@ -91,6 +91,7 @@ export const unreliableRoute = Effect.fnUntraced(function* (endpoint: string) {
   const sockets = new Set<Socket>();
   let allowance = Number.POSITIVE_INFINITY;
   let cuts = 0;
+  let onRequest: ((forward: () => void) => void) | null = null;
 
   const server = createServer((client) => {
     const upstream = connect(Number(port), hostname);
@@ -112,6 +113,13 @@ export const unreliableRoute = Effect.fnUntraced(function* (endpoint: string) {
         allowance = Number.POSITIVE_INFINITY;
         cuts += 1;
         client.destroy();
+      } else if (onRequest !== null) {
+        client.pause();
+        onRequest(() => {
+          upstream.write(chunk);
+          client.resume();
+        });
+        onRequest = null;
       } else if (!upstream.write(chunk)) {
         client.pause();
         upstream.once("drain", () => client.resume());
@@ -141,5 +149,8 @@ export const unreliableRoute = Effect.fnUntraced(function* (endpoint: string) {
       allowance = bytes;
     },
     cuts: () => cuts,
+    holdNextRequest: Effect.callback<() => void>((resume) => {
+      onRequest = (forward) => resume(Effect.succeed(forward));
+    }),
   };
 });

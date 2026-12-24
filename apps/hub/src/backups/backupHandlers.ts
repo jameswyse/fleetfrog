@@ -1,4 +1,4 @@
-import { Effect, Struct, SubscriptionRef } from "effect";
+import { Effect, Equal, Struct, SubscriptionRef } from "effect";
 
 import {
   BackupRpcs,
@@ -51,23 +51,29 @@ export const BackupHandlers = BackupRpcs.toLayer(
             .find(settings)
             .pipe(Effect.mapError(({ message }) => new BucketRejected({ message })));
 
-          if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
-            return yield* new Forbidden();
-          }
-
           return yield* store.save(
             { ...settings, addressing },
             Effect.fnUntraced(function* (previous) {
+              if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
+                return yield* new Forbidden();
+              }
+
+              if (!Equal.equals(previous, current)) {
+                return yield* new BucketRejected({
+                  message:
+                    "The backup settings changed while the bucket was checked. Review them and save again.",
+                });
+              }
+
               const fields = Struct.keys(BackupSettings.fields).filter(
-                (field) => settings[field] !== (previous?.[field] ?? null),
+                (field) => settings[field] !== (current?.[field] ?? null),
               );
 
-              if (fields.length > 0) {
-                yield* audit.record(
-                  { _tag: "BackupSettingsChanged", fields },
-                  yield* dashboardActor,
-                );
-              }
+              const actor = yield* dashboardActor;
+
+              return yield* fields.length === 0
+                ? Effect.void
+                : audit.record({ _tag: "BackupSettingsChanged", fields }, actor);
             }),
           );
         }).pipe(rpcStorage),

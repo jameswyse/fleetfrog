@@ -21,6 +21,11 @@ const next = (now: string, ...runs: ReadonlyArray<ReturnType<typeof run>>) =>
 const isDue = (now: string, ...runs: ReadonlyArray<ReturnType<typeof run>>) =>
   DateTime.isLessThanOrEqualTo(nextBackup(schedule, runs, at(now)), at(now));
 
+const inSydney = (now: string, startedAt: string) =>
+  DateTime.formatIso(
+    nextBackup({ hour: 2, timeZone: "Australia/Sydney" }, [run(startedAt, "finished")], at(now)),
+  );
+
 const yesterday = run("2026-12-22T17:00:00Z", "finished");
 const today = run("2026-12-23T17:00:05Z", "finished");
 
@@ -46,12 +51,14 @@ test("a failed backup runs again an hour later, up to three times each day", () 
   assert(isDue("2026-12-24T17:00:00Z", third, second, first));
 });
 
-test("the chosen hour follows daylight saving, even on the day the clocks skip it", () => {
-  const inSydney = (now: string, startedAt: string) =>
-    DateTime.formatIso(
-      nextBackup({ hour: 2, timeZone: "Australia/Sydney" }, [run(startedAt, "finished")], at(now)),
-    );
+test("a run dated ahead of the hub's clock doesn't hold up the next backup", () => {
+  const ahead = run("2027-02-01T17:00:00Z", "finished");
 
+  assert(isDue("2026-12-23T18:00:00Z", ahead, yesterday));
+  assert.equal(next("2026-12-23T18:00:00Z", ahead, today), "2026-12-24T17:00:00.000Z");
+});
+
+test("the chosen hour follows daylight saving, even on the day the clocks skip it", () => {
   assert.equal(
     inSydney("2026-10-02T17:00:00Z", "2026-10-02T16:00:01Z"),
     "2026-10-03T16:00:00.000Z",
@@ -64,4 +71,12 @@ test("the chosen hour follows daylight saving, even on the day the clocks skip i
     inSydney("2026-04-04T17:00:00Z", "2026-04-04T16:00:01Z"),
     "2026-04-05T16:00:00.000Z",
   );
+});
+
+test("an hour that happens twice as the clocks go back has one backup", () => {
+  const startedAt = "2026-04-04T15:00:01Z";
+
+  for (const now of ["2026-04-04T15:30:00Z", "2026-04-04T16:30:00Z", "2026-04-05T03:00:00Z"]) {
+    assert.equal(inSydney(now, startedAt), "2026-04-05T16:00:00.000Z");
+  }
 });

@@ -7,12 +7,21 @@ import type { BackupRun } from "./backupStore.ts";
 const attemptsEach = 3;
 const hoursBetweenAttempts = 1;
 
-const scheduledOn = ({ hour, timeZone }: BackupSchedule, moment: DateTime.Utc, daysLater: number) =>
-  DateTime.makeZonedUnsafe(moment, { timeZone }).pipe(
+const scheduledOn = (
+  { hour, timeZone }: BackupSchedule,
+  moment: DateTime.Utc,
+  daysLater: number,
+) => {
+  const { year, month, day } = DateTime.makeZonedUnsafe(moment, { timeZone }).pipe(
     DateTime.add({ days: daysLater }),
-    DateTime.setParts({ hour, minute: 0, second: 0, millisecond: 0 }),
-    DateTime.toUtc,
+    DateTime.toParts,
   );
+
+  return DateTime.makeZonedUnsafe(
+    { year, month, day, hour },
+    { timeZone, adjustForTimeZone: true },
+  ).pipe(DateTime.toUtc);
+};
 
 export function nextBackup(
   schedule: BackupSchedule,
@@ -24,7 +33,10 @@ export function nextBackup(
   const latest = isPast ? today : scheduledOn(schedule, now, -1);
   const upcoming = isPast ? scheduledOn(schedule, now, 1) : today;
 
-  const since = runs.filter(({ startedAt }) => DateTime.isGreaterThanOrEqualTo(startedAt, latest));
+  const since = runs.filter(({ startedAt }) =>
+    DateTime.between(startedAt, { minimum: latest, maximum: now }),
+  );
+
   const [newest] = since;
 
   if (newest === undefined) {

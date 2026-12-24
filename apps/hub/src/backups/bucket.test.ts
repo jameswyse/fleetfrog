@@ -1,7 +1,8 @@
 import { randomBytes } from "node:crypto";
 
 import { NodeHttpClient } from "@effect/platform-node";
-import { Effect, Stream } from "effect";
+import { Effect, Option, Stream } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -29,6 +30,21 @@ const upload = {
 
 const overHttp = Effect.provide(NodeHttpClient.layerNodeHttp);
 
+const answering =
+  (replyTo: (method: string, url: URL) => Response | null) =>
+  <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.updateService(
+      effect,
+      HttpClient.HttpClient,
+      HttpClient.transform((response, request) => {
+        const reply = replyTo(request.method, Option.getOrThrow(HttpClientRequest.toUrl(request)));
+
+        return reply === null
+          ? response
+          : Effect.succeed(HttpClientResponse.fromWeb(request, reply));
+      }),
+    );
+
 test(
   "a large upload arrives whole, even when the connection drops in the middle of a part",
   liveEffect(() =>
@@ -54,6 +70,55 @@ test(
       assert.equal(sent, contents.byteLength);
       assert.deepEqual(progress, [16 * mebibyte, 32 * mebibyte, 40 * mebibyte]);
       assert(contents.equals((yield* storage.read(upload.key)) ?? new Uint8Array()));
+    }).pipe(overHttp),
+  ),
+);
+
+test(
+  "a finished upload stays when the storage has trouble answering about it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const storage = yield* testStorage();
+
+      const troubles = [
+        new Response("<Error><Code>InternalError</Code></Error>"),
+        new Response("<Error><Code>SlowDown</Code></Error>", { status: 503 }),
+      ];
+
+      const missing = [new Response("", { status: 503 })];
+
+      const sent = yield* openBucket(storage.location)
+        .upload(upload)
+        .pipe(
+          answering((method, { searchParams }) =>
+            method === "HEAD"
+              ? (missing.pop() ?? null)
+              : method === "POST" && searchParams.has("uploadId")
+                ? (troubles.pop() ?? null)
+                : null,
+          ),
+        );
+
+      assert.deepEqual([troubles, missing], [[], []]);
+      assert.equal(sent, contents.byteLength);
+      assert(contents.equals((yield* storage.read(upload.key)) ?? new Uint8Array()));
+    }).pipe(overHttp),
+  ),
+);
+
+test(
+  "a key that can't read is refused before any backup",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { location, keys } = yield* testStorage();
+
+      const failure = yield* findBucket(location, "check").pipe(
+        answering((method) => (method === "HEAD" ? new Response("", { status: 403 }) : null)),
+        Effect.flip,
+      );
+
+      assert.match(failure.message, /denied access to .*the key can read/);
+      assert.deepEqual(yield* keys, []);
     }).pipe(overHttp),
   ),
 );

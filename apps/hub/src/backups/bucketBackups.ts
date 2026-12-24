@@ -253,7 +253,12 @@ export class BucketBackups extends Context.Service<
           Effect.onInterrupt(() =>
             bucket
               .abandonUploads(key)
-              .pipe(Effect.timeout("10 seconds"), Effect.andThen(store.forget(key)), Effect.ignore),
+              .pipe(
+                Effect.timeout("10 seconds"),
+                Effect.andThen(store.forget(key)),
+                Effect.ignore,
+                Effect.andThen(Queue.offer(requests, undefined)),
+              ),
           ),
           Effect.exit,
         );
