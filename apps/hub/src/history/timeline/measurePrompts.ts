@@ -26,7 +26,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
   const { prompts, runs, responses, reported, isSettled } = yield* placeFamily(reader, session);
   const activity = yield* readActivity(owner, runs);
 
-  const workedItself = (run: Run) => reported.has(run) || activity.get(run)?.worked === true;
+  const workedItself = (run: Run) => reported.has(run) || activity.get(run)?.acted === true;
   const working = runsWithWork(runs, workedItself);
 
   const position = new Map(runs.map((run, index) => [run, index]));
@@ -53,7 +53,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
         tokens: (responsesOf.get(run) ?? []).reduce(addTokens, null),
         usageIncluded:
           responsesDuring.get(run)?.every(({ key }) => countedKeys.has(key)) ??
-          activity.get(run)?.worked !== true,
+          activity.get(run)?.acted !== true,
       };
     },
     (host, run) => ({

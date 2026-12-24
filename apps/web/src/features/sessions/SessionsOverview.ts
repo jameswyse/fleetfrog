@@ -74,6 +74,7 @@ const OpenMenu = Schema.Literals(["filter", "view"]);
 const Events = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
   Narrowed: { search: SessionsPatch },
+  Held: { held: Schema.NullOr(HeldRows) },
 });
 
 const Message = UiSchema.TaggedEnum({
@@ -113,6 +114,24 @@ const orders = [
 
 const narrowTo = (search: typeof SessionsPatch.Type) => Events.Narrowed({ search });
 
+function listing({
+  props,
+  queries,
+}: {
+  readonly props: Parameters<typeof settled>[0];
+  readonly queries: Parameters<typeof listArgs>[1] & {
+    readonly typed: Parameters<typeof settled>[1];
+  };
+}) {
+  return listArgs(settled(props, queries.typed), queries);
+}
+
+const loadedList = (
+  overview: Parameters<typeof listing>[0] & {
+    readonly queries: { readonly sessions: Parameters<typeof loadedRows>[1] };
+  },
+) => loadedRows(listing(overview), overview.queries.sessions);
+
 export const SessionsOverview = Html.component({
   name: "SessionsOverview",
   props: Schema.Struct({
@@ -146,7 +165,7 @@ export const SessionsOverview = Html.component({
     },
     sessions: {
       query: ListSessions,
-      args: ({ props, queries }) => listArgs(settled(props, queries.typed), queries),
+      args: listing,
       onChange: (result) =>
         AsyncResult.isSuccess(result) && !result.waiting
           ? Message.Read({ refused: isNextRefused(result.value) })
@@ -199,12 +218,24 @@ export const SessionsOverview = Html.component({
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
       RequestedMore: ($) => $.loadMore("sessions"),
-      Read: ($, { refused }) =>
-        $.evolve({ refused, held: (held) => keepHeld(held, loadedRows($)) }),
+      Read: ($, { refused }) => {
+        const held = keepHeld($.model.held, loadedList($));
+
+        return $.evolve({ refused, held }).emit(Events.Held({ held }));
+      },
       Refined: ($) => $.evolve({ refined: true }),
-      RequestedLatest: ($) =>
-        $.evolve({ held: loadedRows($) }).run(HtmlCommand.focus(firstDay, () => Component.noop)),
-      Returned: ($) => $.evolve({ held: loadedRows($) }),
+      RequestedLatest: ($) => {
+        const held = loadedList($);
+
+        return $.evolve({ held })
+          .emit(Events.Held({ held }))
+          .run(HtmlCommand.focus(firstDay, () => Component.noop));
+      },
+      Returned: ($) => {
+        const held = loadedList($);
+
+        return $.evolve({ held }).emit(Events.Held({ held }));
+      },
       Retried: ($) => $.run(refreshSessions.make({})),
     },
     subscriptions: ({ props }) => [
@@ -343,14 +374,15 @@ export const SessionsOverview = Html.component({
               }),
             ],
             grouping: [
-              h.div.class(menuRow).children(
-                h.span.attr("aria-hidden", "true").children(nestLabel),
-                Switch(h, {
-                  label: nestLabel,
-                  checked: view.nested,
-                  onToggle: (nested) => Message.ChangedView({ view: { ...view, nested } }),
-                }),
-              ),
+              !searchable &&
+                h.div.class(menuRow).children(
+                  h.span.attr("aria-hidden", "true").children(nestLabel),
+                  Switch(h, {
+                    label: nestLabel,
+                    checked: view.nested,
+                    onToggle: (nested) => Message.ChangedView({ view: { ...view, nested } }),
+                  }),
+                ),
             ],
             open: menu === "view",
             onOpenChange: toggleMenu("view"),

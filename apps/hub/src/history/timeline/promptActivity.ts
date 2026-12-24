@@ -13,10 +13,17 @@ type RunEvents = Pick<Run, "session" | "from" | "to">;
 export interface PromptActivity {
   readonly at: number | null;
   readonly worked: boolean;
+  readonly acted: boolean;
 }
 
 const decodeActivity = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ at: Schema.NullOr(Schema.String), worked: Schema.Boolean })),
+  Schema.Array(
+    Schema.Struct({
+      at: Schema.NullOr(Schema.String),
+      worked: Schema.Boolean,
+      acted: Schema.Boolean,
+    }),
+  ),
 );
 
 export const readActivity = Effect.fnUntraced(function* <Placed extends RunEvents>(
@@ -26,13 +33,14 @@ export const readActivity = Effect.fnUntraced(function* <Placed extends RunEvent
   const sql = yield* SqlClient.SqlClient;
   const spans = JSON.stringify(runs.map(({ session, from, to }) => ({ session, from, to })));
 
-  const activity = yield* sql`select a.at,a.worked
+  const activity = yield* sql`select a.at,a.worked,a.acted
     from jsonb_array_elements(${spans}::jsonb) with ordinality r(span,position)
     left join retained_history_sessions s
       on s.owner=${owner} and s.session=(r.span->>'session')::uuid
     cross join lateral (
       select max(at) filter (where at like '____-__-__T__:__:__%Z') as at,
-        coalesce(bool_or(kind<>'result'),false) as worked
+        coalesce(bool_or(kind<>'result'),false) as worked,
+        coalesce(bool_or(kind in ('assistant','call')),false) as acted
       from (
         select e.kind,e.details::json->>'at' as at from history_events e
         where e.owner=s.owner and e.session=s.session
@@ -43,9 +51,9 @@ export const readActivity = Effect.fnUntraced(function* <Placed extends RunEvent
     ) a order by r.position`.pipe(Effect.flatMap(decodeActivity));
 
   return new Map(
-    Array.zip(runs, activity).map(([run, { at, worked }]): [Placed, PromptActivity] => [
+    Array.zip(runs, activity).map(([run, { at, ...did }]): [Placed, PromptActivity] => [
       run,
-      { at: eventTime(at), worked },
+      { at: eventTime(at), ...did },
     ]),
   );
 });

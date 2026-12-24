@@ -17,6 +17,36 @@ export const sessionActivityOrder = Effect.gen(function* () {
       subagent,parent,folder,repository,started_at,active_at,prompts,title,reply,claude_collector,
       usage_unresolved,sender,starter,copy_of,unshared,unplaced_fork_of,fork_seen_at,worked
     from history_sessions where not purged`;
+  yield* sql`create or replace function clear_session_metadata() returns trigger language plpgsql as $$
+  begin
+    new.assigned_project := null;
+    new.previous_projects := '{}';
+    new.usage_unresolved := false;
+    new.source_tool := null;
+    new.source_session := null;
+    new.claude_collector := null;
+    new.subagent := null;
+    new.parent := null;
+    new.fork_seen_at := null;
+    new.copy_of := null;
+    new.unshared := '{}';
+    new.compared_events := 0;
+    new.unplaced_fork_of := null;
+    new.sender := null;
+    new.started_by := null;
+    new.responded_at := null;
+    new.read_events := 0;
+    new.folder := null;
+    new.repository := null;
+    new.started_at := null;
+    new.active_at := null;
+    new.prompts := 0;
+    new.title := null;
+    new.reply := null;
+    new.worked := 0;
+    return new;
+  end
+  $$`;
   yield* sql`update history_sessions set read_events=0`;
 
   const hidden = (preferences: string) =>

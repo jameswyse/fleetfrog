@@ -10,11 +10,14 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { openPage } from "./openSessionsPage.ts";
 import { lidSession, orchard, pumpCopy, pumpSession, valveSession } from "./testSessions.ts";
 
-const link = (name: RegExp) => HtmlLocator.role("link", { name });
+const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const searchBox = HtmlLocator.role("searchbox", { name: "Search messages and tools" });
 const readerSearch = HtmlLocator.role("searchbox", { name: "Search this session" });
 const list = AppRoute.Sessions();
+
+const neighbours = ({ root }: Effect.Success<ReturnType<typeof openPage>>["play"]) =>
+  root.all(link(/^(Previous|Next) session/)).map(({ attrs }) => String(attrs?.["aria-label"]));
 
 const reader = (at?: number) =>
   AppRoute.Session({ params: { session: pumpSession }, search: at === undefined ? {} : { at } });
@@ -787,10 +790,70 @@ test(
 );
 
 test(
+  "an open session's previous and next follow the list it was opened from as others carry on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list);
+      yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
+      yield* pass("30 seconds");
+
+      yield* follow(link(/Which pump/));
+      assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
+
+      yield* hub.continueAt(lidSession, "2026-09-01T06:00:00.000Z");
+      yield* pass("30 seconds");
+      yield* follow(link("Next session: Print a lid"));
+      assert.deepEqual(neighbours(play), ["Previous session: Which pump suits the orchard?"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session opened from a project keeps its previous and next while the list refreshes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(
+        AppRoute.Session({ params: { session: pumpSession }, search: { project: orchard } }),
+      );
+
+      assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
+
+      const answers = yield* hub.hold("Sessions");
+      yield* pass("30 seconds");
+      assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
+      yield* answers.release;
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "sessions are grouped by the day they were last active, or started when that's the chosen order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(list, (opening) =>
+        opening.continueAt(lidSession, "2026-09-03T03:30:00.000Z"),
+      );
+
+      const days = () =>
+        play.root
+          .all(HtmlLocator.role("region"))
+          .map((day) => Locator.textOf(day).match(/Which pump|Print a lid/g));
+
+      assert.deepEqual(days(), [["Print a lid"], ["Which pump"]]);
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
+      yield* TestHost.settle;
+      assert.deepEqual(days(), [["Which pump", "Print a lid"]]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "the view options list started sessions as rows of their own, and by when sessions started",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, hub } = yield* openPage(list);
+      const { play, hub, pass } = yield* openPage(list);
       yield* play.click(button("View options"));
       yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
       yield* TestHost.settle;
@@ -800,6 +863,11 @@ test(
       yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
       yield* TestHost.settle;
       assert.deepEqual(filtersAsked(hub.requests).at(-1), { order: "started" });
+
+      yield* play.type(searchBox, "pump");
+      yield* pass("300 millis");
+      yield* play.expect(HtmlLocator.role("radio", { name: "Started" })).toExist();
+      yield* play.expect(HtmlLocator.role("switch", { name: /Nest sessions/ })).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

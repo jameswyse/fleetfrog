@@ -34,7 +34,15 @@ import { LiveProjects } from "../projects/projectCommands.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
 import { conversationEvent, conversationTurn } from "./conversation.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
-import { listArgs, loadedPlaces, noPlaces, noText, settledText, typedArgs } from "./sessionList.ts";
+import {
+  listArgs,
+  loadedPlaces,
+  noPlaces,
+  noText,
+  savedView,
+  settledText,
+  typedArgs,
+} from "./sessionList.ts";
 import { describeCopies, SessionOptions } from "./SessionOptions.ts";
 import {
   FindInSession,
@@ -53,6 +61,7 @@ import {
   TypedText,
 } from "./sessionQueries.ts";
 import { incompleteNote, placeOf, projectLabel } from "./sessionRow.ts";
+import { HeldRows, keepHeld, loadedRows, orderedRows } from "./sessionRows.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
 import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
 import { SessionView, SessionViewSwitch, viewOf } from "./SessionViewSwitch.ts";
@@ -308,6 +317,19 @@ const refreshConversation = Command.make(
     invalidateConversation.pipe(Effect.as(readOn ? Message.ReadOn() : Component.noop)),
 );
 
+const listing = ({
+  props,
+  queries,
+}: {
+  readonly props: Omit<Parameters<typeof listArgs>[0], "route" | "project"> &
+    Parameters<typeof listRoute>[0];
+  readonly queries: Parameters<typeof listArgs>[1];
+}) =>
+  listArgs(
+    { ...props, route: props.overview, project: props.route.search.project ?? null },
+    queries,
+  );
+
 export const SessionReader = Html.component({
   name: "SessionReader",
   props: Schema.Struct({
@@ -316,6 +338,7 @@ export const SessionReader = Html.component({
     route: SessionRoute,
     overview: AppRoute.subset(["Sessions"]),
     text: SearchText,
+    held: Schema.NullOr(HeldRows),
   }),
   model: Schema.Struct({
     start: Schema.NullOr(Count),
@@ -335,15 +358,7 @@ export const SessionReader = Html.component({
     preferences: { query: CurrentPreferences, args: () => ({}) },
     sessions: {
       query: ListSessions,
-      args: ({ props, queries }) =>
-        listArgs(
-          {
-            ...props,
-            route: props.overview,
-            project: props.route.search.project ?? null,
-          },
-          queries,
-        ),
+      args: listing,
     },
     outline: {
       query: ReadOutline,
@@ -558,7 +573,7 @@ export const SessionReader = Html.component({
     ],
     view: (h, { start, listed, refused, opened, notice, text }) => {
       const { owner, purges, route, overview } = h.props;
-      const { sessions, projects } = h.queries;
+      const { sessions, projects, preferences } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
       const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
       const found = keepLoaded(h.queries.found);
@@ -642,7 +657,14 @@ export const SessionReader = Html.component({
           ? null
           : DateTime.toEpochMillis(until) - DateTime.toEpochMillis(from);
 
-      const listedSessions = AsyncResult.isSuccess(sessions) ? sessions.value.items : [];
+      const held = keepHeld(h.props.held, loadedRows(listing(h), sessions));
+
+      const { order } = held?.listing ?? savedView(preferences);
+
+      const listedSessions = AsyncResult.isSuccess(sessions)
+        ? orderedRows(held, sessions.value, order)
+        : [];
+
       const latest = session.latest ?? id;
 
       const position = listedSessions.findIndex(

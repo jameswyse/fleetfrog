@@ -107,10 +107,11 @@ export function placeOf(
   return { at: ordinal, offset, length: lengthOf(text) };
 }
 
-const minute = 60_000;
+function inMinutes(milliseconds: number) {
+  const seconds = Math.round(milliseconds / 1000);
 
-const inMinutes = (milliseconds: number) =>
-  formatDuration(milliseconds < minute ? milliseconds : milliseconds - (milliseconds % minute));
+  return formatDuration(seconds < 60 ? milliseconds : (seconds - (seconds % 60)) * 1000);
+}
 
 const excerptId = (session: string) => `match-${session}`;
 const starterId = (session: string) => `starter-${session}`;

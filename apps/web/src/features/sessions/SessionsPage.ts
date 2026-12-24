@@ -10,17 +10,23 @@ import { SessionsPatch } from "./sessionFilterMenu.ts";
 import { noText } from "./sessionList.ts";
 import { isSearchable, Purges, SearchText } from "./sessionQueries.ts";
 import { SessionReader } from "./SessionReader.ts";
+import { HeldRows } from "./sessionRows.ts";
 import { SessionsOverview, SessionsRoute } from "./SessionsOverview.ts";
 
 export const SessionsPageRoute = AppRoute.subset(["Sessions", "Session"]);
 type SessionsPageRoute = typeof SessionsPageRoute.Type;
 
-const Model = Schema.Struct({ overview: SessionsRoute, text: SearchText });
+const Model = Schema.Struct({
+  overview: SessionsRoute,
+  text: SearchText,
+  held: Schema.NullOr(HeldRows),
+});
 
 const Message = UiSchema.TaggedEnum({
   LeftOverview: { overview: SessionsRoute },
   Searched: { text: SearchText },
   Narrowed: { search: SessionsPatch },
+  Held: { held: Schema.NullOr(HeldRows) },
 });
 
 function overviewRoute({ overview }: { overview: SessionsRoute }, route: SessionsPageRoute) {
@@ -51,6 +57,7 @@ export const SessionsPage = Html.component({
     init: ({ props }) => ({
       overview: overviewRoute({ overview: AppRoute.Sessions() }, props.route),
       text: noText,
+      held: null,
     }),
     onPropsChange: ({ route }, previous) =>
       route._tag !== "Sessions" && previous.route._tag === "Sessions"
@@ -63,8 +70,9 @@ export const SessionsPage = Html.component({
         $.props.route._tag === "Sessions"
           ? $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop))
           : $.model,
+      Held: ($, { held }) => $.evolve({ held }),
     },
-    view: (h, { overview, text }) => {
+    view: (h, { overview, text, held }) => {
       const { route, owner } = h.props;
       const { purges } = h.queries;
       const count = loadedValue(purges);
@@ -95,8 +103,8 @@ export const SessionsPage = Html.component({
 
       const listed =
         route.search.project === undefined
-          ? { overview, text: isSearchable(text) ? text : noText }
-          : { overview: AppRoute.Sessions(), text: noText };
+          ? { overview, text: isSearchable(text) ? text : noText, held }
+          : { overview: AppRoute.Sessions(), text: noText, held: null };
 
       return page.children(
         SessionReader(h, {

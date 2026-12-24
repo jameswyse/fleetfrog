@@ -1378,6 +1378,42 @@ test(
 );
 
 test(
+  "a prompt interrupted after an earlier report is repeated leaves the timeline complete",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const meter = tokenMeter();
+      const spent = meter("10:00:10", "first", 1000, 100);
+
+      const { client, session } = yield* openRecording([
+        ask("10:00:00", "Check the pump"),
+        say("10:00:09", "It's dry."),
+        spent,
+        ask("10:01:00", "And the seal"),
+        { ...spent, at: time("10:01:02") },
+        ask("10:02:00", "Carry on"),
+        say("10:02:05", "It leaks."),
+        meter("10:02:06", "third", 1000, 100),
+      ]);
+
+      const { total, prompts } = yield* client("Timeline", { session, order: "time" });
+      assert.equal(total.complete, true);
+      assert.deepEqual(
+        prompts.map(({ duration }) => duration),
+        [10_000, null, 6000],
+      );
+
+      const totals = yield* client("PromptTotals", { session });
+      const { sessions } = yield* client("Sessions", {});
+      const worked = totals.reduce((sum, { ownDuration }) => sum + (ownDuration ?? 0), 0);
+      assert.deepEqual(
+        sessions.map((listed) => listed.worked),
+        [worked],
+      );
+    }),
+  ),
+);
+
+test(
   "a session's working time adds up its prompts' own time, however its events arrive",
   liveEffect(() =>
     Effect.gen(function* () {

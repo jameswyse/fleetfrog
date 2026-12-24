@@ -64,7 +64,7 @@ export const snapshot = {
   repositories: [],
 };
 
-function listed(
+export function listed(
   changes: Pick<ListedSession, "session" | "title" | "project"> & Partial<ListedSession>,
 ): ListedSession {
   return {

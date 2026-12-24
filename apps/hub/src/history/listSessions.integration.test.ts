@@ -209,53 +209,50 @@ test(
   ),
 );
 
-for (const [day, expected] of [
-  [20, []],
-  [21, ["long"]],
-  [22, ["long", "short"]],
-  [24, ["long"]],
-  [25, []],
-] as const) {
-  test(
-    `the sessions active on day ${day} are listed, and their counts agree`,
-    liveEffect(() =>
-      Effect.gen(function* () {
-        const { reader, record } = yield* sessionLibrary;
+test(
+  "sessions are listed on every day between their start and last activity, and their counts agree",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
 
-        const [long, short] = yield* record([
-          {
-            at: "2026-09-21T09:00:00Z",
-            events: [{ ...say("Still pumping"), at: "2026-09-24T09:00:00Z" }],
-          },
-          { at: "2026-09-22T00:00:00Z" },
-          { at: null },
-        ]);
+      const [long, short] = yield* record([
+        {
+          at: "2026-09-21T09:00:00Z",
+          events: [{ ...say("Still pumping"), at: "2026-09-24T09:00:00Z" }],
+        },
+        { at: "2026-09-22T00:00:00Z" },
+        { at: null },
+      ]);
 
+      for (const [day, expected] of [
+        [20, []],
+        [21, [long]],
+        [22, [long, short]],
+        [24, [long]],
+        [25, []],
+      ] as const) {
         const dates = {
           activeFrom: `2026-09-${day}T00:00:00.000Z`,
           activeTo: `2026-09-${day + 1}T00:00:00.000Z`,
         };
 
-        const names = new Map([
-          [long, "long"],
-          [short, "short"],
-        ]);
-
         const { sessions } = yield* reader.client("Sessions", { ...dates, order: "active" });
         const counts = yield* reader.client("SessionCounts", dates);
 
         assert.deepEqual<unknown>(
-          sessions.map(({ session }) => names.get(session)),
+          sessions.map(({ session }) => session),
           expected,
+          `on day ${day}`,
         );
         assert.deepEqual(
           counts?.map((row) => row.sessions),
           expected.length === 0 ? [] : [expected.length],
+          `counted on day ${day}`,
         );
-      }),
-    ),
-  );
-}
+      }
+    }),
+  ),
+);
 
 const allPages = Effect.fnUntraced(function* (client: Client, text?: string) {
   const pages: Array<typeof SessionList.Type> = [];
