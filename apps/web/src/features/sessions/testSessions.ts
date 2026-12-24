@@ -64,7 +64,7 @@ export const snapshot = {
   repositories: [],
 };
 
-function listed(
+export function listed(
   changes: Pick<ListedSession, "session" | "title" | "project"> & Partial<ListedSession>,
 ): ListedSession {
   return {
@@ -82,6 +82,7 @@ function listed(
     startedBy: null,
     started: 0,
     prompts: 2,
+    worked: 840_000,
     ...changes,
   };
 }
@@ -113,7 +114,7 @@ const sessions = [
 
 const pageSize = 50;
 
-const lidHelper = (index: number) =>
+export const lidHelper = (index: number) =>
   listed({
     session: SessionId.make(`a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c1${String(index).padStart(3, "0")}`),
     title: `Lid helper ${index}`,
@@ -153,11 +154,18 @@ const longResult = {
 
 const conversation: ReadonlyArray<ConversationEntry> = [
   said(0, "user", "Which pump suits the orchard?"),
-  { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2 },
+  { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2, failure: null },
   said(3, "assistant", "The diaphragm pump."),
   said(4, "assistant", "It lifts 40 m."),
   said(500, "user", "Order the spare valves"),
-  { ordinal: 501, kind: "call", name: "Bash", summary: "order valves", result: 502 },
+  {
+    ordinal: 501,
+    kind: "call",
+    name: "Bash",
+    summary: "order valves",
+    result: 502,
+    failure: { outcome: "failed", exitCode: 2 },
+  },
   said(503, "assistant", "Ordered."),
 ];
 
@@ -184,6 +192,7 @@ function outline(session: ListedSession): SessionOutline {
     otherCopies: 0,
     earlierCopies: [],
     eventsWithSubagents: session.events,
+    activityVersion: "4 a",
     counted: true,
   };
 }
@@ -231,7 +240,7 @@ export const orderedValves: PromptSteps = {
       cost: { known: 1.5, complete: true },
       steps: [
         replied(501, [0, 10], null),
-        { ...ran(501, [10, 30], "order valves"), failure: { exitCode: 2 } },
+        { ...ran(501, [10, 30], "order valves"), failure: { outcome: "failed", exitCode: 2 } },
         replied(503, [80, 100], "Ordered."),
       ],
     },
@@ -283,12 +292,14 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const pausesSearches = yield* Ref.make(false);
   const added = yield* Ref.make(0);
   const addedBySubagent = yield* Ref.make(0);
+  const recordsFailure = yield* Ref.make(false);
   const helpers = yield* Ref.make(0);
   const usage = yield* Ref.make(usageCosting({}));
   const steps = yield* Ref.make(orderedValves);
   const counted = yield* Ref.make(true);
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const copied = yield* Ref.make(false);
+  const continued = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const held = new Map<string, Deferred.Deferred<void>>();
 
   const answer =
@@ -344,6 +355,8 @@ export const makeTestHub = Effect.fnUntraced(function* (
     const count = yield* Ref.get(helpers);
     const front = (yield* Ref.get(copied)) ? pumpCopy : pumpSession;
 
+    const latest = yield* Ref.get(continued);
+
     return [
       ...sessions.map((item) =>
         item.session === lidSession
@@ -353,7 +366,11 @@ export const makeTestHub = Effect.fnUntraced(function* (
             : item,
       ),
       ...Array.from({ length: count }, (_, index) => lidHelper(index + 1)),
-    ].filter(({ session }) => !gone.includes(session));
+    ].flatMap((item) =>
+      gone.includes(item.session)
+        ? []
+        : [{ ...item, activeAt: latest.get(item.session) ?? item.activeAt }],
+    );
   });
 
   const allowed = Effect.gen(function* () {
@@ -542,9 +559,12 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
         return (yield* Ref.get(purged)).length;
       }),
-      Sessions: answer("Sessions", ({ text, startedBy, before }) =>
+      Sessions: answer("Sessions", ({ text, startedBy, before, order }) =>
         Effect.gen(function* () {
-          const items = yield* allowed;
+          const items = (yield* allowed).toSorted((one, other) =>
+            order === "active" ? (other.activeAt ?? "").localeCompare(one.activeAt ?? "") : 0,
+          );
+
           const more = yield* Ref.get(older);
 
           if (text !== undefined && before === undefined && (yield* Ref.get(pausesSearches))) {
@@ -564,12 +584,20 @@ export const makeTestHub = Effect.fnUntraced(function* (
             };
           }
 
-          const beneath = items.filter((item) => (item.startedBy?.session ?? null) === startedBy);
+          const beneath = items.filter(
+            (item) => startedBy === undefined || (item.startedBy?.session ?? null) === startedBy,
+          );
+
           const from = before === undefined ? 0 : pageSize;
 
+          const page = beneath.slice(from, from + pageSize);
+          const last = page.at(-1);
+          const at = order === "active" ? last?.activeAt : last?.startedAt;
+
           return {
-            sessions: beneath.slice(from, from + pageSize),
-            before: more || beneath.length > from + pageSize ? `/${pumpSession}` : null,
+            sessions: page,
+            before:
+              more || beneath.length > from + pageSize ? `${at ?? ""}/${last?.session}` : null,
           };
         }),
       ),
@@ -612,16 +640,29 @@ export const makeTestHub = Effect.fnUntraced(function* (
             cost: { known: 13.74, complete: false },
             counted: yield* Ref.get(counted),
             eventsWithSubagents: events + (yield* Ref.get(addedBySubagent)),
+            activityVersion: (yield* Ref.get(recordsFailure)) ? "4 b" : "4 a",
           };
         }),
       ),
       Conversation: answer("Conversation", ({ session, from }) =>
-        Effect.zipWith(open(session), Ref.get(added), (_session, count) => {
-          const later = Array.from({ length: count }, (_, index) =>
+        Effect.gen(function* () {
+          yield* open(session);
+          const isRecorded = yield* Ref.get(recordsFailure);
+
+          const later = Array.from({ length: yield* Ref.get(added) }, (_, index) =>
             said(600 + index, "assistant", `Later reply ${index + 1}.`),
           );
 
-          const rest = [...conversation, ...later].filter(({ ordinal }) => ordinal >= from);
+          const described = conversation.map((entry) =>
+            entry.kind === "call" && isRecorded
+              ? {
+                  ...entry,
+                  failure: { outcome: "failed" as const, exitCode: 2, recorded: true as const },
+                }
+              : entry,
+          );
+
+          const rest = [...described, ...later].filter(({ ordinal }) => ordinal >= from);
 
           return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
         }),
@@ -758,7 +799,10 @@ export const makeTestHub = Effect.fnUntraced(function* (
     keepOlder: Ref.set(older, true),
     pauseSearches: Ref.set(pausesSearches, true),
     addLidHelpers: (count: number) => Ref.set(helpers, count),
+    continueAt: (session: typeof SessionId.Type, at: string) =>
+      Ref.update(continued, (latest) => new Map(latest).set(session, at)),
     addEvent: Ref.update(added, (count) => count + 1),
+    recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
     purge: (session: typeof SessionId.Type) => Ref.update(purged, (gone) => [...gone, session]),
     layer: Layer.effect(

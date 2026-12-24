@@ -8,7 +8,7 @@ import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { librarySetup } from "../library/testLibrary.ts";
-import { hubSessionId } from "./historyIngest.ts";
+import { hubSessionId } from "./recordingId.ts";
 import { common, folder, line, origin } from "./testHistory.ts";
 
 import type { Schema } from "effect";

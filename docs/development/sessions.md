@@ -14,6 +14,19 @@ A machine belongs to the account that created its pairing code, and so do its se
 
 When you change how the agent reads or filters sessions, raise `PARSER_VERSION` in [`record.rs`](../../apps/agent/src/history/record.rs) so it reads every file again.
 
+## Activity
+
+Beside the transcript, the agent reads how the coding agent worked: turns, responses, tool outcomes, compactions, subagents, settings and queued messages. [`sessionActivity.ts`](../../packages/protocol/src/domain/sessionActivity.ts) lists each kind of row, and [`activity`](../../apps/agent/src/history/activity) has a reader for each tool.
+
+- **Rows.** A row has a kind and a key from the log, such as a call ID, so sending it again replaces it. `event` points at the transcript event it describes. The agent sends a row once its facts are final.
+- **What has no row.** A row holds only what the transcript doesn't. A call whose result is in the transcript, and which finished normally, has no row. When the log doesn't say how a call went, the agent sends a row without an outcome.
+- **Position.** The agent and hub agree on how many transcript events the activity covers, how many rows have been sent and a hash of them. A row can only join the transcript the hub holds, so activity waits until the transcript is up to date.
+- **Rewritten logs.** When a session's transcript starts again, the hub removes `event` from its rows and ignores them until the agent sends them again, because the same call ID could now name a different call.
+- **Rereading.** When you change what a reader records, raise `READER` in [`activity/mod.rs`](../../apps/agent/src/history/activity/mod.rs). The agent reads the logs again a few at a time and sends only their activity. The hub keeps the old rows until the new ones have all arrived, and keeps them for good when the log is gone.
+- **New row types.** A row type the reader doesn't know becomes an `unread` row with its name and the tool's version, and nothing else from it.
+
+Conversation, Timeline and the `history` tools ask activity whether a call failed. A call without a row succeeded when activity covers its result. Otherwise, or when its row has no outcome, the hub [guesses from the result's text](../../apps/hub/src/history/toolFailure.ts). `recorded` on a failure tells the two apart. A compaction's summary arrives as a prompt, and stops counting as one when its activity arrives.
+
 ## Session IDs
 
 Use a session's FleetFrog ID for every read and deletion. It stays the same after a move or a restore.
@@ -38,7 +51,7 @@ Keep private data out of the fleet feed, which everyone on the hub can see.
 
 Search matches literal text with a PostgreSQL trigram index. Wildcards in the phrase count as ordinary characters. Words split across two uploaded parts of a result must still match, so the hub joins the parts before it indexes them.
 
-The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches the most recently started sessions first, a group at a time, and stops once it has a page. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
+The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches sessions in the order they're listed, a group at a time, and stops once it has a page. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
 
 Adding text to the index is the slowest part of storing it, and adding a lot at once costs little more than adding a little. PostgreSQL keeps new text in a list beside the index and reads that list on every search, so an event can be found as soon as it's stored. The [search indexer](../../apps/hub/src/history/searchIndexer.ts) moves the list into the index after every 3 MB of uploads, and once an upload pauses. The upload that reaches 3 MB waits for that to finish. Otherwise the list would keep growing, and each search would take longer to read it.
 
@@ -52,9 +65,9 @@ The hub checks the complete cleaned result when reading a page, including when t
 
 The hub reads references from unsuccessful calls and the error's call log. It ignores the returned value, approval links and diagnostic trace IDs. The agent redacts a whole result that holds a private key, including its references, before upload.
 
-## Titles and what started a session
+## Titles, starters and working time
 
-The hub works out each session's title and starter once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. A title can be missing or out of date until the describer reaches it. It reads the most recently active sessions first.
+The hub works out each session's title, starter and working time once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. They can be missing or out of date until the describer reaches that session. It reads the most recently active sessions first.
 
 A title is the opening of the first request, after removing the text an app or tool put around it. A title an agent gives its own session through an app replaces it. So does the name a tool recorded, unless an app made that name up from its own ID, as T3 Code does for Grok Build.
 

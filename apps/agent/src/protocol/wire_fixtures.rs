@@ -108,6 +108,12 @@ fn hub_replies_match_the_agent_decoders() {
                 "HistoryPositions" => {
                     assert_eq!(json!(HistoryPositions::deserialize(reply).unwrap()), *reply)
                 }
+                "HistoryActivity" => {
+                    assert_eq!(
+                        json!(HistoryActivityReply::deserialize(reply).unwrap()),
+                        *reply
+                    )
+                }
                 "HistoryBatch" => {
                     assert_eq!(json!(HistoryReply::deserialize(reply).unwrap()), *reply)
                 }
@@ -227,6 +233,7 @@ fn rust_variants_have_examples() {
     covered::<HistoryPositions>(&MESSAGES["HistoryPositions"].success, "_tag");
     covered::<HistoryBatch>(&MESSAGES["HistoryBatch"].payload, "_tag");
     covered::<RepositoryIdentity>(&MESSAGES["HistoryBatch"].payload, "origin.repository._tag");
+    covered::<HistoryActivityReply>(&MESSAGES["HistoryActivity"].success, "_tag");
     covered::<HistoryReply>(&MESSAGES["HistoryBatch"].success, "_tag");
 }
 

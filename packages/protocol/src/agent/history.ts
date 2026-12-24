@@ -3,6 +3,7 @@ import { Schema } from "effect";
 import { Count } from "../domain/count.ts";
 import { HistoryTool, NativeSessionId, SubagentId } from "../domain/history.ts";
 import { RepositoryIdentity } from "../domain/repositoryIdentity.ts";
+import { SessionActivity } from "../domain/sessionActivity.ts";
 
 const recording = {
   session: NativeSessionId,
@@ -48,8 +49,29 @@ export const HistoryBatch = Schema.TaggedUnion({
 });
 export type HistoryBatch = typeof HistoryBatch.Type;
 
+export const ActivityPosition = Schema.Struct({
+  reader: Count.check(Schema.isLessThanOrEqualTo(32767)),
+  events: Count.check(Schema.isLessThanOrEqualTo(2147483647)),
+  rows: Count.check(Schema.isLessThanOrEqualTo(2147483647)),
+  chain: Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{32})?$/)),
+});
+export type ActivityPosition = typeof ActivityPosition.Type;
+
+export const HistoryActivity = Schema.Struct({
+  ...collected,
+  ...recording,
+  transcript: HistoryPosition,
+  from: ActivityPosition,
+  to: ActivityPosition,
+  rows: Schema.Array(SessionActivity).check(Schema.isMaxLength(2000)),
+});
+export type HistoryActivity = typeof HistoryActivity.Type;
+
 export const HistoryPositions = Schema.TaggedUnion({
-  Positions: { positions: Schema.Array(Schema.NullOr(HistoryPosition)) },
+  Positions: {
+    positions: Schema.Array(Schema.NullOr(HistoryPosition)),
+    activity: Schema.optionalKey(Schema.Array(Schema.NullOr(ActivityPosition))),
+  },
   Denied: {},
   Unavailable: {},
 });
@@ -62,3 +84,11 @@ export const HistoryReply = Schema.TaggedUnion({
   Unavailable: {},
 });
 export type HistoryReply = typeof HistoryReply.Type;
+
+export const HistoryActivityReply = Schema.TaggedUnion({
+  Position: { position: ActivityPosition },
+  Held: {},
+  Denied: {},
+  Unavailable: {},
+});
+export type HistoryActivityReply = typeof HistoryActivityReply.Type;

@@ -1,12 +1,14 @@
 import { Context, Effect, Layer, Queue, Schedule, Schema, Semaphore } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { rpcStorage, type StorageError } from "../persistence/storageFailure.ts";
+import { outliveFailures } from "../persistence/repeatInBackground.ts";
 import { readInstalled, requireLibrary } from "./installedLibrary.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { keptInTrash } from "./manageLibrary.ts";
 
 import type { LibraryUnavailable } from "@fleetfrog/protocol/library/libraryItem";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 const filesPerCheck = 500;
 const checksAtOnce = 4;
@@ -166,25 +168,28 @@ export class LibraryUpkeep extends Context.Service<
         Effect.withTracerEnabled(false),
       );
 
-      const inBackground = <R>(effect: Effect.Effect<void, StorageError | LibraryUnavailable, R>) =>
-        effect.pipe(
-          rpcStorage,
-          Effect.catchTags({
-            StorageUnavailable: () => Effect.void,
-            LibraryUnavailable: ({ reason }) =>
+      const inBackground = <R>(
+        effect: Effect.Effect<void, StorageError | LibraryUnavailable, R>,
+        task: string,
+      ) =>
+        outliveFailures(
+          effect.pipe(
+            Effect.catchTag("LibraryUnavailable", ({ reason }) =>
               Effect.logWarning("The Library's files aren't available.").pipe(
                 Effect.annotateLogs({ reason }),
               ),
-          }),
+            ),
+          ),
+          task,
         );
 
-      yield* inBackground(sweepOnce).pipe(
+      yield* inBackground(sweepOnce, "Removing the Library's old files").pipe(
         Effect.andThen(Queue.take(requests).pipe(Effect.timeoutOption("1 hour"))),
         Effect.forever,
         Effect.forkScoped,
       );
 
-      yield* inBackground(checkAll).pipe(
+      yield* inBackground(checkAll, "Checking the Library's files").pipe(
         Effect.repeat(Schedule.spaced("1 day")),
         Effect.forkScoped,
       );

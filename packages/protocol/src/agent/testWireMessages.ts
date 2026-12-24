@@ -1,3 +1,7 @@
+import activity from "../domain/sessionActivity.recorded.json" with { type: "json" };
+
+import type { HistoryTool } from "../domain/history.ts";
+
 const id = "00000000-0000-4000-8000-000000000001";
 const runId = id;
 const requestId = "fixture";
@@ -431,9 +435,16 @@ const complete = {
   chain: "4aa228aa91c37875c074078a286853ba90261cf536a373e787f15f7be2f934a6",
 };
 
+const activityPosition = {
+  reader: 1,
+  events: 4,
+  rows: 2,
+  chain: "0f8fad5bd9cb469fa16570867728950e",
+};
+
 const session = "00000000-0000-4000-8000-000000000002";
 
-const keys = [
+const keys: readonly ({ tool: HistoryTool } & WireFields)[] = [
   { version: 4, tool: "deepseek", session, subagent: null },
   { version: 4, tool: "grok-build", session, subagent: null },
   { version: 4, tool: "codex", session, subagent: null },
@@ -603,7 +614,12 @@ export const wireMessages = {
         ],
       },
     ],
-    [tag("Positions", { positions: [start, checkpoint, null] }), tag("Denied"), tag("Unavailable")],
+    [
+      tag("Positions", { positions: [start, checkpoint, null] }),
+      tag("Positions", { positions: [checkpoint, null], activity: [activityPosition, null] }),
+      tag("Denied"),
+      tag("Unavailable"),
+    ],
   ),
   HistoryBatch: rpc(
     keys.flatMap((key) => [
@@ -625,6 +641,21 @@ export const wireMessages = {
       }),
     ]),
     replies(complete),
+  ),
+  HistoryActivity: rpc(
+    keys.map((key) => ({
+      ...key,
+      transcript: complete,
+      from: { reader: 1, events: 0, rows: 0, chain: "" },
+      to: activityPosition,
+      rows: activity[key.tool],
+    })),
+    [
+      tag("Position", { position: activityPosition }),
+      tag("Held"),
+      tag("Denied"),
+      tag("Unavailable"),
+    ],
   ),
   Heartbeat: rpc([null]),
   TargetVersion: rpc([null], [{ version }]),

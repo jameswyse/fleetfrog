@@ -26,7 +26,7 @@ import { LimitTool } from "@fleetfrog/protocol/domain/limits";
 import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
-import { repeatInBackground } from "../persistence/repeatInBackground.ts";
+import { outliveFailures, repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { logStorageFailure, type StorageError } from "../persistence/storageFailure.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 
@@ -214,7 +214,7 @@ export class AgentSessions extends Context.Service<
         }
       });
 
-      yield* expireSilentAgents.pipe(
+      yield* outliveFailures(expireSilentAgents, "Disconnecting silent agents").pipe(
         Effect.delay(Duration.seconds(heartbeatSeconds)),
         Effect.forever,
         Effect.forkScoped,

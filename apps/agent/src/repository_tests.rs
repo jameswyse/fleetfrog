@@ -2322,6 +2322,27 @@ async fn reads_a_detached_commit_when_git_is_set_to_show_signatures() {
 }
 
 #[tokio::test]
+async fn lists_linked_worktrees_after_the_git_directory_moves() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let move_to = async |name| {
+        let directory = format!("--separate-git-dir={}", home.path(name));
+        git(&main.path, &["init", "-q", &directory]).await;
+    };
+    let listed = async |checkout: &CheckoutLocation| -> Vec<String> {
+        let status = read_git_status(checkout).await.unwrap();
+        status.worktrees.into_iter().map(|tree| tree.path).collect()
+    };
+
+    move_to("metadata").await;
+    assert_eq!(listed(&main).await, [linked.path.as_str()]);
+
+    let separate = crate::git::locate_checkout(&main.path).await.unwrap();
+    move_to("metadata-again").await;
+    assert_eq!(listed(&separate).await, [linked.path.as_str()]);
+}
+
+#[tokio::test]
 async fn reports_commits_only_a_detached_head_holds() {
     let home = Sandbox::new();
     let (main, linked) = worktree_pair(&home).await;

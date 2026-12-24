@@ -1,12 +1,14 @@
 import { Redacted } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
-import { startedBetween } from "./sessionDates.ts";
+import { defaultSessionsView } from "@fleetfrog/protocol/domain/preferences";
+
 import { isSearchable } from "./sessionQueries.ts";
-import { sessionFilter, sessionPlaces, type SessionPlaces } from "./sessionsView.ts";
+import { activeOn, sessionFilter, sessionPlaces, type SessionPlaces } from "./sessionsView.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
+import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 import type { Snapshot } from "../projects/directoryModel.ts";
 import type { Day, SearchText } from "./sessionQueries.ts";
@@ -67,8 +69,12 @@ export function countArgs(
         owner,
         purges,
         text,
-        ...startedBetween(route.search, day.value),
+        ...activeOn(route.search, day.value),
       };
+}
+
+export function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
+  return AsyncResult.isSuccess(preferences) ? preferences.value.sessions : defaultSessionsView;
 }
 
 export function listArgs(
@@ -76,8 +82,10 @@ export function listArgs(
   queries: {
     readonly projects: AsyncResult.AsyncResult<Snapshot | null, unknown>;
     readonly day: AsyncResult.AsyncResult<Day, unknown>;
+    readonly preferences: AsyncResult.AsyncResult<Preferences, unknown>;
   },
 ) {
+  const { order, nested } = savedView(queries.preferences);
   const places = loadedPlaces(queries.projects);
 
   if (purges === null || places === null || !AsyncResult.isSuccess(queries.day)) {
@@ -88,5 +96,11 @@ export function listArgs(
 
   return filter === null
     ? undefined
-    : { owner, purges, text, filter: isSearchable(text) ? filter : { ...filter, startedBy: null } };
+    : {
+        owner,
+        purges,
+        text,
+        filter: isSearchable(text) || !nested ? filter : { ...filter, startedBy: null },
+        order,
+      };
 }

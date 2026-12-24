@@ -1,9 +1,16 @@
 import { replyExcerpt } from "../sessionSummary.ts";
+import { toolFailure } from "../toolFailure.ts";
 import { later, offsetFrom, runsBackwards } from "./eventTime.ts";
 import { addCosts, costOf } from "./runTotals.ts";
-import { toolFailure } from "./toolFailure.ts";
 
-import type { ReplyStep, TimelineRun, ToolStep } from "@fleetfrog/protocol/domain/history";
+import type {
+  Compaction,
+  CompactionStep,
+  ReplyStep,
+  TimelineRun,
+  ToolFailure,
+  ToolStep,
+} from "@fleetfrog/protocol/domain/history";
 
 import type { PartialCost } from "./runTotals.ts";
 
@@ -14,7 +21,7 @@ interface EventTime {
 
 type StepEvent = EventTime &
   (
-    | { readonly kind: "user" | "developer" | "system" }
+    | { readonly kind: "user" | "developer" | "system" | "gap" }
     | { readonly kind: "usage"; readonly model: string | null; readonly claimsLaterCalls: boolean }
     | { readonly kind: "assistant"; readonly model: string | null; readonly text: string }
     | {
@@ -35,6 +42,17 @@ export interface ReportedResponse extends Pick<ReplyStep, "model"> {
   readonly reply: string;
   readonly cost: PartialCost | "elsewhere";
   readonly tokens: NonNullable<ReplyStep["tokens"]>;
+}
+
+interface RecordedRun {
+  readonly startedAt: number | null;
+  readonly origin: number | null;
+  readonly failureOf: (
+    call: string,
+    result: number | null,
+    guess: ToolFailure | null,
+  ) => ToolFailure | null;
+  readonly compactionAt: (ordinal: number) => Compaction | undefined;
 }
 
 type Draft<Step> = { -readonly [Field in keyof Step]: Step[Field] };
@@ -67,9 +85,9 @@ function replyCost(responses: readonly ReportedResponse[]): ReplyStep["cost"] {
 export function buildSteps(
   events: readonly StepEvent[],
   responses: ReadonlyMap<number, ReportedResponse>,
-  { startedAt, origin }: { readonly startedAt: number | null; readonly origin: number | null },
+  { startedAt, origin, failureOf, compactionAt }: RecordedRun,
 ): TimelineRun["steps"] {
-  const steps = new Set<ReplyDraft | Draft<ToolStep>>();
+  const steps = new Set<ReplyDraft | Draft<ToolStep> | CompactionStep>();
   const replies = new Map<string, ReplyDraft>();
   const tools = new Map<string, Draft<ToolStep>>();
   let writing: ReplyDraft | null = null;
@@ -114,6 +132,22 @@ export function buildSteps(
   };
 
   for (const event of events) {
+    const compaction = compactionAt(event.ordinal);
+
+    if (compaction) {
+      steps.add({
+        kind: "compaction",
+        ordinal: event.ordinal,
+        start: event.at,
+        end: event.at,
+        ...compaction,
+        hasSummary: event.kind !== "gap",
+      });
+
+      ready = later(ready, event.at);
+      continue;
+    }
+
     switch (event.kind) {
       case "assistant":
         writing = continueReply(event);
@@ -140,7 +174,7 @@ export function buildSteps(
           result: null,
           name: event.name,
           summary: event.summary,
-          failure: null,
+          failure: failureOf(event.call, null, null),
         };
 
         steps.add(tool);
@@ -155,7 +189,7 @@ export function buildSteps(
         if (tool?.result === null) {
           tool.end = end;
           tool.result = event.ordinal;
-          tool.failure = toolFailure(event.text);
+          tool.failure = failureOf(event.call, event.ordinal, toolFailure(event.text));
         }
 
         answered = true;
@@ -167,6 +201,8 @@ export function buildSteps(
       case "developer":
       case "system":
         ready = later(ready, event.at);
+        break;
+      case "gap":
         break;
 
       case "usage": {
@@ -204,7 +240,7 @@ export function buildSteps(
     const start = offsetFrom(origin, step.start);
     const end = offsetFrom(origin, step.end);
 
-    if (step.kind === "tool") {
+    if (step.kind !== "reply") {
       return { ...step, start, end };
     }
 

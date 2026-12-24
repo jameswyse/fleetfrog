@@ -8,13 +8,23 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "./openSessionsPage.ts";
-import { lidSession, orchard, pumpCopy, pumpSession, valveSession } from "./testSessions.ts";
+import {
+  lidHelper,
+  lidSession,
+  orchard,
+  pumpCopy,
+  pumpSession,
+  valveSession,
+} from "./testSessions.ts";
 
-const link = (name: RegExp) => HtmlLocator.role("link", { name });
+const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const searchBox = HtmlLocator.role("searchbox", { name: "Search messages and tools" });
 const readerSearch = HtmlLocator.role("searchbox", { name: "Search this session" });
 const list = AppRoute.Sessions();
+
+const neighbours = ({ root }: Effect.Success<ReturnType<typeof openPage>>["play"]) =>
+  root.all(link(/^(Previous|Next) session/)).map(({ attrs }) => String(attrs?.["aria-label"]));
 
 const reader = (at?: number) =>
   AppRoute.Session({ params: { session: pumpSession }, search: at === undefined ? {} : { at } });
@@ -484,6 +494,20 @@ test(
 );
 
 test(
+  "an open session shows that a call failed once its activity says so, even with no new messages",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(reader());
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      assert.equal(play.root.query(button(/1 failed/)), undefined);
+      yield* hub.recordFailure;
+      yield* pass("30 seconds");
+      yield* play.expect(button(/1 failed/)).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a reader at the end of a session sees new replies without asking for its outline twice",
   testEffect(() =>
     Effect.gen(function* () {
@@ -688,7 +712,7 @@ test(
       yield* pass("300 millis");
       assert.equal(address(), "/sessions?projects=" + encodeURIComponent("[null]"));
       const last = hub.requests.findLast(({ tag }) => tag === "Sessions");
-      assert.deepEqual(last?.payload, { projects: [null], startedBy: null });
+      assert.deepEqual(last?.payload, { projects: [null], startedBy: null, order: "active" });
       yield* play.expect(link(/Print a lid/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
@@ -746,10 +770,197 @@ test(
       yield* play.expect(link(/Check the stock/)).toBeAbsent();
 
       assert.deepEqual(filtersAsked(hub.requests), [
-        { startedBy: null },
+        { startedBy: null, order: "active" },
         { startedBy: pumpSession },
         { startedBy: valveSession },
       ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session that carries on keeps its place in the list until the latest are asked for",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      const pumpFirst = /Which pump.*Print a lid/s;
+      const lidFirst = /Print a lid.*Which pump/s;
+      const listedTitles = () => Locator.textOf(play.root.get(HtmlLocator.role("list")));
+      assert.match(listedTitles(), pumpFirst);
+
+      yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
+      yield* pass("30 seconds");
+      assert.match(listedTitles(), pumpFirst);
+
+      yield* play.click(button("Show latest"));
+      assert.match(listedTitles(), lidFirst);
+      yield* play.expect(button("Show latest")).toBeAbsent();
+
+      yield* hub.continueAt(pumpSession, "2026-09-01T06:00:00.000Z");
+      yield* pass("30 seconds");
+      assert.match(listedTitles(), lidFirst);
+
+      yield* TestHost.setVisible(false);
+      yield* pass("30 seconds");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert.match(listedTitles(), pumpFirst);
+      yield* play.expect(button("Show latest")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open session's previous and next follow the list it was opened from as others carry on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list);
+      yield* hub.continueAt(lidSession, "2026-09-01T05:00:00.000Z");
+      yield* pass("30 seconds");
+
+      yield* follow(link(/Which pump/));
+      assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
+
+      yield* hub.continueAt(lidSession, "2026-09-01T06:00:00.000Z");
+      yield* TestHost.setVisible(false);
+      yield* pass("30 seconds");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      yield* follow(link("Next session: Print a lid"));
+      assert.deepEqual(neighbours(play), ["Previous session: Which pump suits the orchard?"]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an open session's next is the row beneath it when a later page added to its day",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list, (opening) =>
+        Effect.all([
+          opening.addLidHelpers(100),
+          opening.continueAt(pumpSession, "2026-09-02T04:00:00.000Z"),
+          opening.continueAt(lidSession, "2026-09-02T03:00:00.000Z"),
+        ]),
+      );
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* TestHost.settle;
+
+      for (let helper = 50; helper < 100; helper += 1) {
+        yield* hub.continueAt(lidHelper(helper).session, "2026-09-03T03:00:00.000Z");
+      }
+
+      yield* hub.continueAt(lidHelper(100).session, "2026-09-02T02:00:00.000Z");
+      yield* pass("30 seconds");
+      yield* play.click(button("Show more sessions"));
+      yield* TestHost.settle;
+
+      const [firstDay] = play.root.all(HtmlLocator.role("list")).map(Locator.textOf);
+      assert.match(firstDay ?? "", /Print a lid.*Lid helper 100/s);
+      yield* follow(link(/^Print a lid/));
+
+      assert.deepEqual(neighbours(play), [
+        "Previous session: Which pump suits the orchard?",
+        "Next session: Lid helper 100",
+      ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session opened from a later page keeps its previous and next when it carries on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, pass } = yield* openPage(list, (opening) =>
+        Effect.all([
+          opening.addLidHelpers(50),
+          opening.continueAt(pumpSession, "2026-08-31T04:00:00.000Z"),
+          opening.continueAt(lidSession, "2026-08-31T03:00:00.000Z"),
+        ]),
+      );
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* TestHost.settle;
+      yield* play.click(button("Show more sessions"));
+      yield* TestHost.settle;
+      yield* follow(link(/^Print a lid/));
+
+      const beside = ["Previous session: Which pump suits the orchard?"];
+      assert.deepEqual(neighbours(play), beside);
+
+      yield* hub.continueAt(lidSession, "2026-09-03T03:00:00.000Z");
+      yield* TestHost.setVisible(false);
+      yield* pass("30 seconds");
+      yield* TestHost.setVisible(true);
+      yield* TestHost.settle;
+      assert.deepEqual(neighbours(play), beside);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session opened from a project keeps its previous and next while the list refreshes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(
+        AppRoute.Session({ params: { session: pumpSession }, search: { project: orchard } }),
+      );
+
+      assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
+
+      const answers = yield* hub.hold("Sessions");
+      yield* pass("30 seconds");
+      assert.deepEqual(neighbours(play), ["Next session: Print a lid"]);
+      yield* answers.release;
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "sessions are grouped by the day they were last active, or started when that's the chosen order",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(list, (opening) =>
+        opening.continueAt(lidSession, "2026-09-03T03:30:00.000Z"),
+      );
+
+      const days = () =>
+        play.root
+          .all(HtmlLocator.role("region"))
+          .map((day) => Locator.textOf(day).match(/Which pump|Print a lid/g));
+
+      assert.deepEqual(days(), [["Print a lid"], ["Which pump"]]);
+
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
+      yield* TestHost.settle;
+      assert.deepEqual(days(), [["Which pump", "Print a lid"]]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the view options list started sessions as rows of their own, and by when sessions started",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* play.click(button("View options"));
+      yield* play.click(HtmlLocator.role("switch", { name: "Nest sessions agents started" }));
+      yield* TestHost.settle;
+      yield* play.expect(link(/Compare the valves/)).toExist();
+      assert.equal(play.root.query(startedByPump), undefined);
+
+      yield* play.click(HtmlLocator.role("radio", { name: "Started" }));
+      yield* TestHost.settle;
+      assert.deepEqual(filtersAsked(hub.requests).at(-1), { order: "started" });
+
+      yield* play.type(searchBox, "pump");
+      yield* pass("300 millis");
+      yield* play.expect(HtmlLocator.role("radio", { name: "Started" })).toExist();
+      yield* play.expect(HtmlLocator.role("switch", { name: /Nest sessions/ })).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -48,6 +48,8 @@ import { optionalWorkarounds } from "./0047_optionalWorkarounds.ts";
 import { searchWithinSessions } from "./0048_searchWithinSessions.ts";
 import { longerSearchList } from "./0049_longerSearchList.ts";
 import { wrappedPrompts } from "./0050_wrappedPrompts.ts";
+import { sessionActivityOrder } from "./0051_sessionActivityOrder.ts";
+import { sessionActivity } from "./0052_sessionActivity.ts";
 import { diskReadings } from "./0053_diskReadings.ts";
 
 export const migrations = {
@@ -101,5 +103,7 @@ export const migrations = {
   "0048_searchWithinSessions": searchWithinSessions,
   "0049_longerSearchList": longerSearchList,
   "0050_wrappedPrompts": wrappedPrompts,
+  "0051_sessionActivityOrder": sessionActivityOrder,
+  "0052_sessionActivity": sessionActivity,
   "0053_diskReadings": diskReadings,
 };

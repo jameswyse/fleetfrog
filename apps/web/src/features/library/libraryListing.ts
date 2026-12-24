@@ -1,6 +1,6 @@
 import { AsyncResult } from "effect/reactivity";
 
-import { startedBetween } from "../sessions/sessionDates.ts";
+import { chosenDays } from "../sessions/sessionDates.ts";
 import { inProject, noText } from "../sessions/sessionList.ts";
 import { typedText } from "./libraryQueries.ts";
 import { libraryFilter } from "./libraryView.ts";
@@ -52,6 +52,6 @@ export function countArgs(
   { day }: Pick<Loaded, "day">,
 ) {
   return AsyncResult.isSuccess(day)
-    ? { owner, text, ...startedBetween(overview.search, day.value) }
+    ? { owner, text, ...chosenDays(overview.search, day.value) }
     : undefined;
 }

@@ -1,4 +1,4 @@
-import { Array, Effect, Schema } from "effect";
+import { Array, Effect, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
@@ -11,9 +11,11 @@ import {
   windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
+import { callFailures } from "./activity/callFailures.ts";
+import { readCompactions } from "./activity/readCompactions.ts";
 import { inNoLaterCopy, isEarlierCopy, latestCopy } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
-import { findNewestMatches, matchRows, newestFirst, startedAfter } from "./newestMatches.ts";
+import { findNewestMatches, listedAfter, matchRows, newestFirst } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { containsText, inSessions, matchedText, runSearch } from "./searchText.ts";
@@ -24,7 +26,7 @@ import { visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
-import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
+import type { HistoryRead, ToolCall } from "@fleetfrog/protocol/domain/history";
 
 import type { HistoryReader } from "./visibleHistory.ts";
 
@@ -69,7 +71,7 @@ export const searchHistory = Effect.fnUntraced(function* (
     and ${said.sessions} ${session ? sql`and s.session=${session}` : sql``}`;
 
   const [, resumed, passed] = before?.split("/") ?? [];
-  const sessions = before ? startedAfter(sql, before, sql`true`) : sql`true`;
+  const sessions = before ? listedAfter(sql, { before, order: "started" }, sql`true`) : sql`true`;
 
   const [following, direction] =
     session && order === "newest" ? [sql`<`, sql`desc`] : [sql`>`, sql`asc`];
@@ -86,7 +88,7 @@ export const searchHistory = Effect.fnUntraced(function* (
           s.parent,s.sender,s.starter,s.copy_of,m.ordinal
         from retained_history_sessions s join ${said.among(matches)} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
-      ) s order by ${newestFirst(sql)},s.ordinal ${direction} limit ${limit + 1}
+      ) s order by ${newestFirst(sql, "started")},s.ordinal ${direction} limit ${limit + 1}
     )
     select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,
       e.skipped+${offset} as "offset",
@@ -94,7 +96,9 @@ export const searchHistory = Effect.fnUntraced(function* (
       ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt",
       e.details::json->>'at' as at
     from page s join ${said.recorded} e using(owner,session,ordinal)
-    order by ${newestFirst(sql)},s.ordinal ${direction}`.pipe(Effect.flatMap(decodeHits));
+    order by ${newestFirst(sql, "started")},s.ordinal ${direction}`.pipe(
+      Effect.flatMap(decodeHits),
+    );
 
   const findIn = Effect.fnUntraced(function* (chosen: typeof session) {
     if (chosen) {
@@ -109,6 +113,7 @@ export const searchHistory = Effect.fnUntraced(function* (
       text,
       isEarlierCopy: isEarlierCopy(sql, reader, "s"),
       shownFromEarlierCopy: inNoLaterCopy(sql, reader),
+      order: "started",
       remaining: { sessions, events: sql`${unread(sql`e.ordinal`)} and ${said.events("e")}` },
       matchesPerSession: limit + 1,
       limit: limit + 1,
@@ -121,12 +126,18 @@ export const searchHistory = Effect.fnUntraced(function* (
   const hits = found.slice(0, limit);
 
   const last =
-    found.length > limit ? hits.at(-1) : stoppedAfter && { ...stoppedAfter, ordinal: lastOrdinal };
+    found.length > limit
+      ? hits.at(-1)
+      : stoppedAfter && {
+          startedAt: stoppedAfter.at,
+          session: stoppedAfter.session,
+          ordinal: lastOrdinal,
+        };
 
   return {
     hits,
     before: last ? `${last.startedAt ?? ""}/${last.session}/${last.ordinal}` : null,
-    ...(stoppedAfter && { searchedTo: stoppedAfter.startedAt }),
+    ...(stoppedAfter && { searchedTo: stoppedAfter.at }),
   };
 });
 
@@ -197,9 +208,36 @@ export const readSession = Effect.fnUntraced(function* (
     rows.flatMap(({ event }) => ("call" in event ? [event] : [])),
   );
 
+  const resultOf = (event: typeof ToolCall.Type) => {
+    const result = counterpart(event);
+
+    return Predicate.isNumber(result) ? result : null;
+  };
+
+  const failureOf = yield* callFailures(
+    owner,
+    input.session,
+    rows.flatMap(({ event }) =>
+      event.kind === "call" ? [{ call: event.call, result: resultOf(event) }] : [],
+    ),
+  );
+
+  const compactions = (yield* readCompactions(owner, [input.session])).get(input.session);
+
   const events = rows.map<(typeof SessionPage.Type.events)[number]>(({ resultBody, ...row }) => {
     const { event } = row;
-    const entry = "call" in event ? { ...row, counterpart: counterpart(event) } : row;
+    const compaction = compactions?.get(row.ordinal);
+
+    if (event.kind === "call") {
+      const failure = failureOf({ call: event.call, result: resultOf(event) });
+
+      return { ...row, counterpart: counterpart(event), ...(failure && { failure }) };
+    }
+
+    const entry =
+      event.kind === "result"
+        ? { ...row, counterpart: counterpart(event) }
+        : { ...row, ...(compaction && { compaction }) };
 
     if (entry.event.kind !== "result" || resultBody === null) {
       return entry;

@@ -108,10 +108,8 @@ export const AuthenticationSettings = Html.component({
       const settings = auth.value.value;
       const { passwords, provider, tailscale, oidc } = settings;
 
-      const user =
-        AsyncResult.isSuccess(session) && session.value._tag === "SignedIn"
-          ? session.value.user
-          : null;
+      const signedIn =
+        AsyncResult.isSuccess(session) && session.value._tag === "SignedIn" ? session.value : null;
 
       const failure = signInFailureMessage(h.props.route.search.failure);
       const only = [passwords, provider, tailscale].filter(Boolean).length === 1;
@@ -230,16 +228,20 @@ export const AuthenticationSettings = Html.component({
             ],
           }),
           model.asking === "Setup"
-            ? user !== null &&
+            ? signedIn !== null &&
               UserDialog(h, {
                 key: "setup",
-                props: { action: { _tag: "Setup", user } },
+                props: { action: { _tag: "Setup", user: signedIn.user } },
                 onEmit: { Closed: () => Message.ClosedDialog() },
               })
             : model.asking !== null &&
               MethodDialog(h, {
                 key: "method",
-                props: { method: model.asking, settings },
+                props: {
+                  method: model.asking,
+                  settings,
+                  tailscaleLogin: signedIn?.tailscaleLogin ?? null,
+                },
                 onEmit: { Closed: () => Message.ClosedDialog() },
               }),
         ],

@@ -7,6 +7,7 @@ import {
   InvalidArchiveFolder,
   InvalidImage,
   RefreshTarget,
+  viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
 import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
@@ -72,7 +73,12 @@ export const FleetHandlers = FleetRpcs.toLayer(
 
     return {
       WatchFleet: () =>
-        Stream.unwrap(presence.watch.pipe(Effect.as(feed.changes))).pipe(streamStorage),
+        Stream.unwrap(
+          presence.watch.pipe(
+            Effect.andThen(CurrentViewer),
+            Effect.map((viewer) => feed.changesFor(viewerRole(viewer))),
+          ),
+        ).pipe(streamStorage),
       Refresh: ({ target }) =>
         RefreshTarget.match(target, {
           All: () => sessions.refresh("all"),

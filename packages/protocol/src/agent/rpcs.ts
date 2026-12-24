@@ -12,7 +12,7 @@ import { ReportedList, ReportedText } from "../domain/reported.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { InspectionResult, TrashedCheckout } from "../domain/trash.ts";
-import { HistoryPositions, HistoryReply } from "./history.ts";
+import { HistoryActivityReply, HistoryPositions, HistoryReply } from "./history.ts";
 import { ReportedUsage } from "./reportedUsage.ts";
 
 import type { MachineId } from "../domain/machine.ts";
@@ -100,6 +100,9 @@ export class AgentRpcs extends RpcGroup.make(
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("HistoryBatch", { payload: Schema.Unknown, success: HistoryReply })
+    .annotate(RequestTrace, "history")
+    .annotate(Rpc.TracingEnabled, "client"),
+  Rpc.make("HistoryActivity", { payload: Schema.Unknown, success: HistoryActivityReply })
     .annotate(RequestTrace, "history")
     .annotate(Rpc.TracingEnabled, "client"),
   Rpc.make("Heartbeat"),

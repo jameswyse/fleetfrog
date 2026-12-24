@@ -111,22 +111,42 @@ test("people who aren't admins aren't offered filters that would never find anyt
   assert(!scene.query(Locator.text("Person")));
 });
 
-test("the audit log offers archived repositories and lists a shared repository key only once", () => {
-  const archived = {
-    ...repository,
-    key: RepositoryKey.make("remote:github.com/acme/store"),
-    name: "store",
-  };
+test(
+  "the audit log offers admins archived repositories and lists a shared repository key only once",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, requests, write } = yield* testDashboard;
 
-  const scene = HtmlScene.start(AuditLogFilters, {
-    route: AppRoute.AuditLog({ search: { repositories: [archived.key] } }),
-    fleet: { ...fleet, archive: [archived, repository] },
-    admin: false,
-  });
+      const archived = {
+        ...repository,
+        key: RepositoryKey.make("remote:github.com/acme/store"),
+        name: "store",
+      };
 
-  assert(HtmlLocator.checked(scene.get(checkbox("store"))));
-  assert.equal(scene.all(checkbox("shop")).length, 1);
-});
+      const route = AppRoute.AuditLog({ search: { repositories: [archived.key] } });
+
+      const context = yield* Layer.build(
+        Layer.merge(
+          Router.memory({ ...routing, url: AppRoute.print(route) }),
+          Layer.mock(Hub, hub),
+        ).pipe(Layer.provideMerge(TestHost.layer())),
+      );
+
+      const play = yield* HtmlPlay.make(AuditLogFilters, {
+        route,
+        fleet: { ...fleet, archive: [archived, repository] },
+        admin: true,
+      }).pipe(Effect.provide(context));
+
+      const request = yield* Queue.take(requests);
+      assert.equal(request.tag, "WatchUsers");
+      yield* write({ _tag: "Chunk", clientId: 0, requestId: request.id, values: [[ada]] });
+
+      yield* play.expect(checkbox("store")).toBeChecked();
+      yield* play.expect(checkbox("shop")).toHaveCount(1);
+    }),
+  ),
+);
 
 test(
   "the audit log removes only the unchecked filter from a batch link",

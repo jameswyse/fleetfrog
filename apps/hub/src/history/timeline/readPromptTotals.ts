@@ -1,7 +1,8 @@
 import { Effect } from "effect";
 
 import { formatTime } from "./eventTime.ts";
-import { measurePrompts, timeTaken } from "./measurePrompts.ts";
+import { measurePrompts } from "./measurePrompts.ts";
+import { timeTaken } from "./promptActivity.ts";
 import { costOf } from "./runTotals.ts";
 
 import type { HistoryRead, PromptTotals } from "@fleetfrog/protocol/domain/history";
