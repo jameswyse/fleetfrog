@@ -70,7 +70,9 @@ export const recordedFailures = Effect.fnUntraced(function* (
         return guess;
       }
 
-      return outcome === "ok" ? null : { outcome, exitCode: record?.exitCode ?? null };
+      return outcome === "ok"
+        ? null
+        : { outcome, exitCode: record?.exitCode ?? null, recorded: true };
     },
   };
 });

@@ -25,7 +25,7 @@ Beside the transcript, the agent reads how the coding agent worked: turns, respo
 - **Rereading.** When you change what a reader records, raise `READER` in [`activity/mod.rs`](../../apps/agent/src/history/activity/mod.rs). The agent reads the logs again a few at a time and sends only their activity. The hub keeps the old rows until the new ones have all arrived, and keeps them for good when the log is gone.
 - **New row types.** A row type the reader doesn't know becomes an `unread` row with its name and the tool's version, and nothing else from it.
 
-Conversation, Timeline and the `history` tools ask activity whether a call failed. A call without a row succeeded when activity covers its result. Otherwise, or when its row has no outcome, the hub [guesses from the result's text](../../apps/hub/src/history/toolFailure.ts). A compaction's summary arrives as a prompt, and stops counting as one when its activity arrives.
+Conversation, Timeline and the `history` tools ask activity whether a call failed. A call without a row succeeded when activity covers its result. Otherwise, or when its row has no outcome, the hub [guesses from the result's text](../../apps/hub/src/history/toolFailure.ts). `recorded` on a failure tells the two apart. A compaction's summary arrives as a prompt, and stops counting as one when its activity arrives.
 
 ## Session IDs
 

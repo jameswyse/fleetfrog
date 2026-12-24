@@ -78,9 +78,10 @@ const uploaded = Effect.gen(function* () {
 const [half, whole, elsewhere] = ["1".repeat(32), "2".repeat(32), "3".repeat(32)] as const;
 const leaking = { outcome: "failed", exitCode: 3 } as const;
 const stuck = { outcome: "failed", exitCode: 4 } as const;
-const timedOut = { outcome: "timed-out", exitCode: null } as const;
+const recordedLeaking = { ...leaking, recorded: true } as const;
+const timedOut = { outcome: "timed-out", exitCode: null, recorded: true } as const;
 const guessed: (ToolFailure | null)[] = [null, { outcome: "failed", exitCode: 1 }, leaking, stuck];
-const known: (ToolFailure | null)[] = [timedOut, null, leaking, stuck];
+const known: (ToolFailure | null)[] = [timedOut, null, recordedLeaking, stuck];
 
 test(
   "failed calls and compactions come from what the agent recorded, and from the output where it recorded nothing",
@@ -117,7 +118,7 @@ test(
         [
           { ordinal: pump, failure: timedOut },
           { ordinal: valve, failure: null },
-          { ordinal: hose, failure: leaking },
+          { ordinal: hose, failure: recordedLeaking },
           { ordinal: tap, failure: stuck },
           { kind: "compaction", ordinal: compaction, start: 0, end: 0, ...tokens },
         ],
@@ -126,7 +127,8 @@ test(
       const { events } = yield* reader.client("Session", { session });
       assert.match(events[pump], { failure: timedOut });
       assert.equal(events[valve]?.failure, undefined);
-      assert.match(events[hose], { failure: leaking });
+      assert.match(events[hose], { failure: recordedLeaking });
+      assert.deepEqual(events[tap]?.failure, stuck);
       assert.deepEqual(events[compaction]?.compaction, tokens);
     }),
   ),
@@ -269,7 +271,7 @@ test(
 
       const rows = work.filter(({ key }) => key !== "pump");
       yield* history.activity(machineId, { ...recording, transcript: again.position, rows });
-      assert.deepEqual(yield* failures, [null, null, leaking, stuck]);
+      assert.deepEqual(yield* failures, [null, null, recordedLeaking, stuck]);
       assert(yield* isCompacted);
     }),
   ),
