@@ -1,0 +1,67 @@
+# Install FleetFrog
+
+FleetFrog has two parts. The **hub** runs in Docker on one machine and serves the dashboard. The **agent** is a small program that runs on each computer you add.
+
+You need:
+
+- a Linux machine for the hub, on x86-64 or ARM64, with Docker 25 or later and Compose
+- a private network or VPN that lets your browser and your computers reach it
+
+A coding agent can follow this guide for you. It can do everything except create your account.
+
+## 1. Start the hub
+
+```sh
+mkdir fleetfrog && cd fleetfrog
+curl -fsSLO https://raw.githubusercontent.com/jameswyse/fleetfrog/website/compose.yaml
+(umask 077 && echo "FLEETFROG_DATABASE_PASSWORD=$(openssl rand -hex 32)" > .env)
+docker compose up -d --wait
+```
+
+The third command creates a database password in `.env`. You never need to type it, but keep the file, because the database only accepts the first password it was given.
+
+If you use Portainer, Dockge or Arcane, create a stack from [compose.yaml](../compose.yaml) and set `FLEETFROG_DATABASE_PASSWORD` to a long random password.
+
+If the hub doesn't start, `docker compose logs` says what to change. If port 7420 or 7421 is already in use, change the number before the colon under `ports` in `compose.yaml`, such as `8420:7420`. If you change 7421, also [set the address machines use](hosting.md#choose-how-machines-connect).
+
+## 2. Create your account
+
+Get a set-up code. It works once and lasts an hour.
+
+```sh
+docker compose exec hub fleetfrog-hub set-up-code
+```
+
+In Portainer, Dockge or Arcane, open a console in the `hub` container and run `fleetfrog-hub set-up-code`.
+
+Open `http://<hub machine>:7420`, enter the code and choose a password. You're now signed in as an admin.
+
+## 3. Add your computers
+
+1. Open **Fleet** and choose **Add machine**. Choose what the computer is for, then **Create pairing code**.
+2. Run the command it gives you on the computer you're adding, from the account that owns your repos.
+
+The computer appears in Fleet within a few seconds. [Fleet](fleet.md#add-a-machine) covers what the computer needs and what to do if it doesn't appear.
+
+If **Agent sessions** is on, the agent also sends the hub that computer's coding agent sessions. To have the computer itself refuse, [set that before you add it](sessions.md#keep-sessions-on-a-machine).
+
+## Next steps
+
+- [Set up HTTPS](hosting.md#serve-it-over-https). Most coding agents need it to connect, and it stops others on the network from reading what you do.
+- [Connect your coding agents](mcp.md) so they can use your projects, sessions and Library.
+- [Set up backups](backups.md).
+
+## Update
+
+In the folder with `compose.yaml`, run:
+
+```sh
+docker compose pull
+docker compose up -d --wait
+```
+
+The hub saves a copy of the database before it changes how data is stored. That can take several minutes with a large database, and the dashboard shows a message until it's ready.
+
+Then update the agents. Use the update button in Fleet, or run `fleetfrog update` on each computer.
+
+If something goes wrong, you can [go back to the previous version](backups.md#go-back-to-the-previous-version).

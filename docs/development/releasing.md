@@ -1,4 +1,4 @@
-# Releasing
+# Release a version
 
 Every package shares one version, which [changesets](https://github.com/changesets/changesets) bumps.
 
@@ -18,18 +18,18 @@ Use `major` for breaking changes, `minor` for new features and `patch` for fixes
 
 ## Releasing a version
 
-The [release workflow](../.github/workflows/release.yml) runs on every push to `main`. While changesets are pending, it keeps a pull request named "chore(release): version packages" up to date. That pull request runs [`scripts/release/version.sh`](../scripts/release/version.sh). The script runs `pnpm changeset version`, which bumps every package and writes the changes into each package's `CHANGELOG.md`. [`@changesets/changelog-github`](https://github.com/changesets/changesets/tree/main/packages/changelog-github) ends each entry with a link to the pull request that added its changeset, or to the commit when it was pushed straight to `main`. It looks them up with the release app's token, so `pnpm changeset version` fails locally without a `GITHUB_TOKEN` in the environment or in a `.env` file. The script then runs `pnpm screenshots`, so the screenshots in the README and on the website, and the website's social preview image, show the interface being released.
+The [release workflow](../../.github/workflows/release.yml) runs on every push to `main`. While changesets are pending, it keeps a pull request named "chore(release): version packages" up to date. That pull request runs [`scripts/release/version.sh`](../../scripts/release/version.sh). The script runs `pnpm changeset version`, which bumps every package and writes the changes into each package's `CHANGELOG.md`. [`@changesets/changelog-github`](https://github.com/changesets/changesets/tree/main/packages/changelog-github) ends each entry with a link to the pull request that added its changeset, or to the commit when it was pushed straight to `main`. It looks them up with the release app's token, so `pnpm changeset version` fails locally without a `GITHUB_TOKEN` in the environment or in a `.env` file. The script then runs `pnpm screenshots`, so the screenshots in the README and on the website, and the website's social preview image, show the interface being released.
 
 Merging it releases the version. The workflow then:
 
 1. Builds the agent for Linux on x86-64 and ARM, linked statically against musl so it runs on any distribution, and for macOS on Apple silicon. It sets `FLEETFROG_RELEASE`, which marks the build as one that can update itself.
-2. Bundles the [CLI and MCP server](cli.md) as one Node 26 executable and checks its version. Builds the hub image for `linux/amd64` and `linux/arm64`.
+2. Bundles the [CLI and MCP server](../cli.md) as one Node 26 executable and checks its version. Builds the hub image for `linux/amd64` and `linux/arm64`.
 3. Once every build passes, publishes the hub image at its full version, such as `ghcr.io/jameswyse/fleetfrog-hub:1.0.0`, and attests its digest.
 4. Signs `SHA256SUMS` with the release signing key, then creates the GitHub release and its version tag, such as `v1.0.0`, with the three agent binaries, `fleetfrog-cli.mjs`, `install.sh`, `SHA256SUMS` and its signature, `SHA256SUMS.sig`. Its notes merge the version's sections from every changelog.
 5. Tags the same image digest with the major version, such as `1`, the minor version, such as `1.0`, and `latest`.
 6. Points the `website` branch at the release's commit, using the [release app](#setting-up-the-release-app). Workers Builds deploys [fleetfrog.dev](https://fleetfrog.dev) from that branch, so the website changes only when a version is released.
 
-The workflow marks the GitHub release as Latest. The [website](../apps/site/README.md) links to its binaries. [`compose.yaml`](../compose.yaml) uses the major version's tag, and the dashboard pins the installer and agent to the hub version. Check that the first Version packages pull request sets every package to `1.0.0` before merging it.
+The workflow marks the GitHub release as Latest. The [website](../../apps/site/README.md) links to its binaries. [`compose.yaml`](../../compose.yaml) uses the major version's tag, and the dashboard pins the installer and agent to the hub version.
 
 If image tagging or the website update fails after the GitHub release exists, rerun the failed promotion job before publishing another release.
 
@@ -54,7 +54,7 @@ The private key is the repository secret `RELEASE_SIGNING_KEY`, which holds the 
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGEsrE7jwC7DdJ4pIDehO+UYjB5F4GRznUVT8S4iHmse
 ```
 
-It's embedded in [`install.sh`](../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEY` in [`apps/agent/src/update/signature.rs`](../apps/agent/src/update/signature.rs). The workflow checks each new signature against the copy in `install.sh`, so a wrong secret stops the GitHub release and leaves the moving image tags unchanged.
+It's embedded in [`install.sh`](../../scripts/release/install.sh) as `release_key` and in the agent as `RELEASE_KEY` in [`apps/agent/src/update/signature.rs`](../../apps/agent/src/update/signature.rs). The workflow checks each new signature against the copy in `install.sh`, so a wrong secret stops the GitHub release and leaves the moving image tags unchanged.
 
 Keep a backup of the private key. If it's lost, agents already installed can't check a release signed with a new key, so they can't update themselves until they're installed again with the install script that carries the new key.
 

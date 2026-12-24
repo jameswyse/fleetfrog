@@ -38,10 +38,10 @@ export const MainNavigation = Html.component({
         notice: agentsBehind,
       },
       signedIn && { href: AppRoute.Projects.href(), label: "Projects" },
-      signedIn && { href: AppRoute.Library.href(), label: "Library" },
-      signedIn && { href: AppRoute.Usage.href(), label: "Usage" },
-      signedIn && { href: AppRoute.Sessions.href(), label: "Sessions" },
       { href: AppRoute.Repositories.href(), label: "Repos" },
+      signedIn && { href: AppRoute.Library.href(), label: "Library" },
+      signedIn && { href: AppRoute.Sessions.href(), label: "Sessions" },
+      signedIn && { href: AppRoute.Usage.href(), label: "Usage" },
       { href: AppRoute.Settings.href(), label: "Settings" },
     ].filter((section) => section !== false);
 

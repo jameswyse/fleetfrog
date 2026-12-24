@@ -1,0 +1,95 @@
+# Work on FleetFrog
+
+- [Architecture](architecture.md): the parts, where data lives and the conventions the code follows
+- [Sessions](sessions.md): how sessions are collected, titled and matched
+- [Session formats](session-formats.md): what DeepSeek Harness and Grok Build write to disk
+- [Usage](usage.md): how tokens, costs and plan limits are worked out
+- [End-to-end tests](end-to-end-tests.md)
+- [Measure the agent](performance.md)
+- [Trace the hub](tracing.md)
+- [Effect and Alchemy examples](effect-and-alchemy.md)
+- [Release a version](releasing.md)
+
+Each app has its own README: the [dashboard](../../apps/web/README.md), the [agent](../../apps/agent/README.md) and the [website](../../apps/site/README.md).
+
+## Set up
+
+Install:
+
+- Git and Docker
+- [pnpm](https://pnpm.io/installation) 12.30.1, as its standalone build and not through Corepack
+- [rustup](https://rustup.rs/), which installs the toolchain the repository pins
+- a C compiler and linker, such as `build-essential` on Debian and Ubuntu or the Xcode Command Line Tools on macOS
+
+Then run `pnpm install` at the repository root. It downloads the Node version that the repository pins, so use `pnpm exec node` to run scripts. If that shows an older version after an upgrade, run `pnpm install --force` once.
+
+## Run it with sample data
+
+```sh
+pnpm dev:demo
+```
+
+This starts the hub, the dashboard and the website, with a temporary database and five made-up machines. Open the dashboard address that Vite prints. `pnpm demo` does the same with a built dashboard, on its own port.
+
+Anyone who can open the demo is signed in, so keep it on your own computer.
+
+The sample machines are in [`demoFleetData.ts`](../../apps/hub/src/demo/demoFleetData.ts), with the projects and sessions in files beside it.
+
+## Run it with your own machines
+
+1. Create an empty PostgreSQL 18 database. In `psql`, as its administrator:
+
+   ```sql
+   CREATE ROLE fleetfrog LOGIN;
+   \password fleetfrog
+   CREATE DATABASE fleetfrog OWNER fleetfrog;
+   ```
+
+2. Set `FLEETFROG_DATABASE_URL` to `postgresql://fleetfrog@localhost:5432/fleetfrog` and `FLEETFROG_DATABASE_PASSWORD` to the password.
+
+3. Start the hub, the dashboard and the website:
+
+   ```sh
+   pnpm dev
+   ```
+
+4. Open the dashboard address that Vite prints, normally `http://localhost:5173`, and enter the set-up code from the hub's output.
+
+The hub listens only on your own computer. To pair another machine, start it with `FLEETFROG_HOST=0.0.0.0 pnpm dev`. It keeps its certificate in `./data/v1`.
+
+### Pair an agent
+
+Build the agent, then create a pairing code in **Fleet › Add machine**. Copy only the word that starts with `ffp1_`.
+
+```sh
+pnpm --filter @fleetfrog/agent build
+export FLEETFROG_INSTANCE=dev
+apps/agent/dist/fleetfrog pair <pairing-string>
+apps/agent/dist/fleetfrog run
+```
+
+`FLEETFROG_INSTANCE=dev` keeps this agent's pairing, permissions and logs apart from an installed one. Both still act on your real repos and share the trash. For repos you can throw away, use `pnpm test:e2e:serve`.
+
+## Check your changes
+
+```sh
+pnpm verify
+```
+
+This runs formatting, lint, type checks, builds and unit tests. The hub's tests start their own PostgreSQL in Docker. [End-to-end tests](end-to-end-tests.md) run separately.
+
+Describe each change that people will notice in a [changeset](releasing.md#versions).
+
+## Update the screenshots
+
+`pnpm screenshots` captures the images in the main README, the ones on the website and the website's social preview, using the demo. It needs Chromium, which `pnpm exec playwright install chromium` installs. Each release runs it, so run it yourself only to see how they'll look.
+
+## Build from source
+
+```sh
+pnpm install
+pnpm --filter @fleetfrog/agent build
+apps/agent/dist/fleetfrog --version
+```
+
+An agent you build yourself never updates itself. Pull and build again to update it. `pnpm --filter @fleetfrog/cli build` builds the command line at `apps/cli/dist/fleetfrog-cli.mjs`.

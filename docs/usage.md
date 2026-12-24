@@ -1,0 +1,27 @@
+# Usage
+
+Usage shows what your coding agents have used, from the [sessions](sessions.md) FleetFrog has collected.
+
+## Cost
+
+The cost is an estimate of what the same work would cost through each provider's API, in US dollars. If you pay for a subscription, it isn't what you're charged.
+
+You can see it by provider, model, project, machine or day. Below the chart, a table lists the totals, and another lists the sessions that cost the most.
+
+A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost.
+
+Claude Code deletes its own sessions after 30 days by default. FleetFrog keeps what it has collected, but it can't count sessions that were deleted before you added the machine.
+
+## Plan limits
+
+Plan limits show how much of your Claude Code, Codex and Grok Build plans you've used, and when each limit resets. The mark on each bar shows how much of the period has passed. If the bar is ahead of the mark, you may run out before it resets.
+
+FleetFrog also shows Codex credits, available Codex limit resets and pay-as-you-go spending, if your account has them.
+
+To read the limits, the agent on your computer asks the `claude`, `codex` or `grok` program that's already signed in there. It never reads or sends your sign-in. Choose **Refresh** to check again.
+
+If a plan is missing:
+
+- Check that its program is installed and signed in on a machine in your fleet, and that you've used it in the last week.
+- Check that the machine [allows sessions](fleet.md#choose-what-the-hub-can-do) and that the tool is on for it in **Settings › Sessions**.
+- If the program has moved since you installed the FleetFrog agent, run `fleetfrog service install` on that machine.

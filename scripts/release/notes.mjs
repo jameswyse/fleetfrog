@@ -73,7 +73,7 @@ const sections = kinds.flatMap((heading, index) => {
 
 console.log(
   [
-    `[Install or upgrade FleetFrog](https://github.com/jameswyse/fleetfrog/blob/v${version}/docs/hosting.md). Use the hub, dashboard and agents from this release together.`,
+    `[Install or update FleetFrog](https://github.com/jameswyse/fleetfrog/blob/v${version}/docs/install.md). Use the hub, dashboard and agents from this release together.`,
     ...sections,
   ].join("\n\n"),
 );

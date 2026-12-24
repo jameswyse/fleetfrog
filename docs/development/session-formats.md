@@ -1,10 +1,10 @@
-# DeepSeek Harness and Grok Build history
+# Session formats
 
-Checked on 23/12/2026. Both tools record conversations and token usage locally. DeepSeek keeps them in the same log. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Neither requires access to T3 or an account.
+What DeepSeek Harness and Grok Build write to disk, and how FleetFrog reads it. Both tools record conversations and token usage locally. DeepSeek keeps them in the same log. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Neither requires access to T3 or an account.
 
 ## DeepSeek Harness
 
-The [sample session](../../apps/agent/tests/fixtures/deepseek.jsonl) came from the dsh JSONL writer with invented events. The Linux and three macOS installations had dsh 0.3.0-rc.4. All four used version 4 of the [JSONL session store](https://github.com/deepseek-ai/deepseek-harness). Under `$DSH_HOME`, normally `~/.dsh`, the files are `sessions/<folder>/<encoded-id>/session.v4.jsonl.zstd`. The writer appends checksummed Zstandard frames. With compression disabled it writes `session.v4.jsonl`. A format upgrade can leave earlier generations alongside the current one. Read only the supported generation. The separate SQLite backend has a different format.
+The [sample session](../../apps/agent/tests/fixtures/deepseek.jsonl) came from the JSONL writer in dsh 0.3.0-rc.4, with invented events. That version uses version 4 of the [JSONL session store](https://github.com/deepseek-ai/deepseek-harness). Under `$DSH_HOME`, normally `~/.dsh`, the files are `sessions/<folder>/<encoded-id>/session.v4.jsonl.zstd`. The writer appends checksummed Zstandard frames. With compression disabled it writes `session.v4.jsonl`. A format upgrade can leave earlier generations alongside the current one. Read only the supported generation. The separate SQLite backend has a different format.
 
 The recording key keeps a bare lowercase UUID. Other IDs retain their case when hashed. Headless sessions, browser sessions and forks can instead have a `session-<uuid>` ID. The SDK accepts other strings. To fit the wire format without disclosing a custom name, the agent hashes `fleetfrog:dsh:` and the writer's encoded directory name with SHA-256. It uses the first 16 bytes with UUID version 8 and variant bits `10`. The same mapping applies to parent links. Use the original ID to resume in dsh.
 
@@ -45,12 +45,12 @@ The hub uses the recorded title when available and still checks the opening requ
 
 A user can steer a running task with another message. A run can also start without a new message. The agent puts usage after the session header, in run order, without assigning it to prompts.
 
-On Linux, 233 of 240 indexed agents had a matching transcript. All 233 had usage. On macOS, 103 of 105 had a transcript and 102 had usage. In a second check, none of the nine index rows without transcripts had usage. FleetFrog skips these rows until a transcript appears. Missing usage stays unknown. All runs with counts used `grok-4.7`. The [Grok 4.7 API prices](https://docs.grok.com/developers/models/grok-4.7) on 23/12/2026 were US$2 per million ordinary input tokens, US$0.50 for cached input and US$6 for output. These are standard rates. A run can span many requests, so its total cannot tell us whether any one request reached the long-context rate.
+Some index rows have no transcript or no usage. FleetFrog skips a row until its transcript appears. Missing usage stays unknown. All runs with counts used `grok-4.7`. The [Grok 4.7 API prices](https://docs.grok.com/developers/models/grok-4.7) on 23/12/2026 were US$2 per million ordinary input tokens, US$0.50 for cached input and US$6 for output. These are standard rates. A run can span many requests, so its total cannot tell us whether any one request reached the long-context rate.
 
 The same model reports input in two ways. Reconcile each run independently. Reasoning is a subset of output. All reported cache writes were zero.
 
-- For 194 Linux runs and 48 Mac runs, `totalTokens` equalled `inputTokens + outputTokens`. Subtract cache reads from input to get ordinary input.
-- For 39 Linux runs and 54 Mac runs, `totalTokens` equalled `inputTokens + cacheReadTokens + outputTokens`. Input already excludes cache reads.
+- In most runs, `totalTokens` equals `inputTokens + outputTokens`. Subtract cache reads from input to get ordinary input.
+- In the rest, `totalTokens` equals `inputTokens + cacheReadTokens + outputTokens`. Input already excludes cache reads.
 - Leave totals that cannot be reconciled unknown. Adding reasoning to output or counting cached input twice overstates usage.
 
 ### Other locations
