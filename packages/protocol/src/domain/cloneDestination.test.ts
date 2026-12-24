@@ -46,6 +46,7 @@ function machine(options: {
     archiveFolderStatus: null,
     update: null,
     purpose: null,
+    links: [],
     features: { repositories: true, sessions: true },
     sessionCollection: [],
     trash: [],
