@@ -8,7 +8,6 @@ import { logStorageFailure } from "../persistence/storageFailure.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
 
 const backlogBytes = 3 * 1024 * 1024;
-const unnoticedBytes = 200 * 1024;
 
 export class SearchIndexer extends Context.Service<
   SearchIndexer,
@@ -50,7 +49,7 @@ export class SearchIndexer extends Context.Service<
         const paused = waiting === lastSeen;
         lastSeen = waiting;
 
-        return paused ? indexOver(unnoticedBytes) : Effect.void;
+        return paused ? indexOver(1) : Effect.void;
       });
 
       yield* repeatInBackground(indexAfterPause, "Adding sessions to the search index");

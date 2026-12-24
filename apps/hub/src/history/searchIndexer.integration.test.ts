@@ -23,6 +23,17 @@ const takeUnindexedPages = Effect.gen(function* () {
   return pages;
 });
 
+const stillIndexing = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  const running = yield* sql`
+    select 1 from pg_stat_activity
+    where datname=current_database() and pid<>pg_backend_pid()
+      and state='active' and query like '%gin_clean_pending_list%'`;
+
+  return running.length > 0;
+});
+
 const batchBytes = 220_000;
 const pieceBytes = 4000;
 
@@ -35,7 +46,7 @@ const reply = line({
 });
 
 test(
-  "a long upload adds its text to the search index as it goes",
+  "a long upload waits while its text is added to the search index",
   testEffect(() =>
     Effect.gen(function* () {
       const { history, machineId, key, position: beginning, database } = yield* setup;
@@ -56,6 +67,7 @@ test(
 
       const unindexedAfter = Effect.fnUntraced(function* (batches: number) {
         yield* Effect.repeat(upload(reply), { times: batches - 1 });
+        assert.equal(yield* stillIndexing.pipe(Effect.provide(database)), false);
 
         return yield* takeUnindexedPages.pipe(Effect.provide(database));
       });
@@ -80,7 +92,7 @@ const storeText = Effect.gen(function* () {
 });
 
 test(
-  "what a finished upload leaves is indexed once no more arrives, and a few messages aren't",
+  "what an upload leaves is indexed once no more arrives, however little it is",
   testEffect(() =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -97,21 +109,16 @@ test(
       yield* indexAfterPause;
 
       const store = yield* storeText;
-      yield* store(300_000);
+      yield* store(1000);
       yield* indexAfterPause;
-      yield* store(300_000);
+      yield* store(1000);
       yield* indexAfterPause;
       assert(yield* takeUnindexedPages);
-
-      yield* store(300_000);
-      yield* indexAfterPause;
-      yield* indexAfterPause;
-      assert.equal(yield* takeUnindexedPages, 0);
 
       yield* store(1000);
       yield* indexAfterPause;
       yield* indexAfterPause;
-      assert(yield* takeUnindexedPages);
+      assert.equal(yield* takeUnindexedPages, 0);
     }).pipe(Effect.provide(SearchIndexer.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );
