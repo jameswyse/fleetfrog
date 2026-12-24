@@ -40,6 +40,8 @@ Search matches literal text with a PostgreSQL trigram index. Wildcards in the ph
 
 The index covers each event's session as well as its text. The [hub](../../apps/hub/src/history/newestMatches.ts) searches the most recently started sessions first, a group at a time, and stops once it has a page. A search that runs long returns what it has found so far, with `searchedTo` saying how far back it got and `before` to carry on from there.
 
+Adding text to the index is the slowest part of storing it, and adding a lot at once costs little more than adding a little. PostgreSQL keeps new text in a list beside the index and reads that list on every search, so an event can be found as soon as it's stored. The [search indexer](../../apps/hub/src/history/searchIndexer.ts) moves the list into the index after every 3 MB of uploads, and once an upload pauses. The upload that reaches 3 MB waits for that to finish. Otherwise the list would keep growing, and each search would take longer to read it.
+
 ## Tool calls and Executor references
 
 To follow a recording from a result to its call, match the exact call ID within the owner's session. Calls can overlap and finish in any order. The hub links a pair only when the recording contains one call and one later result for that ID. A later import can complete a pair or make it ambiguous. The hub checks the whole session for the IDs on each requested page, without fetching other pages of text.
