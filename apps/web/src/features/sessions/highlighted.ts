@@ -96,8 +96,9 @@ function placeAt(body: string, from: number) {
       )?.[0]
       .trimEnd() ?? "";
 
-  const phrases = Array.from(words.matchAll(/\S+/gu), ({ index, 0: word }) =>
-    words.slice(0, index + word.length),
+  const phrases = Array.from(
+    words.matchAll(/[^\s\p{L}\p{N}]*[\p{L}\p{N}_]+|\S+/gu),
+    ({ index, 0: word }) => words.slice(0, index + word.length),
   );
 
   const found = phrases

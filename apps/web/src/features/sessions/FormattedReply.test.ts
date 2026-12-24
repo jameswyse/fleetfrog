@@ -118,6 +118,7 @@ for (const [name, body, wanted, expected] of [
   ["the end of two names", "Use `user_id` or `order_id`.", "_id", ["_id", "_id"]],
   ["punctuation", "Look for ... trailing dots.", "...", ["..."]],
   ["a word repeated three times", "Run run run", "run run", ["Run", "run", "run"]],
+  ["a word repeated without spaces", "Run:run:run", "run:run", ["Run", "run", "run"]],
   ["a closing code fence", "```\nlift()\n```\n\nAfter.", "```\n\n", ["```", "```"]],
 ] as const) {
   test(`a link to a place in a reply marks the words there without a search: ${name}`, () => {
