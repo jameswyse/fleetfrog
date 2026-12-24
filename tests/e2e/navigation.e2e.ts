@@ -155,7 +155,7 @@ test("[deterministic] leaving a page saves none of its data in browser history",
 
   for (const route of ["/settings/cleanup", "/repos/archive", "/account"]) {
     await app.open(route);
-    await expect(screen.getByText("Connected", { exact: true })).toBeVisible();
+    await expect(screen.getByRole("button", { name: "Connected", exact: true })).toBeVisible();
     const stateBeforeLeaving = await historyState();
     await (await mainNavigation(screen)).getByRole("link", { name: /^Repos/ }).click();
     await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
@@ -201,10 +201,12 @@ test("[deterministic] a page left open through a hub update waits to be reloaded
   `);
   await browser.clock.install();
   await app.open("/repos");
-  await expect(
-    screen.getByText("FleetFrog was updated. Reload the page to keep using it."),
-  ).toBeVisible();
-  await expect(screen.getByText("Out of date")).toBeVisible();
+
+  const notice = screen.getByRole("dialog", { name: "FleetFrog was updated" });
+
+  await expect(notice).toContainText("Reload the page to keep using it.");
+  await expect(notice.getByRole("button", { name: "Reload" })).toBeVisible();
+  await expect(screen.getByRole("button", { name: "Out of date" })).toBeVisible();
   await expect(screen.getByText("Reload to open this page.")).toBeVisible();
 
   const attempts = await browser.evaluate<number>("() => attempts");

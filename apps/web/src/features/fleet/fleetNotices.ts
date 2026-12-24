@@ -1,0 +1,175 @@
+import { DateTime, Duration } from "effect";
+import { CloudOff, Download, RefreshCw, TriangleAlert } from "lucide";
+
+import { AppRoute } from "#/app/routes.ts";
+import { formatRelative } from "#/ui/formatRelativeTime.ts";
+import { plural } from "#/ui/plural.ts";
+import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
+
+import { describeAgentUpdate } from "./AgentUpdate.ts";
+import { currentReadings, type MachineFilter } from "./fleetView.ts";
+import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
+
+import type { IconNode } from "lucide";
+
+interface Notice {
+  readonly kind: string;
+  readonly tone: "danger" | "changes" | "sync";
+  readonly icon: IconNode;
+  readonly label: string;
+  readonly title: string;
+  readonly detail: string;
+}
+
+export interface MachinesNotice extends Notice {
+  readonly kind: "disks" | "failedUpdates" | "offline" | "updating" | "agentUpdates";
+  readonly href: string;
+}
+
+export interface ReleaseNotice extends Notice {
+  readonly kind: "release";
+  readonly version: string;
+}
+
+export type FleetNotice = MachinesNotice | ReleaseNotice;
+
+const offlineGrace = Duration.toMillis("5 minutes");
+
+const alwaysOn = ({ purpose }: Machine) => purpose !== null && purpose !== "development";
+
+const lastSeen = ({ connection }: Machine) =>
+  connection._tag === "Offline" ? connection.lastSeenAt : null;
+
+function offlineForAWhile(machine: Machine, now: number) {
+  const seen = lastSeen(machine);
+
+  return seen !== null && now - DateTime.toEpochMillis(seen) >= offlineGrace;
+}
+
+export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNotice> {
+  const { hubVersion, newerVersion, machines } = fleet;
+
+  const about = (
+    concerned: ReadonlyArray<Machine>,
+    notice: Pick<MachinesNotice, "kind" | "tone" | "icon" | "label"> & {
+      readonly one: (machine: Machine) => string;
+      readonly several: string;
+      readonly tab?: "settings";
+      readonly filter?: MachineFilter;
+    },
+  ): ReadonlyArray<MachinesNotice> => {
+    const { one, several, tab, filter, ...shown } = notice;
+    const [machine, ...others] = concerned;
+
+    if (machine === undefined) {
+      return [];
+    }
+
+    return others.length === 0
+      ? [
+          {
+            ...shown,
+            title: machineLabel(machine),
+            detail: one(machine),
+            href: AppRoute.Machine.href({
+              params: { machineId: machine.id },
+              search: tab === undefined ? {} : { tab },
+            }),
+          },
+        ]
+      : [
+          {
+            ...shown,
+            title: several,
+            detail: new Intl.ListFormat("en-AU").format(concerned.map(machineLabel)),
+            href: AppRoute.Fleet.href({
+              search: filter === undefined ? {} : { filters: [filter] },
+            }),
+          },
+        ];
+  };
+
+  const disks = machines.filter((machine) => currentReadings(machine).nearlyFullDisks.length > 0);
+
+  const withAgentUpdate = (state: "available" | "updating" | "failed") =>
+    machines.filter((machine) => describeAgentUpdate(machine, hubVersion)?.state === state);
+
+  const failed = withAgentUpdate("failed");
+  const updating = withAgentUpdate("updating");
+  const updatable = withAgentUpdate("available");
+
+  const offline = machines.filter((machine) => alwaysOn(machine) && offlineForAWhile(machine, now));
+
+  return [
+    ...about(disks, {
+      kind: "disks",
+      tone: "danger",
+      icon: TriangleAlert,
+      label: "Disk nearly full",
+      one: (machine) => {
+        const full = currentReadings(machine).nearlyFullDisks;
+        const [disk] = full;
+
+        return full.length === 1 && disk !== undefined
+          ? describeNearlyFullDisk(disk, machine.usage?.disks.length ?? 1)
+          : `${plural(full.length, "disk")} are nearly full.`;
+      },
+      several: `${plural(disks.length, "machine")} have a nearly full disk`,
+      filter: "attention",
+    }),
+    ...about(failed, {
+      kind: "failedUpdates",
+      tone: "danger",
+      icon: TriangleAlert,
+      label: "Agent update failed",
+      one: () => "The agent couldn't update.",
+      several: `${plural(failed.length, "agent")} couldn't update`,
+      tab: "settings",
+      filter: "attention",
+    }),
+    ...about(offline, {
+      kind: "offline",
+      tone: "changes",
+      icon: CloudOff,
+      label: "Server offline",
+      one: (machine) => {
+        const seen = lastSeen(machine);
+
+        return seen === null ? "Offline." : `Offline. Last seen ${formatRelative(seen, now)}.`;
+      },
+      several: `${plural(offline.length, "server")} are offline`,
+      filter: "offline",
+    }),
+    ...about(updating, {
+      kind: "updating",
+      tone: "sync",
+      icon: RefreshCw,
+      label: "Updating agents",
+      one: () => `Updating the agent to ${hubVersion}.`,
+      several: `Updating ${plural(updating.length, "agent")}`,
+      tab: "settings",
+    }),
+    ...(newerVersion === null
+      ? []
+      : [
+          {
+            kind: "release" as const,
+            tone: "changes" as const,
+            icon: Download,
+            label: "Update available",
+            title: `FleetFrog ${newerVersion} is available`,
+            detail: `This hub runs ${hubVersion}.`,
+            version: newerVersion,
+          },
+        ]),
+    ...about(updatable, {
+      kind: "agentUpdates",
+      tone: "changes",
+      icon: Download,
+      label: "Agent update available",
+      one: () => `The agent can update to ${hubVersion}.`,
+      several: `${plural(updatable.length, "agent")} can update to ${hubVersion}`,
+      tab: "settings",
+    }),
+  ];
+}

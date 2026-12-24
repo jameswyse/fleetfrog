@@ -32,6 +32,10 @@ export function startPage(access: Role | "Open") {
   return access === "user" ? AppRoute.Repositories.href() : AppRoute.Fleet.href();
 }
 
+export function settingsPage(access: Role | "Open") {
+  return access === "user" ? AppRoute.ClientSettings.href() : AppRoute.Scanning.href();
+}
+
 function sessionsAddress(route: AppRoute) {
   if (route._tag !== "History") {
     return null;
@@ -127,7 +131,7 @@ export function redirectFor(
   }
 
   if (route._tag === "Settings") {
-    return access === "user" ? AppRoute.ClientSettings.href() : AppRoute.Scanning.href();
+    return settingsPage(access);
   }
 
   const path = AppRoute.printPath(route);

@@ -83,6 +83,7 @@ export type Repository = typeof Repository.Type;
 
 export const Fleet = Schema.Struct({
   hubVersion: Schema.String,
+  newerVersion: Schema.NullOr(Schema.String),
   machines: Schema.Array(Machine),
   groups: Schema.Array(MachineGroup),
   repositories: Schema.Array(Repository),

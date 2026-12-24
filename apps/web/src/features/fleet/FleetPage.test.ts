@@ -7,7 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { FleetPage } from "./FleetPage.ts";
-import { offline, machine, fleet, live, unconfirmedHub, unconfirmed } from "./testFleet.ts";
+import { offline, machine, fleet, live, unconfirmedHub } from "./testFleet.ts";
 
 test(
   "adding a machine is available before the hub reports its machines",
@@ -36,7 +36,19 @@ test(
 );
 
 test(
-  "the fleet shows an unconfirmed update and follows disconnects and reconnects",
+  "an old agent the hub can't update is out of date, without an update on offer",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const play = yield* HtmlPlay.make(FleetPage, { route: AppRoute.Fleet(), owner: null });
+
+      yield* play.expect(Locator.text("Agent out of date")).toExist();
+      assert.equal(play.root.query(Locator.text("Agent update available")), undefined);
+    }).pipe(Effect.provide(unconfirmedHub(Stream.make(live({ ...fleet, machines: [offline] }))))),
+  ),
+);
+
+test(
+  "the fleet follows disconnects and reconnects",
   testEffect(() =>
     Effect.gen(function* () {
       const state = yield* SubscriptionRef.make(live({ ...fleet, machines: [] }));
@@ -60,8 +72,6 @@ test(
         );
         yield* play.expect(HtmlLocator.role("link", { name: "Laptop" })).toExist();
         yield* play.expect(link).toExist();
-        yield* play.click(HtmlLocator.role("button", { name: /Update 1 agent/ }));
-        assert(play.root.query(Locator.text(unconfirmed)));
         yield* SubscriptionRef.set(
           state,
           live({ ...fleet, machines: [{ ...machine, connection: offline.connection }] }),
@@ -72,6 +82,7 @@ test(
           live({ ...fleet, machines: [{ ...machine, customName: "Workshop" }] }),
         );
         yield* play.expect(HtmlLocator.role("link", { name: "Workshop" })).toExist();
+        assert.equal(play.root.query(link), undefined);
       }).pipe(Effect.provide(unconfirmedHub(SubscriptionRef.changes(state))));
     }),
   ),
