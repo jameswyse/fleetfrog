@@ -40,7 +40,7 @@ A token can read but not change anything. To let an agent record decisions, repo
 | `fleetfrog-cli --help`                  | Every command                       |
 | `fleetfrog-cli history-sessions --help` | Every option of one command         |
 
-Results are JSON, so you can pass them to a tool such as `jq`. If a command fails, it exits with code 1 and says why on standard error.
+Results are JSON, so you can pass them to a tool such as `jq`. Only `guide` and `--help` print text. If a command fails, it exits with code 1 and says why on standard error.
 
 ## Projects
 

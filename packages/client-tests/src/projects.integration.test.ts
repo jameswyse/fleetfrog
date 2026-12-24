@@ -431,6 +431,14 @@ test(
               },
             },
           }),
+          copy("crowd", "crowd-loose", {
+            worktree: { _tag: "Linked", mainPath: "/work/crowd" },
+            git: { head: { _tag: "Detached", unpushedCommits: 2 } },
+          }),
+          copy("crowd", "crowd-released", {
+            worktree: { _tag: "Linked", mainPath: "/work/crowd" },
+            git: { head: { _tag: "Detached", unpushedCommits: 0 } },
+          }),
           copy("tidy", "landed", {
             git: {
               head: {
@@ -509,12 +517,17 @@ test(
               { path: "/work/cellar-tree", state: { ...cleanTree, ahead: 1 } },
             ],
           },
-          { copies: [{ state: { ...cleanTree, stashes: 0, unpushedBranches: null } }] },
+          {
+            copies: [
+              { state: { ...cleanTree, stashes: 0, unpushedBranches: null } },
+              { path: "/work/crowd-loose", branch: null, state: { ...cleanTree, ahead: 2 } },
+            ],
+          },
           orchard,
         ],
-        clean: 3,
+        clean: 4,
       });
-      assert.match(yield* ask({ machineId }), { clean: 3 });
+      assert.match(yield* ask({ machineId }), { clean: 4 });
       assert.deepEqual(yield* ask({ machineId: crypto.randomUUID() }), {
         repositories: [],
         clean: 0,

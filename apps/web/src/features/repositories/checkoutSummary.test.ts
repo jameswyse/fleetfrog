@@ -61,6 +61,14 @@ function repository(name: string, checkouts: ReadonlyArray<Checkout>) {
 }
 
 describe("summariseCheckout", () => {
+  test("counts commits that only a detached HEAD holds as commits to push", () => {
+    const loose = summariseCheckout(checkout({ head: { _tag: "Detached", unpushedCommits: 2 } }));
+    const kept = summariseCheckout(checkout({ head: { _tag: "Detached", unpushedCommits: 0 } }));
+
+    assert.match(loose, { ahead: 2, outOfSync: true });
+    assert.match(kept, { ahead: 0, outOfSync: false });
+  });
+
   test("treats a checkout whose GitHub default branch moved past its last fetch as out of sync", () => {
     const summary = summariseCheckout(
       checkout(

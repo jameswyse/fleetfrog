@@ -6,7 +6,9 @@ import { ChildProcess } from "effect/process";
 import { assert, test } from "ubqtest";
 
 import { installation } from "@fleetfrog/hub/testInstallation";
+import { eventsPerWindow, historyPageSize } from "@fleetfrog/protocol/domain/history";
 import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
+import { itemsPerPage } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { cliPath } from "./testCli.ts";
@@ -50,6 +52,30 @@ test(
       }
 
       assert.contains(results[1]?.errors ?? "", "session: Required");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a command's help gives the largest limit it accepts",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const limits = [
+        ["history-sessions", historyPageSize],
+        ["history-session", eventsPerWindow],
+        ["library-search", itemsPerPage],
+        ["problems", null],
+      ] as const;
+
+      const helps = yield* Effect.forEach(limits, ([command]) => run([command, "--help"]), {
+        concurrency: 4,
+      });
+
+      for (const [index, [, largest]] of limits.entries()) {
+        const option = helps[index]?.output.split("\n").find((line) => line.includes("--limit"));
+        assert(option);
+        assert.equal(option.match(/\d+/)?.[0] ?? null, largest?.toString() ?? null);
+      }
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

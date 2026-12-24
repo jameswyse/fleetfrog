@@ -10,7 +10,8 @@ use crate::time::Utc;
 pub const LIST_LIMIT: usize = 200;
 
 pub struct ParsedStatus {
-    pub head: Head,
+    /// None when HEAD is detached.
+    pub head: Option<Head>,
     /// The checked-out commit, absent on an unborn branch.
     pub commit: Option<String>,
     pub changed: Capped<ChangedFile>,
@@ -117,10 +118,12 @@ pub fn parse_status(output: &str) -> ParsedStatus {
         index += 1;
     }
 
-    let head = match branch {
-        None => Head::Detached,
-        Some(name) if commit.is_none() => Head::Unborn { name },
-        Some(name) => Head::Branch {
+    let head = branch.map(|name| {
+        if commit.is_none() {
+            return Head::Unborn { name };
+        }
+
+        Head::Branch {
             name,
             upstream: upstream.map(|name| Upstream {
                 name,
@@ -129,8 +132,8 @@ pub fn parse_status(output: &str) -> ParsedStatus {
                 // Git omits the ahead/behind header when the upstream ref no longer exists.
                 gone: ahead.is_none(),
             }),
-        },
-    };
+        }
+    });
 
     ParsedStatus {
         head,
@@ -343,7 +346,7 @@ mod tests {
 
         assert_eq!(
             status.head,
-            Head::Branch {
+            Some(Head::Branch {
                 name: "main".into(),
                 upstream: Some(Upstream {
                     name: "origin/main".into(),
@@ -351,7 +354,7 @@ mod tests {
                     behind: 3,
                     gone: false
                 })
-            }
+            })
         );
         assert_eq!(status.stash_count, 4);
         assert_eq!(status.changed.total, 3);
@@ -377,7 +380,7 @@ mod tests {
 
         assert_eq!(
             gone.head,
-            Head::Branch {
+            Some(Head::Branch {
                 name: "b".into(),
                 upstream: Some(Upstream {
                     name: "origin/b".into(),
@@ -385,17 +388,17 @@ mod tests {
                     behind: 0,
                     gone: true
                 })
-            }
+            })
         );
         assert_eq!(
             parse_status("# branch.oid 1\0# branch.head (detached)\0").head,
-            Head::Detached
+            None
         );
         assert_eq!(
             parse_status("# branch.oid (initial)\0# branch.head main\0").head,
-            Head::Unborn {
+            Some(Head::Unborn {
                 name: "main".into()
-            }
+            })
         );
     }
 

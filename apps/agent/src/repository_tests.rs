@@ -77,7 +77,12 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     assert!(empty.last_commit.is_none());
 
     let detached = read_git_status(at("projects/detached")).await.unwrap();
-    assert_eq!(detached.head, Head::Detached);
+    assert_eq!(
+        detached.head,
+        Head::Detached {
+            unpushed_commits: 0
+        }
+    );
     assert_eq!(detached.last_commit.unwrap().subject, "One");
     let conflict = read_git_status(at("projects/conflicted")).await.unwrap();
     assert_eq!(conflict.operation, Some(Operation::Merge));
@@ -2314,4 +2319,49 @@ async fn reads_a_detached_commit_when_git_is_set_to_show_signatures() {
     let status = read_git_status(&main).await.unwrap();
 
     assert_eq!(status.last_commit.unwrap().sha, sha);
+}
+
+#[tokio::test]
+async fn reports_commits_only_a_detached_head_holds() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    let commit = async |message| {
+        git(&linked.path, &["commit", "--allow-empty", "-m", message]).await;
+    };
+    let unpushed = async || match read_git_status(&linked).await.unwrap().head {
+        Head::Detached { unpushed_commits } => unpushed_commits,
+        head => panic!("{head:?} isn't detached"),
+    };
+    git(&linked.path, &["switch", "--detach"]).await;
+    let sha = git(&linked.path, &["rev-parse", "HEAD"]).await;
+    fs::write(format!("{}/{sha}", linked.path), "").unwrap();
+    assert_eq!(unpushed().await, 0);
+
+    for message in ["one", "two", "three", "four"] {
+        commit(message).await;
+    }
+    assert_eq!(unpushed().await, 4);
+
+    let at = async |revision| git(&linked.path, &["rev-parse", revision]).await;
+    let (three, two, one) = (at("HEAD~1").await, at("HEAD~2").await, at("HEAD~3").await);
+    git(
+        &main.path,
+        &[
+            "update-ref",
+            "refs/fleetfrog/deleted/1790000000000/kept",
+            &three,
+        ],
+    )
+    .await;
+    assert_eq!(unpushed().await, 4);
+    git(
+        &main.path,
+        &["update-ref", "refs/remotes/origin/work", &one],
+    )
+    .await;
+    assert_eq!(unpushed().await, 3);
+    git(&main.path, &["tag", "kept", &two]).await;
+    assert_eq!(unpushed().await, 2);
+    git(&main.path, &["branch", "kept", &three]).await;
+    assert_eq!(unpushed().await, 1);
 }

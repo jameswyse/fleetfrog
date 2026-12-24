@@ -18,6 +18,12 @@ import { wrongFlags } from "./wrongFlags.ts";
 const json = (name: string) =>
   Flag.String(name).pipe(Flag.withSchema(Schema.fromJsonString(Schema.Json)));
 
+function largest(field: Schema.Constraint) {
+  const { maximum } = Schema.toJsonSchemaDocument(field).schema;
+
+  return Predicate.isNumber(maximum) && maximum < Number.MAX_SAFE_INTEGER ? maximum : null;
+}
+
 const help = new Map<string, string>([
   ["history-session", " Without --offset, events come back whole."],
   [
@@ -67,9 +73,14 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
         ? Flag.Int(flagName)
         : Flag.String(flagName);
 
-    return SchemaAST.isOptional(type)
-      ? Flag.withDefault(flag, undefined)
-      : Flag.withDescription(flag, "Required.");
+    if (!SchemaAST.isOptional(type)) {
+      return Flag.withDescription(flag, "Required.");
+    }
+
+    const most = key === "limit" ? largest(field) : null;
+    const optional = Flag.withDefault(flag, undefined);
+
+    return most === null ? optional : Flag.withDescription(optional, `At most ${most}.`);
   });
 
   return Command.make(name, flags, (args) =>
