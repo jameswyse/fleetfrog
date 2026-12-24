@@ -10,7 +10,7 @@ export const VisibleMachine = Schema.Struct({
   label: Schema.String,
   purpose: Schema.NullOr(MachinePurpose),
   features: MachineFeatures,
-  ...Struct.pick(MachineInfo.fields, ["hostname", "platform", "system"]),
+  ...Struct.pick(MachineInfo.fields, ["hostname", "platform", "agentVersion", "system"]),
   connection: Schema.Union([
     Connection.cases.Online.mapFields(Struct.omit(["capabilities"])),
     Connection.cases.Offline,

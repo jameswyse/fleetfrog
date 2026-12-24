@@ -12,7 +12,12 @@ import { findMatches, searchHistory } from "./readHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
-import type { HistoryRead, SearchResults, SessionList } from "@fleetfrog/protocol/domain/history";
+import type {
+  HistoryRead,
+  SearchResults,
+  SessionList,
+  Speaker,
+} from "@fleetfrog/protocol/domain/history";
 
 const say = (body: string) => ({ kind: "assistant", body }) as const;
 
@@ -404,9 +409,9 @@ test(
         (yield* Effect.flip(client("Sessions", { projects: [project, otherProject] })))._tag,
         "Denied",
       );
-      assert.deepEqual((yield* client("Search", { text: "valve", session: repeated })).hits, []);
 
       const denials = yield* Effect.all([
+        Effect.flip(client("Search", { text: "valve", session: repeated })),
         Effect.flip(client("Outline", { session: repeated })),
         Effect.flip(client("Conversation", { session: repeated, from: 0 })),
         Effect.flip(client("Event", { session: repeated, ordinal: 1, offset: 0 })),
@@ -414,7 +419,7 @@ test(
 
       assert.deepEqual(
         denials.map(({ _tag }) => _tag),
-        ["Denied", "Denied", "Denied"],
+        ["Denied", "Denied", "Denied", "Denied"],
       );
     }),
   ),
@@ -615,6 +620,198 @@ test(
         [Array.range(1, 50), Array.range(51, 60)],
       );
       assert.equal(rest.before, null);
+    }),
+  ),
+);
+
+test(
+  "search inside one session can start from the newest match",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const at = "2026-06-03T10:00:00.000Z";
+
+      const [session] = yield* record([
+        { events: [...Array.makeBy(4, () => say("Open the valve")), { ...say("Valve"), at }] },
+      ]);
+
+      const search = { text: "valve", session, order: "newest", limit: 3 } as const;
+      const first = yield* reader.client("Search", search);
+      assert(first.before);
+      const rest = yield* reader.client("Search", { ...search, before: first.before });
+
+      assert.match(first.hits, [{ ordinal: 5, at }, { ordinal: 4, at: null }, { ordinal: 3 }]);
+      assert.match(rest, { hits: [{ ordinal: 2 }, { ordinal: 1 }], before: null });
+    }),
+  ),
+);
+
+const spoken = [
+  { kind: "user", body: "Open the valve" },
+  { kind: "assistant", body: "The valve is open" },
+  { kind: "call", call: "one", name: "Bash", body: "open valve" },
+  { kind: "result", call: "one", body: "valve: open" },
+  { kind: "user", body: "<system-reminder>valve</system-reminder>" },
+  {
+    kind: "user",
+    body: '[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nShut the valve',
+  },
+  { kind: "user", body: "Act as the review sub-agent for this task.\n\nCheck the valve" },
+  {
+    kind: "user",
+    body: '[T3 Code: scheduled task "Weekly" sent this prompt, not the user typing in this chat.]\n\nTest the valve',
+  },
+  { kind: "user", body: "Is the valve shut?" },
+  { kind: "user", body: "<system-reminder>valve</system-reminder>\n\nPaint it" },
+  {
+    kind: "user",
+    body: '<system-reminder>Paint</system-reminder>\n[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nOil the valve',
+  },
+  {
+    kind: "user",
+    body: "# Context from my IDE setup:\n\n## Open tabs:\n- valve.ts\n\n## My request for Codex:\nWash the boat",
+  },
+  {
+    kind: "user",
+    body: '<system-reminder>valve</system-reminder>\n[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nPaint the hatch',
+  },
+];
+
+test(
+  "a search can be limited to what the person, the agent or a tool wrote",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [session] = yield* record([{ at: "2026-06-03T10:00:00.000Z", events: spoken }]);
+
+      const [helped] = yield* record([
+        {
+          at: "2026-06-04T10:00:00.000Z",
+          parent: session,
+          events: [{ kind: "user", body: "Paint the valve" }, say("Valve painted")],
+        },
+      ]);
+
+      const ordinals = Effect.fnUntraced(function* (search: Partial<HistoryRead["Search"]>) {
+        const { hits } = yield* client("Search", { text: "valve", ...search });
+
+        return hits.map((hit) => (hit.session === helped ? "helper" : hit.ordinal));
+      });
+
+      assert.deepEqual(yield* ordinals({ saidBy: "person" }), [1, 8, 9]);
+      assert.deepEqual(yield* ordinals({ saidBy: "person", session, order: "newest" }), [9, 8, 1]);
+      assert.deepEqual(yield* ordinals({ saidBy: "agent" }), ["helper", "helper", 2, 6, 7, 11]);
+      assert.deepEqual(yield* ordinals({ saidBy: "tool" }), [3, 4]);
+
+      const sessions = Effect.fnUntraced(function* (saidBy: Speaker) {
+        const found = yield* client("Sessions", { text: "valve", saidBy });
+
+        return found.sessions.map((item) => [item.session, item.match?.ordinal]);
+      });
+
+      assert.deepEqual(yield* sessions("person"), [[session, 1]]);
+      assert.deepEqual(yield* sessions("agent"), [
+        [helped, 1],
+        [session, 2],
+      ]);
+      assert.deepEqual(yield* sessions("tool"), [[session, 3]]);
+    }),
+  ),
+);
+
+test(
+  "what someone wrote is found among thousands of matches in what others wrote",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const noise = Array.makeBy(1100, () => say("The valve is open"));
+
+      const [wanted] = yield* record([
+        { at: "2026-06-03T10:00:00.000Z", events: [...noise, spoken[0] ?? {}] },
+        { at: "2026-06-04T10:00:00.000Z", events: noise },
+      ]);
+
+      const search = { text: "valve", saidBy: "person" } as const;
+
+      assert.match((yield* reader.client("Search", search)).hits, [
+        { session: wanted, ordinal: 1101 },
+      ]);
+      assert.match((yield* reader.client("Sessions", search)).sessions, [
+        { session: wanted, match: { ordinal: 1101 } },
+      ]);
+
+      const [helped] = yield* record([
+        {
+          at: "2026-06-05T10:00:00.000Z",
+          parent: wanted,
+          events: [
+            ...Array.makeBy(1100, (index) => ({
+              kind: "call",
+              call: `open-${index}`,
+              name: "Bash",
+              body: "open valve",
+            })),
+            { kind: "user", body: "Paint the valve" },
+          ],
+        },
+      ]);
+
+      const byAgent = { text: "valve", saidBy: "agent", limit: 1 } as const;
+
+      assert.match((yield* reader.client("Search", byAgent)).hits, [
+        { session: helped, ordinal: 1101 },
+      ]);
+      assert.match((yield* reader.client("Sessions", byAgent)).sessions, [
+        { session: helped, match: { ordinal: 1101 } },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a match in what someone wrote starts in their own words, after the setup text",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const setup = "\n<system-reminder>Mind the valve</system-reminder>\n\n";
+
+      const [session] = yield* record([
+        { events: [{ kind: "user", body: `${setup}Shut the valve` }] },
+      ]);
+
+      const match = { offset: `${setup}Shut the `.length, snippet: "Shut the valve" };
+      const search = { text: "valve", saidBy: "person" } as const;
+
+      assert.match((yield* reader.client("Search", search)).hits, [{ session, ...match }]);
+      assert.match((yield* reader.client("Sessions", search)).sessions, [{ session, match }]);
+
+      const note =
+        '[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nAct as the review sub-agent for this task.\n\n';
+
+      const [asked] = yield* record([
+        {
+          events: [
+            { kind: "user", body: `${note}Drain the pond` },
+            {
+              kind: "user",
+              body: '[T3 Code: scheduled task "Weekly" sent this prompt, not the user typing in this chat.]\n\nSweep the deck',
+            },
+          ],
+        },
+      ]);
+
+      const hits = Effect.fnUntraced(function* (text: string, speaker: Speaker) {
+        return (yield* reader.client("Search", { text, saidBy: speaker })).hits;
+      });
+
+      assert.match(yield* hits("pond", "agent"), [
+        { session: asked, offset: `${note}Drain the `.length, snippet: "Drain the pond" },
+      ]);
+      assert.match(yield* hits("deck", "person"), [{ session: asked, snippet: "Sweep the deck" }]);
+      assert.deepEqual(yield* hits("review", "agent"), []);
+      assert.deepEqual(yield* hits("weekly", "person"), []);
     }),
   ),
 );

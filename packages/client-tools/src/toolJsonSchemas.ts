@@ -8,17 +8,30 @@ const rewrite = (
   change: (key: string, value: Schema.Json) => Schema.Json | undefined,
 ) => decodeToolJson(JSON.parse(JSON.stringify(Schema.toJsonSchemaDocument(schema).schema), change));
 
-const shortenId = (_key: string, value: Schema.Json) =>
-  Predicate.hasProperty(value, "format") && value.format === "uuid"
+const largestInt32 = 2_147_483_647;
+
+const saysLittle = (key: string, value: Schema.Json) =>
+  key === "allOf" ||
+  key === "prefixItems" ||
+  (key === "additionalProperties" && value === true) ||
+  (key === "maximum" && Number(value) >= largestInt32);
+
+function shortenInput(key: string, value: Schema.Json) {
+  if (saysLittle(key, value)) {
+    return undefined;
+  }
+
+  return Predicate.hasProperty(value, "format") && value.format === "uuid"
     ? { type: "string", format: "uuid" }
     : value;
+}
 
 export const inputJsonSchema = (
   schema: Schema.Top & { readonly fields: Schema.Struct.Fields },
 ) => ({
   ...(Object.keys(schema.fields).length === 0
     ? { type: "object" as const, properties: {} }
-    : rewrite(schema, shortenId)),
+    : rewrite(schema, shortenInput)),
   additionalProperties: false,
 });
 

@@ -20,6 +20,7 @@ const copy: ProjectCopy = {
   online: false,
   archived: true,
   observedAt: "2026-12-14T09:17:00Z",
+  state: null,
 };
 
 const link = {

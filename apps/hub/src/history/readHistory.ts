@@ -14,6 +14,7 @@ import { inNoLaterCopy, isEarlierCopy, latestCopy } from "./copies/conversationC
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { findNewestMatches, matchRows, newestFirst, startedAfter } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
+import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { containsText, inSessions, matchedText, runSearch } from "./searchText.ts";
 import { isoTime, startedBy } from "./sessionHeader.ts";
 import { sessionUsage } from "./sessionUsage.ts";
@@ -44,19 +45,38 @@ const decodePage = Schema.decodeUnknownEffect(
 
 export const searchHistory = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { text, project, session, before, limit = historyPageSize }: HistoryRead["Search"],
+  {
+    text,
+    saidBy: speaker,
+    project,
+    session,
+    order,
+    before,
+    limit = historyPageSize,
+  }: HistoryRead["Search"],
 ) {
   const sql = yield* SqlClient.SqlClient;
+
+  if (session) {
+    yield* openSession(reader, session);
+  }
+
+  const said = speaker ? saidBy(sql, speaker, text) : saidByAnyone(sql);
   const { offset, snippet } = matchedText(sql, text);
 
   const visible = sql`${yield* visibleHistory(reader, project === undefined ? project : [project])}
-    ${session ? sql`and s.session=${session}` : sql``}`;
+    and ${said.sessions} ${session ? sql`and s.session=${session}` : sql``}`;
 
   const [, resumed, passed] = before?.split("/") ?? [];
   const sessions = before ? startedAfter(sql, before, sql`true`) : sql`true`;
 
+  const [following, direction] =
+    session && order === "newest" ? [sql`<`, sql`desc`] : [sql`>`, sql`asc`];
+
   const unread = (ordinal: Statement.Fragment) =>
-    before ? sql`(s.session<>${resumed}::uuid or ${ordinal}>${passed}::bigint)` : sql`true`;
+    before
+      ? sql`(s.session<>${resumed}::uuid or ${ordinal}${following}${passed}::bigint)`
+      : sql`true`;
 
   const readHits = (matches: Statement.Fragment) =>
     sql`with page as (
@@ -65,18 +85,21 @@ export const searchHistory = Effect.fnUntraced(function* (
           s.parent,s.sender,s.starter,s.copy_of,m.ordinal
         from retained_history_sessions s join ${matches} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
-      ) s order by ${newestFirst(sql)},s.ordinal limit ${limit + 1}
+      ) s order by ${newestFirst(sql)},s.ordinal ${direction} limit ${limit + 1}
     )
-    select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,${offset} as "offset",
+    select s.project,s.machine,s.tool,s.session,s.title,s.ordinal,e.kind,
+      e.skipped+${offset} as "offset",
       ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
-      ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt"
-    from page s join history_events e using(owner,session,ordinal)
-    order by ${newestFirst(sql)},s.ordinal`.pipe(Effect.flatMap(decodeHits));
+      ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt",
+      e.details::json->>'at' as at
+    from page s join ${said.recorded} e using(owner,session,ordinal)
+    order by ${newestFirst(sql)},s.ordinal ${direction}`.pipe(Effect.flatMap(decodeHits));
 
   const findIn = Effect.fnUntraced(function* (chosen: typeof session) {
     if (chosen) {
       const hits = yield* readHits(sql`(select e.session,e.ordinal from history_events e
-        where e.owner=${reader.owner} and ${inSessions(sql, [chosen], text)} and ${containsText(sql, text)})`);
+        where e.owner=${reader.owner} and ${inSessions(sql, [chosen], text)}
+          and ${containsText(sql, text)} and ${said.events("e")})`);
 
       return { found: hits, stoppedAfter: null };
     }
@@ -86,7 +109,7 @@ export const searchHistory = Effect.fnUntraced(function* (
       text,
       isEarlierCopy: isEarlierCopy(sql, reader, "s"),
       shownFromEarlierCopy: inNoLaterCopy(sql, reader),
-      remaining: { sessions, events: unread(sql`e.ordinal`) },
+      remaining: { sessions, events: sql`${unread(sql`e.ordinal`)} and ${said.events("e")}` },
       matchesPerSession: limit + 1,
       limit: limit + 1,
     });

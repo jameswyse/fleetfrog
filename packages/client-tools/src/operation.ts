@@ -1,10 +1,12 @@
 import { Effect, Schema } from "effect";
 
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 
 import {
   invalidArguments,
+  NoAnswer,
   Rejected,
   Unavailable,
   type ClientFailure,
@@ -16,7 +18,6 @@ import type { RpcClientError } from "effect/rpc";
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import type {
   Conflict,
-  Denied,
   EditRejection,
   ProjectsUnavailable,
   SearchTimeout,
@@ -94,8 +95,22 @@ export function requestResult<A>(
   );
 }
 
-export const readNames = (client: Client) =>
+export const readFrom =
+  (hub: string) =>
+  <A, E, R>(read: Effect.Effect<A, E | Unavailable, R>) =>
+    read.pipe(
+      Effect.catchIf(
+        (error) => error instanceof Unavailable,
+        () => new NoAnswer({ hub }),
+      ),
+    );
+
+export const readNames = (client: Client, chosen?: string | null) =>
   client("ReadProjects", {}).pipe(
+    Effect.filterOrFail(
+      ({ projects }) => !chosen || projects.some(({ projectId }) => projectId === chosen),
+      () => new Denied(),
+    ),
     Effect.catchTag("ProjectsUnavailable", () => Effect.succeed({ projects: [], machines: [] })),
     Effect.map(({ projects, machines }) => {
       const projectNames = new Map(projects.map(({ projectId, name }) => [projectId, name]));
@@ -140,7 +155,9 @@ export function answeringOperation<const Name extends string, A>(
 
     const { client, origin } = yield* connection;
 
-    return yield* handle(client, input, origin);
+    const answer = handle(client, input, origin);
+
+    return yield* newIds.length === 0 ? answer.pipe(readFrom(origin)) : answer;
   }, Effect.scoped);
 
   return { name, newIds, description, schema, run };

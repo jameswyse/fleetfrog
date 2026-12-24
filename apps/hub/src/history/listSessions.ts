@@ -18,6 +18,7 @@ import {
   startedAfter,
 } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
+import { saidBy, saidByAnyone } from "./saidBy.ts";
 import { matchedText, runSearch, withoutWorkers } from "./searchText.ts";
 import { isoTime, sessionHeader, startedCount } from "./sessionHeader.ts";
 import { isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
@@ -115,7 +116,7 @@ const selectSessions = Effect.fnUntraced(function* (
 const listSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { visible, counted }: Record<"visible" | "counted", Statement.Fragment>,
-  { text, before }: Sessions,
+  { text, saidBy: speaker, before }: Sessions,
   most: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -136,18 +137,19 @@ const listSessions = Effect.fnUntraced(function* (
   }
 
   const { offset, snippet } = matchedText(sql, text);
+  const said = speaker ? saidBy(sql, speaker, text) : saidByAnyone(sql);
 
   const match = sql`,(select json_build_object(
-      'ordinal',e.ordinal,'kind',e.kind,'offset',${offset},'snippet',${snippet})
-    from history_events e where e.owner=s.owner and e.session=s.session
+      'ordinal',e.ordinal,'kind',e.kind,'offset',e.skipped+${offset},'snippet',${snippet})
+    from ${said.recorded} e where e.owner=s.owner and e.session=s.session
       and e.ordinal=s.first_match) as match`;
 
   const { matches, stoppedAfter } = yield* findNewestMatches({
-    visible,
+    visible: sql`${visible} and ${said.sessions}`,
     text,
     isEarlierCopy: isEarlierCopy(sql, reader, "s"),
-    shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text),
-    remaining: { sessions: remaining, events: sql`true` },
+    shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text, said),
+    remaining: { sessions: remaining, events: said.events("e") },
     matchesPerSession: 1,
     limit: most,
   });
@@ -223,7 +225,7 @@ const countMatches = Effect.fnUntraced(function* (
     visible,
     text,
     isEarlierCopy: isEarlierCopy(sql, reader, "s"),
-    shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text),
+    shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text, saidByAnyone(sql)),
   });
 
   return matches

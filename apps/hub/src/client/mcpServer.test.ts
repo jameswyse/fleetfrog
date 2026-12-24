@@ -252,6 +252,7 @@ for (const protocol of protocols) {
             {
               ...source,
               ...match,
+              at: "2026-06-03T09:05:00Z",
               title: question,
               startedBy: null,
               link: `${link}?at=2&offset=8`,
@@ -607,7 +608,7 @@ test(
       assert.equal(structuredContent, undefined);
 
       const offered = new Set(tools.map(({ name }) => name));
-      const otherTerms = new Set(["fleetfrog-cli", "confirmed", "problem"]);
+      const otherTerms = new Set(["fleetfrog-cli", "confirmed", "problem", "person", "at"]);
       const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);
 
       assert.deepEqual(
@@ -677,7 +678,7 @@ test(
           Effect.gen(function* () {
             yield* sql`alter table history_events rename to offline_events`;
             const failed = JSON.stringify(yield* call("history-search", { text: "private blue" }));
-            assert.contains(failed, "Unavailable");
+            assert.contains(failed, "NoAnswer");
             assert.notContains(failed, "history_events");
 
             yield* sql`alter table project_grants rename to offline_grants`;

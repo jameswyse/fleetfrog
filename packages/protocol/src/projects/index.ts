@@ -11,8 +11,10 @@ export {
   ProjectCopy,
   ProjectLink,
   ProjectSnapshot,
+  RepositoryCopies,
   SavedLink,
 } from "./projectSnapshot.ts";
+export { hasLocalWork, WorkingState } from "./workingState.ts";
 export { VisibleMachine } from "./visibleMachine.ts";
 export { linkedFolders, locateProjects, ProjectClue } from "./locateProjects.ts";
 export {

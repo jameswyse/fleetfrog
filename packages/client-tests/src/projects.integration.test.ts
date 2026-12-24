@@ -19,6 +19,8 @@ import { cliPath, connect } from "./testCli.ts";
 
 import type { Headers } from "effect/http";
 
+import type { Checkout, GitStatus } from "@fleetfrog/protocol/domain/checkout";
+
 const reply = (requestId: number, exit: unknown) =>
   HttpServerResponse.text(JSON.stringify({ _tag: "Exit", requestId, exit }) + "\n", {
     contentType: "application/x-ndjson",
@@ -297,6 +299,242 @@ test(
           },
         ],
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an MCP client finds the copies with unfinished work, only in the projects it can read",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { grant, signIn, checkouts, feed, machineId, now } = yield* installationWithMachine;
+      const owner = yield* signIn("owner");
+      const { env, client } = yield* grant(owner, "edit");
+      const nothing = { items: [], total: 0 };
+
+      const tip = (sha: string, localCommits: number) => ({
+        sha,
+        subject: "Prune",
+        committedAt: now,
+        merged: false,
+        pushed: localCommits === 0,
+        localCommits,
+      });
+
+      const git: GitStatus = {
+        head: { _tag: "Branch", name: "main", upstream: null },
+        operation: null,
+        lastCommit: null,
+        changed: nothing,
+        untracked: nothing,
+        stashes: nothing,
+        branches: nothing,
+        defaultBranch: "main",
+        deletedBranches: nothing,
+        droppedStashes: nothing,
+        worktrees: [],
+        lastFetchedAt: null,
+      };
+
+      const copy = (
+        repository: string,
+        folder: string,
+        details: { readonly git?: Partial<GitStatus> } & Partial<Checkout> = {},
+      ): Checkout => {
+        const { git: changes, ...checkout } = details;
+
+        return {
+          identity: { _tag: "Remote", host: "example.test", path: repository },
+          directoryName: folder,
+          path: `/work/${folder}`,
+          originUrl: null,
+          worktree: { _tag: "Main" },
+          placement: { _tag: "Repositories" },
+          github: null,
+          scannedAt: now,
+          status: { _tag: "Read", git: { ...git, ...changes } },
+          ...checkout,
+        };
+      };
+
+      const orchardGit: Partial<GitStatus> = {
+        head: {
+          _tag: "Branch",
+          name: "pears",
+          upstream: { name: "origin/pears", ahead: 0, behind: 3, gone: false },
+        },
+        changed: {
+          items: [
+            { path: "secret-plan.txt", originalPath: null, staged: "U", unstaged: "U" },
+            { path: "added-twice.ts", originalPath: null, staged: "A", unstaged: "A" },
+            { path: "pear.ts", originalPath: null, staged: ".", unstaged: "M" },
+          ],
+          total: 3,
+        },
+        untracked: { items: ["new.ts"], total: 1 },
+        stashes: { items: [{ index: 0, message: "Later", sha: null }], total: 1 },
+        operation: "merge",
+      };
+
+      const landed = { items: [{ name: "merged", upstream: null, tip: tip("aaa", 2) }], total: 1 };
+
+      const github: Checkout["github"] = {
+        defaultBranch: "main",
+        remoteSha: "ccc",
+        trackingSha: null,
+        pullRequests: [],
+        mergedPullRequests: [
+          { number: 4, url: "https://example.test/4", branch: "merged", sha: "aaa" },
+        ],
+        checkedAt: now,
+      };
+
+      yield* checkouts.replace({
+        machineId,
+        checkouts: [
+          copy("orchard", "orchard", { git: orchardGit }),
+          copy("orchard", "orchard-tree", {
+            worktree: { _tag: "Linked", mainPath: "/work/orchard" },
+            git: { stashes: { items: [], total: 1 } },
+          }),
+          copy("orchard", "old-orchard", {
+            placement: { _tag: "Archive", originalPath: null, archivedAt: null },
+            status: { _tag: "Failed", message: "Unreadable" },
+          }),
+          copy("cellar", "cellar", {
+            git: {
+              branches: {
+                items: [
+                  { name: "merged", upstream: null, tip: tip("aaa", 2) },
+                  { name: "racking", upstream: null, tip: tip("bbb", 1) },
+                ],
+                total: 2,
+              },
+            },
+            github,
+          }),
+          copy("cellar", "cellar-tree", {
+            worktree: { _tag: "Linked", mainPath: "/work/cellar" },
+            git: {
+              head: { _tag: "Branch", name: "racking", upstream: null },
+              branches: {
+                items: [{ name: "racking", upstream: null, tip: tip("bbb", 1) }],
+                total: 1,
+              },
+            },
+          }),
+          copy("crowd", "crowd", {
+            git: {
+              branches: {
+                items: [{ name: "racking", upstream: null, tip: tip("bbb", 1) }],
+                total: 201,
+              },
+            },
+          }),
+          copy("tidy", "landed", {
+            git: {
+              head: {
+                _tag: "Branch",
+                name: "merged",
+                upstream: { name: "origin/main", ahead: 2, behind: 1, gone: false },
+              },
+              branches: landed,
+            },
+            github,
+          }),
+          copy("tidy", "tidy", {
+            git: {
+              head: {
+                _tag: "Branch",
+                name: "main",
+                upstream: { name: "origin/main", ahead: 0, behind: 9, gone: false },
+              },
+            },
+          }),
+        ],
+      });
+      yield* feed.invalidate;
+
+      const askWith = Effect.fnUntraced(function* (settings: Record<string, string>) {
+        const mcp = yield* connect(settings);
+        const tool = (yield* mcp.listTools()).find((item) => item.name === "repos");
+        assert(tool);
+
+        return (input: { readonly machineId?: string }) =>
+          mcp
+            .callTool({ tool, arguments: input })
+            .pipe(Effect.map(({ structuredContent }) => structuredContent));
+      });
+
+      const ask = yield* askWith(env);
+
+      const cleanTree = {
+        uncommitted: 0,
+        conflicts: 0,
+        operation: null,
+        ahead: null,
+        behind: null,
+      };
+
+      const orchard = {
+        key: "remote:example.test/orchard",
+        copies: [
+          {
+            machineId,
+            path: "/work/orchard",
+            branch: "pears",
+            archived: false,
+            state: {
+              uncommitted: 4,
+              conflicts: 2,
+              operation: "merge",
+              ahead: 0,
+              behind: 3,
+              stashes: 1,
+              unpushedBranches: 0,
+            },
+          },
+          { path: "/work/old-orchard", archived: true, state: null },
+        ],
+      };
+
+      const everything = yield* ask({});
+      assert.notContains(JSON.stringify(everything), "secret-plan");
+      assert.match(everything, {
+        repositories: [
+          {
+            key: "remote:example.test/cellar",
+            copies: [
+              { state: { ...cleanTree, stashes: 0, unpushedBranches: 1 } },
+              { path: "/work/cellar-tree", state: { ...cleanTree, ahead: 1 } },
+            ],
+          },
+          { copies: [{ state: { ...cleanTree, stashes: 0, unpushedBranches: null } }] },
+          orchard,
+        ],
+        clean: 3,
+      });
+      assert.match(yield* ask({ machineId }), { clean: 3 });
+      assert.deepEqual(yield* ask({ machineId: crypto.randomUUID() }), {
+        repositories: [],
+        clean: 0,
+      });
+
+      const projectId = crypto.randomUUID();
+      const ids = () => ({ projectId, commandId: crypto.randomUUID() });
+      yield* execute(client, { _tag: "Create", ...ids(), name: "Orchard" });
+      yield* execute(client, {
+        _tag: "Link",
+        ...ids(),
+        linkId: crypto.randomUUID(),
+        key: "remote:example.test/orchard",
+        purpose: "",
+      });
+
+      const limited = yield* askWith((yield* grant(owner, "read", [projectId])).env);
+      const seen = yield* limited({});
+      assert.match(seen, { repositories: [orchard], clean: 1 });
+      assert.notContains(JSON.stringify(seen), "cellar");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

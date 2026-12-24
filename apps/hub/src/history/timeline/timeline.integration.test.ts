@@ -1093,6 +1093,7 @@ test(
         total,
         prompts: [thanks],
         after: null,
+        latest: null,
         earlierCopies: [],
       });
 

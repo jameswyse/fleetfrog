@@ -3,6 +3,7 @@ import { Schema, Struct } from "effect";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   SearchResults,
+  SessionId,
   SessionList,
   SessionPage,
   SessionTimeline,
@@ -118,6 +119,7 @@ export const SessionAnswer = Schema.Struct({
 const { duration, ...prompt } = SessionTimeline.fields.prompts.value.fields;
 
 export const TimelineAnswer = Schema.Struct({
-  ...SessionTimeline.fields,
+  ...Struct.pick(SessionTimeline.fields, ["total", "after"]),
+  latest: Schema.NullOr(SessionId),
   prompts: Schema.Array(Schema.Struct({ ...prompt, durationMs: duration, link: Schema.String })),
 });

@@ -31,7 +31,7 @@ const tools = everyOperation.map((operation) => {
   if (!readOnlyHint) {
     const ids = newIds.join(" and ");
 
-    help.push(`Generate fresh lowercase UUIDs for ${ids}. Reuse the same IDs and input on retry.`);
+    help.push(`Use new lowercase UUIDs for ${ids}. Retry with the same IDs and input.`);
   }
 
   if ("target" in schema.fields) {

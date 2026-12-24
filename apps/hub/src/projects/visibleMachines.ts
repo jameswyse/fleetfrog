@@ -21,7 +21,7 @@ export function visibleMachines(
             label,
             purpose,
             features,
-            ...Struct.pick(info, ["hostname", "platform", "system"]),
+            ...Struct.pick(info, ["hostname", "platform", "agentVersion", "system"]),
             connection: Connection.match(connection, {
               Online: Struct.omit(["capabilities"]),
               Offline: (offline) => offline,
