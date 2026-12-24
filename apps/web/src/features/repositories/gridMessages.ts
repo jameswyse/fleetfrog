@@ -36,10 +36,12 @@ export function findGridCell(selection: RepositorySelection) {
   );
 }
 
-export function findSummaryRow(selection: RepositorySelection) {
-  return document.querySelector<HTMLButtonElement>(
+export function findSummaryRow(selection: RepositorySelection, section: string | null) {
+  const rows = document.querySelectorAll<HTMLButtonElement>(
     `button[data-summary-selection="${CSS.escape(selectionKey(selection))}"]`,
   );
+
+  return [...rows].find((row) => row.dataset.summarySection === section) ?? rows[0];
 }
 
 export const pinButton = Html.ref("Pin repository", "button");

@@ -13,8 +13,8 @@ import { Logo } from "#/ui/Logo.ts";
 import { SidebarLayout } from "#/ui/SidebarLayout.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
-import { OpenProjectLibrary } from "../library/OpenProjectLibrary.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
+import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { BatchResults } from "./BatchResults.ts";
 import { HubStatus } from "./HubStatus.ts";
 import { MainNavigation } from "./MainNavigation.ts";
@@ -204,7 +204,7 @@ export const AppShell = Html.component({
   .pipe(
     Component.provide([
       {
-        provider: OpenProjectLibrary,
+        provider: OpenProjectList,
         props: ({ route, account }: typeof ShellProps.Type) => ({
           route,
           owner: account === "Open" || account === "Unreachable" ? null : account.id,

@@ -59,7 +59,7 @@ function CellRow<M>(
   }: {
     readonly section: string;
     readonly item: FleetCell;
-    readonly onSelect: (selection: RepositorySelection) => M;
+    readonly onSelect: (selection: RepositorySelection, section: string) => M;
     readonly children: View.Children<M, never>;
   },
 ) {
@@ -67,8 +67,12 @@ function CellRow<M>(
 
   return h.li.key(JSON.stringify([item.repository.key, item.machine.id])).children(
     h.button
-      .attrs({ type: "button", "data-summary-selection": selectionKey(selection) })
-      .on("click", onSelect(selection))
+      .attrs({
+        type: "button",
+        "data-summary-selection": selectionKey(selection),
+        "data-summary-section": section,
+      })
+      .on("click", onSelect(selection, section))
       .class(
         "flex w-full flex-wrap items-center gap-x-3 rounded-lg px-1.5 py-1 text-start text-sm hover:bg-fill",
       )
@@ -148,11 +152,15 @@ export function FleetOverview<M>(
     fleet,
     onSelect,
     admin,
+    expanded,
+    onExpand,
     onClose,
   }: {
     readonly admin: boolean;
     readonly fleet: RepositoryFleet;
-    readonly onSelect: (selection: RepositorySelection) => M;
+    readonly expanded: ReadonlyArray<string>;
+    readonly onSelect: (selection: RepositorySelection, section: string) => M;
+    readonly onExpand: (section: string) => M;
     readonly onClose: M | null;
   },
 ) {
@@ -177,6 +185,14 @@ export function FleetOverview<M>(
   );
 
   const online = machines.filter(({ connection }) => connection._tag === "Online").length;
+
+  const expandable = (key: string) => ({
+    key,
+    movesFocus: true,
+    initialExpanded: expanded.includes(key),
+    onExpand: onExpand(key),
+  });
+
   const settled = problems.length + changed.length + toPush.length + toPull.length === 0;
 
   return [
@@ -225,7 +241,7 @@ export function FleetOverview<M>(
                         .children(problemWords[item.cell.problem]),
                   ],
                 }),
-              key: "problems",
+              ...expandable("problems"),
             }),
           ],
         }),
@@ -254,7 +270,7 @@ export function FleetOverview<M>(
                     }),
                   ],
                 }),
-              key: "changed",
+              ...expandable("changed"),
             }),
           ],
         }),
@@ -283,7 +299,7 @@ export function FleetOverview<M>(
                     }),
                   ],
                 }),
-              key: "toPush",
+              ...expandable("toPush"),
             }),
           ],
         }),
@@ -318,7 +334,7 @@ export function FleetOverview<M>(
                         }),
                   ],
                 }),
-              key: "toPull",
+              ...expandable("toPull"),
             }),
           ],
         }),
@@ -356,7 +372,7 @@ export function FleetOverview<M>(
                       h.span.class("sr-only").children(" (opens in a new tab)"),
                     ),
                 ),
-              key: "pullRequests",
+              ...expandable("pullRequests"),
             }),
           ],
         }),

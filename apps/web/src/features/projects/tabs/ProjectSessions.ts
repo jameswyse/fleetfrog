@@ -1,4 +1,4 @@
-import { Predicate, Schema } from "effect";
+import { Schema } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -7,9 +7,9 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 
 import { describeFailure, failureOf } from "../../sessions/sessionFailure.ts";
 import { SessionsPatch } from "../../sessions/sessionFilterMenu.ts";
-import { noText } from "../../sessions/sessionList.ts";
 import { Purges, SearchText } from "../../sessions/sessionQueries.ts";
 import { SessionsOverview } from "../../sessions/SessionsOverview.ts";
+import { listedIn, OpenProjectList, projectSessions, Searched } from "../OpenProjectList.ts";
 
 const Message = UiSchema.TaggedEnum({
   Searched: { text: SearchText },
@@ -19,20 +19,21 @@ const Message = UiSchema.TaggedEnum({
 export const ProjectSessions = Html.component({
   name: "ProjectSessions",
   props: Schema.Struct({ owner: Schema.String, route: AppRoute.subset(["Project"]) }),
-  model: Schema.Struct({ text: SearchText }),
+  model: Schema.Null,
   message: Message,
+  reads: { open: OpenProjectList },
   queries: { purges: { query: Purges, args: ({ props: { owner } }) => ({ owner }) } },
 })
   .make({
-    init: () => ({ text: noText }),
+    init: () => null,
     update: {
-      Searched: ($, { text }) => $.evolve({ text }),
+      Searched: ($, { text }) => $.send(OpenProjectList, Searched({ text })),
       Narrowed: ($, { search: { projects: _projects, group: _group, ...search } }) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop)),
     },
-    view: (h, { text }) => {
+    view: (h) => {
       const { owner, route } = h.props;
-      const { machines, agents, period, from, to } = route.search;
+      const project = route.params.projectId;
       const purges = loadedValue(h.queries.purges);
       const failure = purges === null ? failureOf(h.queries.purges) : undefined;
 
@@ -48,19 +49,11 @@ export const ProjectSessions = Html.component({
         key: "sessions",
         props: {
           owner,
-          route: AppRoute.Sessions({
-            search: {
-              ...(machines && { machines: machines.filter(Predicate.isNotNull) }),
-              ...(agents && { agents }),
-              ...(period && { period }),
-              ...(from && { from }),
-              ...(to && { to }),
-            },
-          }),
+          route: projectSessions(route),
           shown: true,
-          text,
+          text: listedIn(project, "sessions", h.reads.open).text,
           purges,
-          project: route.params.projectId,
+          project,
         },
         onEmit: (event) => (event._tag === "Held" ? undefined : event),
       });

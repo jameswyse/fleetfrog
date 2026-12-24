@@ -12,10 +12,10 @@ import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
+import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { ProjectLibrary } from "../projects/tabs/ProjectLibrary.ts";
 import { orchard, workshop } from "../sessions/testSessions.ts";
 import { LibraryPage } from "./LibraryPage.ts";
-import { OpenProjectLibrary } from "./OpenProjectLibrary.ts";
 import {
   addedItem,
   itemId,
@@ -53,7 +53,7 @@ const Page = Html.component({
   .pipe(
     Component.provide([
       {
-        provider: OpenProjectLibrary,
+        provider: OpenProjectList,
         props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
       },
     ]),
@@ -280,6 +280,50 @@ test(
       assert(play.root.all(Locator.text("2 of 2")).length > 0);
       yield* follow(link("Previous item"));
       assert(play.root.all(Locator.text("1 of 2")).length > 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a compact list says which items have a confirmed result, and for which version",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const about = (index: number, title: string, confirmed: boolean) =>
+        savedItem(index, {
+          title,
+          kind: "document",
+          files: [savedFile("report.md")],
+          versions: 2,
+          result: { record: `result-${index}`, title: `${title} works`, version: 1, confirmed },
+        });
+
+      const valve = about(3, "Valve", true);
+      const [newest, ...earlier] = valve.versions;
+      const claim = { record: "claim", title: "Valve leaks", version: 2, confirmed: false };
+
+      const { play, preferences } = yield* openPage(AppRoute.Library(), {
+        items: [
+          about(1, "Pump", true),
+          about(2, "Seed", false),
+          { ...valve, versions: [{ ...newest, results: [claim] }, ...earlier] },
+        ],
+      });
+
+      yield* SubscriptionRef.update(preferences.state, (current) => ({
+        ...current,
+        library: { ...current.library, compact: true },
+      }));
+
+      yield* TestHost.settle;
+      assert.contains(
+        Locator.textOf(play.root.get(link("Pump"))),
+        "Confirmed result: Pump works for v1",
+      );
+      assert.contains(
+        Locator.textOf(play.root.get(link("Valve"))),
+        "Confirmed result: Valve works for v1",
+      );
+      assert(!/result/i.test(Locator.textOf(play.root.get(link("Seed")))));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
