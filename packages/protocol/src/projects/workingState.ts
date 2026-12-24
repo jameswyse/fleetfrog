@@ -10,13 +10,14 @@ export const WorkingState = Schema.Struct({
   ahead: Schema.NullOr(Count),
   behind: Schema.NullOr(Count),
   stashes: Schema.optionalKey(Count),
-  unpushedBranches: Schema.optionalKey(Count),
+  unpushedBranches: Schema.optionalKey(Schema.NullOr(Count)),
 });
 export type WorkingState = typeof WorkingState.Type;
 
 export function hasLocalWork(state: WorkingState) {
   return (
     state.operation !== null ||
+    state.unpushedBranches === null ||
     [state.uncommitted, state.conflicts, state.ahead, state.stashes, state.unpushedBranches].some(
       (count) => (count ?? 0) > 0,
     )

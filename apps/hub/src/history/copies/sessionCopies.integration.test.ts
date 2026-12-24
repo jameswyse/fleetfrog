@@ -796,6 +796,17 @@ test(
       ).pipe(Effect.provide(database));
 
       assert.match(yield* client("Outline", { session: session.id }), { otherCopies: 0 });
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`insert into history_events(owner,session,ordinal,kind,body,prompt,details)
+            select 'neighbour',session,ordinal,'user',body,true,details from history_events
+            where session=${session.id}`,
+      ).pipe(Effect.provide(database));
+
+      const { hits } = yield* client("Search", { text: "Answer", saidBy: "agent" });
+      assert.match(hits, [{ session: session.id, kind: "assistant" }]);
+      assert.deepEqual((yield* client("Search", { text: "Answer", saidBy: "person" })).hits, []);
     }),
   ),
 );
@@ -879,7 +890,7 @@ test(
   "a copied conversation's prompts show what every copy used, and add up to its total",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, record, usageCounter } = yield* recordings;
+      const { reader, record, upload, usageCounter, database } = yield* recordings;
       const { client } = reader;
 
       const ask = (minute: number) =>
@@ -888,21 +899,29 @@ test(
       const spent = (message: string, minute: number, output: number) =>
         claudeResponse(message, time(minute), output).replace("heron", "claude-sonnet-4-5");
 
-      const opening = [start, ask(1), reply(2, "Yes"), spent("one", 2, 20)];
-      const middle = [ask(10), reply(11, "Done"), spent("two", 11, 40)];
-      const first = yield* record([...opening, ...middle]);
+      const opening = [start, ask(1), reply(2, "Yes")];
+      const middle = [ask(10), reply(11, "Done")];
+      const later = [ask(20), reply(21, "Again")];
+
+      const first = yield* record([
+        ...opening,
+        spent("one", 2, 20),
+        ...middle,
+        spent("two", 11, 40),
+      ]);
 
       const helper = yield* record(
         [line({ ...common, at: time(12), kind: "session", body: folder }), spent("dig", 13, 900)],
         { parent: first, native: "helper" },
       );
 
-      const second = yield* record([...opening, ...middle, ask(20), spent("three", 21, 80)], {
-        from: first,
-      });
+      const second = yield* record(
+        [...opening, ...middle, ...later, spent("three", 21, 80), ask(25)],
+        { from: first },
+      );
 
       const latest = yield* record(
-        [...opening, ...middle, ask(20), spent("three", 21, 80), ask(30), spent("four", 31, 160)],
+        [...opening, spent("one", 2, 1), ...middle, ...later, ask(30), spent("four", 31, 160)],
         { from: second },
       );
 
@@ -939,8 +958,24 @@ test(
         { session: helper.id, parent: 0 },
       ]);
 
+      const started = yield* upload([
+        line({ ...common, at: time(35), kind: "session", body: folder }),
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set started_by=${latest.id} where session=${started.id}`,
+      ).pipe(Effect.provide(database));
+
+      const whole = yield* client("Timeline", { session, order: "time" });
+      assert.match(whole.prompts.at(-1)?.started, [{ session: started.id, kind: "app" }]);
+
       const earlier = yield* client("Timeline", { session: first.id, order: "time" });
       assert.equal(earlier.latest, session);
+      assert.deepEqual(
+        earlier.prompts.map(({ startedCount }) => startedCount),
+        [0, 1],
+      );
     }),
   ),
 );

@@ -55,7 +55,12 @@ export const searchHistory = Effect.fnUntraced(function* (
   }: HistoryRead["Search"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const said = speaker ? saidBy(sql, speaker) : saidByAnyone(sql);
+
+  if (session) {
+    yield* openSession(reader, session);
+  }
+
+  const said = speaker ? saidBy(sql, reader, speaker, text) : saidByAnyone(sql);
   const { offset, snippet } = matchedText(sql, text);
 
   const visible = sql`${yield* visibleHistory(reader, project === undefined ? project : [project])}

@@ -275,9 +275,9 @@ test(
         (yield* Effect.flip(client("Sessions", { projects: [project, otherProject] })))._tag,
         "Denied",
       );
-      assert.deepEqual((yield* client("Search", { text: "valve", session: repeated })).hits, []);
 
       const denials = yield* Effect.all([
+        Effect.flip(client("Search", { text: "valve", session: repeated })),
         Effect.flip(client("Outline", { session: repeated })),
         Effect.flip(client("Conversation", { session: repeated, from: 0 })),
         Effect.flip(client("Event", { session: repeated, ordinal: 1, offset: 0 })),
@@ -285,7 +285,7 @@ test(
 
       assert.deepEqual(
         denials.map(({ _tag }) => _tag),
-        ["Denied", "Denied", "Denied"],
+        ["Denied", "Denied", "Denied", "Denied"],
       );
     }),
   ),
@@ -528,6 +528,11 @@ const spoken = [
     body: '[T3 Code: scheduled task "Weekly" sent this prompt, not the user typing in this chat.]\n\nTest the valve',
   },
   { kind: "user", body: "Is the valve shut?" },
+  { kind: "user", body: "<system-reminder>valve</system-reminder>\n\nPaint it" },
+  {
+    kind: "user",
+    body: '<system-reminder>Paint</system-reminder>\n[T3 Code: the agent in T3 thread "pond" sent this message, not the user.]\n\nOil the valve',
+  },
 ];
 
 test(
@@ -555,7 +560,7 @@ test(
 
       assert.deepEqual(yield* ordinals({ saidBy: "person" }), [1, 8, 9]);
       assert.deepEqual(yield* ordinals({ saidBy: "person", session, order: "newest" }), [9, 8, 1]);
-      assert.deepEqual(yield* ordinals({ saidBy: "agent" }), ["helper", 2]);
+      assert.deepEqual(yield* ordinals({ saidBy: "agent" }), ["helper", "helper", 2, 6, 7, 11]);
       assert.deepEqual(yield* ordinals({ saidBy: "tool" }), [3, 4]);
 
       const sessions = Effect.fnUntraced(function* (saidBy: Speaker) {
@@ -566,7 +571,7 @@ test(
 
       assert.deepEqual(yield* sessions("person"), [[session, 1]]);
       assert.deepEqual(yield* sessions("agent"), [
-        [helped, 2],
+        [helped, 1],
         [session, 2],
       ]);
       assert.deepEqual(yield* sessions("tool"), [[session, 3]]);

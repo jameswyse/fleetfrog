@@ -210,7 +210,7 @@ export const libraryOperations = [
             ...(confirmed !== undefined && { confirmed }),
             ...(before && { after: { key: before[0], item: before[2] } }),
           }),
-          names: readNames(client),
+          names: readNames(client, project),
         },
         { concurrency: 2 },
       ).pipe(requestResult);

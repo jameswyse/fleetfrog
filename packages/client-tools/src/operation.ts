@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 
+import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 
@@ -17,7 +18,6 @@ import type { RpcClientError } from "effect/rpc";
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 import type {
   Conflict,
-  Denied,
   EditRejection,
   ProjectsUnavailable,
   SearchTimeout,
@@ -105,8 +105,12 @@ export const readFrom =
       ),
     );
 
-export const readNames = (client: Client) =>
+export const readNames = (client: Client, chosen?: string | null) =>
   client("ReadProjects", {}).pipe(
+    Effect.filterOrFail(
+      ({ projects }) => !chosen || projects.some(({ projectId }) => projectId === chosen),
+      () => new Denied(),
+    ),
     Effect.catchTag("ProjectsUnavailable", () => Effect.succeed({ projects: [], machines: [] })),
     Effect.map(({ projects, machines }) => {
       const projectNames = new Map(projects.map(({ projectId, name }) => [projectId, name]));

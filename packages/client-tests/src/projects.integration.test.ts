@@ -366,13 +366,27 @@ test(
         changed: {
           items: [
             { path: "secret-plan.txt", originalPath: null, staged: "U", unstaged: "U" },
+            { path: "added-twice.ts", originalPath: null, staged: "A", unstaged: "A" },
             { path: "pear.ts", originalPath: null, staged: ".", unstaged: "M" },
           ],
-          total: 2,
+          total: 3,
         },
         untracked: { items: ["new.ts"], total: 1 },
         stashes: { items: [{ index: 0, message: "Later", sha: null }], total: 1 },
         operation: "merge",
+      };
+
+      const landed = { items: [{ name: "merged", upstream: null, tip: tip("aaa", 2) }], total: 1 };
+
+      const github: Checkout["github"] = {
+        defaultBranch: "main",
+        remoteSha: "ccc",
+        trackingSha: null,
+        pullRequests: [],
+        mergedPullRequests: [
+          { number: 4, url: "https://example.test/4", branch: "merged", sha: "aaa" },
+        ],
+        checkedAt: now,
       };
 
       yield* checkouts.replace({
@@ -397,16 +411,7 @@ test(
                 total: 2,
               },
             },
-            github: {
-              defaultBranch: "main",
-              remoteSha: "ccc",
-              trackingSha: null,
-              pullRequests: [],
-              mergedPullRequests: [
-                { number: 4, url: "https://example.test/4", branch: "merged", sha: "aaa" },
-              ],
-              checkedAt: now,
-            },
+            github,
           }),
           copy("cellar", "cellar-tree", {
             worktree: { _tag: "Linked", mainPath: "/work/cellar" },
@@ -417,6 +422,18 @@ test(
                 total: 1,
               },
             },
+          }),
+          copy("crowd", "crowd", { git: { branches: { items: [], total: 201 } } }),
+          copy("tidy", "landed", {
+            git: {
+              head: {
+                _tag: "Branch",
+                name: "merged",
+                upstream: { name: "origin/main", ahead: 2, behind: 1, gone: false },
+              },
+              branches: landed,
+            },
+            github,
           }),
           copy("tidy", "tidy", {
             git: {
@@ -461,8 +478,8 @@ test(
             branch: "pears",
             archived: false,
             state: {
-              uncommitted: 3,
-              conflicts: 1,
+              uncommitted: 4,
+              conflicts: 2,
               operation: "merge",
               ahead: 0,
               behind: 3,
@@ -485,11 +502,12 @@ test(
               { path: "/work/cellar-tree", state: { ...cleanTree, ahead: 1 } },
             ],
           },
+          { copies: [{ state: { ...cleanTree, stashes: 0, unpushedBranches: null } }] },
           orchard,
         ],
-        clean: 2,
+        clean: 3,
       });
-      assert.match(yield* ask({ machineId }), { clean: 2 });
+      assert.match(yield* ask({ machineId }), { clean: 3 });
       assert.deepEqual(yield* ask({ machineId: crypto.randomUUID() }), {
         repositories: [],
         clean: 0,

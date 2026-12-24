@@ -10,7 +10,7 @@ import { openSession } from "../openSession.ts";
 import { promptEvents } from "../usageFormats.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { eventTime } from "./eventTime.ts";
-import { placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
+import { copiedRuns, placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -60,6 +60,10 @@ interface RecordedAt {
 interface RecordedResponse extends HeldResponse, RecordedAt {
   readonly ordinals: readonly number[];
   readonly reply: string;
+}
+
+export interface PlacedResponse extends RecordedResponse {
+  readonly run: Run;
 }
 
 const readFamily = Effect.fnUntraced(function* (
@@ -179,7 +183,7 @@ const readCopiedParts = Effect.fnUntraced(function* (
   );
 });
 
-function runHolding(runs: readonly Run[], ordinal: number) {
+function runHolding<Placed extends Pick<Run, "from">>(runs: readonly Placed[], ordinal: number) {
   let first = 0;
   let last = runs.length - 1;
 
@@ -204,20 +208,24 @@ export const placeFamily = Effect.fnUntraced(function* (
   yield* openSession(reader, session);
   const earlierCopies = yield* readEarlierCopies(reader, session);
   const [root, ...others] = yield* readFamily(reader, session, earlierCopies);
-  const copies = others.filter((other) => earlierCopies.includes(other.session));
+  const isCopy = (id: string | null) => earlierCopies.some((copy) => copy === id);
+  const copies = others.filter((other) => isCopy(other.session));
 
   const descendants = others
-    .filter((other) => !copies.includes(other))
-    .map((other) =>
-      copies.some((copy) => copy.session === other.parent) ? { ...other, parent: session } : other,
-    );
+    .filter((other) => !isCopy(other.session))
+    .map((other) => (isCopy(other.parent) ? { ...other, parent: session } : other));
 
-  const prompts = yield* readPrompts(reader.owner, [root, ...descendants]);
+  const prompts = yield* readPrompts(reader.owner, [root, ...others]);
 
   const chosen = during === undefined ? null : runDuring(root, prompts, during);
   const subagents = chosen ? startedDuring(chosen, descendants) : descendants;
   const family = [root, ...subagents];
-  const { responses, unusable } = yield* readResponses(reader.owner, family, chosen);
+
+  const { responses, unusable } = yield* readResponses(
+    reader.owner,
+    [...family, ...copies],
+    chosen,
+  );
 
   const { prompts: promptRuns, started } = placeRuns(
     root,
@@ -228,22 +236,42 @@ export const placeFamily = Effect.fnUntraced(function* (
 
   const runs = [...promptRuns, ...started];
   const runsOf = Map.groupBy(runs, (run) => run.session);
+  const promptsOf = Map.groupBy(prompts, (prompt) => prompt.session);
 
-  const placed = <Recorded extends RecordedAt>(recorded: Recorded) => {
-    const run = runHolding(runsOf.get(recorded.session) ?? [], recorded.ordinal);
+  const runsOfCopy = new Map(
+    copies.map((copy) => [
+      copy.session,
+      copiedRuns(copy, promptsOf.get(copy.session) ?? [], promptRuns),
+    ]),
+  );
 
-    return run ? [{ ...recorded, run }] : [];
+  const runOf = ({ session: recording, ordinal }: RecordedAt) => {
+    const copied = runsOfCopy.get(recording);
+
+    return copied
+      ? runHolding(copied, ordinal)?.run
+      : runHolding(runsOf.get(recording) ?? [], ordinal);
   };
 
-  const placedResponses = responses.flatMap(placed);
+  const placedResponses = responses.flatMap((response): PlacedResponse[] => {
+    const run = runOf(response);
+
+    if (!run) {
+      return [];
+    }
+
+    return isCopy(response.session)
+      ? [{ ...response, run, ordinal: run.from, ordinals: [] }]
+      : [{ ...response, run }];
+  });
 
   const uncounted = new Set(
-    [...family, ...copies.map((copy) => ({ ...copy, session }))].flatMap((member) =>
-      member.counted ? [] : [member.session],
+    [...family, ...copies].flatMap((member) =>
+      member.counted ? [] : [isCopy(member.session) ? session : member.session],
     ),
   );
 
-  const unreadable = new Set(unusable.flatMap(placed).map(({ run }) => run));
+  const unreadable = new Set(unusable.flatMap((report) => runOf(report) ?? []));
 
   return {
     prompts: promptRuns,
@@ -251,10 +279,6 @@ export const placeFamily = Effect.fnUntraced(function* (
     responses: placedResponses,
     reported: new Set([...placedResponses.map(({ run }) => run), ...unreadable]),
     titles: new Map(family.map((member) => [member.session, member.title])),
-    isOwnCopy: (response: { readonly session: string; readonly holder: typeof SessionId.Type }) =>
-      response.session === session && earlierCopies.includes(response.holder),
     isSettled: (run: Run) => !uncounted.has(run.session) && !unreadable.has(run),
   };
 });
-
-export type Family = Effect.Success<ReturnType<typeof placeFamily>>;

@@ -88,6 +88,10 @@ test(
         [
           ["history-session", "--session", unknown],
           ["history-timeline", "--session", unknown],
+          ["history-search", "--text", "pond", "--session", unknown],
+          ["history-search", "--text", "pond", "--project", unknown],
+          ["history-sessions", "--project", unknown],
+          ["history-usage", "--project", unknown],
           ["read", "--project-id", unknown],
           ["problems", "--project-id", unknown],
         ],

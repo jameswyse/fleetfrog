@@ -108,8 +108,10 @@ export const GitStatus = Schema.Struct({
 });
 export type GitStatus = typeof GitStatus.Type;
 
+const conflicts = new Set(["AA", "AU", "DD", "DU", "UA", "UD", "UU"]);
+
 export function conflictedFiles({ changed }: Pick<GitStatus, "changed">) {
-  return changed.items.filter(({ staged, unstaged }) => staged === "U" || unstaged === "U").length;
+  return changed.items.filter(({ staged, unstaged }) => conflicts.has(staged + unstaged)).length;
 }
 
 export const MergedPullRequest = Schema.Struct({

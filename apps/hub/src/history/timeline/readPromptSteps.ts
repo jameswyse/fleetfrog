@@ -23,7 +23,7 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { HistoryReader } from "../visibleHistory.ts";
 import type { ReportedResponse } from "./buildSteps.ts";
-import type { Family } from "./placeFamily.ts";
+import type { PlacedResponse } from "./placeFamily.ts";
 import type { Run } from "./placeRuns.ts";
 import type { RunTotal } from "./runTotals.ts";
 
@@ -100,19 +100,19 @@ const readEvents = Effect.fnUntraced(function* (owner: UserId, runs: readonly Ru
 
 const priceResponses = Effect.fnUntraced(function* (
   owner: UserId,
-  during: Pick<Family, "responses" | "isOwnCopy">,
+  responses: readonly PlacedResponse[],
 ) {
-  const { responses } = during;
   const keys = responses.map(({ key }) => key);
-  const counted = [...(yield* responsesCountedHere(owner, during, keys))];
-  const position = new Map(counted.map((response, index) => [response, index]));
-  const costs = yield* responseCosts(counted, (response) => position.get(response) ?? 0);
+  const counted = [...(yield* responsesCountedHere(owner, responses, keys))];
+  const position = new Map(counted.map(({ key }, index) => [key, index]));
+  const costs = yield* responseCosts(counted, ({ key }) => position.get(key) ?? 0);
+  const here = new Set(counted);
 
   return responses.map((response) => {
-    const index = position.get(response);
+    const index = position.get(response.key);
     const cost = index === undefined ? ("elsewhere" as const) : (costs.get(index) ?? unpriced);
 
-    return { response, cost };
+    return { response, cost, counted: here.has(response) };
   });
 });
 
@@ -152,10 +152,10 @@ export const readPromptSteps = Effect.fnUntraced(function* (
   const events = yield* readEvents(owner, during);
 
   const responses = Map.groupBy(
-    yield* priceResponses(owner, {
-      ...family,
-      responses: family.responses.filter(({ run }) => placed.has(run)),
-    }),
+    yield* priceResponses(
+      owner,
+      family.responses.filter(({ run }) => placed.has(run)),
+    ),
     ({ response }) => response.run,
   );
 
@@ -183,7 +183,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
 
       const cost = addCosts(
         (responses.get(run) ?? []).flatMap((response) =>
-          response.cost === "elsewhere" ? [] : [response.cost],
+          response.cost === "elsewhere" || !response.counted ? [] : [response.cost],
         ),
       );
 

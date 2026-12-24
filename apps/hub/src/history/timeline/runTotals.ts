@@ -6,7 +6,7 @@ import { later } from "./eventTime.ts";
 import type { SessionCost } from "@fleetfrog/protocol/domain/history";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
-import type { Family } from "./placeFamily.ts";
+import type { PlacedResponse } from "./placeFamily.ts";
 import type { Run } from "./placeRuns.ts";
 
 export interface PartialCost {
@@ -20,15 +20,12 @@ export interface RunTotal extends PartialCost {
 
 export const responsesCountedHere = Effect.fnUntraced(function* (
   owner: UserId,
-  { responses, isOwnCopy }: Pick<Family, "responses" | "isOwnCopy">,
+  responses: readonly PlacedResponse[],
   keys?: readonly string[],
 ) {
   const sessions = new Set(responses.map(({ session }) => session));
   const copies = yield* countedElsewhere(owner, [...sessions], keys);
-
-  const elsewhere = new Set(
-    copies.filter((copy) => !isOwnCopy(copy)).map(({ session, key }) => session + key),
-  );
+  const elsewhere = new Set(copies.map(({ session, key }) => session + key));
 
   return new Set(responses.filter(({ session, key }) => !elsewhere.has(session + key)));
 });

@@ -39,6 +39,15 @@ const setupTags = [
 
 const instructionFile = /^# AGENTS\.md instructions[^\n]*\n\s*<INSTRUCTIONS>/;
 
+const upTo = (closing: string) => `(?:[^<]|<(?!${closing}>))*<${closing}>`;
+
+const setupBlocks = [
+  ...setupTags.map((name) => `<${name}>${upTo(`/${name}`)}`),
+  instructionFile.source.slice(1) + upTo("/INSTRUCTIONS"),
+];
+
+export const openingSetup = `^(?:\\s*(?:${setupBlocks.join("|")}))+\\s*`;
+
 function setupEnd(text: string) {
   if (instructionFile.test(text)) {
     return "</INSTRUCTIONS>";

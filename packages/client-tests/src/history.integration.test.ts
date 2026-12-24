@@ -220,9 +220,6 @@ test(
           hits: [{ session: key.session, ordinal: 2, offset: 8192 }],
         });
       }
-
-      const elsewhere = query("history-search", { text, session: randomUUID() });
-      assert.match((yield* elsewhere).structuredContent, { hits: [] });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -289,7 +286,7 @@ test(
       const { from, to, timeZone } = usageRead;
       const range = { from, to, timeZone };
       const totals = query("history-usage", range);
-      const elsewhere = query("history-usage", { ...range, project: randomUUID() });
+      const elsewhere = query("history-usage", { ...range, project: null });
       assert.match((yield* elsewhere).structuredContent, {
         total: null,
         groups: [],
