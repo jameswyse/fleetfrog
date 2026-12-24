@@ -112,7 +112,7 @@ const setUp = Effect.fnUntraced(function* (
       reading,
       numbers,
       owners,
-      open: presence.watch,
+      open: Effect.forkScoped(Stream.runDrain(presence.watch)),
     };
   }).pipe(Effect.provideContext(context));
 });
