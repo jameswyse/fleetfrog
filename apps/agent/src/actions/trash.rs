@@ -3,7 +3,7 @@
 use aws_lc_rs::rand::SecureRandom;
 
 use crate::git::{self, CheckoutLocation};
-use crate::inspect::{Fetch, checkout_contents, inspect_checkout};
+use crate::inspect::{Fetch, checkout_contents, inspect_checkout, unsaved_files_digest};
 use crate::paths;
 use crate::process::{GitAction, GitError, disk_usage, run_git_action};
 use crate::protocol::{
@@ -107,7 +107,7 @@ pub async fn trash_checkout(
     let size_bytes = size_of(&location.path).await;
     let status = git::read_git_status(location).await?;
     let contents = checkout_contents(location, &status.worktrees).await?;
-    if contents.fingerprint != fingerprint {
+    if !fingerprint.starts_with(&contents.fingerprint) {
         return Ok(skipped(SkipReason::ChangedSinceInspection));
     }
 
@@ -199,27 +199,21 @@ pub async fn delete_checkout(
         return Ok(problem);
     }
 
-    let unique = if discard_unique_work {
-        false
-    } else {
-        let inspection = inspect_checkout(location, fetch, context.cancel).await?;
-
-        if inspection.fingerprint != fingerprint {
-            return Ok(skipped(SkipReason::ChangedSinceInspection));
-        }
-
-        !inspection.nothing_unique()
-    };
+    let inspection = inspect_checkout(location, fetch, context.cancel).await?;
     let worktrees = git::read_linked_worktrees(&location.path, &location.common_directory).await?;
     let contents = checkout_contents(location, &worktrees).await?;
 
-    if contents.fingerprint != fingerprint {
-        return Ok(skipped(SkipReason::ChangedSinceInspection));
-    }
     if let Some(message) = contents.deletion_problem {
         return Ok(failed(message));
     }
-    if unique {
+
+    let unsaved = unsaved_files_digest(&location.path).await?;
+    let changed_since = !fingerprint.starts_with(&format!("{}.{unsaved}.", contents.fingerprint));
+
+    if inspection.fingerprint != fingerprint || changed_since {
+        return Ok(skipped(SkipReason::ChangedSinceInspection));
+    }
+    if !discard_unique_work && !inspection.nothing_unique() {
         return Ok(skipped(SkipReason::UniqueWork));
     }
 
