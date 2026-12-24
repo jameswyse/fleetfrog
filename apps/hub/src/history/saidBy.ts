@@ -1,5 +1,10 @@
 import { hasPhrase } from "./searchText.ts";
-import { beforeOwnWords, openingAgentNote } from "./sessionSummary.ts";
+import {
+  afterWrappedWords,
+  beforeOwnWords,
+  openingAgentNote,
+  openingWrapper,
+} from "./sessionSummary.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
 
@@ -26,7 +31,11 @@ export function saidByAnyone(sql: Sql): Said {
 }
 
 export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, text: string): Said {
-  const ownWords = (body: Statement.Fragment) => sql`regexp_replace(${body},${beforeOwnWords},'')`;
+  const fromOwnWords = (body: Statement.Fragment) =>
+    sql`regexp_replace(${body},${beforeOwnWords},'')`;
+
+  const ownWords = (body: Statement.Fragment) => sql`case when ${body} ~ ${openingWrapper}
+    then regexp_replace(${fromOwnWords(body)},${afterWrappedWords},'') else ${fromOwnWords(body)} end`;
 
   const saidEvents = (event: string) => {
     const kind = sql`${sql(event)}.kind`;
@@ -62,10 +71,11 @@ export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, tex
     among: (matches) => sql`(select m.session,m.ordinal from ${matches} m(session,ordinal)
       join history_events e on e.owner=${owner} and e.session=m.session and e.ordinal=m.ordinal
       where ${saidEvents("e")})`,
-    recorded: sql`(select r.owner,r.session,r.ordinal,r.kind,r.details,message.body,
-        length(r.body)-length(message.body) as skipped
+    recorded: sql`(select r.owner,r.session,r.ordinal,r.kind,r.details,message.body,message.skipped
       from history_events r cross join lateral (
-        select case when r.prompt then ${ownWords(sql`r.body`)} else r.body end as body offset 0
+        select case when r.prompt then ${ownWords(sql`r.body`)} else r.body end as body,
+          case when r.prompt then length(r.body)-length(${fromOwnWords(sql`r.body`)}) else 0 end as skipped
+        offset 0
       ) message)`,
   };
 }

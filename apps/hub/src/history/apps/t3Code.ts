@@ -2,6 +2,14 @@ import { Option, Schema } from "effect";
 
 import type { SessionApp } from "./sessionApp.ts";
 
+const wrapper = {
+  before:
+    /^(?:<timestamp>[^<]*<\/timestamp>\s*)?(?:<user_query>\s*)?<t3_code_(?:orchestration_)?instructions>(?:[^<]|<(?!\/t3_code_))*<\/t3_code_(?:orchestration_)?instructions>\s*<user_request>\s*/,
+  after: /<\/user_request>(?:[^<]|<(?!\/user_request>))*$/,
+};
+
+const placeholderTitle = /^T3 Code \S*[0-9a-f]{8}\S*$/;
+
 const agentNote =
   /^\[T3 Code: (?:the agent in T3 thread "([^"\s]{1,200})"(?: on linked environment "[^"\n]*")? sent this message, not the user\.|this message came through T3 Code's tools, not from the user typing in this chat\.)\]\s*/;
 
@@ -38,6 +46,12 @@ function readTitle(input: string) {
     : Option.getOrNull(decodeQuoted(`"${quoted}"`));
 }
 
+function withoutWrapper(prompt: string) {
+  const request = prompt.replace(wrapper.before, "");
+
+  return request === prompt ? prompt : request.replace(wrapper.after, "").trimEnd();
+}
+
 function onlyThread(tool: string, result: string) {
   const naming = threadIn.get(tool);
 
@@ -51,20 +65,23 @@ function onlyThread(tool: string, result: string) {
 export const t3Code: SessionApp = {
   server: "t3-code",
   tools: [...threadIn.keys()],
+  wrapper,
+  placeholderTitle,
   notes: [agentNote, delegatedRole, scheduleNote],
   sentByAgent: [agentNote, delegatedRole],
   unwrap: (prompt) => {
-    const [note = "", thread = null] = agentNote.exec(prompt) ?? [];
-    const message = prompt.slice(note.length);
+    const request = withoutWrapper(prompt);
+    const [note = "", thread = null] = agentNote.exec(request) ?? [];
+    const message = request.slice(note.length);
     const text = message.replace(delegatedRole, "");
 
-    if (text !== prompt) {
+    if (text !== request) {
       return { text, sentBy: "agent", thread };
     }
 
-    const scheduled = prompt.replace(scheduleNote, "");
+    const typed = request.replace(scheduleNote, "");
 
-    return scheduled === prompt ? null : { text: scheduled, sentBy: "person", thread: null };
+    return typed === prompt ? null : { text: typed, sentBy: "person", thread: null };
   },
   readCall: ({ tool, input, result }) => {
     if (tool !== "t3_thread_update") {

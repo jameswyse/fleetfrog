@@ -7,7 +7,7 @@ import { assert, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { EventText } from "./EventText.ts";
-import { longReply, pumpSession, testSessionHub } from "./testSessions.ts";
+import { longReply, pumpSession, testSessionHub, wrappedPrompt } from "./testSessions.ts";
 
 const Reply = Html.component({
   name: "TestLongReply",
@@ -27,6 +27,27 @@ const Reply = Html.component({
       ordinal: longReply.ordinal,
       label: "Reply",
       kind: "assistant",
+    }),
+});
+
+const Prompt = Html.component({
+  name: "TestWrappedPrompt",
+  props: Schema.Struct({}),
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) =>
+    EventText(h, {
+      owner: "tester",
+      purges: 0,
+      session: pumpSession,
+      text: Redacted.make(""),
+      target: null,
+      ordinal: wrappedPrompt.ordinal,
+      label: "Prompt",
+      kind: "user",
     }),
 });
 
@@ -50,6 +71,21 @@ test(
       yield* release;
       yield* play.expect(heading).toExist();
       assert(play.root.all(listItem).length > 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a prompt that opens with a long block an app added still shows what was asked",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* testSessionHub;
+      const context = yield* Layer.build(hub.layer);
+      const play = yield* HtmlPlay.make(Prompt, {}).pipe(Effect.provide(context));
+      yield* TestHost.settle;
+
+      yield* play.expect(Locator.text("Drain the pond")).toExist();
+      assert.equal(play.root.all(HtmlLocator.role("button")).length, 0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

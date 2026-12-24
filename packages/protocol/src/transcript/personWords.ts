@@ -4,6 +4,15 @@ const ownWords = /^(?:user|human)[-_](?:input|message|prompt|query|request)$/i;
 
 export const holdsOwnWords = (name: string) => ownWords.test(name);
 
+const anyOwnWords = (parts: ReadonlyArray<PromptPart>): boolean =>
+  parts.some((part) =>
+    part.kind === "tagged" ? holdsOwnWords(part.name) && anyOwnWords(part.parts) : true,
+  );
+
+export function reachesPersonWords(prompt: string, { cut }: { readonly cut: boolean }) {
+  return anyOwnWords(promptParts(prompt, { cut }));
+}
+
 export function personWords(prompt: string, { cut }: { readonly cut: boolean }) {
   const parts = promptParts(prompt, { cut });
 

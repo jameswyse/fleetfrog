@@ -7,7 +7,13 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
-import { appToolNames, readAppCalls, scriptedAppCall, scriptTool } from "./apps/sessionApps.ts";
+import {
+  appToolNames,
+  readAppCalls,
+  scriptedAppCall,
+  scriptTool,
+  withoutPlaceholder,
+} from "./apps/sessionApps.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
@@ -145,7 +151,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     return {
       session,
       events,
-      title: given ?? givenTitle(title) ?? opening.title,
+      title: given ?? givenTitle(withoutPlaceholder(title)) ?? opening.title,
       sender: subagent ? null : opening.sender,
       responded: readTime(respondedAt),
       threads: facts.flatMap(({ thread }) => thread ?? []),
