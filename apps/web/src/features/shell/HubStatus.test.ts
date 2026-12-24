@@ -152,24 +152,30 @@ test(
 
       yield* Effect.gen(function* () {
         const atlas = named(1, "Atlas", outdated);
-        const beacon = named(2, "Beacon", outdated);
 
-        const play = yield* status({
-          machines: [atlas, beacon, named(3, "Asleep", { ...outdated, ...seenAtStart })],
+        const failed = named(2, "Beacon", {
+          ...outdated,
+          update: { _tag: "Failed", version: "1.1.0", message: "No space left." },
         });
 
-        yield* play.click(button("Agent out of date"));
+        const play = yield* status({
+          machines: [atlas, failed, named(3, "Asleep", { ...outdated, ...seenAtStart })],
+        });
+
+        yield* play.click(button("Agent update failed, and 1 more"));
         yield* play.expect(link(/^2 agents are out of date.*Atlas and Beacon/u)).toExist();
         yield* play.click(button("Update to 1.1.0"));
 
         const asked = [yield* Queue.take(sent), yield* Queue.take(sent)];
 
         assert.deepEqual(
-          asked.map(({ tag, payload }) => ({ tag, payload })),
-          [atlas, beacon].map(({ id }) => ({
-            tag: "UpdateAgent" as const,
-            payload: { machineId: id },
-          })),
+          new Set(asked.map(({ tag, payload }) => ({ tag, payload }))),
+          new Set(
+            [atlas, failed].map(({ id }) => ({
+              tag: "UpdateAgent" as const,
+              payload: { machineId: id },
+            })),
+          ),
         );
         yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
         assert.equal(yield* Queue.size(sent), 0);
