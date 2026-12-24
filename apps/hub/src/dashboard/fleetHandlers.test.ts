@@ -150,7 +150,7 @@ test(
         agent,
       );
 
-      const shown = feed.current.pipe(
+      const shown = feed.current("admin").pipe(
         Effect.map(({ machines, repositories }) => ({
           folders: machines.flatMap(({ discoveryRoots }) => discoveryRoots.map(({ path }) => path)),
           repositories: repositories.map(({ name }) => name),

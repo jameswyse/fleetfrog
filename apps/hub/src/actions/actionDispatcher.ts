@@ -109,7 +109,7 @@ export class ActionDispatcher extends Context.Service<
 
       return {
         start: Effect.fn("ActionDispatcher.start")(function* (request, requestedBy) {
-          const plan = yield* planBatch(request, yield* fleet.current);
+          const plan = yield* planBatch(request, yield* fleet.current("admin"));
           const batchId = BatchId.make(randomUUID());
           const runs = Arr.map(plan.runs, (run) => ({ ...run, id: RunId.make(randomUUID()) }));
 

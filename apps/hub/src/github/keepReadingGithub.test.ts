@@ -43,7 +43,7 @@ const setUp = Effect.fnUntraced(function* (paths: ReadonlyArray<string>) {
       GithubReadings.layer,
       DashboardPresence.layer,
       Layer.mock(GithubStore, { connection }),
-      Layer.mock(FleetFeed, { current: Effect.succeed(fleet) }),
+      Layer.mock(FleetFeed, { current: () => Effect.succeed(fleet) }),
       Layer.mock(PollingStore, {
         settings: yield* SubscriptionRef.make(defaultPollingSettings),
       }),

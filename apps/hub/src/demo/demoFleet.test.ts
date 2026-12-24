@@ -98,7 +98,7 @@ const openDashboard = Effect.gen(function* () {
 
 const fleetWhere = (ready: (fleet: Fleet) => boolean) =>
   FleetFeed.use(({ watch }) =>
-    watch.pipe(Stream.filter(ready), Stream.runHead, Effect.map(Option.getOrThrow)),
+    watch("admin").pipe(Stream.filter(ready), Stream.runHead, Effect.map(Option.getOrThrow)),
   ).pipe(Effect.timeout("10 seconds"));
 
 const fullyReported = (fleet: Fleet) =>

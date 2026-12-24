@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 
-import { Context, Effect, Layer, Schema, Semaphore } from "effect";
+import { Context, Effect, Layer, Schema, Semaphore, Stream } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { HistoryTool, ToolOutcome } from "@fleetfrog/protocol/domain/history";
@@ -27,7 +27,7 @@ type Recording = typeof Recording.Type;
 const decodeRecording = Schema.decodeUnknownEffect(Schema.Array(Recording));
 
 const decodeEvents = Schema.decodeUnknownEffect(
-  Schema.Array(
+  Schema.NonEmptyArray(
     Schema.Struct({
       ordinal: Schema.Int,
       call: Schema.String,
@@ -44,7 +44,14 @@ const decodeEvents = Schema.decodeUnknownEffect(
   ),
 );
 
-type CallEvent = Effect.Success<ReturnType<typeof decodeEvents>>[number];
+type StoredEvent = Effect.Success<ReturnType<typeof decodeEvents>>[number];
+
+const withProgram = ({ command, ...event }: StoredEvent) => ({
+  ...event,
+  program: event.name === null || command === null ? null : shellProgram(event.name, command),
+});
+
+type CallEvent = ReturnType<typeof withProgram>;
 
 function sourceOf(sql: SqlClient.SqlClient) {
   return sql`(chain || '/' || activity_events::text || '/' || activity_chain)`;
@@ -73,7 +80,7 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
   let latest = startedAt;
 
   return events.flatMap((event) => {
-    const { ordinal, call, name, model, input, command, hasRow, describedEvent } = event;
+    const { ordinal, call, name, model, input, program, hasRow, describedEvent } = event;
     const recordedAt = readTime(event.at) ?? event.describedAt;
     latest = recordedAt ?? latest;
 
@@ -97,7 +104,7 @@ function preparedCalls({ agent, covered, startedAt }: Recording, events: readonl
         at: latest,
         model,
         tool: name,
-        program: command === null ? null : shellProgram(name, command),
+        program,
         outcome,
         repeated: previous !== "ok",
       },
@@ -136,7 +143,11 @@ const prepareSession = Effect.fnUntraced(function* ({ owner, session }: StaleSes
     from events e left join history_activity a on e.kind='call' and a.owner=${owner}
       and a.session=${session} and a.source='log' and a.kind='tool' and a.key=e.details->>'call'
       and a.reader>0
-    order by e.ordinal`.pipe(Effect.flatMap(decodeEvents));
+    order by e.ordinal`.stream.pipe(
+    Stream.mapArrayEffect((rows) => decodeEvents(rows)),
+    Stream.map(withProgram),
+    Stream.runCollect,
+  );
 
   const calls = JSON.stringify(preparedCalls(recording, events));
 

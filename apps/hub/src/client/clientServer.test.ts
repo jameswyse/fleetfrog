@@ -410,7 +410,7 @@ test(
       const { feed, scan } = yield* installationWithMachine;
       yield* feed.invalidate.pipe(Effect.repeat(Schedule.spaced("25 millis")), Effect.forkScoped);
 
-      const counts = yield* feed.watch.pipe(
+      const counts = yield* feed.watch("admin").pipe(
         Stream.map((fleet) => fleet.repositories.length),
         Stream.changes,
         Stream.take(2),

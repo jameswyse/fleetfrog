@@ -10,7 +10,7 @@ import {
   Denied,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { RequestTrace } from "@fleetfrog/protocol/domain/requestTrace";
-import { UserId } from "@fleetfrog/protocol/domain/user";
+import { Role, UserId } from "@fleetfrog/protocol/domain/user";
 
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { HubConfig } from "../hubConfig.ts";
@@ -26,6 +26,7 @@ const decodeGrant = Schema.decodeUnknownEffect(
     Schema.Struct({
       id: ClientGrant.fields.id,
       owner: UserId,
+      role: Role,
       access: ClientGrant.fields.access,
       projects: ProjectSelection,
     }),
@@ -56,17 +57,17 @@ const signedIn = Effect.fn("Projects.session")(function* (
   const sessions = yield* DashboardSessions;
   const expected = headers["x-fleetfrog-owner"];
 
-  const owner = sessions.viewer(headers, intent).pipe(
+  const signedInViewer = sessions.viewer(headers, intent).pipe(
     Effect.catchTag("NotSignedIn", () => Effect.fail(denied)),
     Effect.flatMap((viewer) =>
       viewer._tag === "SignedIn" && (expected === undefined || expected === viewer.userId)
-        ? Effect.succeed(viewer.userId)
+        ? Effect.succeed({ owner: viewer.userId, role: viewer.role })
         : Effect.fail(denied),
     ),
   );
 
   if (intent !== "write") {
-    return yield* owner;
+    return yield* signedInViewer;
   }
 
   const sql = yield* SqlClient.SqlClient;
@@ -74,10 +75,10 @@ const signedIn = Effect.fn("Projects.session")(function* (
   return yield* sql.withTransaction(
     Effect.gen(function* () {
       yield* sql`lock table settings in share mode`;
-      const userId = yield* owner;
+      const viewer = yield* signedInViewer;
       yield* recordInstallation;
 
-      return userId;
+      return viewer;
     }),
   );
 });
@@ -87,13 +88,13 @@ const authenticateBrowser = Effect.fn(
   diagnostic("step"),
 )(function* (headers: Headers.Headers) {
   const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
-  const owner = yield* signedIn(headers);
+  const { owner, role } = yield* signedIn(headers);
 
   const check = (intent?: "write") =>
     signedIn(headers, intent).pipe(
       Effect.provideContext(context),
       Effect.filterOrFail(
-        (id) => id === owner,
+        (viewer) => viewer.owner === owner,
         () => denied,
       ),
       rpcStorage,
@@ -104,6 +105,7 @@ const authenticateBrowser = Effect.fn(
   return CurrentCaller.of({
     _tag: "Owner",
     owner,
+    role,
     projects,
     history: projects,
     write: check("write").pipe(Effect.asVoid),
@@ -128,7 +130,7 @@ export const authenticateClient = Effect.fn(
   const lookup = Effect.fnUntraced(function* (operation: "projects" | "history") {
     const permission = operation === "history" ? sql`and history_read ` : sql``;
 
-    const [grant] = yield* sql`select project_grants.id,owner,access,
+    const [grant] = yield* sql`select project_grants.id,owner,role,access,
       coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
        where token_hash=${digest} and (resource is null or resource=${resource}) ${permission} for share of project_grants`.pipe(
       Effect.flatMap(decodeGrant),
@@ -141,7 +143,7 @@ export const authenticateClient = Effect.fn(
     return grant;
   });
 
-  const { id, owner, access, projects } = yield* lookup("projects");
+  const { id, owner, role, access, projects } = yield* lookup("projects");
 
   if (access === "edit" && projects !== "all") {
     return yield* denied;
@@ -150,7 +152,7 @@ export const authenticateClient = Effect.fn(
   const check = (operation: "projects" | "history") =>
     lookup(operation).pipe(
       Effect.filterOrFail(
-        (grant) => grant.owner === owner,
+        (grant) => grant.owner === owner && grant.role === role,
         () => denied,
       ),
       Effect.map((grant) => grant.projects),
@@ -161,6 +163,7 @@ export const authenticateClient = Effect.fn(
     _tag: "Grant",
     id,
     owner,
+    role,
     access,
     projects: check("projects"),
     history: check("history"),
