@@ -164,17 +164,17 @@ test(
       });
       assert.deepEqual(report.groups[0], {
         ...none,
-        id: "pnpm",
-        calls: 5,
+        id: "pnpm test",
+        calls: 4,
         failed: 2,
-        unknown: 2,
+        unknown: 1,
         repeated: 2,
         failureRate: 0.6667,
         example: { session, from: 4 },
       });
       assert.deepEqual(
         new Set(report.groups.map(({ id }) => id)),
-        new Set(["pnpm", "git", "cargo", "other"]),
+        new Set(["pnpm test", "pnpm build", "git push", "cargo build", "other"]),
       );
 
       const page = yield* reader.client("Session", { session, from: 4, limit: 1 });
@@ -222,7 +222,7 @@ test(
           session,
           ordinal: 8,
           tool: "Bash",
-          program: "cargo",
+          programs: ["cargo build"],
           outcome: "timed-out",
           error: "NO_ANSWER",
         },
@@ -262,6 +262,66 @@ test(
 );
 
 test(
+  "a command that ran several programs counts once in the total and once under each program",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      yield* upload({
+        events: [
+          ...ran("one", "git add . && pnpm test; git push", minute(1)),
+          ...ran("two", "git push && git push --tags", minute(2)),
+          ...ran("three", "pnpm test", minute(3)),
+        ],
+        rows: [failed("one", 1), failed("two", 3)],
+      });
+      yield* prepare;
+
+      const counted = (read: Partial<CallsRead>) =>
+        countCalls(reader.client, read).pipe(
+          Effect.map(({ total, groups }) => ({
+            total: total.calls,
+            groups: groups.map(({ id, calls }) => [id, calls]),
+          })),
+        );
+
+      assert.deepEqual(yield* counted({}), {
+        total: 3,
+        groups: [
+          ["git push", 2],
+          ["pnpm test", 2],
+          ["git add", 1],
+        ],
+      });
+      assert.deepEqual(yield* counted({ program: "git" }), {
+        total: 2,
+        groups: [
+          ["git push", 2],
+          ["git add", 1],
+        ],
+      });
+      assert.deepEqual(yield* counted({ program: "git add" }), {
+        total: 1,
+        groups: [["git add", 1]],
+      });
+
+      const { groups } = yield* countCalls(reader.client, { by: "tool", split: "program" });
+      assert.match(groups, [
+        {
+          id: "Bash",
+          calls: 3,
+          parts: [
+            { id: "git push", calls: 2 },
+            { id: "pnpm test", calls: 2 },
+            { id: "git add", calls: 1 },
+          ],
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
   "groups split again, narrow to one model or program, and say how many were left out",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -281,7 +341,7 @@ test(
       assert.equal(more, 1);
       assert.match(groups, [
         {
-          id: "pnpm",
+          id: "pnpm test",
           parts: [
             { id: "2026-06-01", calls: 1, failureRate: 1 },
             { id: "2026-06-08", calls: 1, failureRate: 0 },
@@ -376,7 +436,7 @@ test(
       assert.match(yield* countCalls(reader.client), {
         total: { calls: 3, failed: 1 },
         groups: [
-          { id: "pnpm", calls: 2, example: { session: original.session } },
+          { id: "pnpm test", calls: 2, example: { session: original.session } },
           { id: "ls", calls: 1 },
         ],
       });
@@ -400,7 +460,7 @@ test(
       const restricted = yield* countCalls(reader.client);
       assert.match(restricted, {
         total: { calls: 3, failed: 1 },
-        groups: [{ id: "pnpm", example: { session: fork.session } }, { id: "ls" }],
+        groups: [{ id: "pnpm test", example: { session: fork.session } }, { id: "ls" }],
         uncounted: 0,
       });
       assert.equal(
@@ -458,7 +518,7 @@ test(
       const isLeftOut = Effect.gen(function* () {
         assert.match(yield* countCalls(reader.client), {
           total: { calls: 1, failed: 0 },
-          groups: [{ id: "git" }],
+          groups: [{ id: "git status" }],
           more: 0,
           uncounted: 0,
         });
@@ -557,7 +617,7 @@ test(
       yield* prepare;
       assert.match(yield* countCalls(reader.client), {
         total: { calls: 1, failed: 0, unknown: 1 },
-        groups: [{ id: "git", example: { session, from: 1 } }],
+        groups: [{ id: "git status", example: { session, from: 1 } }],
       });
     }),
   ),

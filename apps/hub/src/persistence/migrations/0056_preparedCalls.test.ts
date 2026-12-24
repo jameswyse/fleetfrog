@@ -87,7 +87,7 @@ test(
       yield* preparer;
       assert.match(yield* read, {
         total: { calls: 1, denied: 1 },
-        groups: [{ id: "git", example: { session, from: 1 } }],
+        groups: [{ id: "git push", example: { session, from: 1 } }],
         uncounted: 0,
       });
 

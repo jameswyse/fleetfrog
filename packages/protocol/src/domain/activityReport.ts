@@ -47,7 +47,9 @@ const period = {
 
 const callFilters = {
   tool: Schema.optionalKey(ToolCall.fields.name),
-  program: Schema.optionalKey(Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,32}$/))),
+  program: Schema.optionalKey(
+    Schema.String.check(Schema.isPattern(/^[a-z0-9-]{1,32}( [a-z0-9-]{1,32})?$/)),
+  ),
   model: Schema.optionalKey(Usage.fields.model),
   ...period,
 };
@@ -162,7 +164,7 @@ const FailedCall = Schema.Struct({
   at: Schema.String,
   model: Usage.fields.model,
   tool: ToolCall.fields.name,
-  program: Schema.NullOr(Schema.String),
+  programs: Schema.Array(Schema.String),
   input: Schema.String,
   outcome: ToolFailure.fields.outcome,
   exitCode: ToolFailure.fields.exitCode,

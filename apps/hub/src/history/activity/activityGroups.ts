@@ -67,23 +67,29 @@ export function rankedGroups(
   const order = (grouping: CallGrouping | undefined, id: Statement.Fragment) =>
     isPeriod(grouping) ? sql`${id} desc` : sql`${largestFirst},${id}`;
 
-  const listed = (grouping: CallGrouping | undefined, column: "first" | "second") =>
-    grouping === "program" ? sql`ran.program` : sql`f.${sql(column)}`;
+  const idOf = (grouping: CallGrouping | undefined, column: "first" | "second") => {
+    if (grouping === undefined) {
+      return sql`null::text`;
+    }
 
-  const counted = (depth: 0 | 1 | 2) => {
-    const first = depth > 0 ? listed(by, "first") : sql`null::text`;
-    const second = depth > 1 ? listed(split, "second") : sql`null::text`;
-    const spread = depth > 0 && by === "program" ? "first" : depth > 1 && split === "program" ? "second" : null;
+    return grouping === "program" ? sql`ran.program` : sql(column);
+  };
 
-    return sql`select ${depth}::integer as depth,${first} as first,${second} as second,${counts},
+  const countedBy = (outer?: CallGrouping, inner?: CallGrouping) => {
+    const programs = outer === "program" ? "first" : "second";
+    const spread = outer === "program" || inner === "program";
+
+    return sql`select ${[outer, inner].filter(Boolean).length}::int as depth,
+        ${idOf(outer, "first")} as first,${idOf(inner, "second")} as second,${counts},
         (select count(*)::int from retained_history_sessions s where ${uncountedSessions}) as uncounted
-      from facts f ${spread ? sql`cross join lateral unnest(f.${sql(spread)}) as ran(program)` : sql``}
-      group by 1,2,3`;
+      from facts ${spread ? sql`cross join lateral unnest(${sql(programs)}) as ran(program)` : sql``}
+      ${outer ? sql`group by 2,3` : sql``}`;
   };
 
   return sql`with facts as (${facts}),
     counted as (
-      ${counted(0)} union all ${counted(1)} ${split ? sql`union all ${counted(2)}` : sql``}
+      ${countedBy()} union all ${countedBy(by)}
+      ${split ? sql`union all ${countedBy(by, split)}` : sql``}
     ), outer_groups as (
       select *,row_number() over (order by ${order(by, sql`first`)}) as place,
         (count(*) over ())::int as siblings

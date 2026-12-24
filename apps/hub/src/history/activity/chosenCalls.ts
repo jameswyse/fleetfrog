@@ -10,6 +10,13 @@ import type { CallsRead } from "@fleetfrog/protocol/domain/activityReport";
 
 import type { HistoryReader } from "../visibleHistory.ts";
 
+export function ranPrograms(sql: SqlClient.SqlClient, program: string | undefined) {
+  return program === undefined
+    ? sql`c.programs`
+    : sql`array(select ran from unnest(c.programs) ran
+        where ran=${program} or starts_with(ran,${`${program} `}))`;
+}
+
 type CallFilters = Omit<CallsRead, "count" | "by" | "split" | "order" | "limit">;
 
 export const chosenCalls = Effect.fnUntraced(function* (
@@ -37,12 +44,7 @@ export const chosenCalls = Effect.fnUntraced(function* (
       holds(sql`c.at`),
       sessions,
       ...(tool === undefined ? [] : [sql`c.tool=${tool}`]),
-      ...(program === undefined
-        ? []
-        : [
-            sql`exists(select 1 from unnest(c.programs) ran where ran=${program}
-              or starts_with(ran,${`${program} `}))`,
-          ]),
+      ...(program === undefined ? [] : [sql`${ranPrograms(sql, program)}<>'{}'`]),
       ...(model === undefined ? [] : [sql`c.model is not distinct from ${model}::text`]),
     ]),
     uncounted: sql`(${sessions} and not s.calls_prepared)`,

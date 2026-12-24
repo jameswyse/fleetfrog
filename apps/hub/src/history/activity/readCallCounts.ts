@@ -11,7 +11,7 @@ import {
   rankedGroups,
   sessionGroupings,
 } from "./activityGroups.ts";
-import { chosenCalls } from "./chosenCalls.ts";
+import { chosenCalls, ranPrograms } from "./chosenCalls.ts";
 
 import type { CallsRead } from "@fleetfrog/protocol/domain/activityReport";
 
@@ -39,7 +39,7 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
   const groupings = {
     ...sessionGroupings(sql, localTime(sql`c.at`)),
     tool: sql`c.tool`,
-    program: sql`c.programs`,
+    program: ranPrograms(sql, read.program),
     model: sql`c.model`,
   };
 
