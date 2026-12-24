@@ -22,12 +22,14 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { CheckoutStore } from "./checkoutStore.ts";
+import { fleetForUsers } from "./fleetForUsers.ts";
 import { fleetMachine } from "./fleetMachine.ts";
 
 import type { FleetParts } from "@fleetfrog/protocol/domain/buildFleet";
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { FleetChange } from "@fleetfrog/protocol/domain/fleetChange";
+import type { Role } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -39,7 +41,7 @@ export class FleetFeed extends Context.Service<
     readonly invalidate: Effect.Effect<void>;
     readonly current: Effect.Effect<Fleet, StorageError>;
     readonly watch: Stream.Stream<Fleet, StorageError>;
-    readonly changes: Stream.Stream<FleetChange, StorageError>;
+    readonly changesFor: (role: Role) => Stream.Stream<FleetChange, StorageError>;
   }
 >()("fleetfrog/FleetFeed") {
   static readonly layer = Layer.effect(this)(
@@ -92,7 +94,13 @@ export class FleetFeed extends Context.Service<
           machines: new Map(known),
         };
 
-        return { parts, fleet: yield* Effect.cached(Effect.sync(() => buildFleet(parts))) };
+        return {
+          parts: {
+            admin: Effect.succeed(parts),
+            user: yield* Effect.cached(Effect.sync(() => fleetForUsers(parts))),
+          },
+          fleet: yield* Effect.cached(Effect.sync(() => buildFleet(parts))),
+        };
       });
 
       const cache = yield* Cache.makeWith(() => read, {
@@ -138,10 +146,12 @@ export class FleetFeed extends Context.Service<
         invalidate,
         current: Effect.flatMap(latest, ({ fleet }) => fleet),
         watch: Stream.mapEffect(states, ({ fleet }) => fleet),
-        changes: states.pipe(
-          Stream.map(({ parts }) => parts),
-          fleetChanges,
-        ),
+        changesFor: (role) =>
+          states.pipe(
+            Stream.mapEffect(({ parts }) => parts[role]),
+            fleetChanges,
+            Stream.withSpan("FleetFeed.changesFor"),
+          ),
       };
     }),
   );

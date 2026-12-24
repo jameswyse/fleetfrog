@@ -6,7 +6,19 @@ import { Predicate, Schema } from "effect";
 
 import type { IncomingMessage, ServerResponse } from "node:http";
 
-export async function startIdentityProvider(email: string) {
+export interface EmailVerification {
+  email_verified?: boolean;
+}
+
+export interface UserInfo {
+  email?: string;
+}
+
+export async function startIdentityProvider(
+  email: string,
+  verification: EmailVerification = { email_verified: false },
+  userInfo: UserInfo | null = null,
+) {
   const { privateKey, publicKey } = generateKeyPairSync("rsa", { modulusLength: 2048 });
   const key = { ...publicKey.export({ format: "jwk" }), kid: "e2e", use: "sig", alg: "RS256" };
   const clientSecret = randomUUID();
@@ -25,6 +37,7 @@ export async function startIdentityProvider(email: string) {
             authorization_endpoint: `${issuer}/authorize`,
             token_endpoint: `${issuer}/token`,
             jwks_uri: `${issuer}/jwks`,
+            ...(userInfo && { userinfo_endpoint: `${issuer}/userinfo` }),
             response_types_supported: ["code"],
             subject_types_supported: ["public"],
             id_token_signing_alg_values_supported: ["RS256"],
@@ -34,6 +47,8 @@ export async function startIdentityProvider(email: string) {
         );
       } else if (url.pathname === "/jwks") {
         response.end(JSON.stringify({ keys: [key] }));
+      } else if (url.pathname === "/userinfo") {
+        response.end(JSON.stringify({ sub: "e2e-provider-user", ...userInfo }));
       } else if (url.pathname === "/authorize") {
         const redirect = url.searchParams.get("redirect_uri");
         const nonce = url.searchParams.get("nonce");
@@ -120,7 +135,7 @@ export async function startIdentityProvider(email: string) {
             iat: now,
             exp: now + 300,
             email,
-            email_verified: false,
+            ...verification,
             name: "E2E provider user",
             groups: ["fleetfrog-users"],
           }),
