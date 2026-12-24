@@ -64,15 +64,17 @@ test(
         ["history-sessions", historyPageSize],
         ["history-session", eventsPerWindow],
         ["library-search", itemsPerPage],
+        ["problems", null],
       ] as const;
 
       const helps = yield* Effect.forEach(limits, ([command]) => run([command, "--help"]), {
-        concurrency: 3,
+        concurrency: 4,
       });
 
       for (const [index, [, largest]] of limits.entries()) {
         const option = helps[index]?.output.split("\n").find((line) => line.includes("--limit"));
-        assert.equal(option?.match(/\d+/)?.[0], String(largest));
+        assert(option);
+        assert.equal(option.match(/\d+/)?.[0] ?? null, largest?.toString() ?? null);
       }
     }).pipe(Effect.provide(NodeServices.layer)),
   ),

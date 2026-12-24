@@ -73,15 +73,14 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
         ? Flag.Int(flagName)
         : Flag.String(flagName);
 
-    const most = key === "limit" ? largest(field) : null;
-
-    if (most !== null) {
-      return flag.pipe(Flag.withDefault(undefined), Flag.withDescription(`At most ${most}.`));
+    if (!SchemaAST.isOptional(type)) {
+      return Flag.withDescription(flag, "Required.");
     }
 
-    return SchemaAST.isOptional(type)
-      ? Flag.withDefault(flag, undefined)
-      : Flag.withDescription(flag, "Required.");
+    const most = key === "limit" ? largest(field) : null;
+    const optional = Flag.withDefault(flag, undefined);
+
+    return most === null ? optional : Flag.withDescription(optional, `At most ${most}.`);
   });
 
   return Command.make(name, flags, (args) =>

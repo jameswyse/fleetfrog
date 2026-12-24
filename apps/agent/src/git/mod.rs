@@ -255,22 +255,15 @@ async fn count_local_commits(
     Ok(count)
 }
 
-/// Commits a detached HEAD holds that no branch, tag or remote has. The trash doesn't count as
-/// having them, because deleting the clone deletes its trash too.
-async fn count_detached_unpushed_commits(directory: &str) -> Result<Count, CommandFailed> {
-    let output = run_git(
-        directory,
-        &[
-            "rev-list",
-            "--count",
-            "HEAD",
-            "--not",
-            "--branches",
-            "--tags",
-            "--remotes",
-        ],
-    )
-    .await?;
+/// Counts the commits up to `sha` that no branch, tag, remote or ref in `other_refs` has.
+pub async fn count_commits_only_in(
+    directory: &str,
+    sha: &str,
+    other_refs: &[&str],
+) -> Result<Count, CommandFailed> {
+    let refs = ["--not", "--branches", "--tags", "--remotes"];
+    let args = [&["rev-list", "--count", sha], &refs[..], other_refs].concat();
+    let output = run_git(directory, &args).await?;
 
     output.trim().parse().map_err(|_| CommandFailed {
         message: "Git could not count the detached commits.".into(),
@@ -503,10 +496,13 @@ pub async fn read_worktree_status(
     } else {
         Vec::new()
     };
-    let head = match status.head {
-        Some(head) => head,
-        None => Head::Detached {
-            unpushed_commits: count_detached_unpushed_commits(&location.path).await?,
+    let head = match (status.head, &status.commit) {
+        (Some(head), _) => head,
+        (None, Some(sha)) => Head::Detached {
+            unpushed_commits: count_commits_only_in(&location.path, sha, &[]).await?,
+        },
+        (None, None) => Head::Detached {
+            unpushed_commits: 0,
         },
     };
     let last_commit = match &status.commit {

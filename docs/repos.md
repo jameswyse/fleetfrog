@@ -2,14 +2,14 @@
 
 Repos shows every Git repo down the side and every machine across the top. Each cell is the copy of that repo on that machine.
 
-| Symbol        | Meaning                                                |
-| ------------- | ------------------------------------------------------ |
-| ✓             | Everything is committed and up to date                 |
-| ●             | Uncommitted changes                                    |
-| ↑             | Commits to push, including any that aren't on a branch |
-| ↓             | Commits to pull                                        |
-| !             | Something needs attention, such as a merge conflict    |
-| Dotted circle | The repo isn't on this machine                         |
+| Symbol        | Meaning                                             |
+| ------------- | --------------------------------------------------- |
+| ✓             | Everything is committed and up to date              |
+| ●             | Uncommitted changes                                 |
+| ↑             | Commits to push                                     |
+| ↓             | Commits to pull                                     |
+| !             | Something needs attention, such as a merge conflict |
+| Dotted circle | The repo isn't on this machine                      |
 
 Choose a cell to see its branches, worktrees, stashes and pull requests. You can pin repos to the top, put them in groups and filter them by state.
 

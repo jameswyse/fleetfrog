@@ -2333,6 +2333,7 @@ async fn reports_commits_only_a_detached_head_holds() {
         head => panic!("{head:?} isn't detached"),
     };
     git(&linked.path, &["switch", "--detach"]).await;
+    fs::write(format!("{}/HEAD", linked.path), "").unwrap();
     assert_eq!(unpushed().await, 0);
 
     for message in ["one", "two", "three", "four"] {
