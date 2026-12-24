@@ -4,6 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import {
   BrushCleaning,
   ChevronDown,
+  Cloud,
   CirclePlay,
   DatabaseBackup,
   GitPullRequest,
@@ -135,6 +136,7 @@ export const SettingsSidebar = Html.component({
             admin &&
               signedIn &&
               link("top", AppRoute.GithubSettings.href(), "GitHub", GitPullRequest),
+            admin && signedIn && link("top", AppRoute.BoatSettings.href(), "Boat", Cloud),
             admin && link("top", AppRoute.CleanupSettings.href(), "Cleanup", BrushCleaning),
             admin &&
               signedIn &&
