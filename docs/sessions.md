@@ -28,6 +28,7 @@ From the menu on a session, you can move it to another project or delete it. A d
 | Claude Code      | `~/.claude`, `CLAUDE_CONFIG_DIR` and folders such as `~/.claude-work`                  |
 | DeepSeek Harness | `~/.dsh`, `DSH_HOME` and folders such as `~/.dsh-work`                                 |
 | Grok Build       | `~/.cursor/projects`, which includes sessions started in T3 Code but not in a terminal |
+| Pi               | `~/.pi/agent`, `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR`                 |
 
 FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers.
 

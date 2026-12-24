@@ -338,6 +338,35 @@ test(
 );
 
 test(
+  "tokens Pi spent in the background count in the session without looking like a reply to a prompt",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.pi);
+      const { cost } = yield* client("Outline", { session });
+      const totals = yield* client("PromptTotals", { session });
+
+      const steps = yield* Effect.forEach([totals.at(1), totals.at(-1)], (prompt) =>
+        client("PromptSteps", { session, at: prompt?.ordinal ?? 0 }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
+      );
+
+      assert.deepEqual(steps, [
+        ["reply", "edit", "bash", "read", "reply", "compaction"],
+        ["reply"],
+      ]);
+      assert.deepEqual(
+        totals.filter((total) => total.cost?.complete === false),
+        [],
+      );
+      assert.match(cost, { complete: false });
+    }),
+  ),
+);
+
+test(
   "a prompt whose report has no time costs the same opened as it does in the list",
   liveEffect(() =>
     Effect.gen(function* () {

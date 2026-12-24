@@ -110,6 +110,7 @@
   --deepseek-3: light-dark(#8fa9fe, #b7c9fd);
   --xai-1: light-dark(var(--neutral-23), var(--neutral-93));
   --xai-2: light-dark(#5c605c, #868e86);
+  --pi-1: light-dark(#ad7c17, #f1be58);
 
   --chart-1: light-dark(#048dc6, #3abefc);
   --chart-2: light-dark(#7a5101, #b27e03);
@@ -189,6 +190,7 @@
   --color-deepseek-3: var(--deepseek-3);
   --color-xai-1: var(--xai-1);
   --color-xai-2: var(--xai-2);
+  --color-pi-1: var(--pi-1);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

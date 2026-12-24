@@ -5,7 +5,8 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::content::{clean, identifier, tokens};
+use super::content::{call_id, clean, identifier, instant, tokens};
+use super::sources::hashed_key;
 use super::transcript::{open, read_line};
 use crate::config::is_uuid;
 use crate::protocol::Recording;
@@ -15,16 +16,7 @@ fn recording_key(segment: &str) -> String {
     if is_uuid(segment) && !segment.bytes().any(|b| b.is_ascii_uppercase()) {
         return segment.to_owned();
     }
-    let hash = crate::sha256_hex(format!("fleetfrog:dsh:{segment}").as_bytes());
-    let variant = 8 | (hash.as_bytes()[16] as char).to_digit(16).unwrap() & 3;
-    format!(
-        "{}-{}-8{}-{variant:x}{}-{}",
-        &hash[..8],
-        &hash[8..12],
-        &hash[13..16],
-        &hash[17..20],
-        &hash[20..32]
-    )
+    hashed_key(&format!("fleetfrog:dsh:{segment}"))
 }
 
 pub(super) fn session_key(value: &Value) -> Option<String> {
@@ -71,12 +63,8 @@ fn seed_end(path: &str) -> io::Result<u64> {
     end.ok_or(io::ErrorKind::InvalidData.into())
 }
 
-pub(super) fn call_id(value: &Value) -> Option<String> {
-    let id = value.as_str()?;
-    if id.contains('|') {
-        return Some(format!("dsh:{}", crate::sha256_hex(id.as_bytes())));
-    }
-    identifier(value).map(str::to_owned)
+pub(super) fn tool_call(value: &Value) -> Option<String> {
+    call_id(value, "dsh")
 }
 
 fn content(value: &Value) -> Option<String> {
@@ -119,13 +107,6 @@ fn reported_usage(data: &Value) -> Option<&Value> {
         return None;
     }
     Some(usage)
-}
-
-pub(super) fn instant(value: &Value) -> Option<Utc> {
-    value
-        .as_i64()
-        .filter(|ms| (0..=253_402_300_799_999).contains(ms))
-        .map(Utc::from_millis)
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -235,7 +216,7 @@ impl Transcript {
             }
             Some("tool/call") => {
                 if let (Some(call), Some(name), Some(args)) = (
-                    call_id(&data["callId"]),
+                    tool_call(&data["callId"]),
                     identifier(&data["name"]),
                     data["arguments"].as_str(),
                 ) {
@@ -245,7 +226,7 @@ impl Transcript {
                 }
             }
             Some("tool/result") if row["surfaceOp"]["op"] != "replace" => {
-                if let Some(call) = call_id(&message["toolCallId"]) {
+                if let Some(call) = tool_call(&message["toolCallId"]) {
                     send(
                         json!({"kind":"result","call":call,"body":content(&message["content"]).unwrap_or_else(|| "[omitted]".into())}),
                     )?;

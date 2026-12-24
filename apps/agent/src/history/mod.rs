@@ -10,6 +10,7 @@ mod grok_calls;
 mod long_rows;
 mod origin;
 mod pace;
+mod pi;
 mod record;
 pub mod sources;
 mod transcript;
