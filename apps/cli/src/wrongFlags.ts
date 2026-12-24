@@ -30,7 +30,12 @@ function problemsIn(error: CliError.CliError): readonly Problem[] {
     case "UnrecognizedOption":
       return [
         general(
-          "This command doesn't have one of those flags. Run it with --help to list them. Join a value that starts with a hyphen to its flag with =, such as --text=--draft",
+          [
+            "This command doesn't have one of those flags.",
+            ...error.suggestions.slice(0, 1).map((flag) => `Did you mean ${flag}?`),
+            "Run it with --help to list them.",
+            "Join a value that starts with a hyphen to its flag with =, such as --text=--draft",
+          ].join(" "),
         ),
       ];
     case "UnexpectedArgument":

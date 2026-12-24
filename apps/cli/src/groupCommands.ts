@@ -14,7 +14,7 @@ type Group = "Projects" | "Machines" | "Sessions and usage" | "Library" | "Agent
 const summaries: Record<CommandName, readonly [Group, string]> = {
   list: ["Projects", "List projects, machines and repository keys"],
   locate: ["Projects", "Find the project for a folder, Git remote or Jira issue"],
-  read: ["Projects", "Show a project's repositories, their copies and its references"],
+  read: ["Projects", "Show a project's records, problems, repositories and references"],
   record: ["Projects", "Record a decision or result"],
   problems: ["Projects", "List problems reported in a project"],
   "report-problem": ["Projects", "Report a problem you had to work around"],

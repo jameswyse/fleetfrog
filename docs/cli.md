@@ -50,7 +50,7 @@ Find the project for the repo you're in, with its records and problems:
 fleetfrog-cli locate --remote "$(git config --get remote.origin.url)"
 ```
 
-Read one project's links, or all of its problems, using the project's ID:
+Read one project's records, main problems and repos, or all of its problems, using the project's ID:
 
 ```sh
 fleetfrog-cli read --project-id "$project"

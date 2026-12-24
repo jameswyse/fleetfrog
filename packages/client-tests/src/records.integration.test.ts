@@ -73,6 +73,13 @@ test(
       assert.match((yield* matches).structuredContent, {
         matches: [{ records: [{ title: input.title }] }],
       });
+      assert.match(JSON.parse(yield* cli("read", "--project-id", projectId)), {
+        projectId,
+        records: [{ title: input.title }],
+        problems: [],
+        moreProblems: 0,
+        libraryItems: 0,
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
