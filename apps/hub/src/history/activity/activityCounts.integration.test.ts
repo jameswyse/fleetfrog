@@ -26,14 +26,14 @@ const minute = (at: number) => `2026-06-10T10:${String(at).padStart(2, "0")}:00.
 const said = (kind: "user" | "assistant", at: number, body = "Fill the pond.") =>
   line({ ...common, at: minute(at), kind, body });
 
-const ran = (call: string, command: string, at: string | null, output = "Done") => [
+const ran = (call: string, command: string, at: string | null, output = "Done", name = "Bash") => [
   line({
     ...common,
     at,
     model: "heron",
     kind: "call",
     call,
-    name: "Bash",
+    name,
     body: JSON.stringify({ command, description: "Check before git push" }),
   }),
   line({ ...common, at, kind: "result", call, body: output }),
@@ -272,6 +272,7 @@ test(
           ...ran("one", "git add . && pnpm test; git push", minute(1)),
           ...ran("two", "git push && git push --tags", minute(2)),
           ...ran("three", "pnpm test", minute(3)),
+          ...ran("four", "/pond/valve.md", minute(4), "Done", "Read"),
         ],
         rows: [failed("one", 1), failed("two", 3)],
       });
@@ -316,7 +317,11 @@ test(
             { id: "git add", calls: 1 },
           ],
         },
+        { id: "Read", calls: 1, parts: [] },
       ]);
+
+      const { calls } = yield* listFailures(reader.client, { program: "git add" });
+      assert.match(calls, [{ ordinal: 1, programs: ["git add", "pnpm test", "git push"] }]);
     }),
   ),
 );

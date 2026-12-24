@@ -67,29 +67,33 @@ export function rankedGroups(
   const order = (grouping: CallGrouping | undefined, id: Statement.Fragment) =>
     isPeriod(grouping) ? sql`${id} desc` : sql`${largestFirst},${id}`;
 
-  const idOf = (grouping: CallGrouping | undefined, column: "first" | "second") => {
-    if (grouping === undefined) {
-      return sql`null::text`;
-    }
+  const levels: (readonly CallGrouping[])[] = split ? [[], [by], [by, split]] : [[], [by]];
+  const byProgram = levels.filter((level) => level.includes("program"));
+  const byWholeCall = levels.filter((level) => !level.includes("program"));
 
-    return grouping === "program" ? sql`ran.program` : sql(column);
-  };
+  const counted = (counting: readonly (readonly CallGrouping[])[]) => {
+    const deepest = Math.max(...counting.map((level) => level.length));
+    const program = by === "program" ? sql`first` : sql`second`;
 
-  const countedBy = (outer?: CallGrouping, inner?: CallGrouping) => {
-    const programs = outer === "program" ? "first" : "second";
-    const spread = outer === "program" || inner === "program";
+    const ids = [by, split].slice(0, deepest).map((grouping, place) => {
+      const id = place === 0 ? sql`first` : sql`second`;
 
-    return sql`select ${[outer, inner].filter(Boolean).length}::int as depth,
-        ${idOf(outer, "first")} as first,${idOf(inner, "second")} as second,${counts},
+      return grouping === "program" ? sql`ran.program` : id;
+    });
+
+    const grouped = ids.map((id) => sql`-grouping(${id})`);
+    const sets = counting.map((level) => sql`(${sql.csv(ids.slice(0, level.length))})`);
+
+    return sql`select ${deepest}::int${sql.join("", false)(grouped)} as depth,
+        ${ids[0] ?? sql`null::text`} as first,${ids[1] ?? sql`null::text`} as second,${counts},
         (select count(*)::int from retained_history_sessions s where ${uncountedSessions}) as uncounted
-      from facts ${spread ? sql`cross join lateral unnest(${sql(programs)}) as ran(program)` : sql``}
-      ${outer ? sql`group by 2,3` : sql``}`;
+      from facts ${counting === byProgram ? sql`cross join lateral unnest(${program}) as ran(program)` : sql``}
+      group by grouping sets (${sql.csv(sets)})`;
   };
 
   return sql`with facts as (${facts}),
     counted as (
-      ${countedBy()} union all ${countedBy(by)}
-      ${split ? sql`union all ${countedBy(by, split)}` : sql``}
+      ${counted(byWholeCall)} ${byProgram.length > 0 ? sql`union all ${counted(byProgram)}` : sql``}
     ), outer_groups as (
       select *,row_number() over (order by ${order(by, sql`first`)}) as place,
         (count(*) over ())::int as siblings

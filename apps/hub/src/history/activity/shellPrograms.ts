@@ -33,6 +33,11 @@ const knownSubcommands = new Map(
   }).map(([program, names]) => [program, new Set(names.split(/\s+/))]),
 );
 
+const optionsWithValue = new Set(
+  `-C -c -F -H -R --config --context --cwd --dir --filter --git-dir --host --manifest-path --namespace
+  --prefix --repo --work-tree --workspace`.split(/\s+/),
+);
+
 const shells = new Set(["bash", "sh", "zsh"]);
 const helpers = new Set(["cd", "echo", "export", "printf", "pwd", "sleep", "source"]);
 const outputTrimmers = new Set("cat cut head nl sort tail tee tr uniq wc".split(" "));
@@ -177,6 +182,14 @@ function commandsIn(text: string) {
   return commands;
 }
 
+function firstArgument(words: readonly string[]) {
+  const at = words.findIndex(
+    (word, index) => !/^[-+]/.test(word) && !optionsWithValue.has(words[index - 1] ?? ""),
+  );
+
+  return unquoted(words[at] ?? "");
+}
+
 type Run =
   | { readonly kind: "program"; readonly program: string }
   | { readonly kind: "script"; readonly script: string };
@@ -218,10 +231,12 @@ function runOf(words: readonly string[]): Run | null {
     return { kind: "program", program: "other" };
   }
 
-  const known = knownSubcommands.get(program);
-  const subcommand = known && words.slice(at + 1).find((word) => known.has(word));
+  const subcommand = firstArgument(words.slice(at + 1));
 
-  return { kind: "program", program: subcommand ? `${program} ${subcommand}` : program };
+  return {
+    kind: "program",
+    program: knownSubcommands.get(program)?.has(subcommand) ? `${program} ${subcommand}` : program,
+  };
 }
 
 function programsOf(commands: readonly (readonly string[])[]) {
