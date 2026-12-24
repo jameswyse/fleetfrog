@@ -71,6 +71,7 @@ Ask in your own words, such as:
 - "Fix the top three problems in this project."
 - "Save that report to the Library and show it to me."
 - "Which machine has the most free disk space?"
+- "Which repos have changes I haven't committed?"
 
 Session search matches an exact phrase, so a word or two that someone probably used works better than a description.
 
@@ -89,7 +90,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `history-sessions`, `history-search`                  | Find sessions, and find text in them                      |
 | `history-session`, `history-timeline`                 | Read a session, and see which prompts were slow or costly |
 | `history-usage`, `plan-limits`                        | Show usage and plan limits                                |
-| `machines`                                            | Lists your machines and their latest readings             |
+| `machines`, `repos`                                   | List your machines, and copies of repos with local work   |
 | `library-search`, `library-read`, `library-show`      | Find, read and show Library items                         |
 | `library-save`, `library-download`                    | Save and download files                                   |
 
@@ -140,7 +141,7 @@ If a client can only start a local program, use [the command line's MCP server](
 | Your sign-in provider shows an error                       | Add `https://hub.example.com/auth/oidc/callback` as a redirect URI at the provider.                                    |
 | 401 Unauthorized                                           | The token is missing, wrong or revoked. Connect the client again.                                                      |
 | 404 Not Found                                              | The hub restarted. Reconnect the client.                                                                               |
-| "Access denied" from a tool                                | Check what the client can do in **Settings › Clients**.                                                                |
+| "Not found, or this token doesn't have access"             | Check any ID you gave, then what the client can do in **Settings › Clients**.                                          |
 | An item in a chat says "This device can't reach FleetFrog" | Connect to the hub's network and choose **Try again**. If that doesn't help, close the conversation and open it again. |
 
 ### Check the hub's address

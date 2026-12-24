@@ -1,7 +1,6 @@
 import { Chip } from "#/ui/Chip.ts";
 import { plural } from "#/ui/plural.ts";
-
-import { branchStanding } from "./branchTidying.ts";
+import { branchStanding } from "@fleetfrog/protocol/domain/branchStanding";
 
 import type { Html } from "effect/ui/html";
 

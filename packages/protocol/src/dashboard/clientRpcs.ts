@@ -62,7 +62,7 @@ import {
   RecordReceipt,
   RecordTarget,
 } from "../projects/projectRecord.ts";
-import { ProjectSnapshot } from "../projects/projectSnapshot.ts";
+import { ProjectSnapshot, RepositoryCopies } from "../projects/projectSnapshot.ts";
 import { VisibleMachine } from "../projects/visibleMachine.ts";
 import { ClientGrant, GrantChange, GrantReceipt, IssuedGrant } from "./clientGrants.ts";
 import {
@@ -180,6 +180,11 @@ export const ProjectRpcs = RpcGroup.make(
   }),
   Rpc.make("OpenProblems", { payload: {}, success: OpenProblems, error: ProjectsUnavailable }),
   Rpc.make("ReadProjects", { payload: {}, success: ProjectSnapshot, error: ProjectsUnavailable }),
+  Rpc.make("ReadRepositories", {
+    payload: {},
+    success: Schema.Array(RepositoryCopies),
+    error: ProjectsUnavailable,
+  }),
   Rpc.make("ReadMachines", {
     payload: {},
     success: Schema.Array(VisibleMachine),

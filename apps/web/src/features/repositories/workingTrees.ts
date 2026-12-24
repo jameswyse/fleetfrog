@@ -1,7 +1,6 @@
-import { clonePath } from "@fleetfrog/protocol/domain/checkout";
+import { clonePath, conflictedFiles } from "@fleetfrog/protocol/domain/checkout";
 
 import { mergeProof } from "../branches/branchTidying.ts";
-import { conflictedFiles } from "./checkoutSummary.ts";
 
 import type {
   Checkout,

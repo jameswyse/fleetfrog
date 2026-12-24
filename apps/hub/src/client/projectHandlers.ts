@@ -24,6 +24,7 @@ import { addRecord, manageRecord, readRecords } from "../projects/projectRecords
 import { projectSnapshot } from "../projects/projectSnapshot.ts";
 import { ProjectStore, type EditFailure } from "../projects/projectStore.ts";
 import { visibleMachines } from "../projects/visibleMachines.ts";
+import { visibleRepositories } from "../projects/visibleRepositories.ts";
 import { agentGuide } from "./agentGuide.ts";
 import { requireOwner } from "./clientAuthenticationLive.ts";
 import { issueGrant, updateGrant, revokeGrant, listGrants } from "./clientGrants.ts";
@@ -85,8 +86,9 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       const caller = yield* CurrentCaller;
       const saved = yield* store.list(caller.owner);
       const fleet = yield* feed.current;
+      const selection = yield* caller.projects;
 
-      return { fleet, snapshot: projectSnapshot(saved, fleet, yield* caller.projects) };
+      return { fleet, selection, snapshot: projectSnapshot(saved, fleet, selection) };
     }).pipe(rpcStorage);
 
     const edit = Effect.fnUntraced(function* (command: ProjectCommand) {
@@ -123,6 +125,12 @@ export const ProjectHandlers = ProjectRpcs.toLayer(
       ReadProblems: (input) => readProblems(input),
       OpenProblems: () => countOpenProblems(),
       ReadProjects: () => read.pipe(Effect.map(({ snapshot }) => snapshot)),
+      ReadRepositories: () =>
+        read.pipe(
+          Effect.map(({ fleet, selection, snapshot }) =>
+            visibleRepositories(fleet, snapshot, selection),
+          ),
+        ),
       ReadMachines: () =>
         read.pipe(Effect.map(({ fleet, snapshot }) => visibleMachines(fleet, snapshot))),
       WatchProjects: () =>

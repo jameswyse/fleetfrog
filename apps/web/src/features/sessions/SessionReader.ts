@@ -966,7 +966,7 @@ export const SessionReader = Html.component({
                   .attrs({ tabindex: "-1", dir: "auto" })
                   .class("line-clamp-2 max-w-prose scroll-mt-32 font-semibold")
                   .children(current?.text ?? opening),
-                otherCopies > 0 &&
+                session.latest !== null &&
                   h.p
                     .key("copies")
                     .class("text-[0.8125rem] text-ink-muted")

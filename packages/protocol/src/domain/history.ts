@@ -159,9 +159,13 @@ export const BodyWindow = Schema.Struct({
   offset,
 });
 
+export const Speaker = Schema.Literals(["person", "agent", "tool"]);
+export type Speaker = typeof Speaker.Type;
+
 export const HistoryRead = {
   Sessions: Schema.Struct({
     ...listed,
+    saidBy: Schema.optionalKey(Speaker),
     projects: chosen(Schema.NullOr(ProjectId), 2000),
     machines: chosen(MachineId, 256),
     tools: chosen(HistoryTool, HistoryTool.literals.length),
@@ -185,8 +189,10 @@ export const HistoryRead = {
   }),
   Search: Schema.Struct({
     text: phrase,
+    saidBy: Schema.optionalKey(Speaker),
     project: Schema.optionalKey(ProjectId),
     session: Schema.optionalKey(SessionId),
+    order: Schema.optionalKey(Schema.Literal("newest")),
     before: Schema.optionalKey(matchCursor),
     limit: pageSize,
   }),
@@ -225,6 +231,7 @@ const Hit = Schema.Struct({
   machine: Schema.String,
   session: SessionId,
   startedAt: common.at,
+  at: Schema.optionalKey(common.at),
   ordinal: Count,
   kind: Schema.String,
   offset: Count,
@@ -442,6 +449,7 @@ export const SessionTimeline = Schema.Struct({
     }),
   ),
   after: Schema.NullOr(ordinal),
+  latest: Schema.optionalKey(Schema.NullOr(SessionId)),
   earlierCopies: Schema.Array(SessionId),
 });
 export type SessionTimeline = typeof SessionTimeline.Type;
