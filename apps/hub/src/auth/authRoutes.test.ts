@@ -29,6 +29,8 @@ import { hashPassword, PasswordCost } from "./passwords.ts";
 import { ProviderIconStore } from "./providerIconStore.ts";
 import { UserStore } from "./userStore.ts";
 
+import type { EmailVerification, UserInfo } from "../../../../tools/e2e/oidc.ts";
+
 const services = Layer.mergeAll(
   DashboardSessions.layer,
   LoginThrottle.layer,
@@ -60,6 +62,15 @@ function post(route: string, body: unknown, cookie = "") {
     ),
   );
 }
+
+const startProviderSignIn = Effect.provideService(
+  HttpServerRequest.HttpServerRequest,
+  HttpServerRequest.fromWeb(
+    new Request("http://hub/auth/oidc/start", {
+      headers: { host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
+    }),
+  ),
+);
 
 const returnFromProvider = Effect.fnUntraced(function* (
   redirect: HttpServerResponse.HttpServerResponse,
@@ -500,14 +511,7 @@ test(
         }));
 
         const returned = yield* handler.pipe(
-          Effect.provideService(
-            HttpServerRequest.HttpServerRequest,
-            HttpServerRequest.fromWeb(
-              new Request("http://hub/auth/oidc/start", {
-                headers: { host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
-              }),
-            ),
-          ),
+          startProviderSignIn,
           Effect.flatMap(returnFromProvider),
         );
 
@@ -522,6 +526,89 @@ test(
       const accepted = yield* signIn("fleetfrog-users");
       assert(accepted.headers.getSetCookie().some((cookie) => cookie.includes("session=")));
       assert(Option.isSome(yield* users.findByEmail(email)));
+    }).pipe(Effect.provide(services)),
+  ),
+);
+
+test(
+  "links an account by email once the provider confirms the address, then follows the provider's account",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const email = Email.make("ada@example.com");
+      const verification: EmailVerification = {};
+      const userInfo: UserInfo = {};
+
+      const provider = yield* Effect.acquireRelease(
+        Effect.promise(() => startIdentityProvider(email, verification, userInfo)),
+        (site) => Effect.promise(site.close),
+      );
+
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+
+      const account = yield* users.create({
+        email,
+        displayName: "Ada",
+        role: "admin",
+        passwordHash: null,
+      });
+
+      yield* auth.update((current) => ({
+        ...current,
+        provider: true,
+        oidc: {
+          providerName: "SSO",
+          issuerUrl: provider.issuer,
+          clientId: "fleetfrog-e2e",
+          clientSecret: provider.clientSecret,
+          adminGroup: null,
+          requiredGroup: null,
+        },
+      }));
+
+      const signIn = Effect.gen(function* () {
+        const returned = yield* handler.pipe(
+          startProviderSignIn,
+          Effect.flatMap(returnFromProvider),
+        );
+
+        const { headers } = HttpServerResponse.toWeb(yield* handler.pipe(returned()));
+
+        const cookie = headers.getSetCookie().find((value) => value.startsWith(sessions.cookie));
+
+        if (cookie === undefined) {
+          return headers.get("location");
+        }
+
+        const viewer = yield* sessions.viewer(
+          Headers.fromInput({ cookie: cookie.split(";")[0] ?? "" }),
+        );
+
+        return viewer._tag === "SignedIn" ? viewer.userId : null;
+      });
+
+      assert.match(yield* signIn, /failure=EmailTaken/);
+      assert.equal((yield* users.find(account.id)).oidc, null);
+
+      const colleague = yield* users.create({
+        email: Email.make("bo@example.com"),
+        displayName: "Bo",
+        role: "user",
+        passwordHash: null,
+      });
+
+      verification.email_verified = true;
+      userInfo.email = colleague.email;
+      assert.match(yield* signIn, /failure=EmailTaken/);
+      assert.equal((yield* users.find(colleague.id)).oidc, null);
+
+      userInfo.email = "Ada@Example.com";
+      assert.equal(yield* signIn, account.id);
+
+      delete verification.email_verified;
+      assert.equal(yield* signIn, account.id);
     }).pipe(Effect.provide(services)),
   ),
 );

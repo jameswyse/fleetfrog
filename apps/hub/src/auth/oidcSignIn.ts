@@ -248,7 +248,7 @@ export class OidcSignIn extends Context.Service<
               return yield* failure("Incomplete", "The provider didn't send an ID token.");
             }
 
-            const fromUserInfo =
+            const fromUserInfo: Partial<oidc.UserInfoResponse> =
               config.serverMetadata().userinfo_endpoint === undefined
                 ? {}
                 : yield* Effect.tryPromise({
@@ -329,7 +329,10 @@ export class OidcSignIn extends Context.Service<
                     email: address.value,
                     name: name ?? preferred_username ?? null,
                     picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
-                    emailVerified: claims.value.email_verified ?? null,
+                    emailVerified:
+                      claims.value.email_verified === true &&
+                      (fromUserInfo.email_verified === true ||
+                        Option.contains(decodeEmail(fromToken["email"]), address.value)),
                     groupRole,
                     activating,
                   })

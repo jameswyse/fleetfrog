@@ -1,0 +1,196 @@
+import { randomUUID } from "node:crypto";
+
+import { NodeHttpServer, NodeWS } from "@effect/platform-node";
+import { Context, DateTime, Effect, Layer, Schema } from "effect";
+import { HttpRouter, HttpServer } from "effect/http";
+import { assert, test } from "ubqtest";
+
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { liveEffect } from "@fleetfrog/testing/effectTest";
+
+import { demoMachines } from "../demo/demoFleetData.ts";
+import { machineInfo } from "../demo/demoWorld.ts";
+import { StoredServices } from "../hubServices.ts";
+import { MachineStore } from "../machines/machineStore.ts";
+import { issueAgentToken } from "../pairing/agentTokens.ts";
+import { TestDatabase } from "../persistence/testDatabase.ts";
+import { configuredStore } from "../projects/projectStore.ts";
+import { testHubConfig } from "../testHubConfig.ts";
+import { AgentRoutes } from "./agentServer.ts";
+
+const startHub = Effect.gen(function* () {
+  const context = yield* Layer.build(
+    HttpRouter.serve(AgentRoutes, { disableLogger: true, disableListenLog: true }).pipe(
+      Layer.provideMerge(NodeHttpServer.layerTest),
+      Layer.provideMerge(StoredServices),
+      Layer.provideMerge(configuredStore),
+      Layer.provideMerge(TestDatabase),
+      Layer.provide(testHubConfig()),
+    ),
+  );
+
+  const { address } = Context.get(context, HttpServer.HttpServer);
+
+  return { address: HttpServer.formatAddress(address), context };
+});
+
+const pairedMachine = Effect.gen(function* () {
+  const machineId = MachineId.make(randomUUID());
+  const now = yield* DateTime.now;
+  const { token, tokenHash } = issueAgentToken();
+  const [spec] = demoMachines;
+  assert(spec);
+
+  yield* MachineStore.use((machines) =>
+    machines.create({
+      id: machineId,
+      owner: null,
+      purpose: null,
+      features: { repositories: true, sessions: true },
+      tokenHash,
+      info: machineInfo(spec, now, "1.0.0"),
+      discoveryRoots: [],
+      pairedAt: now,
+    }),
+  );
+
+  return { machineId, token };
+});
+
+type Answer = { readonly _tag: "Message"; readonly message: unknown } | { readonly _tag: "Closed" };
+
+const decodeMessage = Schema.decodeUnknownSync(Schema.fromJsonString(Schema.Unknown));
+
+const connect = (address: string, token: string) =>
+  Effect.acquireRelease(
+    Effect.callback<NodeWS.WebSocket, Error>((resume) => {
+      const socket = new NodeWS.WebSocket(`${address}/agent`, {
+        headers: { authorization: `Bearer ${token}` },
+      });
+
+      socket.once("open", () => resume(Effect.succeed(socket)));
+      socket.once("error", (error) => resume(Effect.fail(error)));
+    }),
+    (socket) => Effect.sync(() => socket.terminate()),
+  );
+
+const ask = (socket: NodeWS.WebSocket, message: unknown) =>
+  Effect.callback<Answer>((resume) => {
+    socket.removeAllListeners("error").on("error", () => undefined);
+    socket.once("close", () => resume(Effect.succeed({ _tag: "Closed" })));
+    socket.once("message", (data) => {
+      assert(Buffer.isBuffer(data));
+      resume(Effect.succeed({ _tag: "Message", message: decodeMessage(data.toString()) }));
+    });
+    socket.send(JSON.stringify(message));
+  });
+
+const targetVersion = (id: number, headers: ReadonlyArray<unknown> = []) => ({
+  _tag: "Request",
+  id,
+  tag: "TargetVersion",
+  payload: null,
+  headers,
+});
+
+const largeRequest = targetVersion(1, [["padding", "x".repeat(1024 * 1024)]]);
+
+const unauthorised = (requestId: number): Answer => ({
+  _tag: "Message",
+  message: {
+    _tag: "Exit",
+    requestId,
+    exit: { _tag: "Failure", cause: [{ _tag: "Fail", error: { _tag: "Unauthorised" } }] },
+  },
+});
+
+test(
+  "refuses a connection that sends no token",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { address } = yield* startHub;
+
+      const status = yield* Effect.callback<number | undefined>((resume) => {
+        const socket = new NodeWS.WebSocket(`${address}/agent`);
+
+        socket.on("error", () => undefined);
+        socket.once("unexpected-response", (_, response) => {
+          resume(Effect.succeed(response.statusCode));
+          socket.terminate();
+        });
+        socket.once("open", () => {
+          resume(Effect.succeed(101));
+          socket.terminate();
+        });
+      });
+
+      assert.equal(status, 401);
+    }),
+  ),
+);
+
+test(
+  "answers an agent whose machine was removed, so it stops and asks to be paired again",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { address } = yield* startHub;
+      const socket = yield* connect(address, issueAgentToken().token);
+
+      assert.deepEqual(yield* ask(socket, { _tag: "Ping" }), {
+        _tag: "Message",
+        message: { _tag: "Pong" },
+      });
+
+      const connecting = {
+        _tag: "Request",
+        id: 7,
+        tag: "Connect",
+        payload: { info: {}, capabilities: {} },
+        headers: [],
+      };
+
+      assert.deepEqual(yield* ask(socket, connecting), unauthorised(7));
+      assert.deepEqual(yield* ask(socket, targetVersion(8)), unauthorised(8));
+    }),
+  ),
+);
+
+test(
+  "reads a large message only from a paired agent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { address, context } = yield* startHub;
+      const { machineId, token } = yield* pairedMachine.pipe(Effect.provide(context));
+      const paired = yield* connect(address, token);
+      const unknown = yield* connect(address, issueAgentToken().token);
+
+      assert.match(yield* ask(paired, largeRequest), {
+        message: { _tag: "Exit", exit: { _tag: "Success" } },
+      });
+      assert.deepEqual(yield* ask(unknown, largeRequest), { _tag: "Closed" });
+
+      yield* MachineStore.use((machines) => machines.remove(machineId)).pipe(
+        Effect.provide(context),
+      );
+
+      assert.match(yield* ask(paired, targetVersion(2)), {
+        message: { exit: { _tag: "Failure", cause: [{ error: { _tag: "Unauthorised" } }] } },
+      });
+    }),
+  ),
+);
+
+test(
+  "refuses a pairing request too large to be one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { address } = yield* startHub;
+
+      const response = yield* Effect.promise(() =>
+        fetch(`${address}/pair`, { method: "POST", body: "x".repeat(1024 * 1024) }),
+      );
+
+      assert.deepEqual([response.status, yield* Effect.promise(() => response.text())], [413, ""]);
+    }),
+  ),
+);

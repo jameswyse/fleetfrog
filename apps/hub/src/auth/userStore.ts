@@ -65,7 +65,7 @@ interface ProviderIdentity {
   readonly email: Email;
   readonly name: string | null;
   readonly picture: string | null;
-  readonly emailVerified: boolean | null;
+  readonly emailVerified: boolean;
   readonly groupRole: Role | null;
   readonly activating: boolean;
 }
@@ -493,7 +493,7 @@ export class UserStore extends Context.Service<
                 ) ??
                 all.find(
                   ({ email, oidc }) =>
-                    (identity.activating || identity.emailVerified !== false) &&
+                    (identity.activating || identity.emailVerified) &&
                     email === identity.email &&
                     (oidc === null || oidc.issuer !== identity.issuer),
                 );
