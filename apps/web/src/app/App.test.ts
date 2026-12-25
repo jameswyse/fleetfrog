@@ -565,6 +565,23 @@ test(
 );
 
 test(
+  "a late save with no name of its own says which page it was on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answer } = yield* lateRequest(Exit.fail(new StorageUnavailable()), (hub) =>
+        hub.write((client) => client.UpdatePolling({ patch: {} })),
+      );
+
+      const title = Locator.text("Couldn't confirm the request to save a change on the Repos page");
+
+      yield* answer;
+      yield* play.expect(title).toExist();
+      assert(play.root.query(title));
+    }),
+  ),
+);
+
+test(
   "a folder that the machine can't create after its page closes is reported with the reason",
   testEffect(() =>
     Effect.gen(function* () {

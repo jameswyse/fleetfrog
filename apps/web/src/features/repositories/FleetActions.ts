@@ -32,7 +32,7 @@ import { RepositoryFleet } from "./repositoryFleet.ts";
 const trigger = Html.ref("Fleet actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
 
-const rescan = notice("rescan");
+const rescan = notice("fleet-rescan");
 
 const RequestFailure = batchResults.FailedToConfirm.error;
 
