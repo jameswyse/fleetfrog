@@ -58,7 +58,7 @@ export const PreferenceSettings = Html.component({
           }),
           SettingsRow(h, {
             title: "Blur emails and usernames",
-            description: "Point at an email address or username to reveal it.",
+            description: "Point at one to reveal it.",
             htmlFor: "blur",
             control: Switch(h, {
               id: "blur",
@@ -72,7 +72,7 @@ export const PreferenceSettings = Html.component({
             SettingsRow(h, {
               title: "Run scripts in Library pages",
               description:
-                "Some web pages need scripts for charts and buttons. A page that runs scripts can send its own files to other sites.",
+                "Some charts and buttons need them. A page that runs scripts can send its own files to other sites.",
               htmlFor: "library-scripts",
               control: Switch(h, {
                 id: "library-scripts",

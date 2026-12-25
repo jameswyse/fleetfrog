@@ -107,7 +107,8 @@ test(
       }
 
       const markers = yield* SqlClient.SqlClient.use(
-        (sql) => sql`select distinct to_jsonb(h)-'session' as marker from history_sessions h`,
+        (sql) => sql`select distinct to_jsonb(h)-array['session','counted_chain'] as marker
+          from history_sessions h`,
       ).pipe(Effect.provide(database));
 
       assert.equal(markers.length, 1, JSON.stringify(markers));

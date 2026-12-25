@@ -94,7 +94,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         settings: [
           { name: "Git status when no dashboard is on screen" },
           { name: "Git status when a dashboard is on screen" },
-          { name: "Search for new repositories", synonyms: "repos discover" },
+          { name: "New repositories", synonyms: "repos search discover" },
           { name: "GitHub default branches and pull requests", synonyms: "prs" },
         ],
       },
@@ -105,8 +105,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "history",
         settings: [
           {
-            name: "Machines and agents",
-            synonyms: "collection providers codex claude code deepseek grok build pi opencode",
+            name: "Collection",
+            synonyms: "machines agents providers codex claude code deepseek grok build pi opencode",
           },
         ],
       },
@@ -136,7 +136,10 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         name: "GitHub",
         icon: GitPullRequest,
         synonyms: "pull requests prs owners organisations organizations",
-        settings: [{ name: "Token", synonyms: "personal access connect" }],
+        settings: [
+          { name: "Token", synonyms: "personal access connect" },
+          { name: "Repository owners" },
+        ],
       },
       {
         route: AppRoute.BoatSettings(),
@@ -275,7 +278,7 @@ export function findSettings(
 
       const matches =
         terms.some((term) => mentions(own, term)) &&
-        terms.every((term) => mentions(`${own} ${page.name}`, term));
+        terms.every((term) => mentions(`${own} ${page.name} ${page.synonyms ?? ""}`, term));
 
       return matches
         ? [

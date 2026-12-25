@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { HistoryTool, ToolOutcome } from "@fleetfrog/protocol/domain/history";
 
+import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { diagnostic } from "../../hubTracing.ts";
 import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
@@ -192,13 +193,15 @@ export class CallPreparer extends Context.Service<
     CallPreparer,
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
+      const notices = yield* ChangeNotices;
       const oneAtATime = yield* Semaphore.make(1);
 
-      const prepareStale = catchUpSessions(
-        (statement) =>
+      const prepareStale = catchUpSessions({
+        isStale: (statement) =>
           statement`not purged and calls_prepared_from is distinct from ${sourceOf(statement)}`,
-        prepareSession,
-      ).pipe(
+        catchUp: prepareSession,
+      }).pipe(
+        Effect.provideService(ChangeNotices, notices),
         Effect.provideService(SqlClient.SqlClient, sql),
         Effect.withTracerEnabled(false),
         oneAtATime.withPermits(1),

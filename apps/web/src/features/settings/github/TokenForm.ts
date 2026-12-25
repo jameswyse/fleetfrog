@@ -18,7 +18,7 @@ function newTokenAddress(owner: string | null) {
 }
 
 const access =
-  "The token can only read pull requests. Under Repository access on GitHub, choose All repositories, or pick the ones you want.";
+  "The token can only read pull requests. Under Repository access on GitHub, choose All repositories or pick some.";
 
 export const { Connect: ConnectGithub, Form: TokenForm } = connectionForm({
   service: "GitHub",
@@ -26,17 +26,20 @@ export const { Connect: ConnectGithub, Form: TokenForm } = connectionForm({
   label: "Token",
   placeholder: "github_pat_…",
   invalid: "Enter a fine-grained token. It starts with github_pat_.",
+  risk: ({ account }) =>
+    account === null
+      ? "Everyone who can see a repository in FleetFrog will see its open pull requests, even if they can't open it on GitHub."
+      : null,
   explain: ({ account }) =>
     account === null
       ? [
-          "The hub can read open pull requests from GitHub itself. People then see them in Repos when no machine has the branch, and while every machine is asleep.",
-          "Everyone who can see a repository in FleetFrog will see its open pull requests, even if they can't open it on GitHub.",
-          "Start with a token for your own account. Each organisation's private repositories need another token, and this page then shows which ones.",
+          "Repos can then show open pull requests for branches no machine has, and while every machine is asleep.",
+          "Start with a token for your own account. This page then shows which organisations need their own.",
           access,
         ]
       : [
           access,
-          `If ${account} is an organisation, one of its owners may need to approve the token before it works.`,
+          `If ${account} is an organisation, one of its owners may need to approve the token.`,
         ],
   create: (account) => ({
     text: account === null ? "Create a token on GitHub" : `Create a token for ${account} on GitHub`,

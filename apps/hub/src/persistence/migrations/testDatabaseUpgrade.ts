@@ -1,6 +1,7 @@
 import { Effect, Layer } from "effect";
 import { Migrator } from "effect/sql";
 
+import { ChangeNotices } from "../../dashboard/changeNotices.ts";
 import { DisposableClient, migrate } from "../database.ts";
 import { migrations } from "./migrations.ts";
 
@@ -20,5 +21,5 @@ export function upgradedTestDatabase<E>(
       yield* seedOldSchema;
       yield* migrate({ loader: Migrator.fromRecord(migrations) });
     }),
-  ).pipe(Layer.provideMerge(DisposableClient));
+  ).pipe(Layer.provideMerge(DisposableClient), Layer.merge(ChangeNotices.layer));
 }

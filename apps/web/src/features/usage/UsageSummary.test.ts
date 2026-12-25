@@ -152,7 +152,7 @@ for (const [state, report, kept, warnings] of [
         assert.equal(play.root.query(outdated), undefined);
 
         yield* interrupt;
-        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust("5 minutes");
         yield* TestHost.settle;
         assert(play.root.query(Locator.and(HtmlLocator.role("status"), Locator.text(unavailable))));
         assert.equal(
