@@ -180,7 +180,9 @@ function matchedBy(item: LibraryListing, text: string | undefined): LibraryListi
 
   const line = item.excerpt?.split("\n").find((candidate) => includes(candidate, text));
 
-  return line === undefined ? null : { ...item, match: { path: item.lead.path, line } };
+  return line === undefined
+    ? null
+    : { ...item, match: { version: item.version, path: item.lead.path, line } };
 }
 
 const longerThanAnyTime = 1e14;

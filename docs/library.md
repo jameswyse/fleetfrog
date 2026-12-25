@@ -16,6 +16,8 @@ Filter by type, project or machine, or search by title, file name and the text i
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
 
+A Markdown document shows pictures saved with it. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
+
 A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its own files to other sites. You can turn scripts off again in **Settings › Profile**.
 
 ## Folders and pins

@@ -156,6 +156,13 @@ export const LiveProjects = Schema.Struct({
   directory: Schema.NullOr(ProjectDirectory),
 });
 
+export const WatchProjects = Rpc.make("WatchProjects", {
+  payload: {},
+  success: LiveProjects,
+  error: ProjectsUnavailable,
+  stream: true,
+});
+
 const changeError = Schema.Union([Conflict, ProjectsUnavailable]);
 const grantError = Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable]);
 
@@ -211,12 +218,7 @@ export const ProjectRpcs = RpcGroup.make(
     success: Schema.Array(VisibleMachine),
     error: ProjectsUnavailable,
   }),
-  Rpc.make("WatchProjects", {
-    payload: {},
-    success: LiveProjects,
-    error: ProjectsUnavailable,
-    stream: true,
-  }),
+  WatchProjects,
   Rpc.make("Create", {
     payload: Struct.omit(project.Create.fields, ["_tag"]),
     success: ProjectReceipt,

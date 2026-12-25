@@ -131,7 +131,12 @@ test(
     Effect.gen(function* () {
       const { start, called, upload, record, settle, reader, project } = yield* recording;
       yield* record();
-      const calls = [called(-8, script({ title }), "Write"), called(0, program(title))];
+
+      const calls = [
+        called(-8, script({ title }), "Write"),
+        called(0, program(title)),
+        called(0, program("Another title")),
+      ];
 
       const from = reader
         .client("ReadRecords", { projectId: project })

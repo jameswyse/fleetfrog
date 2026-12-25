@@ -32,6 +32,7 @@ type FilterChoices = Record<FilterName, ReadonlyArray<string | null>>;
 
 const everyLabel = {
   project: "All projects",
+  repository: "All repositories",
   machine: "All machines",
   model: "All models",
   agent: "All providers",
@@ -78,7 +79,7 @@ function filterMenu<M>(
             .key(name)
             .class("flex flex-wrap items-center gap-2 text-sm")
             .children(
-              h.span.class("w-18").children(groupingLabels[name].label),
+              h.span.class("w-20").children(groupingLabels[name].label),
               Select(h, {
                 tone: "soft",
                 className: "grow basis-32",
@@ -213,7 +214,10 @@ export function UsageToolbar<M>(
               .class(
                 "inline-flex min-h-9 items-center gap-2 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text",
               )
-              .children(Icon(h, groupingLabels[grouping].icon), groupingLabels[grouping].label),
+              .children(
+                Icon(h, groupingLabels[grouping].icon, "max-xl:hidden"),
+                groupingLabels[grouping].label,
+              ),
           ),
         ),
       Select(h, {

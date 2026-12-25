@@ -658,6 +658,69 @@ test(
 );
 
 test(
+  "a document's headings can be linked to, and can't take an address the dashboard uses",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(
+        latest(1),
+        report(
+          "# Pump :frog:\n\n## The `lift`\n\n## The lift\n\n[Second](#the-lift-1) [Gone](#none)",
+        ),
+      );
+
+      const { root } = play;
+
+      assert.deepEqual(
+        root
+          .all(HtmlLocator.role("link", { name: /^Link to/ }))
+          .map(({ attrs }) => [attrs?.["aria-label"], attrs?.href]),
+        [
+          ["Link to “Pump 🐸”", "#doc-pump-"],
+          ["Link to “The lift”", "#doc-the-lift"],
+          ["Link to “The lift”", "#doc-the-lift-1"],
+        ],
+      );
+      assert.equal(root.get(link("Second")).attrs?.href, "#doc-the-lift-1");
+      assert.equal(root.all(Locator.attr("id", "doc-the-lift-1")).length, 1);
+      assert.equal(root.all(link("Gone")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a long document lists its headings, and a short one doesn't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const headings = "# Pump\n\n## Lift\n\n## Flow\n\n## Power";
+      const { play, hub, visit } = yield* openPage(latest(1), report(headings));
+
+      yield* play.click(button("Contents"));
+      yield* TestHost.settle;
+      assert.deepEqual(play.root.all(link(/^(Pump|Lift|Flow|Power)$/)).map(Locator.textOf), [
+        "Pump",
+        "Lift",
+        "Flow",
+        "Power",
+      ]);
+      yield* play.click(link("Power"));
+      yield* TestHost.settle;
+      yield* play.expect(link("Power")).toBeAbsent();
+
+      yield* Ref.set(hub.items, [
+        savedItem(2, {
+          title: "Pump note",
+          kind: "document",
+          files: [savedFile("report.md", 60)],
+        }),
+      ]);
+      yield* visit(`/library/${itemId(2)}`);
+      yield* play.expect(HtmlLocator.role("heading", { name: "Power" })).toExist();
+      yield* play.expect(button("Contents")).toBeAbsent();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a link in a document opens the file saved beside it",
   testEffect(() =>
     Effect.gen(function* () {

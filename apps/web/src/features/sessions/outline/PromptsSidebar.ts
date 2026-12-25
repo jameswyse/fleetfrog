@@ -14,8 +14,8 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { toggled } from "../../overview/overviewMenus.ts";
 import { revealCurrent } from "../../overview/OverviewSidebar.ts";
-import { openedFrom } from "../../projects/openedFrom.ts";
 import { dayName } from "../sessionDates.ts";
+import { originOf } from "../sessionOrigin.ts";
 import { ReadOutline, ReadPromptTotals, Today } from "../sessionQueries.ts";
 import { instant } from "../sessionsView.ts";
 import { shownView, viewOf, wholeSession } from "../SessionViewSwitch.ts";
@@ -193,7 +193,7 @@ export const PromptsSidebar = Html.component({
       const totals = loadedValue(h.queries.totals);
       const shown = shownView(route, outline?.session.started ?? 0);
       const timed = shown !== "conversation";
-      const within = openedFrom(route.search.project);
+      const within = originOf(route.search);
       const prompts = outline === null ? [] : listPrompts(outline, totals);
       const days = promptDays(prompts, day?.zone ?? null);
       const daysOpen = model.daysOpen ?? opensDays(days);

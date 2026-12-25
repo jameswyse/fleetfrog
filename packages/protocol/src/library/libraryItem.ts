@@ -103,6 +103,7 @@ export const LibraryArchived = Schema.Struct({
 export type LibraryArchived = typeof LibraryArchived.Type;
 
 export const LibraryMatch = Schema.Struct({
+  version: Version,
   path: Schema.String,
   line: Schema.NullOr(Schema.String),
 });

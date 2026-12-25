@@ -17,7 +17,7 @@ const save = randomUUID();
 const savedAt = "2026-09-01T10:00:00Z";
 
 const upgrade = upgradedTestDatabase(
-  "9001_libraryFolders",
+  "0080_libraryFolders",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
