@@ -360,6 +360,23 @@ test(
 );
 
 test(
+  "the table on the page can be downloaded as a CSV file",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(({ by }) => Effect.succeed(report(by)));
+
+      yield* play.click(button("Provider"));
+      yield* play.click(button("View options"));
+
+      const link = play.root.get(HtmlLocator.role("link", { name: "Download as CSV" }));
+      const [, csv = ""] = (link.attrs?.["href"] ?? "").split(",", 2);
+
+      assert.match(decodeURIComponent(csv), /^"Codex",2,5,90,0,5,,100,0,12\.5,40\r$/mu);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "choosing a row while another grouping loads filters by what the row showed",
   testEffect(() =>
     Effect.gen(function* () {

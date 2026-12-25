@@ -1,5 +1,5 @@
 import { Schema } from "effect";
-import { CalendarRange, Check, ChevronDown, ListFilter, Settings2, X } from "lucide";
+import { CalendarRange, Check, ChevronDown, Download, ListFilter, Settings2, X } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
@@ -18,6 +18,7 @@ import type { Html } from "effect/ui/html";
 import type { UsageColumn } from "@fleetfrog/protocol/domain/preferences";
 import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
+import type { usageCsv } from "./usageCsv.ts";
 import type { UsageNames } from "./usageLabels.ts";
 import type { FilterName, UsageDays } from "./usageView.ts";
 
@@ -190,6 +191,7 @@ export function UsageToolbar<M>(
       readonly open: boolean;
       readonly onOpenChange: (open: boolean) => M;
       readonly onChange: (columns: ReadonlyArray<UsageColumn>) => M;
+      readonly csv: ReturnType<typeof usageCsv> | null;
     };
     readonly onGroup: (by: UsageGrouping) => M;
   },
@@ -263,6 +265,20 @@ export function UsageToolbar<M>(
                   ),
               ),
             ),
+            view.csv !== null &&
+              h.div
+                .key("csv")
+                .class(menuDivider)
+                .children(
+                  h.a
+                    .attrs({
+                      href: `data:text/csv;charset=utf-8,${encodeURIComponent(view.csv.text)}`,
+                      download: view.csv.name,
+                    })
+                    .on("click", view.onOpenChange(false))
+                    .class(menuItemClass)
+                    .children(Icon(h, Download), "Download as CSV"),
+                ),
           ],
         }),
       ),

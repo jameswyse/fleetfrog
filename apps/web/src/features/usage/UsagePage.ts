@@ -28,6 +28,7 @@ import { LimitsStrip } from "./LimitsStrip.ts";
 import { ReadLimits, RefreshLimits } from "./readLimits.ts";
 import { ReadUsage, refreshUsage } from "./readUsage.ts";
 import { TopSessions } from "./TopSessions.ts";
+import { usageCsv } from "./usageCsv.ts";
 import { countingText, describeCoverage, describeDays } from "./usageLabels.ts";
 import { UsagePanel } from "./UsagePanel.ts";
 import { UsageTable } from "./UsageTable.ts";
@@ -337,6 +338,13 @@ export const UsageView = Html.component({
           open: menu === "view",
           onOpenChange: toggle("view"),
           onChange: (next) => Message.ChoseColumns({ columns: next }),
+          csv:
+            menu === "view" && period !== null && period.groups.length > 0
+              ? usageCsv(period, {
+                  names,
+                  ...sortOf(route, shownMeasure(period, route.search.measure)),
+                })
+              : null,
         },
         onGroup: (next) => Message.Grouped({ by: next }),
       }),
