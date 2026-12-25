@@ -1,4 +1,4 @@
-import { Effect, Queue, Ref, SubscriptionRef } from "effect";
+import { Effect, Option, Queue, Ref, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -10,6 +10,8 @@ import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPa
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { orchard, workshop } from "../sessions/testSessions.ts";
+import { filesFromInput } from "./adding/chosenFiles.ts";
+import { droppedFiles } from "./adding/droppedFiles.ts";
 import { watchFrame } from "./preview/page/watchFrame.ts";
 import {
   addedItem,
@@ -1255,6 +1257,48 @@ test(
           },
         ],
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a dropped folder is saved once it has been read, after the loose files chosen since",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("Save item"));
+
+      const drop = play.drop(Locator.attr("id", "add-item-limit"), {
+        files: [chosenFile("site", 0)],
+      });
+
+      const saved = () => hub.saves.map(({ files }) => files.map(({ path }) => path));
+      const reading = Locator.text("Reading what you dropped…").pipe(adding);
+
+      yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
+      yield* drop;
+      yield* drop;
+      yield* play.mounted(droppedFiles, Option.none());
+      yield* play.submit(addForm);
+      yield* play.mounted(
+        droppedFiles,
+        Option.some(filesFromInput([chosenFile("site/README.md", 20)])),
+      );
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Couldn’t read what you dropped.").pipe(adding)).toExist();
+      assert.deepEqual(saved(), []);
+
+      yield* drop;
+      yield* play.expect(reading).toExist();
+      yield* play.mounted(
+        droppedFiles,
+        Option.some(filesFromInput([chosenFile("drawings/lid.stl", 20)])),
+      );
+      yield* play.expect(reading).toBeAbsent();
+      yield* play.change(fileInput, { files: [chosenFile("brief.md", 20)] });
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(saved(), [["notes.md", "brief.md", "drawings/lid.stl", "site/README.md"]]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
