@@ -61,12 +61,14 @@ export const joinConversation = Effect.fnUntraced(function* (owner: UserId, sess
 
   yield* sql`update history_sessions set assigned_project=moved.project
     from (
-      select min(assigned_project) as project from history_sessions
-      where owner=${owner} and parent=${session}
+      select child.machine,min(child.assigned_project) as project
+      from history_sessions child join history_sessions joined
+        on joined.owner=child.owner and joined.session=child.parent and joined.machine=child.machine
+      where child.owner=${owner} and child.parent=${session}
+      group by child.machine
     ) moved
     where owner=${owner} and session=${main} and assigned_project is null
-      and moved.project is not null
-      and machine=(select machine from history_sessions where owner=${owner} and session=${session})`;
+      and moved.project is not null and history_sessions.machine=moved.machine`;
 
   yield* shareProjectWithSubagents(owner, [main]);
 });

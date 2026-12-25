@@ -1076,6 +1076,12 @@ test(
         yield* record(machineId, { parent: main }, between);
 
         assert.deepEqual(yield* assignedTo(main), [{ assigned_project: expected }]);
+
+        const late = randomUUID();
+        yield* record(machineId, { parent: late, forkedFrom: placed });
+        yield* record(machine, {}, late);
+
+        assert.deepEqual(yield* assignedTo(late), [{ assigned_project: expected }]);
       }
     }),
   ),

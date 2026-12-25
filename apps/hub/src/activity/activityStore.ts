@@ -22,6 +22,7 @@ import { JsonColumn } from "../persistence/database.ts";
 
 import type { SqlError } from "effect/sql";
 
+import type { CancelTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import type {
   ActionBatch,
   ActionRun,
@@ -191,7 +192,7 @@ export class ActivityStore extends Context.Service<
       },
     ) => Effect.Effect<boolean, StorageError>;
     readonly unfinished: (
-      within: { readonly _tag: "All" } | { readonly _tag: "Batch"; readonly batchId: BatchId },
+      within: { readonly _tag: "All" } | CancelTarget,
     ) => Effect.Effect<
       ReadonlyArray<UnfinishedRun & { readonly request: ActionRequest }>,
       StorageError
@@ -336,6 +337,7 @@ export class ActivityStore extends Context.Service<
           sql`select id, machine_id, request_json from action_runs where ${sql.and([
             sql.in("status", activeStatuses),
             ...(within._tag === "Batch" ? [sql`batch_id = ${within.batchId}`] : []),
+            ...(within._tag === "Run" ? [sql`id = ${within.runId}`] : []),
           ])}`.pipe(
             Effect.flatMap(decodeTargets),
             Effect.map((rows) =>

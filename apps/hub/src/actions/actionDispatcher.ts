@@ -151,12 +151,7 @@ export class ActionDispatcher extends Context.Service<
           return batchId;
         }),
         cancel: Effect.fn("ActionDispatcher.cancel")(function* (target, role) {
-          const runs =
-            target._tag === "Batch"
-              ? yield* store.unfinished({ _tag: "Batch", batchId: target.batchId })
-              : (yield* store.unfinished({ _tag: "All" })).filter(
-                  ({ runId }) => runId === target.runId,
-                );
+          const runs = yield* store.unfinished(target);
 
           if (!runs.every(({ request }) => mayRun(role, requestTier(request)))) {
             return yield* new Forbidden();
