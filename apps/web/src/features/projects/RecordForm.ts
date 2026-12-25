@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
+import { dateAndTime } from "#/ui/dateFormats.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Select } from "#/ui/Select.ts";
 import { MessagePlace, ProjectId } from "@fleetfrog/protocol/domain/history";
@@ -17,7 +18,7 @@ import {
 
 import { versionLabel } from "../library/libraryLabels.ts";
 import { newestFirst } from "../library/libraryListing.ts";
-import { ListItems } from "../library/libraryQueries.ts";
+import { ListItems, ReadItem } from "../library/libraryQueries.ts";
 import { noText } from "../sessions/sessionList.ts";
 import { formLayout, oneLine, saveFailure, SaveFailure, textField } from "./recordFields.ts";
 import { ReadRecords, recordsOf } from "./recordQueries.ts";
@@ -135,6 +136,11 @@ export const RecordForm = Html.component({
         sort: newestFirst,
       }),
     },
+    linked: {
+      query: ReadItem,
+      args: ({ props: { owner }, model: { library } }) =>
+        library === null ? undefined : { owner, item: library.item },
+    },
   },
 })
   .make({
@@ -228,8 +234,12 @@ export const RecordForm = Html.component({
 
       const offered = Arr.dedupeWith(
         [...newest, ...linked, ...(model.library ? [model.library] : [])],
-        (one, other) => optionValue(one) === optionValue(other),
+        (one, other) => one.item === other.item,
       );
+
+      const saved = loadedValue(h.queries.linked)?.versions ?? [];
+      const latestVersion = offered.find(({ item }) => item === model.library?.item)?.version ?? 1;
+      const hasEarlier = latestVersion > 1 || saved.length > 1;
 
       const relinked =
         optionValue(latest?.library ?? null) !== optionValue(editing?.library ?? null);
@@ -282,39 +292,69 @@ export const RecordForm = Html.component({
           ),
         );
 
-      const picker = h.label
+      const itemPicker = h.label.class("block min-w-0 font-medium").children(
+        "Library item (optional)",
+        Select(h, {
+          className: "mt-1 font-normal",
+          element: h.select
+            .attr("name", "library")
+            .value(model.library?.item ?? "")
+            .disabled(saving)
+            .on("change", ({ value }) =>
+              Message.ChoseItem({ library: offered.find(({ item }) => item === value) ?? null }),
+            ),
+          children: [
+            h.option.key("none").attr("value", "").children("None"),
+            ...offered.map(({ item, title }) =>
+              h.option.key(item).attr("value", item).children(title),
+            ),
+            items?.more._tag !== "End" &&
+              items !== null &&
+              h.option
+                .key("older")
+                .attrs({ value: "older", disabled: "" })
+                .children("Older items aren't listed"),
+          ],
+        }),
+      );
+
+      const versionPicker = (library: NonNullable<typeof Library.Type>) =>
+        h.label
+          .key("version")
+          .class("block min-w-0 font-medium")
+          .children(
+            "Version",
+            Select(h, {
+              className: "mt-1 font-normal",
+              element: h.select
+                .attr("name", "version")
+                .value(String(library.version))
+                .disabled(saving)
+                .on("change", ({ value }) =>
+                  Message.ChoseItem({ library: { ...library, version: Number(value) } }),
+                ),
+              children: [
+                !saved.some(({ version }) => version === library.version) &&
+                  h.option
+                    .key("chosen")
+                    .attr("value", String(library.version))
+                    .children(versionLabel(library.version)),
+                ...saved.map(({ version, savedAt }) =>
+                  h.option
+                    .key(String(version))
+                    .attr("value", String(version))
+                    .children(
+                      `${versionLabel(version)} · ${dateAndTime.format(new Date(savedAt))}`,
+                    ),
+                ),
+              ],
+            }),
+          );
+
+      const picker = h.div
         .key("library")
-        .class("block font-medium")
-        .children(
-          "Library item (optional)",
-          Select(h, {
-            className: "mt-1 font-normal",
-            element: h.select
-              .attr("name", "library")
-              .value(optionValue(model.library))
-              .disabled(saving)
-              .on("change", ({ value }) =>
-                Message.ChoseItem({
-                  library: offered.find((item) => optionValue(item) === value) ?? null,
-                }),
-              ),
-            children: [
-              h.option.key("none").attr("value", "").children("None"),
-              ...offered.map((item) =>
-                h.option
-                  .key(optionValue(item))
-                  .attr("value", optionValue(item))
-                  .children(itemLabel(item)),
-              ),
-              items?.more._tag !== "End" &&
-                items !== null &&
-                h.option
-                  .key("older")
-                  .attrs({ value: "older", disabled: "" })
-                  .children("Older items aren't listed"),
-            ],
-          }),
-        );
+        .class("grid gap-4 sm:grid-cols-2")
+        .children(itemPicker, model.library !== null && hasEarlier && versionPicker(model.library));
 
       return Dialog(h, {
         key: "record",
@@ -379,4 +419,4 @@ export const RecordForm = Html.component({
       });
     },
   })
-  .pipe(Component.provide([SaveRecord.layer, ListItems.layer]));
+  .pipe(Component.provide([SaveRecord.layer, ListItems.layer, ReadItem.layer]));

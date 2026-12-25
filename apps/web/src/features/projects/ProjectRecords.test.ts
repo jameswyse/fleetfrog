@@ -12,7 +12,7 @@ import { ProjectRecords } from "./ProjectRecords.ts";
 import { testRecord } from "./testProjects.ts";
 import { openProjectTab } from "./testProjectTab.ts";
 
-import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import type { LibraryItem, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import type { ProjectRecord } from "@fleetfrog/protocol/projects";
 
 import type { ProjectRoute } from "./projectSelection.ts";
@@ -21,8 +21,9 @@ const open = Effect.fnUntraced(function* (
   records: ReadonlyArray<ProjectRecord>,
   items: ReadonlyArray<LibraryListing> = [],
   search: ProjectRoute["search"] = {},
+  opened: ReadonlyArray<LibraryItem> = [],
 ) {
-  const hub = yield* sessionHubWithLibrary(items);
+  const hub = yield* sessionHubWithLibrary(items, [], opened);
   hub.records.push(...records);
 
   const { play } = yield* openProjectTab(hub.layer, { tab: "records", ...search }, (h, route) =>
@@ -34,11 +35,35 @@ const open = Effect.fnUntraced(function* (
   return { hub, play };
 });
 
+const openedItem = ({
+  item,
+  title,
+  project,
+  folder,
+  pinned,
+  versions,
+  files,
+}: ReturnType<typeof savedItem>): LibraryItem => ({
+  item,
+  title,
+  project,
+  folder,
+  pinned,
+  versions,
+  createdAt: versions[0].savedAt,
+  size: versions[0].size,
+  trashedAt: null,
+  decisions: [],
+  shown: { version: versions[0].version, lead: files[0], files, preview: false },
+});
+
 const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payload: unknown }>) =>
   requests.filter(({ tag }) => tag !== "ListGrants");
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const field = (name: string) => HtmlLocator.role("textbox", { name });
+const itemChooser = HtmlLocator.role("combobox", { name: "Library item (optional)" });
+const versionChooser = HtmlLocator.role("combobox", { name: "Version" });
 const rows = HtmlLocator.role("listitem");
 const dialog = HtmlLocator.role("dialog");
 const chosen = Locator.and(rows, Locator.attr("aria-current", "true"));
@@ -95,7 +120,7 @@ test(
       yield* play.expect(dialog).toHaveText(/Enter a title/u);
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
       yield* play.type(field("Title"), "  The lid\nfits ");
-      yield* play.change(HtmlLocator.role("combobox"), `${lid.item}/3`);
+      yield* play.change(itemChooser, lid.item);
       yield* play.click(button("Add result"));
       yield* TestHost.settle;
       yield* play.expect(rows).toHaveText(/The lid fits.*Lid.*You/su);
@@ -104,7 +129,7 @@ test(
 
       yield* play.click(add);
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
-      yield* play.change(HtmlLocator.role("combobox"), `${lid.item}/3`);
+      yield* play.change(itemChooser, lid.item);
       yield* play.click(HtmlLocator.role("radio", { name: "Decision" }));
       yield* play.type(field("Title"), "Keep the clearance");
       yield* play.keydown(field("Title"), "Enter");
@@ -120,6 +145,45 @@ test(
       });
       assert.match(second, { payload: { kind: "decision", title: "Keep the clearance" } });
       assert.notContains(JSON.stringify(second), "library");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a result can be about an earlier version of an item, and an edit can move it to another",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const files = [savedFile("lid.stl")] as const;
+      const lid = savedItem(1, { title: "Lid", kind: "model", files, versions: 3 });
+      const plug = savedItem(2, { title: "Plug", kind: "model", files });
+      const { item } = lid;
+      const items = [listing(lid), listing(plug)];
+      const { hub, play } = yield* open([], items, {}, [openedItem(lid)]);
+
+      yield* play.click(button("Add record"));
+      yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
+      yield* play.type(field("Title"), "The lid fits");
+      yield* play.change(itemChooser, plug.item);
+      yield* play.expect(versionChooser).toBeAbsent();
+      yield* play.change(itemChooser, item);
+      yield* TestHost.settle;
+      yield* play.expect(versionChooser).toHaveValue("3");
+      yield* play.change(versionChooser, "2");
+      yield* play.click(button("Add result"));
+      yield* TestHost.settle;
+
+      yield* play.click(button("Edit The lid fits"));
+      yield* TestHost.settle;
+      yield* play.expect(itemChooser).toHaveValue(item);
+      yield* play.expect(versionChooser).toHaveValue("2");
+      yield* play.change(versionChooser, "1");
+      yield* play.click(HtmlLocator.role("button", { name: /^Save/u }));
+      yield* TestHost.settle;
+
+      assert.match(changes(hub.requests), [
+        { tag: "Record", payload: { kind: "result", library: { item, version: 2 } } },
+        { tag: "Record", payload: { kind: "result", library: { item, version: 1 } } },
+      ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -302,26 +366,25 @@ test(
 );
 
 test(
-  "the version chosen for a result stays listed after a newer one is saved",
+  "the version chosen for a result stays chosen after a newer one is saved",
   testEffect(() =>
     Effect.gen(function* () {
       const lid = (versions: number) =>
-        listing(
-          savedItem(1, { title: "Lid", kind: "model", files: [savedFile("a.stl")], versions }),
-        );
+        savedItem(1, { title: "Lid", kind: "model", files: [savedFile("a.stl")], versions });
 
-      const items = [lid(3)];
-      const { play } = yield* open([], items);
-      const picker = HtmlLocator.role("combobox");
+      const items = [listing(lid(3))];
+      const opened = [openedItem(lid(3))];
+      const { play } = yield* open([], items, {}, opened);
       yield* play.click(button("Add record"));
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
-      yield* play.change(picker, `${lid(3).item}/3`);
-      items.splice(0, 1, lid(4));
+      yield* play.change(itemChooser, lid(3).item);
+      yield* TestHost.settle;
+      items.splice(0, 1, listing(lid(4)));
+      opened.splice(0, 1, openedItem(lid(4)));
       yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
-      assert(play.root.query(Locator.text("Lid (v4)")));
-      assert(play.root.query(Locator.text("Lid (v3)")));
-      yield* play.expect(picker).toHaveValue(`${lid(3).item}/3`);
+      assert(play.root.query(Locator.text("v4 ·")));
+      yield* play.expect(versionChooser).toHaveValue("3");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

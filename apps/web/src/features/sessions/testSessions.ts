@@ -21,6 +21,7 @@ import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/doma
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { UserId } from "@fleetfrog/protocol/domain/user";
+import { LibraryItemMissing } from "@fleetfrog/protocol/library/libraryItem";
 
 import { machine as testMachine } from "../fleet/testFleet.ts";
 import { usageCosting } from "../usage/testUsage.ts";
@@ -40,7 +41,11 @@ import type {
   SessionOutline,
   ToolStep,
 } from "@fleetfrog/protocol/domain/history";
-import type { LibraryCounts, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import type {
+  LibraryCounts,
+  LibraryItem,
+  LibraryListing,
+} from "@fleetfrog/protocol/library/libraryItem";
 import type {
   ProblemClosing,
   ProblemReport,
@@ -1020,11 +1025,18 @@ export const makeTestHub = Effect.fnUntraced(function* (
 export const sessionHubWithLibrary = (
   items: ReadonlyArray<LibraryListing>,
   counts: typeof LibraryCounts.Type = [],
+  opened: ReadonlyArray<LibraryItem> = [],
 ) =>
   makeTestHub(
     LibraryRpcs.toLayer({
       ...noLibrary,
       LibraryItems: () => Effect.succeed({ items, next: null }),
+      LibraryItem: ({ item }) =>
+        Effect.suspend(() => {
+          const found = opened.find((other) => other.item === item);
+
+          return found ? Effect.succeed(found) : Effect.fail(new LibraryItemMissing());
+        }),
       LibraryCounts: () => Effect.succeed(counts),
       LibraryStatus: () => Effect.succeed({ unavailable: null, maximumFileBytes: 2_000_000_000 }),
     }),
