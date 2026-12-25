@@ -203,6 +203,7 @@ function outline(session: ListedSession): SessionOutline {
     session: {
       ...header,
       repository: null,
+      threadLink: null,
       matchedProject: session.project,
       requiredProjects: session.project === null ? [] : [session.project],
       nativeSession: NativeSessionId.make("0b1d5f0e-4f5c-4f0e-9a56-3f3b7c1d2e01"),

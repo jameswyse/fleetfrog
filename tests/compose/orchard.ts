@@ -12,6 +12,7 @@ import { encodePairingString } from "../../packages/protocol/src/pairing/pairing
 import { withDashboard } from "../../tools/e2e/dashboard.ts";
 import {
   agentBinary,
+  hideT3Code,
   inheritedEnvironment,
   runCommand,
   setUpOwner,
@@ -141,7 +142,7 @@ export async function pairMachine(
   mkdirSync(home);
 
   const environment = inheritedEnvironment(
-    { FLEETFROG_INSTANCE: "dev", FLEETFROG_CONFIG_DIR: home },
+    { FLEETFROG_INSTANCE: "dev", FLEETFROG_CONFIG_DIR: home, PATH: hideT3Code(home) },
     home,
   );
 
