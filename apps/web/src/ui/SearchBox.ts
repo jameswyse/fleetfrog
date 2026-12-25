@@ -27,7 +27,7 @@ export function SearchBox<M>(
     Icon(
       h,
       Search,
-      "pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-ink-muted",
+      "pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-ink-muted max-xs:hidden",
     ),
     h.input
       .ref(options.inputRef)
@@ -56,13 +56,13 @@ export function SearchBox<M>(
         { preventDefault: true },
       )
       .class(
-        "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:hidden",
+        "peer min-h-9 w-full rounded-md border border-line bg-surface ps-8 pe-9 max-xs:ps-2 max-xs:pe-6 max-sm:placeholder-shown:pe-1 [&::-webkit-search-cancel-button]:hidden",
       ),
     h.button
       .attrs({ type: "button", "aria-label": "Clear the search" })
       .on("click", options.onClear)
       .class(
-        "absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 pointer-coarse:end-0 pointer-coarse:size-9 place-items-center rounded text-ink-muted peer-placeholder-shown:hidden hover:bg-surface-raised hover:text-ink",
+        "absolute end-1.5 top-1/2 grid size-6 -translate-y-1/2 max-xs:end-0 pointer-coarse:end-0 pointer-coarse:size-9 max-xs:pointer-coarse:w-6 place-items-center rounded text-ink-muted peer-placeholder-shown:hidden hover:bg-surface-raised hover:text-ink",
       )
       .children(Icon(h, X)),
     shortcut &&

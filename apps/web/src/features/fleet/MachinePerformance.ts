@@ -114,7 +114,7 @@ function metricButton(
     .attrs({ type: "button", "aria-pressed": chosen ? "true" : "false" })
     .on("click", Message.ChoseMetric({ metric }))
     .class(
-      "grid min-h-17 content-center gap-2 rounded-lg px-3 py-2.5 text-start max-xs:grid-cols-1 hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
+      "grid min-h-17 content-center gap-2 rounded-lg px-3 py-2.5 text-start max-xs:grid-cols-1 max-xs:px-1.5 hover:bg-fill-hover/60 aria-pressed:bg-fill-hover",
     )
     .children(
       h.span.class("flex items-center gap-2.5 max-xs:flex-wrap max-xs:gap-y-0").children(
@@ -365,7 +365,7 @@ export const MachinePerformance = Html.component({
               .children(
                 h.h3
                   .class(
-                    "flex items-baseline gap-x-2 text-[0.9375rem] font-semibold whitespace-nowrap @max-[21rem]:flex-col",
+                    "flex items-baseline gap-x-2 text-[0.9375rem] font-semibold whitespace-nowrap max-xs:whitespace-normal @max-[21rem]:flex-col",
                   )
                   .children(
                     label,

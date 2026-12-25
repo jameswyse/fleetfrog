@@ -188,7 +188,7 @@ export function OverviewToolbar<M, Selection extends string, R = never>(
         value: find.value,
         maxLength: find.maxLength,
         shortcut: find.shortcut,
-        className: "text-sm max-md:min-w-10 max-md:flex-1 md:w-40 xl:w-56",
+        className: "text-sm max-md:min-w-10 max-md:flex-1 max-xs:basis-full md:w-40 xl:w-56",
         onSearch: find.onSearch,
         onClear: find.onClear,
       }).onMount(revealSearch({})),

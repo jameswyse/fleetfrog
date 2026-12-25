@@ -87,16 +87,19 @@ export function incompleteNote<M>(h: Html.H<M>) {
 }
 
 const nestingSteps = [
-  { row: "ps-7", toggle: "start-0" },
-  { row: "ps-10 @machines:ps-12", toggle: "start-3 @machines:start-5" },
-  { row: "ps-13 @machines:ps-17", toggle: "start-6 @machines:start-10" },
-  { row: "ps-16 @machines:ps-22", toggle: "start-9 @machines:start-15" },
-  { row: "ps-19 @machines:ps-27", toggle: "start-12 @machines:start-20" },
+  { row: "ps-7 max-xs:ps-0", toggle: "start-0" },
+  { row: "ps-10 max-xs:ps-2 @machines:ps-12", toggle: "start-3 max-xs:start-2 @machines:start-5" },
+  { row: "ps-13 max-xs:ps-4 @machines:ps-17", toggle: "start-6 max-xs:start-4 @machines:start-10" },
+  { row: "ps-16 max-xs:ps-6 @machines:ps-22", toggle: "start-9 max-xs:start-6 @machines:start-15" },
+  {
+    row: "ps-19 max-xs:ps-8 @machines:ps-27",
+    toggle: "start-12 max-xs:start-8 @machines:start-20",
+  },
 ] as const;
 
 const deepestStep = {
-  row: "ps-22 @machines:ps-32",
-  toggle: "start-15 @machines:start-25",
+  row: "ps-22 max-xs:ps-10 @machines:ps-32",
+  toggle: "start-15 max-xs:start-10 @machines:start-25",
 } as const;
 
 export function nestingAt(depth: number) {
@@ -134,7 +137,7 @@ function excerpt<M>(
 
   return h.span
     .attrs({ id: excerptId(session), dir: "auto" })
-    .class("block truncate text-[0.8125rem] leading-snug text-ink-muted")
+    .class("block truncate text-[0.8125rem] leading-snug text-ink-muted max-xs:line-clamp-4")
     .children(highlighted(h, nearMatch(snippet, wanted), wanted));
 }
 
@@ -196,8 +199,8 @@ function identity<M>(
   const size = nested
     ? "truncate font-medium"
     : compact
-      ? "line-clamp-1 text-[0.9375rem] font-semibold"
-      : "line-clamp-2 text-base font-semibold @machines:line-clamp-1";
+      ? "line-clamp-1 text-[0.9375rem] font-semibold max-xs:line-clamp-4"
+      : "line-clamp-2 text-base font-semibold max-xs:line-clamp-4 @machines:line-clamp-1";
 
   const oneLine = nested || (compact && match === undefined);
 
@@ -207,7 +210,10 @@ function identity<M>(
       .children(
         h.span
           .attr("dir", "auto")
-          .class("min-w-0 leading-snug text-ink group-hover:text-accent-text " + size)
+          .class(
+            "min-w-0 leading-snug text-ink max-xs:wrap-break-word group-hover:text-accent-text " +
+              size,
+          )
           .children(sessionTitle(item)),
         match === undefined &&
           started > 0 &&
@@ -227,7 +233,7 @@ function identity<M>(
     .class(
       overviewCell +
         sessionNameWidth +
-        "col-span-6 flex gap-1.5 " +
+        "col-span-6 flex gap-1.5 max-xs:block " +
         (oneLine ? "items-center " : "items-start ") +
         nestingAt(depth).row,
     )
@@ -383,7 +389,9 @@ export function sessionLink<M>(
               .key("cells")
               .class(
                 "contents @max-machines:col-span-6 @max-machines:flex @max-machines:gap-x-3 @max-machines:text-[0.8125rem] " +
-                  (nested ? "@max-machines:whitespace-nowrap " : "@max-machines:flex-wrap ") +
+                  (nested
+                    ? "@max-machines:whitespace-nowrap max-xs:flex-wrap "
+                    : "@max-machines:flex-wrap ") +
                   nestingAt(depth).row,
               )
               .children(

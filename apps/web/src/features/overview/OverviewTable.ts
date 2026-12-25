@@ -24,7 +24,7 @@ export interface OverviewColumn<Column extends string> {
 }
 
 const grid =
-  "grid grid-cols-6 gap-x-3 ps-4 pe-8 max-xs:ps-3 max-xs:pe-6 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-7 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
+  "grid grid-cols-6 gap-x-3 ps-4 pe-8 max-xs:ps-3 max-xs:pe-4 @md:gap-x-4 @md:pe-10 @min-[68rem]:gap-x-7 @min-[68rem]:ps-6 @min-[68rem]:pe-12 ";
 
 export const overviewGrids = {
   even:
@@ -37,7 +37,8 @@ export const overviewCell = "min-w-0 max-xs:col-span-full max-xs:text-start @mac
 
 export function detailNote(compact: boolean) {
   return (
-    "text-[0.8125rem] leading-snug text-ink-muted " + (compact ? "hidden " : "block truncate ")
+    "text-[0.8125rem] leading-snug text-ink-muted " +
+    (compact ? "hidden " : "block truncate max-xs:line-clamp-4 ")
   );
 }
 
@@ -48,7 +49,7 @@ export function emptyOverviewCell<M>(h: Html.H<M>, column: string) {
 const densities = {
   regular: "gap-y-3 py-3 @machines:min-h-17 @machines:py-2",
   compact: "gap-y-1 py-1.5 @machines:min-h-11 @machines:py-1",
-  nested: "h-(--nested-row) content-center",
+  nested: "h-(--nested-row) content-center max-xs:h-auto max-xs:min-h-(--nested-row) max-xs:py-1.5",
 } as const;
 
 interface OverviewLinkOptions<M, R> {
@@ -97,7 +98,7 @@ export function OverviewLink<M, R = never>(
       Icon(
         h,
         ChevronRight,
-        "absolute end-2.5 top-1/2 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[68rem]:end-5 rtl:-scale-x-100",
+        "absolute end-2.5 top-1/2 max-xs:end-1 @md:end-3.5 -translate-y-1/2 text-ink-muted group-hover:text-accent-text @min-[68rem]:end-5 rtl:-scale-x-100",
       ),
     );
 }
