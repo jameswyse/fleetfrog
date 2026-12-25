@@ -14,7 +14,7 @@ The list starts with the sessions that were active most recently. **View** chang
 
 ## Read a session
 
-- **Conversation** shows each prompt and reply, with the tool calls between them. It marks calls that failed and the points where the agent compacted the conversation.
+- **Conversation** shows each prompt and reply, with the tool calls between them. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them ran.
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
@@ -53,6 +53,5 @@ fleetfrog deny sessions
 To do that before you add the computer, install the agent first:
 
 ```sh
-curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh | sh
-~/.local/bin/fleetfrog deny sessions
+sh -c 'installer=$(curl -fsSL https://github.com/jameswyse/fleetfrog/releases/latest/download/install.sh) && sh -c "$installer" && ~/.local/bin/fleetfrog deny sessions'
 ```

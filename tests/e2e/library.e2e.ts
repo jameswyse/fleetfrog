@@ -339,6 +339,81 @@ testOwner(
   },
 );
 
+const lowerDam = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200"/></svg>`;
+
+testOwner(
+  "[deterministic] a saved document shows its pictures and sections, and its links lead around it",
+  async ({ fleet, browser, screen }) => {
+    const filler = "The spare pump is in the shed.\n\n".repeat(40);
+
+    await addItem({ fleet, browser, screen }, "Pump guide", {
+      "guide.md": [
+        "# Pumps",
+        "![Lower dam](dam.svg) ![Tracker](https://example.test/pixel.png)",
+        "Read [the losses](#losses) first.[^lift]",
+        "## Lift",
+        filler,
+        "<details>\n<summary>Workings</summary>\n\n## Losses\n\nAdd 10% for bends.\n\n</details>",
+        "## Flow",
+        filler,
+        "[^lift]: From the low water mark.",
+      ].join("\n\n"),
+      "dam.svg": lowerDam,
+      "spare.md": `# Spare\n\n${filler}\n\n## Flow`,
+    });
+
+    const dam = screen.getByRole("img", { name: "Lower dam" });
+    await expect(dam).toBeVisible();
+
+    const { ratio, sources } = await browser.evaluate<{
+      ratio: string;
+      sources: string[];
+    }>(`(() => {
+      const pictures = Array.from(document.querySelectorAll("[role=region] img"));
+
+      return {
+        ratio: getComputedStyle(pictures[0]).aspectRatio,
+        sources: pictures.map(({ src }) => new URL(src).pathname),
+      };
+    })()`);
+
+    assert.equal(ratio, "400 / 200");
+    assert(sources.every((source) => source.startsWith("/library-files/")));
+
+    const losses = screen.getByRole("heading", { name: "Losses" });
+    await expect(losses).toBeHidden();
+    await link(screen, "the losses").click();
+    await expect(losses).toBeFocused();
+    await expect(losses).toBeInViewport();
+
+    await browser.back();
+    await expect(link(screen, "the losses")).toBeInViewport();
+
+    await browser.forward();
+    await expect(losses).toBeInViewport();
+
+    await browser.reload();
+    await expect(losses).toBeInViewport();
+    await browser.back();
+    await expect(link(screen, "the losses")).toBeInViewport();
+
+    await button(screen, "Contents").click();
+    await screen.getByRole("link", { name: "Flow", exact: true }).click();
+    await expect(screen.getByRole("heading", { name: "Flow" })).toBeFocused();
+
+    await link(screen, "Footnote 1").click();
+    await expect(screen.getByText("From the low water mark.")).toBeInViewport();
+    await link(screen, "Back to footnote 1 in the text").click();
+    await expect(link(screen, "Footnote 1")).toBeFocused();
+
+    await button(screen, "Contents").click();
+    await screen.getByRole("link", { name: "Flow", exact: true }).click();
+    await screen.getByRole("button", { name: /^spare\.md/ }).click();
+    await expect(screen.getByRole("heading", { name: "Spare" })).toBeInViewport();
+    expect(new URL(await browser.url()).hash).toBe("");
+  },
+);
+
 async function startOtherSite() {
   const requests: string[] = [];
 
@@ -353,6 +428,51 @@ async function startOtherSite() {
 
   return { url: `http://127.0.0.1:${address.port}`, requests, close: () => server.close() };
 }
+
+testOwner(
+  "[deterministic] a saved document draws its diagrams, and they can't reach other sites",
+  async ({ fleet, browser, screen }) => {
+    const otherSite = await startOtherSite();
+
+    try {
+      await addItem({ fleet, browser, screen }, "Pump diagrams", {
+        "diagrams.md": [
+          `\`\`\`mermaid
+%%{init: {"securityLevel": "loose", "themeCSS": "@import url(${otherSite.url}/css); * { background: url(${otherSite.url}/fill) }"}}%%
+flowchart LR
+  accTitle: From the dam to the tank
+  Dam["Dam <img src='${otherSite.url}/label'>"] --> Tank
+  click Dam "${otherSite.url}/click"
+\`\`\``,
+          "```mermaid\nflowchart LR\n  Dam --> --> Tank\n```",
+        ].join("\n\n"),
+      });
+
+      const drawn = screen.getByRole("img", { name: "Diagram: From the dam to the tank" });
+      await expect(drawn).toBeVisible();
+
+      const width = await browser.evaluate<number>(`(async () => {
+        const drawn = Array.from(document.querySelectorAll('img[alt^="Diagram"]'));
+        await Promise.all(drawn.map((picture) => picture.decode()));
+
+        return Math.min(...drawn.map(({ naturalWidth }) => naturalWidth));
+      })()`);
+
+      assert(width > 0);
+      await drawn.click();
+      assert.deepEqual(otherSite.requests, []);
+
+      await expect(screen.getByText(/Dam --> --> Tank/)).toBeVisible();
+      await expect(screen.getByText("Couldn’t draw this diagram")).toBeVisible();
+
+      await button(screen, "Show source").click();
+      await expect(screen.getByText(/accTitle: From the dam/)).toBeVisible();
+      await expect(drawn).toBeHidden();
+    } finally {
+      otherSite.close();
+    }
+  },
+);
 
 const intrusion = (otherSite: string) => `
 const blocked = (name, attempt) => {

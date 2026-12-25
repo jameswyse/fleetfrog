@@ -308,14 +308,18 @@ test(
 
       const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
       const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
-      const paths = [pricey, lengthy].map((item) => `/sessions/${item.session}`);
+
+      const opens = ({ session: id }: Pick<typeof pricey, "session">) =>
+        `/sessions/${id}?from=usage`;
+
+      const paths = [opens(pricey), opens(lengthy)];
 
       const largestShare = Locator.text(percent.format(0.8));
       const byCost = HtmlLocator.role("link", { name: /Prune the orchard/ });
       const byTokens = HtmlLocator.role("link", { name: /No opening prompt/ });
 
       yield* play.expect(Locator.text(money(10)).pipe(Locator.inside(byCost))).toExist();
-      assert.deepEqual(ranked(), [...paths, `/sessions/${partlyPriced.session}`]);
+      assert.deepEqual(ranked(), [...paths, opens(partlyPriced)]);
       yield* play.expect(largestShare.pipe(Locator.inside(byCost))).toExist();
       yield* play
         .expect(Locator.text(`${money(12.4)} in all`).pipe(Locator.inside(byCost)))

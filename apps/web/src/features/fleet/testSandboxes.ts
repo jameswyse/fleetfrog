@@ -66,7 +66,7 @@ export const exeDevReading: SandboxReading = {
       id: "orchard",
       name: "orchard",
       vcpus: 4,
-      memoryBytes: 8 * gibibyte,
+      memoryBytes: 1.5 * gibibyte,
       startedWith: null,
       dollarsThisMonth: null,
       state: "paused",

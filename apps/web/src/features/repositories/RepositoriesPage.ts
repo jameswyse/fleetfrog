@@ -1,7 +1,7 @@
 import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { repositoryQuery } from "#/rpc/fleetQuery.ts";
@@ -27,6 +27,8 @@ import { RepositoryToolbar, summaryButtonId, ToolbarEvents } from "./RepositoryT
 
 import type { View } from "effect/ui";
 
+const pageHeading = Html.ref("Repos", "h1");
+
 function EmptyState<M>(h: Html.H<M>, title: string, content: View.Children<M, never>) {
   return h.div
     .class("mx-auto max-w-md px-4 py-24 text-center")
@@ -38,6 +40,7 @@ function EmptyState<M>(h: Html.H<M>, title: string, content: View.Children<M, ne
 
 const Message = UiSchema.TaggedEnum({
   ...ToolbarEvents,
+  ShowedAll: {},
   Opened: {
     selection: RepositorySelection,
     summarySection: Schema.NullOr(Schema.String),
@@ -163,6 +166,13 @@ export const RepositoriesPage = Html.component({
             filter: filter === "all" ? undefined : filter,
           }).pipe(Command.asNoop),
         ),
+      ShowedAll: ($) =>
+        $.run(
+          Router.patchSearch(AppRoute, $.props.route, { q: undefined, filter: undefined }).pipe(
+            Command.asNoop,
+          ),
+          HtmlCommand.focus(pageHeading, () => Component.noop),
+        ),
       Opened: ($, { selection, summarySection }) =>
         $.evolve({ summarySection })
           .run(
@@ -227,6 +237,7 @@ export const RepositoriesPage = Html.component({
       const summary = narrow && selection === null && search.summary === true;
 
       const heading = h.h1
+        .ref(pageHeading)
         .attrs({ tabindex: "-1", autofocus: selection === null && !summary ? "" : undefined })
         .class("sr-only")
         .children("Repos");
@@ -350,6 +361,7 @@ export const RepositoriesPage = Html.component({
               onEmit: {
                 Selected: (event) =>
                   Message.Opened({ selection: event.selection, summarySection: null }),
+                ShowedAll: () => Message.ShowedAll(),
               },
             }),
           ),

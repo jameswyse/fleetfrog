@@ -213,7 +213,7 @@ export const ManageGroups = Html.component({
                             .children(
                               h.div
                                 .class(
-                                  "flex min-h-13 items-center gap-3 rounded-lg bg-surface py-1.5 pe-2 max-xs:flex-wrap group-data-moving/row:bg-accent-soft group-data-dragging/row:shadow-xl " +
+                                  "flex min-h-13 items-center gap-3 max-sm:gap-2 rounded-lg bg-surface py-1.5 pe-2 max-xs:flex-wrap group-data-moving/row:bg-accent-soft group-data-dragging/row:shadow-xl " +
                                     (several ? "cursor-grab ps-1 " : "ps-3 ") +
                                     (dragging
                                       ? "motion-safe:transition-[translate] motion-safe:duration-150 motion-safe:ease-out " +
