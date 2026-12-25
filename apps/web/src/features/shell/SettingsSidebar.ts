@@ -5,6 +5,7 @@ import { ChevronDown, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { isPlainClick, type PointerKeys } from "#/ui/plainClick.ts";
 import { plural } from "#/ui/plural.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
@@ -24,6 +25,8 @@ const Message = UiSchema.TaggedEnum({
 
 const toggle = Html.ref("All settings", "button");
 const search = Html.ref("Find a setting", "input");
+
+const choosePage = (keys: PointerKeys) => (isPlainClick(keys) ? Message.ChosePage() : undefined);
 
 const focusToggle = HtmlCommand.focus(toggle, () => Component.noop);
 const focusSearch = HtmlCommand.focus(search, () => Component.noop);
@@ -115,20 +118,21 @@ export const SettingsSidebar = Html.component({
       .key("results")
       .class(sidebarList.rows)
       .children(
-        found.map(({ name, within, icon, route: page }) =>
+        found.map(({ kind, name, within, icon, route: page }) =>
           h.li.key(`${within} › ${name}`).children(
             h.a
               .class(linkClass)
               .attr("href", AppRoute.print(page))
-              .on("click", Message.ChosePage())
+              .on("click", choosePage)
               .children(
                 Icon(h, icon),
                 h.span
-                  .class("min-w-0")
+                  .class("min-w-0 flex-1")
                   .children(
                     h.span.class("block text-ink").children(name),
                     h.span.class("block text-xs").children(within),
                   ),
+                kind === "Page" && backupFailed && page._tag === backupsTag && backupFailedMark(h),
               ),
           ),
         ),
@@ -170,7 +174,7 @@ export const SettingsSidebar = Html.component({
                       href: AppRoute.print(page.route),
                       "aria-current": isPageOpen(page, route) ? "page" : undefined,
                     })
-                    .on("click", Message.ChosePage())
+                    .on("click", choosePage)
                     .children(
                       Icon(h, page.icon),
                       h.span.class("min-w-0 flex-1").children(page.name),

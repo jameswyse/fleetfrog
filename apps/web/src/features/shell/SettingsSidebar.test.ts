@@ -43,6 +43,18 @@ test("searching for running finds the view inside the audit log", () => {
   );
 });
 
+for (const [label, place] of [
+  ["OpenID Connect", "Access › Sign-in"],
+  ["Branch to ignore", "Features › Cleanup"],
+  ["Every day at", "Operations › Backups"],
+  ["Provider name", "Access › OpenID Connect"],
+] as const) {
+  test(`an admin finds "${label}" by the words on its page`, () => {
+    const scene = sidebar("admin").type(search, label);
+    assert(scene.query(Locator.text(place)));
+  });
+}
+
 test("a hub without sign-in offers its appearance instead of a profile", () => {
   const scene = sidebar("Open");
   assert(scene.query(link("Appearance")));
@@ -51,7 +63,7 @@ test("a hub without sign-in offers its appearance instead of a profile", () => {
   assert(!scene.query(link(/^Picture/)));
 });
 
-test("a failed backup still shows when its group is closed", () => {
+test("a failed backup still shows when its group is closed and in the search", () => {
   const scene = HtmlScene.start(SettingsSidebar, {
     route: AppRoute.Scanning(),
     access: "admin",
@@ -62,6 +74,8 @@ test("a failed backup still shows when its group is closed", () => {
   scene.click(button("Operations"));
   assert(!scene.query(link(/^Backups/)));
   assert(scene.query(button(/^Operations.*Backup failed$/)));
+  scene.type(search, "backups");
+  assert(scene.query(link(/^Backups.*Backup failed$/)));
 });
 
 test("opening a page in a closed group opens the group", () => {

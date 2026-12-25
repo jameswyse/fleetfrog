@@ -96,12 +96,9 @@ export function searchFacet<M, Value extends string | null>(
     readonly onFind: (find: string) => M;
   },
 ) {
-  const { legend, noun, options, active, find, onFind } = facet;
+  const { legend, noun, options, find, onFind } = facet;
   const wanted = find.trim().toLowerCase();
-
-  const shown = options.filter(
-    ({ value, label }) => active?.includes(value) || label.toLowerCase().includes(wanted),
-  );
+  const shown = options.filter(({ label }) => label.toLowerCase().includes(wanted));
 
   return (
     options.length > 0 &&

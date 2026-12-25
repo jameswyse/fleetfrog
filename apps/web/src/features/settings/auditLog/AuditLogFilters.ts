@@ -20,7 +20,7 @@ import {
   searchFacet,
 } from "../../overview/facetFields.ts";
 import { facetChips, type ActiveFacet } from "../../overview/overviewFeedback.ts";
-import { FilterMenu, toggled } from "../../overview/overviewMenus.ts";
+import { FilterMenu, menuDivider, menuLegend, toggled } from "../../overview/overviewMenus.ts";
 import { LiveUsers } from "../access/liveAccess.ts";
 import { noFilters } from "./auditLogFilter.ts";
 
@@ -92,8 +92,8 @@ export const AuditLogFilters = Html.component({
 
       const { users } = h.queries;
 
-      const accounts =
-        AsyncResult.isSuccess(users) && users.value._tag === "Ready" ? users.value.value : [];
+      const listed = AsyncResult.isSuccess(users) ? users.value : null;
+      const accounts = listed?._tag === "Ready" ? listed.value : [];
 
       const peopleNames = new Map(accounts.map(({ id, displayName }) => [id, displayName]));
 
@@ -166,6 +166,14 @@ export const AuditLogFilters = Html.component({
             active: people,
             onChange: (next) => filter({ people: next }),
           }),
+          listed?._tag === "Failed" &&
+            h.div
+              .key("people-unavailable")
+              .class(menuDivider)
+              .children(
+                h.p.class(menuLegend).children("Person"),
+                h.p.class("px-3 py-2 text-sm text-ink-muted").children(listed.message),
+              ),
           checkFacet(h, {
             legend: "Machine",
             options: facetOptions(null, machineNames.keys(), (id) => machineNames.get(id) ?? id),

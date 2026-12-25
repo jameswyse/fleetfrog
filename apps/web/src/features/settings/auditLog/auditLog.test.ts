@@ -115,25 +115,6 @@ const openFilters = Effect.fnUntraced(function* (shown: Fleet) {
 });
 
 test(
-  "searching for a repository keeps the ones already chosen in the list",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const others = Array.from({ length: 12 }, (_, index) => ({
-        ...repository,
-        key: RepositoryKey.make(`remote:github.com/acme/shop-${index}`),
-        name: `shop-${index}`,
-      }));
-
-      const play = yield* openFilters({ ...fleet, repositories: [repository, ...others] });
-      assert(play.root.query(checkbox("shop-3")));
-      yield* play.type(HtmlLocator.label("Find a repository"), "missing");
-      assert(!play.root.query(checkbox("shop-3")));
-      assert(HtmlLocator.checked(play.root.get(checkbox(repository.name))));
-    }),
-  ),
-);
-
-test(
   "people who aren't admins aren't offered filters that would never find anything",
   testEffect(() =>
     Effect.gen(function* () {
@@ -141,6 +122,40 @@ test(
       assert(play.root.query(checkbox("Projects")));
       assert(!play.root.query(checkbox("Accounts and sign-in")));
       assert(!play.root.query(Locator.text("Person")));
+    }),
+  ),
+);
+
+test(
+  "admins read why the people they could filter by are missing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, requests, write } = yield* testDashboard;
+
+      const context = yield* Layer.build(
+        Layer.merge(Router.memory(routing), Layer.mock(Hub, hub)).pipe(
+          Layer.provideMerge(TestHost.layer()),
+        ),
+      );
+
+      const play = yield* HtmlPlay.make(AuditLogFilters, {
+        route: AppRoute.AuditLog(),
+        fleet,
+        admin: true,
+      }).pipe(Effect.provide(context));
+
+      const request = yield* Queue.take(requests);
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: request.id,
+        exit: Exit.fail(new StorageUnavailable()),
+      });
+      yield* play.click(filterMenu);
+      yield* play
+        .expect(Locator.text("The hub couldn't access its data. Try again."))
+        .toHaveCount(1);
+      assert(play.root.query(checkbox("Projects")));
     }),
   ),
 );
@@ -769,6 +784,9 @@ test(
         requestId: request.id,
         values: [{ batch, runs: [{ run, output: ["line 1", "line 2"] }] }],
       });
+      const tab = (name: string) => play.root.get(HtmlLocator.role("link", { name })).attrs?.href;
+      assert.equal(tab("History"), AppRoute.AuditLog.href({ search }));
+      assert.equal(tab("Running"), AppRoute.Running.href({ search }));
       yield* play.expect(Locator.text("Git output")).toHaveCount(1);
       assert(play.root.query(Locator.text("line 1\nline 2")));
       yield* play.click(button("Cancel the rest"));

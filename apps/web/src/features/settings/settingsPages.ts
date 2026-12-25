@@ -124,7 +124,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         route: AppRoute.CleanupSettings(),
         name: "Cleanup",
         icon: BrushCleaning,
-        settings: [{ name: "Ignored branches", synonyms: "tidy skip" }],
+        settings: [{ name: "Ignored branches", synonyms: "branch to ignore tidy skip" }],
       },
     ],
   },
@@ -157,6 +157,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "authentication login methods tailscale",
         settings: [
           { name: "Email and password" },
+          { name: "OpenID Connect", synonyms: "oidc sso" },
           { name: "Gravatar", synonyms: "pictures avatars" },
         ],
       },
@@ -173,6 +174,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         icon: ShieldCheck,
         synonyms: "oidc sso single sign-on provider",
         settings: [
+          { name: "Name", synonyms: "provider" },
           { name: "Issuer URL" },
           { name: "Client ID" },
           { name: "Client secret" },
@@ -199,7 +201,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           { name: "Folder" },
           { name: "Access key ID", synonyms: "credentials" },
           { name: "Secret access key", synonyms: "credentials" },
-          { name: "Schedule", synonyms: "daily time hour" },
+          { name: "Schedule", synonyms: "every day at daily time hour" },
           { name: "Backups to keep", synonyms: "retention" },
         ],
       },
@@ -243,6 +245,7 @@ const mentions = (text: string, term: string) =>
   wordsIn(text).some((word) => word.startsWith(term));
 
 export interface FoundSetting {
+  readonly kind: "Page" | "Setting";
   readonly name: string;
   readonly within: string;
   readonly icon: IconNode;
@@ -263,7 +266,7 @@ export function findSettings(
 
   const pages = places.flatMap(({ group, page: { name, synonyms = "", icon, route } }) =>
     terms.every((term) => mentions(`${name} ${synonyms} ${group.name}`, term))
-      ? [{ name, within: group.name, icon, route }]
+      ? [{ kind: "Page" as const, name, within: group.name, icon, route }]
       : [],
   );
 
@@ -276,7 +279,15 @@ export function findSettings(
         terms.every((term) => mentions(`${own} ${page.name}`, term));
 
       return matches
-        ? [{ name, within: `${group.name} › ${page.name}`, icon: page.icon, route }]
+        ? [
+            {
+              kind: "Setting" as const,
+              name,
+              within: `${group.name} › ${page.name}`,
+              icon: page.icon,
+              route,
+            },
+          ]
         : [];
     }),
   );
