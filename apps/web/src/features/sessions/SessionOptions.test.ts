@@ -5,7 +5,9 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { SessionOptions } from "./SessionOptions.ts";
@@ -19,7 +21,7 @@ import {
   workshop,
 } from "./testSessions.ts";
 
-import type { StartedBy } from "@fleetfrog/protocol/domain/history";
+import type { SessionOutline, StartedBy } from "@fleetfrog/protocol/domain/history";
 import type { Project, ProjectCommand } from "@fleetfrog/protocol/projects";
 
 const pump = { key: "remote:example.test/pump", label: "example.test/pump" };
@@ -44,10 +46,12 @@ const openOptions = Effect.fnUntraced(function* ({
   lostAnswers = 0,
   delay = 0,
   startedBy = null,
+  recorded = {},
 }: {
   readonly lostAnswers?: number;
   readonly delay?: Duration.Input;
   readonly startedBy?: StartedBy | null;
+  readonly recorded?: Partial<Pick<SessionOutline["session"], "tool" | "nativeSession">>;
 }) {
   const commands: Array<ProjectCommand> = [];
   const hub = yield* testSessionHub;
@@ -82,7 +86,7 @@ const openOptions = Effect.fnUntraced(function* ({
     owner: "tester",
     id: lidSession,
     otherCopies: 0,
-    session: { ...session, repository: pump.key, project: current, startedBy },
+    session: { ...session, repository: pump.key, project: current, startedBy, ...recorded },
     snapshot: {
       ...snapshot,
       projects: snapshot.projects.map((project) =>
@@ -119,6 +123,27 @@ const openMove = Effect.fnUntraced(function* (lostAnswers: number = 0, delay: Du
 
   return opened;
 });
+
+test(
+  "session options show an agent's own session ID, and leave it out when FleetFrog only has a key it made",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const own = NativeSessionId.make("0198f2c4-6a1b-7c3d-9e4f-5a6b7c8d9e0f");
+      const made = NativeSessionId.make("5d41402a-bc4b-8a76-b971-9d911017c592");
+
+      const kimi = yield* openOptions({ recorded: { tool: "kimi-code", nativeSession: own } });
+      yield* kimi.play.expect(Locator.text("Kimi Code session ID")).toExist();
+      yield* kimi.play.expect(Locator.text(own)).toExist();
+
+      for (const tool of ["zcode", "kimi-code"] as const) {
+        const { play } = yield* openOptions({ recorded: { tool, nativeSession: made } });
+        yield* play.expect(Locator.text("FleetFrog session ID")).toExist();
+        assert.equal(play.root.query(Locator.text(made)), undefined);
+        assert.equal(play.root.query(Locator.text(`${agentNames[tool]} session ID`)), undefined);
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a subagent follows the session that started it, and can only be moved while that one is missing",

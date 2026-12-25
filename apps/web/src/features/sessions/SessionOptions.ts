@@ -25,6 +25,10 @@ import { projectTitleById } from "../projects/projectLabels.ts";
 import { repositoriesWithoutProject } from "../projects/repositoriesWithoutProject.ts";
 
 const Session = SessionOutline.fields.session;
+
+const versionOf = (uuid: string) => uuid.charAt(14);
+const isMadeByFleetFrog = (nativeSession: string) => versionOf(nativeSession) === "8";
+
 const Change = Schema.Literals(["Move", "Delete"]);
 
 const Message = UiSchema.TaggedEnum({
@@ -273,16 +277,14 @@ export const SessionOptions = Html.component({
       const facts = [
         ...(folder === null ? [] : [{ label: "Folder", value: folder }]),
         { label: "FleetFrog session ID", value: id },
-        ...(nativeSession !== String(id)
-          ? [
+        ...(nativeSession === String(id) || isMadeByFleetFrog(nativeSession)
+          ? []
+          : [
               {
-                label: ["deepseek", "pi", "opencode", "kimi-code"].includes(tool)
-                  ? `${agentNames[tool]} recording key`
-                  : `${agentNames[tool]} session ID`,
+                label: `${agentNames[tool]} session ID`,
                 value: tool === "grok-build" ? `agent-${nativeSession}` : nativeSession,
               },
-            ]
-          : []),
+            ]),
       ];
 
       const dialog = (

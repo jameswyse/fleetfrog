@@ -6,7 +6,7 @@ What DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCod
 
 The [sample session](../../apps/agent/tests/fixtures/deepseek.jsonl) came from the JSONL writer in dsh 0.3.0-rc.4, with invented events. That version uses version 4 of the [JSONL session store](https://github.com/deepseek-ai/deepseek-harness). Under `$DSH_HOME`, normally `~/.dsh`, the files are `sessions/<folder>/<encoded-id>/session.v4.jsonl.zstd`. The writer appends checksummed Zstandard frames. With compression disabled it writes `session.v4.jsonl`. A format upgrade can leave earlier generations alongside the current one. Read only the supported generation. The separate SQLite backend has a different format.
 
-The recording key keeps a bare lowercase UUID. Other IDs retain their case when hashed. Headless sessions, browser sessions and forks can instead have a `session-<uuid>` ID. The SDK accepts other strings. To fit the wire format without disclosing a custom name, the agent hashes `fleetfrog:dsh:` and the writer's encoded directory name with SHA-256. It uses the first 16 bytes with UUID version 8 and variant bits `10`. The same mapping applies to parent links. Use the original ID to resume in dsh.
+The recording key keeps a bare lowercase UUID. Other IDs retain their case when hashed. Headless sessions, browser sessions and forks can instead have a `session-<uuid>` ID. The SDK accepts other strings. To fit the wire format without disclosing a custom name, the agent hashes `fleetfrog:dsh:` and the writer's encoded directory name with SHA-256. It uses the first 16 bytes with UUID version 8 and variant bits `10`. The same mapping applies to parent links. The app shows an agent's session ID only when the recording key isn't version 8, because a hash can't be used to resume a session.
 
 If a crash leaves the last compressed frame incomplete, FleetFrog waits for the file to change before trying again. Earlier frames in that file can stay uncollected until dsh repairs it on resume.
 
@@ -65,7 +65,7 @@ The [sample session](../../apps/agent/tests/fixtures/activity/pi.jsonl) came fro
 
 Each session is one file, `sessions/--<folder>--/<time>_<id>.jsonl` under `$PI_CODING_AGENT_DIR`, normally `~/.pi/agent`. When `PI_CODING_AGENT_SESSION_DIR` is set, the files go straight into that folder. The agent finds it only if its own environment has the variable. It doesn't read the folder from Pi's settings or from `--session-dir`.
 
-Pi looks an ID up only in the current folder, so two sessions can have the same one when someone uses `--session-id`. The agent identifies a session by a UUID made from a hash of `fleetfrog:pi:` and the file's name without `.jsonl`, so the app shows a recording key instead of Pi's ID, as it does for DeepSeek. An imported session keeps the name of the file it came from, so the name can be anything.
+Pi looks an ID up only in the current folder, so two sessions can have the same one when someone uses `--session-id`. The agent identifies a session by a UUID made from a hash of `fleetfrog:pi:` and the file's name without `.jsonl`, so the app doesn't show an ID for Pi. An imported session keeps the name of the file it came from, so the name can be anything.
 
 The first row has the version, ID, time and working folder. Every other row is an entry with an eight-character ID, its parent's ID and a time. Entry IDs are too short to identify anything alone, so FleetFrog always joins one with its time.
 
@@ -102,7 +102,7 @@ Never select anything else, copy the file or put a row in an error. Reasoning st
 
 A session's `event_sequence` number stands in for a file's size, so the agent reads messages only when it changes. OpenCode edits a reply in place until its tools finish. The agent waits for the last reply to finish, or for the session to be quiet for 10 minutes.
 
-The app shows a recording key instead of OpenCode's ID, as it does for DeepSeek. The key is a UUID made from a hash of `fleetfrog:opencode:` and the ID. A subagent is a session of its own that names its parent.
+FleetFrog's recording key is a UUID made from a hash of `fleetfrog:opencode:` and the ID, so the app doesn't show OpenCode's ID. A subagent is a session of its own that names its parent.
 
 Left out are reasoning, data that OpenCode replays to a provider, images and attachments. Text that OpenCode or a skill added appears as setup text. A command someone ran with `!` appears once they send another prompt, because that's when OpenCode adds it to the conversation.
 
@@ -129,7 +129,7 @@ Each session is a folder, `sessions/<workspace>/<session>` under `$KIMI_CODE_HOM
 
 `~/.kimi-code/credentials` holds sign-ins, and a session's `tasks` folder holds the output of its background commands. The agent opens neither.
 
-A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the app shows a recording key, as it does for DeepSeek. The key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID.
+A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the recording key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID, and the app doesn't show an ID.
 
 The first row of a log has the format's version, and every other row has a type and usually a time. FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. Text that Kimi Code added, such as a reminder, a finished background task or a skill's instructions, appears as setup text. So does the text of a skill or plugin command, after a prompt with the command as the person typed it. Reasoning, images, system prompts and the notes that Kimi Code adds to a tool's result for the model are left out.
 
