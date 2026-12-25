@@ -44,7 +44,7 @@ pnpm build --filter=@fleetfrog/web --filter=@fleetfrog/hub --filter=@fleetfrog/a
   printf '%s\n' 1/3 2/3 3/3 | xargs -P 3 -n 1 pnpm test:e2e:deterministic --shard
 ```
 
-Tests run with one worker per job. Most share a sandbox with `FLEETFROG_AUTH_MODE=none`, so they don't sign in. Each test that needs an account starts its own fleet and sets up an owner in the browser with a code from `fleetfrog-hub set-up-code` before pairing the agents. Keep retries disabled. Use the wrapper commands above to start each run with fresh fixtures.
+Each shard starts one PostgreSQL container before Chromium opens. Starting an owner fleet then leaves Docker's network interfaces alone. Tests run with one worker per job. Most share a sandbox with `FLEETFROG_AUTH_MODE=none`, so they don't sign in. Each test that needs an account starts its own fleet with a fresh database on that server and sets up an owner in the browser with a code from `fleetfrog-hub set-up-code` before pairing the agents. Keep retries disabled. Use the wrapper commands above to start each run with fresh fixtures.
 
 Recorded agent actions can replay without model calls. Use `--no-cache` for fresh model decisions or `--strict-cache` to reject cache misses. Stale recordings can fall back to the model and consume subscription usage.
 
