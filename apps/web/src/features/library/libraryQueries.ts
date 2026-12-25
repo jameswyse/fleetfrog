@@ -19,6 +19,7 @@ import {
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { SearchText } from "../sessions/sessionQueries.ts";
+import { ReadDocument } from "./preview/markdown/ReadDocument.ts";
 import { OpenPage } from "./preview/page/OpenPage.ts";
 import { ReadText } from "./preview/ReadText.ts";
 
@@ -178,6 +179,7 @@ export const refreshItem = Command.make("Library/refreshItem", {}, () =>
     ReadNeighbours.invalidate(),
     ReadStatus.invalidate(),
     ReadText.invalidate(),
+    ReadDocument.invalidate(),
     OpenPage.invalidate(),
   ]).pipe(Effect.as(Component.noop)),
 );
