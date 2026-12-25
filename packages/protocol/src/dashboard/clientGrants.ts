@@ -24,6 +24,7 @@ export const ClientGrant = Schema.Struct({
   projects: ProjectSelection,
   historyRead: Schema.Boolean,
   signedIn: Schema.NullOr(Schema.Struct({ through: Schema.String, at: Schema.String })),
+  lastUsedAt: Schema.NullOr(Schema.DateTimeUtcFromString),
 });
 export type ClientGrant = typeof ClientGrant.Type;
 

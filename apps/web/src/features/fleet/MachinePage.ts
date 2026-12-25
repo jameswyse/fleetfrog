@@ -17,6 +17,7 @@ import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
 import { MachineDisks } from "./MachineDisks.ts";
+import { MachineDiskUse } from "./MachineDiskUse.ts";
 import { MachineFacts, sectionTitle } from "./MachineFacts.ts";
 import { MachineFeatures } from "./MachineFeatures.ts";
 import { MachineHeader } from "./MachineHeader.ts";
@@ -53,9 +54,9 @@ export const MachinePage = Html.component({
           ({ id }) => id === route.params.machineId,
         );
 
-        return machine && shownTab(machine, route.search.tab) === "repos"
-          ? repositoryQuery.args()
-          : undefined;
+        const tab = machine && shownTab(machine, route.search.tab);
+
+        return tab === "repos" || tab === "disk" ? repositoryQuery.args() : undefined;
       },
     },
   },
@@ -123,6 +124,11 @@ export const MachinePage = Html.component({
         details === null
           ? waitingForHub(h, h.queries.details, "pane")
           : MachineRepositories(h, { fleet: details.fleet, machine }),
+      ],
+      disk: () => [
+        details === null
+          ? waitingForHub(h, h.queries.details, "pane")
+          : MachineDiskUse(h, { key: "disk-use", props: { fleet: details.fleet, machine } }),
       ],
       settings: () => [
         MachineConfiguration(h, {

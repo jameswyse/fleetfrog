@@ -6,7 +6,7 @@ import { Autocomplete } from "effect/ui/kit";
 import { MessagesSquare, Search } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { fleetQuery, currentFleet } from "#/rpc/fleetQuery.ts";
+import { fleetQuery, currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -83,6 +83,11 @@ function visitedIds(visits: ReadonlyArray<string>) {
   };
 }
 
+const isRepository = (key: string) =>
+  AppRoute.parse(key).pipe(
+    Option.exists((route) => route._tag === "Repositories" && route.search.repo !== undefined),
+  );
+
 function newestOf<Named>(
   key: (named: Named) => string,
   newer: ReadonlyArray<Named>,
@@ -126,17 +131,19 @@ interface Sources {
   readonly names: FoundNames;
   readonly queries: {
     readonly hub: Parameters<typeof currentFleet>[0];
+    readonly details: Parameters<typeof currentFleet>[0];
     readonly preferences: AsyncResult.AsyncResult<{ readonly blurPersonal: boolean }>;
     readonly projects: Parameters<typeof loadedValue<Snapshot | null, Denied>>[0];
   };
 }
 
 function placesFrom({ props: { access, dark }, names, queries }: Sources) {
-  const { hub, preferences, projects } = queries;
+  const { hub, details, preferences, projects } = queries;
 
   return knownPlaces({
     access,
     fleet: currentFleet(hub),
+    repositories: currentFleet(details)?.repositories ?? [],
     projects: loadedValue(projects),
     names,
     dark,
@@ -163,6 +170,12 @@ export const PaletteSearch = Html.component({
   events: Events,
   queries: {
     hub: { ...fleetQuery, onChange: () => Message.Refreshed() },
+    details: {
+      ...repositoryQuery,
+      args: ({ props: { visits }, model: { text } }) =>
+        trimmed(text) !== "" || visits.some(isRepository) ? repositoryQuery.args() : undefined,
+      onChange: () => Message.Refreshed(),
+    },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     projects: {
       query: LiveProjects,
@@ -247,13 +260,14 @@ export const PaletteSearch = Html.component({
     },
     view: (h, { text, shown, names }) => {
       const { owner, here, visits } = h.props;
-      const { hub, projects, visited, found } = h.queries;
+      const { hub, details, projects, visited, found } = h.queries;
       const typed = trimmed(text);
       const places = placesFrom({ props: h.props, names, queries: h.queries });
       const byKey = new Map(places.map((place) => [place.key, place]));
 
       const loading = {
         fleet: currentFleet(hub) === null,
+        repositories: currentFleet(details) === null,
         projects: owner !== null && AsyncResult.isInitial(projects),
         names: owner !== null && AsyncResult.isInitial(visited),
       };
@@ -268,7 +282,8 @@ export const PaletteSearch = Html.component({
       const answered =
         failed || (AsyncResult.isSuccess(found) && trimmed(found.value.text) === typed);
 
-      const searching = owner !== null && lengthOf(text) >= shortestHubSearch && !answered;
+      const awaitsNames = owner !== null && lengthOf(text) >= shortestHubSearch && !answered;
+      const searching = awaitsNames || (typed !== "" && loading.repositories);
       const offersSaid = owner !== null && typed !== "";
       const keys = [...rows.map(({ key }) => key), ...(offersSaid ? [saidKey] : [])];
 

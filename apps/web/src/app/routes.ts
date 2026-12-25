@@ -102,7 +102,7 @@ const shownRepository = {
   path: Schema.optionalKey(Schema.String),
 };
 
-export const MachineTab = Schema.Literals(["repos", "settings"]);
+export const MachineTab = Schema.Literals(["repos", "disk", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
 export const SessionOrigin = Schema.Struct({

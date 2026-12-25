@@ -1,0 +1,64 @@
+import { Schema } from "effect";
+
+import { Amount } from "./count.ts";
+import { Disk } from "./disk.ts";
+import { ReportedList, ReportedText } from "./reported.ts";
+
+export const DiskUseKind = Schema.Literals([
+  "repositories",
+  "rebuildable",
+  "sessions",
+  "containers",
+  "package-caches",
+  "trash",
+  "archive",
+]);
+export type DiskUseKind = typeof DiskUseKind.Type;
+
+export const DiskUsePart = Schema.Struct({ name: ReportedText, bytes: Amount });
+export type DiskUsePart = typeof DiskUsePart.Type;
+
+export const DiskUseGroup = Schema.Struct({
+  kind: DiskUseKind,
+  bytes: Amount,
+  incomplete: Schema.Boolean,
+  parts: ReportedList(DiskUsePart),
+});
+export type DiskUseGroup = typeof DiskUseGroup.Type;
+
+export const CheckoutDiskUse = Schema.Struct({
+  path: ReportedText,
+  bytes: Amount,
+  rebuildableBytes: Amount,
+  changedAt: Schema.NullOr(Schema.DateTimeUtc),
+  incomplete: Schema.Boolean,
+});
+export type CheckoutDiskUse = typeof CheckoutDiskUse.Type;
+
+export const DiskUse = Schema.Struct({
+  measuredAt: Schema.DateTimeUtc,
+  disk: Disk,
+  sharesBlocks: Schema.Boolean,
+  groups: ReportedList(DiskUseGroup),
+  checkouts: ReportedList(CheckoutDiskUse),
+});
+export type DiskUse = typeof DiskUse.Type;
+
+export const DiskUseResult = Schema.TaggedUnion({
+  Measured: { use: DiskUse },
+  Failed: { message: ReportedText },
+});
+export type DiskUseResult = typeof DiskUseResult.Type;
+
+export const DiskMeasurement = Schema.TaggedUnion({
+  Idle: {},
+  Measuring: { startedAt: Schema.DateTimeUtc },
+  Failed: { message: Schema.String },
+});
+export type DiskMeasurement = typeof DiskMeasurement.Type;
+
+export const DiskUseState = Schema.Struct({
+  latest: Schema.NullOr(DiskUse),
+  measurement: DiskMeasurement,
+});
+export type DiskUseState = typeof DiskUseState.Type;
