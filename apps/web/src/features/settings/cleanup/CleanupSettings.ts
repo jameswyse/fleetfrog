@@ -1,14 +1,14 @@
-import { Effect, Equal, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 import { X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
-import { Hub } from "#/rpc/Hub.ts";
+import { currentFleet, fleetQuery, patchFleet } from "#/rpc/fleetQuery.ts";
+import { Hub, HubRequestError } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { listEntry } from "#/ui/listEntry.ts";
-import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -35,95 +35,71 @@ export const BranchMessage = UiSchema.TaggedEnum({
   ChangedDraft: { value: Schema.String },
   SubmittedBranch: {},
   RemovedBranch: { branch: Schema.String },
-  ReceivedBranches: {},
   FinishedSaving: { state: SaveState },
 });
 
 class SaveBranches extends Command.Service<SaveBranches>()("web/SaveBranches", {
   args: CleanupChange.fields,
-  success: BranchMessage,
+  success: Schema.Void,
+  error: HubRequestError,
+  optimistic: (change) => [
+    patchFleet((fleet) => ({
+      ...fleet,
+      cleanup: { ignoredBranches: updateIgnoredBranches(fleet.cleanup.ignoredBranches, change) },
+    })),
+  ],
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) => (change) =>
-        save(hub.write((client) => client.UpdateCleanup({ change }))).pipe(
-          Effect.map((state) => BranchMessage.FinishedSaving({ state })),
-        ),
-    ),
+    Effect.map(Hub, (hub) => (change) => hub.write((client) => client.UpdateCleanup({ change }))),
   );
 }
 
+const saveBranch = (change: CleanupChange) =>
+  SaveBranches.make(change).pipe(finishSaving(BranchMessage.FinishedSaving));
+
 export const IgnoredBranches = Html.component({
   name: "IgnoredBranches",
-  props: Schema.Struct({ receivedAt: Schema.DateTimeUtc, saved: Branches }),
+  props: Schema.Struct({ branches: Branches }),
   model: Schema.Struct({
     draft: Schema.String,
     problem: Schema.NullOr(Schema.String),
-    submitted: Schema.Array(CleanupChange),
     state: SaveState,
   }),
   message: BranchMessage,
 })
   .make({
-    init: () => ({ draft: "", problem: null, submitted: [], state: SaveState.Idle() }),
-    onPropsChange: (props, previous) =>
-      Equal.equals(props.saved, previous.saved) ? undefined : BranchMessage.ReceivedBranches(),
+    init: () => ({ draft: "", problem: null, state: SaveState.Idle() }),
     update: {
       ChangedDraft: ($, { value }) => $.evolve({ draft: value, problem: null }),
-      ReceivedBranches: ($) => {
-        const pending = $.model.state._tag === "Saving" ? $.model.submitted.at(-1) : undefined;
-
-        return $.evolve({
-          submitted:
-            pending && $.props.saved.includes(pending.branch) !== pending.ignored ? [pending] : [],
-        });
-      },
       SubmittedBranch: ($) => {
         if ($.model.state._tag === "Saving") {
           return $.model;
         }
 
         const name = $.model.draft.trim();
-        const branches = $.model.submitted.reduce(updateIgnoredBranches, $.props.saved);
-        const problem = additionProblem(name, branches);
+        const problem = additionProblem(name, $.props.branches);
 
         if (problem !== null) {
           return $.evolve({ problem }).run(HtmlCommand.focus(input, () => Component.noop));
         }
 
-        const pending = { branch: name, ignored: true };
-
-        return $.evolve({
-          submitted: [...$.model.submitted, pending],
-          draft: "",
-          problem: null,
-          state: SaveState.Saving(),
-        }).run(SaveBranches.make(pending));
+        return $.evolve({ draft: "", problem: null, state: SaveState.Saving() }).run(
+          saveBranch({ branch: name, ignored: true }),
+        );
       },
       RemovedBranch: ($, { branch }) => {
         if ($.model.state._tag === "Saving") {
           return $.model;
         }
 
-        const pending = { branch, ignored: false };
-
-        return $.evolve({
-          submitted: [...$.model.submitted, pending],
-          state: SaveState.Saving(),
-          problem: null,
-        })
-          .run(SaveBranches.make(pending))
+        return $.evolve({ state: SaveState.Saving(), problem: null })
+          .run(saveBranch({ branch, ignored: false }))
           .run(HtmlCommand.focus(input, () => Component.noop));
       },
-      FinishedSaving: ($, { state }) =>
-        $.evolve({
-          state,
-          submitted: state._tag === "Failed" ? $.model.submitted.slice(0, -1) : $.model.submitted,
-        }),
+      FinishedSaving: ($, { state }) => $.evolve({ state }),
     },
     view: (h, model) => {
-      const branches = model.submitted.reduce(updateIgnoredBranches, h.props.saved);
+      const { branches } = h.props;
       const saving = model.state._tag === "Saving";
 
       return SettingsSection(h, {
@@ -191,19 +167,16 @@ export const CleanupSettings = Html.component({
   init: () => null,
   update: () => null,
   view: (h) => {
-    const snapshot = currentSnapshot(h.queries.fleet);
+    const fleet = currentFleet(h.queries.fleet);
 
     return SidebarPage(h, {
       title: "Cleanup",
       content: [
-        snapshot === null
+        fleet === null
           ? waitingForHub(h, h.queries.fleet, "settings")
           : IgnoredBranches(h, {
               key: "branches",
-              props: {
-                receivedAt: snapshot.receivedAt,
-                saved: snapshot.fleet.cleanup.ignoredBranches,
-              },
+              props: { branches: fleet.cleanup.ignoredBranches },
             }),
       ],
     });
