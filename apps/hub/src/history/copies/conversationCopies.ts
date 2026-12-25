@@ -52,10 +52,24 @@ export function hasLaterCopy(
   ))`;
 }
 
+function shownAs(sql: Sql, reader: HistoryReader, session: string) {
+  return sql`coalesce(${latestCopy(sql, reader, session)},${sql(session)}.session)`;
+}
+
+export function sharesConversation(
+  sql: Sql,
+  reader: HistoryReader,
+  { member, session }: { readonly member: string; readonly session: string },
+) {
+  const latest = shownAs(sql, reader, session);
+
+  return sql`(${sql(member)}.session=${latest} or ${sql(member)}.copy_of=${latest})`;
+}
+
 export function conversationSessions(sql: Sql, reader: HistoryReader, session: string) {
   return sql`array(
     select member.session
-    from (select coalesce(${latestCopy(sql, reader, session)},${sql(session)}.session) as latest) shown
+    from (select ${shownAs(sql, reader, session)} as latest) shown
     join retained_history_sessions member
       on member.session=shown.latest or member.copy_of=shown.latest
     where ${readableBy(sql, reader, "member")}

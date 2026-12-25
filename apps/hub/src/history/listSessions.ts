@@ -16,6 +16,7 @@ import {
   isEarlierCopy,
   latestCopy,
   noLaterCopyMatches,
+  sharesConversation,
 } from "./copies/conversationCopies.ts";
 import { findEdits } from "./edits/findEdits.ts";
 import { findSteps } from "./edits/findSteps.ts";
@@ -180,7 +181,8 @@ const beneath = Effect.fnUntraced(function* (
     and not ${hasNewerCopy(sql, reader, input, "p")}`;
 
   return sql`and not exists(select 1 from retained_history_sessions k
-      join retained_history_sessions p on p.session=any(${conversationSessions(sql, reader, "k")})
+      join retained_history_sessions p
+        on ${sharesConversation(sql, reader, { member: "p", session: "k" })}
       where k.session=${starter} and ${readableBy(sql, reader, "k")} and ${listed})`;
 });
 
