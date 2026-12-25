@@ -86,7 +86,7 @@ test(
         assert(request.parentSpanId);
 
         const children = spans.filter((span) => span.parentSpanId === request.spanId);
-        const steps = ["DashboardSessions.viewer", "MachineStore.find"];
+        const steps = ["DashboardSessions.viewer", "MachineStore.findForChange"];
 
         if (request.status.code === 0) {
           steps.push("MachineStore.rename", "AuditLog.record");
@@ -95,7 +95,7 @@ test(
         assert.deepEqual(children.map((span) => span.name).toSorted(), steps.toSorted());
         assert(children.every((span) => span.traceId === traceId));
         assert.equal(
-          children.find((span) => span.name === "MachineStore.find")?.status.code,
+          children.find((span) => span.name === "MachineStore.findForChange")?.status.code,
           request.status.code,
         );
       }

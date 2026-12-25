@@ -121,7 +121,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(rpcStorage),
       RenameMachine: (rename) =>
         Effect.gen(function* () {
-          const before = yield* machines.find(rename.machineId);
+          const before = yield* machines.findForChange(rename.machineId);
 
           yield* machines.rename(rename);
           yield* recordChange({
@@ -146,7 +146,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machines.setGroup(update).pipe(commitMachineChange(), rpcStorage),
       SetMachinePurpose: (update) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(update.machineId);
 
           if (machine.purpose === update.purpose) {
             return;
@@ -161,7 +161,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(), rpcStorage),
       SetMachineLinks: (update) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(update.machineId);
 
           if (Equal.equals(machine.links, update.links)) {
             return;
@@ -176,7 +176,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(), rpcStorage),
       SetMachineFeature: (update) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(update.machineId);
 
           if (machine.features[update.feature] === update.enabled) {
             return;
@@ -198,8 +198,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
       SetDiscoveryRoots: ({ machineId, ...change }) =>
         Effect.gen(function* () {
-          yield* sql`select id from machines where id = ${machineId} for update`;
-          const machine = yield* machines.find(machineId);
+          const machine = yield* machines.findForChange(machineId);
           const roots = changeRoots(machine.discoveryRoots, change);
 
           if (Equal.equals(roots, machine.discoveryRoots)) {
@@ -216,7 +215,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
       SetSessionCollection: (update) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(update.machineId);
 
           if (
             machine.sessionCollection.some(
@@ -304,7 +303,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
           .pipe(Effect.andThen(notices.publish("everyone", ["sessions"])), rpcStorage),
       SetArchiveFolder: ({ machineId, folder }) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(machineId);
+          const machine = yield* machines.findForChange(machineId);
           const trimmed = folder?.trim() ?? null;
 
           if (

@@ -155,6 +155,9 @@ export class MachineStore extends Context.Service<
   {
     readonly all: Effect.Effect<ReadonlyArray<MachineRecord>, StorageError>;
     readonly find: (id: MachineId) => Effect.Effect<MachineRecord, StorageError | MachineNotFound>;
+    readonly findForChange: (
+      id: MachineId,
+    ) => Effect.Effect<MachineRecord, StorageError | MachineNotFound>;
     readonly findIdByTokenHash: (
       tokenHash: string,
     ) => Effect.Effect<Option.Option<MachineId>, StorageError>;
@@ -299,6 +302,19 @@ export class MachineStore extends Context.Service<
           ),
         );
 
+      const findOne = (
+        machineId: MachineId,
+        statement: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>,
+      ) =>
+        statement.pipe(
+          Effect.flatMap(toRecords),
+          Effect.flatMap(([record]) =>
+            record === undefined
+              ? Effect.fail(new MachineNotFound({ machineId }))
+              : Effect.succeed(record),
+          ),
+        );
+
       const updateOne = (
         machineId: MachineId,
         statement: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>,
@@ -311,18 +327,14 @@ export class MachineStore extends Context.Service<
 
       return {
         all: sql`select * from machines order by paired_at`.pipe(Effect.flatMap(toRecords)),
-        find: Effect.fn(
-          "MachineStore.find",
+        find: Effect.fn("MachineStore.find")((machineId) =>
+          findOne(machineId, sql`select * from machines where id = ${machineId}`),
+        ),
+        findForChange: Effect.fn(
+          "MachineStore.findForChange",
           diagnostic("renameStep"),
         )((machineId) =>
-          sql`select * from machines where id = ${machineId}`.pipe(
-            Effect.flatMap(toRecords),
-            Effect.flatMap(([record]) =>
-              record === undefined
-                ? Effect.fail(new MachineNotFound({ machineId }))
-                : Effect.succeed(record),
-            ),
-          ),
+          findOne(machineId, sql`select * from machines where id = ${machineId} for no key update`),
         ),
         findIdByTokenHash: Effect.fn("MachineStore.findIdByTokenHash")((tokenHash) =>
           sql`select id from machines where token_hash = ${tokenHash}`.pipe(
