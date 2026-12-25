@@ -309,7 +309,7 @@ const repeatedLongAgo = Effect.gen(function* () {
   const hub = yield* sessionLibrary;
   const { record, otherProject } = hub;
 
-  yield* record(Array.makeBy(501, () => ({ at: "2026-09-05T00:00:00Z", events: [say("Prune")] })));
+  yield* record(Array.makeBy(1001, () => ({ at: "2026-09-05T00:00:00Z", events: [say("Prune")] })));
 
   const [repeated, rare] = yield* record([
     {
@@ -438,16 +438,29 @@ test(
       ]);
       const reader = { owner: account, projects: "all" } as const;
 
-      const search = Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const clock = yield* secondsEachRead(4);
+      const text = `${"a".repeat(4000)}b`;
 
-        return yield* sql
-          .withTransaction(readSessions(reader, { text: `${"a".repeat(4000)}b` }))
-          .pipe(Effect.provideService(Clock.Clock, clock));
-      }).pipe(Effect.provide(database));
+      const search = (seconds: number) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const clock = yield* secondsEachRead(seconds);
 
-      assert.match(yield* search, { sessions: [], searchedTo: "2026-09-05T00:00:00.000Z" });
+          return yield* sql
+            .withTransaction(readSessions(reader, { text }))
+            .pipe(Effect.provideService(Clock.Clock, clock));
+        }).pipe(Effect.provide(database));
+
+      assert.match(yield* search(4), { sessions: [], searchedTo: "2026-09-05T00:00:00.000Z" });
+
+      const [match] = yield* record([{ at: "2026-09-04T00:00:00Z", events: [say(text)] }]);
+      yield* record(
+        Array.makeBy(810, () => ({ at: "2026-09-03T00:00:00Z", events: [say("Prune")] })),
+      );
+
+      assert.match(yield* search(2), {
+        sessions: [{ session: match }],
+        searchedTo: "2026-09-03T00:00:00.000Z",
+      });
     }),
   ),
 );
@@ -509,7 +522,9 @@ test(
   "a limited reader sees no session, count or snippet from another project",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, repeated, rare, project, otherProject, limitReader } = yield* repeatedLongAgo;
+      const { reader, record, repeated, rare, project, otherProject, limitReader } =
+        yield* repeatedLongAgo;
+
       const { client } = reader;
       yield* limitReader([project]);
 
@@ -518,10 +533,24 @@ test(
         before: null,
       });
       assert.match(yield* client("SessionCounts", { text: "valve" }), [{ project, sessions: 1 }]);
-      assert.match(yield* client("SessionCounts", {}), [{ project, sessions: 502 }]);
+      assert.match(yield* client("SessionCounts", {}), [{ project, sessions: 1002 }]);
       assert.equal(
         (yield* Effect.flip(client("Sessions", { projects: [project, otherProject] })))._tag,
         "Denied",
+      );
+
+      const [, previous] = yield* record([
+        { at: "2026-09-08T00:00:00Z", events: [say("Valve"), say("Valve")] },
+        { at: "2026-09-07T00:00:00Z", events: [say("Valve")] },
+      ]);
+
+      assert.match(
+        yield* client("Search", {
+          text: "valve",
+          limit: 1,
+          before: `2026-09-07T00:00:00.000Z/${previous}/1`,
+        }),
+        { hits: [{ session: rare, ordinal: 2 }], before: null },
       );
 
       const denials = yield* Effect.all([
