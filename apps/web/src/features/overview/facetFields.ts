@@ -155,14 +155,14 @@ export function textFacet<M>(
     readonly id: string;
     readonly legend: string;
     readonly example: string;
-    readonly pattern: string;
-    readonly hint: string;
-    readonly value: string | undefined;
-    readonly onChange: (value: string) => M;
+    readonly value: string;
+    readonly error: string | null;
+    readonly onType: (value: string) => M;
+    readonly onEnter: (value: string) => M;
   },
 ) {
-  const { id, legend, example, pattern, hint, value = "", onChange } = options;
-  const hintId = `${id}-hint`;
+  const { id, legend, example, value, error, onType, onEnter } = options;
+  const errorId = `${id}-error`;
 
   return h.div
     .key(id)
@@ -178,19 +178,20 @@ export function textFacet<M>(
             id,
             type: "text",
             placeholder: example,
-            pattern,
-            "aria-describedby": hintId,
             autocomplete: "off",
             autocapitalize: "off",
             spellcheck: "false",
+            "aria-invalid": error === null ? undefined : "true",
+            "aria-describedby": error === null ? undefined : errorId,
           })
-          .class(fieldInput + " peer user-invalid:border-danger")
+          .class(fieldInput + " aria-invalid:border-danger")
           .value(value)
-          .on("change", (event) => onChange(event.value.trim())),
-        h.p
-          .attrs({ id: hintId, role: "status" })
-          .class("mt-1 hidden text-xs text-danger peer-user-invalid:block")
-          .children(hint),
+          .on("input", (event) => onType(event.value))
+          .on("change", (event) => onEnter(event.value)),
+        h.div
+          .attrs({ id: errorId, role: "status" })
+          .class("text-xs text-danger")
+          .children(error !== null && h.p.class("mt-1").children(error)),
       ),
     );
 }

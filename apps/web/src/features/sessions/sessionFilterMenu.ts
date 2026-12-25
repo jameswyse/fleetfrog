@@ -26,6 +26,19 @@ import type { SessionCounted, SessionPlaces, SessionSearch } from "./sessionsVie
 
 const isFilePath = Schema.is(FilePath);
 
+export const TypedPath = Schema.Struct({
+  typed: Schema.NullOr(Schema.String),
+  refused: Schema.Boolean,
+});
+
+export const noPath: typeof TypedPath.Type = { typed: null, refused: false };
+
+export function editedFilter(typed: string): Pick<FacetPatch, "edited"> | null {
+  const edited = typed.trim();
+
+  return edited === "" ? { edited: undefined } : isFilePath(edited) ? { edited } : null;
+}
+
 const longestPath = 3;
 
 function endOf(path: string) {
@@ -71,13 +84,17 @@ export function sessionFilterMenu<M>(
     readonly counts: SessionCounted;
     readonly open: boolean;
     readonly find: string;
+    readonly path: typeof TypedPath.Type;
     readonly triggerRef: Renderer.Ref<HTMLButtonElement>;
     readonly onOpenChange: (open: boolean) => M;
     readonly onFind: (find: string) => M;
+    readonly onTypePath: (path: string) => M;
+    readonly onEnterPath: (path: string) => M;
     readonly onChange: (patch: FacetPatch) => M;
   },
 ) {
-  const { search, counts, open, find, triggerRef, onOpenChange, onFind, onChange } = options;
+  const { search, counts, open, find, path, triggerRef } = options;
+  const { onOpenChange, onFind, onTypePath, onEnterPath, onChange } = options;
 
   return FilterMenu(h, {
     active: filterCount(search),
@@ -111,11 +128,10 @@ export function sessionFilterMenu<M>(
         id: "sessions-edited",
         legend: "Edited file",
         example: "src/index.ts",
-        pattern: String.raw`.*[^\/\s]\s*`,
-        hint: "Enter a file name, or a path that ends with one.",
-        value: search.edited,
-        onChange: (path) =>
-          onChange(path === "" ? { edited: undefined } : isFilePath(path) ? { edited: path } : {}),
+        value: path.typed ?? search.edited ?? "",
+        error: path.refused ? "Enter a file name, or a path that ends with one." : null,
+        onType: onTypePath,
+        onEnter: onEnterPath,
       }),
       dateFacet(h, { id: "sessions-period", legend: "Active", dates: search, onChange }),
     ],

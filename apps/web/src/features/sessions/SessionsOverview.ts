@@ -40,10 +40,13 @@ import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import {
   activeFacets,
+  editedFilter,
   FacetPatch,
   noFacets,
+  noPath,
   sessionFilterMenu,
   SessionsPatch,
+  TypedPath,
 } from "./sessionFilterMenu.ts";
 import {
   countArgs,
@@ -89,6 +92,8 @@ const Message = UiSchema.TaggedEnum({
   Filtered: { patch: FacetPatch },
   RemovedFilter: { patch: FacetPatch },
   FoundProject: { find: Schema.String },
+  TypedFile: { path: Schema.String },
+  EnteredFile: { path: Schema.String },
   ShowedAll: {},
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
   ChangedView: { view: SessionsView },
@@ -152,6 +157,7 @@ export const SessionsOverview = Html.component({
     folded: Schema.Boolean,
     opened: OpenedSessions,
     find: Schema.String,
+    path: TypedPath,
     refused: Schema.Boolean,
     refined: Schema.Boolean,
     held: Schema.NullOr(HeldRows),
@@ -185,6 +191,7 @@ export const SessionsOverview = Html.component({
       folded: false,
       opened: [],
       find: "",
+      path: noPath,
       refused: false,
       refined: false,
       held: null,
@@ -199,10 +206,18 @@ export const SessionsOverview = Html.component({
       RequestedSearch: ($) =>
         $.run(focusSearch).run(HtmlCommand.select(searchRef, () => Component.noop)),
       ClearedSearch: ($) => $.emit(Events.Searched({ text: noText })).run(focusSearch),
-      Filtered: ($, { patch }) => $.emit(narrowTo(patch)),
+      Filtered: ($, { patch }) => $.evolve({ path: noPath }).emit(narrowTo(patch)),
       RemovedFilter: ($, { patch }) =>
         $.emit(narrowTo(patch)).run(HtmlCommand.focus(filterButton, () => Component.noop)),
       FoundProject: ($, { find }) => $.evolve({ find }),
+      TypedFile: ($, { path }) => $.evolve({ path: { typed: path, refused: false } }),
+      EnteredFile: ($, { path }) => {
+        const patch = editedFilter(path);
+
+        return patch === null
+          ? $.evolve({ path: { typed: path, refused: true } })
+          : $.evolve({ path: noPath }).emit(narrowTo(patch));
+      },
       ShowedAll: ($) =>
         $.emit(Events.Searched({ text: noText }))
           .emit(narrowTo({ group: undefined, ...noFacets }))
@@ -211,6 +226,7 @@ export const SessionsOverview = Html.component({
         $.evolve({
           menu: (current) => (open ? menu : current === menu ? null : current),
           find: "",
+          path: noPath,
         }),
       ChangedView: ($, { view }) =>
         $.run(
@@ -253,7 +269,7 @@ export const SessionsOverview = Html.component({
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
       HtmlSubscription.onVisibility((visible) => (visible ? Message.Returned() : undefined)),
     ],
-    view: (h, { menu, folded, opened, find, refused, refined, held }) => {
+    view: (h, { menu, folded, opened, find, path, refused, refined, held }) => {
       const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -372,10 +388,13 @@ export const SessionsOverview = Html.component({
               search,
               counts: counted,
               find,
+              path,
               triggerRef: filterButton,
               open: menu === "filter",
               onOpenChange: toggleMenu("filter"),
               onFind: (value) => Message.FoundProject({ find: value }),
+              onTypePath: (value) => Message.TypedFile({ path: value }),
+              onEnterPath: (value) => Message.EnteredFile({ path: value }),
               onChange: (patch) => Message.Filtered({ patch }),
             }),
           },

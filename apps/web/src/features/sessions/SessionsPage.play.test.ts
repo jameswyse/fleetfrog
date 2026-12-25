@@ -159,7 +159,12 @@ test(
       yield* play.expect(link(/Print a lid/)).toBeAbsent();
       assert.match(filtersAsked(hub.requests).at(-1), { edited: "src/valve.ts" });
 
+      yield* play.type(field, "src/");
+      assert.equal(HtmlLocator.value(play.root.get(field)), "src/");
       yield* play.change(field, { value: "src/" });
+      yield* play
+        .expect(Locator.text("Enter a file name, or a path that ends with one."))
+        .toExist();
       yield* play.expect(button(/^Remove filter: Edited/)).toExist();
       yield* play.change(field, { value: "" });
       yield* play.expect(link(/Print a lid/)).toExist();
