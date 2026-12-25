@@ -78,6 +78,7 @@ import { emptyTrash } from "./9001_emptyTrash.ts";
 
 export const migrations = {
   "9000_automation": automation,
+  "9001_emptyTrash": emptyTrash,
   "0001_initial": initial,
   "0002_projects": projects,
   "0003_history": history,
@@ -153,6 +154,4 @@ export const migrations = {
   "0074_exeDevConnection": exeDevConnection,
   "0075_eventPositions": eventPositions,
   "0076_flyConnection": flyConnection,
-  "9000_automation": automation,
-  "9001_emptyTrash": emptyTrash,
 };
