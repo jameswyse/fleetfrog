@@ -23,6 +23,26 @@ export function keepLoaded<A, E extends Failable>(
   });
 }
 
+export const withPrevious = <A, E extends Failable>(
+  result: AsyncResult.AsyncResult<A, E>,
+  previous: A | null,
+): AsyncResult.AsyncResult<A, E> => {
+  if (previous === null) {
+    return result;
+  }
+
+  if (AsyncResult.isInitial(result)) {
+    return AsyncResult.success(previous, { waiting: result.waiting });
+  }
+
+  return AsyncResult.isFailure(result) && Option.isNone(result.previousSuccess)
+    ? AsyncResult.failure(result.cause, {
+        previousSuccess: Option.some(AsyncResult.success(previous)),
+        waiting: result.waiting,
+      })
+    : result;
+};
+
 export function keepLoadedPages<
   A extends { readonly pages: ReadonlyArray<unknown>; readonly more: Query.More<E> },
   E extends Failable,

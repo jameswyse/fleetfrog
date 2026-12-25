@@ -6,8 +6,6 @@ import { FileX } from "lucide";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
-import { addressUnder } from "@fleetfrog/protocol/library/libraryItem";
-import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
 import { DocumentHeading } from "../../markdown/documentHeadings.ts";
 import { linkScroller } from "../../markdown/followLinks.ts";
@@ -15,6 +13,7 @@ import { kinds } from "../libraryTypes.ts";
 import { MarkdownPreview } from "./markdown/MarkdownPreview.ts";
 import { MediaPreview } from "./MediaPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
+import { PreviewFile } from "./previewFile.ts";
 import { type PreviewKind, previewKind } from "./previewKind.ts";
 import { previewLoading, previewNotice } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
@@ -34,7 +33,8 @@ const Message = UiSchema.TaggedEnum({
   Failed: {},
   Retried: {},
   Measured: { height: Schema.Finite },
-  ReadHeadings: { source: Schema.String, headings: Schema.Array(DocumentHeading) },
+  ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
+  Changed: { path: Schema.String, marked: Schema.Boolean },
 });
 
 const readingKinds = new Set<PreviewKind>(["markdown", "text", "pdf"]);
@@ -44,12 +44,11 @@ const fileName = (path: string) => path.split("/").at(-1) ?? path;
 export const FileView = Html.component({
   name: "FileView",
   props: Schema.Struct({
-    folder: Schema.String,
     title: Schema.String,
     kind: LibraryKind,
-    file: ShownFile,
+    file: PreviewFile,
     showsSource: Schema.Boolean,
-    files: Schema.Array(ShownFile),
+    files: Schema.Array(PreviewFile),
     place: PreviewPlace,
     pageScrolls: Schema.Boolean,
     wantsPicture: Schema.Boolean,
@@ -66,12 +65,12 @@ export const FileView = Html.component({
     Retried: ($, retried) => $.emit(retried),
     Measured: ($, measured) => $.emit(measured),
     ReadHeadings: ($, read) => $.emit(read),
+    Changed: ($, changed) => $.emit(changed),
   },
   view: (h) => {
-    const { folder, title, kind, file, showsSource, files, place, pageScrolls, wantsPicture } =
-      h.props;
+    const { title, kind, file, showsSource, files, place, pageScrolls, wantsPicture } = h.props;
 
-    const source = addressUnder(folder, file.path);
+    const source = file.address;
     const name = fileName(file.path);
     const advice = previewAdvice[place];
     const opened = previewKind(file);
@@ -160,10 +159,11 @@ export const FileView = Html.component({
           });
         case "markdown":
           return MarkdownPreview(h, {
-            key: source,
-            props: { folder, path: file.path, size: file.size, files, place },
+            key: file.path,
+            props: { file, files, place },
             onEmit: {
-              Read: ({ headings }) => Message.ReadHeadings({ source, headings }),
+              Read: ({ headings }) => Message.ReadHeadings({ path: file.path, headings }),
+              Changed: ({ marked }) => Message.Changed({ path: file.path, marked }),
               OpenedFile: ({ path }) => Message.ChoseFile({ path }),
               Failed: () => Message.Failed(),
               Retried: () => Message.Retried(),
@@ -172,9 +172,10 @@ export const FileView = Html.component({
           });
         case "text":
           return TextPreview(h, {
-            key: source,
-            props: { folder, path: file.path, size: file.size, place },
+            key: file.path,
+            props: { file, place },
             onEmit: {
+              Changed: ({ marked }) => Message.Changed({ path: file.path, marked }),
               Failed: () => Message.Failed(),
               Retried: () => Message.Retried(),
               Measured: ({ height }) => Message.Measured({ height }),
