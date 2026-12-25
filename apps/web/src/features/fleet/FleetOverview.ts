@@ -20,6 +20,7 @@ import {
   FleetView,
   type Preferences,
 } from "@fleetfrog/protocol/domain/preferences";
+import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
 import { overviewFilterMenu, overviewViewMenu } from "../overview/overviewMenus.ts";
@@ -29,7 +30,7 @@ import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/Ov
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
-import { AnsweredBoat } from "../settings/boat/liveBoat.ts";
+import { AnsweredSandboxes } from "../settings/sandboxes/liveSandboxes.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
 import { UpdateAllAgents } from "./AgentUpdate.ts";
@@ -41,10 +42,10 @@ import {
   choicesWithSandboxes,
   describeAwake,
   isActive,
+  listSandboxes,
   sandboxGroup,
   sandboxColumns,
   sandboxesIndex,
-  searchedSandboxes,
 } from "./sandboxGroup.ts";
 
 import type { View } from "effect/ui";
@@ -89,6 +90,8 @@ function savedView(preferences: AsyncResult.AsyncResult<Preferences, unknown>) {
   return AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
 }
 
+const providerList = new Intl.ListFormat("en-AU", { type: "conjunction" });
+
 const usualColumns = 6;
 
 const measuredWidths = [
@@ -124,8 +127,8 @@ export const FleetOverview = Html.component({
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
-    boat: {
-      query: AnsweredBoat,
+    sandboxes: {
+      query: AnsweredSandboxes,
       args: ({ props: { owner } }) => (owner === null ? undefined : {}),
     },
     preferences: { query: CurrentPreferences, args: () => ({}) },
@@ -186,16 +189,16 @@ export const FleetOverview = Html.component({
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
     view: (h, { menu, folded, dialog }) => {
-      const { boat } = h.queries;
+      const { sandboxes } = h.queries;
       const fleet = currentFleet(h.queries.fleet);
-      const readingBoat = h.props.owner !== null && AsyncResult.isInitial(boat);
+      const readingSandboxes = h.props.owner !== null && AsyncResult.isInitial(sandboxes);
 
       const page = h.div.class(
         "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
         clearsAppHeader,
       );
 
-      if (fleet === null || readingBoat) {
+      if (fleet === null || readingSandboxes) {
         return page.children(
           h.div.class("flex justify-end").children(addMachineLink(h)),
           waitingForHub(h, h.queries.fleet, "page"),
@@ -203,11 +206,15 @@ export const FleetOverview = Html.component({
       }
 
       const status =
-        AsyncResult.isSuccess(boat) && boat.value._tag === "Ready" ? boat.value.value : null;
+        AsyncResult.isSuccess(sandboxes) &&
+        sandboxes.value._tag === "Ready" &&
+        sandboxes.value.value.connected.length > 0
+          ? sandboxes.value.value
+          : null;
 
       const active = status !== null && isActive(status) ? status : null;
       const view = savedView(h.queries.preferences);
-      const { awake, ended } = status?.reading ?? { awake: [], ended: [] };
+      const awake = status === null ? 0 : listSandboxes(status).awake.length;
 
       if (fleet.machines.length === 0) {
         return page.children(
@@ -229,8 +236,7 @@ export const FleetOverview = Html.component({
                 key: "sandboxes",
                 props: {
                   status: active,
-                  awake,
-                  ended,
+                  search: "",
                   narrowed: false,
                   columns: sandboxColumns(view.hiddenColumns, machineColumns),
                   compact: view.compact,
@@ -271,7 +277,7 @@ export const FleetOverview = Html.component({
               groups: fleet.groups,
               before: active.before,
               machines: machines.length,
-              awake: awake.length,
+              awake,
             });
 
       const chosenGroup = choices.find(
@@ -286,20 +292,15 @@ export const FleetOverview = Html.component({
 
       const onlySandboxes = selection === sandboxGroup.id;
 
-      const matching = {
-        awake: searchedSandboxes(awake, search),
-        ended: searchedSandboxes(ended, search),
-      };
-
-      const foundSandboxes = matching.awake.length + matching.ended.length;
+      const foundSandboxes = active === null ? 0 : listSandboxes(active, search).total;
 
       const shownSandboxes =
         active !== null &&
         (onlySandboxes || (selection === null && filters.length === 0)) &&
         (search.trim() === "" || foundSandboxes > 0)
           ? {
-              ...matching,
               status: active,
+              search,
               narrowed: narrowed || onlySandboxes,
               columns: sandboxColumns(view.hiddenColumns, offeredColumns),
               compact: view.compact,
@@ -431,8 +432,10 @@ export const FleetOverview = Html.component({
               ? {
                   group: sandboxGroup,
                   before: status.before,
-                  count: describeAwake(awake.length),
-                  source: "From Boat",
+                  count: describeAwake(awake),
+                  source: `From ${providerList.format(
+                    status.connected.map(({ provider }) => sandboxProviderNames[provider]),
+                  )}`,
                 }
               : undefined,
           members: groupedMachines(fleet),
@@ -446,7 +449,7 @@ export const FleetOverview = Html.component({
     Component.provide([
       SavePreference.layer,
       ReadUsage.layer,
-      AnsweredBoat.layer,
+      AnsweredSandboxes.layer,
       machineGroupCommands,
     ]),
   );
