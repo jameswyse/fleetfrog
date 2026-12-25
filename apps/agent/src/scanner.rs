@@ -2,6 +2,7 @@
 //! Passes never overlap.
 
 use std::collections::{HashMap, HashSet};
+use std::convert::Infallible;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -29,9 +30,6 @@ use crate::time::Utc;
 const READ_CONCURRENCY: usize = 4;
 const RECENTLY_CHANGED: Duration = Duration::from_secs(60 * 60);
 
-type TimeUntilNextPass = Duration;
-type Reported = bool;
-
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Refs {
     ReadAgain,
@@ -41,6 +39,12 @@ enum Refs {
 struct KnownRefs {
     fingerprint: Fingerprint,
     refs: Arc<OnceCell<RepositoryRefs>>,
+}
+
+struct Followed {
+    in_use: Vec<CheckoutLocation>,
+    quiet: Vec<CheckoutLocation>,
+    removed_paths: Vec<String>,
 }
 
 struct Sent {
@@ -290,10 +294,16 @@ impl Scanner {
         checkouts
             .into_iter()
             .filter(|checkout| {
-                state
-                    .sent
-                    .get(&checkout.path)
-                    .is_none_or(|sent| sent.content != content_key(checkout))
+                let still_followed = state
+                    .locations
+                    .iter()
+                    .any(|location| location.path == checkout.path);
+
+                still_followed
+                    && state
+                        .sent
+                        .get(&checkout.path)
+                        .is_none_or(|sent| sent.content != content_key(checkout))
             })
             .collect()
     }
@@ -303,16 +313,14 @@ impl Scanner {
         &self,
         checkouts: Vec<Checkout>,
         removed_paths: Vec<String>,
-    ) -> Result<Reported, String> {
+    ) -> Result<(), String> {
         let changed = self.changed_since_sent(checkouts);
 
         if changed.is_empty() && removed_paths.is_empty() {
-            return Ok(false);
+            return Ok(());
         }
 
-        self.report_status(changed, removed_paths).await?;
-
-        Ok(true)
+        self.report_status(changed, removed_paths).await
     }
 
     async fn report_status(
@@ -473,20 +481,15 @@ impl Scanner {
         let known = self.state.lock().unwrap().locations.clone();
         let folders = self.folders.lock().unwrap().clone();
         let started = Instant::now();
-        let searched = tokio::task::spawn_blocking(move || {
+        let (unknown, archive) = tokio::task::spawn_blocking(move || {
             let folders = folders.resolve();
             let unknown = find_unknown_checkouts(&folders, &known);
 
             (unknown, folders.archive)
         })
-        .await;
-
-        self.state.lock().unwrap().searched = Some(Finished::now(started.elapsed()));
-
-        let Ok((unknown, archive)) = searched else {
-            return Vec::new();
-        };
-
+        .await
+        .unwrap_or_default();
+        let cost = started.elapsed();
         let mut arrived: Vec<CheckoutLocation> = Vec::new();
 
         for checkout in unknown {
@@ -521,23 +524,11 @@ impl Scanner {
             arrived.extend(found);
         }
 
-        self.state.lock().unwrap().follow(&arrived);
+        let mut state = self.state.lock().unwrap();
+
+        state.follow(&arrived);
+        state.searched = Some(Finished::now(cost));
         arrived
-    }
-
-    async fn read_in_use(
-        &self,
-        in_use: &[CheckoutLocation],
-        github_maximum_age: Duration,
-    ) -> Vec<Checkout> {
-        let before = child_processor_time();
-        let checkouts = self
-            .read_all(in_use, github_maximum_age, Refs::ReuseUnchanged)
-            .await;
-        let finished = Finished::now(child_processor_time().saturating_sub(before));
-
-        self.state.lock().unwrap().read_in_use = Some(finished);
-        checkouts
     }
 
     fn until_in_use_are_due(&self, interval: Duration) -> Duration {
@@ -562,85 +553,137 @@ impl Scanner {
         searched.map_or(Duration::ZERO, |finished| finished.until_next_search())
     }
 
-    /// Rereads the known checkouts that are due and reports only those that changed or disappeared.
-    /// Archived checkouts are only checked for, since nothing works on them.
-    pub async fn status(&self, schedule: &AgentSchedule) -> Result<TimeUntilNextPass, String> {
-        let _pass = self.pass.lock().await;
+    pub fn until_next_pass(&self, schedule: &AgentSchedule) -> Duration {
         let interval = Duration::from_secs(schedule.status_seconds);
-        let github_maximum_age = Duration::from_secs(schedule.github_seconds);
-        let watched = schedule.dashboard_visible;
-        let arrived: HashSet<String> = if watched && self.until_search_is_due().is_zero() {
-            self.find_arrived_repositories()
-                .await
-                .into_iter()
-                .map(|location| location.path)
-                .collect()
-        } else {
-            HashSet::new()
-        };
-        let (in_use, quiet, mut removed_paths) = {
-            let state = self.state.lock().unwrap();
-            let (present, removed): (Vec<&CheckoutLocation>, Vec<&CheckoutLocation>) = state
-                .locations
-                .iter()
-                .partition(|location| std::path::Path::new(&location.path).exists());
-            let (in_use, quiet): (Vec<CheckoutLocation>, Vec<CheckoutLocation>) = present
-                .into_iter()
-                .filter(|location| location.placement == Placement::Repositories)
-                .cloned()
-                .partition(|location| {
-                    watched && (!state.is_quiet(location) || arrived.contains(&location.path))
-                });
-            let removed_paths: Vec<String> = removed
-                .into_iter()
-                .map(|location| location.path.clone())
-                .collect();
-
-            (in_use, quiet, removed_paths)
-        };
-        let mut reported = false;
-
-        if watched && (!arrived.is_empty() || self.until_in_use_are_due(interval).is_zero()) {
-            let checkouts = self.read_in_use(&in_use, github_maximum_age).await;
-
-            reported = self
-                .report_changed(checkouts, std::mem::take(&mut removed_paths))
-                .await?;
-        }
-
-        if self.until_quiet_are_due(interval).is_zero() {
-            let before = child_processor_time();
-            let mut reading =
-                std::pin::pin!(self.read_all(&quiet, github_maximum_age, Refs::ReuseUnchanged));
-            let checkouts = loop {
-                tokio::select! {
-                    checkouts = &mut reading => break checkouts,
-                    () = tokio::time::sleep(self.until_in_use_are_due(interval)), if watched => {
-                        let checkouts = self.read_in_use(&in_use, github_maximum_age).await;
-
-                        reported |= self.report_changed(checkouts, Vec::new()).await?;
-                    }
-                }
-            };
-            let finished = Finished::now(child_processor_time().saturating_sub(before));
-
-            self.state.lock().unwrap().read_quiet = Some(finished);
-            reported |= self.report_changed(checkouts, removed_paths).await?;
-
-            if !reported {
-                self.report_status(Vec::new(), Vec::new()).await?;
-            }
-        }
-
         let until_quiet = self.until_quiet_are_due(interval);
 
-        Ok(if watched {
+        if schedule.dashboard_visible {
             until_quiet
                 .min(self.until_in_use_are_due(interval))
                 .min(self.until_search_is_due())
         } else {
             until_quiet
-        })
+        }
+    }
+
+    fn followed_checkouts(&self) -> Followed {
+        let state = self.state.lock().unwrap();
+        let (present, removed): (Vec<&CheckoutLocation>, Vec<&CheckoutLocation>) = state
+            .locations
+            .iter()
+            .partition(|location| std::path::Path::new(&location.path).exists());
+        let (quiet, in_use) = present
+            .into_iter()
+            .filter(|location| location.placement == Placement::Repositories)
+            .cloned()
+            .partition(|location| state.is_quiet(location));
+
+        Followed {
+            in_use,
+            quiet,
+            removed_paths: removed
+                .into_iter()
+                .map(|location| location.path.clone())
+                .collect(),
+        }
+    }
+
+    async fn report_arrived(&self, github_maximum_age: Duration) -> Result<(), String> {
+        let mut arrived = self.find_arrived_repositories().await;
+
+        arrived.retain(|location| location.placement == Placement::Repositories);
+
+        let checkouts = self
+            .read_all(&arrived, github_maximum_age, Refs::ReuseUnchanged)
+            .await;
+
+        self.report_changed(checkouts, Vec::new()).await
+    }
+
+    async fn report_in_use(&self, github_maximum_age: Duration) -> Result<(), String> {
+        let followed = self.followed_checkouts();
+        let before = child_processor_time();
+        let checkouts = self
+            .read_all(&followed.in_use, github_maximum_age, Refs::ReuseUnchanged)
+            .await;
+        let finished = Finished::now(child_processor_time().saturating_sub(before));
+
+        self.state.lock().unwrap().read_in_use = Some(finished);
+        self.report_changed(checkouts, followed.removed_paths).await
+    }
+
+    async fn report_quiet(&self, schedule: &AgentSchedule) -> Result<(), String> {
+        let Followed {
+            in_use,
+            mut quiet,
+            removed_paths,
+        } = self.followed_checkouts();
+
+        if !schedule.dashboard_visible {
+            quiet.extend(in_use);
+        }
+
+        let github_maximum_age = Duration::from_secs(schedule.github_seconds);
+        let before = child_processor_time();
+        let checkouts = self
+            .read_all(&quiet, github_maximum_age, Refs::ReuseUnchanged)
+            .await;
+        let finished = Finished::now(child_processor_time().saturating_sub(before));
+
+        self.state.lock().unwrap().read_quiet = Some(finished);
+        self.report_status(self.changed_since_sent(checkouts), removed_paths)
+            .await
+    }
+
+    async fn report_arrived_and_in_use(&self, schedule: &AgentSchedule) -> Result<(), String> {
+        let interval = Duration::from_secs(schedule.status_seconds);
+        let github_maximum_age = Duration::from_secs(schedule.github_seconds);
+
+        if self.until_search_is_due().is_zero() {
+            self.report_arrived(github_maximum_age).await?;
+        }
+
+        if self.until_in_use_are_due(interval).is_zero() {
+            self.report_in_use(github_maximum_age).await?;
+        }
+
+        Ok(())
+    }
+
+    async fn keep_reporting_arrived_and_in_use(
+        &self,
+        schedule: &AgentSchedule,
+    ) -> Result<Infallible, String> {
+        let interval = Duration::from_secs(schedule.status_seconds);
+
+        loop {
+            self.report_arrived_and_in_use(schedule).await?;
+            tokio::time::sleep(
+                self.until_in_use_are_due(interval)
+                    .min(self.until_search_is_due()),
+            )
+            .await;
+        }
+    }
+
+    /// Rereads the known checkouts that are due and reports only those that changed or disappeared.
+    /// Archived checkouts are only checked for, since nothing works on them.
+    pub async fn status(&self, schedule: &AgentSchedule) -> Result<(), String> {
+        let _pass = self.pass.lock().await;
+        let interval = Duration::from_secs(schedule.status_seconds);
+
+        if schedule.dashboard_visible {
+            self.report_arrived_and_in_use(schedule).await?;
+        }
+
+        if !self.until_quiet_are_due(interval).is_zero() {
+            return Ok(());
+        }
+
+        tokio::select! {
+            reported = self.report_quiet(schedule) => reported,
+            Err(error) = self.keep_reporting_arrived_and_in_use(schedule), if schedule.dashboard_visible => Err(error),
+        }
     }
 
     /// Waits until the first discovery walk has found the checkouts.
@@ -703,7 +746,7 @@ impl Scanner {
             .read_all(&targets, Duration::ZERO, Refs::ReadAgain)
             .await;
 
-        self.report_changed(checkouts, Vec::new()).await.map(|_| ())
+        self.report_changed(checkouts, Vec::new()).await
     }
 
     /// Follows a repository whose checkouts moved, arrived or went, as archiving, trashing,
@@ -741,8 +784,6 @@ impl Scanner {
         };
         let checkouts = self.read_all(&found, Duration::ZERO, Refs::ReadAgain).await;
 
-        self.report_changed(checkouts, removed_paths)
-            .await
-            .map(|_| ())
+        self.report_changed(checkouts, removed_paths).await
     }
 }

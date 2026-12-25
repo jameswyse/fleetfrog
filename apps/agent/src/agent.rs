@@ -243,13 +243,11 @@ impl Session {
     }
 
     async fn status(&self, current: &Configuration) -> Duration {
-        self.scanner
-            .status(&current.schedule)
-            .await
-            .unwrap_or_else(|error| {
-                log::warning("Status scan failed", error);
-                Duration::from_secs(current.schedule.status_seconds)
-            })
+        if let Err(error) = self.scanner.status(&current.schedule).await {
+            log::warning("Status scan failed", error);
+        }
+
+        self.scanner.until_next_pass(&current.schedule)
     }
 
     /// Follows one command from the hub.

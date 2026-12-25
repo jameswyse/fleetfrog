@@ -301,12 +301,16 @@ PATH="${{PATH#*:}}" exec git "$@"
             name.to_string_lossy().starts_with("scan-")
         })
         .count() as u64;
+    let mango = world.text_path("Projects/mango");
+
+    world.repository("Projects/mango", None);
 
     world
-        .until("two more changes arrive", |state| {
+        .until("two more changes and a new clone arrive", |state| {
             latest_status(state, &orchard)
                 .and_then(|git| git["untracked"]["total"].as_u64())
                 .is_some_and(|total| total >= scans + 2)
+                && latest_status(state, &mango).is_some()
         })
         .await;
     std::fs::write(&release, "").unwrap();
