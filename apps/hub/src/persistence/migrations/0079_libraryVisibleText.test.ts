@@ -17,7 +17,7 @@ const save = randomUUID();
 const savedAt = "2026-09-01T10:00:00Z";
 
 const upgrade = upgradedTestDatabase(
-  "9000_libraryVisibleText",
+  "0079_libraryVisibleText",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)
@@ -42,8 +42,12 @@ test(
           Effect.map(({ items }) => items.map(({ match }) => match)),
         );
 
-      assert.deepEqual(yield* find("water lilies"), [{ path: "Pond.HTML", line: "Water lilies" }]);
-      assert.deepEqual(yield* find("reeds"), [{ path: "notes.md", line: "Use <reeds> here" }]);
+      assert.deepEqual(yield* find("water lilies"), [
+        { version: 1, path: "Pond.HTML", line: "Water lilies" },
+      ]);
+      assert.deepEqual(yield* find("reeds"), [
+        { version: 1, path: "notes.md", line: "Use <reeds> here" },
+      ]);
       assert.deepEqual(yield* find("reeds{"), []);
     }).pipe(
       Effect.provideService(
