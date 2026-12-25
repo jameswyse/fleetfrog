@@ -2,7 +2,12 @@ import { DateTime, Effect, Schema, SchemaIssue, Struct } from "effect";
 
 import { wholeDays } from "@fleetfrog/protocol/domain/calendarDay";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { FilesToSave, LibraryKind, maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
+import {
+  FilesToSave,
+  isInGitFolder,
+  LibraryKind,
+  maximumFiles,
+} from "@fleetfrog/protocol/library/libraryFiles";
 import {
   addressUnder,
   LibraryArchiving,
@@ -17,7 +22,7 @@ import {
   type LibrarySaveReceipt,
 } from "@fleetfrog/protocol/library/libraryItem";
 
-import { invalid, SaveIdReused } from "./clientFailure.ts";
+import { invalid, LocalGitFolderRefused, SaveIdReused } from "./clientFailure.ts";
 import {
   answeringOperation,
   dayFields,
@@ -29,6 +34,16 @@ import {
 } from "./operation.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+
+export const refuseGitFolders = Effect.fnUntraced(function* (files: LibraryItem["shown"]["files"]) {
+  const refused = files.find(({ path }) => isInGitFolder(path));
+
+  if (refused) {
+    return yield* new LocalGitFolderRefused({ path: refused.path });
+  }
+
+  return undefined;
+});
 
 export const mostFilesListed = 100;
 const newestFirst = { by: "saved", descending: true } as const;
@@ -401,6 +416,7 @@ export const fileOperations = [
     Effect.fnUntraced(function* (client, input, origin) {
       const found = yield* client("LibraryItem", input).pipe(requestResult);
       const { item, title, shown } = found;
+      yield* refuseGitFolders(shown.files);
 
       const { address, expiresAt } = yield* client("DownloadFromLibrary", {
         item,

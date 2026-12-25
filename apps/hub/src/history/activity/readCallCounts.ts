@@ -9,7 +9,7 @@ import {
   latestExample,
   nestGroups,
   rankedGroups,
-  sessionGroupings,
+  periodGroupings,
 } from "./activityGroups.ts";
 import { chosenCalls, ranPrograms } from "./chosenCalls.ts";
 
@@ -43,7 +43,10 @@ export const readCallCounts = Effect.fnUntraced(function* (reader: HistoryReader
   );
 
   const groupings = {
-    ...sessionGroupings(sql, localTime(sql`c.at`)),
+    ...periodGroupings(sql, localTime(sql`c.at`)),
+    agent: sql`c.agent`,
+    project: sql`c.project`,
+    machine: sql`c.machine`,
     tool: sql`c.tool`,
     program: ranPrograms(sql, read.program),
     model: sql`c.model`,

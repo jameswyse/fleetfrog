@@ -1,6 +1,6 @@
 import { Effect, Exit, Queue, Layer, SubscriptionRef } from "effect";
 import { HtmlCommand } from "effect/ui/html";
-import { HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
@@ -23,7 +23,12 @@ test("Enter blurs the interval and less than five seconds is rejected", () => {
     .expectNone();
 
   assert(scene.query(Locator.attr("aria-invalid", "true")));
-  assert(scene.query(Locator.text("at least 5 seconds")));
+  const error = HtmlLocator.role("alert");
+  assert.equal(Locator.textOf(scene.get(error)), "Enter an interval of at least 5 seconds.");
+  scene.type(field, "3");
+  assert(!scene.query(error));
+  scene.blur(field);
+  assert(scene.query(error));
 });
 
 const dashboard = Effect.gen(function* () {
