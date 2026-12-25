@@ -17,7 +17,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 const sameProvider = Schema.toEquivalence(OidcSettings);
 
-const OidcIntent = Schema.Literals(["SignIn", "Activate", "Link"]);
+const OidcIntent = Schema.Literals(["SignIn", "Activate", "Link", "LinkTailscale"]);
 type OidcIntent = typeof OidcIntent.Type;
 
 export class OidcFailure extends Schema.TaggedError<
@@ -36,6 +36,11 @@ const clockTolerance = Duration.minutes(1);
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
   | { readonly intent: "Activate" | "Link"; readonly sessionHash: string }
+  | {
+      readonly intent: "LinkTailscale";
+      readonly sessionHash: string;
+      readonly tailscaleLogin: string;
+    }
 );
 
 type Pending = OidcStart & {
@@ -192,7 +197,9 @@ export class OidcSignIn extends Context.Service<
                 code_challenge_method: "S256",
                 state,
                 nonce,
-                ...(request.intent === "Link" && { max_age: "0" }),
+                ...((request.intent === "Link" || request.intent === "LinkTailscale") && {
+                  max_age: "0",
+                }),
               }),
               state,
             };
@@ -254,14 +261,21 @@ export class OidcSignIn extends Context.Service<
               return yield* failure("Incomplete", "The provider didn't send an ID token.");
             }
 
+            if (started.intent === "LinkTailscale" && fromToken.auth_time === undefined) {
+              return yield* failure(
+                "UndatedProviderSignIn",
+                "The provider didn't say when the person signed in.",
+              );
+            }
+
             if (
-              started.intent === "Link" &&
+              (started.intent === "Link" || started.intent === "LinkTailscale") &&
               fromToken.auth_time !== undefined &&
               fromToken.auth_time * 1000 < started.startedAt - Duration.toMillis(clockTolerance)
             ) {
               return yield* failure(
                 "ReusedProviderSignIn",
-                "The provider reused an earlier sign-in instead of asking again.",
+                `The provider reused an earlier sign-in, from ${Math.round((started.startedAt - fromToken.auth_time * 1000) / 1000)} seconds before this one started by the hub's clock.`,
               );
             }
 
@@ -347,6 +361,36 @@ export class OidcSignIn extends Context.Service<
                   picture: picture !== undefined && isHttpUrl(picture) ? picture : null,
                   groupRole,
                 };
+
+                if (own !== null && started.intent === "LinkTailscale") {
+                  const { oidc: linked } = yield* users
+                    .find(own)
+                    .pipe(
+                      Effect.catchTag("UserNotFound", () =>
+                        Effect.fail(failure("Expired", "The account was deleted.")),
+                      ),
+                    );
+
+                  if (linked?.issuer !== identity.issuer || linked.subject !== identity.subject) {
+                    return yield* failure(
+                      "OtherProviderAccount",
+                      "That isn't the provider account the FleetFrog user is linked to.",
+                    );
+                  }
+
+                  yield* users.linkTailscale({ userId: own, login: started.tailscaleLogin }).pipe(
+                    Effect.catchTag("UserNotFound", () =>
+                      Effect.fail(failure("Expired", "The account was deleted.")),
+                    ),
+                    Effect.catchTag(
+                      ["TailscaleLoginTaken", "LinkedToAnotherTailscaleLogin"],
+                      ({ _tag }) =>
+                        Effect.fail(failure(_tag, "The Tailscale login can't be linked.")),
+                    ),
+                  );
+
+                  return [{ token: null, redirect: started.redirect }, latest] as const;
+                }
 
                 const { user, roleChanged } =
                   own !== null && started.intent === "Link"

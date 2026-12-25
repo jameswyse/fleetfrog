@@ -30,10 +30,20 @@ const copy = {
     "That provider account already signs in to another FleetFrog user. If nobody needs that user, ask an admin to delete it.",
   ReusedProviderSignIn:
     "Your provider didn't ask you to sign in again. Sign out there, then try again.",
+  UndatedProviderSignIn:
+    "Your provider can't confirm that you just signed in. Ask an admin to turn on password sign-in and set you a password, then link Tailscale with that.",
   WrongPassword: "That isn't your FleetFrog password. Try again.",
   TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
   OwnerUnconfirmed:
     "FleetFrog couldn't check that it's you. Open the dashboard at its Tailscale address, or ask an admin to set you a password.",
+  TailscaleUnavailable:
+    "FleetFrog can't see your Tailscale login. Open the dashboard at its Tailscale address, then try again.",
+  TailscaleLoginTaken:
+    "That Tailscale login already signs in to another FleetFrog user. Ask an admin to unlink it from them.",
+  LinkedToAnotherTailscaleLogin:
+    "You're already linked to a different Tailscale login. Ask an admin to unlink it first.",
+  OtherProviderAccount:
+    "You signed in to a different provider account. Use the one linked to your FleetFrog account.",
 } satisfies Record<SignInFailure, string>;
 
 const isSignInFailure = Schema.is(SignInFailure);
