@@ -243,7 +243,9 @@ export const ClientSignInPage = Html.component({
               h.p
                 .attr("id", "editing-help")
                 .class("-mt-1.5 ps-8 text-ink-muted")
-                .children("Includes creating projects and saving new versions of items."),
+                .children(
+                  "Includes creating projects, saving new versions of items and archiving them.",
+                ),
             ),
           h.p
             .class("text-ink-muted")
