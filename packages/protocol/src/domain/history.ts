@@ -624,6 +624,7 @@ export const TimelineRun = Schema.Struct({
   parent: Schema.NullOr(Count),
   title,
   cost: Schema.NullOr(SessionCost),
+  ownCost: Schema.optionalKey(Schema.NullOr(SessionCost)),
   steps: Schema.Array(Schema.Union([ReplyStep, ToolStep, CompactionStep])),
 });
 export type TimelineRun = typeof TimelineRun.Type;

@@ -42,11 +42,15 @@ export function timeTaken({ start, end }: Span) {
   return start === null || end === null || end <= start ? null : end - start;
 }
 
+function toolsIn({ steps }: PromptSteps["runs"][number]) {
+  return steps.filter((step) => step.kind === "tool");
+}
+
 export function promptTime({ runs }: PromptSteps) {
   const [prompt, ...subagents] = runs;
   const { steps } = prompt;
   const durationMs = timeTaken(prompt);
-  const tools = steps.filter((step) => step.kind === "tool");
+  const tools = toolsIn(prompt);
 
   if (durationMs === null || intervals(steps).length === 0) {
     return { durationMs, time: null };
@@ -61,13 +65,17 @@ export function promptTime({ runs }: PromptSteps) {
     return lengthCovered(covered) - before;
   };
 
-  const personMs = uncoveredBy(tools.filter(waitsForThePerson));
+  const askedByPromptMs = uncoveredBy(tools.filter(waitsForThePerson));
 
   const toolsMs = uncoveredBy(
     tools.filter((tool) => !waitsForThePerson(tool) && !runsASubagent.has(tool.name)),
   );
 
   const modelMs = uncoveredBy(steps.filter(({ kind }) => kind === "reply"));
+
+  const askedBySubagentsMs = uncoveredBy(
+    subagents.flatMap((run) => toolsIn(run).filter(waitsForThePerson)),
+  );
 
   const subagentsMs = uncoveredBy([
     ...tools.filter(({ name }) => runsASubagent.has(name)),
@@ -80,7 +88,7 @@ export function promptTime({ runs }: PromptSteps) {
       modelMs,
       toolsMs,
       subagentsMs,
-      personMs,
+      personMs: askedByPromptMs + askedBySubagentsMs,
       otherMs: Math.max(0, durationMs - lengthCovered(covered)),
     },
   };

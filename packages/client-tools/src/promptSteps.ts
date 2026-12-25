@@ -45,10 +45,12 @@ export const PromptAnswer = Schema.Struct({
       otherMs: Count,
     }),
   ),
+  cost: TimelineRun.fields.cost,
   runs: Schema.Array(
     Schema.Struct({
       ...times,
       ...Struct.pick(TimelineRun.fields, ["session", "ordinal", "title", "cost"]),
+      parent: Schema.NullOr(TimelineRun.fields.session),
       steps: Count,
     }),
   ),
@@ -116,7 +118,7 @@ interface Listing {
 }
 
 export function describePrompt(prompt: PromptSteps, { order, skip, limit }: Listing) {
-  const [{ session: asked }] = prompt.runs;
+  const [{ session: asked, cost }] = prompt.runs;
 
   const steps = prompt.runs.flatMap(({ session, steps: recorded }) =>
     recorded.map((step): Step => ({
@@ -132,13 +134,15 @@ export function describePrompt(prompt: PromptSteps, { order, skip, limit }: List
   return {
     startedAt: prompt.startedAt,
     ...promptTime(prompt),
-    runs: prompt.runs.map(({ session, ordinal, title, cost, steps: own, ...run }) => ({
+    cost,
+    runs: prompt.runs.map(({ session, ordinal, title, ownCost, parent, steps: own, ...run }) => ({
       startMs: run.start,
       durationMs: timeTaken(run),
       session,
       ordinal,
       title,
-      cost,
+      parent: parent === null ? null : (prompt.runs[parent]?.session ?? null),
+      cost: ownCost ?? null,
       steps: own.length,
     })),
     steps: ordered.slice(skip, next),

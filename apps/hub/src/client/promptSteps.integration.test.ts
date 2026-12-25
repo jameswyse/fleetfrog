@@ -6,6 +6,8 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { sessionLibrary } from "../history/testSessions.ts";
 
+import type { SessionId } from "@fleetfrog/protocol/domain/history";
+
 const time = (clock: string) => `2026-09-01T10:${clock}.000Z`;
 const say = (at: string, body: string) => ({ kind: "assistant", at: time(at), body });
 const result = (at: string, call: string) => ({ kind: "result", at: time(at), call, body: "done" });
@@ -52,7 +54,9 @@ test(
           events: [
             { kind: "user", at: time("01:52"), body: "Find the valve" },
             call("01:55", "four", "Grep", "valve"),
-            result("02:45", "four"),
+            result("02:25", "four"),
+            call("02:25", "five", "AskUserQuestion", "This valve?"),
+            result("02:45", "five"),
             say("02:48", "Behind the pump."),
           ],
         },
@@ -90,13 +94,13 @@ test(
         time: {
           modelMs: 30_000,
           toolsMs: 30_000,
-          subagentsMs: 60_000,
-          personMs: 60_000,
+          subagentsMs: 40_000,
+          personMs: 80_000,
           otherMs: 0,
         },
         runs: [
-          { session, steps: 7 },
-          { session: helper, startMs: 112_000, steps: 3 },
+          { session, parent: null, steps: 7 },
+          { session: helper, parent: session, startMs: 112_000, steps: 5 },
         ],
         steps: [
           { kind: "tool", name: "AskUserQuestion", durationMs: 60_000 },
@@ -117,6 +121,8 @@ test(
         steps: [
           { session: helper, startMs: 112_000 },
           { session: helper, startMs: 115_000 },
+          { session: helper, startMs: 145_000, kind: "reply" },
+          { session: helper, startMs: 145_000, kind: "tool" },
           { session: helper, startMs: 165_000 },
           { startMs: 170_000 },
         ],
@@ -133,6 +139,70 @@ test(
 
       const failure = yield* Effect.flip(timeline.run({ session, prompt: 4 }, connection));
       assert.match(failure, { _tag: "Invalid", problems: [{ argument: "prompt" }] });
+    }),
+  ),
+);
+
+test(
+  "a prompt's cost is given once, and each run has only its own",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, reader, usageCounter } = yield* sessionLibrary;
+
+      const spent = (at: string, output: number) => ({
+        kind: "usage",
+        at: time(at),
+        model: "claude-opus-5-6",
+        request: `request-${output}`,
+        claude: {
+          message: `message-${output}`,
+          uncached: 0,
+          cached: 0,
+          cacheWrite: 0,
+          output,
+          reasoning: null,
+        },
+        last: null,
+        total: null,
+      });
+
+      const work = (from: string, until: string, output: number, parent?: typeof SessionId.Type) =>
+        record([
+          {
+            at: time(from),
+            tool: "claude-code",
+            ...(parent && { parent }),
+            events: [
+              { kind: "user", at: time(from), body: "Drain the pond." },
+              say(until, "Drained."),
+              spent(until, output),
+            ],
+          },
+        ]);
+
+      const [main] = yield* work("00:00", "03:00", 1_000_000);
+      const [child] = yield* work("01:00", "02:30", 500_000, main);
+      const [grandchild] = yield* work("01:30", "02:00", 50_000, child);
+      yield* usageCounter.countStale;
+
+      const timeline = operations.find(({ name }) => name === "history-timeline");
+      assert(timeline);
+
+      const { value } = yield* timeline.run(
+        { session: main, prompt: 1 },
+        Effect.succeed({ client: reader.client, origin: "https://hub.test" }),
+      );
+
+      assert.match(value, {
+        prompt: {
+          cost: { known: 31, complete: true },
+          runs: [
+            { session: main, parent: null, cost: { known: 20, complete: true } },
+            { session: child, parent: main, cost: { known: 10, complete: true } },
+            { session: grandchild, parent: child, cost: { known: 1, complete: true } },
+          ],
+        },
+      });
     }),
   ),
 );
