@@ -95,7 +95,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           { name: "Git status when no dashboard is on screen" },
           { name: "Git status when a dashboard is on screen" },
           { name: "New repositories", synonyms: "repos search discover" },
-          { name: "GitHub default branches and pull requests", synonyms: "prs" },
+          { name: "GitHub when no dashboard is on screen", synonyms: "prs pull requests branches" },
         ],
       },
       {
