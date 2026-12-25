@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Queue, Stream } from "effect";
+import { Deferred, Effect, Layer, Queue } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -28,7 +28,6 @@ test(
         makeOwnerClient(() =>
           Effect.succeed({
             request: () => Effect.never,
-            watch: () => Stream.die("Unexpected watch"),
             save: () => Effect.die("Unexpected project change"),
             arrange: (change) =>
               Queue.offer(sent, change).pipe(

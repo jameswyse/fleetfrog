@@ -416,7 +416,7 @@ test(
       const library = yield* testLibraryHub();
       yield* Ref.set(library.trashed, [{ item: itemId(1), version: null }]);
       const { context } = yield* connectedFleet(trash);
-      const owner = yield* Layer.build(library.layer);
+      const owner = yield* Layer.build(library.ownerLayer);
 
       for (const { viewer, repos, items } of [
         { viewer: { owner: "tester", admin: true }, repos: 1, items: 1 },
@@ -448,7 +448,7 @@ test(
       const items = [{ item: itemId(1), version: null }];
       yield* Ref.set(library.trashed, items);
       const { context, next, write } = yield* connectedFleet(trash);
-      const owner = yield* Layer.build(library.layer);
+      const owner = yield* Layer.build(library.ownerLayer);
 
       const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
         Effect.provide(Context.merge(context, owner)),
@@ -491,7 +491,7 @@ test(
           TestHost.layer(),
           LiveFleet.toLayer(() => Stream.make({ status: "Reconnecting", snapshot: null })),
           LiveRuns.toLayer(() => Stream.make(noRuns)),
-          library.layer,
+          library.ownerLayer,
         ),
       );
 
