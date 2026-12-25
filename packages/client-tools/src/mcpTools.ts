@@ -21,17 +21,8 @@ export const mcpServer = {
 
 const everyOperation = [...operations, ...fileOperations, ...showOperations];
 
-const additions = new Set<string>([
-  "record",
-  "report-problem",
-  "fix-problem",
-  "library-save",
-  "library-archive",
-  "library-restore",
-]);
-
 const tools = everyOperation.map((operation) => {
-  const { name, newIds, readOnly, description, schema } = operation;
+  const { name, newIds, impact, description, schema } = operation;
 
   const help = [];
 
@@ -51,9 +42,9 @@ const tools = everyOperation.map((operation) => {
     inputSchema: inputJsonSchema(schema),
     ...("output" in operation && { outputSchema: outputJsonSchema(operation.output) }),
     annotations: McpSchema.ToolAnnotations.make({
-      readOnlyHint: readOnly,
-      destructiveHint: !readOnly && !additions.has(name),
-      idempotentHint: readOnly || additions.has(name),
+      readOnlyHint: impact === "read",
+      destructiveHint: impact === "destructive",
+      idempotentHint: impact !== "destructive",
       openWorldHint: false,
     }),
     ...("ui" in operation && { _meta: { ui: operation.ui } }),

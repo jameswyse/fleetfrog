@@ -22,7 +22,9 @@ The third command creates a database password in `.env`. You never need to type 
 
 If you use Portainer, Dockge or Arcane, create a stack from [compose.yaml](../compose.yaml) and set `FLEETFROG_DATABASE_PASSWORD` to a long random password.
 
-If the hub doesn't start, `docker compose logs` says what to change. If port 7420 or 7421 is already in use, change the number before the colon under `ports` in `compose.yaml`, such as `8420:7420`. If you change 7421, also [set the address machines use](hosting.md#choose-how-machines-connect).
+If the hub doesn't start, check `docker compose logs`. If the logs are empty, check `docker compose ps -a` and whether Docker has enough memory.
+
+If port 7420 or 7421 is in use, change the number before the colon under `ports` in `compose.yaml`, such as `8420:7420`. If you change 7421, also [set the address machines use](hosting.md#choose-how-machines-connect). Run `docker compose up -d --wait` again.
 
 ## 2. Create your account
 
@@ -34,7 +36,7 @@ docker compose exec hub fleetfrog-hub set-up-code
 
 In Portainer, Dockge or Arcane, open a console in the `hub` container and run `fleetfrog-hub set-up-code`.
 
-Open `http://<hub machine>:7420`, enter the code and choose a password. You're now signed in as an admin.
+Open the dashboard at the hub's private address, such as `http://192.168.1.20:7420`. Use the port you chose if you changed 7420. Pick a name or IP address all your computers can reach because pairing codes use it too. Enter the code and choose a password.
 
 ## 3. Add your computers
 
