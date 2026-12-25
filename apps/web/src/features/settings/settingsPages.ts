@@ -60,7 +60,7 @@ const profile: SettingsPage = {
   route: AppRoute.Account(),
   name: "Profile",
   icon: UserRound,
-  synonyms: "account password preferences",
+  synonyms: "account password preferences link sso provider",
   settings: [
     { name: "Picture", synonyms: "photo avatar" },
     { name: "Name" },

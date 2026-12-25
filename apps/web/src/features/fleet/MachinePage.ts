@@ -13,6 +13,7 @@ import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { UsageSummary } from "../usage/UsageSummary.ts";
 import { AgentUpdate } from "./AgentUpdate.ts";
+import { CodingAgents } from "./CodingAgents.ts";
 import { OverviewRoute } from "./FleetOverview.ts";
 import { describeMachine } from "./fleetView.ts";
 import { MachineConfiguration } from "./MachineConfiguration.ts";
@@ -29,6 +30,7 @@ import { ActionsText } from "./MachineStatus.ts";
 import { machineTabs, shownTab } from "./machineTabs.ts";
 import { RemoveMachineDialog } from "./RemoveMachineDialog.ts";
 import { unpairedMachine } from "./unpairedMachine.ts";
+import { comparableMachines } from "./versionGroups.ts";
 
 const Message = UiSchema.TaggedEnum({
   RequestedRemoval: { machine: Machine },
@@ -111,14 +113,24 @@ export const MachinePage = Html.component({
         owner !== null &&
           (features.repositories || features.sessions) &&
           MachineProjects(h, { key: "projects", props: { owner, machineId } }),
-        h.div
-          .class("space-y-6 peer-aria-busy/projects:invisible")
-          .children(
-            owner !== null &&
-              features.sessions &&
-              UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
-            h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { described })),
+        h.div.class("space-y-6 peer-aria-busy/projects:invisible").children(
+          owner !== null &&
+            features.sessions &&
+            UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
+          h.div.class("peer-aria-busy/usage:invisible").children(
+            MachineFacts(h, {
+              described,
+              codingAgents: CodingAgents(h, {
+                key: "coding-agents",
+                props: {
+                  owner: features.sessions ? owner : null,
+                  machine,
+                  comparable: comparableMachines(fleet.machines).length > 1,
+                },
+              }),
+            }),
           ),
+        ),
       ],
       repos: () => [
         details === null

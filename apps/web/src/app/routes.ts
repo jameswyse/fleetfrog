@@ -3,6 +3,7 @@ import { Route } from "effect/ui";
 
 import { MachineFilter } from "#/features/fleet/fleetView.ts";
 import { ChartedMetric } from "#/features/fleet/readingSeries.ts";
+import { ComparedTool } from "#/features/fleet/versionGroups.ts";
 import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
@@ -107,7 +108,7 @@ export type MachineTab = typeof MachineTab.Type;
 
 export const SessionOrigin = Schema.Struct({
   project: Schema.optionalKey(ProjectId),
-  from: Schema.optionalKey(Schema.Literal("usage")),
+  from: Schema.optionalKey(Schema.Literals(["usage", "library"])),
 });
 export type SessionOrigin = typeof SessionOrigin.Type;
 
@@ -208,6 +209,7 @@ export const AppRoute = Route.union({
     search: {
       from: Schema.requiredKey(version),
       to: Schema.requiredKey(version),
+      view: Schema.optionalKey(Schema.Literal("formatted")),
       project: shownItem.project,
     },
   }),
@@ -228,7 +230,7 @@ export const AppRoute = Route.union({
       order: Schema.optionalKey(Schema.Literal("ascending")),
     },
   }),
-  Account: Route.make("/account"),
+  Account: Route.make("/account", { search: { failure } }),
   RetiredActivity: Route.make("/activity", { search: auditLog }),
   RetiredRunning: Route.make("/activity/running", { search: auditLog }),
   Trash: Route.make("/trash"),
@@ -264,6 +266,7 @@ export const AppRoute = Route.union({
     },
   }),
   Pair: Route.make("/fleet/pair", { search: { machine: Schema.optionalKey(MachineId) } }),
+  Versions: Route.make("/fleet/versions", { search: { tool: Schema.optionalKey(ComparedTool) } }),
   Machine: Route.make("/fleet/:machineId", {
     params: { machineId: MachineId },
     search: {
@@ -309,6 +312,7 @@ export const titles = {
   Fleet: "Fleet",
   Machine: "Machine",
   Pair: "Add a machine",
+  Versions: "Compare versions",
 
   Login: "Sign in",
   SetUp: "Set up your account",

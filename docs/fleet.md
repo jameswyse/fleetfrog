@@ -28,6 +28,10 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 - **Disk** shows what fills the machine's main disk, and its largest working copies. Choose **Measure disk** to have the agent add it up. FleetFrog never measures by itself. Files shared with a package cache count there, not in each copy.
 - **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page.
 
+### Compare coding agent versions
+
+A machine's **Overview** shows the version of Claude Code, Codex, OpenCode and ZCode it last used in a session, and when. Choose **Compare versions** there, or **Compare coding agent versions** under Fleet, to see which machines are on which version. FleetFrog doesn't check for newer releases, and a version changes here only after the next session that uses it.
+
 ### Turn off what a machine doesn't need
 
 If a computer will never hold repos or run coding agents, such as a DNS server, turn off **Repositories** or **Agent sessions** in its settings. It then leaves those pages and lists. Nothing is deleted.

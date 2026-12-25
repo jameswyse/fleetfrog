@@ -65,9 +65,17 @@ interface ProviderIdentity {
   readonly email: Email;
   readonly name: string | null;
   readonly picture: string | null;
-  readonly emailVerified: boolean;
   readonly groupRole: Role | null;
+}
+
+interface ProviderSignIn extends ProviderIdentity {
+  readonly emailVerified: boolean;
   readonly activating: boolean;
+}
+
+interface SignedInFromProvider {
+  readonly user: UserRecord;
+  readonly roleChanged: boolean;
 }
 
 interface TailnetUser {
@@ -75,6 +83,11 @@ interface TailnetUser {
   readonly email: Email;
   readonly name: string;
 }
+
+class ProviderAccountTaken extends Schema.TaggedError<
+  ProviderAccountTaken,
+  { readonly brand: unique symbol }
+>()("ProviderAccountTaken", {}) {}
 
 export class TailscaleLoginTaken extends Schema.TaggedError<
   TailscaleLoginTaken,
@@ -197,10 +210,14 @@ export class UserStore extends Context.Service<
     ) => Effect.Effect<void, StorageError | UserNotFound | LastAdmin | ProjectsUnavailable>;
     readonly recordSignIn: (userId: UserId) => Effect.Effect<void, StorageError>;
     readonly signInFromProvider: (
-      identity: ProviderIdentity,
-    ) => Effect.Effect<
-      { readonly user: UserRecord; readonly roleChanged: boolean },
-      StorageError | EmailTaken
+      identity: ProviderSignIn,
+    ) => Effect.Effect<SignedInFromProvider, StorageError | EmailTaken>;
+    readonly linkProvider: (link: {
+      readonly userId: UserId;
+      readonly identity: ProviderIdentity;
+    }) => Effect.Effect<
+      SignedInFromProvider,
+      StorageError | UserNotFound | EmailTaken | ProviderAccountTaken
     >;
     readonly signInFromTailscale: (
       identity: TailnetUser,
@@ -291,6 +308,14 @@ export class UserStore extends Context.Service<
         yield* recordAtSignIn(id, { _tag: "AccountChanged", role, fields: ["Tailscale"] });
       });
 
+      const providerColumns = ({ email, issuer, subject, name, picture }: ProviderIdentity) => ({
+        email,
+        oidc_issuer: issuer,
+        oidc_subject: subject,
+        provider_name: name,
+        provider_picture: picture,
+      });
+
       const emailTaken = (email: string, except: UserId | null) =>
         records.pipe(
           Effect.map((all) => all.some((record) => record.email === email && record.id !== except)),
@@ -307,6 +332,70 @@ export class UserStore extends Context.Service<
                   !projects.removing.has(record.id),
               ).length,
           ),
+        );
+
+      const followProvider = Effect.fnUntraced(function* (
+        existing: UserRecord,
+        identity: ProviderIdentity,
+        assignedRole: Role | null,
+        roleFromGroup: boolean,
+      ) {
+        const demotesLastAdmin =
+          existing.role === "admin" &&
+          assignedRole === "user" &&
+          (yield* otherAdmins(existing.id)) === 0;
+
+        const role = demotesLastAdmin ? existing.role : (assignedRole ?? existing.role);
+        const roleChanged = existing.role !== role;
+
+        if (demotesLastAdmin) {
+          yield* Effect.logWarning(
+            "Kept the last admin an admin although the provider's group would make them a user",
+          ).pipe(Effect.annotateLogs({ userId: existing.id }));
+        }
+
+        yield* sql`update users set ${sql.update({ ...providerColumns(identity), role })} where id = ${existing.id}`;
+        yield* recordAtSignIn(existing.id, {
+          _tag: "AccountChanged",
+          role,
+          fields: changedFields([
+            [
+              "Name",
+              (existing.providerName ?? existing.displayName) !==
+                (identity.name ?? existing.displayName),
+            ],
+            ["Email", existing.email !== identity.email],
+            ["Role", roleChanged && !roleFromGroup],
+            [
+              "Provider",
+              existing.oidc?.issuer !== identity.issuer ||
+                existing.oidc.subject !== identity.subject,
+            ],
+          ]),
+        });
+
+        if (roleChanged && roleFromGroup) {
+          yield* recordAtSignIn(existing.id, {
+            _tag: "AccountChanged",
+            role,
+            fields: ["Role"],
+            roleFrom: "ProviderGroup",
+          });
+        }
+
+        return { id: existing.id, roleChanged };
+      });
+
+      const signedInFromProvider = ({
+        id,
+        roleChanged,
+      }: {
+        readonly id: UserId;
+        readonly roleChanged: boolean;
+      }) =>
+        find(id).pipe(
+          Effect.catchTag("UserNotFound", Effect.die),
+          Effect.map((user) => ({ user, roleChanged })),
         );
 
       const checkRemoval = Effect.fnUntraced(function* (userId: UserId) {
@@ -522,14 +611,6 @@ export class UserStore extends Context.Service<
               const roleFromGroup = !identity.activating && identity.groupRole !== null;
               const assignedRole = identity.activating ? "admin" : identity.groupRole;
 
-              const fields = {
-                email: identity.email,
-                oidc_issuer: identity.issuer,
-                oidc_subject: identity.subject,
-                provider_name: identity.name,
-                provider_picture: identity.picture,
-              };
-
               if (yield* emailTaken(identity.email, existing?.id ?? null)) {
                 return yield* new EmailTaken();
               }
@@ -539,7 +620,7 @@ export class UserStore extends Context.Service<
                 const newRole = assignedRole ?? "user";
 
                 yield* insertUser({
-                  ...fields,
+                  ...providerColumns(identity),
                   id,
                   display_name: identity.name ?? identity.email.split("@")[0] ?? identity.email,
                   role: newRole,
@@ -554,59 +635,31 @@ export class UserStore extends Context.Service<
                 return { id, roleChanged: false };
               }
 
-              const demotesLastAdmin =
-                existing.role === "admin" &&
-                assignedRole === "user" &&
-                (yield* otherAdmins(existing.id)) === 0;
-
-              const role = demotesLastAdmin ? existing.role : (assignedRole ?? existing.role);
-              const roleChanged = existing.role !== role;
-
-              if (demotesLastAdmin) {
-                yield* Effect.logWarning(
-                  "Kept the last admin an admin although the provider's group would make them a user",
-                ).pipe(Effect.annotateLogs({ userId: existing.id }));
-              }
-
-              yield* sql`update users set ${sql.update({ ...fields, role })} where id = ${existing.id}`;
-              yield* recordAtSignIn(existing.id, {
-                _tag: "AccountChanged",
-                role,
-                fields: changedFields([
-                  [
-                    "Name",
-                    (existing.providerName ?? existing.displayName) !==
-                      (identity.name ?? existing.displayName),
-                  ],
-                  ["Email", existing.email !== identity.email],
-                  ["Role", roleChanged && !roleFromGroup],
-                  [
-                    "Provider",
-                    existing.oidc?.issuer !== identity.issuer ||
-                      existing.oidc.subject !== identity.subject,
-                  ],
-                ]),
-              });
-
-              if (roleChanged && roleFromGroup) {
-                yield* recordAtSignIn(existing.id, {
-                  _tag: "AccountChanged",
-                  role,
-                  fields: ["Role"],
-                  roleFrom: "ProviderGroup",
-                });
-              }
-
-              return { id: existing.id, roleChanged };
+              return yield* followProvider(existing, identity, assignedRole, roleFromGroup);
             }),
-          ).pipe(
-            Effect.flatMap(({ id, roleChanged }) =>
-              find(id).pipe(
-                Effect.catchTag("UserNotFound", Effect.die),
-                Effect.map((user) => ({ user, roleChanged })),
-              ),
-            ),
-          ),
+          ).pipe(Effect.flatMap(signedInFromProvider)),
+        ),
+        linkProvider: Effect.fn("UserStore.linkProvider")(({ userId, identity }) =>
+          write(
+            Effect.gen(function* () {
+              const account = yield* find(userId);
+              const { issuer, subject, email, groupRole } = identity;
+
+              const holder = (yield* records).find(
+                ({ oidc }) => oidc?.issuer === issuer && oidc.subject === subject,
+              );
+
+              if (holder !== undefined && holder.id !== userId) {
+                return yield* new ProviderAccountTaken();
+              }
+
+              if (yield* emailTaken(email, userId)) {
+                return yield* new EmailTaken();
+              }
+
+              return yield* followProvider(account, identity, groupRole, groupRole !== null);
+            }),
+          ).pipe(Effect.flatMap(signedInFromProvider)),
         ),
         signInFromTailscale: Effect.fn("UserStore.signInFromTailscale")((identity) =>
           write(

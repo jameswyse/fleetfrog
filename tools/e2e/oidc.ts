@@ -14,6 +14,13 @@ export interface UserInfo {
   email?: string;
 }
 
+interface ProviderPerson {
+  readonly subject: string;
+  readonly email: string;
+  readonly name: string;
+  readonly signedInAt?: number;
+}
+
 export async function startIdentityProvider(
   email: string,
   verification: EmailVerification = { email_verified: false },
@@ -24,6 +31,7 @@ export async function startIdentityProvider(
   const clientSecret = randomUUID();
   const codes = new Map<string, { nonce: string; challenge: string; redirect: string }>();
   let issuer = "";
+  let person: ProviderPerson = { subject: "e2e-provider-user", email, name: "E2E provider user" };
 
   const respond = async (request: IncomingMessage, response: ServerResponse) => {
     try {
@@ -48,7 +56,7 @@ export async function startIdentityProvider(
       } else if (url.pathname === "/jwks") {
         response.end(JSON.stringify({ keys: [key] }));
       } else if (url.pathname === "/userinfo") {
-        response.end(JSON.stringify({ sub: "e2e-provider-user", ...userInfo }));
+        response.end(JSON.stringify({ sub: person.subject, ...userInfo }));
       } else if (url.pathname === "/authorize") {
         const redirect = url.searchParams.get("redirect_uri");
         const nonce = url.searchParams.get("nonce");
@@ -130,13 +138,14 @@ export async function startIdentityProvider(
           JSON.stringify({
             iss: issuer,
             aud: "fleetfrog-e2e",
-            sub: "e2e-provider-user",
+            sub: person.subject,
             nonce: pending.nonce,
             iat: now,
             exp: now + 300,
-            email,
+            email: person.email,
             ...verification,
-            name: "E2E provider user",
+            name: person.name,
+            ...(person.signedInAt !== undefined && { auth_time: person.signedInAt }),
             groups: ["fleetfrog-users"],
           }),
         ).toString("base64url");
@@ -174,6 +183,9 @@ export async function startIdentityProvider(
   return {
     issuer,
     clientSecret,
+    signInAs: (next: ProviderPerson) => {
+      person = next;
+    },
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error === undefined ? resolve() : reject(error))),

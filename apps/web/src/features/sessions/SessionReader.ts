@@ -408,6 +408,7 @@ export const SessionReader = Html.component({
     purges: Schema.NullOr(Count),
     route: SessionRoute,
     overview: AppRoute.subset(["Sessions"]),
+    library: AppRoute.subset(["Library"]),
     text: SearchText,
     held: Schema.NullOr(HeldRows),
   }),
@@ -677,7 +678,7 @@ export const SessionReader = Html.component({
       return outline === null ? [] : [Head.title(sessionTitle(outline.session) + " · FleetFrog")];
     },
     view: (h, { start, refused, opened, text, recording }) => {
-      const { owner, purges, route, overview } = h.props;
+      const { owner, purges, route } = h.props;
       const { sessions, projects, preferences, day } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
       const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
@@ -685,7 +686,7 @@ export const SessionReader = Html.component({
       const id = route.params.session;
       const { at } = route.search;
       const within = originOf(route.search);
-      const { route: backTo, label: backLabel } = backFrom({ route, overview });
+      const { route: backTo, label: backLabel } = backFrom(h.props);
       const back = AppRoute.print(backTo);
       const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
       const failure = refused ? new Denied() : failureOf(outlined, conversation);
@@ -994,7 +995,7 @@ export const SessionReader = Html.component({
                   h.div.class("space-y-1.5 max-sm:col-span-2 max-xs:col-span-1").children(
                     h.div
                       .class(
-                        "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",
+                        "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums pointer-coarse:gap-y-3",
                       )
                       .children(
                         linkedProject !== null
@@ -1004,7 +1005,7 @@ export const SessionReader = Html.component({
                                 AppRoute.Project.href({ params: { projectId: linkedProject } }),
                               )
                               .class(
-                                "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
+                                "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2 pointer-coarse:-my-1.5 pointer-coarse:py-1.5",
                               )
                               .children(project)
                           : project,
@@ -1027,7 +1028,9 @@ export const SessionReader = Html.component({
                                 search: wholeSession(route.search),
                               }),
                             )
-                            .class("-my-1 py-1 font-medium text-accent-text hover:underline")
+                            .class(
+                              "-my-1 py-1 font-medium text-accent-text hover:underline pointer-coarse:-my-1.5 pointer-coarse:py-1.5",
+                            )
                             .children(`${plural(session.started, "session")} started`),
                         spending.map((fact) => h.span.key(fact).children(fact)),
                         session.incomplete && incompleteNote(h),

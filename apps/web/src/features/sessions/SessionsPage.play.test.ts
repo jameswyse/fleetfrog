@@ -643,6 +643,43 @@ test(
 );
 
 test(
+  "a filter hides the sessions it leaves out before the hub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      const { release } = yield* hub.hold("Sessions");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Orchard/ }));
+      assert(play.root.query(link(/Which pump/)));
+      assert.equal(play.root.query(link(/Print a lid/)), undefined);
+
+      yield* release;
+      yield* TestHost.settle;
+      assert(play.root.query(link(/Which pump/)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a filter that leaves out every session on screen says they're loading, not that none match",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      const { release } = yield* hub.hold("Sessions");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Claude Code/ }));
+      assert.equal(play.root.query(link(/Which pump|Print a lid/)), undefined);
+      assert(play.root.query(Locator.text("Loading sessions…")));
+      assert.equal(play.root.query(Locator.text("No sessions match.")), undefined);
+
+      yield* release;
+      yield* TestHost.settle;
+      assert.equal(play.root.query(Locator.text("Loading sessions…")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a list with older sessions still offers them after a failed refresh",
   testEffect(() =>
     Effect.gen(function* () {
@@ -685,6 +722,11 @@ const origins = {
     search: { project: ProjectId.make(orchard), from: "usage" },
     label: "Back to project",
     tab: "usage",
+  },
+  "a project's Library": {
+    search: { project: ProjectId.make(orchard), from: "library" },
+    label: "Back to project",
+    tab: "library",
   },
   Usage: { search: { from: "usage" }, label: "Back to Usage", tab: null },
 } as const;
@@ -1368,6 +1410,24 @@ test(
 );
 
 test(
+  "filtering a paused search takes away the earlier results' button until the hub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, pass } = yield* openPage(list);
+      yield* hub.pauseSearches;
+      yield* play.type(searchBox, "sent. order");
+      yield* pass("300 millis");
+      yield* play.expect(button("Search older sessions")).toExist();
+
+      yield* hub.hold("Sessions");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Claude Code/ }));
+      assert.equal(play.root.query(button("Search older sessions")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a search that found every session is counted without asking the hub again",
   testEffect(() =>
     Effect.gen(function* () {
@@ -1410,6 +1470,24 @@ test(
       yield* counting.release;
       yield* TestHost.settle;
       yield* play.expect(Locator.text("2 sessions found")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a filter also hides the sessions it leaves out beneath an open one before the hub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      yield* play.click(button(/started by Which pump/));
+      yield* play.click(button(/started by Compare the valves/));
+      yield* play.expect(link(/Check the stock/)).toExist();
+
+      yield* hub.hold("Sessions");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Codex/ }));
+      assert(play.root.query(link(/Compare the valves/)));
+      assert.equal(play.root.query(link(/Check the stock/)), undefined);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

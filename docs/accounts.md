@@ -25,7 +25,7 @@ You can let people sign in through an OpenID Connect provider, such as Authentik
 3. Back in FleetFrog, enter the issuer URL, client ID, client secret and a name for the sign-in button, then save.
 4. In **Settings › Sign-in**, turn on **OpenID Connect** and sign in through the provider with your admin account.
 
-People get an account the first time they sign in. If they already have one with the same email address, they keep it, as long as the provider sends `email_verified` as `true`. Authentik sends `false` until you [change its email scope mapping](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/verify-email-address/).
+People get an account the first time they sign in. If they already have one with the same email address, they keep it, as long as the provider sends `email_verified` as `true`. Authentik sends `false` until you [change its email scope mapping](https://docs.goauthentik.io/add-secure-apps/providers/oauth2/verify-email-address/). Otherwise, they can sign in as they did before and link the provider in **Settings › Profile**.
 
 You can also set two groups, which FleetFrog reads from the `groups` claim:
 

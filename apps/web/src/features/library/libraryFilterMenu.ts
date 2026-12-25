@@ -32,6 +32,7 @@ export function libraryFilterMenu<M>(
     onOpenChange,
     onClear: onChange(noFacets),
     content: [
+      dateFacet(h, { id: "library-period", legend: "Saved", dates: search, onChange }),
       searchFacet(h, {
         noun: "project",
         legend: "Projects",
@@ -53,7 +54,6 @@ export function libraryFilterMenu<M>(
         active: search.machines,
         onChange: (machines) => onChange({ machines }),
       }),
-      dateFacet(h, { id: "library-period", legend: "Saved", dates: search, onChange }),
       (search.archived || archived !== null) &&
         h.div
           .key("archived")

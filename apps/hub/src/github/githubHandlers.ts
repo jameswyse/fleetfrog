@@ -84,7 +84,14 @@ export const GithubHandlers = GithubRpcs.toLayer(
               }
 
               return yield* audit.record(
-                { _tag: "GithubConnected", login, owner },
+                {
+                  _tag: "GithubConnected",
+                  login,
+                  owner,
+                  ...(previous?.connections.some((saved) => saved.owner === owner) && {
+                    replaced: true,
+                  }),
+                },
                 yield* dashboardActor,
               );
             }),

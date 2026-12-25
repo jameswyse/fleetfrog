@@ -5,6 +5,7 @@ import { text } from "node:stream/consumers";
 
 import { NodeFileSystem, NodeHttpServer } from "@effect/platform-node";
 import {
+  Clock,
   DateTime,
   Deferred,
   Duration,
@@ -87,6 +88,19 @@ function post(route: string, body: unknown, cookie = "") {
   );
 }
 
+function linkProvider(cookie: string, password: string) {
+  return Effect.provideService(
+    HttpServerRequest.HttpServerRequest,
+    HttpServerRequest.fromWeb(
+      new Request("http://hub/auth/oidc/link", {
+        method: "POST",
+        headers: { cookie, host: "127.0.0.1:7420", "x-forwarded-proto": "https" },
+        body: new URLSearchParams({ password }),
+      }),
+    ),
+  );
+}
+
 const startProviderSignIn = Effect.provideService(
   HttpServerRequest.HttpServerRequest,
   HttpServerRequest.fromWeb(
@@ -164,7 +178,7 @@ const providerSignIn = Effect.fnUntraced(function* (
     return viewer._tag === "SignedIn" ? viewer.userId : null;
   });
 
-  return { signIn };
+  return { provider, signIn };
 });
 
 const serveTailnet = Effect.gen(function* () {
@@ -182,18 +196,24 @@ const serveTailnet = Effect.gen(function* () {
 
   return (
     login: string,
-    { change, cookie = "" }: { change?: MethodChange; cookie?: string } = {},
+    {
+      change,
+      cookie = "",
+      route = change === undefined ? "tailscale" : "methods",
+    }: { change?: MethodChange; cookie?: string; route?: string } = {},
   ) =>
     Effect.promise(async () => {
       const sent = request({
         socketPath,
-        path: change === undefined ? "/auth/tailscale" : "/auth/methods",
+        path: `/auth/${route}`,
         method: "POST",
         headers: {
           cookie,
           "content-type": "application/json",
           "tailscale-user-login": login,
           "tailscale-user-name": "Ada",
+          "x-forwarded-host": "fleetfrog.tail1234.ts.net",
+          "x-forwarded-proto": "https",
         },
       });
 
@@ -204,6 +224,11 @@ const serveTailnet = Effect.gen(function* () {
       });
 
       const body = await text(response);
+      const { location } = response.headers;
+
+      if (location !== undefined) {
+        return { status: response.statusCode, location };
+      }
 
       if (response.statusCode !== 200) {
         return { status: response.statusCode, refusal: body };
@@ -919,5 +944,204 @@ test(
       assert.equal(yield* isSignedIn(other), false);
       assert.equal(yield* isSignedIn(kept), true);
     }).pipe(Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 })),
+  ),
+);
+
+test(
+  "someone links the provider to the account they're signed in to, once their password confirms it's them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { provider, signIn } = yield* providerSignIn({ email_verified: false });
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+      const password = randomUUID();
+
+      const account = yield* users.create({
+        email: Email.make("owner@example.com"),
+        displayName: "Owner",
+        role: "user",
+        passwordHash: yield* hashPassword(password),
+      });
+
+      const sessionOf = (userId: UserId) =>
+        sessions.start(userId).pipe(Effect.map((token) => "fleetfrog_session=" + token));
+
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      const cookie = yield* sessionOf(account.id);
+      const begin = handler.pipe(linkProvider(cookie, password));
+
+      const finish = (
+        returned: Effect.Success<ReturnType<typeof returnFromProvider>>,
+        as: string,
+      ) =>
+        handler.pipe(
+          returned(as),
+          Effect.map((response) => response.headers.location),
+        );
+
+      const refused = yield* handler.pipe(linkProvider(cookie, randomUUID()));
+      assert.equal(refused.headers.location, "/account?failure=WrongPassword");
+      assert.equal((yield* handler.pipe(linkProvider("", password))).status, 403);
+
+      const elsewhere = yield* begin.pipe(Effect.flatMap(returnFromProvider));
+      assert.equal(
+        yield* finish(elsewhere, yield* sessionOf(account.id)),
+        "/account?failure=Expired",
+      );
+      assert.equal((yield* users.find(account.id)).oidc, null);
+
+      const started = yield* begin;
+      assert.equal(new URL(started.headers.location ?? "").searchParams.get("max_age"), "0");
+
+      const returned = yield* returnFromProvider(started);
+      assert.equal(yield* finish(returned, cookie), "/account");
+      assert.equal((yield* users.find(account.id)).email, "ada@example.com");
+      assert.equal(yield* signIn, account.id);
+
+      const seconds = Math.floor((yield* Clock.currentTimeMillis) / 1000);
+      const moved = { subject: "ada-again", email: "ada@example.com", name: "Ada" };
+
+      for (const { signedInAt, location, subject } of [
+        {
+          signedInAt: seconds - 3600,
+          location: "/account?failure=ReusedProviderSignIn",
+          subject: "e2e-provider-user",
+        },
+        { signedInAt: seconds, location: "/account", subject: moved.subject },
+      ]) {
+        provider.signInAs({ ...moved, signedInAt });
+        assert.equal(
+          yield* finish(yield* begin.pipe(Effect.flatMap(returnFromProvider)), cookie),
+          location,
+        );
+        assert.equal((yield* users.find(account.id)).oidc?.subject, subject);
+      }
+
+      const other = yield* users.create({
+        email: Email.make("other@example.com"),
+        displayName: "Other",
+        role: "user",
+        passwordHash: yield* hashPassword(password),
+      });
+
+      const another = yield* sessionOf(other.id);
+
+      const taken = yield* handler.pipe(
+        linkProvider(another, password),
+        Effect.flatMap(returnFromProvider),
+      );
+
+      assert.equal(yield* finish(taken, another), "/account?failure=ProviderAccountTaken");
+      assert.equal((yield* users.find(other.id)).oidc, null);
+
+      yield* handler.pipe(linkProvider(another, randomUUID()), Effect.repeat({ times: 5 }));
+      assert.equal(
+        (yield* handler.pipe(linkProvider(another, password))).headers.location,
+        "/account?failure=TooManyAttempts",
+      );
+    }).pipe(
+      Effect.provide(services),
+      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
+    ),
+  ),
+);
+
+test(
+  "linking the provider applies its admin group, and refuses an email another account has",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const verification = {};
+      const userInfo: UserInfo = {};
+      yield* providerSignIn(verification, userInfo);
+      const handler = yield* HttpRouter.toHttpEffect(AuthRoutes);
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+      const password = randomUUID();
+
+      const create = (name: string) =>
+        hashPassword(password).pipe(
+          Effect.flatMap((passwordHash) =>
+            users.create({
+              email: Email.make(`${name}@example.com`),
+              displayName: name,
+              role: "admin",
+              passwordHash,
+            }),
+          ),
+        );
+
+      const account = yield* create("owner");
+      const colleague = yield* create("bo");
+
+      yield* auth.update((current) => ({
+        ...current,
+        passwords: true,
+        oidc: current.oidc && { ...current.oidc, adminGroup: "operators" },
+      }));
+
+      const cookie = "fleetfrog_session=" + (yield* sessions.start(account.id));
+
+      const link = handler.pipe(
+        linkProvider(cookie, password),
+        Effect.flatMap(returnFromProvider),
+        Effect.flatMap((returned) => handler.pipe(returned(cookie))),
+        Effect.map((response) => HttpServerResponse.toWeb(response).headers),
+      );
+
+      userInfo.email = colleague.email;
+      assert.equal((yield* link).get("location"), "/account?failure=EmailInUse");
+      assert.equal((yield* users.find(account.id)).oidc, null);
+
+      userInfo.email = "ada@example.com";
+      const linked = yield* link;
+      assert.equal(linked.get("location"), "/account");
+      assert.equal((yield* users.find(account.id)).role, "user");
+
+      const renewed = linked.getSetCookie().find((value) => value.startsWith(sessions.cookie));
+      assert(renewed);
+
+      const viewerOf = (header: string) =>
+        sessions.optionalViewer(Headers.fromInput({ cookie: header }));
+
+      assert(Option.isNone(yield* viewerOf(cookie)));
+      assert(Option.isSome(yield* viewerOf(renewed.split(";")[0] ?? "")));
+    }).pipe(
+      Effect.provide(services),
+      Effect.provideService(PasswordCost, { N: 2 ** 10, r: 8, p: 1 }),
+    ),
+  ),
+);
+
+test(
+  "an account without a password links the provider only from its own Tailscale login",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      yield* providerSignIn({ email_verified: false });
+      const visit = yield* serveTailnet;
+      const auth = yield* AuthSettingsStore;
+      const users = yield* UserStore;
+      const sessions = yield* DashboardSessions;
+      yield* auth.update((current) => ({ ...current, tailscale: true }));
+
+      const account = yield* users.signInFromTailscale({
+        login: "owner@example.com",
+        email: Email.make("owner@example.com"),
+        name: "Owner",
+      });
+
+      const cookie = "fleetfrog_session=" + (yield* sessions.start(account.id));
+      const link = (login: string) => visit(login, { cookie, route: "oidc/link" });
+
+      assert.deepEqual(yield* link("visitor@example.com"), {
+        status: 302,
+        location: "/account?failure=OwnerUnconfirmed",
+      });
+
+      const started = yield* link("owner@example.com");
+      assert.match(started.location ?? "", /\/authorize\?/);
+    }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
   ),
 );

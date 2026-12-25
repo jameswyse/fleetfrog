@@ -77,6 +77,7 @@ export const testFleet = (
   automation: defaultAutomationSettings,
   prices: [],
   rejectedGithubOwners: [],
+  githubTokenExpiries: [],
   tailscaleFailure: null,
   pullRequests: new Map(),
   machines: new Map(

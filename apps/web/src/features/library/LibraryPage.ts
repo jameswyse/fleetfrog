@@ -5,12 +5,12 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 
 import { listedIn, OpenProjectList, projectLibrary } from "../projects/OpenProjectList.ts";
-import { noText } from "../sessions/sessionList.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
 import { LibraryComparePage } from "./compare/LibraryComparePage.ts";
 import { LibraryItemPage } from "./LibraryItemPage.ts";
-import { LibraryOverview, LibraryRoute } from "./LibraryOverview.ts";
+import { LibraryOverview } from "./LibraryOverview.ts";
 import { LibraryPatch } from "./libraryView.ts";
+import { ListedLibrary, OpenLibraryList, Searched } from "./OpenLibraryList.ts";
 
 export const LibraryPageRoute = AppRoute.subset([
   "Library",
@@ -21,50 +21,40 @@ export const LibraryPageRoute = AppRoute.subset([
 export type LibraryPageRoute = typeof LibraryPageRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
-  LeftOverview: { overview: LibraryRoute },
   Searched: { text: SearchText },
   Narrowed: { search: LibraryPatch },
 });
 
-export const LibraryPage = Html.component({
-  name: "LibraryPage",
-  props: Schema.Struct({ route: LibraryPageRoute, owner: Schema.String }),
-  model: Schema.Struct({
-    overview: LibraryRoute,
-    text: SearchText,
-  }),
+const Props = Schema.Struct({ route: LibraryPageRoute, owner: Schema.String });
+
+const OpenPage = Html.component({
+  name: "OpenLibraryPage",
+  props: Schema.Struct({ ...Props.fields, listed: ListedLibrary }),
+  model: Schema.Null,
   message: Message,
   reads: { open: OpenProjectList },
-  children: ({ model, props: { route, owner } }) => ({
+  children: ({ props: { route, owner, listed } }) => ({
     overview: Component.child(LibraryOverview, {
       props: {
         owner,
-        overview: route._tag === "Library" ? route : model.overview,
+        overview: route._tag === "Library" ? route : listed.overview,
         shown: route._tag === "Library",
-        text: model.text,
+        text: listed.text,
         project: null,
       },
       onEmit: (event) => event,
     }),
   }),
 }).make({
-  init: ({ props: { route } }) => ({
-    overview: route._tag === "Library" ? route : AppRoute.Library(),
-    text: noText,
-  }),
-  onPropsChange: ({ route }, previous) =>
-    route._tag !== "Library" && previous.route._tag === "Library"
-      ? Message.LeftOverview({ overview: previous.route })
-      : undefined,
+  init: () => null,
   update: {
-    LeftOverview: ($, { overview }) => $.evolve({ overview }),
-    Searched: ($, { text }) => $.evolve({ text }),
+    Searched: ($, { text }) => $.send(OpenLibraryList, Searched({ text })),
     Narrowed: ($, { search }) =>
       $.props.route._tag === "Library"
         ? $.run(Router.patchSearch(AppRoute, $.props.route, search).pipe(Command.asNoop))
         : $.model,
   },
-  view: (h, { overview, text }) => {
+  view: (h) => {
     const { route, owner } = h.props;
 
     const page = h.div.class("flex flex-1 flex-col");
@@ -87,7 +77,7 @@ export const LibraryPage = Html.component({
 
     const listed =
       opened === null
-        ? { overview, text }
+        ? h.props.listed
         : { overview: projectLibrary(opened.route), text: opened.text };
 
     return page.children(
@@ -97,4 +87,16 @@ export const LibraryPage = Html.component({
       }),
     );
   },
+});
+
+export const LibraryPage = Html.component({
+  name: "LibraryPage",
+  props: Props,
+  model: Schema.Null,
+  message: Schema.Never,
+  reads: { listed: OpenLibraryList },
+}).make({
+  init: () => null,
+  update: () => null,
+  view: (h) => OpenPage(h, { props: { ...h.props, listed: h.reads.listed } }),
 });

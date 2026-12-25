@@ -34,6 +34,7 @@ import {
 } from "./savedPages.ts";
 import { receiveFile } from "./saveToLibrary.ts";
 import { findFile, openVersion, VersionAddress, type VersionFile } from "./versionFiles.ts";
+import { findVersionFiles, zipFiles } from "./versionZip.ts";
 
 import type { LibraryVersion } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -247,6 +248,25 @@ const serveFile = Effect.gen(function* () {
     : sendFile(requested.file, delivery(requested.file.path, "download" in search));
 });
 
+const serveZip = Effect.gen(function* () {
+  const found = yield* requestedVersion;
+
+  if (found === null) {
+    return notFound;
+  }
+
+  const zip = yield* findVersionFiles(found.reader, found.version);
+  yield* requireLibrary;
+
+  return HttpServerResponse.stream(yield* zipFiles(zip), {
+    contentType: "application/zip",
+    headers: {
+      "cache-control": privately,
+      "content-disposition": disposition(`${zip.folder}.zip`, true),
+    },
+  });
+});
+
 const serveDownload = Effect.gen(function* () {
   const requested = yield* requestedFile(downloadedVersion);
 
@@ -364,6 +384,7 @@ const receiveUpload = Effect.gen(function* () {
 });
 
 export const LibraryRoutes = Layer.mergeAll(
+  HttpRouter.add("GET", `${libraryFilesPath}/:item/:version`, answerReader(serveZip)),
   HttpRouter.add("GET", `${libraryFilesPath}/:item/:version/*`, answerReader(serveFile)),
   HttpRouter.add(
     "GET",
