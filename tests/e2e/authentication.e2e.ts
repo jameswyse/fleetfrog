@@ -298,6 +298,73 @@ testOwner(
 );
 
 testOwner(
+  "[deterministic] someone with a password links the provider from their profile",
+  async ({ fleet, app, browser, screen }) => {
+    const gardener = { email: "gardener@e2e.example.test", password: crypto.randomUUID() };
+    const provider = await startIdentityProvider(owner.email);
+
+    try {
+      await browser.goto(`${fleet.url}/settings/authentication/oidc`);
+      await screen.getByRole("textbox", { name: "Name", exact: true }).fill("E2E provider");
+      await screen.getByRole("textbox", { name: "Issuer URL", exact: true }).fill(provider.issuer);
+      await screen.getByRole("textbox", { name: "Client ID", exact: true }).fill("fleetfrog-e2e");
+      const secret = screen.getByLabel("Client secret", { exact: true });
+      await secret.fill(provider.clientSecret);
+      await secret.press("Enter");
+      await expect(screen.getByRole("status").filter({ hasText: "Saved." })).toBeVisible();
+      await browser.goto(`${fleet.url}/settings/authentication`);
+      const providerSwitch = screen.getByRole("switch", { name: "OpenID Connect", exact: true });
+      await providerSwitch.press("Enter");
+      await screen.getByRole("button", { name: "Sign in with E2E provider", exact: true }).click();
+      await expect(providerSwitch).toBeChecked();
+
+      await browser.goto(`${fleet.url}/settings/authentication/users`);
+      await screen.getByRole("button", { name: "Add user", exact: true }).click();
+      const adding = screen.getByRole("dialog", { name: "Add a user", exact: true });
+      await adding.getByRole("textbox", { name: "Name", exact: true }).fill("Gardener");
+      await adding.getByRole("textbox", { name: "Email", exact: true }).fill(gardener.email);
+      await adding.getByLabel("Password", { exact: true }).fill(gardener.password);
+      await adding.getByRole("button", { name: "Add user", exact: true }).click();
+      await expect(adding).toBeHidden();
+
+      provider.signInAs({
+        subject: "e2e-gardener",
+        email: "gardener@provider.example.test",
+        name: "Gardener",
+      });
+
+      await app.clearState();
+      await signIn({ fleet, browser, screen }, gardener);
+      await browser.goto(`${fleet.url}/account`);
+
+      const refusal = screen.getByRole("alert").filter({ hasText: "Not linked." });
+
+      const linkWith = async (password: string) => {
+        await screen.getByRole("button", { name: "Link… E2E provider", exact: true }).click();
+        const linking = screen.getByRole("dialog", { name: "Link E2E provider", exact: true });
+        await linking.getByLabel("Your FleetFrog password", { exact: true }).fill(password);
+        await linking.getByRole("button", { name: "Continue to E2E provider" }).click();
+      };
+
+      await linkWith(crypto.randomUUID());
+      await expect(refusal).toBeVisible();
+      await linkWith(gardener.password);
+      await expect(screen.getByText("Linked", { exact: true })).toBeVisible();
+      await expect(refusal).toHaveCount(0);
+
+      await app.clearState();
+      await browser.goto(`${fleet.url}/login`);
+      await screen.getByRole("link", { name: /E2E provider/ }).click();
+      await expect(
+        screen.getByRole("button", { name: "Account menu for Gardener", exact: true }),
+      ).toBeVisible();
+    } finally {
+      await provider.close();
+    }
+  },
+);
+
+testOwner(
   "[deterministic] the hub refuses requests that another site makes with an admin's session",
   async ({ fleet }) => {
     const { url } = fleet;
@@ -320,6 +387,7 @@ testOwner(
       ["/auth/login", { method: "POST", headers: json }],
       ["/auth/methods", { method: "POST", headers: { Cookie, ...json } }],
       ["/auth/oidc/activate", { method: "POST", headers: { Cookie } }],
+      ["/auth/oidc/link", { method: "POST", headers: { Cookie } }],
       ["/auth/tailscale", { method: "POST", headers: { Cookie } }],
       ["/auth/logout", { method: "POST", headers: { Cookie } }],
     ] as const;
