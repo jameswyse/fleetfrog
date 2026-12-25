@@ -444,11 +444,12 @@ export const domainStore = Layer.effect(ProjectStore)(
 
         yield* finishProject(row, next, entry).pipe(
           sql.withTransaction,
+          Effect.tap(notices.publish(owner, ["saves", "sessions"])),
           Effect.onExit((exit) =>
             PubSub.publish(updates, {
               owner,
               uncertain: exit._tag === "Failure",
-            }).pipe(Effect.andThen(notices.publish(owner, ["saves", "sessions"]))),
+            }),
           ),
           Effect.withSpan("Projects.view", diagnostic("step")),
         );

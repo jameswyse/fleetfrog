@@ -17,6 +17,7 @@ const options = {
   args: recordsOf,
   error: ClientError,
   ...pushed,
+  refetchInterval: "30 seconds",
   idleTimeToLive: "30 seconds",
   reactivityKeys: () => ["saves"] as const,
 } as const;
@@ -49,6 +50,7 @@ export class ReadProblems extends Query.Service<ReadProblems>()("Projects/proble
 
 export class CountOpenProblems extends Query.Service<CountOpenProblems>()("Projects/openProblems", {
   ...options,
+  ...pushed,
   args: { owner: Schema.String },
   success: OpenProblems,
 }) {

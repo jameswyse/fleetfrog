@@ -88,14 +88,17 @@ test(
       const ownersPage = yield* hub.openPage(hub.owner);
       const othersPage = yield* hub.openPage(other);
       const { sql } = hub;
+      const oneSession = sql`session=(select min(session::text)::uuid from history_sessions)`;
 
-      yield* ownersPage.hears("sessions", sql`update history_sessions set read_events=0`);
-      yield* ownersPage.hears("sessions", sql`update history_sessions set compared_events=0`);
-      yield* ownersPage.hears(
-        "sessions",
-        sql`update history_sessions set calls_prepared_from=null`,
-      );
-      yield* ownersPage.hears("sessions", sql`update history_sessions set counted_chain=null`);
+      for (const [undone, redo] of [
+        ["read_events=0", hub.describer.describeUnread],
+        ["compared_events=0", hub.copyFinder.findCopies],
+        ["calls_prepared_from=null", hub.callPreparer.prepareStale],
+        ["counted_chain=null", hub.usageCounter.countStale],
+      ] as const) {
+        const undo = sql`update history_sessions set ${sql.literal(undone)} where ${oneSession}`;
+        yield* ownersPage.hears("sessions", Effect.andThen(undo, redo));
+      }
 
       yield* othersPage.hears("clients", hub.grant(other, "read"));
       const heard = yield* othersPage.heard;

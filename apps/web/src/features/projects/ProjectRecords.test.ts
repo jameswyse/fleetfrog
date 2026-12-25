@@ -243,7 +243,7 @@ test(
       yield* play.click(button("Edit Keep the clearance"));
       yield* play.type(field("Title"), "Keep 0.4 mm of clearance");
       hub.records.splice(0, 1);
-      yield* TestClock.adjust("5 minutes");
+      yield* TestClock.adjust("30 seconds");
       yield* TestHost.settle;
       yield* play.expect(dialog).toHaveText(/deleted while you were editing/u);
       yield* play.click(button("Save"));

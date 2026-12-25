@@ -119,6 +119,7 @@ export class ReadItem extends Query.Service<ReadItem>()("Library/item", {
   args: { owner: Schema.String, ...LibraryRead.Item.fields },
   success: LibraryItem,
   ...pushed,
+  refetchInterval: "30 seconds",
   reactivityKeys: () => ["saves"],
 }) {
   static readonly layer = this.toLayer(

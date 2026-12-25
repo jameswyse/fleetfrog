@@ -145,6 +145,10 @@ const placeSessions = Effect.fnUntraced(function* (
       and h.started_by is distinct from placed.starter`;
 });
 
+const decodeUpdated = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ linked: Schema.Boolean })),
+);
+
 const describeSome = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
   yield* lockHistory(owner);
@@ -158,13 +162,11 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
       const opening = readOpening(prompts);
       const given = facts.map((fact) => givenTitle(fact.title)).findLast(Predicate.isNotNull);
 
-      const newTitle = given ?? givenTitle(withoutPlaceholder(title)) ?? opening.title;
-
       return {
         session,
+        read,
         events,
-        relinkedFrom: newTitle === title ? read : 0,
-        title: newTitle,
+        title: given ?? givenTitle(withoutPlaceholder(title)) ?? opening.title,
         sender: subagent ? null : opening.sender,
         responded: readTime(respondedAt),
         worked: worked.get(session) ?? 0,
@@ -190,14 +192,17 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     from jsonb_to_recordset(${JSON.stringify(held)}::jsonb) as t(thread text,session uuid)
     on conflict do nothing`;
 
-  yield* sql`update history_sessions h set title=d.title,read_events=d.events,
+  yield* markWritersIn(owner, unread);
+
+  const updated = yield* sql`update history_sessions h set title=d.title,read_events=d.events,
       responded_at=d.responded,sender=d.sender,
       worked=case when h.read_events=0 then 0 else h.worked end+d.worked
     from jsonb_to_recordset(${JSON.stringify(described)}::jsonb)
-      as d(session uuid,title text,events integer,responded timestamptz,sender text,worked bigint)
-    where h.owner=${owner} and h.session=d.session`;
-
-  yield* markWritersIn(owner, unread);
+      as d(session uuid,title text,read integer,events integer,responded timestamptz,sender text,worked bigint)
+    where h.owner=${owner} and h.session=d.session
+    returning exists(select 1 from history_events e
+      where e.owner=h.owner and e.session=h.session and e.ordinal>=d.read
+        and e.record_receipts is not null) as linked`.pipe(Effect.flatMap(decodeUpdated));
 
   const current = yield* sql`select distinct thread from history_threads
     where owner=${owner} and session=any(${sessions}::uuid[])`.pipe(Effect.flatMap(decodeThreads));
@@ -208,14 +213,9 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
     [...replaced, ...current].map(({ thread }) => thread),
   );
 
-  const [savedSomething] = yield* sql`select 1
-    from jsonb_to_recordset(${JSON.stringify(described)}::jsonb) as d(session uuid,"relinkedFrom" integer)
-    where exists(select 1 from history_events e
-      where e.owner=${owner} and e.session=d.session and e.ordinal>=d."relinkedFrom"
-        and e.record_receipts is not null)
-    limit 1`;
-
-  return savedSomething ? (["sessions", "saves"] as const) : (["sessions"] as const);
+  return updated.some(({ linked }) => linked)
+    ? (["sessions", "saves"] as const)
+    : (["sessions"] as const);
 });
 
 export class SessionDescriber extends Context.Service<
