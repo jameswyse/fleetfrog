@@ -18,7 +18,7 @@ const period = {
   from: "2026-03-30",
   to: "2026-04-01",
   by: "model",
-  total: counts,
+  total: { ...counts, sessions: 3, cost: 32.345678, unpriced: 1295 },
   agents: [],
   groups: [
     { ...counts, id: '=HYPERLINK("https://example.test"),heron' },
@@ -34,7 +34,7 @@ const period = {
 
 const names = { snapshot: null, fleet: null };
 
-test("the export has whole amounts in the table's order, and a name can't run as a formula", () => {
+test("the export has whole amounts in the table's order and its total, and a name can't run as a formula", () => {
   assert.deepEqual(usageCsv(period, { names, sort: "cost", ascending: false }), {
     name: "usage-by-model-2026-03-30-to-2026-04-01.csv",
     text: [
@@ -42,6 +42,7 @@ test("the export has whole amounts in the table's order, and a name can't run as
       '"swift",2,1200,90,0,5,,1295,0,20,-0.5',
       `"'=HYPERLINK(""https://example.test""),heron",2,1200,90,0,5,,1295,0,12.345678,-0.5`,
       '"Unknown model",2,1200,90,0,5,,1295,1295,,',
+      '"Total",3,1200,90,0,5,,1295,1295,32.345678,-0.5',
       "",
     ].join("\r\n"),
   });

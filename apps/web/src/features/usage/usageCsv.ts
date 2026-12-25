@@ -3,7 +3,7 @@ import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 import { groupingLabels, groupName } from "./usageLabels.ts";
 import { groupKey, sortGroups } from "./usageView.ts";
 
-import type { UsageGroup } from "@fleetfrog/protocol/domain/usage";
+import type { UsageTotal } from "@fleetfrog/protocol/domain/usage";
 
 import type { UsageNames } from "./usageLabels.ts";
 import type { UsagePeriod, UsageSort } from "./usageView.ts";
@@ -19,7 +19,7 @@ const amounts = {
   "Tokens with no price": ({ unpriced }) => unpriced,
   "Estimated cost (USD)": ({ cost }) => cost,
   "Cache savings (USD)": ({ cacheSaving }) => cacheSaving,
-} satisfies Record<string, (group: UsageGroup) => number | null>;
+} satisfies Record<string, (total: UsageTotal) => number | null>;
 
 const byteOrderMark = "\uFEFF";
 const startsFormula = /^[=+\-@\t\r]/u;
@@ -38,17 +38,20 @@ export function usageCsv(
     readonly ascending: boolean;
   },
 ) {
-  const { by, from, to, groups } = period;
+  const { by, from, to, groups, total } = period;
   const { names, sort, ascending } = options;
   const { label } = groupingLabels[by];
   const name = (id: string | null) => (by === "day" ? groupKey(id) : groupName(by, id, names));
 
+  const row = (title: string, figures: UsageTotal) => [
+    textCell(title),
+    ...Object.values(amounts).map((amount) => amount(figures) ?? ""),
+  ];
+
   const lines = [
     [label, ...Object.keys(amounts)].map(textCell),
-    ...sortGroups(groups, { sort, ascending, name }).map((group) => [
-      textCell(name(group.id)),
-      ...Object.values(amounts).map((amount) => amount(group) ?? ""),
-    ]),
+    ...sortGroups(groups, { sort, ascending, name }).map((group) => row(name(group.id), group)),
+    row("Total", total),
   ];
 
   return {
