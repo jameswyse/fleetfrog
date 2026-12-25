@@ -4,6 +4,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Deserialize;
@@ -26,6 +27,7 @@ const QUERY: &str = "query($owner: String!, $name: String!) {
       nodes { number url headRefName headRefOid isCrossRepository headRepositoryOwner { login } }
     }
   }
+  rateLimit { limit remaining }
 }";
 
 #[derive(Deserialize)]
@@ -82,8 +84,22 @@ struct Repository {
 }
 
 #[derive(Deserialize)]
+struct RateLimit {
+    limit: Count,
+    remaining: Count,
+}
+
+impl RateLimit {
+    fn is_near(&self) -> bool {
+        self.remaining < self.limit / 5
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct Data {
     repository: Repository,
+    rate_limit: Option<RateLimit>,
 }
 
 #[derive(Deserialize)]
@@ -193,6 +209,7 @@ pub struct GithubReader {
     /// The signed-in GitHub user, whose fork's pull requests also count as this repository's.
     login: String,
     cache: Mutex<HashMap<String, Reading>>,
+    near_limit: AtomicBool,
 }
 
 impl GithubReader {
@@ -200,6 +217,7 @@ impl GithubReader {
         GithubReader {
             login,
             cache: Mutex::new(HashMap::new()),
+            near_limit: AtomicBool::new(false),
         }
     }
 
@@ -219,10 +237,18 @@ impl GithubReader {
     }
 
     fn parse_response(&self, output: &str) -> Result<RemoteState, String> {
-        let repository = serde_json::from_str::<Response>(output)
+        let Data {
+            repository,
+            rate_limit,
+        } = serde_json::from_str::<Response>(output)
             .map_err(|error| error.to_string())?
-            .data
-            .repository;
+            .data;
+
+        self.near_limit.store(
+            rate_limit.is_some_and(|limit| limit.is_near()),
+            Ordering::Relaxed,
+        );
+
         // A fork's `main` is not the local `main`, so only branches pushed here or to our fork match.
         let ours = |cross: bool, owner: &Option<Login>| {
             !cross
@@ -264,6 +290,10 @@ impl GithubReader {
     }
 
     fn begin_refresh(&self, key: &str, now: Utc, pause: Duration) -> Option<Utc> {
+        if self.near_limit.load(Ordering::Relaxed) {
+            return None;
+        }
+
         match self.cache.lock().unwrap().get_mut(key) {
             Some(Reading::Read { state, asked_at }) if !is_within(*asked_at, now, pause) => {
                 *asked_at = now;
@@ -397,7 +427,7 @@ mod tests {
     }
 
     #[test]
-    fn asks_about_repositories_in_use_every_two_minutes_and_360_times_an_hour_at_most() {
+    fn asks_less_often_about_repositories_in_use_when_there_are_many() {
         let pauses = [0, 1, 12, 30, 300].map(|count| pause_while_in_use(count).as_secs());
 
         assert_eq!(pauses, [120, 120, 120, 300, 3_000]);
@@ -447,6 +477,38 @@ mod tests {
             checked_at: at(364),
         });
         assert_eq!(reader.begin_refresh(KEY, at(9_000), pause), None);
+    }
+
+    #[test]
+    fn leaves_a_fifth_of_the_accounts_limit_for_other_tools() {
+        const KEY: &str = "remote:github.com/acme/orchard";
+        let reader = GithubReader::new("dev".into());
+        let refreshes_with = |remaining: Count| {
+            let response = format!(
+                r#"{{"data":{{
+                    "repository":{{
+                        "defaultBranchRef":{{"name":"main","target":{{"oid":"tip"}}}},
+                        "pullRequests":{{"nodes":[]}},
+                        "merged":{{"nodes":[]}}
+                    }},
+                    "rateLimit":{{"limit":5000,"remaining":{remaining}}}
+                }}}}"#
+            );
+            let state = reader.parse_response(&response).unwrap();
+            let checked_at = state.checked_at;
+
+            reader
+                .cache
+                .lock()
+                .unwrap()
+                .insert(KEY.into(), state.into());
+            reader
+                .begin_refresh(KEY, checked_at, Duration::ZERO)
+                .is_some()
+        };
+
+        assert!(!refreshes_with(999));
+        assert!(refreshes_with(1_000));
     }
 
     #[test]

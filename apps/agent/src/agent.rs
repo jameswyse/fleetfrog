@@ -156,7 +156,7 @@ impl Session {
         task
     }
 
-    /// Restarts both timers, keeping discovery on its cadence from its last pass.
+    /// Restarts the timers, keeping discovery on its cadence from its last pass.
     fn reschedule(self: &Arc<Self>, discover_now: bool) {
         let mut schedule = self.schedule.lock().unwrap();
         let Some(current) = schedule.configuration.clone() else {
