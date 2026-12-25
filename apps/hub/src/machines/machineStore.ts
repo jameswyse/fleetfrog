@@ -119,6 +119,8 @@ const decodeReadingContext = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct(Struct.pick(MachineRow.fields, ["info_json"]))),
 );
 
+const quietScanGap = Duration.seconds(30);
+
 const encodeInfo = Schema.encodeSync(JsonColumn(MachineInfo));
 const encodeRoots = Schema.encodeSync(JsonColumn(Schema.Array(Schema.String)));
 const encodeRootStatuses = Schema.encodeSync(JsonColumn(Schema.Array(ReportedRoot)));
@@ -172,6 +174,10 @@ export class MachineStore extends Context.Service<
       readonly kind: "discovery" | "status";
       readonly completedAt: DateTime.Utc;
     }) => Effect.Effect<void, StorageError>;
+    readonly recordQuietScan: (scan: {
+      readonly machineId: MachineId;
+      readonly completedAt: DateTime.Utc;
+    }) => Effect.Effect<boolean, StorageError>;
     readonly recordUsage: (report: {
       readonly machineId: MachineId;
       readonly usage: SystemUsage;
@@ -349,6 +355,18 @@ export class MachineStore extends Context.Service<
             ? sql`update machines set last_discovery_at = ${at}, last_status_at = ${at} where id = ${machineId}`
             : sql`update machines set last_status_at = ${at} where id = ${machineId}`;
         }, Effect.asVoid),
+        recordQuietScan: Effect.fn("MachineStore.recordQuietScan")(
+          ({ machineId, completedAt }) => {
+            const at = DateTime.formatIso(completedAt);
+            const recent = DateTime.formatIso(DateTime.subtractDuration(completedAt, quietScanGap));
+
+            return sql`update machines set last_status_at = ${at}
+              where id = ${machineId}
+                and (last_status_at is null or last_status_at not between ${recent} and ${at})
+              returning id`;
+          },
+          Effect.map((recorded) => recorded.length > 0),
+        ),
         recordUsage: Effect.fn("MachineStore.recordUsage")(function* ({ machineId, usage }) {
           const [machine] =
             yield* sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId} returning info_json`.pipe(

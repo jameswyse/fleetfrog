@@ -288,3 +288,42 @@ test(
     }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );
+
+test(
+  "scans that found nothing move a machine's last scan at most every 30 seconds",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const machines = yield* MachineStore;
+      const machineId = MachineId.make(randomUUID());
+
+      yield* machines.create({
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+        id: machineId,
+        tokenHash: machineId,
+        info,
+        discoveryRoots: [],
+        pairedAt,
+      });
+
+      const scan = (seconds: number) =>
+        machines.recordQuietScan({
+          machineId,
+          completedAt: DateTime.addDuration(wrongAgentClock, `${seconds} seconds`),
+        });
+
+      assert.deepEqual(yield* Effect.forEach([100, 110, 129, 131, 5], scan), [
+        true,
+        false,
+        false,
+        true,
+        true,
+      ]);
+      assert.deepEqual(
+        (yield* machines.find(machineId)).lastStatusAt,
+        DateTime.addDuration(wrongAgentClock, "5 seconds"),
+      );
+    }).pipe(Effect.provide(MachineStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
+  ),
+);
