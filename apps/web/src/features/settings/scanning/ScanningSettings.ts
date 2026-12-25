@@ -9,7 +9,7 @@ import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
+import { PollingPatch, PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
 const Name = Schema.Literals(Struct.keys(PollingSettings.fields));
 
@@ -58,19 +58,19 @@ const IntervalMessage = UiSchema.TaggedEnum({
 });
 
 class SaveInterval extends Command.Service<SaveInterval>()("web/SaveInterval", {
-  args: { name: Name, seconds: Schema.Int },
+  args: { patch: PollingPatch },
   success: Schema.Void,
   error: HubRequestError,
-  optimistic: ({ name, seconds }) => [
-    patchFleet((fleet) => ({ ...fleet, polling: { ...fleet.polling, [name]: seconds } })),
+  optimistic: ({ patch }) => [
+    patchFleet((fleet) => ({ ...fleet, polling: { ...fleet.polling, ...patch } })),
   ],
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
       Hub,
       (hub) =>
-        ({ name, seconds }) =>
-          hub.write((client) => client.UpdatePolling({ patch: { [name]: seconds } })),
+        ({ patch }) =>
+          hub.write((client) => client.UpdatePolling({ patch })),
     ),
   );
 }
@@ -114,7 +114,7 @@ export const Intervals = Html.component({
           : change
               .evolve({ state: SaveState.Idle() })
               .run(
-                SaveInterval.make({ name, seconds }).pipe(
+                SaveInterval.make({ patch: { [name]: seconds } }).pipe(
                   finishSaving(IntervalMessage.FinishedSaving),
                 ),
               );
@@ -128,7 +128,10 @@ export const Intervals = Html.component({
       return SettingsSection(h, {
         title: "Intervals for every machine",
         status: SaveStatus(h, {
-          state: h.isRunning(SaveInterval) ? SaveState.Saving() : model.state,
+          state:
+            model.state._tag !== "Failed" && h.isRunning(SaveInterval)
+              ? SaveState.Saving()
+              : model.state,
         }),
         children: fields.map(({ name, label, unit }) => {
           const invalid = model.invalid.includes(name);

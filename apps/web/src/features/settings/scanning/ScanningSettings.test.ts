@@ -92,6 +92,7 @@ test(
       yield* edit("discoverySeconds", "15");
       yield* reply(Exit.fail(new StorageUnavailable()));
       assert.equal(interval("watchingStatusSeconds"), String(polling.watchingStatusSeconds));
+      assert(play.root.query(Locator.text(unconfirmed)));
       yield* reply();
       assert.equal(interval("discoverySeconds"), "15");
       assert(play.root.query(Locator.text(unconfirmed)));

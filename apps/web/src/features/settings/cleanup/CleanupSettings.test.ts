@@ -60,6 +60,7 @@ test(
       yield* play.submit(Locator.tag("form"));
       const request = yield* Queue.take(sent);
       assert.deepEqual(request.payload, { change: { branch: "release", ignored: true } });
+      assert(play.root.query(HtmlLocator.role("button", { name: "Stop ignoring release" })));
       yield* SubscriptionRef.set(
         state,
         live({ ...fleet, cleanup: { ignoredBranches: ["release"] } }),
