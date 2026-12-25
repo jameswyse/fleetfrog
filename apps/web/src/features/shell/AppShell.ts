@@ -15,6 +15,7 @@ import { notice } from "#/ui/notice.ts";
 import { SidebarLayout } from "#/ui/SidebarLayout.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
+import { OpenLibraryList } from "../library/OpenLibraryList.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { BatchResults } from "./BatchResults.ts";
@@ -49,6 +50,11 @@ const ShellProps = Schema.Struct({
   denied: Schema.Boolean,
   route: AppRoute,
   account: Schema.Union([User, Schema.Literals(["Open", "Unreachable"])]),
+});
+
+const listOwner = ({ route, account }: typeof ShellProps.Type) => ({
+  route,
+  owner: account === "Open" || account === "Unreachable" ? null : account.id,
 });
 
 export const AppShell = Html.component({
@@ -224,12 +230,7 @@ export const AppShell = Html.component({
   })
   .pipe(
     Component.provide([
-      {
-        provider: OpenProjectList,
-        props: ({ route, account }: typeof ShellProps.Type) => ({
-          route,
-          owner: account === "Open" || account === "Unreachable" ? null : account.id,
-        }),
-      },
+      { provider: OpenProjectList, props: listOwner },
+      { provider: OpenLibraryList, props: listOwner },
     ]),
   );

@@ -15,6 +15,7 @@ import { orchard, workshop } from "../sessions/testSessions.ts";
 import { SaveText } from "./editing/SaveText.ts";
 import { TaskTicks } from "./editing/TaskTicks.ts";
 import { LibraryPage } from "./LibraryPage.ts";
+import { OpenLibraryList } from "./OpenLibraryList.ts";
 import { testLibraryHub, type savedItem } from "./testLibrary.ts";
 
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
@@ -26,10 +27,16 @@ const PageRoute = AppRoute.subset([
   "LibraryVersion",
   "LibraryCompare",
   "Project",
+  "Session",
 ]);
 type PageRoute = typeof PageRoute.Type;
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: PageRoute } });
+
+const openList = (_: { readonly route: PageRoute }, route: PageRoute) => ({
+  owner: "tester",
+  route,
+});
 
 const Page = Html.component({
   name: "TestLibraryPage",
@@ -43,17 +50,20 @@ const Page = Html.component({
     subscriptions: ({ model }) => [
       Router.subscription(PageRoute, model, (route) => Message.ChangedRoute({ route })),
     ],
-    view: (h, route) =>
-      route._tag === "Project"
+    view: (h, route) => {
+      if (route._tag === "Session") {
+        return h.h1.children("Session");
+      }
+
+      return route._tag === "Project"
         ? ProjectLibrary(h, { props: { owner: "tester", route } })
-        : LibraryPage(h, { props: { owner: "tester", route } }),
+        : LibraryPage(h, { props: { owner: "tester", route } });
+    },
   })
   .pipe(
     Component.provide([
-      {
-        provider: OpenProjectList,
-        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
-      },
+      { provider: OpenProjectList, props: openList },
+      { provider: OpenLibraryList, props: openList },
     ]),
   );
 
