@@ -59,7 +59,7 @@ export function page<M>(
   return AppRoute.match(current, {
     Repositories: (route) => RepositoriesPage(h, { key, props: { route } }),
     Account: (route) => AccountPage(h, { key, props: { route } }),
-    AuditLog: (route) => AuditLogPage(h, { key, props: { route } }),
+    AuditLog: (route) => AuditLogPage(h, { key, props: { route, admin: user?.role === "admin" } }),
     Running: (route) => RunningPage(h, { key, props: { route } }),
     Archive: (route) => ArchivePage(h, { key, props: { route } }),
     Trash: () => TrashPage(h, { key, props: { owner, admin: user?.role !== "user" } }),

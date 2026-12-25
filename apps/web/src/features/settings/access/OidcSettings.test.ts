@@ -68,7 +68,7 @@ test("a change that turns off the provider explains how to turn it back on", () 
 
   assert.equal(story.model.pending, false);
   assert(story.model.result.includes("OpenID Connect is off"));
-  assert(story.model.result.includes("Authentication"));
+  assert(story.model.result.includes("Sign-in"));
 });
 
 test("an unavailable provider cannot be mistaken for one that has never been configured", () => {

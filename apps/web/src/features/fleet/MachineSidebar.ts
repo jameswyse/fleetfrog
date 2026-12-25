@@ -7,8 +7,6 @@ import { TriangleAlert } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
-import { sharedElement } from "#/ui/sharedElement.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
 
@@ -17,10 +15,9 @@ import { OverviewSidebar, SidebarGroup } from "../overview/OverviewSidebar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
-import { describeFleet, fleetSections, isNearlyFull } from "./fleetView.ts";
+import { describeFleet, fleetSections } from "./fleetView.ts";
+import { machineIdentity } from "./machineIdentity.ts";
 import { shownTab } from "./machineTabs.ts";
-import { LiveSidebarReading, SidebarReading } from "./SidebarReading.ts";
-import { percent } from "./systemFormat.ts";
 
 import type { FleetMachine, FleetSection } from "./fleetView.ts";
 
@@ -31,7 +28,6 @@ const Message = UiSchema.TaggedEnum({
   ToggledGroup: { id: Schema.String },
   ToggledList: {},
   ChoseMachine: {},
-  ChangedWidth: { wide: Schema.Boolean },
   OpenedMachine: {},
 });
 type Message = typeof Message.Type;
@@ -39,35 +35,20 @@ type Message = typeof Message.Type;
 const MachineRoute = AppRoute.subset(["Machine"]);
 type MachineRoute = typeof MachineRoute.Type;
 
-const showsListBeside = "(min-width: 48rem)";
-
 const searchRef = Html.ref("Sidebar search", "input");
-
-function gauges(
-  h: Html.H<Message>,
-  { machine, disk, diskName }: FleetMachine,
-  { live }: { live: boolean },
-) {
-  const spokenDisk = disk === null ? "–" : percent.format(disk);
-
-  return h.span.class("mt-2 grid grid-cols-3 gap-3").children(
-    (["cpu", "memory"] as const).map((reading) =>
-      LiveSidebarReading(h, { key: `${reading}-${machine.id}`, props: { machine, reading, live } }),
-    ),
-    SidebarReading(h, {
-      reading: "disk",
-      share: disk,
-      spoken: diskName === null ? spokenDisk : `${spokenDisk} on ${diskName}`,
-      problem: isNearlyFull(disk),
-      title: diskName ?? undefined,
-    }),
-  );
-}
 
 function machineLink(
   h: Html.H<Message>,
   described: FleetMachine,
-  { open, live }: { readonly open: MachineRoute | null; readonly live: boolean },
+  {
+    open,
+    hubVersion,
+    compact,
+  }: {
+    readonly open: MachineRoute | null;
+    readonly hubVersion: string;
+    readonly compact: boolean;
+  },
 ) {
   const { machine, name, online } = described;
   const diskNearlyFull = described.nearlyFullDisks.length > 0;
@@ -84,44 +65,29 @@ function machineLink(
         }),
         "aria-current": current ? "page" : undefined,
         "aria-label": name,
-        "aria-describedby": "sidebar-" + machine.id,
+        "aria-describedby": `machine-note-${machine.id} sidebar-${machine.id}`,
       })
       .on("click", Message.ChoseMachine())
-      .class("block py-2.5 " + sidebarList.row(current))
+      .class(
+        `group flex items-center gap-2.5 ${compact ? "min-h-10 py-1" : "min-h-14 py-1.5"} ` +
+          sidebarList.row(current),
+      )
       .children(
-        h.span.class("flex items-center gap-2.5").children(
-          h.span
-            .class("shared-element")
-            .onMount(sharedElement({ name: "machine-art-" + machine.id }))
-            .children(
-              MachineArt(h, {
-                key: machine.id,
-                machine,
-                className: "w-8.5 " + (online ? "" : "grayscale"),
-              }),
-            ),
-          h.span
-            .class(
-              "shared-element min-w-0 truncate font-semibold " + (online ? "" : "text-ink-muted"),
-            )
-            .onMount(sharedElement({ name: "machine-name-" + machine.id }))
-            .children(name),
-          h.span
-            .class("ms-auto shrink-0")
-            .children(
-              diskNearlyFull
-                ? Icon(h, TriangleAlert, "size-3.75 text-danger")
-                : online
-                  ? h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean")
-                  : h.span.class("text-xs text-ink-muted").children("Offline"),
-            ),
-        ),
+        machineIdentity(h, described, { hubVersion, compact }),
         h.span
           .attr("id", "sidebar-" + machine.id)
+          .class("ms-auto shrink-0")
           .children(
-            h.span.class("sr-only").children(online ? "Online, " : "Offline"),
-            diskNearlyFull && h.span.class("sr-only").children("disk nearly full, "),
-            online && gauges(h, described, { live }),
+            h.span
+              .class(online ? "sr-only" : "text-xs text-ink-muted")
+              .children(online ? "Online" : "Offline"),
+            diskNearlyFull
+              ? [
+                  h.span.class("sr-only").children(", disk nearly full"),
+                  Icon(h, TriangleAlert, "size-3.75 text-danger"),
+                ]
+              : online &&
+                  h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean"),
           ),
       ),
   );
@@ -138,7 +104,6 @@ export const MachineSidebar = Html.component({
     search: Schema.String,
     folded: Schema.Array(Schema.String),
     listed: Schema.Boolean,
-    wide: Schema.Boolean,
   }),
   message: Message,
   queries: {
@@ -156,7 +121,7 @@ export const MachineSidebar = Html.component({
   },
 })
   .make({
-    init: () => ({ search: "", folded: [], listed: false, wide: false }),
+    init: () => ({ search: "", folded: [], listed: false }),
     onPropsChange: ({ open }, previous) =>
       open?.params.machineId === previous.open?.params.machineId
         ? undefined
@@ -176,7 +141,6 @@ export const MachineSidebar = Html.component({
         }),
       ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
       ChoseMachine: ($) => $.evolve({ listed: false }),
-      ChangedWidth: ($, { wide }) => $.evolve({ wide }),
       OpenedMachine: ($) => {
         const opened = currentFleet($.queries.fleet)?.machines.find(
           ({ id }) => id === $.props.open?.params.machineId,
@@ -189,9 +153,8 @@ export const MachineSidebar = Html.component({
     },
     subscriptions: () => [
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
-      HtmlSubscription.onMediaQuery(showsListBeside, (wide) => Message.ChangedWidth({ wide })),
     ],
-    view: (h, { search, folded, listed, wide }) => {
+    view: (h, { search, folded, listed }) => {
       const { open } = h.props;
       const { preferences } = h.queries;
       const fleet = currentFleet(h.queries.fleet);
@@ -210,7 +173,13 @@ export const MachineSidebar = Html.component({
             });
 
       const rows = (machines: FleetSection["items"]) =>
-        machines.map((described) => machineLink(h, described, { open, live: listed || wide }));
+        machines.map((described) =>
+          machineLink(h, described, {
+            open,
+            hubVersion: fleet?.hubVersion ?? "",
+            compact: view.compact,
+          }),
+        );
 
       const grouped = view.grouped && (fleet?.groups.length ?? 0) > 0;
 

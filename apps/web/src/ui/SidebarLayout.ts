@@ -3,14 +3,6 @@ import { backToList } from "./backToList.ts";
 import type { Renderer, View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
-export const sidebarLinkClass =
-  "flex min-h-9 items-center gap-2.5 rounded-lg px-2.5 pointer-coarse:min-h-11 text-sm text-ink-muted hover:bg-surface-raised hover:text-ink aria-[current=page]:bg-surface-raised aria-[current=page]:text-ink";
-
-export const sidebarSubmenuClass = "ms-[17px] mt-0.5 space-y-0.5";
-
-export const sidebarSubmenuItemClass =
-  "relative ps-3 before:absolute before:start-0 before:top-0 before:-bottom-0.5 before:w-px before:bg-line last:before:hidden after:absolute after:start-0 after:top-0 after:h-[18px] pointer-coarse:after:h-[22px] after:w-2.5 after:rounded-es-md after:border-s after:border-b after:border-line first:before:-top-2.5 first:after:-top-2.5 first:after:h-[28px] pointer-coarse:first:after:h-[32px]";
-
 export function SidebarLayout<M, R, Body extends View.Content<M, unknown> | null>(
   h: Html.H<M>,
   sidebar: View.Content<M, R>,
@@ -28,7 +20,7 @@ export function SidebarLayout<M, R, Body extends View.Content<M, unknown> | null
     );
 }
 
-export function SidebarPage<M, R>(
+export function SidebarPage<M, R, Tabs = never>(
   h: Html.H<M>,
   options: {
     title: string;
@@ -36,6 +28,7 @@ export function SidebarPage<M, R>(
     opensAtFragment?: true;
     parents?: ReadonlyArray<{ label: string; href: string }>;
     action?: View.Content<M, R>;
+    tabs?: View.Content<M, Tabs>;
     aside?: View.Content<M, R>;
     content: View.Children<M, R>;
   },
@@ -48,11 +41,8 @@ export function SidebarPage<M, R>(
   const heading = options.heading ? title.ref(options.heading) : title;
 
   return h.div(
-    h.div
-      .class(
-        "flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 border-b border-line px-4 py-2 sm:px-8",
-      )
-      .children(
+    h.div.class("border-b border-line px-4 sm:px-8").children(
+      h.div.class("flex min-h-14 flex-wrap items-center gap-x-4 gap-y-2 py-2").children(
         options.parents?.length
           ? h.nav
               .attr("aria-label", "Breadcrumb")
@@ -77,6 +67,8 @@ export function SidebarPage<M, R>(
           : heading,
         options.action && h.div.class("ms-auto").children(options.action),
       ),
+      options.tabs,
+    ),
     h.div
       .class("flex flex-col gap-8 px-4 py-8 sm:px-8 xl:flex-row xl:items-start")
       .children(

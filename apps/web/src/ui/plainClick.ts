@@ -1,4 +1,4 @@
-interface PointerKeys {
+export interface PointerKeys {
   readonly ctrl: boolean;
   readonly meta: boolean;
   readonly shift: boolean;
