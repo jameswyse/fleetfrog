@@ -115,7 +115,7 @@ export function ParkedBranches<M>(
             .children(
               Icon(h, GitBranch, "shrink-0 text-ink-muted"),
               h.span
-                .class("min-w-0 flex-1 wrap-anywhere font-mono text-[13px]")
+                .class("min-w-0 flex-1 wrap-anywhere font-mono text-[0.8125rem]")
                 .children(branch.name),
               BranchState(h, { branch, merged }),
               onTidy !== null && tidying !== null && deletable.has(branch.name)

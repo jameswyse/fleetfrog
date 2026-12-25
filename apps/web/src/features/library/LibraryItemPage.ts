@@ -337,7 +337,9 @@ export const LibraryItemPage = Html.component({
                     h.h1
                       .ref(heading)
                       .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })
-                      .class("text-lg leading-snug font-semibold max-lg:wrap-anywhere lg:truncate")
+                      .class(
+                        "text-lg leading-snug font-semibold max-lg:wrap-anywhere max-xs:wrap-break-word lg:truncate",
+                      )
                       .children(
                         item?.title ?? [h.span.class("sr-only").children("Library item"), "\u00a0"],
                       ),
@@ -509,7 +511,7 @@ export const LibraryItemPage = Html.component({
               .key("details")
               .attr("aria-label", "About this item")
               .class(
-                "min-w-0 space-y-4 wrap-anywhere sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:items-start sm:max-lg:gap-4 sm:max-lg:space-y-0",
+                "min-w-0 space-y-4 wrap-anywhere max-xs:wrap-break-word sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:items-start sm:max-lg:gap-4 sm:max-lg:space-y-0",
               )
               .children(
                 itemFacts(h, { item, shown, places, search }),

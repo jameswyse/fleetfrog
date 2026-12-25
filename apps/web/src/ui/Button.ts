@@ -11,7 +11,7 @@ const tones = {
 
 const sizes = {
   regular: "min-h-9 px-3 text-sm",
-  compact: "min-h-8 px-2.5 text-[13px]",
+  compact: "min-h-8 px-2.5 text-[0.8125rem]",
 } as const;
 
 export function Button<M>(

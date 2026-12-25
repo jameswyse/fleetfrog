@@ -79,7 +79,7 @@ function TreeLabel<M>(h: Html.H<M>, { tree }: { readonly tree: WorkingTree }) {
   }
 
   return h.span
-    .class("min-w-0 wrap-anywhere font-mono text-[13px]")
+    .class("min-w-0 wrap-anywhere font-mono text-[0.8125rem]")
     .children(tree.branch ?? "Detached HEAD");
 }
 

@@ -58,8 +58,8 @@ function noticeRow(h: Html.H<Message>, notice: FleetNotice, updating: boolean) {
   const { kind, icon, tone, title, detail } = notice;
 
   const text = [
-    h.span.class("block font-medium wrap-anywhere").children(title),
-    h.span.class("block text-ink-muted wrap-anywhere").children(detail),
+    h.span.class("block font-medium wrap-anywhere max-xs:wrap-break-word").children(title),
+    h.span.class("block text-ink-muted wrap-anywhere max-xs:wrap-break-word").children(detail),
   ];
 
   const symbol = Icon(h, icon, "mt-0.5 " + noticeTones[tone]);

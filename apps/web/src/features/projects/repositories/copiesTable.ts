@@ -134,7 +134,7 @@ function repositoryRowHeader<M>(
       .children(
         h.span.class("block truncate font-semibold").children(title),
         note !== "" &&
-          h.span.class("block truncate text-[13px] font-normal text-ink-muted").children(note),
+          h.span.class("block truncate text-[0.8125rem] font-normal text-ink-muted").children(note),
       ),
   ];
 

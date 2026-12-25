@@ -110,7 +110,7 @@ export function TopSessions<M>(
                     h.span
                       .attr("dir", "auto")
                       .class(
-                        "line-clamp-2 font-semibold wrap-anywhere max-xs:line-clamp-4 group-hover:text-accent-text sm:line-clamp-1",
+                        "line-clamp-2 font-semibold wrap-anywhere max-xs:wrap-break-word max-xs:line-clamp-4 group-hover:text-accent-text sm:line-clamp-1",
                       )
                       .children(sessionTitle(item)),
                     h.span

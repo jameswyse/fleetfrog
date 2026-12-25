@@ -135,7 +135,7 @@ function details(
             .slice(0, 5)
             .map(({ path, sizeBytes }) =>
               h.li(
-                h.span.class("font-mono text-[13px]").children(path),
+                h.span.class("font-mono text-[0.8125rem]").children(path),
                 ` (${formatBytes(sizeBytes)})`,
               ),
             ),

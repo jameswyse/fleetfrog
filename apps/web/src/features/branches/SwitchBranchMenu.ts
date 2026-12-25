@@ -153,7 +153,7 @@ export const SwitchBranchMenu = Html.component({
           onOpenChange: (next) => SwitchBranchMenuMessage.ChangedOpen({ open: next }),
           align: "start",
           triggerClass:
-            "inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[13px] font-medium text-ink hover:bg-surface-raised",
+            "inline-flex min-h-8 items-center gap-1.5 rounded-md border border-line bg-surface px-2.5 text-[0.8125rem] font-medium text-ink hover:bg-surface-raised",
           trigger: [Icon(h, ArrowLeftRight, "size-4"), "Switch branch"],
           content: [
             h.div.class("max-h-80 overflow-y-auto").children(
@@ -175,7 +175,7 @@ export const SwitchBranchMenu = Html.component({
                   .children(
                     MenuItemIcon(h, Icon(h, GitBranch)),
                     h.span
-                      .class("min-w-0 flex-1 font-mono text-[13px] wrap-anywhere")
+                      .class("min-w-0 flex-1 font-mono text-[0.8125rem] wrap-anywhere")
                       .children(h.span.class("sr-only").children("Switch to "), branch.name, " "),
                     BranchState(h, { branch, merged }),
                   ),
@@ -204,7 +204,7 @@ export const SwitchBranchMenu = Html.component({
                       .class("min-w-0 flex-1 text-ink-muted")
                       .children(
                         h.span
-                          .class("block font-mono text-[13px] wrap-anywhere")
+                          .class("block font-mono text-[0.8125rem] wrap-anywhere")
                           .children(branch.name),
                         !listed &&
                           h.span

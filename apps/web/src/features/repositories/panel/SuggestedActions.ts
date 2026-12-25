@@ -69,7 +69,7 @@ function Suggestion<M>(
 function treeName<M>(h: Html.H<M>, tree: WorkingTree) {
   return tree.branch === null
     ? folderName(tree.path)
-    : h.span.class("font-mono text-[13px] font-medium").children(tree.branch);
+    : h.span.class("font-mono text-[0.8125rem] font-medium").children(tree.branch);
 }
 
 export function SuggestedActions<M>(

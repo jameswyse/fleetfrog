@@ -156,12 +156,6 @@
   }
 }
 
-@utility wrap-anywhere {
-  @variant max-xs {
-    overflow-wrap: break-word;
-  }
-}
-
 @custom-variant short (@media (height < 31rem));
 
 @custom-variant dark {

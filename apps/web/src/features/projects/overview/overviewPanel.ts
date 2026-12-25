@@ -22,7 +22,8 @@ export function panelRows<M, T, R = never>(
   const { items, most, draw } = options;
 
   const rowClass =
-    "relative wrap-anywhere hover:bg-surface-raised " + (items.length < most ? "" : "grow ");
+    "relative wrap-anywhere max-xs:wrap-break-word hover:bg-surface-raised " +
+    (items.length < most ? "" : "grow ");
 
   return h.ul
     .class(`${sectionBody} flex flex-1 flex-col divide-y divide-line`)
@@ -40,7 +41,7 @@ export function rowDetails<M, R = never>(
   const { id, at, details } = options;
 
   return h.div
-    .class("mt-0.5 flex items-end gap-x-3 text-[13px] text-ink-muted max-xs:flex-wrap")
+    .class("mt-0.5 flex items-end gap-x-3 text-[0.8125rem] text-ink-muted max-xs:flex-wrap")
     .children(
       h.div
         .class("flex min-w-0 flex-1 flex-wrap items-center gap-x-3 max-xs:basis-full")

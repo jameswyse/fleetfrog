@@ -36,7 +36,7 @@ export function listEntry<M>(
             "aria-describedby": problem === null ? undefined : id + "-error",
           })
           .class(
-            "min-h-9 min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 font-mono text-[13px] aria-invalid:border-danger",
+            "min-h-9 min-w-0 flex-1 rounded-md border border-line bg-canvas px-2.5 font-mono text-[0.8125rem] aria-invalid:border-danger",
           )
           .value(options.draft)
           .on("input", ({ value }) => options.onInput(value)),

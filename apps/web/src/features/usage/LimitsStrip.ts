@@ -58,7 +58,7 @@ function FactHeading<M>(
   return h.div
     .class("flex flex-wrap items-baseline justify-between gap-x-2")
     .children(
-      h.span.class("min-w-0 font-medium wrap-anywhere").children(label),
+      h.span.class("min-w-0 font-medium wrap-anywhere max-xs:wrap-break-word").children(label),
       value !== null &&
         h.span
           .class(

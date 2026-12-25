@@ -63,14 +63,14 @@ export function serviceTiles<M>(h: Html.H<M>, { projectId, references }: Project
                     )
                     .children(mark(h, path, tone)),
                   h.span
-                    .class("min-w-0 flex-1 wrap-anywhere")
+                    .class("min-w-0 flex-1 wrap-anywhere max-xs:wrap-break-word")
                     .children(
                       h.span
                         .class("block font-semibold group-hover:text-accent-text")
                         .children(target._tag === "JiraBoard" ? `${name} board` : name),
                       h.span
                         .attr("dir", "auto")
-                        .class("line-clamp-2 text-[13px] leading-snug text-ink-muted")
+                        .class("line-clamp-2 text-[0.8125rem] leading-snug text-ink-muted")
                         .children(context),
                       h.span.class("sr-only").children(" (opens in a new tab)"),
                     ),

@@ -178,7 +178,7 @@ export const CloneForm = Html.component({
         .children(
           h.div.children(
             h.p.class("text-ink-muted").children("From"),
-            h.p.class("mt-1 font-mono text-[13px] break-all").children(source),
+            h.p.class("mt-1 font-mono text-[0.8125rem] break-all").children(source),
           ),
           h.div.children(
             CloneDestinationField(h, {

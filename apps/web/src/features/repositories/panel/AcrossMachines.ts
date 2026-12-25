@@ -80,7 +80,9 @@ export function AcrossMachines<M>(
                   ? []
                   : Fact(h, {
                       term: "Default branch",
-                      children: [h.span.class("font-mono text-[13px]").children(defaultBranch)],
+                      children: [
+                        h.span.class("font-mono text-[0.8125rem]").children(defaultBranch),
+                      ],
                     })),
                 ...Fact(h, {
                   term: "Pull requests",

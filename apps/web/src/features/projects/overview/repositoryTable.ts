@@ -42,7 +42,7 @@ export function repositoryTable<M>(
               h.tr.children(
                 h.th
                   .attr("scope", "col")
-                  .class("w-36 px-4 py-2 text-start text-[13px] font-medium text-ink-muted")
+                  .class("w-36 px-4 py-2 text-start text-[0.8125rem] font-medium text-ink-muted")
                   .children("Repo"),
                 machines.map((machine) =>
                   h.th
@@ -90,7 +90,7 @@ export function repositoryTable<M>(
                             h.a
                               .attr("href", repositoryHref(projectId, { key, machine: machine.id }))
                               .class(
-                                "flex min-h-10 flex-wrap items-center gap-x-1.5 rounded-md px-1 text-[13px] leading-tight whitespace-nowrap font-medium tabular-nums hover:bg-surface-raised focus-visible:-outline-offset-2 @max-[30rem]:min-h-8 @max-[30rem]:px-2 @min-[30rem]:content-center @min-[30rem]:justify-center @min-[30rem]:rounded-none",
+                                "flex min-h-10 flex-wrap items-center gap-x-1.5 rounded-md px-1 text-[0.8125rem] leading-tight whitespace-nowrap font-medium tabular-nums hover:bg-surface-raised focus-visible:-outline-offset-2 @max-[30rem]:min-h-8 @max-[30rem]:px-2 @min-[30rem]:content-center @min-[30rem]:justify-center @min-[30rem]:rounded-none",
                               )
                               .children(
                                 h.span
@@ -112,7 +112,7 @@ export function repositoryTable<M>(
             AppRoute.Project.href({ params: { projectId }, search: { tab: "repositories" } }),
           )
           .class(
-            "flex min-h-10 items-center gap-1 border-t border-line px-4 text-[13px] font-medium text-accent-text hover:bg-surface-raised focus-visible:-outline-offset-2",
+            "flex min-h-10 items-center gap-1 border-t border-line px-4 text-[0.8125rem] font-medium text-accent-text hover:bg-surface-raised focus-visible:-outline-offset-2",
           )
           .children(
             `All ${repositories.length} repos`,

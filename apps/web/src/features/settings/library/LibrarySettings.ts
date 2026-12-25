@@ -251,7 +251,7 @@ export const LibrarySettings = Html.component({
                           without.map(({ item, title, version, paths }) =>
                             h.li
                               .key(`${item}-${version}`)
-                              .class("px-5 py-3 wrap-anywhere")
+                              .class("px-5 py-3 wrap-anywhere max-xs:wrap-break-word")
                               .children(
                                 h.a
                                   .attrs({

@@ -286,7 +286,7 @@ export const ProviderForm = Html.component({
                       h.p.class("font-medium").children("Redirect URI"),
                       h.p
                         .class(
-                          "min-h-9 rounded-md border border-line bg-surface-raised px-2.5 py-2 font-mono text-[13px] break-all select-all",
+                          "min-h-9 rounded-md border border-line bg-surface-raised px-2.5 py-2 font-mono text-[0.8125rem] break-all select-all",
                         )
                         .children(new URL("/auth/oidc/callback", h.props.origin).href),
                       h.p

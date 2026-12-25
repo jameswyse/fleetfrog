@@ -33,9 +33,9 @@ function archiveMoves<M>(
       )
       .children(
         h.dt.class("text-ink-muted").children("From"),
-        h.dd.class("font-mono text-[13px] break-all").children(checkout.path),
+        h.dd.class("font-mono text-[0.8125rem] break-all").children(checkout.path),
         h.dt.class("text-ink-muted").children("To"),
-        h.dd.class("font-mono text-[13px] break-all").children(destination),
+        h.dd.class("font-mono text-[0.8125rem] break-all").children(destination),
       ),
     worktrees.length > 0 &&
       h.div(
@@ -48,7 +48,7 @@ function archiveMoves<M>(
             worktrees.map(({ from, to }) =>
               h.li
                 .key(from)
-                .class("font-mono text-[13px] break-all")
+                .class("font-mono text-[0.8125rem] break-all")
                 .children(from, " ", h.span.class("text-ink-muted").children("→"), " ", to),
             ),
           ),

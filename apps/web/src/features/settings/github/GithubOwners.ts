@@ -80,7 +80,7 @@ function ownerRow<M>(
               h.li
                 .key(name)
                 .attr("tabindex", "-1")
-                .class("font-mono text-[13px] wrap-anywhere")
+                .class("font-mono text-[0.8125rem] wrap-anywhere")
                 .children(name),
           }),
         ],

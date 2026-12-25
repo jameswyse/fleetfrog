@@ -89,7 +89,7 @@ export function Dialog<M, R>(
                           p
                             .title(
                               h.h2.class(
-                                "max-h-[40dvh] min-w-0 overflow-y-auto text-base font-semibold wrap-anywhere",
+                                "max-h-[40dvh] min-w-0 overflow-y-auto text-base font-semibold wrap-anywhere max-xs:wrap-break-word",
                               ),
                             )
                             .children(options.title),

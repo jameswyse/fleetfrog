@@ -145,7 +145,7 @@ export const IgnoredBranches = Html.component({
                           "inline-flex items-center gap-0.5 rounded-md border border-line bg-canvas ps-2",
                         )
                         .children(
-                          h.span.class("font-mono text-[13px] break-all").children(branch),
+                          h.span.class("font-mono text-[0.8125rem] break-all").children(branch),
                           h.button
                             .attrs({
                               type: "button",

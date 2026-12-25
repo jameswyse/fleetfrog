@@ -146,7 +146,7 @@ function row(h: Html.H<Message>, link: MachineLink, saving: boolean) {
       .class("min-w-0 grow")
       .children(
         h.span.class("block wrap-anywhere").children(name),
-        h.span.class("block text-[13px] wrap-anywhere text-ink-muted").children(address),
+        h.span.class("block text-[0.8125rem] wrap-anywhere text-ink-muted").children(address),
       ),
     h.button
       .ref(editButton.at(name))

@@ -108,7 +108,7 @@ export const Collection = Html.component({
       const counts = loadedValue(h.queries.counts);
 
       const cell =
-        "px-5 py-2 text-start align-top wrap-anywhere @2xl:px-3 @2xl:py-3 @2xl:first:ps-5 @2xl:last:pe-5";
+        "px-5 py-2 text-start align-top wrap-anywhere max-xs:wrap-break-word @2xl:px-3 @2xl:py-3 @2xl:first:ps-5 @2xl:last:pe-5";
 
       return SettingsSection(h, {
         title: "Collection",
