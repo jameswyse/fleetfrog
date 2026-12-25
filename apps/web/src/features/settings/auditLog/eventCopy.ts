@@ -44,9 +44,14 @@ const backupFields = {
   folder: "folder",
   accessKeyId: "access key ID",
   secretAccessKey: "secret access key",
+  every: "frequency",
   hour: "time",
   timeZone: "time zone",
-  keep: "number to keep",
+  keep: "latest number to keep",
+  keepDaily: "daily number to keep",
+  keepWeekly: "weekly number to keep",
+  keepMonthly: "monthly number to keep",
+  keepYearly: "yearly number to keep",
 } satisfies Record<BackupField, string>;
 
 const signInMethods = {

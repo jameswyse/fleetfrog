@@ -139,7 +139,11 @@ export const LibraryCounts = Schema.Array(
   }),
 );
 
-const SavedVersion = Schema.Struct({ ...savedVersion, results: Schema.Array(Result) });
+const SavedVersion = Schema.Struct({
+  ...savedVersion,
+  savedByLabel: Schema.optionalKey(Schema.NullOr(Schema.String)),
+  results: Schema.Array(Result),
+});
 
 export const LibraryItem = Schema.Struct({
   item: Id,

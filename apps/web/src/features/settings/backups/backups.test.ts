@@ -19,10 +19,15 @@ const saved = {
   bucket: "orchard",
   folder: null,
   accessKeyId: "gardener",
+  every: "day",
   hour: 4,
   timeZone: "Australia/Brisbane",
   keep: 7,
-};
+  keepDaily: 0,
+  keepWeekly: 0,
+  keepMonthly: 0,
+  keepYearly: 0,
+} as const;
 
 const typed = {
   endpoint: "https://s3.example.test/",
@@ -31,8 +36,13 @@ const typed = {
   folder: " ",
   accessKeyId: "gardener",
   secretAccessKey: "",
+  every: "day",
   hour: "4",
   keep: "30",
+  keepDaily: "0",
+  keepWeekly: "0",
+  keepMonthly: "0",
+  keepYearly: "0",
 };
 
 const form = Locator.attr("novalidate");
@@ -46,7 +56,7 @@ const submitted = (fields: Partial<typeof typed> = {}) => ({
 test("saving keeps the stored secret when it's left blank, and sends a new one when it's typed", () => {
   const settings = { ...saved, endpoint: typed.endpoint, keep: 30 };
 
-  const kept = HtmlScene.start(BucketForm, { saved, part: "Bucket" })
+  const kept = HtmlScene.start(BucketForm, { saved, part: "Bucket", lastBytes: null })
     .expectMount(ClearSecret({ saves: 0 }))
     .fire(form, "submit", submitted())
     .expectExact(SaveBucket.make({ settings: { ...settings, secretAccessKey: null } }))
@@ -54,7 +64,7 @@ test("saving keeps the stored secret when it's left blank, and sends a new one w
 
   assert(kept.query(Locator.text("Saved")));
 
-  HtmlScene.start(BucketForm, { saved, part: "Bucket" })
+  HtmlScene.start(BucketForm, { saved, part: "Bucket", lastBytes: null })
     .expectMount(ClearSecret({ saves: 0 }))
     .fire(form, "submit", submitted({ secretAccessKey: "seed" }))
     .expectExact(
@@ -63,14 +73,54 @@ test("saving keeps the stored secret when it's left blank, and sends a new one w
 });
 
 test("saving the schedule keeps the bucket and its secret", () => {
-  const scene = HtmlScene.start(BucketForm, { saved, part: "Schedule" });
+  const scene = HtmlScene.start(BucketForm, { saved, part: "Schedule", lastBytes: null });
   assert(!scene.query(HtmlLocator.label("Bucket")));
 
   scene
-    .fire(form, "submit", { fields: { hour: "22", keep: "30" }, entries: [] })
+    .fire(form, "submit", {
+      fields: { every: "Sunday", hour: "22", keep: "30", keepMonthly: "12" },
+      entries: [],
+    })
     .expectExact(
-      SaveBucket.make({ settings: { ...saved, hour: 22, keep: 30, secretAccessKey: null } }),
+      SaveBucket.make({
+        settings: {
+          ...saved,
+          every: "Sunday",
+          hour: 22,
+          keep: 30,
+          keepMonthly: 12,
+          secretAccessKey: null,
+        },
+      }),
     );
+});
+
+test("the schedule says what it keeps as its numbers change, before it's saved", () => {
+  const scene = HtmlScene.start(BucketForm, {
+    saved,
+    part: "Schedule",
+    lastBytes: 1_000_000_000,
+  });
+
+  const says = (text: string) => scene.query(Locator.text(text)) !== undefined;
+
+  assert(
+    says(
+      "Keeps about 7 backups from roughly the last 6 days and deletes the rest. If they're all as big as the newest, that's about 7 GB.",
+    ),
+  );
+
+  scene.type(HtmlLocator.label("Yearly"), "3");
+
+  assert(
+    says(
+      "Keeps about 9 backups from roughly the last 2 years and deletes the rest. If they're all as big as the newest, that's about 9 GB.",
+    ),
+  );
+
+  scene.type(HtmlLocator.label("Yearly"), "0");
+  scene.type(HtmlLocator.label("Latest"), "1");
+  assert(says("Keeps only the latest backup, which is about 1 GB."));
 });
 
 const refusal = "There's no bucket named orchard at s3.example.test.";
@@ -79,16 +129,18 @@ test(
   "setting up a bucket names each field to correct, then shows why the hub refused it",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(BucketForm, { saved: null, part: "All" });
+      const play = yield* HtmlPlay.make(BucketForm, { saved: null, part: "All", lastBytes: null });
       const shows = (text: string) => play.root.query(Locator.text(text)) !== undefined;
 
       yield* play.fire(
         form,
         "submit",
-        submitted({ endpoint: "https://s3.example.test/orchard", keep: "0" }),
+        submitted({ endpoint: "https://s3.example.test/orchard", keep: "0", keepDaily: "" }),
       );
       assert(shows("Enter the secret access key."));
-      assert(shows("Enter a whole number from 1 to 365."));
+      assert(shows("Enter 1 to 365."));
+      assert(shows("Enter 0 to 365."));
+      assert(!shows("Enter 0 to 50."));
       assert(
         shows(
           "Enter an address such as https://s3.example.com, with nothing after the host or port.",

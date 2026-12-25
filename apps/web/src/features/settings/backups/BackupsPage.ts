@@ -53,6 +53,7 @@ export const BackupsPage = Html.component({
               props: {
                 saved: read.value.settings,
                 part: read.value.settings === null ? "All" : "Schedule",
+                lastBytes: read.value.finished?.bytes ?? null,
               },
             }),
         ],

@@ -29,13 +29,56 @@ const Folder = Schema.Trim.check(
   }),
 );
 
-export const backupsKept = { fewest: 1, most: 365 };
+export const backupsKept = {
+  keep: { minimum: 1, maximum: 365 },
+  keepDaily: { minimum: 0, maximum: 365 },
+  keepWeekly: { minimum: 0, maximum: 365 },
+  keepMonthly: { minimum: 0, maximum: 365 },
+  keepYearly: { minimum: 0, maximum: 50 },
+} as const;
 
-const Kept = Schema.Int.check(
-  Schema.isBetween({ minimum: backupsKept.fewest, maximum: backupsKept.most }),
-);
+const kept = (period: keyof typeof backupsKept) =>
+  Schema.Int.check(Schema.isBetween(backupsKept[period]));
+
+export const BackupRetention = Schema.Struct({
+  keep: kept("keep"),
+  keepDaily: kept("keepDaily"),
+  keepWeekly: kept("keepWeekly"),
+  keepMonthly: kept("keepMonthly"),
+  keepYearly: kept("keepYearly"),
+});
+export type BackupRetention = typeof BackupRetention.Type;
+
+export const weekdays = [
+  "Monday",
+  "Tuesday",
+  "Wednesday",
+  "Thursday",
+  "Friday",
+  "Saturday",
+  "Sunday",
+] as const;
+
+const week = 7 * 24;
+
+export const hoursBetweenBackups = {
+  "6 hours": 6,
+  "12 hours": 12,
+  day: 24,
+  Monday: week,
+  Tuesday: week,
+  Wednesday: week,
+  Thursday: week,
+  Friday: week,
+  Saturday: week,
+  Sunday: week,
+} as const;
+
+export const BackupFrequency = Schema.Literals(Struct.keys(hoursBetweenBackups));
+export type BackupFrequency = typeof BackupFrequency.Type;
 
 export const BackupSchedule = Schema.Struct({
+  every: BackupFrequency,
   hour: Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 23 })),
   timeZone: TimeZoneName,
 });
@@ -49,7 +92,7 @@ export const BackupSettings = Schema.Struct({
   accessKeyId: Required,
   secretAccessKey: Schema.String.check(Schema.isMinLength(1)),
   ...BackupSchedule.fields,
-  keep: Kept,
+  ...BackupRetention.fields,
 });
 export type BackupSettings = typeof BackupSettings.Type;
 
