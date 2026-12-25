@@ -5,7 +5,7 @@ use std::fs;
 use std::io::Write;
 use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 use support::{Answer, Stored, World, key};
 
 const CODEX: &str = include_str!("fixtures/codex.jsonl");
@@ -277,6 +277,39 @@ async fn a_new_schedule_does_not_check_sessions_or_plan_limits_again() {
         .await;
 
     assert_eq!(checks(&world.state()), checked);
+}
+
+#[tokio::test]
+async fn a_growing_session_arrives_sooner_while_a_dashboard_is_visible() {
+    let mut world = World::new().await;
+    let log = format!(".codex/sessions/{}", codex_name(ONE));
+    let id = key("codex", ONE, None);
+
+    world.write(&log, codex(ONE), 0);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+    world.configure();
+
+    for text in ["Water the mangoes", "Pick the mangoes"] {
+        append(&world, &log, &codex_message(text));
+
+        let written = Instant::now();
+
+        world
+            .until("the message arrives", |state| {
+                state.stored[&id].text.contains(text)
+            })
+            .await;
+        assert!(
+            written.elapsed() < Duration::from_secs(10),
+            "{text}: {:?}",
+            written.elapsed()
+        );
+    }
+
+    world.stop().await;
 }
 
 #[tokio::test]
