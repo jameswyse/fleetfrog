@@ -189,9 +189,9 @@ test(
       yield* palette.answered(palette.names);
       const before = palette.texts().slice(0, -1);
       assert(before.length >= 20);
-      yield* palette.connect({ machines: [{ ...machine, customName: "Lid press" }] });
+      yield* palette.connect({ machines: [{ ...machine, customName: "Workshop lid press" }] });
       assert.deepEqual(palette.texts().slice(0, before.length), before);
-      assert(palette.texts().some((text) => text.startsWith("Lid press")));
+      assert(palette.texts().some((text) => text.startsWith("Workshop lid press")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

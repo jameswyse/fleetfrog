@@ -209,8 +209,8 @@ export const PaletteSearch = Html.component({
         });
       },
       Refreshed: ($) => {
-        const { text, shown, names } = $.model;
-        const places = placesFrom({ props: $.props, names, queries: $.queries });
+        const { text, shown } = $.model;
+        const places = placesFrom({ props: $.props, names: noNames, queries: $.queries });
         const ranked = rankPlaces(places, Redacted.value(text), $.props.visits);
 
         return $.evolve({ shown: joinBelow(shown, ranked) });
