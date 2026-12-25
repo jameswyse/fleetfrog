@@ -1,9 +1,6 @@
-import { conflictedFiles } from "@fleetfrog/protocol/domain/checkout";
+import { conflictedFiles } from "./checkout.ts";
 
-import { mergeProof } from "../branches/branchTidying.ts";
-
-import type { Checkout, Head, Operation, Upstream } from "@fleetfrog/protocol/domain/checkout";
-import type { Repository } from "@fleetfrog/protocol/domain/fleet";
+import type { Checkout, Head, MergedPullRequest, Operation, Upstream } from "./checkout.ts";
 
 export type CheckoutSummary =
   | { readonly _tag: "Unreadable"; readonly message: string }
@@ -40,6 +37,36 @@ export function commitsToSync(head: Head) {
   const upstream = head._tag === "Branch" ? head.upstream : null;
 
   return { ahead: upstream?.ahead ?? 0, behind: upstream?.behind ?? 0 };
+}
+
+export type MergeProof =
+  | { readonly _tag: "PullRequest"; readonly pullRequest: MergedPullRequest }
+  | { readonly _tag: "DefaultBranch" };
+
+export function mergeProof(checkout: Checkout): MergeProof | null {
+  if (checkout.status._tag !== "Read") {
+    return null;
+  }
+
+  const { git } = checkout.status;
+  const { head, lastCommit } = git;
+  const defaultBranch = git.defaultBranch ?? checkout.github?.defaultBranch ?? null;
+
+  if (head._tag !== "Branch" || head.name === defaultBranch || lastCommit === null) {
+    return null;
+  }
+
+  const pullRequest = checkout.github?.mergedPullRequests.find(
+    ({ branch, sha }) => branch === head.name && sha === lastCommit.sha,
+  );
+
+  if (pullRequest !== undefined) {
+    return { _tag: "PullRequest", pullRequest };
+  }
+
+  const tip = git.branches.items.find(({ name }) => name === head.name)?.tip ?? null;
+
+  return tip?.merged === true && head.upstream?.gone === true ? { _tag: "DefaultBranch" } : null;
 }
 
 export function summariseCheckout(checkout: Checkout): CheckoutSummary {
@@ -86,35 +113,24 @@ export function summariseCheckout(checkout: Checkout): CheckoutSummary {
   };
 }
 
-export type RepositoryFilter = "all" | "changes" | "out-of-sync";
-
-export function repositoryMatches(options: {
-  readonly repository: Repository;
-  readonly filter: RepositoryFilter;
-  readonly query: string;
-}): boolean {
-  const query = options.query.trim().toLowerCase();
-
-  if (
-    query !== "" &&
-    ![options.repository.label, options.repository.name].some((name) =>
-      name.toLowerCase().includes(query),
-    )
-  ) {
-    return false;
+export function problemOf(summaries: ReadonlyArray<CheckoutSummary>) {
+  if (summaries.some(({ _tag }) => _tag === "Unreadable")) {
+    return "Unreadable";
   }
 
-  if (options.filter === "all") {
-    return true;
+  const read = summaries.filter(
+    (summary): summary is Extract<CheckoutSummary, { _tag: "Read" }> => summary._tag === "Read",
+  );
+
+  if (read.some(({ conflicts }) => conflicts)) {
+    return "Conflicts";
   }
 
-  return options.repository.checkouts.some(({ checkout }) => {
-    const summary = summariseCheckout(checkout);
+  if (read.some(({ operation }) => operation !== null)) {
+    return "Operation";
+  }
 
-    if (summary._tag === "Unreadable") {
-      return true;
-    }
-
-    return options.filter === "changes" ? summary.hasChanges : summary.outOfSync;
-  });
+  return read.some(({ upstream, merged }) => upstream === "gone" && !merged)
+    ? "UpstreamGone"
+    : null;
 }

@@ -22,7 +22,7 @@ import { Query } from "effect/ui";
 
 import { RunsSnapshot, type BatchId, type BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
-import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
+import { fleetsFrom, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import {
   describeCause,
@@ -193,7 +193,8 @@ export function statusAfterDisconnect(
 
 const makeHub = Effect.gen(function* () {
   const session = yield* SessionService;
-  const state = yield* SubscriptionRef.make(initial);
+  const state = yield* SubscriptionRef.make({ ...initial, detailed: false });
+  const repositoryReaders = yield* SubscriptionRef.make(0);
   const runs = yield* SubscriptionRef.make(empty);
   const client = yield* SubscriptionRef.make<DashboardClient | null>(null);
 
@@ -204,13 +205,25 @@ const makeHub = Effect.gen(function* () {
       Effect.forkScoped,
     );
     yield* Effect.raceAllFirst([
-      connected.WatchFleet().pipe(
-        fleetsFrom,
-        Stream.runForEach((fleet) =>
+      SubscriptionRef.changes(repositoryReaders).pipe(
+        Stream.map((readers) => readers > 0),
+        Stream.changes,
+        Stream.switchMap((detailed) =>
+          connected
+            .WatchFleet(undefined, {
+              headers: { [fleetViewHeader]: detailed ? "full" : "overview" },
+            })
+            .pipe(
+              fleetsFrom,
+              Stream.map((fleet) => ({ fleet, detailed })),
+            ),
+        ),
+        Stream.runForEach(({ fleet, detailed }) =>
           DateTime.now.pipe(
             Effect.flatMap((receivedAt) =>
               SubscriptionRef.update(state, (s) => ({
                 ...s,
+                detailed,
                 status: "Live" as const,
                 snapshot: { fleet, receivedAt },
               })),
@@ -255,7 +268,7 @@ const makeHub = Effect.gen(function* () {
     Stream.switchMap((owner) =>
       Stream.fromEffect(
         Effect.gen(function* () {
-          yield* SubscriptionRef.set(state, initial);
+          yield* SubscriptionRef.set(state, { ...initial, detailed: false });
           yield* SubscriptionRef.set(runs, empty);
 
           if (owner !== null) {
@@ -272,9 +285,30 @@ const makeHub = Effect.gen(function* () {
     Effect.forkScoped,
   );
 
+  const fleet: Stream.Stream<HubState> = SubscriptionRef.changes(state);
+
   return {
     ...(yield* makeHubClient(client, yield* Effect.scope)),
-    fleet: SubscriptionRef.changes(state),
+    fleet,
+    repositories: Stream.unwrap(
+      Effect.gen(function* () {
+        yield* Effect.acquireRelease(
+          SubscriptionRef.update(repositoryReaders, (n) => n + 1),
+          () => SubscriptionRef.update(repositoryReaders, (n) => n - 1),
+        );
+
+        return SubscriptionRef.changes(state).pipe(
+          Stream.map((value): HubState =>
+            value.detailed
+              ? value
+              : {
+                  status: value.status === "Live" ? ("Connecting" as const) : value.status,
+                  snapshot: null,
+                },
+          ),
+        );
+      }),
+    ),
     runs: SubscriptionRef.changes(runs).pipe(Stream.dropWhile((snapshot) => snapshot === empty)),
   };
 });
@@ -283,10 +317,18 @@ export class Hub extends Context.Service<Hub, Effect.Success<typeof makeHub>>()(
   static readonly layer = Layer.effect(this, makeHub);
 }
 export class LiveFleet extends Query.StreamService<LiveFleet>()("web/LiveFleet", {
-  args: {},
+  args: { repositories: Schema.optionalKey(Schema.Literal(true)) },
   success: HubState,
+  idleTimeToLive: "30 seconds",
 }) {
-  static readonly layer = this.toLayer(Effect.map(Hub, (hub) => () => hub.fleet));
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) =>
+        ({ repositories }) =>
+          repositories ? hub.repositories : hub.fleet,
+    ),
+  );
 }
 
 export class MachineIcons extends Query.StreamService<MachineIcons>()("web/MachineIcons", {
