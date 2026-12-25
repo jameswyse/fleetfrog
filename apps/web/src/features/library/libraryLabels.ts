@@ -1,4 +1,4 @@
-import { Check, TriangleAlert } from "lucide";
+import { Archive, Check, Split, TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
@@ -62,6 +62,42 @@ export function resultNote<M>(h: Html.H<M>, { title, confirmed }: Result) {
         .class("sr-only")
         .children(confirmed ? "Confirmed result: " : "Result, not confirmed: "),
       h.span.attr("dir", "auto").class("truncate").children(title),
+    );
+}
+
+export const latestDecision = ({ decisions, version }: LibraryListing) =>
+  decisions.find((decision) => decision.version === version);
+
+export function decisionMark<M>(h: Html.H<M>, { title }: LibraryListing["decisions"][number]) {
+  const label = `Decision: ${title}`;
+
+  return h.span
+    .attr("title", label)
+    .class("shrink-0 text-ink-muted")
+    .children(Icon(h, Split, "size-3.5"), h.span.class("sr-only").children(label));
+}
+
+export function decisionNote<M>(h: Html.H<M>, { title }: LibraryListing["decisions"][number]) {
+  return h.span
+    .key("decision")
+    .class("flex min-w-0 items-center gap-1 text-[0.8125rem] text-ink-muted")
+    .children(
+      Icon(h, Split, "size-3.5"),
+      h.span.class("sr-only").children("Decision: "),
+      h.span.attr("dir", "auto").class("truncate").children(title),
+    );
+}
+
+export function archivedNote<M>(
+  h: Html.H<M>,
+  { reason, replacement }: NonNullable<LibraryListing["archived"]>,
+) {
+  return h.span
+    .key("archived")
+    .class("block truncate text-[0.8125rem] text-changes")
+    .children(
+      Icon(h, Archive, "me-1 inline size-3.5 align-[-0.125em]"),
+      replacement === null ? (reason ?? "Archived") : `Replaced by ${replacement.title}`,
     );
 }
 

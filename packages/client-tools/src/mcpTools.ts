@@ -20,15 +20,22 @@ export const mcpServer = {
 };
 
 const everyOperation = [...operations, ...fileOperations, ...showOperations];
-const additions = new Set<string>(["record", "report-problem", "fix-problem", "library-save"]);
+
+const additions = new Set<string>([
+  "record",
+  "report-problem",
+  "fix-problem",
+  "library-save",
+  "library-archive",
+  "library-restore",
+]);
 
 const tools = everyOperation.map((operation) => {
-  const { name, newIds, description, schema } = operation;
-  const readOnlyHint = newIds.length === 0;
+  const { name, newIds, readOnly, description, schema } = operation;
 
   const help = [];
 
-  if (!readOnlyHint) {
+  if (newIds.length > 0) {
     const ids = newIds.join(" and ");
 
     help.push(`Use new lowercase UUIDs for ${ids}. Retry with the same IDs and input.`);
@@ -44,9 +51,9 @@ const tools = everyOperation.map((operation) => {
     inputSchema: inputJsonSchema(schema),
     ...("output" in operation && { outputSchema: outputJsonSchema(operation.output) }),
     annotations: McpSchema.ToolAnnotations.make({
-      readOnlyHint,
-      destructiveHint: !readOnlyHint && !additions.has(name),
-      idempotentHint: readOnlyHint || additions.has(name),
+      readOnlyHint: readOnly,
+      destructiveHint: !readOnly && !additions.has(name),
+      idempotentHint: readOnly || additions.has(name),
       openWorldHint: false,
     }),
     ...("ui" in operation && { _meta: { ui: operation.ui } }),

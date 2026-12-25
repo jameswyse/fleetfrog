@@ -93,6 +93,7 @@ export class CountItems extends Query.Service<CountItems>()("Library/counts", {
     text: SearchText,
     from: LibraryRead.Counts.fields.from,
     to: LibraryRead.Counts.fields.to,
+    archived: LibraryRead.Counts.fields.archived,
   },
   success: LibraryCounts,
 }) {
@@ -154,6 +155,16 @@ export class ReadTrash extends Query.Service<ReadTrash>()("Library/trash", {
     stayRefused(({ owner }) => read(owner, (client) => client("LibraryTrash", {}))),
   );
 }
+
+export const invalidateItems = Effect.suspend(() =>
+  Effect.all([
+    ReadItem.invalidate(),
+    ReadNeighbours.invalidate(),
+    ReadTrash.invalidate(),
+    ListItems.invalidate(),
+    CountItems.invalidate(),
+  ]),
+);
 
 export const refreshLibrary = Command.make("Library/refresh", {}, () =>
   Effect.all([ListItems.invalidate(), CountItems.invalidate(), ReadStatus.invalidate()]).pipe(

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
 import { LibraryFile, LibraryKind } from "./libraryFiles.ts";
-import { LibraryItem, LibraryVersion } from "./libraryItem.ts";
+import { LibraryArchived, LibraryDecision, LibraryItem, LibraryVersion } from "./libraryItem.ts";
 
 export const chatPath = "/chat";
 export const chatViewerPath = `${chatPath}/viewer.js`;
@@ -16,6 +16,15 @@ export const Link = Schema.String.check(Schema.isPattern(/^https?:\/\//u));
 export const ShownItem = Schema.Struct({
   ...LibraryVersion.fields,
   title: LibraryItem.fields.title,
+  archived: Schema.optionalKey(
+    Schema.Struct({
+      ...LibraryArchived.fields,
+      replacement: Schema.NullOr(
+        Schema.Struct({ ...LibraryArchived.fields.replacement.members[0].fields, link: Link }),
+      ),
+    }),
+  ),
+  decisions: Schema.optionalKey(Schema.Array(LibraryDecision)),
   kind: LibraryKind,
   link: Link,
 });
