@@ -228,6 +228,51 @@ describe("AgentUpdates", () => {
   );
 
   test(
+    "an agent that keeps crashing on the new version is missing after an hour",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const updates = yield* AgentUpdates;
+
+        yield* addStudio;
+        yield* connect().pipe(Effect.andThen(updates.start(start)), Effect.scoped);
+
+        for (let minute = 0; minute < 61; minute += 1) {
+          yield* comeBack(updates.targetVersion).pipe(
+            Effect.andThen(TestClock.adjust("30 seconds")),
+            Effect.scoped,
+          );
+          yield* TestClock.adjust("30 seconds");
+          yield* updates.settle;
+        }
+
+        assert.match(yield* studioUpdate, { _tag: "Missing" });
+      }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
+  );
+
+  test(
+    "an agent that goes silent before two minutes have passed hasn't settled",
+    testEffect(() =>
+      Effect.gen(function* () {
+        const updates = yield* AgentUpdates;
+
+        yield* addStudio;
+        yield* connect().pipe(Effect.andThen(updates.start(start)), Effect.scoped);
+        yield* comeBack(updates.targetVersion);
+        yield* stayForAMinute;
+        yield* TestClock.adjust("15 seconds");
+        yield* AgentSessions.use((sessions) => sessions.heartbeat(studio));
+        yield* TestClock.adjust("15 seconds");
+        yield* AgentSessions.use((sessions) => sessions.heartbeat(studio));
+        yield* TestClock.adjust("30 seconds");
+        yield* updates.settle;
+
+        assert.match(yield* studioUpdate, { _tag: "Updating" });
+      }).pipe(Effect.scoped, Effect.provide(TestUpdates)),
+    ),
+  );
+
+  test(
     "a missing agent that returns after the hub got another version starts afresh",
     testEffect(() =>
       Effect.gen(function* () {

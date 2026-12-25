@@ -140,7 +140,7 @@ export function describeAgentUpdate(
 ): AgentUpdateNote | null {
   const { update } = machine;
 
-  if (update?._tag === "Missing" && machine.connection._tag === "Offline") {
+  if (update?._tag === "Missing") {
     return { state: "missing", label: "Agent hasn't come back", tone: "danger" };
   }
 

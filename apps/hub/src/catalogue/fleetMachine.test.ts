@@ -61,7 +61,8 @@ test("an offline machine shows when it was last seen and an online one shows its
     lastSeenAt: at,
   });
   assert.deepEqual(
-    fleetMachine(record, { since: at, sessionId: "session", capabilities }).connection,
+    fleetMachine(record, { since: at, lastHeartbeatAt: 0, sessionId: "session", capabilities })
+      .connection,
     { _tag: "Online", since: at, capabilities },
   );
 });

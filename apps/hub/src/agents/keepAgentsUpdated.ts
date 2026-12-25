@@ -16,7 +16,7 @@ import type { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 const retryAfter = Duration.minutes(30);
 
 const holdsUpOthers = ({ update }: Machine, hubVersion: string) =>
-  update?._tag === "Updating" || (update?._tag === "Missing" && update.version === hubVersion);
+  update?.version === hubVersion && update._tag !== "Failed";
 
 export function nextToUpdate(
   { machines, hubVersion, automation }: Fleet,

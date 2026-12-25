@@ -17,6 +17,7 @@ import type { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
+import type { OnlineAgent } from "./agentSessions.ts";
 
 export const steadyFor = Duration.minutes(2);
 const longestRestart = Duration.minutes(10);
@@ -160,6 +161,9 @@ export class AgentUpdates extends Context.Service<
           const overdue = (since: DateTime.Utc, limit: Duration.Duration) =>
             DateTime.isLessThanOrEqualTo(DateTime.addDuration(since, limit), now);
 
+          const isSteady = ({ since, lastHeartbeatAt }: OnlineAgent) =>
+            lastHeartbeatAt - since.epochMilliseconds >= Duration.toMillis(steadyFor);
+
           for (const { id, update: current } of yield* machines.all) {
             if (current === null || current._tag === "Failed") {
               continue;
@@ -174,7 +178,7 @@ export class AgentUpdates extends Context.Service<
 
               const updated = compareVersions(info.agentVersion, update.version) >= 0;
 
-              if (updated && agent !== undefined && overdue(agent.since, steadyFor)) {
+              if (updated && agent !== undefined && isSteady(agent)) {
                 return null;
               }
 
@@ -182,29 +186,22 @@ export class AgentUpdates extends Context.Service<
                 return update;
               }
 
-              const missing = AgentUpdate.cases.Missing.make({
-                version: update.version,
-                failures: update.failures,
-              });
+              const waitedSince = DateTime.max(update.since, hubStartedAt);
+              const goneSince = DateTime.max(waitedSince, lastSeenAt ?? waitedSince);
 
-              if (agent !== undefined) {
-                if (!overdue(update.since, longestUpdate)) {
-                  return update;
-                }
-
-                return updated
-                  ? missing
-                  : failed(update, {
-                      message: "The update didn't finish within an hour.",
-                      at: now,
-                    });
+              if (
+                !overdue(waitedSince, longestUpdate) &&
+                (agent !== undefined || !overdue(goneSince, longestRestart))
+              ) {
+                return update;
               }
 
-              const goneSince = [update.since, lastSeenAt, hubStartedAt]
-                .filter((time) => time !== null)
-                .reduce(DateTime.max);
-
-              return overdue(goneSince, longestRestart) ? missing : update;
+              return agent !== undefined && !updated
+                ? failed(update, { message: "The update didn't finish within an hour.", at: now })
+                : AgentUpdate.cases.Missing.make({
+                    version: update.version,
+                    failures: update.failures,
+                  });
             });
 
             changed ||= ended;
