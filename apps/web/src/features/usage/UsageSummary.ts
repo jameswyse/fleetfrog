@@ -133,7 +133,7 @@ export const UsageSummary = Html.component({
           ? h.p
               .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
               .children("No usage in the last 30 days.")
-          : h.p.attr("role", "status").class("text-ink-muted empty:hidden").children(status),
+          : h.p.attr("role", "status").class("text-ink-muted empty:sr-only").children(status),
       );
     },
   })

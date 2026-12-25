@@ -102,7 +102,7 @@ export const UsagePanel = Html.component({
                             .children(option === "cost" ? "Estimated cost" : "Tokens"),
                           h.span
                             .class(
-                              "text-2xl font-semibold tracking-tight tabular-nums @max-[14rem]:text-lg",
+                              "ms-auto text-2xl font-semibold tracking-tight tabular-nums @max-[14rem]:text-lg",
                             )
                             .children(
                               AmountFigure(h, {

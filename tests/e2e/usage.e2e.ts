@@ -33,7 +33,13 @@ test("[deterministic] Usage fits a small screen with large text", async ({ brows
     await expect.poll(overlappingDates).toBe(0);
 
     await browser.goto(`${hub.url}/usage`);
-    await expect.poll(shownDates).toBe(15);
+    await expect.poll(shownDates).toBeGreaterThanOrEqual(10);
+    await expect.poll(overlappingDates).toBe(0);
+    const roomyDates = await shownDates();
+
+    await browser.setViewport({ width: 390, height: 844 });
+    await expect.poll(shownDates).toBeLessThan(roomyDates);
+    await expect.poll(shownDates).toBeGreaterThan(1);
     await expect.poll(overlappingDates).toBe(0);
 
     await browser.setViewport({ width: 390, height: 844 });

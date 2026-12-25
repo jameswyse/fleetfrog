@@ -614,16 +614,16 @@ test(
 );
 
 test(
-  "providers are listed by the measure on show, highest first, and equal ones keep their order",
+  "providers are listed by the measure on show, highest first, and equal ones by name",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(({ by }) =>
         Effect.succeed({
           ...report(by),
           agents: [
-            { ...counts, id: "antigravity", cost: 1, input: 900 },
-            { ...counts, id: "claude-code", cost: 8, input: 10 },
             { ...counts, id: "codex", cost: 1, input: 500 },
+            { ...counts, id: "claude-code", cost: 8, input: 10 },
+            { ...counts, id: "antigravity", cost: 1, input: 900 },
           ],
         }),
       );

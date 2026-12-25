@@ -129,7 +129,9 @@ export type SeriesColors = typeof SeriesColors.Type;
 
 export function largestFirst(groups: ReadonlyArray<UsageGroup>, measure: UsageMeasure) {
   return groups.toSorted(
-    (left, right) => amountOf(measure, right).value - amountOf(measure, left).value,
+    (left, right) =>
+      amountOf(measure, right).value - amountOf(measure, left).value ||
+      groupKey(left.id).localeCompare(groupKey(right.id)),
   );
 }
 
