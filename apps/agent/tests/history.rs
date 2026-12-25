@@ -2543,6 +2543,7 @@ async fn antigravity_counts_a_reply_whose_tokens_are_saved_after_its_text() {
         })
         .await;
     assert_eq!(outputs(&world.stored(&id)), expected);
+}
 
 #[tokio::test]
 async fn kimi_code_keeps_late_tokens_with_their_reply_and_skill_text_out_of_the_prompt() {
