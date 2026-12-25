@@ -12,7 +12,10 @@ interface Page {
 export class ChangeNotices extends Context.Service<
   ChangeNotices,
   {
-    readonly publish: (owner: UserId, topics: ReadonlyArray<ChangeTopic>) => Effect.Effect<void>;
+    readonly publish: (
+      owner: UserId | "everyone",
+      topics: ReadonlyArray<ChangeTopic>,
+    ) => Effect.Effect<void>;
     readonly watch: (owner: UserId) => Stream.Stream<ReadonlyArray<ChangeTopic>>;
   }
 >()("fleetfrog/ChangeNotices") {
@@ -51,7 +54,7 @@ export class ChangeNotices extends Context.Service<
           ? Effect.void
           : Effect.sync(() => {
               for (const page of pages) {
-                if (page.owner === owner) {
+                if (owner === "everyone" || page.owner === owner) {
                   topics.forEach((topic) => page.untold.add(topic));
                   page.changed.openUnsafe();
                 }

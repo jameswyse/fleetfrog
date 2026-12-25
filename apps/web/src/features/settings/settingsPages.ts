@@ -1,5 +1,6 @@
 import {
   BrushCleaning,
+  CircleDollarSign,
   Cloud,
   DatabaseBackup,
   GitPullRequest,
@@ -127,6 +128,16 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         name: "Cleanup",
         icon: BrushCleaning,
         settings: [{ name: "Ignored branches", synonyms: "branch to ignore tidy skip" }],
+      },
+      {
+        route: AppRoute.PriceSettings(),
+        name: "Prices",
+        icon: CircleDollarSign,
+        synonyms: "costs usage money",
+        settings: [
+          { name: "Set prices", synonyms: "tokens private deployment" },
+          { name: "Models without a price", synonyms: "unpriced missing" },
+        ],
       },
     ],
   },
