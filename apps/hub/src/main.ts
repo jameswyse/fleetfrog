@@ -5,7 +5,6 @@ import { AgentServer } from "./agents/agentServer.ts";
 import { keepAgentsUpdated } from "./agents/keepAgentsUpdated.ts";
 import { announceAccess } from "./auth/announceAccess.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
-import { keepReadingBoat } from "./boat/keepReadingBoat.ts";
 import { DashboardServer } from "./dashboard/dashboardServer.ts";
 import { DemoFleet } from "./demo/demoFleet.ts";
 import { DemoVisitor, VisitorSignedIn } from "./demo/demoVisitor.ts";
@@ -15,13 +14,14 @@ import { HubConfig } from "./hubConfig.ts";
 import { HubServices } from "./hubServices.ts";
 import { HubTracing } from "./hubTracing.ts";
 import { rpcStorage } from "./persistence/storageFailure.ts";
+import { keepReadingSandboxes } from "./sandboxes/keepReadingSandboxes.ts";
 
 const BackUpToBucket = Layer.effectDiscard(
   BucketBackups.use(({ keepBackingUp }) => Effect.forkScoped(keepBackingUp)),
 );
 
 const ReadConnections = Layer.effectDiscard(
-  Effect.all([Effect.forkScoped(keepReadingGithub), Effect.forkScoped(keepReadingBoat)]),
+  Effect.all([Effect.forkScoped(keepReadingGithub), Effect.forkScoped(keepReadingSandboxes)]),
 );
 
 const UpdateAgents = Layer.effectDiscard(Effect.forkScoped(keepAgentsUpdated));

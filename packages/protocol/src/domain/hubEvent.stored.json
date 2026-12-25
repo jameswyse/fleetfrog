@@ -200,6 +200,12 @@
       "_tag": "BoatDisconnected"
     },
     {
+      "_tag": "ExeDevConnected"
+    },
+    {
+      "_tag": "ExeDevDisconnected"
+    },
+    {
       "_tag": "AccountCreated",
       "userId": "8d3c1a90-2f6b-4e0f-a3c7-5b1e9d7f4a21",
       "name": "Ada",

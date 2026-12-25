@@ -77,6 +77,8 @@ pnpm verify
 
 This runs formatting, lint, type checks, builds and unit tests. The hub's tests start their own PostgreSQL in Docker. Turbo reuses successful results when inputs match, including across worktrees of the same clone. Use `pnpm verify:uncached` to rerun every task.
 
+If you can push to this repository, you can run CI on a branch before you open a pull request: push it and run `gh workflow run ci.yml --ref <branch>`. This leaves out the macOS agent tests and the installation upgrade test, which run on the pull request.
+
 CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
 
 GitHub hosts every CI job. Setting the repository's `USE_BOAT` Actions variable to `true` moves the Linux builds and tests to Boat for the first run of each pull request from an approved account. If Boat can't start a runner, cancel the run and select **Re-run all jobs** to use GitHub's. Pushes to `main` and pull requests from forks always use GitHub's.

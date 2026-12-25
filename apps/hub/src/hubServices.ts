@@ -15,9 +15,6 @@ import { ProviderIconStore } from "./auth/providerIconStore.ts";
 import { UserStore } from "./auth/userStore.ts";
 import { BackupStore } from "./backups/backupStore.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
-import { BoatReadings } from "./boat/boatReadings.ts";
-import { BoatStore } from "./boat/boatStore.ts";
-import { SandboxesPlaceStore } from "./boat/sandboxesPlaceStore.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
 import { FleetFeed } from "./catalogue/fleetFeed.ts";
 import { ChangeNotices } from "./dashboard/changeNotices.ts";
@@ -40,6 +37,8 @@ import { AgentCertificate } from "./pairing/agentCertificate.ts";
 import { PairingOffers } from "./pairing/pairingOffers.ts";
 import { Database } from "./persistence/database.ts";
 import { configuredStore } from "./projects/projectStore.ts";
+import { SandboxConnections } from "./sandboxes/sandboxConnections.ts";
+import { SandboxesPlaceStore } from "./sandboxes/sandboxesPlaceStore.ts";
 import { AutomationStore } from "./settings/automationStore.ts";
 import { CleanupStore } from "./settings/cleanupStore.ts";
 import { LibrarySettingsStore } from "./settings/librarySettingsStore.ts";
@@ -61,7 +60,7 @@ const Stores = Layer.mergeAll(
   LibrarySettingsStore.layer,
   BackupStore.layer,
   GithubStore.layer,
-  BoatStore.layer,
+  SandboxConnections.layer,
   SandboxesPlaceStore.layer,
 );
 
@@ -78,7 +77,6 @@ const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
   Layer.provide(ReleaseCheck.layer),
   Layer.provideMerge(GithubReadings.layer),
-  Layer.provideMerge(BoatReadings.layer),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(Layer.merge(DashboardPresence.layer, LiveUsage.layer)),
 );

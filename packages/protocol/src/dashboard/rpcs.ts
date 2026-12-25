@@ -12,7 +12,6 @@ import {
 } from "../domain/activity.ts";
 import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus } from "../domain/backup.ts";
-import { BoatKey, BoatStatus } from "../domain/boat.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
@@ -37,6 +36,7 @@ import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
 import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLayout.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
+import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { InspectionResult } from "../domain/trash.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
@@ -494,15 +494,15 @@ export const GithubRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
-export class BoatRejected extends Schema.TaggedError<
-  BoatRejected,
+export class SandboxKeyRejected extends Schema.TaggedError<
+  SandboxKeyRejected,
   { readonly brand: unique symbol }
->()("BoatRejected", { message: Schema.String }) {}
+>()("SandboxKeyRejected", { message: Schema.String }) {}
 
-export const BoatRpcs = RpcGroup.make(
-  Rpc.make("WatchBoat", { success: Schema.NullOr(BoatStatus), stream: true }),
-  Rpc.make("ConnectBoat", { payload: { key: BoatKey }, error: BoatRejected }),
-  Rpc.make("DisconnectBoat"),
+export const SandboxRpcs = RpcGroup.make(
+  Rpc.make("WatchSandboxes", { success: CloudSandboxesStatus, stream: true }),
+  Rpc.make("ConnectSandboxes", { payload: NewSandboxConnection, error: SandboxKeyRejected }),
+  Rpc.make("DisconnectSandboxes", { payload: { provider: SandboxProvider } }),
   Rpc.make("PlaceSandboxes", { payload: { before: Schema.NullOr(MachineGroupId) } }),
 )
   .annotateRpcs(Access, "signedInAdmin")
@@ -516,5 +516,5 @@ export class DashboardRpcs extends FleetRpcs.merge(
   LibrarySettingsRpcs,
   BackupRpcs,
   GithubRpcs,
-  BoatRpcs,
+  SandboxRpcs,
 ) {}

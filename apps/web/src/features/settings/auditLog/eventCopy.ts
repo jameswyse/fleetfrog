@@ -226,6 +226,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
       ignored ? `Ignored ${owner} on GitHub` : `Stopped ignoring ${owner} on GitHub`,
     BoatConnected: () => "Connected Boat",
     BoatDisconnected: () => "Disconnected Boat",
+    ExeDevConnected: () => "Connected exe.dev",
+    ExeDevDisconnected: () => "Disconnected exe.dev",
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`
