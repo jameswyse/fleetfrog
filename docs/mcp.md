@@ -97,6 +97,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `machines`, `repos`                                   | List your machines, and copies of repos with local work   |
 | `library-search`, `library-read`, `library-show`      | Find, read and show Library items                         |
 | `library-save`, `library-download`                    | Save and download files                                   |
+| `library-edit`                                        | Rename, move or pin an item                               |
 | `library-archive`, `library-restore`                  | Archive an item that's out of date, and bring one back    |
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
