@@ -2312,5 +2312,208 @@
       "model": null,
       "turn": null
     }
+  ],
+  "zcode": [
+    {
+      "at": "2026-06-03T10:00:00.000Z",
+      "body": "/orchard",
+      "kind": "session",
+      "model": null,
+      "sourceTitle": "Fruit trees",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:08.500Z",
+      "background": true,
+      "kind": "usage",
+      "last": null,
+      "model": "zai/glm-5.3",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "zcode:886faf3fbc9f853264de745e42584714338cc21178976b45aa9c67f19d42c2c1",
+        "output": 30,
+        "reasoning": 0,
+        "uncached": 200
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:00.000Z",
+      "body": "Count the trees.",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:02.000Z",
+      "body": "Checking.",
+      "kind": "assistant",
+      "model": "zai/glm-5.3",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:03.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "zai/glm-5.3",
+      "request": null,
+      "response": {
+        "cacheWrite": 100,
+        "cached": 400,
+        "message": "zcode:6ca6f697ce5f9dc876cf865527f9d38ba119ec9c3c57095876442846141be541",
+        "output": 80,
+        "reasoning": 50,
+        "uncached": 500
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:03.000Z",
+      "body": "{\"command\":\"cat trees\"}",
+      "call": "shell-call",
+      "kind": "call",
+      "model": "zai/glm-5.3",
+      "name": "Bash",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:03.000Z",
+      "body": "{\"prompt\":\"Inspect the orchard.\"}",
+      "call": "agent-call",
+      "kind": "call",
+      "model": "zai/glm-5.3",
+      "name": "Agent",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:04.000Z",
+      "body": "No such file",
+      "call": "shell-call",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:05.000Z",
+      "body": "Two.",
+      "call": "agent-call",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:08.000Z",
+      "body": "There are two trees.",
+      "kind": "assistant",
+      "model": "zai/glm-5.3",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:08.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "zai/glm-5.3",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 300,
+        "message": "zcode:b468f10b14d6e11897096e91ccc1cb2958a3bf1fdb31191928777802b1bf96e1",
+        "output": 40,
+        "reasoning": 10,
+        "uncached": 200
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:09.000Z",
+      "body": "Two trees counted.",
+      "kind": "compaction",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:10.000Z",
+      "body": "Update the list.",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:12.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "zai/glm-5.3",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "zcode:3ffb5b8fd86ab70b4fa2dc247fa8596b1195559be781b24bfcfdbb26b9bc4f1a",
+        "output": 30,
+        "reasoning": 0,
+        "uncached": 120
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:12.000Z",
+      "body": "{\"file_path\":\"trees\",\"new_string\":\"two\",\"old_string\":\"one\"}",
+      "call": "edit-call",
+      "kind": "call",
+      "model": "zai/glm-5.3",
+      "name": "Edit",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:13.000Z",
+      "body": "Saved",
+      "call": "edit-call",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:15.000Z",
+      "body": "Saved the count.",
+      "kind": "assistant",
+      "model": "zai/glm-5.3",
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:15.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "zai/glm-5.3",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "zcode:fe2e3ebbf83288adbf93c87fb591edf241bf54d2bab1a20c098b2aa6039bee33",
+        "output": 20,
+        "reasoning": 0,
+        "uncached": 180
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:16.000Z",
+      "body": "Which model?",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-06-03T10:00:17.000Z",
+      "body": "A custom model. password=[redacted]",
+      "kind": "assistant",
+      "model": "other/glm-5.3",
+      "turn": null
+    }
   ]
 }

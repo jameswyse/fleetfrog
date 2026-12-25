@@ -73,10 +73,13 @@ test("a provider has the same colour whichever others are shown and whoever used
     opencode: "opencode-1",
     "kimi-code": "kimi-1",
     antigravity: "google-1",
+    zcode: "zai-1",
   } as const;
 
-  for (const absent of Object.keys(colors)) {
-    const shown = Object.entries(colors).filter(([agent]) => agent !== absent);
+  const providers = Object.entries(colors);
+
+  for (const start of providers.keys()) {
+    const shown = [...providers, ...providers].slice(start, start + 7);
     const mostFirst = shown.map(([agent], index) => group(agent, 80 - index));
     const leastFirst = shown.map(([agent], index) => group(agent, 10 + index));
 
@@ -123,7 +126,7 @@ test("models take shades of their provider's colour, wherever they ran", () => {
     "claude-sonnet-5-6": "anthropic-2",
     "claude-haiku-5-5": "anthropic-3",
     "gpt-6.3-astra": "openai-1",
-    "glm-6": "chart-1",
+    "glm-6": "zai-1",
     "accounts/fireworks/models/deepseek-v4p1": "deepseek-1",
   });
 

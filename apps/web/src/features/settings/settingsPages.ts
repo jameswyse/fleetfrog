@@ -109,7 +109,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           {
             name: "Collection",
             synonyms:
-              "machines agents providers codex claude code deepseek grok build pi opencode kimi antigravity gemini google",
+              "machines agents providers codex claude code deepseek grok build pi opencode kimi antigravity gemini google zcode zai glm",
           },
         ],
       },

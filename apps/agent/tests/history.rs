@@ -4439,3 +4439,119 @@ async fn a_program_that_keeps_failing_is_logged_once_even_after_reconnecting() {
         1
     );
 }
+
+fn zcode_database(world: &World) -> rusqlite::Connection {
+    let path = world.path(".zcode/cli/db/db.sqlite");
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.pragma_update(None, "journal_mode", "wal").unwrap();
+    db.execute_batch(include_str!("fixtures/activity/zcode.sql"))
+        .unwrap();
+    db
+}
+
+const ZCODE_SESSION: &str = "e81141b7-d0e1-8c4a-a056-73d539b0c1ca";
+
+#[tokio::test]
+async fn zcode_collects_the_conversation_and_its_children_from_a_live_database() {
+    let mut world = World::new().await;
+    world.collect(&["zcode"]);
+    world.state().takes_activity = true;
+    world.state().event_version = Some(2);
+    let db = zcode_database(&world);
+    db.execute_batch("begin immediate; update part set data='{}' where id='p1'")
+        .unwrap();
+    let child = "bf74d092-014c-8e4a-9949-0e021eb7d5c1";
+    let fork = "d802d0c3-c4ee-8350-830c-b0be18d695bc";
+    let keys = [ZCODE_SESSION, child, fork].map(|id| key("zcode", id, None));
+    world.start();
+    world.until_collected(&keys).await;
+    world
+        .until("edits reach the hub", |state| {
+            state.stored[&keys[0]]
+                .activity
+                .rows
+                .iter()
+                .any(|row| row["files"].is_array())
+        })
+        .await;
+    let [parent, helper, copy] = keys.map(|key| world.stored(&key));
+    let events = parent.events();
+    assert_eq!(events[0]["at"], "2026-06-03T10:00:00.000Z");
+    assert_eq!(
+        bodies(&events)
+            .iter()
+            .filter(|body| **body == "Count the trees.")
+            .count(),
+        1
+    );
+    assert_eq!(parent.origin["folder"], "/orchard");
+    assert_eq!(helper.origin["parent"], ZCODE_SESSION);
+    assert_eq!(copy.origin["forkedFrom"], ZCODE_SESSION);
+    assert_eq!(copy.origin["parent"], Value::Null);
+    let responses = |events: Vec<Value>| {
+        events
+            .into_iter()
+            .filter(|e| e["kind"] == "usage" && e["background"] != true)
+            .map(|e| e["response"].clone())
+            .collect::<Vec<_>>()
+    };
+    let reports = responses(events);
+    assert_eq!(reports[0]["uncached"], 500);
+    assert_eq!(reports[0]["output"], 80);
+    assert_eq!(responses(copy.events()), reports[..2]);
+    let facts = &parent.activity.rows;
+    assert!(facts.iter().any(|row| row["kind"] == "subagent"
+        && row["key"] == child
+        && row["call"] == "agent-call"));
+    assert!(
+        facts
+            .iter()
+            .any(|row| row["key"] == "shell-call" && row["outcome"] == "failed")
+    );
+    assert!(facts.iter().any(|row| row["key"] == "edit-call"
+        && row["files"] == json!([{"path":"trees","added":1,"removed":1}])));
+    let sent = json!([parent.text, facts]).to_string();
+    assert!(!sent.contains("Hidden"));
+    assert!(!sent.contains("orchard1234"));
+    assert_eq!(
+        world.state().counts,
+        json!([{"tool":"zcode","found":3,"collected":3}])
+    );
+    db.execute_batch("rollback").unwrap();
+}
+
+#[tokio::test]
+async fn zcode_waits_for_the_last_reply_and_picks_up_an_edit_in_place() {
+    let mut world = World::new().await;
+    world.collect(&["zcode"]);
+    let db = zcode_database(&world);
+    let now = SystemTime::now()
+        .duration_since(SystemTime::UNIX_EPOCH)
+        .unwrap()
+        .as_millis();
+    db.execute_batch(&format!(
+        "update session set time_updated={now} where id='orchard';
+        update message set data=json_remove(data,'$.time.completed') where id='final';
+        update part set data=json_set(data,'$.text','Incomplete') where id='p15'"
+    ))
+    .unwrap();
+    let id = key("zcode", ZCODE_SESSION, None);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    assert!(!world.stored(&id).text.contains("Incomplete"));
+    db.execute_batch(&format!(
+        "update session set time_updated={} where id='orchard';
+        update message set data=json_set(data,'$.time.completed',1780480819000) where id='final';
+        update part set data=json_set(data,'$.text','All done') where id='p15'",
+        now + 1
+    ))
+    .unwrap();
+    world.check_again();
+    world
+        .until("the reply finishes", |state| {
+            state.stored[&id].text.contains("All done")
+        })
+        .await;
+    assert!(!world.stored(&id).text.contains("Incomplete"));
+}

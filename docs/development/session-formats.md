@@ -1,6 +1,6 @@
 # Session formats
 
-What DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code and Antigravity write to disk, and how FleetFrog reads it. All six record conversations and token usage locally. DeepSeek, Pi and Kimi Code keep them in the same log, and OpenCode keeps every session in one database. Antigravity keeps the conversation in a log and its tokens in a database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
+What DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode write to disk, and how FleetFrog reads it. All seven record conversations and token usage locally. DeepSeek, Pi and Kimi Code keep them in the same log, and OpenCode and ZCode each keep every session in one database. Antigravity keeps the conversation in a log and its tokens in a database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
 
 ## DeepSeek Harness
 
@@ -177,3 +177,15 @@ Each row of `gen_metadata` is one response, with the steps it produced. Input, c
 A response without an ID gets a key from its reply's time, step and output, which are the same in a fork, so the hub counts it once.
 
 The model is the name people see, such as Gemini 3.8 Flash, without its effort. When that is missing, FleetFrog uses the internal name, also without the effort of a Gemini model.
+
+## ZCode
+
+The [sample database](../../apps/agent/tests/fixtures/activity/zcode.sql) is written by hand from [ZCode's CLI source](https://github.com/zai-org/ZCode/tree/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli). FleetFrog reads `~/.zcode/cli/db/db.sqlite` and any database named by `ZCODE_SESSION_DB_PATH` or `ZCODE_SESSION_DB` in the agent's environment. It skips the older JSONL logs.
+
+The agent opens SQLite read-only. It checks session update times and message and request counts before reading a conversation. ZCode edits replies and tool results in place. The agent waits for the last reply and its tools to finish, or for the session to be quiet for 10 minutes. It reads the messages ZCode still stores, including any it kept after a rewind.
+
+Messages and parts follow `sequence`, with unnumbered rows last. Within a reply, `blockIndex` gives the order of text and calls when every block has one. The agent leaves out reasoning, attachments, system prompts and messages meant only for the model. Launching a workflow counts as a prompt. A compaction summary doesn't.
+
+The recording key hashes `fleetfrog:zcode:` and the session ID as [OpenCode](#opencode) does. A fork names the original in `parent_id`. For a subagent this field names the parent, and the parent's tool part gives the child's ID in `metadata.childSessionId`.
+
+The agent takes each reply's tokens from the assistant message. Forks keep the times, model and token counts of copied replies, so the hub counts them once. Requests without an assistant message ID, such as compactions, come from `model_usage` and count as background work. Input includes cache reads and writes. Output includes reasoning. FleetFrog uses [Z.ai's API prices](https://docs.z.ai/guides/overview/pricing) for listed GLM models from Z.ai, including its coding plans. A GLM model from another provider keeps that provider's name.

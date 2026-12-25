@@ -1319,6 +1319,36 @@ test(
 );
 
 test(
+  "ZCode counts the original and fork once, including background work and reasoning within output",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const pieces = recorded.zcode.map((event) => line(event));
+
+      for (const session of [randomUUID(), randomUUID()]) {
+        yield* hub.history.append(hub.machineId, {
+          ...hub.key,
+          tool: "zcode",
+          session: NativeSessionId.make(session),
+          position: hub.position,
+          target: pieces.length,
+          pieces,
+        });
+      }
+
+      yield* hub.usageCounter.countStale;
+      const { groups, total } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.match(total, { input: 1200, cacheRead: 700, cacheWrite: 100, output: 200 });
+      assert.deepEqual(
+        groups.map(({ id, cost }) => [id, cents(cost)]),
+        [["zai/glm-5.3", 0.002882]],
+      );
+    }),
+  ),
+);
+
+test(
   "Antigravity's Gemini replies cost Google's list prices, and Gemini 3.1 Pro costs more past 200,000 tokens",
   liveEffect(() =>
     Effect.gen(function* () {

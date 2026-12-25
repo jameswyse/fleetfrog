@@ -108,7 +108,7 @@ export const Collection = Html.component({
       const counts = loadedValue(h.queries.counts);
 
       const cell =
-        "px-5 py-2 max-xs:px-3 text-start align-top wrap-anywhere max-xs:wrap-break-word @2xl:px-3 @2xl:py-3 @2xl:first:ps-5 @2xl:last:pe-5";
+        "px-5 py-2 max-xs:px-3 text-start align-top wrap-anywhere max-xs:wrap-break-word @5xl:px-1.5 @5xl:py-3 @5xl:first:ps-5 @5xl:last:pe-3 @7xl:px-3 @7xl:last:pe-5";
 
       return SettingsSection(h, {
         title: "Collection",
@@ -146,9 +146,9 @@ export const Collection = Html.component({
                       ]),
                 )
             : h.div.class("@container").children(
-                h.table.class("w-full table-fixed text-sm @max-2xl:block").children(
+                h.table.class("w-full table-fixed text-sm @max-5xl:block").children(
                   h.caption.class("sr-only").children("Session collection by machine and agent"),
-                  h.thead.class("@max-2xl:sr-only").children(
+                  h.thead.class("@max-5xl:sr-only").children(
                     h.tr.class("text-ink-muted").children(
                       h.th
                         .attr("scope", "col")
@@ -161,23 +161,25 @@ export const Collection = Html.component({
                           .class(cell + " font-normal")
                           .children(
                             h.span
-                              .class("flex items-center gap-2")
+                              .class(
+                                "flex flex-col items-start gap-1 @7xl:flex-row @7xl:items-center @7xl:gap-2",
+                              )
                               .children(AgentIcon(h, tool), agentNames[tool]),
                           ),
                       ),
                     ),
                   ),
                   h.tbody
-                    .class("divide-y divide-line border-t border-line @max-2xl:block")
+                    .class("divide-y divide-line border-t border-line @max-5xl:block")
                     .children(
                       machines.map((machine) =>
                         h.tr
                           .key(machine.id)
-                          .class("@max-2xl:block @max-2xl:py-2")
+                          .class("@max-5xl:block @max-5xl:py-2")
                           .children(
                             h.th
                               .attr("scope", "row")
-                              .class(cell + " font-semibold @max-2xl:block")
+                              .class(cell + " font-semibold @max-5xl:block")
                               .children(
                                 machineLabel(machine),
                                 refusal(h, machine, fleet.hubVersion),
@@ -187,12 +189,12 @@ export const Collection = Html.component({
                                 .key(tool)
                                 .class(
                                   cell +
-                                    " @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-2 max-xs:grid-cols-1",
+                                    " @max-5xl:grid @max-5xl:grid-cols-2 @max-5xl:gap-2 max-xs:grid-cols-1",
                                 )
                                 .children(
                                   h.label
                                     .class(
-                                      "flex cursor-pointer items-center gap-2 self-start @2xl:hidden",
+                                      "flex cursor-pointer items-center gap-2 self-start @5xl:hidden",
                                     )
                                     .attr("for", collectionSwitchId(machine.id, tool))
                                     .children(AgentIcon(h, tool), agentNames[tool]),

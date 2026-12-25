@@ -84,6 +84,7 @@ function identityOf(agent: HistoryTool, call: string, at: string | null) {
     "opencode",
     "kimi-code",
     "antigravity",
+    "zcode",
   ].includes(agent);
 
   const canBeCopied = agent === "codex" || (copiesKeepTheirTime && at !== null);

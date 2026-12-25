@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{antigravity, grok, kimi, opencode_database};
+use super::{antigravity, grok, kimi, opencode_database, zcode_database};
 use crate::config::is_uuid;
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
@@ -26,6 +26,7 @@ pub(super) enum Source {
     Log,
     GrokBuild(Arc<grok::Session>),
     Opencode(Arc<opencode_database::Session>),
+    Zcode(Arc<zcode_database::Session>),
 }
 
 #[derive(Clone, Debug)]
@@ -48,6 +49,13 @@ impl SessionFile {
     pub(super) fn grok(&self) -> Option<&grok::Session> {
         match &self.source {
             Source::GrokBuild(session) => Some(session),
+            _ => None,
+        }
+    }
+
+    pub(super) fn zcode(&self) -> Option<&zcode_database::Session> {
+        match &self.source {
+            Source::Zcode(session) => Some(session),
             _ => None,
         }
     }
@@ -87,6 +95,11 @@ fn layout(tool: HistoryTool) -> Layout {
             variable: Some("PI_CODING_AGENT_DIR"),
             home: ".pi/agent",
             folders: &["sessions"],
+        },
+        HistoryTool::Zcode => Layout {
+            variable: None,
+            home: ".zcode",
+            folders: &[],
         },
         HistoryTool::Opencode => Layout {
             variable: None,
@@ -289,7 +302,7 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
         HistoryTool::GrokBuild => return grok::list(root),
         HistoryTool::KimiCode => return kimi::list(root),
         HistoryTool::Antigravity => return antigravity::list(root),
-        HistoryTool::Opencode => return Vec::new(),
+        HistoryTool::Opencode | HistoryTool::Zcode => return Vec::new(),
     };
     let mut files = Vec::new();
     let mut folders = vec![root.to_path_buf()];
@@ -319,6 +332,7 @@ pub fn list(tools: &[HistoryTool]) -> Vec<SessionFile> {
         .iter()
         .flat_map(|&tool| match tool {
             HistoryTool::Opencode => opencode_database::list(),
+            HistoryTool::Zcode => zcode_database::list(),
             _ => session_folders(tool)
                 .iter()
                 .flat_map(|folder| read_folder(folder, tool))
