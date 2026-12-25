@@ -17,7 +17,7 @@ import {
 } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
-import type { Locator } from "e2e";
+import type { Locator, Screen } from "e2e";
 import type { Schema } from "effect";
 
 const recorded = {
@@ -42,6 +42,10 @@ function recordCodexSession(directory: string, session: Partial<typeof recorded>
       .replace(JSON.stringify(recorded.prompt), () => JSON.stringify(prompt))
       .replace(JSON.stringify(recorded.reply), () => JSON.stringify(reply)),
   );
+}
+
+function collectionSwitch(screen: Screen, agent: string) {
+  return screen.getByRole("checkbox", { name: `Collect ${agent} sessions on E2E machine` });
 }
 
 async function waitUntilCollected(browser: Browser, session: Locator) {
@@ -317,8 +321,7 @@ testOwner(
     await session.click();
 
     await openSettings(screen, "Sessions");
-    const collected = screen.getByRole("row").filter({ hasText: "1 collected" });
-    const codex = collected.getByRole("checkbox", { name: /Codex/ });
+    const codex = collectionSwitch(screen, "Codex");
     await codex.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
@@ -481,14 +484,13 @@ testOwner(
     await session.click();
     await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
     await openSettings(screen, "Sessions");
-    const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
-    const deepseek = machine.getByRole("checkbox", { name: /DeepSeek/ });
+    const deepseek = collectionSwitch(screen, "DeepSeek");
     await expect(deepseek).toBeChecked();
     await deepseek.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
     await expect(deepseek).not.toBeChecked();
-    await expect(machine.getByRole("checkbox", { name: /Codex/ })).toBeChecked();
+    await expect(collectionSwitch(screen, "Codex")).toBeChecked();
   },
 );
 
@@ -515,8 +517,7 @@ testZcode(
     await session.click();
     await expect(screen.getByText("Saved the count.", { exact: true })).toBeVisible();
     await openSettings(screen, "Sessions");
-    const machine = screen.getByRole("row").filter({ hasText: "E2E machine" });
-    const zcode = machine.getByRole("checkbox", { name: /ZCode/ });
+    const zcode = collectionSwitch(screen, "ZCode");
     await expect(zcode).toBeChecked();
     await zcode.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
@@ -525,7 +526,7 @@ testZcode(
     await expect(
       screen.getByRole("checkbox", { name: /ZCode sessions on E2E clone machine/ }),
     ).toBeChecked();
-    await expect(machine.getByRole("checkbox", { name: /OpenCode/ })).toBeChecked();
+    await expect(collectionSwitch(screen, "OpenCode")).toBeChecked();
   },
 );
 
@@ -553,14 +554,13 @@ testOwner(
       await expect(screen.getByText(/200 tokens/)).toBeVisible();
       await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
       await openSettings(screen, "Sessions");
-      const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
-      const grok = machine.getByRole("checkbox", { name: /Grok Build/ });
+      const grok = collectionSwitch(screen, "Grok Build");
       await expect(grok).toBeChecked();
       await grok.uncheck();
       await expect(screen.getByText("Saved")).toBeVisible();
       await browser.reload();
       await expect(grok).not.toBeChecked();
-      await expect(machine.getByRole("checkbox", { name: /DeepSeek/ })).toBeChecked();
+      await expect(collectionSwitch(screen, "DeepSeek")).toBeChecked();
     } finally {
       index.close();
     }
