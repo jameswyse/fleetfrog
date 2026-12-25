@@ -91,7 +91,8 @@ function settingsOf({ tool, branch, version, events }: Upload): ReadonlyArray<Se
 }
 
 const upload = Effect.fnUntraced(function* (item: Upload) {
-  const { machineId, events, origin, branch: _, version: __, ...recording } = item;
+  const { machineId, events, origin, tool, session, subagent } = item;
+  const recording = { tool, session, subagent };
   const history = yield* HistoryIngest;
   const target = events.length;
   let position = { pieces: 0, chain: "" };
