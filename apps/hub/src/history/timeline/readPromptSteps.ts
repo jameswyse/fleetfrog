@@ -198,27 +198,25 @@ export const readPromptSteps = Effect.fnUntraced(function* (
     (run) => family.reported.has(run) || steps.get(run)?.length !== 0,
   );
 
-  const totals = totalsWithSubagents(
-    working,
-    (run): RunTotal => {
-      const ends = (events.get(run) ?? []).flatMap(({ kind, at: end }) =>
-        messages.has(kind) || end === null ? [] : [end],
-      );
+  const ownTotal = (run: Run): RunTotal => {
+    const ends = (events.get(run) ?? []).flatMap(({ kind, at: end }) =>
+      messages.has(kind) || end === null ? [] : [end],
+    );
 
-      const cost = addCosts(
-        (responses.get(run) ?? []).flatMap(({ response, reported, cost: spent }) =>
-          spent === "elsewhere" || reported !== response ? [] : [spent],
-        ),
-      );
+    const cost = addCosts(
+      (responses.get(run) ?? []).flatMap(({ response, reported, cost: spent }) =>
+        spent === "elsewhere" || reported !== response ? [] : [spent],
+      ),
+    );
 
-      return {
-        end: ends.reduce<number | null>(later, null),
-        known: cost.known,
-        complete: cost.complete && family.isSettled(run),
-      };
-    },
-    addRuns,
-  );
+    return {
+      end: ends.reduce<number | null>(later, null),
+      known: cost.known,
+      complete: cost.complete && family.isSettled(run),
+    };
+  };
+
+  const totals = totalsWithSubagents(working, ownTotal, addRuns);
 
   const position = new Map(working.map((run, index) => [run, index]));
 
@@ -233,11 +231,13 @@ export const readPromptSteps = Effect.fnUntraced(function* (
       start: offsetFrom(prompt.at, run.at),
       end: offsetFrom(prompt.at, total?.end ?? null),
       cost: costOf(total),
+      ownCost: costOf(ownTotal(run)),
       steps: steps.get(run) ?? [],
     };
   };
 
   return {
+    ...(family.numbering !== undefined && { numbering: family.numbering }),
     startedAt: formatTime(prompt.at),
     runs: [timelineRun(prompt), ...working.filter((run) => run !== prompt).map(timelineRun)],
   } satisfies PromptSteps;
