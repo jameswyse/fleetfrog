@@ -80,6 +80,29 @@ for (const [agent, output] of [
   });
 }
 
+const codexScript = (...commands: readonly (readonly [exitCode: number, output: string])[]) =>
+  [
+    "Script completed\nWall time 1.2 seconds\nOutput:\n",
+    ...commands.map(([exitCode, output]) =>
+      JSON.stringify({ chunk_id: "a1", wall_time_seconds: 0.5, exit_code: exitCode, output }),
+    ),
+  ].join("\n");
+
+for (const [reason, programs, exitCode, output] of [
+  ["nothing-found", ["rg"], 1, codexScript([0, "src/pump.ts"], [1, ""])],
+  [
+    "wrong-path",
+    ["rg", "cat"],
+    1,
+    codexScript([0, ""], [1, "cat: a: No such file or directory\n"]),
+  ],
+  ["nothing-found", ["pytest"], 5, codexScript([5, "== 1 warning ==\nno tests ran in 0.01s\n"])],
+] as const) {
+  test(`a Codex script that ran ${programs.join(" and ")} fails for its failed command's reason, ${reason}`, () => {
+    assert.equal(failureReason({ ...call, programs, exitCode, output }), reason);
+  });
+}
+
 test("a silent command is unexplained when it isn't a search or its search went wrong", () => {
   assert.equal(failureReason({ ...call, programs: ["git push"] }), null);
   assert.equal(failureReason({ ...call, programs: ["rg"], exitCode: 2 }), null);

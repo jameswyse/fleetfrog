@@ -68,7 +68,8 @@ const checkPrograms =
 const searchPrograms = /^(?:rg|grep|pgrep|which|find|git grep)$/;
 const searchTools = /^(?:grep|glob|search|find|ripgrep)$/i;
 
-const scriptOutput = /^Script completed\n[^]*?"output":"([^"]*)"/;
+const codexCommand =
+  /"exit_code":(-?\d+)[^{}]*?"output":("(?:[^"\\\n]|\\(?:["\\/bfnrt]|u[0-9a-f]{4}))*")/gi;
 
 const outputHeader =
   /^(?:(?:Chunk ID|Exit code|Wall time|Process exited|Original token count)[^\n]*\n)+Output:\n/;
@@ -76,18 +77,24 @@ const outputHeader =
 const emptyNotices =
   /^(?:exit code:? \d+|command exited with code \d+|\[exit code: \d+\]|\(?no (?:output|matches found|content)\)?)$/gim;
 
-function printedBy(output: string) {
-  return (
-    scriptOutput.exec(output)?.[1] ?? output.replace(outputHeader, "").replace(emptyNotices, "")
-  );
+function printedByFailedCommand(output: string) {
+  const commands = output.startsWith("Script completed\n") ? output.matchAll(codexCommand) : [];
+
+  for (const [, exitCode, printed] of commands) {
+    if (Number(exitCode) !== 0 && printed !== undefined) {
+      return String(JSON.parse(printed));
+    }
+  }
+
+  return output.replace(outputHeader, "").replace(emptyNotices, "");
 }
 
-function isSearchWithoutMatches({ exitCode, output, tool, programs }: FailedCall) {
+function isSearchWithoutMatches({ exitCode, tool, programs }: FailedCall, printed: string) {
   const [program] = programs;
 
   return (
     exitCode === 1 &&
-    printedBy(output).trim() === "" &&
+    printed.trim() === "" &&
     (searchTools.test(tool) || (program !== undefined && searchPrograms.test(program)))
   );
 }
@@ -115,11 +122,13 @@ export function failureReason(call: FailedCall): FailureReason | null {
     return "timed-out";
   }
 
-  if (isSearchWithoutMatches(call)) {
+  const printed = printedByFailedCommand(output);
+
+  if (isSearchWithoutMatches(call, printed)) {
     return "nothing-found";
   }
 
-  const text = [error, output].filter(Boolean).join("\n");
+  const text = [error, printed].filter(Boolean).join("\n");
   const sign = signs.find(([, pattern]) => pattern.test(text));
 
   return sign?.[0] ?? byProgram(programs);
