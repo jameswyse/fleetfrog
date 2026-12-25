@@ -216,7 +216,7 @@ export type LibrarySaveProgress = typeof LibrarySaveProgress.Type;
 export const LibrarySaveReceipt = Schema.Struct({
   item: Id,
   save: Id,
-  status: Schema.Literal("SavingToLibrary"),
+  status: Schema.Literals(["SavingToLibrary", "SavedToLibrary"]),
 });
 
 export const LibraryFileContent = Schema.TaggedUnion({

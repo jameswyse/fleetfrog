@@ -59,6 +59,7 @@ const recordings = Effect.gen(function* () {
       tool = claude.tool,
       after = position,
       target = pieces.length,
+      startedIn = origin.folder,
     }: {
       native?: string;
       from?: Recorded | null;
@@ -66,6 +67,7 @@ const recordings = Effect.gen(function* () {
       tool?: "claude-code" | "codex";
       after?: HistoryPosition;
       target?: number;
+      startedIn?: string | null;
     } = {},
   ) {
     const session = parent ? parent.native : native;
@@ -79,7 +81,12 @@ const recordings = Effect.gen(function* () {
       position: after,
       target,
       pieces,
-      origin: { ...origin, forkedFrom: from && from.native, parent: parent && parent.native },
+      origin: {
+        ...origin,
+        folder: startedIn,
+        forkedFrom: from && from.native,
+        parent: parent && parent.native,
+      },
     });
 
     return {
@@ -395,6 +402,15 @@ test(
         [[newer.id, latest.id]],
       );
       assert.match(yield* client("SessionCounts", { edited: "nest.ts" }), [{ sessions: 1 }]);
+
+      const asked = { edited: "nest.ts", text: "Question 1" };
+
+      assert.deepEqual(
+        (yield* client("Sessions", asked)).sessions.map((one) => one.session),
+        [newer.id],
+      );
+      assert.match(yield* client("SessionCounts", asked), [{ sessions: 1 }]);
+
       assert.match((yield* client("EditedFiles", { session: latest.id })).files, [
         { path: `${folder}/src/egg.ts`, last: { session: helper.id } },
       ]);
@@ -406,6 +422,35 @@ test(
         [latest.id],
       );
       assert.match(yield* client("SessionCounts", { edited: "nest.ts" }), [{ sessions: 1 }]);
+    }),
+  ),
+);
+
+test(
+  "a conversation that moved to another folder is found in each folder it ran in",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(2), { startedIn: "/srv/orchard" });
+
+      const second = yield* record(turns(3), { from: first, startedIn: "/srv/orchard-two" });
+
+      for (const [startedIn, { id }] of [
+        ["/srv/orchard", first],
+        ["/srv/orchard-two", second],
+        ["/srv", second],
+      ] as const) {
+        for (const search of [{}, { text: "Question 1" }]) {
+          const asked = { ...search, folder: startedIn };
+
+          assert.deepEqual(
+            (yield* client("Sessions", asked)).sessions.map((one) => one.session),
+            [id],
+          );
+          assert.match(yield* client("SessionCounts", asked), [{ sessions: 1 }]);
+        }
+      }
     }),
   ),
 );

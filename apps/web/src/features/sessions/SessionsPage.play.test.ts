@@ -5,6 +5,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "./openSessionsPage.ts";
@@ -111,10 +112,14 @@ for (const [name, open, target] of [
   ["a folder", null, link("Sessions in this folder")],
 ] as const) {
   test(
-    `finding the sessions of ${name} drops the search that led to the session`,
+    `finding the sessions of ${name} drops the search of the narrower list that led to the session`,
     testEffect(() =>
       Effect.gen(function* () {
-        const { play, hub, follow, pass } = yield* openPage(list);
+        const narrower = AppRoute.Sessions({
+          search: { edited: valvePath, folder: "/srv/orchard", machines: [MachineId.make(studio)] },
+        });
+
+        const { play, hub, follow, pass } = yield* openPage(narrower);
         yield* play.type(searchBox, "sent. order");
         yield* pass("300 millis");
         yield* follow(link(/Which pump/));
@@ -667,23 +672,46 @@ test(
   ),
 );
 
-test(
-  "a session opened from a project goes back to that project's sessions",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const project = ProjectId.make(orchard);
+const origins = {
+  "a project": {
+    search: { project: ProjectId.make(orchard) },
+    label: "Back to project",
+    tab: "sessions",
+  },
+  "a project's Usage": {
+    search: { project: ProjectId.make(orchard), from: "usage" },
+    label: "Back to project",
+    tab: "usage",
+  },
+  Usage: { search: { from: "usage" }, label: "Back to Usage", tab: null },
+} as const;
 
-      const { play } = yield* openPage(
-        AppRoute.Session({ params: { session: pumpSession }, search: { project } }),
-      );
+for (const [name, { search, label, tab }] of Object.entries(origins)) {
+  test(
+    `a session opened from ${name} goes back there, even after opening a session it started`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, follow } = yield* openPage(
+          AppRoute.Session({ params: { session: pumpSession }, search }),
+        );
 
-      assert.equal(
-        play.root.get(link(/^Back to project$/)).attrs?.href,
-        AppRoute.Project.href({ params: { projectId: orchard }, search: { tab: "sessions" } }),
-      );
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        const back = () => play.root.get(link(label)).attrs?.href;
+
+        const expected =
+          tab === null
+            ? AppRoute.Usage.href()
+            : AppRoute.Project.href({ params: { projectId: orchard }, search: { tab } });
+
+        assert.equal(back(), expected);
+        yield* follow(link(/^Timeline$/));
+        assert.equal(back(), expected);
+        yield* follow(link(/^Compare the valves/));
+        yield* play.expect(HtmlLocator.role("heading", { name: /Compare the valves/ })).toExist();
+        assert.equal(back(), expected);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "an open session links to its project",

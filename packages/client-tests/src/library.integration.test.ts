@@ -20,7 +20,7 @@ const decodeSaved = Schema.decodeEffect(
       receipt: Schema.Struct({
         item: Schema.String,
         save: Schema.String,
-        status: Schema.Literal("SavingToLibrary"),
+        status: Schema.Literal("SavedToLibrary"),
       }),
       version: Schema.Int,
       link: Schema.String,
@@ -392,6 +392,7 @@ test(
         assert.match(tools.find((tool) => tool.name === name)?.annotations, {
           readOnlyHint: false,
           destructiveHint: false,
+          idempotentHint: true,
         });
       }
 

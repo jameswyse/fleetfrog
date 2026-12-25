@@ -32,6 +32,25 @@ export function isEarlierCopy(sql: Sql, reader: HistoryReader, session: string) 
   return sql`(${sql(session)}.copy_of is not null and ${latestCopy(sql, reader, session)} is not null)`;
 }
 
+export function hasLaterCopy(
+  sql: Sql,
+  reader: HistoryReader,
+  session: string,
+  fits: (copy: string) => Statement.Fragment,
+) {
+  const copyOf = sql`${sql(session)}.copy_of`;
+
+  const position = (copy: string) =>
+    sql`(coalesce(${sql(copy)}.active_at,'-infinity'),${sql(copy)}.session)`;
+
+  return sql`(${copyOf} is not null and exists(
+    select 1 from retained_history_sessions later
+    where (later.session=${copyOf} or later.copy_of=${copyOf}
+        and ${position("later")}>${position(session)})
+      and ${readableBy(sql, reader, "later")} and ${fits("later")}
+  ))`;
+}
+
 export function conversationSessions(sql: Sql, reader: HistoryReader, session: string) {
   return sql`array(
     select member.session
@@ -59,6 +78,13 @@ export function inNoLaterCopy(sql: Sql, reader: HistoryReader) {
     select 1 from retained_history_sessions other cross join history_events f
     where ${isLaterCopy(sql, reader)} and ${comparedKind(sql, "f")}=${comparedKind(sql, "e")} and f.body=e.body
   )`;
+}
+
+export function copyMatches(sql: Sql, copy: string, text: string, said: Said) {
+  return sql`exists(select 1 from history_events f
+    where f.owner=${sql(copy)}.owner and f.session=${sql(copy)}.session
+      and ${inSessions(sql, sql`array[${sql(copy)}.session]`, text, "f")}
+      and ${containsText(sql, text, "f")} and ${said.events("f")})`;
 }
 
 export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string, said: Said) {

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
@@ -36,11 +36,8 @@ function overviewRoute({ overview }: { overview: SessionsRoute }, route: Session
 }
 
 function asksForOthers({ search }: SessionsRoute, { search: left }: SessionsRoute) {
-  const { edited, folder } = search;
-
   return (
-    (edited !== undefined && edited !== left.edited) ||
-    (folder !== undefined && folder !== left.folder)
+    (search.edited !== undefined || search.folder !== undefined) && !Equal.equals(search, left)
   );
 }
 

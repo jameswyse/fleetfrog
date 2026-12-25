@@ -175,6 +175,11 @@ export const wrappedPrompt = {
     "<runtime_info>\nYou run in the greenhouse.\n</runtime_info>",
 };
 
+export const longCall = {
+  ordinal: 511,
+  text: JSON.stringify({ content: "Water the orchard.\n".repeat(13_000), mode: "0644" }),
+};
+
 const longResult = {
   ordinal: 502,
   text: "Sent. Order 81 from event 502\n".padEnd(48_000, "-") + "Spare valves are out of stock.",
@@ -766,9 +771,9 @@ export const makeTestHub = Effect.fnUntraced(function* (
           return { entries: rest.slice(0, 3), next: rest[3]?.ordinal ?? null };
         }),
       ),
-      Event: answer("Event", ({ session, ordinal, offset }) =>
+      Event: answer("Event", ({ session, ordinal, offset, size = windowSize }) =>
         Effect.map(open(session), () => {
-          const long = [longReply, longResult, wrappedPrompt].find(
+          const long = [longReply, longResult, longCall, wrappedPrompt].find(
             (event) => event.ordinal === ordinal,
           );
 
@@ -776,7 +781,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
           return {
             kind: long === longReply ? "assistant" : "result",
-            body: text.slice(offset, offset + windowSize),
+            body: text.slice(offset, offset + size),
             length: text.length,
           };
         }),

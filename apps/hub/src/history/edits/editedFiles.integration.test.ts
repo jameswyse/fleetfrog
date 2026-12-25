@@ -11,6 +11,7 @@ import { common, line, origin, setup } from "../testHistory.ts";
 
 import type { HistoryOrigin } from "@fleetfrog/protocol/agent/history";
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
+import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { HistoryRead, HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 
@@ -27,6 +28,7 @@ const home = "/home/sam";
 const clone = `${home}/orchard`;
 const secondClone = `${home}/spare`;
 const goneWorktree = `${home}/.t3/worktrees/orchard/ripe`;
+const linkedWorktree = `${clone}/.worktrees/plum`;
 const pond = `${home}/pond`;
 const secondPond = `${home}/pond-copy`;
 const orchardRepository = origin.repository;
@@ -57,13 +59,14 @@ const orchard = Effect.gen(function* () {
   const checkout = (
     path: string,
     identity: typeof orchardRepository | typeof pondRepository = orchardRepository,
+    worktree: Checkout["worktree"] = { _tag: "Main" },
   ) =>
     ({
       identity,
       directoryName: "backend",
       path,
       originUrl: null,
-      worktree: { _tag: "Main" },
+      worktree,
       placement: { _tag: "Repositories" },
       github: null,
       scannedAt: hub.now,
@@ -77,6 +80,7 @@ const orchard = Effect.gen(function* () {
       checkout(secondClone),
       checkout(pond, pondRepository),
       checkout(secondPond, pondRepository),
+      checkout(linkedWorktree, orchardRepository, { _tag: "Linked", mainPath: clone }),
     ],
   });
 
@@ -157,7 +161,7 @@ const editors = Effect.gen(function* () {
 
   const fromPackage = yield* record({
     tool: "pi",
-    folder: `${clone}/packages/till`,
+    folder: `${clone}/packages/till/`,
     work: [edited(5, `../../${basket}`)],
   });
 
@@ -355,6 +359,7 @@ test(
       yield* record({ folder: `${goneWorktree}-two` });
       yield* record({ folder: `${goneWorktree}/.claude/worktrees/unripe` });
       const inClone = yield* record({ folder: clone });
+      const linked = yield* record({ folder: `${linkedWorktree}/packages/till` });
 
       assert.deepEqual(
         new Set(yield* listed(client, { folder: goneWorktree })),
@@ -362,7 +367,10 @@ test(
       );
       assert.equal(yield* counted(client, { folder: goneWorktree }), 2);
       assert.equal(yield* counted(client, { folder: `${goneWorktree}/` }), 2);
-      assert.deepEqual(yield* listed(client, { folder: "/" }), [inClone.session]);
+      assert.deepEqual(yield* listed(client, { folder: clone }), [inClone.session]);
+      assert.equal(yield* counted(client, { folder: clone }), 1);
+      assert.deepEqual(yield* listed(client, { folder: home }), [inClone.session]);
+      assert.deepEqual(yield* listed(client, { folder: linkedWorktree }), [linked.session]);
     }),
   ),
 );

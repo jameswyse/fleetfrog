@@ -4,7 +4,7 @@ function resolved(sql: SqlClient.SqlClient) {
   const leading = sql`substring(r.path from '^(?:[.]{1,2}/+)*')`;
   const levelsUp = sql`(length(${leading})-length(replace(${leading},'..','')))/2`;
 
-  return sql`regexp_replace(s.folder,'(/[^/]+){0,' || ${levelsUp} || '}$','')
+  return sql`regexp_replace(rtrim(s.folder,'/'),'(/[^/]+){0,' || ${levelsUp} || '}$','')
     || '/' || substr(r.path,length(${leading})+1)`;
 }
 

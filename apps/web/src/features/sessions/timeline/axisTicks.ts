@@ -2,6 +2,10 @@ import { DateTime } from "effect";
 
 import { formatDuration } from "#/ui/formatDuration.ts";
 
+import { placeOn, sectionsOf } from "./timeScale.ts";
+
+import type { TimeScale } from "./timeScale.ts";
+
 const second = 1000;
 const minute = 60 * second;
 const hour = 60 * minute;
@@ -53,11 +57,50 @@ function ticksFrom(first: number, length: number, gap: number) {
   );
 }
 
-export function elapsedTicks(length: number): ReadonlyArray<AxisTick> {
-  return ticksFrom(0, length, gapFor(length, 4)).map((at) => ({
-    at,
-    label: at === 0 ? "0" : formatDuration(at),
-  }));
+const leastApart = 0.18;
+const roomForTheEnd = 0.5;
+
+export function elapsedTicks(scale: TimeScale): ReadonlyArray<AxisTick> {
+  const { length, waits } = scale;
+  const waited = waits.reduce((total, { start, end }) => total + end - start, 0);
+  const gap = gapFor(length - waited, 4);
+
+  const round = sectionsOf(scale).flatMap(({ start, end }) =>
+    ticksFrom(Math.ceil(start / gap) * gap, end, gap),
+  );
+
+  const labelled = round.map((at) => ({ at, label: at === 0 ? "0" : formatDuration(at) }));
+  const lastWait = waits.at(-1);
+
+  if (lastWait === undefined) {
+    return labelled;
+  }
+
+  const ticks: AxisTick[] = [];
+
+  for (const tick of labelled) {
+    const latest = ticks.at(-1);
+
+    if (
+      latest === undefined ||
+      (tick.label !== latest.label &&
+        placeOn(scale, tick.at) - placeOn(scale, latest.at) >= leastApart)
+    ) {
+      ticks.push(tick);
+    }
+  }
+
+  if (ticks.some(({ at }) => at >= lastWait.end)) {
+    return ticks;
+  }
+
+  const end = { at: length, label: formatDuration(length) };
+
+  const before = ticks.filter(
+    ({ at, label }) => at === 0 || (label !== end.label && placeOn(scale, at) <= 1 - roomForTheEnd),
+  );
+
+  return [...before, end];
 }
 
 export function clockTicks(start: number, length: number): ReadonlyArray<AxisTick> {

@@ -110,18 +110,32 @@ export const ProjectId = uuid;
 
 const fromPreviousPage = { expected: "the before value from the previous page" };
 
-const sessionCursor = Schema.String.check(
-  Schema.isPattern(
-    /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
-    fromPreviousPage,
-  ),
+function startsWithRealTime(value: string) {
+  const [time = ""] = value.split("/");
+  const at = Date.parse(time);
+
+  return (
+    time === "" ||
+    (!time.startsWith("0000") && !Number.isNaN(at) && new Date(at).toISOString() === time)
+  );
+}
+
+const cursor = (pattern: RegExp) =>
+  Schema.String.check(
+    Schema.isPattern(pattern, fromPreviousPage),
+    Schema.makeFilter(startsWithRealTime, fromPreviousPage),
+  );
+
+const sessionCursor = cursor(
+  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
 );
 
-export const matchCursor = Schema.String.check(
-  Schema.isPattern(
-    /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
-    fromPreviousPage,
-  ),
+export const matchCursor = cursor(
+  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
+);
+
+export const datedMatchCursor = matchCursor.check(
+  Schema.makeFilter((value) => !value.startsWith("/"), fromPreviousPage),
 );
 
 export const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
@@ -189,6 +203,7 @@ const pageSize = Schema.optionalKey(
 );
 
 export const windowSize = 8192;
+export const largestWindow = 262_144;
 export const eventsPerWindow = 20;
 
 export const BodyWindow = Schema.Struct({
@@ -222,7 +237,14 @@ export const HistoryRead = {
   Outline: Schema.Struct({ session: SessionId }),
   EditedFiles: Schema.Struct({ session: SessionId }),
   Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
-  Event: Schema.Struct({ session: SessionId, ordinal, offset }),
+  Event: Schema.Struct({
+    session: SessionId,
+    ordinal,
+    offset,
+    size: Schema.optionalKey(
+      Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: largestWindow })),
+    ),
+  }),
   PromptTotals: Schema.Struct({ session: SessionId }),
   StartedTotals: Schema.Struct({ session: SessionId }),
   PromptSteps: Schema.Struct({ session: SessionId, at: ordinal }),

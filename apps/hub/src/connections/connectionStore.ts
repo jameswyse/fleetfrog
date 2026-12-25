@@ -13,8 +13,10 @@ export interface ConnectionStore<Connection> {
   ) => Effect.Effect<void, E | StorageError, R>;
 }
 
+export type ConnectionColumn = "github_json" | "boat_json" | "exe_dev_json" | "fly_json";
+
 export const makeConnectionStore = <Connection extends object>(
-  column: "github_json" | "boat_json" | "exe_dev_json",
+  column: ConnectionColumn,
   schema: Schema.Codec<Connection, unknown>,
 ) => {
   const StoredJson = JsonColumn(schema);
