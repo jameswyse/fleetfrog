@@ -23,6 +23,7 @@ test("opens only the agreed RPCs to users, leaving every other one to admins", (
     "WatchActivity",
     "WatchBatch",
     "WatchFleet",
+    "WatchLiveReadings",
     "WatchRuns",
   ]);
 });

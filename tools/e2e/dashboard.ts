@@ -4,6 +4,7 @@ import { Socket } from "effect/socket";
 
 import { DashboardRpcs } from "../../packages/protocol/src/dashboard/rpcs.ts";
 
+import type { Duration } from "effect";
 import type { RpcClientError } from "effect/rpc";
 
 type DashboardClient = RpcClient.FromGroup<typeof DashboardRpcs, RpcClientError.RpcClientError>;
@@ -21,7 +22,15 @@ export function dashboardUrl(): string {
 export function withDashboard<A, E>(
   url: string,
   use: (client: DashboardClient) => Effect.Effect<A, E>,
-  { signal, cookie = "" }: { readonly signal?: AbortSignal; readonly cookie?: string } = {},
+  {
+    signal,
+    cookie = "",
+    timeout = "30 seconds",
+  }: {
+    readonly signal?: AbortSignal;
+    readonly cookie?: string;
+    readonly timeout?: Duration.Input;
+  } = {},
 ): Promise<A> {
   const socketUrl = new URL("/rpc", url);
 
@@ -45,7 +54,7 @@ export function withDashboard<A, E>(
         const client = yield* RpcClient.make(DashboardRpcs).pipe(Effect.provideContext(context));
 
         return yield* use(client);
-      }).pipe(Effect.timeout("30 seconds")),
+      }).pipe(Effect.timeout(timeout)),
     ),
     { signal },
   );

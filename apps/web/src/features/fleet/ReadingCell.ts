@@ -1,39 +1,48 @@
-import { TriangleAlert } from "lucide";
+import { Pause, TriangleAlert } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
 import { overviewCell } from "../overview/OverviewTable.ts";
 import { Gauge } from "./Gauge.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { percent } from "./systemFormat.ts";
+import { describeReadingAmount, percent } from "./systemFormat.ts";
 
 import type { Html } from "effect/ui/html";
 
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
+
 import type { ReadingMetric } from "./readingSeries.ts";
 
-export function readingCell<M>(
+export const notUpdating = "Not updating";
+
+export function ReadingCell<M>(
   h: Html.H<M>,
-  options: {
-    readonly reading: ReadingMetric;
-    readonly compact: boolean;
-    readonly share: number | null;
-    readonly unread: string;
-    readonly problem: boolean;
-    readonly amount: string | null;
-    readonly keepsAmount?: boolean;
-    readonly warning?: string | null;
-  },
-) {
-  const {
+  {
     reading,
-    compact,
     share,
     unread,
-    problem,
     amount,
+    compact,
+    problem = false,
     keepsAmount = false,
     warning = null,
-  } = options;
+    stopped = false,
+    spoken = null,
+  }: {
+    readonly reading: ReadingMetric;
+    readonly share: number | null;
+    readonly unread: string;
+    readonly amount: string | null;
+    readonly compact: boolean;
+    readonly problem?: boolean;
+    readonly keepsAmount?: boolean;
+    readonly warning?: string | null;
+    readonly stopped?: boolean;
+    readonly spoken?: string | null;
+  },
+) {
+  const hidden = spoken === null ? undefined : "true";
+  const tone = problem ? "text-danger" : stopped ? "text-ink-muted" : "";
 
   return h.span
     .key(reading)
@@ -67,20 +76,25 @@ export function readingCell<M>(
             : h.span
                 .class(
                   "flex items-center gap-1 font-semibold tabular-nums @machines:text-[0.9375rem] " +
-                    (problem ? "text-danger" : ""),
+                    tone,
                 )
                 .children(
                   problem && Icon(h, TriangleAlert, "size-3.5"),
-                  percent.format(share),
+                  stopped && Icon(h, Pause, "size-3.5"),
+                  h.span.attr("aria-hidden", hidden).children(percent.format(share)),
+                  spoken !== null && h.span.class("sr-only").children(spoken),
                   problem && h.span.class("sr-only").children("nearly full"),
+                  stopped && h.span.class("sr-only").children(`, ${notUpdating.toLowerCase()}`),
                 ),
         ),
-      share !== null && Gauge(h, { share, problem }),
+      share !== null &&
+        Gauge(h, { share, problem, ...(stopped && { fill: "fill-ink-muted opacity-50" }) }),
       amount !== null &&
         (keepsAmount || !compact) &&
         h.span
+          .attr("aria-hidden", hidden)
           .class(
-            "col-span-2 truncate text-[0.8125rem] leading-snug text-ink-muted @max-machines:mt-1 " +
+            "col-span-2 truncate text-[0.8125rem] leading-snug text-ink-muted tabular-nums @max-machines:mt-1 " +
               (keepsAmount ? "block" : "hidden @min-[64rem]:block"),
           )
           .children(amount),
@@ -94,4 +108,20 @@ export function readingCell<M>(
             h.span.class("min-w-0 wrap-anywhere").children(warning),
           ),
     );
+}
+
+export function MachineReadingCell<M>(
+  h: Html.H<M>,
+  {
+    machine,
+    ...options
+  }: Omit<Parameters<typeof ReadingCell>[1], "unread" | "amount"> & { readonly machine: Machine },
+) {
+  const { reading, share, stopped = false } = options;
+
+  return ReadingCell(h, {
+    ...options,
+    unread: machine.connection._tag === "Online" ? "not reported yet" : "unknown while offline",
+    amount: share === null ? null : stopped ? notUpdating : describeReadingAmount(machine, reading),
+  });
 }

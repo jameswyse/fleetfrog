@@ -50,22 +50,22 @@ const densities = {
   nested: "h-(--nested-row) content-center",
 } as const;
 
-interface OverviewLinkOptions<M> {
+interface OverviewLinkOptions<M, R> {
   readonly id: string;
   readonly href: string;
   readonly label: string;
   readonly describedBy?: string;
   readonly grid?: keyof typeof overviewGrids;
   readonly identity: View.Content<M>;
-  readonly cells: ReadonlyArray<View.Content<M>>;
+  readonly cells: ReadonlyArray<View.Content<M, R>>;
 }
 
 export const overviewRow = (density: keyof typeof densities, columns: keyof typeof overviewGrids) =>
   overviewGrids[columns] + " relative items-center text-sm " + densities[density];
 
-export function OverviewLink<M>(
+export function OverviewLink<M, R = never>(
   h: Html.H<M>,
-  options: OverviewLinkOptions<M> & { readonly density: keyof typeof densities },
+  options: OverviewLinkOptions<M, R> & { readonly density: keyof typeof densities },
 ) {
   const {
     id,
@@ -110,7 +110,9 @@ export function OverviewPlainRow<M>(
     compact,
     identity,
     cells,
-  }: Pick<OverviewLinkOptions<M>, "id" | "identity" | "cells"> & { readonly compact: boolean },
+  }: Pick<OverviewLinkOptions<M, never>, "id" | "identity" | "cells"> & {
+    readonly compact: boolean;
+  },
 ) {
   return h.li
     .key(id)
@@ -122,9 +124,9 @@ export function OverviewPlainRow<M>(
     );
 }
 
-export function OverviewRow<M>(
+export function OverviewRow<M, R = never>(
   h: Html.H<M>,
-  { compact, ...options }: OverviewLinkOptions<M> & { readonly compact: boolean },
+  { compact, ...options }: OverviewLinkOptions<M, R> & { readonly compact: boolean },
 ) {
   return h.li
     .key(options.id)
@@ -213,7 +215,7 @@ function groupHeading<M>(
   );
 }
 
-export function overviewGroup<M>(
+export function overviewGroup<M, R = never>(
   h: Html.H<M>,
   options: {
     readonly id: string;
@@ -221,7 +223,7 @@ export function overviewGroup<M>(
     readonly title: string;
     readonly count: number;
     readonly headings: ReadonlyArray<View.Content<M>>;
-    readonly content: View.Content<M>;
+    readonly content: View.Content<M, R>;
   },
 ) {
   const { headings, content, ...heading } = options;
@@ -240,7 +242,13 @@ export function overviewGroup<M>(
     );
 }
 
-export function OverviewTable<M, Item, Column extends string, Shown extends OverviewColumn<Column>>(
+export function OverviewTable<
+  M,
+  Item,
+  Column extends string,
+  Shown extends OverviewColumn<Column>,
+  R = never,
+>(
   h: Html.H<M>,
   options: {
     readonly kind: MemberKind;
@@ -250,7 +258,7 @@ export function OverviewTable<M, Item, Column extends string, Shown extends Over
     readonly hasColumn?: (item: Item, column: Shown) => boolean;
     readonly sort: OverviewView<Column>["sort"];
     readonly defaultSort: OverviewView<Column>["sort"];
-    readonly row: (item: Item) => View.Content<M>;
+    readonly row: (item: Item) => View.Content<M, R>;
     readonly onSort: (sort: OverviewView<Column>["sort"]) => M;
     readonly onChooseMembers: (group: Group) => M;
   },

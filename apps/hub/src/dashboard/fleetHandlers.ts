@@ -20,6 +20,7 @@ import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
+import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
@@ -48,6 +49,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
+    const liveUsage = yield* LiveUsage;
 
     const viewerId = CurrentViewer.useSync((viewer) =>
       viewer._tag === "Anyone" ? null : viewer.userId,
@@ -166,6 +168,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
       SetMachineDiskFigure: (update) =>
         machines.setDiskFigure(update).pipe(commitMachineChange(), rpcStorage),
+      WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
       DeleteMachineGroup: ({ groupId }) =>

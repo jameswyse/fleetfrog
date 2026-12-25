@@ -44,6 +44,8 @@ import {
 
 import type { View } from "effect/ui";
 
+import type { Hub } from "#/rpc/Hub.ts";
+
 export const OverviewRoute = AppRoute.subset(["Fleet"]);
 export type OverviewRoute = typeof OverviewRoute.Type;
 
@@ -353,7 +355,7 @@ export const FleetOverview = Html.component({
           h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
         h.div.class("@container space-y-5").children(
           sections
-            .map<View.Content<Message>>((section) =>
+            .map<View.Content<Message, Hub>>((section) =>
               OverviewTable(h, {
                 kind: "machine",
                 section,
@@ -369,6 +371,7 @@ export const FleetOverview = Html.component({
                   machineRow(h, machine, {
                     hubVersion: fleet.hubVersion,
                     compact: view.compact,
+                    live: h.props.shown,
                     columns,
                     costs,
                   }),

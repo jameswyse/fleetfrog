@@ -22,7 +22,11 @@ import type {
   PullRequest,
   Upstream,
 } from "@fleetfrog/protocol/domain/checkout";
-import type { ReportedMachineInfo, SystemUsage } from "@fleetfrog/protocol/domain/machine";
+import type {
+  ReportedMachineInfo,
+  SystemUsage,
+  LiveUsage,
+} from "@fleetfrog/protocol/domain/machine";
 import type { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import type { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
@@ -703,5 +707,23 @@ export function sampleUsage(
       cpuCelsius: 38 + 60 * (latestLoad / spec.cpu.cores) + 1.5 * wobble(9),
     }),
     sampledAt: now,
+  };
+}
+
+export function sampleLiveUsage(spec: DemoMachine, now: DateTime.Utc): LiveUsage {
+  const { disks: _disks, sampledAt: _sampledAt, ...usage } = sampleUsage(spec, now);
+  const seconds = DateTime.toEpochMillis(now) / 1000;
+
+  const flicker = 1 + 0.18 * Math.sin(seconds / 3.1 + spec.load) + 0.12 * Math.sin(seconds / 1.7);
+
+  return {
+    ...usage,
+    cpuUsedShare: usage.cpuUsedShare === null ? null : Math.min(1, usage.cpuUsedShare * flicker),
+    ...(usage.networkSpeed && {
+      networkSpeed: {
+        receivedBytesPerSecond: Math.round(usage.networkSpeed.receivedBytesPerSecond * flicker),
+        sentBytesPerSecond: Math.round(usage.networkSpeed.sentBytesPerSecond * flicker),
+      },
+    }),
   };
 }

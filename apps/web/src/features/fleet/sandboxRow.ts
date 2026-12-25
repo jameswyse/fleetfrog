@@ -15,7 +15,7 @@ import {
 } from "../overview/OverviewTable.ts";
 import { money } from "../usage/usageLabels.ts";
 import { isNearlyFull } from "./fleetView.ts";
-import { readingCell } from "./readingCell.ts";
+import { ReadingCell } from "./ReadingCell.ts";
 import { statusLabel } from "./statusLabel.ts";
 import { describeDiskShare, describeMemoryShare, formatMemory } from "./systemFormat.ts";
 
@@ -180,7 +180,7 @@ function sandboxReading<M>(
     },
   }[reading];
 
-  return readingCell(h, {
+  return ReadingCell(h, {
     reading,
     compact,
     ...shown,

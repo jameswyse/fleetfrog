@@ -9,6 +9,12 @@ import type { DiskTrend } from "./diskTrend.ts";
 import type { ReadingMetric } from "./readingSeries.ts";
 
 const wholeNumber = new Intl.NumberFormat(undefined, { maximumFractionDigits: 0 });
+
+const exactlyOneDecimal = new Intl.NumberFormat(undefined, {
+  minimumFractionDigits: 1,
+  maximumFractionDigits: 1,
+});
+
 const oneDecimal = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
 
 const twoDecimals = new Intl.NumberFormat(undefined, {
@@ -117,7 +123,10 @@ export function describeReadingAmount(machine: Machine, metric: ReadingMetric): 
     cpu: system && describeProcessorCount(system),
     memory:
       system && memoryUsedBytes !== null
-        ? formatShare(memorySize(memoryUsedBytes), memorySize(system.memoryBytes))
+        ? formatShare(
+            memorySize(memoryUsedBytes, exactlyOneDecimal),
+            memorySize(system.memoryBytes),
+          )
         : null,
     disk: disk && [disk.name, describeDiskAmount(disk)].filter((part) => part !== null).join(", "),
   }[metric];
@@ -127,7 +136,7 @@ export function freeMemory({ usage, info: { system } }: Machine): string | null 
   const usedBytes = usage?.memoryUsedBytes ?? null;
 
   return system && usedBytes !== null
-    ? formatSize(memorySize(Math.max(0, system.memoryBytes - usedBytes)))
+    ? formatSize(memorySize(Math.max(0, system.memoryBytes - usedBytes), exactlyOneDecimal))
     : null;
 }
 

@@ -15,22 +15,23 @@ import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
 import { describeAgentUpdate } from "./AgentUpdate.ts";
 import { isNearlyFull } from "./fleetView.ts";
+import { LiveReadingCell } from "./LiveReadingCell.ts";
 import { OnlineUptime } from "./OnlineUptime.ts";
-import { readingCell } from "./readingCell.ts";
+import { MachineReadingCell } from "./ReadingCell.ts";
 import { readingIcons, readingLabels } from "./readingLabels.ts";
 import { statusLabel } from "./statusLabel.ts";
-import { describeReadingAmount, percent } from "./systemFormat.ts";
+import { percent } from "./systemFormat.ts";
 
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
+import type { Hub } from "#/rpc/Hub.ts";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 import type { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RecentCosts } from "../usage/recentCosts.ts";
 import type { FleetMachine } from "./fleetView.ts";
-import type { ReadingMetric } from "./readingSeries.ts";
 
 interface MachineColumn extends OverviewColumn<FleetColumn> {
   readonly feature?: MachineFeature;
@@ -62,25 +63,6 @@ function nearlyFullNote({ machine, diskName, nearlyFullDisks }: FleetMachine) {
   return others.length === 0
     ? `${disk.name} is ${percent.format(diskShare(disk) ?? 0)} full`
     : `${listed.format(unnamed.map(({ name }) => name))} are nearly full`;
-}
-
-function machineReadingCell<M>(
-  h: Html.H<M>,
-  machine: FleetMachine,
-  { reading, compact }: { reading: ReadingMetric; compact: boolean },
-) {
-  const share = machine[reading];
-
-  return readingCell(h, {
-    reading,
-    compact,
-    share,
-    unread: machine.online ? "not reported yet" : "unknown while offline",
-    problem: reading === "disk" && isNearlyFull(share),
-    amount: share === null ? null : describeReadingAmount(machine.machine, reading),
-    keepsAmount: reading === "disk" && machine.diskName !== null,
-    warning: reading === "disk" ? nearlyFullNote(machine) : null,
-  });
 }
 
 function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact: boolean) {
@@ -176,25 +158,42 @@ export function machineRow<M>(
   {
     hubVersion,
     compact,
+    live,
     columns,
     costs,
   }: {
     readonly hubVersion: string;
     readonly compact: boolean;
+    readonly live: boolean;
     readonly columns: ReadonlyArray<MachineColumn>;
     readonly costs: RecentCosts | null;
   },
 ) {
   const { id } = machine.machine;
 
+  const liveCell = (reading: "cpu" | "memory") =>
+    LiveReadingCell(h, {
+      key: `${reading}-${id}`,
+      props: { machine: machine.machine, reading, compact, live },
+    });
+
   const cells = {
     status: () => statusCell(h, machine, compact),
-    cpu: () => machineReadingCell(h, machine, { reading: "cpu", compact }),
-    memory: () => machineReadingCell(h, machine, { reading: "memory", compact }),
-    disk: () => machineReadingCell(h, machine, { reading: "disk", compact }),
+    cpu: () => liveCell("cpu"),
+    memory: () => liveCell("memory"),
+    disk: () =>
+      MachineReadingCell(h, {
+        machine: machine.machine,
+        reading: "disk",
+        share: machine.disk,
+        compact,
+        problem: isNearlyFull(machine.disk),
+        keepsAmount: machine.diskName !== null,
+        warning: nearlyFullNote(machine),
+      }),
     repositories: () => RepositoryTallies(h, machine.repositories, tallyCell(compact)),
     cost: () => CostCell(h, { costs, id, compact }),
-  } satisfies Record<FleetColumn, () => View.Content<M>>;
+  } satisfies Record<FleetColumn, () => View.Content<M, Hub>>;
 
   return OverviewRow(h, {
     id,
