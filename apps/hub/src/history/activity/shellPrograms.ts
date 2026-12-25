@@ -389,15 +389,17 @@ export function shellPrograms(tool: string, body: string): readonly string[] {
 
 function restoresFiles(args: readonly string[]) {
   const paths = args.indexOf("--");
+  const has = (...options: string[]) => args.some((arg) => options.includes(arg));
 
   return (
     (paths !== -1 && paths < args.length - 1) ||
-    args.some((arg) => ["--ours", "--theirs", "--patch", "-p", "."].includes(arg))
+    has("--ours", "--theirs", "--patch", "-p", ".") ||
+    (!has("-b", "-B", "--orphan") && args.filter((arg) => !arg.startsWith("-")).length > 1)
   );
 }
 
 function movesBranch({ program, args }: ProgramRun) {
-  if (args.length === 0 || args.includes("--help") || args.includes("-h")) {
+  if (args.includes("--help") || args.includes("-h")) {
     return false;
   }
 
@@ -411,14 +413,22 @@ function movesBranch({ program, args }: ProgramRun) {
     case "git branch":
       return args.some((arg) => ["-m", "-M", "--move"].includes(arg));
     case "gh pr":
-      return args[0] === "checkout";
+      return args.some((arg) => arg === "checkout" || arg === "co");
     default:
       return false;
   }
 }
 
+function substitutedCommands(word: string) {
+  const start = word.startsWith("'") ? -1 : word.indexOf("$(");
+
+  return start === -1 ? [] : commandsIn(word.slice(start + 2));
+}
+
 export function mayMoveBranch(tool: string, body: string) {
-  return runsOf(commandsRun(tool, body) ?? []).some(
+  const commands = commandsRun(tool, body) ?? [];
+
+  return runsOf([...commands, ...commands.flat().flatMap(substitutedCommands)]).some(
     (run) => run.kind === "unreadable" || movesBranch(run),
   );
 }

@@ -17,7 +17,7 @@ const decodeCalls = Schema.decodeUnknownEffect(
   ),
 );
 
-const mentionsBranchCommand = String.raw`\m(?:switch|checkout|worktree|branch)\M`;
+const mentionsBranchCommand = String.raw`\m(?:switch|checkout|co|worktree|branch)\M`;
 const detachedHead = "HEAD";
 
 const leftRecordedBranch = Effect.fnUntraced(function* (

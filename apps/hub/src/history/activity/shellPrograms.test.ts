@@ -135,6 +135,8 @@ describe("a command that can put the session on another branch is told from one 
     "git worktree add ../gates",
     "git branch -m feat/gates",
     "gh -R acme/shop pr checkout 12",
+    "gh pr -R acme/shop co 12",
+    "result=$(git switch main 2>&1)",
   ];
 
   const stays = [
@@ -142,6 +144,9 @@ describe("a command that can put the session on another branch is told from one 
     "git checkout HEAD -- pond.ts",
     "git checkout --ours pond.ts",
     "git checkout .",
+    "git checkout HEAD pond.ts",
+    "git checkout pond.ts pump.ts",
+    "git commit -m \"$(cat <<'EOF'\ngit switch main\nEOF\n)\"",
     "git checkout-index -a",
     "git switch --help",
     "git worktree list; git branch --show-current",
@@ -167,6 +172,7 @@ describe("a command that can put the session on another branch is told from one 
     assert(mayMoveBranch("shell", JSON.stringify({ command: ["git", "checkout", "main"] })));
     assert(mayMoveBranch("exec", 'tools.exec_command({ cmd: "git switch main" })'));
     assert(!mayMoveBranch("exec", 'tools.exec_command({ cmd: "rg \\"git switch\\" docs" })'));
+    assert(mayMoveBranch("exec", 'tools.exec_command({ cmd: "git switch " + branch })'));
     assert(mayMoveBranch("exec", "const cmd = 'git switch main'; tools.exec_command({ cmd })"));
   });
 });

@@ -10,7 +10,7 @@ import { UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 import { dateField } from "../overview/facetFields.ts";
 import { menuDivider, menuLegend } from "../overview/overviewMenus.ts";
 import { describeDates, groupingLabels, groupName, columnLabels } from "./usageLabels.ts";
-import { daysIn, filterNames, groupKey, menuFilterNames, UsageRange } from "./usageView.ts";
+import { daysIn, filterNames, groupKey, UsageRange } from "./usageView.ts";
 
 import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
@@ -20,7 +20,7 @@ import type { UsageFilters } from "@fleetfrog/protocol/domain/usage";
 
 import type { usageCsv } from "./usageCsv.ts";
 import type { UsageNames } from "./usageLabels.ts";
-import type { FilterName, MenuFilterName, UsageDays } from "./usageView.ts";
+import type { FilterName, UsageDays } from "./usageView.ts";
 
 const rangeLabels = {
   today: "Today",
@@ -28,6 +28,9 @@ const rangeLabels = {
   month: "Last 30 days",
   quarter: "Last 90 days",
 } satisfies Record<UsageRange, string>;
+
+const menuFilterNames = filterNames.filter((name) => name !== "branch");
+type MenuFilterName = (typeof menuFilterNames)[number];
 
 type FilterChoices = Record<MenuFilterName, ReadonlyArray<string | null>>;
 
