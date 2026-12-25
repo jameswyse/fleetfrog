@@ -133,7 +133,7 @@ function projectHeader(
             h.h2
               .class(
                 headingFocus +
-                  " line-clamp-2 min-w-0 text-xl leading-tight font-semibold tracking-tight sm:text-2xl",
+                  " min-w-0 text-xl wrap-anywhere leading-tight font-semibold tracking-tight sm:text-2xl",
               )
               .attrs({ tabindex: "-1" })
               .ref(projectHeading)
