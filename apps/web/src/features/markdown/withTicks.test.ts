@@ -2,6 +2,7 @@ import { assert, test } from "ubqtest";
 
 import { followBlocks } from "./followBlocks.ts";
 import { readMarkdown } from "./readMarkdown.ts";
+import { tasksIn } from "./tasks.ts";
 import { withTicks } from "./withTicks.ts";
 
 import type { FollowedDocument } from "./followBlocks.ts";
@@ -20,7 +21,8 @@ const changedText = ({ keys, changed }: FollowedDocument) =>
 test("a task ticked here isn't marked as a change when the saved tick arrives", () => {
   const source = "- [ ] Test the soil\n- [ ] Order the trees\n  - [ ] Pears";
   const before = read(source);
-  const ticked = withTicks(before, [{ index: 2, words: "Pears", done: true }]);
+  const { outline } = tasksIn(before);
+  const ticked = withTicks(before, [{ index: 2, words: "Pears", outline, done: true }]);
   const saved = read(source.replace("- [ ] Pears", "- [x] Pears"), ticked);
 
   assert.deepEqual(keysOf(ticked), keysOf(before));
@@ -32,4 +34,17 @@ test("a task ticked here isn't marked as a change when the saved tick arrives", 
     ).length,
     1,
   );
+});
+
+test("a task ticked again before it's saved shows its last mark", () => {
+  const before = read("- [ ] Pears");
+  const { outline } = tasksIn(before);
+  const tick = { index: 0, words: "Pears", outline };
+
+  const shown = withTicks(before, [
+    { ...tick, done: true },
+    { ...tick, done: false },
+  ]);
+
+  assert.deepEqual(shown.document, before.document);
 });

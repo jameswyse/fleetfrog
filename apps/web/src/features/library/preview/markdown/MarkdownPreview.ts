@@ -96,7 +96,7 @@ export const MarkdownPreview = Html.component({
               )
               .children(
                 MarkdownDocument(h, {
-                  props: { saved: shown, path: file.path, place, ticks, marksChanges: true },
+                  props: { saved: shown, path: file.path, place, ticks, isDraft: false },
                   onEmit: {
                     Changed: ({ marked }) => Message.Changed({ marked }),
                     OpenedFile: ({ path }) => Message.OpenedFile({ path }),

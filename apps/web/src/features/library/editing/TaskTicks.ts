@@ -4,7 +4,7 @@ import { Command, Query } from "effect/ui";
 import { tabVisible } from "#/rpc/tabVisible.ts";
 
 import { readEmojiCodes } from "../../markdown/emojiCodes.ts";
-import { Tick, tickTask } from "../../markdown/tasks.ts";
+import { Tick, tickTasks } from "../../markdown/tasks.ts";
 import { describeTextRefusal, SaveText, TextPlace } from "./SaveText.ts";
 
 const togetherFor = "1500 millis";
@@ -12,17 +12,18 @@ const togetherFor = "1500 millis";
 export const PlaceTicks = Schema.Struct({
   waiting: Schema.Array(Tick),
   saved: Schema.Array(Schema.Struct({ tick: Tick, version: Schema.Int })),
-  saving: Schema.Boolean,
+  shown: Schema.Int,
+  status: Schema.Literals(["idle", "saving", "saved"]),
   problem: Schema.NullOr(Schema.String),
 });
 export type PlaceTicks = typeof PlaceTicks.Type;
 
-const noTicks: PlaceTicks = { waiting: [], saved: [], saving: false, problem: null };
+const noTicks: PlaceTicks = { waiting: [], saved: [], shown: 0, status: "idle", problem: null };
 
 const keyOf = ({ owner, item, path }: TextPlace) => JSON.stringify([owner, item, path]);
 
 const sameTask = (left: Tick, right: Tick) =>
-  left.index === right.index && left.words === right.words;
+  left.index === right.index && left.outline === right.outline;
 
 const lostTicks = ([first, ...others]: ReadonlyArray<Tick>) =>
   first === undefined
@@ -59,26 +60,16 @@ const makeTicks = Effect.gen(function* () {
   const saveAll = (place: TextPlace, key: string): Effect.Effect<void> =>
     Effect.gen(function* () {
       const ticks = yield* settled(key);
-      let lost: Tick[] = [];
+      let lost: ReadonlyArray<Tick> = [];
 
       const outcome = yield* saveText
         .save(place, ({ read: readLatest }) =>
           Effect.gen(function* () {
             const before = yield* readLatest;
-            const emoji = yield* readEmojiCodes(before);
-            lost = [];
+            const after = tickTasks(before, ticks, yield* readEmojiCodes(before));
+            lost = after.lost;
 
-            const after = ticks.reduce((text, tick) => {
-              const ticked = tickTask(text, tick, emoji);
-
-              if (ticked === null) {
-                lost.push(tick);
-              }
-
-              return ticked ?? text;
-            }, before);
-
-            return after === before ? null : after;
+            return after.text === before ? null : after.text;
           }),
         )
         .pipe(Effect.result);
@@ -86,7 +77,7 @@ const makeTicks = Effect.gen(function* () {
       if (Result.isFailure(outcome)) {
         yield* update(key, (current) => ({
           ...current,
-          saving: false,
+          status: "idle",
           problem: describeTextRefusal(outcome.failure),
         }));
 
@@ -96,16 +87,17 @@ const makeTicks = Effect.gen(function* () {
       const version = outcome.success;
       const kept = ticks.filter((tick) => !lost.includes(tick));
 
-      yield* update(key, ({ waiting, saved }) => {
+      yield* update(key, ({ waiting, saved, shown }) => {
         const still = waiting.filter((tick) => !ticks.includes(tick));
 
         return {
+          shown,
           waiting: still,
           saved: [
             ...saved.filter(({ tick }) => !kept.some((other) => sameTask(tick, other))),
-            ...kept.map((tick) => ({ tick, version })),
+            ...(version > shown ? kept.map((tick) => ({ tick, version })) : []),
           ],
-          saving: still.length > 0,
+          status: still.length > 0 ? "saving" : lost.length > 0 ? "idle" : "saved",
           problem: lostTicks(lost),
         };
       });
@@ -119,7 +111,7 @@ const makeTicks = Effect.gen(function* () {
 
   const start = Effect.fnUntraced(function* (place: TextPlace, ticks: ReadonlyArray<Tick>) {
     const key = keyOf(place);
-    const { saving } = yield* read(key);
+    const { status } = yield* read(key);
 
     yield* update(key, (current) => ({
       ...current,
@@ -127,11 +119,11 @@ const makeTicks = Effect.gen(function* () {
         ...current.waiting.filter((tick) => !ticks.some((other) => sameTask(tick, other))),
         ...ticks,
       ],
-      saving: true,
+      status: "saving",
       problem: null,
     }));
 
-    if (!saving) {
+    if (status !== "saving") {
       yield* saveAll(place, key).pipe(Effect.forkIn(scope));
     }
   });
@@ -139,6 +131,13 @@ const makeTicks = Effect.gen(function* () {
   return {
     tick: Effect.fn("TaskTicks.tick")((place: TextPlace, tick: Tick) => start(place, [tick])),
     retry: Effect.fn("TaskTicks.retry")((place: TextPlace) => start(place, [])),
+    noteShown: Effect.fn("TaskTicks.noteShown")((place: TextPlace, version: number) =>
+      update(keyOf(place), (current) => ({
+        ...current,
+        shown: version,
+        saved: current.saved.filter((saved) => saved.version > version),
+      })),
+    ),
     changes: (place: TextPlace) =>
       SubscriptionRef.changes(places).pipe(
         Stream.map((all) => all.get(keyOf(place)) ?? noTicks),
@@ -186,6 +185,20 @@ export class RetryTicks extends Command.Service<RetryTicks>()("Library/retryTick
       (ticks) =>
         ({ place }) =>
           ticks.retry(place),
+    ),
+  );
+}
+
+export class NoteShownVersion extends Command.Service<NoteShownVersion>()(
+  "Library/noteShownTicks",
+  { args: { place: TextPlace, version: Schema.Int } },
+) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      TaskTicks,
+      (ticks) =>
+        ({ place, version }) =>
+          ticks.noteShown(place, version),
     ),
   );
 }

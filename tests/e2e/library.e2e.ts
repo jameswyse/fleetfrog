@@ -547,6 +547,16 @@ testOwner(
     await expect(button(screen, "Edit")).toBeVisible();
     await browser.goto(`${fleet.url}/library/${item}/versions/3`);
     await expect(screen.getByText("Swept the shed.")).toBeVisible();
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await browser.evaluate(
+      `Storage.prototype.setItem = () => { throw new DOMException("Full", "QuotaExceededError") }`,
+    );
+    await button(screen, "Edit").click();
+    await editor.fill("Not kept by this browser.");
+    await button(screen, "Close editor").click();
+    await button(screen, "Keep editing").click();
+    await expect(editor).toHaveValue("Not kept by this browser.");
   },
 );
 

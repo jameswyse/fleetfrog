@@ -61,7 +61,7 @@ export const MarkdownDocument = Html.component({
     path: Schema.String,
     place: PreviewPlace,
     ticks: Schema.NullOr(ShownTicks),
-    marksChanges: Schema.Boolean,
+    isDraft: Schema.Boolean,
   }),
   model: Schema.Struct({ followed: Followed, version: Schema.Int }),
   message: Message,
@@ -81,9 +81,9 @@ export const MarkdownDocument = Html.component({
       const version = versionOf(props);
       const after = followBlocks(read(saved), before);
 
-      const followed = props.marksChanges
-        ? withoutTicked(after, ticksAfter(ticks, version))
-        : { ...after, changed: new Set<number>() };
+      const followed = props.isDraft
+        ? { ...after, changed: new Set<number>() }
+        : withoutTicked(after, ticksAfter(ticks, version));
 
       return $.evolve({ followed, version }).emit(
         Events.Changed({ marked: followed.changed.size > 0 }),
@@ -93,16 +93,16 @@ export const MarkdownDocument = Html.component({
     Ticked: ($, ticked) => $.emit(ticked),
   },
   view: (h, { followed, version }) => {
-    const { saved, path, place, ticks } = h.props;
+    const { saved, path, place, ticks, isDraft } = h.props;
     const shown = withTicks(followed, ticksAfter(ticks, version));
-    const tasks = tasksIn(shown);
+    const { tasks, outline } = tasksIn(shown);
     const highlighter = countingHighlighter("");
 
     const views = documentViews<Message>(highlighter, saved, {
       path,
       linksHeadings: place === "dashboard",
       drawsDiagrams: place === "dashboard",
-      openFile: (opened) => Message.OpenedFile({ path: opened }),
+      openFile: isDraft ? null : (opened) => Message.OpenedFile({ path: opened }),
       tick:
         ticks === null
           ? null
@@ -110,7 +110,7 @@ export const MarkdownDocument = Html.component({
               const index = tasks.findIndex((task) => task.item === item);
               const task = tasks[index];
 
-              return task && Message.Ticked({ tick: { index, words: task.words, done } });
+              return task && Message.Ticked({ tick: { index, words: task.words, outline, done } });
             },
     });
 

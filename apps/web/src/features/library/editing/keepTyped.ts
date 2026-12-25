@@ -1,7 +1,7 @@
 import { Effect, Queue, Schema, Stream } from "effect";
 import { Mount } from "effect/ui";
 
-import { keepDraft } from "./drafts.ts";
+import { dropDraft, keepDraft } from "./drafts.ts";
 import { TextPlace } from "./SaveText.ts";
 import { TextForm } from "./textForm.ts";
 
@@ -9,24 +9,38 @@ const pause = 400;
 
 export const keepTyped = Mount.makeStream(
   "KeepTyped",
-  { args: { place: TextPlace, form: TextForm, sha256: Schema.String } },
-  (element: HTMLElement, { place, form, sha256 }) =>
+  {
+    args: {
+      place: TextPlace,
+      saved: Schema.NullOr(Schema.String),
+      form: TextForm,
+      sha256: Schema.String,
+    },
+  },
+  (element: HTMLElement, { place, saved, form, sha256 }) =>
     Stream.callback<{ readonly kept: boolean }>((queue) =>
       Effect.acquireRelease(
         Effect.sync(() => {
           const listeners = new AbortController();
           const { signal } = listeners;
           let waiting: ReturnType<typeof setTimeout> | undefined;
+          let typed = false;
 
           const keep = () => {
-            if (waiting === undefined) {
+            if (!typed || !(element instanceof HTMLTextAreaElement)) {
               return;
             }
 
-            clearTimeout(waiting);
-            waiting = undefined;
+            typed = false;
 
-            if (element instanceof HTMLTextAreaElement && !element.readOnly) {
+            if (element.readOnly) {
+              return;
+            }
+
+            if (element.value === saved) {
+              dropDraft(place);
+              Queue.offerUnsafe(queue, { kept: true });
+            } else {
               const kept = keepDraft(place, { text: element.value, form, sha256 });
               Queue.offerUnsafe(queue, { kept });
             }
@@ -35,8 +49,15 @@ export const keepTyped = Mount.makeStream(
           element.addEventListener(
             "input",
             () => {
-              clearTimeout(waiting);
-              waiting = setTimeout(keep, pause);
+              typed = true;
+
+              if (waiting === undefined) {
+                keep();
+                waiting = setTimeout(() => {
+                  waiting = undefined;
+                  keep();
+                }, pause);
+              }
             },
             { signal },
           );
@@ -44,6 +65,7 @@ export const keepTyped = Mount.makeStream(
           document.addEventListener("visibilitychange", keep, { signal });
 
           return () => {
+            clearTimeout(waiting);
             keep();
             listeners.abort();
           };

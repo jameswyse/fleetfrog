@@ -39,3 +39,9 @@ export function dropDraft(place: TextPlace) {
     // oxlint-disable-next-line eslint/no-empty -- A browser that blocks site data never kept a draft.
   } catch {}
 }
+
+export function dropDraftOf(place: TextPlace, text: string) {
+  if (readDraft(place)?.text === text) {
+    dropDraft(place);
+  }
+}

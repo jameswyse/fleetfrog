@@ -13,6 +13,7 @@ import {
 
 import { FileUpload } from "../adding/FileUpload.ts";
 import {
+  cancelSave,
   describeRefusal,
   mayPass,
   reconnecting,
@@ -90,6 +91,7 @@ const makeSaveText = Effect.gen(function* () {
         : yield* new TextNotEditable({ reason: "OthersMissing" });
     },
     Effect.retry({ schedule: reconnecting, while: mayPass }),
+    (sent, owner, { save }) => Effect.tapError(sent, () => cancelSave(api, owner, save)),
   );
 
   const saveOnce = Effect.fnUntraced(function* <E>(

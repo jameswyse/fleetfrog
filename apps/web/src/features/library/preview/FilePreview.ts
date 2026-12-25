@@ -14,8 +14,8 @@ import { LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 import { DocumentHeading } from "../../markdown/documentHeadings.ts";
 import { Tick } from "../../markdown/tasks.ts";
 import { KeptDraft } from "../editing/KeptDraft.ts";
-import { isEditable } from "../editing/readWholeText.ts";
-import { CurrentTicks, RetryTicks, TickTask } from "../editing/TaskTicks.ts";
+import { isEditable, isText } from "../editing/readWholeText.ts";
+import { CurrentTicks, RetryTicks, TickTask, NoteShownVersion } from "../editing/TaskTicks.ts";
 import { refreshItem } from "../libraryQueries.ts";
 import { addressIn, FileVersions, followFiles } from "./fileVersions.ts";
 import { FileView } from "./FileView.ts";
@@ -156,11 +156,11 @@ const Props = Schema.Struct({
 });
 type Props = typeof Props.Type;
 
-function editablePlace({ owner, item, editable, files, path }: Props) {
+const placeWhere = (allows: typeof isText, { owner, item, editable, files, path }: Props) => {
   const file = files.find((other) => other.path === path);
 
-  return editable && file && isEditable(file) ? { owner, item, path } : undefined;
-}
+  return editable && file && allows(file) ? { owner, item, path } : undefined;
+};
 
 export const FilePreview = Html.component({
   name: "FilePreview",
@@ -181,8 +181,8 @@ export const FilePreview = Html.component({
   message: Message,
   events: Events,
   queries: {
-    ticks: { query: CurrentTicks, args: ({ props }) => editablePlace(props) },
-    draft: { query: KeptDraft, args: ({ props }) => editablePlace(props) },
+    ticks: { query: CurrentTicks, args: ({ props }) => placeWhere(isEditable, props) },
+    draft: { query: KeptDraft, args: ({ props }) => placeWhere(isText, props) },
   },
 })
   .make({
@@ -224,7 +224,7 @@ export const FilePreview = Html.component({
         const ticked =
           savedBy === "you" &&
           ticks !== null &&
-          (ticks.saving || ticks.saved.some((saved) => saved.version === version));
+          (ticks.status === "saving" || ticks.saved.some((saved) => saved.version === version));
 
         return newer && !ticked
           ? $.evolve({
@@ -239,7 +239,13 @@ export const FilePreview = Html.component({
               changedIn: sameFile ? $.model.changedIn : null,
             });
       },
-      Changed: ($, { path, marked }) => $.evolve({ changedIn: marked ? path : null }),
+      Changed: ($, { path, marked }) => {
+        const { owner, item, version } = $.props;
+
+        return $.evolve({ changedIn: marked ? path : null }).run(
+          NoteShownVersion.make({ place: { owner, item, path }, version }).pipe(Command.asNoop),
+        );
+      },
       Ticked: ($, { path, tick }) => {
         const { owner, item } = $.props;
 
@@ -274,9 +280,13 @@ export const FilePreview = Html.component({
       const isPage = available && !file.missing && previewKind(file) === "page";
       const position = images.findIndex((other) => other.path === file.path);
 
-      const place = editablePlace({ ...h.props, path: file.path });
-      const ticks = place === undefined ? null : loadedValue(h.queries.ticks);
-      const ticksSaved = ticks !== null && !ticks.saving && ticks.saved.length > 0;
+      const shownProps = { ...h.props, path: file.path };
+      const canEdit = placeWhere(isEditable, shownProps) !== undefined;
+      const ticks = canEdit ? loadedValue(h.queries.ticks) : null;
+      const ticksSaved = ticks?.status === "saved";
+
+      const hasDraft =
+        placeWhere(isText, shownProps) !== undefined && loadedValue(h.queries.draft) === true;
 
       const hasOutline =
         available && outline.path === file.path && needsOutline(outline.headings, file.size);
@@ -302,7 +312,7 @@ export const FilePreview = Html.component({
                     .children(file.path),
                   updated
                     ? updateLabel(h, { savedBy, savedAt, leads: changedIn === file.path })
-                    : (ticks?.saving === true || ticksSaved) &&
+                    : (ticks?.status === "saving" || ticksSaved) &&
                         h.p
                           .key("ticks")
                           .class("shrink-0")
@@ -318,15 +328,12 @@ export const FilePreview = Html.component({
                 h.p
                   .class("shrink-0 text-[0.8125rem] text-ink-muted tabular-nums")
                   .children(`${position + 1} of ${images.length}`),
-              place !== undefined &&
+              (canEdit || hasDraft) &&
                 Button(h, {
                   size: "compact",
                   tone: "quiet",
                   onPress: Message.Edited({ path: file.path }),
-                }).children(
-                  Icon(h, Pencil),
-                  loadedValue(h.queries.draft) === true ? "Continue editing" : "Edit",
-                ),
+                }).children(Icon(h, Pencil), hasDraft ? "Continue editing" : "Edit"),
               hasOutline &&
                 OutlineMenu(h, {
                   headings: outline.headings,
@@ -423,4 +430,12 @@ export const FilePreview = Html.component({
       return previewSpace(h, frame);
     },
   })
-  .pipe(Component.provide([CurrentTicks.layer, KeptDraft.layer, RetryTicks.layer, TickTask.layer]));
+  .pipe(
+    Component.provide([
+      CurrentTicks.layer,
+      KeptDraft.layer,
+      RetryTicks.layer,
+      TickTask.layer,
+      NoteShownVersion.layer,
+    ]),
+  );

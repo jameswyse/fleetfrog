@@ -260,7 +260,15 @@ export const LibraryItemPage = Html.component({
     onPropsChange: ({ route }, previous) =>
       route.params.item === previous.route.params.item ? undefined : Message.LeftItem(),
     update: {
-      Opened: ($) => $.evolve({ opened: true }),
+      Opened: ($) => {
+        const { editing } = $.model;
+        const version = loadedValue($.queries.item)?.shown.version ?? 0;
+
+        return $.evolve({
+          opened: true,
+          editing: editing !== null && version >= (editing.saved ?? Infinity) ? null : editing,
+        });
+      },
       ChoseFile: ($, { path }) =>
         $.run(Router.patchSearch(AppRoute, $.props.route, { file: path }).pipe(Command.asNoop)),
       Pictured: ($, { item }) =>
@@ -590,6 +598,7 @@ export const LibraryItemPage = Html.component({
                       addressIn(item.item, item.shown.version, new Map()),
                     ),
                     drawn: mediaTypeOf(editedPath) === "text/markdown",
+                    locked: !current,
                   },
                   onEmit: {
                     Saved: ({ version }) => Message.SavedText({ version }),

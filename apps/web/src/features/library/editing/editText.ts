@@ -2,7 +2,7 @@ import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { Command, UiSchema } from "effect/ui";
 
-import { dropDraft, keepDraft, readDraft } from "./drafts.ts";
+import { dropDraft, dropDraftOf, keepDraft, readDraft } from "./drafts.ts";
 import { readWholeText, TextNotEditable } from "./readWholeText.ts";
 import { describeTextRefusal, SaveText, TextPlace } from "./SaveText.ts";
 import { readForm, TextForm, writeForm } from "./textForm.ts";
@@ -24,7 +24,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
     latest: Schema.NullOr(
       Schema.Struct({ address: Schema.String, size: Schema.Int, sha256: Schema.String }),
     ),
-    fresh: Schema.Boolean,
+    leaving: Schema.NullOr(Schema.String),
   },
   success: Opening,
 }) {
@@ -32,26 +32,47 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
     Effect.map(
       HttpClient.HttpClient,
       (http) =>
-        ({ place, latest, fresh }) =>
+        ({ place, latest, leaving }) =>
           Effect.gen(function* () {
             if (latest === null) {
               return yield* new TextNotEditable({ reason: "Gone" });
             }
 
             const { sha256 } = latest;
-            const whole = yield* readWholeText(http, latest.address, latest.size);
-            const { text, form } = readForm(whole);
-            const draft = fresh ? null : readDraft(place);
 
-            if (draft === null || draft.text === text) {
+            const readSaved = Effect.map(
+              readWholeText(http, latest.address, latest.size),
+              readForm,
+            );
+
+            const draft = leaving === null ? readDraft(place) : null;
+
+            const openSaved = ({ text, form }: ReturnType<typeof readForm>) =>
+              Opening.Opened({ base: { text, form, sha256 }, text });
+
+            if (draft === null) {
+              const saved = yield* readSaved;
+
+              if (leaving !== null) {
+                dropDraftOf(place, leaving);
+              }
+
+              return openSaved(saved);
+            }
+
+            const saved = yield* readSaved.pipe(
+              Effect.catchTag("TextNotEditable", () => Effect.succeed(null)),
+            );
+
+            if (saved?.text === draft.text) {
               dropDraft(place);
 
-              return Opening.Opened({ base: { text, form, sha256 }, text });
+              return openSaved(saved);
             }
 
             return Opening.Opened({
               base: {
-                text: draft.sha256 === sha256 ? text : null,
+                text: saved !== null && draft.sha256 === sha256 ? saved.text : null,
                 form: draft.form,
                 sha256: draft.sha256,
               },
@@ -101,7 +122,7 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
               }),
             );
 
-            dropDraft(place);
+            dropDraftOf(place, text);
 
             return SaveOutcome.Saved({ version });
           }).pipe(

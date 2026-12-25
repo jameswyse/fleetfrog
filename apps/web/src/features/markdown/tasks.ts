@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Hash, Schema } from "effect";
 
 import { readMarkdown } from "./readMarkdown.ts";
 import { plainText } from "./walkMarkdown.ts";
@@ -10,14 +10,20 @@ import type { EmojiCodes, RichDocument } from "./readMarkdown.ts";
 export const Tick = Schema.Struct({
   index: Schema.Int,
   words: Schema.String,
+  outline: Schema.Int,
   done: Schema.Boolean,
 });
 export type Tick = typeof Tick.Type;
 
-export interface Task {
+interface Task {
   readonly item: Markdown.ListItem;
   readonly words: string;
   readonly done: boolean;
+}
+
+export interface TaskList {
+  readonly tasks: ReadonlyArray<Task>;
+  readonly outline: number;
 }
 
 export const wordsIn = (item: Markdown.ListItem) =>
@@ -27,74 +33,117 @@ export const wordsIn = (item: Markdown.ListItem) =>
     )
     .join(" ");
 
-function* tasksUnder(blocks: ReadonlyArray<Markdown.Block>): Generator<Task> {
-  for (const block of blocks) {
-    if (block._tag === "List") {
-      for (const item of block.items) {
-        if (item.checked._tag === "Some") {
-          yield { item, words: wordsIn(item), done: item.checked.value };
-        }
+export function tasksIn({ document }: Pick<RichDocument, "document">): TaskList {
+  const tasks: Array<Task> = [];
+  const outline: Array<string> = [];
 
-        yield* tasksUnder(item.blocks);
+  const read = (blocks: ReadonlyArray<Markdown.Block>) => {
+    for (const block of blocks) {
+      if (block._tag === "Heading") {
+        outline.push(`# ${plainText(block.content)}`);
+      } else if (block._tag === "List") {
+        for (const item of block.items) {
+          if (item.checked._tag === "Some") {
+            const words = wordsIn(item);
+            tasks.push({ item, words, done: item.checked.value });
+            outline.push(words);
+          }
+
+          read(item.blocks);
+        }
+      } else if ("blocks" in block) {
+        read(block.blocks);
       }
-    } else if ("blocks" in block) {
-      yield* tasksUnder(block.blocks);
     }
-  }
+  };
+
+  read(document.blocks);
+
+  return { tasks, outline: Hash.string(JSON.stringify(outline)) };
 }
 
-export const tasksIn = ({ document }: RichDocument): ReadonlyArray<Task> =>
-  Array.from(tasksUnder(document.blocks));
-
-export function findTask(tasks: ReadonlyArray<Task>, { index, words }: Tick) {
-  if (tasks[index]?.words === words) {
-    return index;
+export function findTask({ tasks, outline }: TaskList, tick: Tick) {
+  if (outline === tick.outline) {
+    return tick.index;
   }
 
-  const [first, ...others] = tasks.flatMap((task, position) =>
-    task.words === words ? [position] : [],
+  const [first, ...others] = tasks.flatMap(({ words }, index) =>
+    words === tick.words ? [index] : [],
   );
 
   return others.length === 0 ? first : undefined;
 }
 
-const checkbox = /^[ \t>]*(?:(?:[-*+]|\d{1,9}[.)])[ \t>]+)+\[[ xX]\](?=\s|$)/gmu;
+const checkbox = /\[[ \txX]\](?=\s)/gu;
 
-export function tickTask(source: string, tick: Tick, emoji: EmojiCodes) {
-  const tasks = tasksIn(readMarkdown(source, emoji));
-  const target = findTask(tasks, tick);
+function withMarks(
+  source: string,
+  places: ReadonlyArray<number>,
+  isDone: (position: number) => boolean | undefined,
+) {
+  let marked = "";
+  let end = 0;
 
-  if (target === undefined) {
-    return null;
+  places.forEach((place, position) => {
+    const done = isDone(position);
+
+    if (done !== undefined) {
+      marked += source.slice(end, place) + (done ? "x" : " ");
+      end = place + 1;
+    }
+  });
+
+  return marked + source.slice(end);
+}
+
+function markPositions(source: string, places: ReadonlyArray<number>, emoji: EmojiCodes) {
+  const positions: Array<number> = [];
+
+  for (let bit = 1; bit < places.length; bit *= 2) {
+    const coded = withMarks(source, places, (position) => (position & bit) !== 0);
+
+    tasksIn(readMarkdown(coded, emoji)).tasks.forEach(({ done }, index) => {
+      positions[index] = (positions[index] ?? 0) + (done ? bit : 0);
+    });
   }
 
-  if (tasks[target]?.done === tick.done) {
-    return source;
-  }
+  return positions;
+}
 
-  const places = Array.from(
-    source.matchAll(checkbox),
-    ({ index, 0: found }) => index + found.length - 2,
-  );
+export function tickTasks(source: string, ticks: ReadonlyArray<Tick>, emoji: EmojiCodes) {
+  const before = tasksIn(readMarkdown(source, emoji));
+  const wanted = new Map<number, Tick>();
+  const lost: Array<Tick> = [];
 
-  const likeliest = [...places.slice(target), ...places.slice(0, target)];
+  for (const tick of ticks) {
+    const index = findTask(before, tick);
 
-  for (const place of likeliest) {
-    const ticked = source.slice(0, place) + (tick.done ? "x" : " ") + source.slice(place + 1);
-    const after = tasksIn(readMarkdown(ticked, emoji));
-
-    const onlyTargetChanged =
-      after.length === tasks.length &&
-      after.every(
-        ({ words, done }, index) =>
-          words === tasks[index]?.words &&
-          done === (index === target ? tick.done : tasks[index].done),
-      );
-
-    if (onlyTargetChanged) {
-      return ticked;
+    if (index === undefined) {
+      lost.push(tick);
+    } else {
+      wanted.set(index, tick);
     }
   }
 
-  return null;
+  const altered = Array.from(wanted).filter(
+    ([index, { done }]) => before.tasks[index]?.done !== done,
+  );
+
+  if (altered.length === 0) {
+    return { text: source, lost };
+  }
+
+  const places = Array.from(source.matchAll(checkbox), ({ index }) => index + 1);
+  const positions = markPositions(source, places, emoji);
+  const marks = new Map(altered.map(([index, { done }]) => [positions[index] ?? 0, done]));
+  const text = withMarks(source, places, (position) => marks.get(position));
+  const after = tasksIn(readMarkdown(text, emoji));
+
+  const onlyTheseChanged =
+    after.outline === before.outline &&
+    after.tasks.every(
+      ({ done }, index) => done === (wanted.get(index)?.done ?? before.tasks[index]?.done),
+    );
+
+  return onlyTheseChanged ? { text, lost } : { text: source, lost: ticks };
 }

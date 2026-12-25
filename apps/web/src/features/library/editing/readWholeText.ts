@@ -14,12 +14,12 @@ export class TextNotEditable extends Schema.TaggedError<
 
 const editableTypes = new Set(["text/markdown", "text/plain"]);
 
-export const isEditable = ({
-  mediaType,
-  size,
-  missing,
-}: Pick<LibraryFile, "mediaType" | "size"> & { readonly missing: boolean }) =>
-  editableTypes.has(mediaType) && size <= shownTextBytes && !missing;
+type SavedFile = Pick<LibraryFile, "mediaType" | "size"> & { readonly missing: boolean };
+
+export const isText = ({ mediaType, missing }: SavedFile) =>
+  editableTypes.has(mediaType) && !missing;
+
+export const isEditable = (file: SavedFile) => isText(file) && file.size <= shownTextBytes;
 
 const strictly = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 

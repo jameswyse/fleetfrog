@@ -65,13 +65,13 @@ const writing = Html.ref("Library text", "textarea");
 
 const open = (
   { place, latest }: { readonly place: TextPlace; readonly latest: typeof Latest.Type | null },
-  fresh: boolean,
+  leaving: string | null,
 ) =>
   Command.map(
     OpenText.make({
       place,
       latest: latest && { address: latest.address, size: latest.size, sha256: latest.sha256 },
-      fresh,
+      leaving,
     }),
     (opening) => Message.Answered({ opening }),
   );
@@ -88,6 +88,7 @@ export const TextEditor = Html.component({
     latest: Schema.NullOr(Latest),
     files: Schema.Array(PreviewFile),
     drawn: Schema.Boolean,
+    locked: Schema.Boolean,
   }),
   model: Schema.Struct({
     base: Schema.NullOr(Base),
@@ -96,6 +97,7 @@ export const TextEditor = Html.component({
     problem: Schema.NullOr(Schema.String),
     pane: Pane,
     keeps: Schema.Boolean,
+    opening: Schema.Boolean,
     saving: Schema.Boolean,
     asking: Schema.NullOr(Before),
   }),
@@ -119,27 +121,31 @@ export const TextEditor = Html.component({
         problem: null,
         pane: "write",
         keeps: true,
+        opening: true,
         saving: false,
         asking: null,
-      }).run(open($.props, false)),
+      }).run(open($.props, null)),
     update: {
       Answered: ($, { opening }) =>
         Opening.match(opening, {
           Opened: ({ base, text }) =>
-            $.evolve({ base, text, problem: null }).run(
+            $.evolve({ base, text, problem: null, opening: false }).run(
               HtmlCommand.focus(writing, () => Component.noop),
             ),
-          Unopened: ({ message }) => $.evolve({ problem: message }),
+          Unopened: ({ message }) => $.evolve({ problem: message, opening: false }),
         }),
-      RequestedLatest: ($) => $.evolve({ problem: null }).run(open($.props, $.model.base !== null)),
+      RequestedLatest: ($) =>
+        $.evolve({ problem: null, opening: true }).run(
+          open($.props, $.model.base === null ? null : $.model.text),
+        ),
       Typed: ($, { text }) => $.evolve({ text, problem: null }),
       Kept: ($, { kept }) => $.evolve({ keeps: kept }),
       Chose: ($, { pane }) => $.evolve({ pane }),
       RequestedSave: ($) => {
-        const { place, latest } = $.props;
-        const { base, text, saving } = $.model;
+        const { place, latest, locked } = $.props;
+        const { base, text, opening, saving } = $.model;
 
-        return base === null || latest === null || base.text === text || saving
+        return base === null || latest === null || base.text === text || locked || opening || saving
           ? $.model
           : $.evolve({ saving: true, problem: null }).run(
               Command.map(
@@ -164,7 +170,7 @@ export const TextEditor = Html.component({
         }
 
         if (asking === "editing") {
-          return $.evolve({ asking: null }).run(open($.props, true));
+          return $.evolve({ asking: null, opening: true }).run(open($.props, $.model.text));
         }
 
         const leaving = $.evolve({ asking: null, keeps: true }).run(
@@ -182,8 +188,9 @@ export const TextEditor = Html.component({
     subscriptions: ({ model: { keeps } }) => [
       !keeps && Router.blocked("editor", (attempt) => Message.AskedToDiscard({ before: attempt })),
     ],
-    view: (h, { base, text, problem, pane, saving, asking }) => {
-      const { place, latest, drawn } = h.props;
+    view: (h, { base, text, problem, pane, opening, saving, asking }) => {
+      const { place, latest, drawn, locked } = h.props;
+      const busy = opening || saving;
       const { item, path } = place;
       const changed = base !== null && base.text !== text;
       const overtaken = base !== null && latest !== null && latest.sha256 !== base.sha256;
@@ -229,7 +236,7 @@ export const TextEditor = Html.component({
                 .class("min-w-16 flex-1 truncate text-ink-muted")
                 .children(path),
               changed &&
-                !saving &&
+                !busy &&
                 Button(h, {
                   tone: "quiet",
                   size: "compact",
@@ -238,7 +245,7 @@ export const TextEditor = Html.component({
               Button(h, {
                 tone: "primary",
                 size: "compact",
-                disabled: !changed || saving || latest === null,
+                disabled: !changed || busy || locked || latest === null,
                 focusableWhenDisabled: true,
                 onPress: Message.RequestedSave(),
               }).children(saving ? "Saving…" : "Save"),
@@ -257,13 +264,14 @@ export const TextEditor = Html.component({
                     "Try again",
                   ),
               ),
+          locked && notice("locked", "Restore this item to save your changes."),
           latest === null &&
             notice(
               "gone",
               "The newest version doesn’t have this file any more. Copy your text to keep it.",
             ),
           overtaken &&
-            !saving &&
+            !busy &&
             notice(
               "overtaken",
               changed
@@ -314,15 +322,18 @@ export const TextEditor = Html.component({
                         "aria-label": `Text of ${path}`,
                         autocomplete: "off",
                         dir: "auto",
-                        readonly: saving ? "" : undefined,
+                        readonly: busy ? "" : undefined,
                         "data-hidden": pane === "write" ? undefined : "",
                       })
                       .value(text)
                       .on("input", ({ value }) => Message.Typed({ text: value }))
                       .onMount(
-                        keepTyped({ place, form: base.form, sha256: base.sha256 }).pipe(
-                          Mount.map(({ kept }) => Message.Kept({ kept })),
-                        ),
+                        keepTyped({
+                          place,
+                          saved: base.text,
+                          form: base.form,
+                          sha256: base.sha256,
+                        }).pipe(Mount.map(({ kept }) => Message.Kept({ kept }))),
                       )
                       .class(
                         paneClass +
@@ -352,7 +363,7 @@ export const TextEditor = Html.component({
                                 path,
                                 place: "dashboard",
                                 ticks: null,
-                                marksChanges: false,
+                                isDraft: true,
                               },
                               onEmit: {
                                 Changed: () => undefined,

@@ -11,13 +11,14 @@ export function withTicks(
   followed: FollowedDocument,
   ticks: ReadonlyArray<Tick>,
 ): FollowedDocument {
-  const tasks = tasksIn(followed);
+  const list = tasksIn(followed);
+  const requested = new Map(ticks.map((tick) => [findTask(list, tick), tick.done]));
 
   const marks = new Map(
-    ticks.flatMap((tick) => {
-      const task = tasks[findTask(tasks, tick) ?? -1];
+    list.tasks.flatMap(({ item, done }, index) => {
+      const wanted = requested.get(index);
 
-      return task === undefined || task.done === tick.done ? [] : [[task.item, tick.done] as const];
+      return wanted === undefined || wanted === done ? [] : [[item, wanted] as const];
     }),
   );
 
@@ -81,11 +82,11 @@ export function withoutTicked(
   followed: FollowedDocument,
   ticks: ReadonlyArray<Tick>,
 ): FollowedDocument {
-  const tasks = tasksIn(followed);
+  const list = tasksIn(followed);
 
   const ticked = new Set(
     ticks.map((tick) => {
-      const task = tasks[findTask(tasks, tick) ?? -1];
+      const task = list.tasks[findTask(list, tick) ?? -1];
 
       return task && followed.keys.get(task.item);
     }),

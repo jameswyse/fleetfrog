@@ -55,7 +55,7 @@ export function documentViews<M>(
     readonly path: string;
     readonly linksHeadings: boolean;
     readonly drawsDiagrams: boolean;
-    readonly openFile: (path: string) => M;
+    readonly openFile: ((path: string) => M) | null;
     readonly tick: ((item: Markdown.ListItem, done: boolean) => M | undefined) | null;
   },
 ): Partial<Markdown.Views<M>> {
@@ -129,8 +129,12 @@ export function documentViews<M>(
 
       const file = fileBeside(files, path, link.url);
 
-      return file === undefined
-        ? views.Link(h, link, content)
+      if (file === undefined) {
+        return views.Link(h, link, content);
+      }
+
+      return openFile === null
+        ? h.span.children(content)
         : h.button
             .attr("type", "button")
             .on("click", openFile(file.path))
