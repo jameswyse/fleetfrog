@@ -10,7 +10,7 @@ import { testHubConfig } from "../../testHubConfig.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const upgrade = upgradedTestDatabase(
-  "9001_backupRecipient",
+  "0086_backupRecipient",
   SqlClient.SqlClient.use((sql) => sql`insert into settings (id) values (1)`).pipe(Effect.asVoid),
 );
 

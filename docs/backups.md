@@ -28,7 +28,7 @@ Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include
 
 Without encryption, anyone who can read the bucket can read everyone's sessions and connect as any of your machines. To encrypt new backups before they leave the hub, choose **Encrypt backups** in **Settings › Backups**.
 
-The hub shows you a key. Save it somewhere other than the hub, such as a password manager, before you turn encryption on. **If you lose both the hub and the key, nobody can open the backups.** While the hub is running, an admin can see the key again with **Show backup key**.
+The hub shows you a key. Save it somewhere other than the hub, such as a password manager, before you turn encryption on. **If you lose both the hub and the key, nobody can open the backups.** While the hub is running, an admin can see the key again with **Show backup key**. The hub keeps its copy in its data folder, so losing that disk loses the copy too.
 
 Encryption covers only the files in the bucket. A file you make with `fleetfrog-hub backup` isn't encrypted, and it includes the key.
 
@@ -77,9 +77,9 @@ read -rs FLEETFROG_BACKUP_KEY && export FLEETFROG_BACKUP_KEY
 docker compose run --rm -T --env FLEETFROG_BACKUP_KEY hub fleetfrog-hub restore < fleetfrog.tar.age
 ```
 
-An installation that already has the key doesn't need it again.
+Give the key even if the installation already has it. The restore then refuses a file that isn't encrypted, in case someone swapped the one in the bucket.
 
-If you've lost `compose.yaml` and `.env` too, [make new ones](install.md). The new database password can be different.
+If you've lost `compose.yaml` and `.env` too, run the first three commands in [Start the hub](install.md#1-start-the-hub) to make new ones, but don't start the hub yet.
 
 You can also turn it back into an ordinary backup with [age](https://age-encryption.org) 1.3 or later and the key file you downloaded:
 
