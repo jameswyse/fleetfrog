@@ -172,7 +172,7 @@ export const MachineHeader = Html.component({
                 h.h2
                   .attrs({ tabindex: "-1", autofocus: "" })
                   .class(
-                    "line-clamp-3 text-xl font-semibold tracking-tight wrap-anywhere max-xs:min-w-0 sm:text-2xl",
+                    "line-clamp-3 text-xl font-semibold tracking-tight wrap-anywhere sm:text-2xl",
                   )
                   .children(machineLabel(machine)),
                 h.span

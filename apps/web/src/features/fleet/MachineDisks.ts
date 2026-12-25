@@ -113,6 +113,7 @@ function diskRow(
             `${free} free${purgeable === null ? "" : `, including ${purgeable} macOS can purge`}`,
           ),
           trend && trendFigures(h, trend, problem),
+          problem && disk.holdsHome && forwardLink(h, AppRoute.Trash.href(), "Open Trash"),
         ),
     );
 }
@@ -150,7 +151,7 @@ export const MachineDisks = Html.component({
         h.div.class(titleHeading).children(
           h.h3
             .attr("id", "disks-title")
-            .class("text-base font-semibold")
+            .class("shrink-0 text-base font-semibold")
             .children(disks.length === 1 ? "Disk" : "Disks"),
           disks.length > 1 &&
             h.span
