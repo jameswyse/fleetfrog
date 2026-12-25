@@ -166,7 +166,7 @@ export function StepDetails<M>(
       h.div
         .attrs({ tabindex: "0", role: "region", "aria-label": "Step contents" })
         .class(
-          "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain rounded-b-lg px-4 py-3 focus-visible:-outline-offset-2 [@container(height<13.5rem)]:flex-none [@container(height<13.5rem)]:overflow-visible [&_pre]:max-h-none",
+          "min-h-0 flex-1 space-y-3 overflow-y-auto overscroll-contain rounded-b-lg px-4 py-3 focus-visible:-outline-offset-2 max-xs:flex-none max-xs:overflow-visible [@container(height<13.5rem)]:flex-none [@container(height<13.5rem)]:overflow-visible [&_pre]:max-h-none",
         )
         .children(
           note !== null && h.p.class("text-xs text-ink-muted").children(note),
