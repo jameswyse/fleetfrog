@@ -110,12 +110,12 @@ export function ParkedBranches<M>(
           h.li
             .key(branch.name)
             .class(
-              "flex min-h-8 items-center gap-2.5 rounded-lg py-0.5 ps-2 pe-0.5 text-sm hover:bg-fill",
+              "flex min-h-8 items-center gap-2.5 rounded-lg py-0.5 ps-2 pe-0.5 text-sm max-xs:flex-wrap hover:bg-fill",
             )
             .children(
               Icon(h, GitBranch, "shrink-0 text-ink-muted"),
               h.span
-                .class("min-w-0 flex-1 wrap-anywhere font-mono text-[0.8125rem]")
+                .class("min-w-0 flex-1 wrap-anywhere font-mono text-[0.8125rem] max-xs:basis-2/3")
                 .children(branch.name),
               BranchState(h, { branch, merged }),
               onTidy !== null && tidying !== null && deletable.has(branch.name)

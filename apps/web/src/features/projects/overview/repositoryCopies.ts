@@ -51,24 +51,28 @@ export function repositoryCopies<M>(
             .children(
               h.a
                 .attr("href", repositoryHref(projectId, { key, machine: machine.id }))
-                .class(row + "min-h-11 min-w-0 flex-1 py-2")
+                .class(row + "min-h-11 min-w-0 flex-1 py-2 max-xs:flex-wrap")
                 .children(
                   machineName(h, {
                     key: machine.id,
                     machine,
                     className: "line-clamp-2 wrap-break-word",
                   }),
-                  h.span.class("ms-auto flex min-w-0 items-baseline gap-2.5").children(
-                    h.span
-                      .class("min-w-0 truncate font-mono text-[0.8125rem] text-ink-muted")
-                      .attr("title", cell.branch ?? undefined)
-                      .children(cell.branch ?? "Unreadable"),
-                    h.span
-                      .class(
-                        "flex shrink-0 items-baseline gap-1.5 text-[0.8125rem] font-medium tabular-nums",
-                      )
-                      .children(CellState(h, cell)),
-                  ),
+                  h.span
+                    .class(
+                      "ms-auto flex min-w-0 items-baseline gap-2.5 max-xs:w-full max-xs:flex-wrap",
+                    )
+                    .children(
+                      h.span
+                        .class("min-w-0 truncate font-mono text-[0.8125rem] text-ink-muted")
+                        .attr("title", cell.branch ?? undefined)
+                        .children(cell.branch ?? "Unreadable"),
+                      h.span
+                        .class(
+                          "flex shrink-0 items-baseline gap-1.5 text-[0.8125rem] font-medium tabular-nums",
+                        )
+                        .children(CellState(h, cell)),
+                    ),
                 ),
             ),
         ),

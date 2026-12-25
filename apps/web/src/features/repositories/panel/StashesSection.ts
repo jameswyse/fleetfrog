@@ -120,12 +120,14 @@ export const StashesSection = Html.component({
           render: (stash) =>
             h.li
               .key(String(stash.index))
-              .class("flex min-h-8 items-start gap-2 rounded-lg px-2 py-1.5 text-sm hover:bg-fill")
+              .class(
+                "flex min-h-8 items-start gap-2 rounded-lg px-2 py-1.5 text-sm max-xs:flex-wrap hover:bg-fill",
+              )
               .children(
                 h.span
                   .class("mt-0.5 shrink-0 rounded bg-chip px-1.5 font-mono text-xs text-ink-muted")
                   .children(String(stash.index)),
-                h.span.class("min-w-0 flex-1 break-words").children(stash.message),
+                h.span.class("min-w-0 flex-1 break-words max-xs:basis-2/3").children(stash.message),
                 isKnown(stash) &&
                   mayDrop &&
                   blocked === null &&

@@ -101,7 +101,9 @@ export function CellContent<M>(
 
   return [
     h.span
-      .class(`flex min-w-0 items-baseline gap-2 ${align === "Center" ? "justify-center" : ""}`)
+      .class(
+        `flex min-w-0 items-baseline gap-2 max-xs:flex-wrap ${align === "Center" ? "justify-center" : ""}`,
+      )
       .children(
         h.span
           .class(

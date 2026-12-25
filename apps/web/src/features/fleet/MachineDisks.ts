@@ -65,7 +65,7 @@ function diskRow(
   return h.li
     .key(disk.name)
     .class(
-      "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-3 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
+      "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-3 max-xs:grid-cols-[minmax(0,1fr)_auto_auto] max-xs:gap-x-2 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
     )
     .children(
       h.div

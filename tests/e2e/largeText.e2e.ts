@@ -31,7 +31,9 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     })()`);
 
   const sidewaysScroll = () =>
-    browser.evaluate<number>("document.documentElement.scrollWidth - innerWidth");
+    browser.evaluate<number>(
+      "document.documentElement.scrollWidth - document.documentElement.clientWidth",
+    );
 
   const controlsOffScreen = () =>
     browser.evaluate<ReadonlyArray<string>>(`(() => {
@@ -41,7 +43,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
         .filter((control) => {
           const { left, right } = control.getBoundingClientRect();
 
-          return left < 0 || right > innerWidth;
+          return left < 0 || right > document.documentElement.clientWidth;
         })
         .map((control) => control.textContent || control.getAttribute("aria-label"));
     })()`);
@@ -58,17 +60,22 @@ test("[deterministic] every page and menu grows and fits the screen with text at
     await browser.setViewport({ width: 1280, height: 844 });
     const machine = await addressOf("/fleet", "MacBook Pro");
     const project = await addressOf("/projects", "Lilypad");
+    const repo = await addressOf(`${new URL(project).pathname}?tab=repositories`, /^web\b/);
     const session = await addressOf("/sessions", /^A customer's endpoint was down/);
+    const longSession = await addressOf("/sessions", /^Upgrade the EKS module/);
 
     const pages = [
       { address: `${hub.url}/fleet`, shows: "Fleet" },
       { address: machine, shows: "MacBook Pro" },
       { address: `${hub.url}/projects`, shows: "Projects" },
       { address: project, shows: "Lilypad" },
+      { address: `${project}?tab=resources`, shows: "Lilypad" },
+      { address: repo, shows: "web" },
       { address: `${hub.url}/repos`, shows: "Repos" },
       { address: `${hub.url}/library`, shows: "Library" },
       { address: session, shows: /^A customer's endpoint was down/ },
       { address: `${session}?view=timeline`, shows: /^A customer's endpoint was down/ },
+      { address: longSession, shows: /^Upgrade the EKS module/ },
       { address: `${hub.url}/settings/backups`, shows: "Backups" },
     ];
 
@@ -93,6 +100,11 @@ test("[deterministic] every page and menu grows and fits the screen with text at
         await screen.getByRole("button", { name }).click();
         await expect(screen.getByRole("dialog")).toBeVisible();
         await expect.poll(controlsOffScreen).toEqual([]);
+
+        if (name === "View options") {
+          await expect(screen.getByRole("button", { name: /^Sort / })).toBeInViewport();
+        }
+
         await browser.keyboard.press("Escape");
         await expect(screen.getByRole("dialog")).toBeHidden();
       }
@@ -102,7 +114,7 @@ test("[deterministic] every page and menu grows and fits the screen with text at
   }
 });
 
-test("[deterministic] a repo's panel takes focus when large text makes it cover the page", async ({
+test("[deterministic] a repo and the summary take focus when large text makes them cover the page", async ({
   app,
   browser,
   screen,
@@ -114,4 +126,7 @@ test("[deterministic] a repo's panel takes focus when large text makes it cover 
   await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
   await repo.click();
   await expect(screen.getByRole("heading", { name: "dirty-project" })).toBeFocused();
+  await screen.getByRole("button", { name: "Close" }).click();
+  await screen.getByRole("button", { name: "Summary" }).click();
+  await expect(screen.getByRole("heading", { name: "Summary" })).toBeFocused();
 });

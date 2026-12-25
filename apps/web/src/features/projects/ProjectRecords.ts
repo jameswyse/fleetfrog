@@ -261,10 +261,10 @@ export const ProjectRecords = Html.component({
                     earlier.map((before) =>
                       h.li
                         .key(before.recordId)
-                        .class("flex items-start justify-between gap-3")
+                        .class("flex items-start justify-between gap-3 max-xs:flex-wrap")
                         .children(
                           h.div
-                            .class("min-w-0")
+                            .class("min-w-0 max-xs:basis-full")
                             .children(
                               says(before, "text-ink-muted"),
                               details.children(before.confirmedAt && confirmed, origin(before)),
