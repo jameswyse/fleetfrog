@@ -17,7 +17,7 @@ import {
   rowName,
   rowSummary,
 } from "./timelineLabels.ts";
-import { columns, lane, timeAxis } from "./timelineLanes.ts";
+import { columns, deepestIndent, indents, lane, timeAxis } from "./timelineLanes.ts";
 import { shortenWaits } from "./timeScale.ts";
 
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
@@ -37,9 +37,6 @@ export const RowKeyName = Schema.Literals([
 ]);
 
 const isRowKeyName = Schema.is(RowKeyName);
-
-const indents = ["", "ps-3 @timeline:ps-5", "ps-6 @timeline:ps-10", "ps-9 @timeline:ps-15"];
-const deepest = "ps-12 @timeline:ps-20";
 
 export function promptLength([{ end }]: PromptSteps["runs"]) {
   return end === 0 ? null : end;
@@ -118,7 +115,7 @@ export function timelineTable<M>({
           .attrs({ role: "rowheader", scope: "row" })
           .class(
             "flex min-w-0 items-center gap-1.5 text-start font-normal @max-timeline:col-span-full " +
-              (indents[level - 1] ?? deepest),
+              (indents[level - 1] ?? deepestIndent),
           )
           .children(
             item.kind === "subagent"

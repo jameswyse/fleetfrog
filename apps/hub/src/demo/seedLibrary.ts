@@ -81,13 +81,15 @@ const seedVersion = Effect.fnUntraced(function* (
 const seedItem = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
   const sql = yield* SqlClient.SqlClient;
   const { userId: owner } = yield* DemoVisitor;
-  const { title, project, trashedHoursAgo, versions } = demo;
+  const { title, project, folder = null, pinned = false, trashedHoursAgo, versions } = demo;
 
   yield* sql`insert into library_items ${sql.insert({
     id: libraryItemId(demo),
     owner,
     project_id: project === null ? null : uuidFrom("project", project),
     title,
+    folder,
+    pinned,
     last_version: versions.length,
     created_at: yield* ago(Arr.headNonEmpty(versions).hoursAgo),
     trashed_at: trashedHoursAgo === undefined ? null : yield* ago(trashedHoursAgo),
