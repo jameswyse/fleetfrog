@@ -50,7 +50,7 @@ const failureMessages = {
   ProviderRejected: "The sign-in provider didn't accept those settings.",
   BucketRejected: "The hub couldn't use that bucket.",
   GithubRejected: "GitHub didn't accept that token.",
-  BoatRejected: "Boat didn't accept that key.",
+  SandboxKeyRejected: "The provider didn't accept that key.",
   InvalidIcon: "Choose a PNG, JPEG, WebP, SVG or ICO image under 256 KB.",
   TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
   TailscaleServeUnavailable: "The hub couldn't find its address on your tailnet.",
@@ -67,7 +67,7 @@ export function describeCause(cause: Cause.Cause<DashboardError>): string {
   return error.success._tag === "ProviderRejected" ||
     error.success._tag === "BucketRejected" ||
     error.success._tag === "GithubRejected" ||
-    error.success._tag === "BoatRejected" ||
+    error.success._tag === "SandboxKeyRejected" ||
     error.success._tag === "TailscaleServeUnavailable"
     ? error.success.message
     : failureMessages[error.success._tag];

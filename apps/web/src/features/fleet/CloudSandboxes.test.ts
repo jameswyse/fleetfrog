@@ -7,22 +7,21 @@ import { assert, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { CloudSandboxes } from "./CloudSandboxes.ts";
-import { boatReading, compost, greenhouse } from "./testSandboxes.ts";
+import { boat, boatReading, compost, exeDev, greenhouse, trellis } from "./testSandboxes.ts";
 
-import type { SandboxReading } from "@fleetfrog/protocol/domain/boat";
+import type { ConnectedSandboxProvider, SandboxReading } from "@fleetfrog/protocol/domain/sandbox";
 
 const expired = "This Boat key has expired. Create a new one.";
 
-const open = Effect.fnUntraced(function* (
-  reading: SandboxReading | null,
-  { failure = null, at = "2026-12-28T12:00:00Z" }: { failure?: string | null; at?: string } = {},
+const openAll = Effect.fnUntraced(function* (
+  connected: ReadonlyArray<ConnectedSandboxProvider>,
+  at: string = "2026-12-28T12:00:00Z",
 ) {
   yield* TestClock.setTime(Date.parse(at));
 
   const play = yield* HtmlPlay.make(CloudSandboxes, {
-    status: { reading, failure, before: null },
-    awake: reading?.awake ?? [],
-    ended: reading?.ended ?? [],
+    status: { connected, before: null },
+    search: "",
     narrowed: false,
     columns: ["status", "cpu", "memory", "disk", "cost"],
     compact: false,
@@ -37,6 +36,11 @@ const open = Effect.fnUntraced(function* (
 
   return { play, rows, linkTo };
 }, Effect.provide(TestHost.layer()));
+
+const open = (
+  reading: SandboxReading | null,
+  { failure = null, at }: { failure?: string | null; at?: string } = {},
+) => openAll([{ ...boat, reading, failure }], at);
 
 const contains = (text: string | undefined, expected: ReadonlyArray<string>) => {
   for (const part of expected) {
@@ -74,7 +78,15 @@ test(
     Effect.gen(function* () {
       const { rows } = yield* open({
         ...boatReading,
-        awake: [{ ...greenhouse, usage: null, disk: null, stopsAt: null, startedWith: null }],
+        awake: [
+          {
+            ...greenhouse,
+            usage: null,
+            disk: null,
+            stops: { _tag: "OnlyWhenAsked" },
+            startedWith: null,
+          },
+        ],
       });
 
       const [row] = rows();
@@ -148,7 +160,9 @@ test(
     Effect.gen(function* () {
       const { play, linkTo } = yield* open({ ...boatReading, ended: [compost] });
       assert(play.root.query(Locator.text("1 awake, 1 ended in the last 24 hours")));
-      assert(play.root.query(Locator.text("$25.20 of machine time in December, at list price")));
+      assert(
+        play.root.query(Locator.text("$25.20 of Boat machine time in December, at list price")),
+      );
       assert.equal(linkTo(/Open Boat/), "https://boat.dev/dashboard?tab=sandboxes");
     }),
   ),
@@ -163,15 +177,88 @@ test(
         { failure: expired, at: "2026-12-31T12:00:00Z" },
       );
 
-      assert(old.play.root.query(Locator.text("None awake when last read 3 days ago")));
-      assert.equal(old.linkTo("Check the connection"), "/settings/boat");
+      assert(old.play.root.query(Locator.text("Boat: none awake when last read 3 days ago.")));
+      assert.equal(old.linkTo("Check the connection to Boat"), "/settings/boat");
 
       const stale = yield* open(boatReading, { failure: expired, at: "2026-12-31T12:00:00Z" });
       contains(stale.rows()[0], ["Up 12 min", "Stops in 48 min"]);
 
       const none = yield* open(null, { failure: expired });
-      assert(none.play.root.query(Locator.text("The hub couldn't read them from Boat.")));
-      assert.equal(none.linkTo("Check the connection"), "/settings/boat");
+      assert(none.play.root.query(Locator.text("The hub couldn't read Boat.")));
+      assert.equal(none.linkTo("Check the connection to Boat"), "/settings/boat");
+    }),
+  ),
+);
+
+test(
+  "an exe.dev VM shows its readings, and leaves out the uptime, stop and cost nobody reported",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, rows, linkTo } = yield* openAll([exeDev]);
+      const [running, paused] = rows();
+
+      contains(running, ["trellis on exe.dev", "Running", "35%", "2 vCPUs", "2 of 4 GB", "30%"]);
+      contains(paused, ["orchard on exe.dev", "Paused", "4 vCPUs", "8 GB", "not running"]);
+
+      for (const row of rows()) {
+        assert.equal(/Up |Stops|auto-stop|Ended|\$|Cost/.test(row), false);
+      }
+
+      assert(play.root.query(Locator.text("1 awake, 1 paused")));
+      assert.equal(play.root.query(Locator.text("machine time")), undefined);
+      assert.equal(linkTo(/Open exe\.dev/), "https://exe.dev/vms");
+    }),
+  ),
+);
+
+test(
+  "a VM without a reported size or a state the page knows still says what exe.dev said",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { rows } = yield* openAll([
+        {
+          ...exeDev,
+          reading: {
+            ...boatReading,
+            awake: [{ ...trellis, vcpus: null, memoryBytes: null, usage: null, disk: null }],
+            notAwake: [
+              {
+                id: "vine",
+                name: "vine",
+                vcpus: null,
+                memoryBytes: null,
+                startedWith: null,
+                dollarsThisMonth: null,
+                state: "shutting_down",
+              },
+            ],
+          },
+        },
+      ]);
+
+      contains(rows()[0], ["trellis", "Running", "not reported yet"]);
+      contains(rows()[1], ["vine", "Shutting down"]);
+      assert.equal(/vCPU|GB|null/.test(rows().join()), false);
+    }),
+  ),
+);
+
+test(
+  "one provider's failure is named, and the other's sandboxes stay",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, rows, linkTo } = yield* openAll([
+        boat,
+        { ...exeDev, reading: null, failure: "exe.dev took too long to answer." },
+      ]);
+
+      assert.equal(rows().length, 1);
+      contains(rows()[0], ["greenhouse on Boat"]);
+      assert(play.root.query(Locator.text("Boat: 1 awake")));
+      assert(play.root.query(Locator.text("The hub couldn't read exe.dev.")));
+      assert.equal(linkTo("Check the connection to exe.dev"), "/settings/exe-dev");
+      assert(linkTo(/Open Boat/));
+      assert.equal(play.root.query(HtmlLocator.role("link", { name: /to Boat/ })), undefined);
     }),
   ),
 );

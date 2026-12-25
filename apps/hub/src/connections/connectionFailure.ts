@@ -1,5 +1,7 @@
 import { Duration, Schema } from "effect";
 
+import type { Headers } from "effect/http";
+
 export class ConnectionFailure extends Schema.TaggedError<
   ConnectionFailure,
   { readonly brand: unique symbol }
@@ -18,6 +20,12 @@ export const rateLimited = (service: string, wait: Duration.Duration) =>
     message: `${service} asked the hub to wait before it reads any more.`,
     wait,
   });
+
+export function rateLimitedBy(service: string, headers: Headers.Headers) {
+  const seconds = Number(headers["retry-after"]);
+
+  return rateLimited(service, seconds > 0 ? Duration.seconds(seconds) : Duration.minutes(1));
+}
 
 export const unavailable = (message: string) =>
   new ConnectionFailure({ reason: "Unavailable", message, wait: Duration.zero });

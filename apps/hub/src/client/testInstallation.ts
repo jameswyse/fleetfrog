@@ -36,7 +36,6 @@ import { DashboardAuthenticationLive } from "../auth/dashboardAuthenticationLive
 import { DashboardSessions } from "../auth/dashboardSessions.ts";
 import { UserStore } from "../auth/userStore.ts";
 import { BucketBackups } from "../backups/bucketBackups.ts";
-import { keepReadingBoat } from "../boat/keepReadingBoat.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { DashboardHandlers } from "../dashboard/dashboardHandlers.ts";
@@ -57,6 +56,7 @@ import { issueAgentToken } from "../pairing/agentTokens.ts";
 import { PairingHandlers } from "../pairing/pairingHandlers.ts";
 import { TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
+import { keepReadingSandboxes } from "../sandboxes/keepReadingSandboxes.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { UsageCounter } from "../usage/usageCounter.ts";
@@ -296,7 +296,7 @@ function* serveInstallation(
     database,
     sql: Context.get(context, SqlClient.SqlClient),
     keepReadingGithub: keepReadingGithub.pipe(Effect.provideContext(context)),
-    keepReadingBoat: keepReadingBoat.pipe(Effect.provideContext(context)),
+    keepReadingSandboxes: keepReadingSandboxes.pipe(Effect.provideContext(context)),
     grant,
     setSessionAccess,
     rpc,

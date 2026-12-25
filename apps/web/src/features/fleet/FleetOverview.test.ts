@@ -28,10 +28,10 @@ import {
   takeRequest,
   testPreferences,
 } from "./testFleet.ts";
-import { boatReading, boatStatus, compost } from "./testSandboxes.ts";
+import { boat, boatReading, compost, exeDev, onlyBoat } from "./testSandboxes.ts";
 
-import type { BoatStatus } from "@fleetfrog/protocol/domain/boat";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import type { CloudSandboxesStatus } from "@fleetfrog/protocol/domain/sandbox";
 
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
 const link = (name: string) => HtmlLocator.role("link", { name });
@@ -86,8 +86,8 @@ const withFleet = <A, E, R>(
     readonly dashboard: Effect.Success<typeof controlledHub>;
     readonly preferences: Effect.Success<typeof testPreferences>;
     readonly sessions: Effect.Success<typeof testSessionHub>;
-    readonly answerBoat: (
-      status: BoatStatus | null,
+    readonly answerSandboxes: (
+      status: CloudSandboxesStatus,
     ) => Effect.Effect<void, Effect.Error<typeof TestHost.settle>, TestHost.TestHost>;
   }) => Effect.Effect<A, E, R>,
   {
@@ -97,7 +97,7 @@ const withFleet = <A, E, R>(
     costs = {},
     costsFail = false,
     shown = grouped,
-    boat = null,
+    sandboxes = { connected: [], before: null },
   }: {
     readonly route?: typeof FleetRoute.Type;
     readonly owner?: string | null;
@@ -105,7 +105,7 @@ const withFleet = <A, E, R>(
     readonly costs?: Parameters<typeof usageCosting>[0];
     readonly costsFail?: boolean;
     readonly shown?: Fleet;
-    readonly boat?: BoatStatus | null | typeof notAdmin;
+    readonly sandboxes?: CloudSandboxesStatus | typeof notAdmin;
   } = {},
 ) =>
   Effect.gen(function* () {
@@ -132,7 +132,7 @@ const withFleet = <A, E, R>(
       const play = yield* openFleet(route, owner);
       const watching = owner === null ? null : yield* Queue.take(dashboard.sent);
 
-      const answerBoat = Effect.fnUntraced(function* (answer: typeof boat) {
+      const answerSandboxes = Effect.fnUntraced(function* (answer: typeof sandboxes) {
         if (watching === null) {
           return;
         }
@@ -147,9 +147,17 @@ const withFleet = <A, E, R>(
         yield* TestHost.settle;
       });
 
-      yield* answerBoat(boat);
+      yield* answerSandboxes(sandboxes);
 
-      return yield* run({ play, history, router, dashboard, preferences, sessions, answerBoat });
+      return yield* run({
+        play,
+        history,
+        router,
+        dashboard,
+        preferences,
+        sessions,
+        answerSandboxes,
+      });
     }).pipe(
       Effect.provide([
         dashboard.hub,
@@ -667,22 +675,22 @@ test(
   "sandboxes take the place an admin gave them among the groups, and come last without one",
   testEffect(() =>
     withFleet(
-      ({ play, answerBoat }) =>
+      ({ play, answerSandboxes }) =>
         Effect.gen(function* () {
           assert.deepEqual(headings(play.root), ["Homelab", "Other machines", "Cloud sandboxes"]);
 
-          yield* answerBoat({ ...boatStatus, before: homelab.id });
+          yield* answerSandboxes({ ...onlyBoat, before: homelab.id });
           assert.deepEqual(headings(play.root), ["Cloud sandboxes", "Homelab", "Other machines"]);
 
-          yield* answerBoat({ ...boatStatus, before: cloud.id });
+          yield* answerSandboxes({ ...onlyBoat, before: cloud.id });
           assert.deepEqual(headings(play.root), ["Homelab", "Other machines", "Cloud sandboxes"]);
         }),
-      { boat: boatStatus },
+      { sandboxes: onlyBoat },
     ),
   ),
 );
 
-const unread = { ...boatStatus, reading: null };
+const unread = { ...onlyBoat, connected: [{ ...boat, reading: null }] };
 
 const isShown = (play: Effect.Success<ReturnType<typeof openFleet>>) => ({
   sandboxes: play.root.query(sandboxesHeading) !== undefined,
@@ -696,24 +704,24 @@ test(
   "the sandboxes' filter shows only them, and goes a day after the last one ends",
   testEffect(() =>
     withFleet(
-      ({ play, answerBoat }) =>
+      ({ play, answerSandboxes }) =>
         Effect.gen(function* () {
           yield* play.click(sandboxesChip);
           assert.match(isShown(play), { greenhouse: true, nas: false, laptop: false });
 
-          yield* answerBoat({
-            ...boatStatus,
-            reading: { ...boatReading, awake: [], ended: [compost] },
+          yield* answerSandboxes({
+            ...onlyBoat,
+            connected: [{ ...boat, reading: { ...boatReading, awake: [], ended: [compost] } }],
           });
           assert.match(isShown(play), { greenhouse: false, chip: true, nas: false });
 
-          yield* answerBoat({
-            ...boatStatus,
-            reading: { ...boatReading, awake: [] },
+          yield* answerSandboxes({
+            ...onlyBoat,
+            connected: [{ ...boat, reading: { ...boatReading, awake: [] } }],
           });
           assert.match(isShown(play), { sandboxes: false, chip: false, nas: true, laptop: true });
         }),
-      { boat: boatStatus },
+      { sandboxes: onlyBoat },
     ),
   ),
 );
@@ -740,7 +748,7 @@ test(
           yield* play.click(sandboxesChip);
           assert.match(isShown(play), { greenhouse: true, nas: false });
         }),
-      { boat: boatStatus },
+      { sandboxes: onlyBoat },
     ),
   ),
 );
@@ -759,7 +767,7 @@ test(
       {
         route: AppRoute.Fleet({ search: { q: "nas" } }),
         shown: { ...grouped, machines: grouped.machines.slice(0, 1) },
-        boat: boatStatus,
+        sandboxes: onlyBoat,
       },
     ),
   ),
@@ -769,19 +777,46 @@ test(
   "machines wait for Boat's first reading, and a hub that restarts doesn't take the group away",
   testEffect(() =>
     withFleet(
-      ({ play, answerBoat }) =>
+      ({ play, answerSandboxes }) =>
         Effect.gen(function* () {
           assert.match(isShown(play), { sandboxes: false, nas: false });
 
-          yield* answerBoat(boatStatus);
+          yield* answerSandboxes(onlyBoat);
           assert.match(isShown(play), { greenhouse: true, nas: true });
 
-          yield* answerBoat(unread);
+          yield* answerSandboxes(unread);
           yield* TestClock.adjust("5 seconds");
           yield* TestHost.settle;
           assert.match(isShown(play), { greenhouse: true, nas: true });
         }),
-      { boat: unread },
+      { sandboxes: unread },
+    ),
+  ),
+);
+
+test(
+  "Boat's sandboxes don't wait for exe.dev, and both survive a hub that restarts",
+  testEffect(() =>
+    withFleet(
+      ({ play, answerSandboxes }) =>
+        Effect.gen(function* () {
+          const hasVm = () => play.root.query(Locator.text("trellis")) !== undefined;
+          assert.match(isShown(play), { greenhouse: true, nas: true });
+          assert.equal(hasVm(), false);
+
+          yield* answerSandboxes({ connected: [boat, exeDev], before: null });
+          assert.equal(hasVm(), true);
+
+          yield* answerSandboxes({
+            connected: [boat, { ...exeDev, reading: null }],
+            before: null,
+          });
+          assert.equal(hasVm(), true);
+
+          yield* answerSandboxes(onlyBoat);
+          assert.equal(hasVm(), false);
+        }),
+      { sandboxes: { connected: [boat, { ...exeDev, reading: null }], before: null } },
     ),
   ),
 );
@@ -796,7 +831,7 @@ test(
           yield* TestHost.settle;
           assert.match(isShown(play), { sandboxes: false, nas: true });
         }),
-      { boat: unread },
+      { sandboxes: unread },
     ),
   ),
 );
@@ -808,27 +843,32 @@ test(
       ({ play }) =>
         Effect.gen(function* () {
           assert.match(isShown(play), { sandboxes: true, chip: true });
-          assert(play.root.query(link("Check the connection")));
+          assert(play.root.query(link("Check the connection to Boat")));
 
           yield* play.click(button("Filter"));
           yield* play.click(HtmlLocator.role("checkbox", { name: /^Online/ }));
           yield* play.click(sandboxesChip);
-          assert(play.root.query(link("Check the connection")));
+          assert(play.root.query(link("Check the connection to Boat")));
 
           yield* play.click(button("Manage groups"));
           yield* TestHost.settle;
           assert(play.root.query(button("Move Cloud sandboxes")));
           assert.greaterThan(play.root.all(Locator.text("sandbox")).length, 0);
         }),
-      { boat: { reading: null, failure: "This Boat key has expired.", before: null } },
+      {
+        sandboxes: {
+          connected: [{ ...boat, reading: null, failure: "This Boat key has expired." }],
+          before: null,
+        },
+      },
     ),
   ),
 );
 
 for (const [who, options] of [
-  ["someone who isn't an admin", { boat: notAdmin }],
+  ["someone who isn't an admin", { sandboxes: notAdmin }],
   ["a dashboard without sign-in", { owner: null }],
-  ["an admin without Boat", { boat: null }],
+  ["an admin without a provider", {}],
 ] as const) {
   test(
     `${who} gets every machine from a link to the sandboxes, and nothing names them`,
