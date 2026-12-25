@@ -214,7 +214,7 @@ test(
         ],
       );
       const activity = yield* ActivityStore;
-      const runs = yield* activity.latestRuns;
+      const runs = yield* activity.latestRuns({ role: "admin" });
 
       for (const [index, [request, flags, result, fields]] of cases.entries()) {
         const target = request._tag === "RemoveWorktree" ? request.worktree : String(index);

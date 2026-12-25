@@ -75,7 +75,7 @@ const setUp = Effect.gen(function* () {
     return { machineId: id, commands };
   });
 
-  const deletions = activity.activeRuns.pipe(
+  const deletions = activity.activeRuns({ role: "admin" }).pipe(
     Effect.map((runs) =>
       runs.map(({ id, machineId, request }) => {
         assert(request._tag === "Purge" && request.target._tag === "Checkout");
@@ -118,7 +118,10 @@ test(
       yield* emptyOldTrash(30);
 
       const started = yield* deletions;
-      const batches = yield* ActivityStore.use((activity) => activity.activeBatches);
+
+      const batches = yield* ActivityStore.use((activity) =>
+        activity.activeBatches({ role: "admin" }),
+      );
 
       assert.match(started, [{ machineId, trashed: old.id }]);
       assert.match(batches, [{ requestedBy: fleetFrog }]);
