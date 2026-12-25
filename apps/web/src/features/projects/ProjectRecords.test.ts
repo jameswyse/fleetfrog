@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Ref } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -6,23 +6,22 @@ import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { listing, savedFile, savedItem } from "../library/testLibrary.ts";
-import { orchard, pumpSession, sessionHubWithLibrary, snapshot } from "../sessions/testSessions.ts";
+import { savedFile, savedItem, testLibraryHub, withVersion } from "../library/testLibrary.ts";
+import { orchard, pumpSession, snapshot } from "../sessions/testSessions.ts";
 import { ProjectRecords } from "./ProjectRecords.ts";
 import { testRecord } from "./testProjects.ts";
 import { openProjectTab } from "./testProjectTab.ts";
 
-import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import type { ProjectRecord } from "@fleetfrog/protocol/projects";
 
 import type { ProjectRoute } from "./projectSelection.ts";
 
 const open = Effect.fnUntraced(function* (
   records: ReadonlyArray<ProjectRecord>,
-  items: ReadonlyArray<LibraryListing> = [],
+  items: Parameters<typeof testLibraryHub>[0] = [],
   search: ProjectRoute["search"] = {},
 ) {
-  const hub = yield* sessionHubWithLibrary(items);
+  const hub = yield* testLibraryHub(items);
   hub.records.push(...records);
 
   const { play } = yield* openProjectTab(hub.layer, { tab: "records", ...search }, (h, route) =>
@@ -39,6 +38,8 @@ const changes = (requests: ReadonlyArray<{ readonly tag: string; readonly payloa
 
 const button = (name: string) => HtmlLocator.role("button", { name });
 const field = (name: string) => HtmlLocator.role("textbox", { name });
+const itemChooser = HtmlLocator.role("combobox", { name: "Library item (optional)" });
+const versionChooser = HtmlLocator.role("combobox", { name: "Version" });
 const rows = HtmlLocator.role("listitem");
 const dialog = HtmlLocator.role("dialog");
 const chosen = Locator.and(rows, Locator.attr("aria-current", "true"));
@@ -81,9 +82,8 @@ test(
   "a result is added with the Library version it's about, and a decision without one",
   testEffect(() =>
     Effect.gen(function* () {
-      const lid = listing(
-        savedItem(1, { title: "Lid", kind: "model", files: [savedFile("lid.stl")], versions: 3 }),
-      );
+      const files = [savedFile("lid.stl")] as const;
+      const lid = savedItem(1, { title: "Lid", kind: "model", files, versions: 3 });
 
       const { hub, play } = yield* open([], [lid]);
       const add = button("Add record");
@@ -95,7 +95,7 @@ test(
       yield* play.expect(dialog).toHaveText(/Enter a title/u);
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
       yield* play.type(field("Title"), "  The lid\nfits ");
-      yield* play.change(HtmlLocator.role("combobox"), `${lid.item}/3`);
+      yield* play.change(itemChooser, lid.item);
       yield* play.click(button("Add result"));
       yield* TestHost.settle;
       yield* play.expect(rows).toHaveText(/The lid fits.*Lid.*You/su);
@@ -104,7 +104,7 @@ test(
 
       yield* play.click(add);
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
-      yield* play.change(HtmlLocator.role("combobox"), `${lid.item}/3`);
+      yield* play.change(itemChooser, lid.item);
       yield* play.click(HtmlLocator.role("radio", { name: "Decision" }));
       yield* play.type(field("Title"), "Keep the clearance");
       yield* play.keydown(field("Title"), "Enter");
@@ -120,6 +120,53 @@ test(
       });
       assert.match(second, { payload: { kind: "decision", title: "Keep the clearance" } });
       assert.notContains(JSON.stringify(second), "library");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a result can be about an earlier version of an item, and an edit can move it to another",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const files = [savedFile("lid.stl")] as const;
+      const lid = savedItem(1, { title: "Lid", kind: "model", files, versions: 3 });
+      const plug = savedItem(2, { title: "Plug", kind: "model", files });
+      const { item } = lid;
+      const { hub, play } = yield* open([], [lid, plug]);
+
+      yield* play.click(button("Add record"));
+      yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
+      yield* play.type(field("Title"), "The lid fits");
+      yield* play.expect(versionChooser).toBeAbsent();
+      yield* play.change(itemChooser, item);
+      yield* TestHost.settle;
+      yield* play.expect(versionChooser).toHaveText(/v3 · .*v2 · .*v1 · /su);
+      yield* hub.answering.close;
+      yield* play.change(itemChooser, plug.item);
+      yield* TestHost.settle;
+      yield* play.expect(versionChooser).toHaveText("v1");
+      yield* hub.answering.open;
+      yield* TestHost.settle;
+      yield* play.expect(versionChooser).toHaveText(/^v1 · /u);
+      yield* play.change(itemChooser, item);
+      yield* TestHost.settle;
+      yield* play.expect(versionChooser).toHaveValue("3");
+      yield* play.change(versionChooser, "2");
+      yield* play.click(button("Add result"));
+      yield* TestHost.settle;
+
+      yield* play.click(button("Edit The lid fits"));
+      yield* TestHost.settle;
+      yield* play.expect(itemChooser).toHaveValue(item);
+      yield* play.expect(versionChooser).toHaveValue("2");
+      yield* play.change(versionChooser, "1");
+      yield* play.click(HtmlLocator.role("button", { name: /^Save/u }));
+      yield* TestHost.settle;
+
+      assert.match(changes(hub.requests), [
+        { tag: "Record", payload: { kind: "result", library: { item, version: 2 } } },
+        { tag: "Record", payload: { kind: "result", library: { item, version: 1 } } },
+      ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -302,26 +349,21 @@ test(
 );
 
 test(
-  "the version chosen for a result stays listed after a newer one is saved",
+  "the version chosen for a result stays chosen after a newer one is saved",
   testEffect(() =>
     Effect.gen(function* () {
-      const lid = (versions: number) =>
-        listing(
-          savedItem(1, { title: "Lid", kind: "model", files: [savedFile("a.stl")], versions }),
-        );
-
-      const items = [lid(3)];
-      const { play } = yield* open([], items);
-      const picker = HtmlLocator.role("combobox");
+      const files = [savedFile("lid.stl")] as const;
+      const lid = savedItem(1, { title: "Lid", kind: "model", files, versions: 3 });
+      const { hub, play } = yield* open([], [lid]);
       yield* play.click(button("Add record"));
       yield* play.click(HtmlLocator.role("radio", { name: "Result" }));
-      yield* play.change(picker, `${lid(3).item}/3`);
-      items.splice(0, 1, lid(4));
+      yield* play.change(itemChooser, lid.item);
+      yield* TestHost.settle;
+      yield* Ref.set(hub.items, [withVersion(lid, files)]);
       yield* TestClock.adjust("5 minutes");
       yield* TestHost.settle;
-      assert(play.root.query(Locator.text("Lid (v4)")));
-      assert(play.root.query(Locator.text("Lid (v3)")));
-      yield* play.expect(picker).toHaveValue(`${lid(3).item}/3`);
+      assert(play.root.query(Locator.text("v4 ·")));
+      yield* play.expect(versionChooser).toHaveValue("3");
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

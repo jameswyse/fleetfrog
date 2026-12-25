@@ -138,6 +138,13 @@ export class CannotChangeOwnRole extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("CannotChangeOwnRole", {}) {}
 
+export class OnlyWayToSignIn extends Schema.TaggedError<
+  OnlyWayToSignIn,
+  { readonly brand: unique symbol }
+>()("OnlyWayToSignIn", {
+  message: Schema.String,
+}) {}
+
 export class WrongPassword extends Schema.TaggedError<
   WrongPassword,
   { readonly brand: unique symbol }
@@ -451,6 +458,10 @@ export const UserRpcs = RpcGroup.make(
   Rpc.make("SetUserPassword", {
     payload: { userId: UserId, password: Password },
     error: UserNotFound,
+  }),
+  Rpc.make("UnlinkTailscale", {
+    payload: { userId: UserId },
+    error: Schema.Union([UserNotFound, OnlyWayToSignIn]),
   }),
   Rpc.make("DeleteUser", {
     payload: { userId: UserId },
