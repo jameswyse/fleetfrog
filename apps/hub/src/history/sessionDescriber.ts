@@ -70,16 +70,17 @@ const readUnread = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`with unread as materialized (
-      select owner,session,read_events,events,parent,title,started_at,active_at from history_sessions
+      select owner,session,read_events,events,parent,title,saved_title,started_at,active_at
+      from history_sessions
       where owner=${owner} and read_events<events
       order by active_at desc nulls last,session limit ${sessionsPerPass}
     )
     select s.session,s.read_events as read,s.events,s.parent is not null as subagent,
       (extract(epoch from s.started_at)*1000)::double precision as "startedAt",
-      case when s.read_events>0 then s.title else (
+      case when s.read_events>0 then s.title else coalesce(s.saved_title,(
         select e.details::json->>'sourceTitle' from history_events e
         where e.owner=s.owner and e.session=s.session and e.ordinal=0 and e.kind='session'
-      ) end as title,
+      )) end as title,
       array(select ${promptBody(sql)} from history_events e
         where e.owner=s.owner and e.session=s.session and e.prompt and e.ordinal<s.events
         order by e.ordinal limit ${openingPrompts}) as prompts,

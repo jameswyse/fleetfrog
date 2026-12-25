@@ -18,6 +18,17 @@ export const HistoryKeys = Schema.Struct({
 });
 export type HistoryKeys = typeof HistoryKeys.Type;
 
+export const SessionTitles = Schema.Struct({
+  tool: HistoryTool,
+  titles: Schema.NonEmptyArray(
+    Schema.Struct({
+      session: NativeSessionId,
+      title: Schema.NullOr(Schema.NonEmptyString.check(Schema.isMaxLength(500))),
+    }),
+  ).check(Schema.isMaxLength(256)),
+});
+export type SessionTitles = typeof SessionTitles.Type;
+
 export const HistoryPosition = Schema.Struct({
   pieces: Count,
   chain: Schema.String.check(Schema.isPattern(/^(?:[a-f0-9]{64})?$/)),

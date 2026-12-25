@@ -29,13 +29,17 @@ import { matchSession, matchSessions } from "./matchSessions.ts";
 import { receiptKeys } from "./receiptSources.ts";
 import { hubSessionId } from "./recordingId.ts";
 import { TranscriptReplacer } from "./replacements/transcriptReplacer.ts";
+import { saveTitles } from "./saveTitles.ts";
 import { SearchIndexer } from "./searchIndexer.ts";
 import { isoTime } from "./sessionHeader.ts";
 import { promptText, summarise } from "./sessionSummary.ts";
 import { usageFormats } from "./usageFormats.ts";
 
+import type { SessionTitles } from "@fleetfrog/protocol/agent/history";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
+
+import type { StorageError } from "../persistence/storageFailure.ts";
 
 const denied = HistoryReply.cases.Denied.make({});
 const held = HistoryReply.cases.Held.make({});
@@ -478,6 +482,10 @@ export class HistoryIngest extends Context.Service<
       machine: MachineId,
       payload: unknown,
     ) => Effect.Effect<HistoryActivityReply>;
+    readonly saveTitles: (
+      machine: MachineId,
+      titles: SessionTitles,
+    ) => Effect.Effect<void, StorageError>;
   }
 >()("fleetfrog/HistoryIngest") {
   static readonly layer = Layer.effect(
@@ -561,6 +569,10 @@ export class HistoryIngest extends Context.Service<
           ),
           Effect.tap(recordOutcome),
         ),
+        saveTitles: Effect.fn(
+          "History.saveTitles",
+          diagnostic("history"),
+        )((machine, titles) => transact(saveTitles(machine, titles))),
       });
     }),
   ).pipe(Layer.provide([SearchIndexer.layer, TranscriptReplacer.layer]));

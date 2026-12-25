@@ -969,6 +969,8 @@ pub struct Configuration {
     pub decompressed_message_limit: Option<usize>,
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub reads_t3_threads: bool,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub saves_session_titles: bool,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {
@@ -1333,6 +1335,13 @@ pub struct CollectionCounts {
 }
 
 #[cfg_attr(test, derive(Deserialize))]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+pub struct SessionTitle {
+    pub session: String,
+    pub title: Option<String>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Clone, Debug, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub struct LimitWindow {
@@ -1486,6 +1495,10 @@ pub enum AgentRequest {
     },
     ReportSessions {
         counts: Vec<CollectionCounts>,
+    },
+    ReportSessionTitles {
+        tool: HistoryTool,
+        titles: Vec<SessionTitle>,
     },
     ReportLimits {
         homes: Vec<HomeLimits>,

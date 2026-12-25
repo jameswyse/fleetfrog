@@ -10,6 +10,7 @@ use serde_json::{Value, json};
 use super::activity::{self, Emitted};
 use super::long_rows::LongRow;
 use super::sources::SessionFile;
+use super::titles::{SavedTitle, read_title};
 use super::{
     antigravity, claude, codex, deepseek, grok, kimi, opencode, opencode_database, pi, zcode,
     zcode_database,
@@ -155,6 +156,8 @@ pub struct Checkpoint {
     tail: String,
     #[serde(default)]
     pub activity: Option<activity::Progress>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<SavedTitle>,
 }
 
 impl Checkpoint {
@@ -177,6 +180,7 @@ impl Checkpoint {
             },
             tail: String::new(),
             activity: Some(activity::Progress::start(tool)),
+            title: None,
         }
     }
 
@@ -490,6 +494,12 @@ pub fn read(
             }
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
+        }
+
+        if let Some(row) = row
+            && main
+        {
+            read_title(file.key.tool, row, &mut end.title);
         }
 
         if let (Some(row), Some(activity)) = (row, &mut end.activity) {

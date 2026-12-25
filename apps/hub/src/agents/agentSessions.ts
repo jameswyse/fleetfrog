@@ -139,6 +139,7 @@ export class AgentSessions extends Context.Service<
           limitTools: LimitTool.literals,
           decompressedMessageLimit,
           readsT3Threads: true,
+          savesSessionTitles: true,
         });
       });
 

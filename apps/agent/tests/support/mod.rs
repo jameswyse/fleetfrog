@@ -97,6 +97,7 @@ pub struct State {
     pub bytes_received: usize,
     pub configuration: Value,
     pub t3_reports: Vec<Value>,
+    pub titles: Vec<Value>,
     pub usage_reports: Vec<Value>,
     pub t3_threads: VecDeque<&'static str>,
 }
@@ -288,6 +289,10 @@ impl State {
             }
             "ReportSessions" => {
                 self.counts = payload["counts"].clone();
+                Answer::Reply(Value::Null)
+            }
+            "ReportSessionTitles" => {
+                self.titles.push(payload.clone());
                 Answer::Reply(Value::Null)
             }
             "ReportT3Code" => {
