@@ -36,7 +36,7 @@ export function projectIdentity<M>(h: Html.H<M>, item: OverviewProject, compact:
         .children(name),
       repositoryNames.length > 0 &&
         h.span
-          .attr("aria-hidden", "true")
+          .attr("id", "project-note-" + projectId)
           .class(detailNote(compact))
           .children(repositoryNames.join(", ")),
     ),

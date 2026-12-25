@@ -838,7 +838,13 @@ test(
       usage: { ...stored(0.9), ...measured(61, 2_400_000) },
     };
 
-    const idle = { ...machine, id: laptopId, customName: "idle", usage: stored(0.1) };
+    const idle = {
+      ...machine,
+      id: laptopId,
+      customName: "idle",
+      usage: { ...stored(0.1), cpuCelsius: 44 },
+    };
+
     const started = { ...machine, id: startedId, customName: "started", usage: stored(null) };
 
     return withFleet(
@@ -881,6 +887,14 @@ test(
           const shown = Locator.textOf(play.root.get(link("busy")));
           assert.match(shown, /2\.4 MB\/s received, 48 KB\/s sent9\.6 MB\/s/);
           assert.match(shown, /61°C72°C/);
+
+          const unspoken = play.root
+            .all(Locator.attr("aria-hidden", "true"))
+            .map((node) => Locator.textOf(node));
+
+          assert.contains(unspoken, "9.6 MB/s48 KB/s");
+          assert.contains(unspoken, "72°C");
+          assert.notContains(Locator.textOf(play.root.get(link("idle"))), "44°C");
         }),
       { shown: { ...fleet, machines: [started, idle, busy] } },
     );

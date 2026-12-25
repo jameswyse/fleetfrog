@@ -331,7 +331,7 @@ export const MachinePerformance = Html.component({
       const stopped = live?.stopped ?? false;
       const machine = withLiveReading(h.props.machine, live);
       const { range = defaultRange } = route.search;
-      const metrics = shownMetrics(machine);
+      const metrics = shownMetrics(h.props.machine);
       const metric = metrics.find((item) => item === route.search.metric) ?? defaultMetric;
       const result = h.queries.history;
       const history = loadedValue(result);

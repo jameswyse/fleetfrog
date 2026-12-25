@@ -14,19 +14,13 @@ import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/Ove
 import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
 import { describeAwake, sandboxGroup } from "./sandboxGroup.ts";
-import { awakeRow, endedRow } from "./sandboxRow.ts";
+import { awakeRow, endedRow, isSandboxColumn } from "./sandboxRow.ts";
 
 const sandboxesOnBoat = "https://boat.dev/dashboard?tab=sandboxes";
 const month = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
 
 const fewestRows = 5;
 const mostRows = 10;
-
-const columnsForMachinesOnly: ReadonlySet<FleetColumn> = new Set([
-  "network",
-  "temperature",
-  "repositories",
-]);
 
 const Message = UiSchema.TaggedEnum({ ToggledAll: {} });
 
@@ -87,9 +81,9 @@ export const CloudSandboxes = Html.component({
             : machineColumns.flatMap((column) =>
                 columns.includes(column.column)
                   ? [
-                      columnsForMachinesOnly.has(column.column)
-                        ? emptyOverviewCell(h, column.column)
-                        : columnHeading(h, column),
+                      isSandboxColumn(column.column)
+                        ? columnHeading(h, column)
+                        : emptyOverviewCell(h, column.column),
                     ]
                   : [],
               ),

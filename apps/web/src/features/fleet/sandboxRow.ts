@@ -33,6 +33,11 @@ interface RowOptions {
   readonly now: number;
 }
 
+type SandboxColumn = Exclude<FleetColumn, "network" | "temperature" | "repositories">;
+
+export const isSandboxColumn = (column: FleetColumn): column is SandboxColumn =>
+  column !== "network" && column !== "temperature" && column !== "repositories";
+
 const wideOnPhones =
   overviewCell +
   "col-span-6 @max-machines:flex @max-machines:flex-wrap @max-machines:items-baseline @max-machines:gap-x-3";
@@ -198,17 +203,16 @@ export function awakeRow<M>(h: Html.H<M>, sandbox: AwakeSandbox, options: RowOpt
     cpu: () => sandboxReading(h, sandbox, { reading: "cpu", compact }),
     memory: () => sandboxReading(h, sandbox, { reading: "memory", compact }),
     disk: () => sandboxReading(h, sandbox, { reading: "disk", compact }),
-    network: () => emptyOverviewCell(h, "network"),
-    temperature: () => emptyOverviewCell(h, "temperature"),
-    repositories: () => emptyOverviewCell(h, "repositories"),
     cost: () => costCell(h, sandbox, { compact, dollarsPerHour }),
-  } satisfies Record<FleetColumn, () => View.Content<M>>;
+  } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
   return OverviewPlainRow(h, {
     id,
     compact,
     identity: identity(h, sandbox, { awake: true, compact }),
-    cells: columns.map((column) => cells[column]()),
+    cells: columns.map((column) =>
+      isSandboxColumn(column) ? cells[column]() : emptyOverviewCell(h, column),
+    ),
   });
 }
 
@@ -235,28 +239,12 @@ export function endedRow<M>(
     id,
     compact,
     identity: identity(h, sandbox, { awake: false, compact }),
-    cells: columns.map((column) => {
-      switch (column) {
-        case "status":
-          return status();
-        case "cost":
-          return endedThisMonth
-            ? costCell(h, sandbox, { compact, dollarsPerHour: null })
-            : emptyOverviewCell(h, column);
-        case "cpu":
-        case "memory":
-        case "disk":
-        case "network":
-        case "temperature":
-        case "repositories":
-          return emptyOverviewCell(h, column);
-
-        default: {
-          const _exhaustive: never = column;
-
-          return _exhaustive;
-        }
-      }
-    }),
+    cells: columns.map((column) =>
+      column === "status"
+        ? status()
+        : column === "cost" && endedThisMonth
+          ? costCell(h, sandbox, { compact, dollarsPerHour: null })
+          : emptyOverviewCell(h, column),
+    ),
   });
 }

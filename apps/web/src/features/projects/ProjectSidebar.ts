@@ -71,6 +71,8 @@ function projectLink(
       role: blocked ? "link" : undefined,
       "aria-disabled": blocked ? "true" : undefined,
       "aria-current": current ? "page" : undefined,
+      "aria-label": item.name,
+      "aria-describedby": item.repositoryNames.length > 0 ? "project-note-" + projectId : undefined,
       title: item.name,
     })
     .on("click", Message.ChoseProject())

@@ -93,9 +93,13 @@ export function liveReadingOf(
 }
 
 export function withLiveReading(machine: Machine, live: ShownReading | null): Machine {
-  return live === null || machine.usage === null
-    ? machine
-    : { ...machine, usage: { ...machine.usage, ...live.usage } };
+  if (live === null || machine.usage === null) {
+    return machine;
+  }
+
+  const { disks, sampledAt } = machine.usage;
+
+  return { ...machine, usage: { ...live.usage, disks, sampledAt } };
 }
 
 export function describeLiveReading(

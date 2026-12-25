@@ -15,14 +15,14 @@ import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 function networkFigures<M>(h: Html.H<M>, speeds: ReadonlyArray<number>, compact: boolean) {
   return h.span
     .class(
-      "flex min-w-0 flex-wrap gap-x-3 leading-snug @max-machines:justify-end " +
-        (compact ? "" : "@machines:flex-col"),
+      "flex min-w-0 flex-wrap gap-x-3 leading-snug @max-machines:justify-end @max-[22rem]:flex-col @machines:flex-col " +
+        (compact ? "@machines:leading-tight" : ""),
     )
     .children(
       networkDirections.map(({ name, arrow }, line) =>
         h.span
           .key(name)
-          .class("flex items-center gap-1 font-medium")
+          .class("flex items-center gap-1 font-medium whitespace-nowrap")
           .children(
             Icon(h, arrow, "size-3.25 shrink-0 text-ink-muted"),
             formatReading.network(speeds[line] ?? 0),
