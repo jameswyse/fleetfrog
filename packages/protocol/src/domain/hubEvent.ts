@@ -6,6 +6,7 @@ import { GithubOwner, IgnoredGithubOwnerChange } from "./github.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
 import { MachineFeature, MachinePurpose } from "./machineFeature.ts";
+import { PriceChange } from "./modelPrices.ts";
 import { PollingPatch } from "./polling.ts";
 import { Role, UserId } from "./user.ts";
 
@@ -63,6 +64,7 @@ export const HubEvent = Schema.TaggedUnion({
   CleanupChanged: {
     change: Schema.Union([CleanupChange, Schema.TaggedStruct("Replaced", CleanupSettings.fields)]),
   },
+  PriceChanged: PriceChange.fields,
   ArchiveFolderChanged: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -141,6 +143,7 @@ export const HubEvent = Schema.TaggedUnion({
   ClientConnected: { through: Schema.Literals(["SignIn", "Token"]) },
   ClientChanged: {},
   ClientRevoked: { reason: Schema.Literals(["Owner", "SignedOut", "CodeReused"]) },
+  SessionMoved: {},
   SessionDeleted: {},
 });
 export type HubEvent = typeof HubEvent.Type;
@@ -191,6 +194,7 @@ const eventRules = {
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },
   CleanupChanged: { kind: "Settings", audience: "Everyone" },
+  PriceChanged: { kind: "Settings", audience: "Admins" },
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },
   LibrarySettingsChanged: { kind: "Settings", audience: "Admins" },
@@ -231,6 +235,7 @@ const eventRules = {
   ClientConnected: { kind: "Clients", audience: "Owner" },
   ClientChanged: { kind: "Clients", audience: "Owner" },
   ClientRevoked: { kind: "Clients", audience: "Owner" },
+  SessionMoved: { kind: "Sessions", audience: "Owner" },
   SessionDeleted: { kind: "Sessions", audience: "Owner" },
 } as const satisfies Record<
   HubEventTag,

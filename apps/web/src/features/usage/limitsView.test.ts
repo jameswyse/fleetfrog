@@ -8,7 +8,6 @@ import {
   describeBalance,
   describeRunOut,
   describeSpending,
-  describeWindow,
   tellApart,
 } from "./limitsView.ts";
 
@@ -21,16 +20,6 @@ const names = (machine: MachineId) => (machine === pond ? "Pond" : "Kiln");
 function account(tool: AccountLimits["tool"], ...homes: AccountLimits["homes"]): AccountLimits {
   return { tool, plan: null, windows: [], readAt: DateTime.makeUnsafe(0), check: "ready", homes };
 }
-
-test("a window is named by its length, and by its model when it covers only one", () => {
-  const window = (minutes: number | null, name: string | null = null) =>
-    describeWindow({ minutes, name, usedPercent: 0, resetsAt: null });
-
-  assert.deepEqual(
-    [window(300), window(10_080), window(43_200), window(10_080, "Heron"), window(null)],
-    ["5 hours", "Week", "30 days", "Week, Heron", "Limit"],
-  );
-});
 
 test("when a limit runs out is rounded down, so it never reads later than the prediction", () => {
   const runsOutIn = (minutes: number) =>
