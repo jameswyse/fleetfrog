@@ -51,16 +51,26 @@ const CACHE_NAMES: [&str; 26] = [
 ];
 
 /// Build output with a name of its own, such as `.next-e2e` for a second Next.js build.
-const CACHE_PREFIXES: [&str; 1] = [".next-"];
+const CACHE_PREFIXES: [(&str, &str); 1] = [(".next-", ".next")];
 const CACHE_SUFFIXES: [&str; 2] = [".tsbuildinfo", ".pyc"];
+
+pub fn cache_folder_name(name: &str) -> Option<&'static str> {
+    CACHE_NAMES
+        .into_iter()
+        .find(|cache| *cache == name)
+        .or_else(|| {
+            CACHE_PREFIXES
+                .iter()
+                .find(|(prefix, _)| name.starts_with(prefix))
+                .map(|(_, cache)| *cache)
+        })
+}
 
 fn is_cache(entry: &str) -> bool {
     let trimmed = entry.strip_suffix('/').unwrap_or(entry);
     let name = trimmed.rsplit('/').next().unwrap_or(trimmed);
 
-    CACHE_NAMES.contains(&name)
-        || CACHE_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
-        || CACHE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
+    cache_folder_name(name).is_some() || CACHE_SUFFIXES.iter().any(|suffix| name.ends_with(suffix))
 }
 
 /// How many ignored entries the dashboard lists by name.

@@ -11,10 +11,12 @@ import { AppRoute, routing } from "#/app/routes.ts";
 import { testPreferences } from "../fleet/testFleet.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { ProjectLibrary } from "../projects/tabs/ProjectLibrary.ts";
+import { SessionsPage } from "../sessions/SessionsPage.ts";
 import { orchard, workshop } from "../sessions/testSessions.ts";
 import { SaveText } from "./editing/SaveText.ts";
 import { TaskTicks } from "./editing/TaskTicks.ts";
 import { LibraryPage } from "./LibraryPage.ts";
+import { OpenLibraryList } from "./OpenLibraryList.ts";
 import { testLibraryHub, type savedItem } from "./testLibrary.ts";
 
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
@@ -26,6 +28,7 @@ const PageRoute = AppRoute.subset([
   "LibraryVersion",
   "LibraryCompare",
   "Project",
+  "Session",
 ]);
 type PageRoute = typeof PageRoute.Type;
 
@@ -43,16 +46,25 @@ const Page = Html.component({
     subscriptions: ({ model }) => [
       Router.subscription(PageRoute, model, (route) => Message.ChangedRoute({ route })),
     ],
-    view: (h, route) =>
-      route._tag === "Project"
+    view: (h, route) => {
+      if (route._tag === "Session") {
+        return SessionsPage(h, { props: { owner: "tester", route, asked: null } });
+      }
+
+      return route._tag === "Project"
         ? ProjectLibrary(h, { props: { owner: "tester", route } })
-        : LibraryPage(h, { props: { owner: "tester", route } }),
+        : LibraryPage(h, { props: { owner: "tester", route } });
+    },
   })
   .pipe(
     Component.provide([
       {
         provider: OpenProjectList,
         props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
+      },
+      {
+        provider: OpenLibraryList,
+        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ route }),
       },
     ]),
   );

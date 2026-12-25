@@ -21,6 +21,7 @@ import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
+import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
@@ -55,6 +56,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const audit = yield* AuditLog;
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
+    const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
     const liveUsage = yield* LiveUsage;
 
@@ -98,6 +100,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
                   ...change,
                   failedBackup: null,
                   rejectedGithubOwners: [],
+                  githubTokenExpiries: [],
                   tailscaleFailure: null,
                   changedMachines: change.changedMachines.map((changed) => ({
                     ...changed,
@@ -196,6 +199,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
       WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
+      WatchDiskUse: ({ machineId }) => diskUse.watch(machineId).pipe(streamStorage),
+      MeasureDiskUse: ({ machineId }) => diskUse.measure(machineId),
+      StopMeasuringDiskUse: ({ machineId }) => diskUse.stop(machineId),
       DeleteMachineGroup: ({ groupId }) =>
         groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
       SetDiscoveryRoots: ({ machineId, ...change }) =>

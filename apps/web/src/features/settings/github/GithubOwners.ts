@@ -1,7 +1,9 @@
+import { DateTime } from "effect";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
+import { dateOnly } from "#/ui/dateFormats.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
@@ -34,12 +36,19 @@ function describeOwner<M>(h: Html.H<M>, { token, read, unreadable }: GithubOwner
       .children("GitHub doesn't accept this token. It may have expired or been deleted.");
   }
 
-  return read + unreadable.length === 0
-    ? "No repositories read yet"
-    : h.span.children(
-        `Reads ${countRepositories(read)} as `,
-        h.span.attr("data-personal", "").children(token.login),
-      );
+  const reads =
+    read + unreadable.length === 0
+      ? ["No repositories read yet"]
+      : [
+          `Reads ${countRepositories(read)} as `,
+          h.span.attr("data-personal", "").children(token.login),
+        ];
+
+  return h.span.children(
+    ...reads,
+    token.expiresAt !== null &&
+      ` · Token expires ${dateOnly.format(DateTime.toDate(token.expiresAt))}`,
+  );
 }
 
 function ownerRow<M>(

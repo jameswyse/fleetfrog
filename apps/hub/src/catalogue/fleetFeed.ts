@@ -145,6 +145,9 @@ export class FleetFeed extends Context.Service<
             ),
           ),
           rejectedGithubOwners: fromGithub.rejected.map(({ owner }) => owner),
+          githubTokenExpiries: fromGithub.tokenExpiries.flatMap(({ owner, expiresAt }) =>
+            expiresAt === null ? [] : [{ owner, expiresAt }],
+          ),
           tailscaleFailure: unwarnedFailure(fromTailscale),
         };
 

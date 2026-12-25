@@ -67,12 +67,15 @@ export const SandboxHandlers = SandboxRpcs.toLayer(
 
           return yield* connections[provider].store.save(
             () => ({ key }),
-            Effect.fnUntraced(function* () {
+            Effect.fnUntraced(function* (previous) {
               if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
                 return yield* new Forbidden();
               }
 
-              return yield* audit.record(audited[provider].connected, yield* dashboardActor);
+              return yield* audit.record(
+                { ...audited[provider].connected, ...(previous !== null && { replaced: true }) },
+                yield* dashboardActor,
+              );
             }),
           );
         }).pipe(rpcStorage),
