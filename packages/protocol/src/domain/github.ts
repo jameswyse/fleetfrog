@@ -32,6 +32,5 @@ export const GithubStatus = Schema.Struct({
   owners: Schema.Array(GithubOwnerStatus),
   checkedAt: Schema.NullOr(Schema.DateTimeUtc),
   failure: Schema.NullOr(Schema.String),
-  onlyOwn: Count,
 });
 export type GithubStatus = typeof GithubStatus.Type;

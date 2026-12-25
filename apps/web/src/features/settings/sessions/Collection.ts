@@ -7,10 +7,11 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { AgentIcon } from "#/ui/BrandIcon.ts";
-import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
+import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { supportedHistoryTools } from "@fleetfrog/protocol/domain/action";
 import { agentBehindHub } from "@fleetfrog/protocol/domain/agentUpdate";
@@ -27,8 +28,8 @@ class CountCollection extends Query.Service<CountCollection>()("SessionSettings/
   args: { owner: Schema.String },
   success: CollectedSessions,
   error: ClientError,
-  staleTime: "10 seconds",
-  refetchInterval: "10 seconds",
+  ...pushed,
+  reactivityKeys: () => ["sessions"],
   idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(
@@ -119,10 +120,10 @@ export const Collection = Html.component({
               "Couldn’t count the collected sessions. Retrying…",
           ),
         children: [
-          SettingsRow(h, {
-            title: "Machines and agents",
-            description: "Stopping collection keeps existing sessions.",
-          }),
+          machines.length > 0 &&
+            h.p
+              .class("px-5 py-3 text-sm text-ink-muted")
+              .children("Turning one off keeps the sessions already collected."),
           machines.length === 0
             ? h.p
                 .class("px-5 py-4 text-sm text-ink-muted")
@@ -136,12 +137,12 @@ export const Collection = Html.component({
                           .children("Add a machine"),
                       ]
                     : [
-                        "No machine has agent sessions turned on. Choose a machine in ",
+                        "Agent sessions are off on every machine. Choose one in ",
                         h.a
                           .attr("href", AppRoute.Fleet.href())
                           .class("text-accent-text hover:underline")
                           .children("Fleet"),
-                        " and turn them on in its settings.",
+                        " to turn them on in its settings.",
                       ]),
                 )
             : h.div.class("@container").children(
@@ -176,7 +177,7 @@ export const Collection = Html.component({
                           .children(
                             h.th
                               .attr("scope", "row")
-                              .class(cell + " font-medium @max-2xl:block")
+                              .class(cell + " font-semibold @max-2xl:block")
                               .children(
                                 machineLabel(machine),
                                 refusal(h, machine, fleet.hubVersion),
@@ -187,7 +188,9 @@ export const Collection = Html.component({
                                 .class(cell + " @max-2xl:grid @max-2xl:grid-cols-2 @max-2xl:gap-2")
                                 .children(
                                   h.label
-                                    .class("flex cursor-pointer items-center gap-2 @2xl:hidden")
+                                    .class(
+                                      "flex cursor-pointer items-center gap-2 self-start @2xl:hidden",
+                                    )
                                     .attr("for", collectionSwitchId(machine.id, tool))
                                     .children(AgentIcon(h, tool), agentNames[tool]),
                                   CollectionSwitch(h, {

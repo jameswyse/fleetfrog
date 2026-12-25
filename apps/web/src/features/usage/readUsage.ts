@@ -2,6 +2,7 @@ import { DateTime, Effect, Schema } from "effect";
 import { Command, Component, Query } from "effect/ui";
 
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
@@ -16,9 +17,8 @@ export class ReadUsage extends Query.Service<ReadUsage>()("web/ReadUsage", {
   },
   success: UsagePeriod,
   error: ClientError,
-  staleTime: 0,
-  refetchInterval: (result) =>
-    result._tag === "Success" && result.value.uncounted > 0 ? "10 seconds" : "1 minute",
+  ...pushed,
+  reactivityKeys: () => ["sessions"],
 }) {
   static readonly layer = this.toLayer(
     Effect.flatMap(OwnerClient, (api) =>

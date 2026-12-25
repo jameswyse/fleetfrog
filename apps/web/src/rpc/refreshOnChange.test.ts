@@ -1,4 +1,4 @@
-import { Deferred, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
+import { Deferred, type Duration, Effect, Layer, Option, Queue, Schema, Stream } from "effect";
 import { AsyncResult, Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { Query } from "effect/ui";
@@ -84,18 +84,19 @@ const setup = Effect.gen(function* () {
     values: [["saves"]],
   }).pipe(Effect.andThen(Queue.take(told)));
 
-  const nextFetch = TestClock.adjust("1 second").pipe(
-    Effect.andThen(Queue.poll(fetches)),
-    Effect.repeat({ until: Option.isSome, times: 2 }),
-    Effect.flatMap(Effect.fromOption),
-  );
+  const nextFetch = (step: Duration.Input) =>
+    TestClock.adjust(step).pipe(
+      Effect.andThen(Queue.poll(fetches)),
+      Effect.repeat({ until: Option.isSome, times: 2 }),
+      Effect.flatMap(Effect.fromOption),
+    );
 
   const load = Effect.fnUntraced(function* (value: number) {
-    yield* Deferred.succeed(yield* nextFetch, value);
+    yield* Deferred.succeed(yield* nextFetch("1 second"), value);
     assert.equal(yield* Queue.take(shown), value);
   });
 
-  return { tell, load, fetches, shown, visibility };
+  return { tell, load, nextFetch, fetches, shown, visibility };
 });
 
 test(
@@ -167,3 +168,30 @@ test(
     }),
   ),
 );
+
+for (const { answered, rest } of [
+  { answered: "50 millis", rest: "1 second" },
+  { answered: "3 seconds", rest: "3 seconds" },
+] as const) {
+  test(
+    `after a refresh that the hub answers in ${answered}, the page rests for ${rest}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { tell, load, nextFetch, fetches, shown } = yield* setup;
+        yield* load(1);
+        yield* tell;
+        const refresh = yield* nextFetch("50 millis");
+        yield* TestClock.adjust(answered);
+        yield* Deferred.succeed(refresh, 2);
+        assert.equal(yield* Queue.take(shown), 2);
+        yield* TestClock.adjust("50 millis");
+
+        yield* tell;
+        yield* TestClock.adjust(rest);
+        assert.equal(yield* Queue.size(fetches), 0);
+        yield* Deferred.succeed(yield* nextFetch("50 millis"), 3);
+        assert.equal(yield* Queue.take(shown), 3);
+      }),
+    ),
+  );
+}
