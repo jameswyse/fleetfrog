@@ -256,7 +256,7 @@ const listSessions = Effect.fnUntraced(function* (
     const found = yield* selectSessions(reader, {
       columns: sql`s.*`,
       sessions: withEditTimes(sql, page),
-      from: sql``,
+      from: sql`where ${readableBy(sql, reader, "s")}`,
       order: newestFirst(sql, order),
       most,
       counted,

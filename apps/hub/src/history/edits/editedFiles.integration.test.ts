@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
 import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
@@ -293,6 +294,46 @@ test(
       assert.equal(yield* counted(client, inOtherCopy), 0);
       assert.deepEqual(yield* inside, [null]);
       assert.deepEqual(yield* listed(client, { edited: `${secondPond}/src/crate.ts` }), [session]);
+    }),
+  ),
+);
+
+test(
+  "another account's session with the same ID stays out of a file's sessions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record, database } = yield* orchard;
+      const { session } = yield* record({ work: [edited(1, `${clone}/src/basket.ts`)] });
+
+      yield* Effect.gen(function* () {
+        const sql = yield* SqlClient.SqlClient;
+        const other = randomUUID();
+        yield* sql`insert into users(id,email,display_name,role,created_at)
+          values (${other},'other@example.test','Other','member',${minute(0)})`;
+        yield* sql`insert into history_sessions ${sql.insert({
+          owner: other,
+          session,
+          machine: randomUUID(),
+          chain: "a".repeat(64),
+          events: 3,
+          target: 3,
+          started_at: minute(0),
+          active_at: minute(0),
+          folder: pond,
+        })}`;
+      }).pipe(Effect.provide(database));
+
+      for (const order of ["edited", "active", "started"] as const) {
+        const { sessions } = yield* client("Sessions", { edited: "basket.ts", order });
+
+        assert.deepEqual(
+          sessions.map((one) => [one.session, one.folder]),
+          [[session, clone]],
+        );
+      }
+
+      assert.equal(yield* counted(client, { edited: "basket.ts" }), 1);
+      assert.equal((yield* client("EditedFiles", { session })).files.length, 1);
     }),
   ),
 );
