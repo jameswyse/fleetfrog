@@ -457,7 +457,7 @@ export const LibraryOverview = Html.component({
             ? h.div
                 .key("grid")
                 .attr("aria-busy", items.waiting ? "true" : undefined)
-                .class("space-y-5")
+                .class("@container space-y-5")
                 .children(listed)
             : h.section
                 .key("list")
