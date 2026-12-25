@@ -14,7 +14,8 @@ import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { Now } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
-import { AccountLimits, creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
+import { AccountLimits, creditsAndResetsAt, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
+import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
 import { Gauge } from "../fleet/Gauge.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -25,9 +26,7 @@ import {
   describeReset,
   describeRunOut,
   describeSpending,
-  describeWindow,
   outcomeFor,
-  paceWhenRead,
   refreshOutcomes,
   tellApart,
 } from "./limitsView.ts";
@@ -98,7 +97,7 @@ function WindowFact<M>(
   return h.li.class("min-w-0 space-y-1").children(
     FactHeading(
       h,
-      describeWindow(window),
+      limitWindowName(window),
       over ? null : `${wholePercent.format(window.usedPercent / 100)} used`,
       { problem },
     ),

@@ -364,9 +364,15 @@ export class OidcSignIn extends Context.Service<
 
                 const token = admin === null ? yield* sessions.start(user.id) : null;
 
+                const since = latest.signedInSinceProviderChange ?? [];
+
+                const confirmed = since.includes(user.id)
+                  ? latest
+                  : { ...latest, signedInSinceProviderChange: [...since, user.id] };
+
                 return [
                   { token, redirect: started.redirect },
-                  activating ? { ...latest, provider: true } : latest,
+                  activating ? { ...confirmed, provider: true } : confirmed,
                 ] as const;
               }),
             );

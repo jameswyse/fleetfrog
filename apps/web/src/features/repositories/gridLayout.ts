@@ -10,7 +10,6 @@ import {
   RepositorySort,
 } from "@fleetfrog/protocol/domain/repositoryLayout";
 
-import { repositoryMatches } from "./checkoutSummary.ts";
 import {
   deleteGroup,
   dropRepository,
@@ -18,6 +17,7 @@ import {
   setCollapsed,
   setPinned,
 } from "./layoutChanges.ts";
+import { repositoryMatches } from "./repositoryFilter.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 import { arrangeRepositories } from "./repositoryLayout.ts";
 import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";

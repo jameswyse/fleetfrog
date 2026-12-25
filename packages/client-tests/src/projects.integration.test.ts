@@ -212,7 +212,7 @@ test(
 
       const lookup = mcp.callTool({
         tool: locate,
-        arguments: { machineId, path },
+        arguments: { machine: machineId, path },
       });
 
       assert.match((yield* lookup).structuredContent, {
@@ -289,8 +289,12 @@ test(
           .pipe(Effect.map(({ structuredContent }) => structuredContent));
 
       assert.deepEqual(yield* read({ machineId: crypto.randomUUID() }), { machines: [] });
-      assert.match(yield* read({ machineId }), { machines: [{ machineId }] });
-      assert.match(yield* read({}), {
+      assert.match(yield* read({ machineId }), {
+        machines: [{ machineId, hostname: /./, usage: { disks, loadAverage: [1, 1, 1] } }],
+      });
+
+      const compared = yield* read({});
+      assert.match(compared, {
         machines: [
           {
             machineId,
@@ -299,6 +303,7 @@ test(
           },
         ],
       });
+      assert.notContains(JSON.stringify(compared), "hostname");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -396,6 +401,9 @@ test(
           copy("orchard", "orchard-tree", {
             worktree: { _tag: "Linked", mainPath: "/work/orchard" },
             git: { stashes: { items: [], total: 1 } },
+          }),
+          copy("orchard", "bare-tree", {
+            worktree: { _tag: "Linked", mainPath: "/work/orchard.git" },
           }),
           copy("orchard", "old-orchard", {
             placement: { _tag: "Archive", originalPath: null, archivedAt: null },
@@ -525,9 +533,9 @@ test(
           },
           orchard,
         ],
-        clean: 4,
+        clean: 5,
       });
-      assert.match(yield* ask({ machineId }), { clean: 4 });
+      assert.match(yield* ask({ machineId }), { clean: 5 });
       assert.deepEqual(yield* ask({ machineId: crypto.randomUUID() }), {
         repositories: [],
         clean: 0,
@@ -544,9 +552,42 @@ test(
         purpose: "",
       });
 
+      const mcp = yield* connect(env);
+      const tools = yield* mcp.listTools();
+
+      const linksFrom = Effect.fnUntraced(function* (name: string, args: Schema.JsonObject) {
+        const tool = tools.find((item) => item.name === name);
+        assert(tool);
+
+        const { structuredContent } = yield* mcp.callTool({ tool, arguments: args });
+
+        return structuredContent;
+      });
+
+      const mainClones = {
+        copies: [
+          { path: "/work/bare-tree" },
+          { path: "/work/orchard" },
+          { path: "/work/old-orchard" },
+        ],
+        worktrees: 1,
+      };
+
+      const remote = "https://example.test/orchard.git";
+      assert.match(yield* linksFrom("read", { project: projectId }), { links: [mainClones] });
+      assert.match(yield* linksFrom("locate", { remote }), { matches: [{ links: [mainClones] }] });
+
+      const everyCopy = { copies: [{}, {}, { path: "/work/orchard-tree" }, {}] };
+      assert.match(yield* linksFrom("read", { project: projectId, worktrees: true }), {
+        links: [everyCopy],
+      });
+      assert.match(yield* linksFrom("locate", { path: "/work/orchard-tree/src" }), {
+        matches: [{ links: [{ copies: [{ path: "/work/orchard-tree" }] }] }],
+      });
+
       const limited = yield* askWith((yield* grant(owner, "read", [projectId])).env);
       const seen = yield* limited({});
-      assert.match(seen, { repositories: [orchard], clean: 1 });
+      assert.match(seen, { repositories: [orchard], clean: 2 });
       assert.notContains(JSON.stringify(seen), "cellar");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
@@ -701,7 +742,7 @@ test(
           [
             cliPath,
             "rename",
-            "--project-id",
+            "--project",
             crypto.randomUUID(),
             "--name",
             "Orchard",
@@ -754,7 +795,7 @@ test(
       const created = yield* spawner.string(
         ChildProcess.make(
           process.execPath,
-          [cliPath, "create", "--project-id", projectId, "--name", "Orchard"],
+          [cliPath, "create", "--project", projectId, "--name", "Orchard"],
           { env },
         ),
       );
@@ -762,7 +803,7 @@ test(
       assert.match(JSON.parse(created), { revision: 1 });
 
       const project = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "read", "--project-id", projectId], { env }),
+        ChildProcess.make(process.execPath, [cliPath, "read", "--project", projectId], { env }),
       );
 
       assert.match(JSON.parse(project), { projectId, name: "Orchard", references: [] });
@@ -782,7 +823,7 @@ test(
           [
             cliPath,
             "add-reference",
-            "--project-id",
+            "--project",
             projectId,
             "--link-id",
             linkId,

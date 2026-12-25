@@ -293,6 +293,11 @@ test(
 
       const read = yield* call("history-session", { session: key.session, from: 2 });
       assert.match(reply(read), { link: `${link}?at=2&numbering=1&offset=0` });
+
+      const asked = yield* call("history-timeline", { session: key.session, prompt: 1 });
+      assert.match(reply(asked), {
+        prompt: { link: `${link}?view=timeline&at=1&numbering=1` },
+      });
     }),
   ),
 );
@@ -494,7 +499,7 @@ test(
   "a wrong argument is named with what it accepts, without repeating it",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, key } = yield* recorded;
+      const { reader, key, project } = yield* recorded;
       const { call } = yield* connect(reader.env);
 
       const refusal = Effect.fnUntraced(function* (name: string, args: Schema.JsonObject) {
@@ -540,8 +545,29 @@ test(
       const twice = yield* refusal("history-activity", { by: "program", split: "program" });
       assert.match(twice, /split to differ from by/);
 
-      assert.match(yield* refusal("read", { projectId: "private" }), /projectId: .*UUID/);
-      assert.match(yield* refusal("read", {}), /projectId: Required/);
+      assert.match(yield* refusal("read", { projectId: "private" }), /project: .*UUID/);
+      assert.match(yield* refusal("read", {}), /project: Required/);
+
+      const both = { project, projectId: project };
+      assert.match(yield* refusal("read", both), /projectId: Not an argument here/);
+
+      for (const time of ["2026-02-30T10:00:00.000Z", "2026-13-01T10:00:00.000Z"]) {
+        const before = `${time}/${randomUUID()}`;
+        const match = `${before}/1`;
+
+        for (const [tool, args] of [
+          ["history-sessions", { before }],
+          ["history-search", { text: "pond", before: match }],
+          ["history-failures", { before: match }],
+        ] as const) {
+          const refused = yield* refusal(tool, args);
+          assert.match(refused, /before: .*previous page/);
+          assert.notContains(refused, time);
+        }
+      }
+
+      const undated = { before: `/${randomUUID()}/1` };
+      assert.match(yield* refusal("history-failures", undated), /before: .*previous page/);
       assert.match(yield* refusal("locate", { remote: "acme/shop" }), /remote: .*github\.com/);
       assert.match(yield* refusal("history-search", { text: "ab", limit: 51 }), /text: .*limit: /);
       assert.notContains(yield* refusal("read", { projectId: "private" }), "private");
@@ -623,7 +649,7 @@ test(
       const timeline = yield* reading.call("history-timeline", { session: key.session });
       assert(!timeline.isError);
       assert.contains(JSON.stringify(timeline), `/sessions/${key.session}?view=timeline&at=`);
-      assert.notContains(JSON.stringify(timeline), question);
+      assert.match(reply(timeline), { prompts: [{ text: question }] });
 
       const open = reading.call("history-session", { session: key.session });
       assert(!(yield* open).isError);
@@ -654,10 +680,12 @@ test(
         "fleetfrog-cli",
         "confirmed",
         "problem",
+        "prompt",
         "person",
         "at",
         "from",
         "to",
+        "version",
       ]);
 
       const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);

@@ -44,9 +44,14 @@ const backupFields = {
   folder: "folder",
   accessKeyId: "access key ID",
   secretAccessKey: "secret access key",
+  every: "frequency",
   hour: "time",
   timeZone: "time zone",
-  keep: "number to keep",
+  keep: "latest number to keep",
+  keepDaily: "daily number to keep",
+  keepWeekly: "weekly number to keep",
+  keepMonthly: "monthly number to keep",
+  keepYearly: "yearly number to keep",
 } satisfies Record<BackupField, string>;
 
 const signInMethods = {
@@ -123,18 +128,45 @@ function describeAccountChange({
   return others.length === 0 ? assigned : `${assigned} and changed their ${list.format(others)}`;
 }
 
-function describeItemChange({ name, previousName, projectsChanged }: OwnerDetail) {
+function describeItemChange({ name, previousName, projectsChanged, folder, pinned }: OwnerDetail) {
   if (name === undefined) {
     return "Changed a Library item";
   }
 
-  if (previousName === undefined) {
-    return `Changed the project of “${name}”`;
+  const changes: Array<{ readonly first: string; readonly further: string }> = [];
+
+  if (projectsChanged) {
+    changes.push({ first: `Changed the project of “${name}”`, further: "changed its project" });
   }
 
-  const renamed = `Renamed “${previousName}” to “${name}” in the Library`;
+  if (folder !== undefined) {
+    const where = folder === null ? "out of its folder" : `to the folder “${folder}”`;
+    changes.push({
+      first: `Moved “${name}” ${where} in the Library`,
+      further: `moved it ${where}`,
+    });
+  }
 
-  return projectsChanged ? `${renamed} and changed its project` : renamed;
+  if (pinned !== undefined) {
+    const verb = pinned ? "pinned" : "unpinned";
+    changes.push({
+      first: `${pinned ? "Pinned" : "Unpinned"} “${name}” in the Library`,
+      further: `${verb} it`,
+    });
+  }
+
+  if (previousName !== undefined) {
+    return list.format([
+      `Renamed “${previousName}” to “${name}” in the Library`,
+      ...changes.map(({ further }) => further),
+    ]);
+  }
+
+  const [start, ...rest] = changes;
+
+  return start === undefined
+    ? "Changed a Library item"
+    : list.format([start.first, ...rest.map(({ further }) => further)]);
 }
 
 function describeClientChange({ name, previousName, projectsChanged, sessionAccess }: OwnerDetail) {
@@ -226,6 +258,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     ExeDevDisconnected: () => "Disconnected exe.dev",
     FlyConnected: () => "Connected Fly.io",
     FlyDisconnected: () => "Disconnected Fly.io",
+    TailscaleConnected: () => "Connected Tailscale",
+    TailscaleDisconnected: () => "Disconnected Tailscale",
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`

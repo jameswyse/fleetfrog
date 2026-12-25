@@ -11,6 +11,8 @@ export const HistoryTool = Schema.Literals([
   "grok-build",
   "pi",
   "opencode",
+  "kimi-code",
+  "antigravity",
 ]);
 export type HistoryTool = typeof HistoryTool.Type;
 
@@ -110,18 +112,32 @@ export const ProjectId = uuid;
 
 const fromPreviousPage = { expected: "the before value from the previous page" };
 
-const sessionCursor = Schema.String.check(
-  Schema.isPattern(
-    /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
-    fromPreviousPage,
-  ),
+function startsWithRealTime(value: string) {
+  const [time = ""] = value.split("/");
+  const at = Date.parse(time);
+
+  return (
+    time === "" ||
+    (!time.startsWith("0000") && !Number.isNaN(at) && new Date(at).toISOString() === time)
+  );
+}
+
+const cursor = (pattern: RegExp) =>
+  Schema.String.check(
+    Schema.isPattern(pattern, fromPreviousPage),
+    Schema.makeFilter(startsWithRealTime, fromPreviousPage),
+  );
+
+const sessionCursor = cursor(
+  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/,
 );
 
-export const matchCursor = Schema.String.check(
-  Schema.isPattern(
-    /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
-    fromPreviousPage,
-  ),
+export const matchCursor = cursor(
+  /^(?:\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z)?\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/\d{1,10}$/,
+);
+
+export const datedMatchCursor = matchCursor.check(
+  Schema.makeFilter((value) => !value.startsWith("/"), fromPreviousPage),
 );
 
 export const ordinal = Count.check(Schema.isLessThanOrEqualTo(2147483647));
@@ -409,6 +425,16 @@ export const EventMoves = Schema.Array(
 );
 export type EventMoves = typeof EventMoves.Type;
 
+export const PromptSender = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    app: Schema.String,
+    session: Schema.NullOr(Schema.Struct({ session: SessionId, title, tool: HistoryTool })),
+  }),
+  Schema.Struct({ kind: Schema.Literal("app"), app: Schema.String }),
+]);
+export type PromptSender = typeof PromptSender.Type;
+
 export const SessionOutline = Schema.Struct({
   session: Schema.Struct({
     ...SessionPage.fields.session.fields,
@@ -420,7 +446,13 @@ export const SessionOutline = Schema.Struct({
   tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
   cost: Schema.NullOr(SessionCost),
   prompts: Schema.Array(
-    Schema.Struct({ ordinal, at: common.at, fromAgent: Schema.Boolean, text: Schema.String }),
+    Schema.Struct({
+      ordinal,
+      at: common.at,
+      fromAgent: Schema.Boolean,
+      sender: Schema.optionalKey(PromptSender),
+      text: Schema.String,
+    }),
   ),
   started: Schema.Array(
     Schema.Struct({
@@ -508,10 +540,10 @@ export const StartedTotals = Schema.Array(
     title,
     tool: HistoryTool,
     machine: Schema.String,
+    startedBy: Schema.NullOr(SessionId),
     startedAt: common.at,
     activeAt: common.at,
-    started: Count,
-    startedTools: Schema.Array(HistoryTool),
+    working: Schema.NullOr(Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String }))),
     cost: Schema.NullOr(SessionCost),
   }),
 );
@@ -529,6 +561,7 @@ export const SessionTimeline = Schema.Struct({
   prompts: Schema.Array(
     Schema.Struct({
       ordinal,
+      text: Schema.optionalKey(Schema.NullOr(Schema.String)),
       startedAt: common.at,
       duration: Schema.NullOr(Count),
       ...spent,
@@ -593,11 +626,13 @@ export const TimelineRun = Schema.Struct({
   parent: Schema.NullOr(Count),
   title,
   cost: Schema.NullOr(SessionCost),
+  ownCost: Schema.optionalKey(Schema.NullOr(SessionCost)),
   steps: Schema.Array(Schema.Union([ReplyStep, ToolStep, CompactionStep])),
 });
 export type TimelineRun = typeof TimelineRun.Type;
 
 export const PromptSteps = Schema.Struct({
+  numbering,
   startedAt: common.at,
   runs: Schema.NonEmptyArray(TimelineRun),
 });

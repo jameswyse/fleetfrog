@@ -40,7 +40,7 @@ A token can read but not change anything. To let an agent record decisions, repo
 | `fleetfrog-cli --help`                  | Every command                       |
 | `fleetfrog-cli history-sessions --help` | Every option of one command         |
 
-Results are JSON, so you can pass them to a tool such as `jq`. Only `guide` and `--help` print text. If a command fails, it exits with code 1 and says why on standard error.
+Results are JSON, so you can pass them to a tool such as `jq`. Only `guide` and `--help` print text. Some answers leave out detail to stay short: `read --worktrees` and `locate --worktrees` list linked worktrees, `machines --machine` gives every reading of one machine, and `library-read --only details` lists every file. If a command fails, it exits with code 1 and says why on standard error.
 
 ## Projects
 
@@ -53,8 +53,8 @@ fleetfrog-cli locate --remote "$(git config --get remote.origin.url)"
 Read one project's records, main problems and repos, or all of its problems, using the project's ID:
 
 ```sh
-fleetfrog-cli read --project-id "$project"
-fleetfrog-cli problems --project-id "$project"
+fleetfrog-cli read --project "$project"
+fleetfrog-cli problems --project "$project"
 ```
 
 ## Sessions and usage
@@ -66,6 +66,7 @@ fleetfrog-cli history-sessions --text 'connector clearance' --from 2026-12-01
 fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 fleetfrog-cli history-session --session "$session"
 fleetfrog-cli history-timeline --session "$session"
+fleetfrog-cli history-timeline --session "$session" --prompt 12
 fleetfrog-cli history-usage --by model
 fleetfrog-cli history-activity --by program --split week
 fleetfrog-cli history-failures --text 'git push' --from 2026-12-01
@@ -74,7 +75,7 @@ fleetfrog-cli plan-limits
 
 `history-sessions` finds sessions, and `history-search` finds each match inside one. Lists come back a page at a time. To get the next page, pass the `before` or `after` value from the last one. If an answer includes `searchedTo`, older sessions haven't been searched yet, so pass `before` to keep looking, even if the page is empty.
 
-`history-activity` counts failed, denied and repeated calls. Add `--count turns` to see how turns ended and how often conversations compact. `history-failures` lists the failed calls with what they returned. These reports use the days of your computer's time zone, or of `--time-zone`.
+`history-activity` counts failed, denied and repeated calls. Add `--count turns` to see how turns ended and how often conversations compact. `history-failures` counts why calls failed, such as a missing command or a refused permission, and lists them with what they returned. These reports use the days of your computer's time zone, or of `--time-zone`.
 
 ## Library
 

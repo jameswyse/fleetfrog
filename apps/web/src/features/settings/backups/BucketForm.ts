@@ -10,7 +10,22 @@ import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Select } from "#/ui/Select.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { TextField } from "#/ui/TextField.ts";
-import { BackupInput, backupsKept, BackupSummary } from "@fleetfrog/protocol/domain/backup";
+import {
+  BackupFrequency,
+  BackupInput,
+  BackupRetention,
+  backupsKept,
+  BackupSummary,
+  weekdays,
+} from "@fleetfrog/protocol/domain/backup";
+import { Count } from "@fleetfrog/protocol/domain/count";
+
+import { describeRetention } from "./describeRetention.ts";
+
+type Period = keyof typeof backupsKept;
+
+const outsideRange = (period: Period) =>
+  `Enter ${backupsKept[period].minimum} to ${backupsKept[period].maximum}.`;
 
 const problems = {
   endpoint: "Enter an address such as https://s3.example.com, with nothing after the host or port.",
@@ -20,11 +35,17 @@ const problems = {
     "Use letters, numbers, dots, dashes and underscores, with a slash between folders and none at the start or end.",
   accessKeyId: "Enter the access key ID.",
   secretAccessKey: "Enter the secret access key.",
-  keep: `Enter a whole number from ${backupsKept.fewest} to ${backupsKept.most}.`,
+  keep: outsideRange("keep"),
+  keepDaily: outsideRange("keepDaily"),
+  keepWeekly: outsideRange("keepWeekly"),
+  keepMonthly: outsideRange("keepMonthly"),
+  keepYearly: outsideRange("keepYearly"),
 } as const;
 
 const Typed = Schema.Literals(Struct.keys(problems));
 type Typed = typeof Typed.Type;
+
+const Changed = Schema.Literals([...Typed.literals, "every"]);
 
 const refs = {
   endpoint: Html.ref("Endpoint", "input"),
@@ -34,6 +55,10 @@ const refs = {
   accessKeyId: Html.ref("AccessKeyId", "input"),
   secretAccessKey: Html.ref("SecretAccessKey", "input"),
   keep: Html.ref("Keep", "input"),
+  keepDaily: Html.ref("KeepDaily", "input"),
+  keepWeekly: Html.ref("KeepWeekly", "input"),
+  keepMonthly: Html.ref("KeepMonthly", "input"),
+  keepYearly: Html.ref("KeepYearly", "input"),
 };
 
 const saveButton = Html.ref("SaveBackups", "button");
@@ -46,7 +71,7 @@ const Settings = Schema.Struct({
 const Events = UiSchema.TaggedEnum({ Done: {} });
 
 const Message = UiSchema.TaggedEnum({
-  Typed: { field: Typed, value: Schema.String },
+  Typed: { field: Changed, value: Schema.String },
   Refused: { fields: Schema.NonEmptyArray(Typed) },
   Submitted: { settings: Settings },
   Finished: { state: SaveState },
@@ -59,22 +84,52 @@ const hours = Array.makeBy(24, (hour) => ({
   label: timeOfDay.format(new Date(2026, 0, 1, hour)),
 }));
 
+const frequencies = [
+  { every: "6 hours", label: "Every 6 hours" },
+  { every: "12 hours", label: "Every 12 hours" },
+  { every: "day", label: "Every day" },
+  ...weekdays.map((every) => ({ every, label: `Every ${every}` })),
+] as const;
+
+const periods = [
+  { period: "keep", label: "Latest" },
+  { period: "keepDaily", label: "Daily" },
+  { period: "keepWeekly", label: "Weekly" },
+  { period: "keepMonthly", label: "Monthly" },
+  { period: "keepYearly", label: "Yearly" },
+] as const;
+
 const initial = {
   endpoint: "",
   region: "us-east-1",
   bucket: "",
   folder: null,
   accessKeyId: "",
+  every: "day",
   hour: 3,
-  keep: 7,
+  keep: 3,
+  keepDaily: 7,
+  keepWeekly: 4,
+  keepMonthly: 6,
+  keepYearly: 0,
 };
 
 const accepts = (field: Typed, value: unknown) =>
   Option.isSome(Schema.decodeUnknownOption(BackupInput.fields[field])(value));
 
+const PlannedBackups = Schema.Struct({ every: BackupFrequency, ...BackupRetention.fields });
+
 function scheduleZone(saved: BackupSummary | null) {
   return saved?.timeZone ?? new Intl.DateTimeFormat().resolvedOptions().timeZone;
 }
+
+const numberTyped = (typed: string | undefined, saved: number) => {
+  if (typed === undefined) {
+    return saved;
+  }
+
+  return typed.trim() === "" ? Number.NaN : Number(typed);
+};
 
 function submit({ fields }: Html.SubmitPayload, saved: BackupSummary | null) {
   const secret = fields.secretAccessKey ?? "";
@@ -87,12 +142,17 @@ function submit({ fields }: Html.SubmitPayload, saved: BackupSummary | null) {
     accessKeyId: fields.accessKeyId ?? current.accessKeyId,
     folder: (fields.folder ?? current.folder)?.trim() || null,
     secretAccessKey: secret === "" && saved !== null ? null : secret,
+    every: fields.every ?? current.every,
     hour: Number(fields.hour ?? current.hour),
     timeZone: scheduleZone(saved),
-    keep: Number(fields.keep ?? current.keep),
+    keep: numberTyped(fields.keep, current.keep),
+    keepDaily: numberTyped(fields.keepDaily, current.keepDaily),
+    keepWeekly: numberTyped(fields.keepWeekly, current.keepWeekly),
+    keepMonthly: numberTyped(fields.keepMonthly, current.keepMonthly),
+    keepYearly: numberTyped(fields.keepYearly, current.keepYearly),
   };
 
-  const decoded = Schema.decodeOption(BackupInput)(input);
+  const decoded = Schema.decodeUnknownOption(BackupInput)(input);
 
   if (Option.isSome(decoded)) {
     const { secretAccessKey, ...settings } = decoded.value;
@@ -150,9 +210,10 @@ export const BucketForm = Html.component({
   props: Schema.Struct({
     saved: Schema.NullOr(BackupSummary),
     part: Schema.Literals(["All", "Bucket", "Schedule"]),
+    lastBytes: Schema.NullOr(Count),
   }),
   model: Schema.Struct({
-    draft: Schema.Record(Typed, Schema.optionalKey(Schema.String)),
+    draft: Schema.Record(Changed, Schema.optionalKey(Schema.String)),
     refused: Schema.Array(Typed),
     state: SaveState,
     saves: Schema.Int,
@@ -205,6 +266,15 @@ export const BucketForm = Html.component({
         value: draft[field] ?? String(current[field] ?? ""),
         onUpdate: (value: string) => Message.Typed({ field, value }),
         error: error(field),
+      });
+
+      const every = draft.every ?? current.every;
+
+      const planned = Schema.decodeUnknownOption(PlannedBackups)({
+        every,
+        ...Object.fromEntries(
+          periods.map(({ period }) => [period, numberTyped(draft[period], current[period])]),
+        ),
       });
 
       const bucketFields = h.div.class("space-y-4").children(
@@ -272,45 +342,82 @@ export const BucketForm = Html.component({
             SettingsSection(h, {
               title: "Schedule",
               children: [
-                h.div.class("grid grid-cols-1 gap-4 px-5 py-4 max-xs:px-3 sm:grid-cols-2").children(
-                  h.div.class("space-y-1.5").children(
-                    h.label
-                      .attr("for", "backup-hour")
-                      .class("block text-sm font-medium")
-                      .children("Every day at"),
-                    Select(h, {
-                      tone: "soft",
-                      element: h.select.key(String(current.hour)).attrs({
-                        id: "backup-hour",
-                        name: "hour",
-                        "aria-describedby": "backup-hour-zone",
+                h.div.class("space-y-4 px-5 py-4 max-xs:px-3").children(
+                  h.div.class("grid grid-cols-1 gap-4 sm:grid-cols-2").children(
+                    h.div.class("space-y-1.5").children(
+                      h.label
+                        .attr("for", "backup-every")
+                        .class("block text-sm font-medium")
+                        .children("Back up"),
+                      Select(h, {
+                        tone: "soft",
+                        element: h.select
+                          .key(current.every)
+                          .attrs({ id: "backup-every", name: "every" })
+                          .on("change", ({ value }) => Message.Typed({ field: "every", value })),
+                        children: frequencies.map(({ every: value, label }) =>
+                          h.option
+                            .key(value)
+                            .attrs({ value, selected: value === every ? "" : undefined })
+                            .children(label),
+                        ),
                       }),
-                      children: hours.map(({ hour, label }) =>
-                        h.option
-                          .key(String(hour))
-                          .attrs({
-                            value: String(hour),
-                            selected: hour === current.hour ? "" : undefined,
-                          })
-                          .children(label),
-                      ),
-                    }),
-                    h.p
-                      .attr("id", "backup-hour-zone")
-                      .class("text-sm text-ink-muted max-xs:wrap-break-word")
-                      .children(`${scheduleZone(saved).replaceAll("_", " ")} time`),
+                    ),
+                    h.div.class("space-y-1.5").children(
+                      h.label
+                        .attr("for", "backup-hour")
+                        .class("block text-sm font-medium")
+                        .children("Time"),
+                      Select(h, {
+                        tone: "soft",
+                        element: h.select.key(String(current.hour)).attrs({
+                          id: "backup-hour",
+                          name: "hour",
+                          "aria-describedby": "backup-hour-zone",
+                        }),
+                        children: hours.map(({ hour, label }) =>
+                          h.option
+                            .key(String(hour))
+                            .attrs({
+                              value: String(hour),
+                              selected: hour === current.hour ? "" : undefined,
+                            })
+                            .children(label),
+                        ),
+                      }),
+                      h.p
+                        .attr("id", "backup-hour-zone")
+                        .class("text-sm text-ink-muted max-xs:wrap-break-word")
+                        .children(`${scheduleZone(saved).replaceAll("_", " ")} time`),
+                    ),
                   ),
-                  TextField(h, {
-                    ...text("keep"),
-                    label: "Backups to keep",
-                    element: input("keep").attrs({
-                      type: "number",
-                      inputmode: "numeric",
-                      min: String(backupsKept.fewest),
-                      max: String(backupsKept.most),
-                    }),
-                    hint: "Each new backup deletes this hub's oldest ones above this number.",
-                  }),
+                  h.fieldset
+                    .attr("aria-describedby", "backups-kept")
+                    .class("min-w-0")
+                    .children(
+                      h.legend.class("text-sm font-medium").children("Backups to keep"),
+                      h.div.class("mt-1.5 grid grid-cols-3 gap-3 sm:grid-cols-5").children(
+                        periods.map(({ period, label }) =>
+                          TextField(h, {
+                            ...text(period),
+                            label,
+                            element: input(period).attrs({
+                              type: "number",
+                              inputmode: "numeric",
+                              min: String(backupsKept[period].minimum),
+                              max: String(backupsKept[period].maximum),
+                            }),
+                          }),
+                        ),
+                      ),
+                      h.p
+                        .attr("id", "backups-kept")
+                        .class("mt-3 min-h-10 text-sm text-ink-muted sm:min-h-5")
+                        .children(
+                          Option.isSome(planned) &&
+                            describeRetention(planned.value, h.props.lastBytes),
+                        ),
+                    ),
                 ),
               ],
             }),

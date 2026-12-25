@@ -1,7 +1,7 @@
 import { DateTime } from "effect";
 import { assert, test } from "ubqtest";
 
-import { listPrompts, promptDays } from "./promptDays.ts";
+import { listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
 
 import type { PromptTotals } from "@fleetfrog/protocol/domain/history";
 
@@ -101,4 +101,14 @@ test("work before the first prompt doesn't change how the prompts are grouped", 
   ]);
   assert.deepEqual(grouped(31, [opening]), grouped(31, null));
   assert.equal(grouped(30, [opening]).length, 1);
+});
+
+test("the reader's own prompts leave out those an app sent on a schedule", () => {
+  const scheduled = { ...sent(2, "person"), sender: { kind: "app", app: "T3 Code" } as const };
+
+  const own = (prompts: ReadonlyArray<ReturnType<typeof sent>>) =>
+    ownPrompts(listPrompts({ prompts, started: [] }, null)).map(({ ordinal }) => ordinal);
+
+  assert.deepEqual(own([sent(1, "person"), scheduled, sent(3, "person")]), [1, 3]);
+  assert.deepEqual(own([sent(1, "person"), sent(3, "person")]), []);
 });

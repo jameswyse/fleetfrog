@@ -567,7 +567,7 @@ test(
 );
 
 test(
-  "a top session includes the usage of its subagents, unless the reader can't see it",
+  "a top session includes the usage of its subagents and says how much it was, unless the reader can't see it",
   liveEffect(() =>
     Effect.gen(function* () {
       const { spend, top } = yield* spentSessions;
@@ -583,9 +583,13 @@ test(
       const everyone = yield* top();
       const limited = yield* top([project]);
 
-      assert.match(everyone.tokens, [{ session: hidden, tokens: 3211 }]);
+      assert.match(everyone.tokens, [
+        { session: hidden, tokens: 3211, subagents: { sessions: 3, tokens: 3210, cost: null } },
+      ]);
       assert.equal(everyone.tokens.length, 1);
-      assert.match(limited.tokens, [{ session: main, project, tokens: 3210 }]);
+      assert.match(limited.tokens, [
+        { session: main, project, tokens: 3210, subagents: { sessions: 2, tokens: 3200 } },
+      ]);
       assert.equal(limited.tokens.length, 1);
     }).pipe(Effect.provide(TestDatabase)),
   ),
@@ -612,8 +616,11 @@ test(
         ["all", 71],
         [[project], 31],
       ] as const) {
-        const ranked = (yield* top(projects)).cost.find(({ session }) => session === main);
-        assert.deepEqual(ranked?.wholeCost, { known, complete: true });
+        const { subagents = [] } = yield* top(projects);
+        assert.match(subagents, [
+          { session: main, wholeCost: { known, complete: true }, subagents: { cost: known - 20 } },
+        ]);
+        assert.equal(subagents.length, 1);
       }
 
       const unpriced = yield* spend("heron", 100, { project, parent: main });
@@ -1181,6 +1188,88 @@ test(
         Object.fromEntries(groups.map(({ id, unpriced, cost }) => [id, [unpriced, cents(cost)]])),
         { "claude-opus-5-5": [0, 0.02084], "local/coder": [1239, null] },
       );
+    }),
+  ),
+);
+
+test(
+  "a Kimi Code session and its fork cost Kimi's list prices once, with cache writes at the input price",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const reports = recorded["kimi-code"]
+        .filter(({ kind }) => kind === "usage")
+        .map((report) => line({ ...report, at: report.at.replace("2026-12-18", "2026-06-03") }));
+
+      for (const session of [randomUUID(), randomUUID()]) {
+        yield* hub.history.append(hub.machineId, {
+          ...hub.key,
+          tool: "kimi-code",
+          session: NativeSessionId.make(session),
+          position: hub.position,
+          target: reports.length + 1,
+          pieces: [header, ...reports],
+        });
+      }
+
+      yield* hub.usageCounter.countStale;
+      const { groups, total } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.match(total, { input: 4_992, cacheRead: 14_650, cacheWrite: 300, output: 361 });
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "kimi-code/k3": 0.024096,
+        "kimi-code/k3.2-flash": 0.000157,
+      });
+    }),
+  ),
+);
+
+test(
+  "Antigravity's Gemini replies cost Google's list prices, and Gemini 3.1 Pro costs more past 200,000 tokens",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const report = (model: string, message: string, uncached: number) =>
+        line({
+          kind: "usage",
+          at: "2026-06-03T09:00:00.000Z",
+          model,
+          turn: null,
+          request: null,
+          last: null,
+          total: null,
+          response: {
+            message,
+            uncached,
+            cached: 100_000,
+            cacheWrite: 0,
+            output: 1_000,
+            reasoning: 0,
+          },
+        });
+
+      const reports = [
+        report("gemini-3.8-flash", "flash", 200_000),
+        report("gemini-3.1-pro", "short", 100_000),
+        report("gemini-3.1-pro", "long", 100_001),
+      ];
+
+      yield* hub.history.append(hub.machineId, {
+        ...hub.key,
+        tool: "antigravity",
+        position: hub.position,
+        target: reports.length + 1,
+        pieces: [header, ...reports],
+      });
+      yield* hub.usageCounter.countStale;
+      const { groups } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "gemini-3.1-pro": 0.690004,
+        "gemini-3.8-flash": 0.3225,
+      });
     }),
   ),
 );

@@ -7,6 +7,7 @@ import { SqlClient } from "effect/sql";
 import { claimLibrary } from "../library/installedLibrary.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "../library/saveContents.ts";
+import { visibleText } from "../library/visibleText.ts";
 import { demoClientId } from "./demoClient.ts";
 import { demoLibraryItems, libraryItemId, librarySaveId } from "./demoLibrary.ts";
 import { DemoVisitor } from "./demoVisitor.ts";
@@ -67,20 +68,28 @@ const seedVersion = Effect.fnUntraced(function* (
   })}`;
 
   yield* sql`insert into library_files ${sql.insert(
-    Arr.map(stored, (file, position) => ({ ...file, save_id: save, position, received: true })),
+    Arr.map(stored, (file, position) => ({
+      ...file,
+      visible_text: visibleText(file.path, file.body),
+      save_id: save,
+      position,
+      received: true,
+    })),
   )}`;
 });
 
 const seedItem = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
   const sql = yield* SqlClient.SqlClient;
   const { userId: owner } = yield* DemoVisitor;
-  const { title, project, trashedHoursAgo, versions } = demo;
+  const { title, project, folder = null, pinned = false, trashedHoursAgo, versions } = demo;
 
   yield* sql`insert into library_items ${sql.insert({
     id: libraryItemId(demo),
     owner,
     project_id: project === null ? null : uuidFrom("project", project),
     title,
+    folder,
+    pinned,
     last_version: versions.length,
     created_at: yield* ago(Arr.headNonEmpty(versions).hoursAgo),
     trashed_at: trashedHoursAgo === undefined ? null : yield* ago(trashedHoursAgo),

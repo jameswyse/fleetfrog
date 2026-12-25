@@ -7,6 +7,7 @@ import {
   appNotes,
   isAgentMessage,
   readAppPrompt,
+  readSender,
   wrapperClosings,
   wrapperOpenings,
 } from "./apps/sessionApps.ts";
@@ -141,6 +142,10 @@ export function readRequest(body: string) {
 
 export function isFromAgent(body: string) {
   return isAgentMessage(withoutSetup(body));
+}
+
+export function promptSender(body: string) {
+  return readSender(withoutSetup(body));
 }
 
 export function promptExcerpt(body: string) {

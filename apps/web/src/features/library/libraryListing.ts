@@ -42,7 +42,7 @@ export function listArgs(
         owner,
         text,
         filter: libraryFilter(inProject(overview.search, project), day.value),
-        sort: preferences.value.library.sort,
+        sort: typedText(text) === "" ? preferences.value.library.sort : newestFirst,
       }
     : undefined;
 }

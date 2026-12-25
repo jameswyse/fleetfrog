@@ -7,7 +7,7 @@ export function fleetForUsers(fleet: FleetParts): FleetParts {
       [...fleet.machines].map(([id, { machine, checkouts }]) => [
         id,
         {
-          machine: { ...machine, trash: [] },
+          machine: { ...machine, trash: [], tailscale: null },
           checkouts: new Map(
             [...checkouts].filter(([, { placement }]) => placement._tag !== "Archive"),
           ),

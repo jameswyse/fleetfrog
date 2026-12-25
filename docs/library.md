@@ -12,7 +12,7 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 ## Find and open items
 
-Filter by type, project or machine, or search by title, file name and the text inside common text files.
+Filter by type, project or machine, or search by title, file name and the text inside common text files. The best matches come first.
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
 
@@ -20,9 +20,23 @@ A Markdown document shows pictures saved with it. Pictures from other sites appe
 
 A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its own files to other sites. You can turn scripts off again in **Settings › Profile**.
 
+## Folders and pins
+
+When a project has a lot of items, put them in folders, such as Drawings and Reports. An item is in one folder, and folders don't go inside each other. Open an item and choose **Move** to pick a folder or type a new one. A folder disappears when its last item leaves.
+
+Pin the items you open most. They come first in their project.
+
+Agents see a project's folders and pins, and can move and pin items too.
+
 ## Versions
 
-Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add version**. **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
+Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add version**.
+
+An open item follows new versions by itself. When an agent saves a change, the document updates in place, briefly highlights what's different and says who saved it. Choose that label to go to the change.
+
+To read an earlier version, choose it under **Versions**. The page stays on it when a new one arrives. **Follow the latest** takes you back. Versions saved a few minutes apart share a line, and choosing **+3**, or however many there are, shows each one.
+
+**Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 
 ## Show an item in a chat
 
