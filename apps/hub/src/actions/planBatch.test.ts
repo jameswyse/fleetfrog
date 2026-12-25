@@ -104,6 +104,7 @@ function fleetWith(checkouts: Repository["checkouts"]) {
     newerVersion: null,
     failedBackup: null,
     rejectedGithubOwners: [],
+    githubTokenExpiries: [],
     tailscaleFailure: null,
     groups: [],
     machines: [online, offline, locked],

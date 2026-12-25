@@ -16,6 +16,7 @@ import { SidebarLayout } from "#/ui/SidebarLayout.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
 import { CommandPalette } from "../commandPalette/CommandPalette.ts";
+import { OpenLibraryList } from "../library/OpenLibraryList.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { AskedSearch } from "../sessions/askedSearch.ts";
@@ -263,6 +264,10 @@ export const AppShell = Html.component({
           route,
           owner: account === "Open" || account === "Unreachable" ? null : account.id,
         }),
+      },
+      {
+        provider: OpenLibraryList,
+        props: ({ route }: typeof ShellProps.Type) => ({ route }),
       },
     ]),
   );

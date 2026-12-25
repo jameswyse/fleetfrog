@@ -11,11 +11,12 @@ import type { Problem } from "@fleetfrog/client-tools/clientFailure";
 
 const flagOf = (name: string) => `--${String.kebabCase(name)}`;
 
-const flags = new Set(
-  [...operations.map(({ schema }) => schema), SaveDetails].flatMap(({ fields }) =>
+const flags = new Set([
+  "--file",
+  ...[...operations.map(({ schema }) => schema), SaveDetails].flatMap(({ fields }) =>
     Object.keys(fields).map(flagOf),
   ),
-);
+]);
 
 const earlierFlags = new Map(
   Object.entries(earlierNames).map(([name, earlier]) => [flagOf(earlier), flagOf(name)]),

@@ -86,6 +86,63 @@ test(
   ),
 );
 
+const keptSearches = [
+  {
+    where: "the Library",
+    list: AppRoute.Library({ search: { type: "documents" } }),
+    back: "Back to the Library",
+  },
+  {
+    where: "a project",
+    list: AppRoute.Project({
+      params: { projectId: orchard },
+      search: { tab: "library", type: "documents" },
+    }),
+    back: "Back to project",
+  },
+] as const;
+
+for (const { where, list, back: returnLink } of keptSearches) {
+  test(
+    `a search in ${where} is still there after opening the session that made an item`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const pump = (index: number, title: string) =>
+          savedItem(index, {
+            title,
+            kind: "document",
+            files: [savedFile("report.md")],
+            project: orchard,
+          });
+
+        const { play, follow, back, address } = yield* openPage(list, {
+          items: [pump(1, "Pump report"), pump(2, "Seed list"), pump(3, "Pump manual")],
+        });
+
+        yield* play.type(searchBox, "pump");
+        yield* TestClock.adjust("300 millis");
+        yield* TestHost.settle;
+        yield* follow(link("Pump report"));
+        yield* follow(link("Which pump suits the orchard?"));
+        assert.match(String(address()), /^\/sessions\//u);
+
+        const returnsToSearch = Effect.gen(function* () {
+          yield* follow(link(returnLink));
+          assert.equal(address(), AppRoute.print(list));
+          assert.equal(HtmlLocator.value(play.root.get(searchBox)), "pump");
+          yield* play.expect(link("Seed list")).toBeAbsent();
+        });
+
+        yield* returnsToSearch;
+        yield* back;
+        yield* back;
+        yield* play.expect(Locator.text("1 of 2")).toExist();
+        yield* returnsToSearch;
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
 test(
   "a search shows the best matches first with the line that matched, and Next follows that order",
   testEffect(() =>

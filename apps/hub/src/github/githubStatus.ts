@@ -7,7 +7,7 @@ import type { GithubSettings } from "./githubStore.ts";
 
 export function githubStatus(
   { connections, ignored }: GithubSettings,
-  { repositories, rejected, checkedAt, failure }: Readings,
+  { repositories, rejected, tokenExpiries, checkedAt, failure }: Readings,
 ): GithubStatus {
   const readings = [...repositories.values()];
 
@@ -29,6 +29,7 @@ export function githubStatus(
           ? {
               login: connection.login,
               rejected: rejected.some(({ token }) => sameSecret(token, connection.token)),
+              expiresAt: tokenExpiries.find((expiry) => expiry.owner === owner)?.expiresAt ?? null,
             }
           : null,
         read: owned.filter(({ readable }) => readable).length,

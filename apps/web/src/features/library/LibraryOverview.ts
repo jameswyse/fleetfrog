@@ -79,8 +79,7 @@ import { unavailableNotice } from "./unavailableNotice.ts";
 import type { Day } from "../sessions/sessionQueries.ts";
 import type { ProjectGroup } from "./groups/libraryGroups.ts";
 
-export const LibraryRoute = AppRoute.subset(["Library"]);
-export type LibraryRoute = typeof LibraryRoute.Type;
+const LibraryRoute = AppRoute.subset(["Library"]);
 
 const OpenMenu = Schema.Literals(["filter", "view"]);
 

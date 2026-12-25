@@ -1,4 +1,4 @@
-import { Array, DateTime, Duration, Effect, Predicate, Schema } from "effect";
+import { Array, DateTime, Duration, Effect, Option, Predicate, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
 import { Count } from "@fleetfrog/protocol/domain/count";
@@ -124,6 +124,24 @@ export const readLogin = (token: string) =>
     { query: "query { viewer { login } }", variables: {} },
     Schema.Struct({ viewer: Schema.Struct({ login: Schema.String }) }),
   ).pipe(Effect.map(({ answered }) => answered.viewer.login));
+
+export const readTokenExpiry = Effect.fn("GithubApi.readTokenExpiry")(function* (token: string) {
+  const { status, headers } = yield* callService(
+    "GitHub",
+    token,
+    HttpClientRequest.get("https://api.github.com/rate_limit"),
+  );
+
+  if (status !== 200) {
+    return yield* unavailable(`GitHub couldn't answer (status ${status}).`);
+  }
+
+  return Option.fromUndefinedOr(headers["github-authentication-token-expiration"]).pipe(
+    Option.flatMap(DateTime.make),
+    Option.map(DateTime.toUtc),
+    Option.getOrNull,
+  );
+}, giveUpAfter20Seconds("GitHub"));
 
 function answerFor({ isPrivate, viewerPermission, pullRequests }: Repository): RepositoryAnswer {
   const onlyOwn = !isPrivate && (viewerPermission === null || viewerPermission === "READ");
