@@ -5,7 +5,7 @@ import { assert, test } from "ubqtest";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { SandboxesPlaceStore } from "../../boat/sandboxesPlaceStore.ts";
+import { SandboxesPlaceStore } from "../../sandboxes/sandboxesPlaceStore.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const orchard = MachineGroupId.make("0ac4a4d0-0000-4000-8000-000000000000");
