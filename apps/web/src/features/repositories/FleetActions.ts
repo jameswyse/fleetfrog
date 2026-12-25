@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import {
   ArrowDownToLine,
   ChevronDown,
@@ -23,7 +24,7 @@ import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
-import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { batchResults, failedToStart, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { focusRing } from "./gridMessages.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 
@@ -45,6 +46,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedPull: {},
   ClosedPull: {},
   RequestedRescan: {},
+  FailedRescan: { error: RequestFailure },
   SucceededRescan: {},
 });
 
@@ -64,10 +66,10 @@ class Rescan extends Command.Service<Rescan>()("web/RescanFleet", {
       (hub) =>
         ({ target }) =>
           hub
-            .write((client) => client.Refresh({ target }), { whenLate: "ignore" })
+            .write((client) => client.Refresh({ target }), { task: "rescan" })
             .pipe(
               Effect.match({
-                onFailure: (error) => Message.FailedToConfirm({ error }),
+                onFailure: (error) => Message.FailedRescan({ error }),
                 onSuccess: () => Message.SucceededRescan(),
               }),
             ),
@@ -84,6 +86,7 @@ export const FleetActions = Html.component({
   }),
   model: Model,
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { session: { query: CurrentSession, args: () => ({}) } },
 })
   .make({
@@ -100,11 +103,14 @@ export const FleetActions = Html.component({
         ),
       Started: ($) =>
         $.model.open ? $.evolve({ error: null, open: false }).run(focusTrigger) : $.model,
-      FailedToConfirm: ($, { error }) => $.evolve({ error }),
+      FailedToConfirm: ($, { error }) =>
+        $.model.open ? $.evolve({ error }) : $.send(ToastProvider, failedToStart("fetch", error)),
       RequestedPull: ($) => $.evolve({ open: false, pulling: true }),
       ClosedPull: ($) => $.evolve({ pulling: false }).run(focusTrigger),
       RequestedRescan: ($) =>
         $.evolve({ error: null }).run(Rescan.make({ target: scopeFor($.props.machine) })),
+      FailedRescan: ($, { error }) =>
+        $.model.open ? $.evolve({ error }) : $.send(ToastProvider, failedToStart("rescan", error)),
       SucceededRescan: ($) =>
         $.model.open ? $.evolve({ error: null, open: false }).run(focusTrigger) : $.model,
     },

@@ -1,6 +1,7 @@
 import { Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import {
   ArrowDown,
   ArrowDownToLine,
@@ -15,6 +16,7 @@ import {
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
+import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -22,7 +24,7 @@ import { RepositoryGroup, RepositoryLayout } from "@fleetfrog/protocol/domain/re
 
 import { canFetch, canPull } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
-import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { batchResults, failedToStart, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { EditGrid, layoutFailure } from "./gridLayout.ts";
 import { GroupAction } from "./gridMessages.ts";
 import { batchDialog, BatchDialog, canCloneAny, repositoriesScope } from "./repositoryBatch.ts";
@@ -30,6 +32,7 @@ import { RepositoryFleet } from "./repositoryFleet.ts";
 
 const trigger = Html.ref("Section actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
+const groupMove = notice("group-move");
 const Events = UiSchema.TaggedEnum({ OpenedGroup: { dialog: GroupAction } });
 
 const Props = Schema.Struct({
@@ -69,6 +72,7 @@ export const SectionActions = Html.component({
   props: Props,
   model: Model,
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   events: Events,
 })
   .make({
@@ -105,7 +109,10 @@ export const SectionActions = Html.component({
       },
       Started: ($) =>
         $.model.open ? $.evolve({ ...ready, open: false }).run(focusTrigger) : $.evolve(ready),
-      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+      FailedToConfirm: ($, { error }) =>
+        $.model.open
+          ? $.evolve({ pending: false, error })
+          : $.evolve({ pending: false }).send(ToastProvider, failedToStart("fetch", error)),
       ChoseMove: ($, { side }) => {
         const { group, layout } = $.props;
 
@@ -132,7 +139,10 @@ export const SectionActions = Html.component({
         );
       },
       MovedGroup: ($) => ($.model.open ? $.run(focusTrigger) : $.model),
-      FailedMove: ($, { error }) => $.evolve({ moveError: error }),
+      FailedMove: ($, { error }) =>
+        $.model.open
+          ? $.evolve({ moveError: error })
+          : $.send(ToastProvider, groupMove.failed(error)),
     },
     view: (h, { open, dialog, chosen, pending, error, moveError }) => {
       const { fleet, group, title, repositories, live, layout } = h.props;

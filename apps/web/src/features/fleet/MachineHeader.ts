@@ -57,7 +57,7 @@ class Rescan extends Command.Service<Rescan>()("web/Rescan", {
         ({ machineId }) =>
           hub
             .write((client) => client.Refresh({ target: { _tag: "Machine", machineId } }), {
-              whenLate: "ignore",
+              task: "rescan",
             })
             .pipe(
               Effect.match({

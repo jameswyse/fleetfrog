@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut, Trash2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -9,6 +10,7 @@ import { Avatar } from "#/ui/Avatar.ts";
 import { releaseNotes } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
+import { notice } from "#/ui/notice.ts";
 import { saveFailure } from "#/ui/SaveState.ts";
 import { ColorScheme } from "@fleetfrog/protocol/domain/preferences";
 import { User } from "@fleetfrog/protocol/domain/user";
@@ -24,6 +26,8 @@ const Message = UiSchema.TaggedEnum({
   SavedTheme: {},
   FailedTheme: { error: Schema.String },
 });
+
+const theme = notice("theme");
 
 class SaveTheme extends Command.Service<SaveTheme>()("web/SaveTheme", {
   args: { colorScheme: ColorScheme },
@@ -72,6 +76,7 @@ export const UserMenu = Html.component({
     signOut: Schema.Literals(["Idle", "Pending", "Failed"]),
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
     init: () => ({ open: false, error: "", signOut: "Idle" }),
@@ -84,7 +89,8 @@ export const UserMenu = Html.component({
           ? $.model
           : $.evolve({ signOut: "Pending" }).run(SignOut.make({})),
       FailedSignOut: ($) => $.evolve({ signOut: "Failed" }),
-      FailedTheme: ($, { error }) => $.evolve({ error }),
+      FailedTheme: ($, { error }) =>
+        $.model.open ? $.evolve({ error }) : $.send(ToastProvider, theme.failed(error)),
       SavedTheme: ($) => $.model,
     },
     view: (h, model) => {

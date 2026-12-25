@@ -1,10 +1,11 @@
-import { Effect, Exit, Layer, Queue, Stream } from "effect";
+import { Deferred, Effect, Exit, Layer, Queue, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
 
 import { Hub, HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { NothingToRun } from "@fleetfrog/protocol/dashboard/rpcs";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -116,7 +117,7 @@ function layer(
   changes: RepositoryLayout[],
   options: {
     readonly layout?: RepositoryLayout;
-    readonly hub?: Pick<Hub["Service"], "request" | "write">;
+    readonly hub?: Partial<Hub["Service"]>;
     readonly change?: RepositoryLayoutService["Service"]["change"];
   } = {},
 ) {
@@ -486,3 +487,27 @@ test(
     }).pipe(Effect.provide(layer([]))),
   ),
 );
+
+for (const action of ["Fetch 1 repository", "Move up"]) {
+  test(
+    `"${action}" failing is reported to someone who has closed the menu`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const decision = yield* Deferred.make<never, HubRequestFailed>();
+        const answer = () => Deferred.await(decision);
+        const trigger = HtmlLocator.role("button", { name: "Actions for Tools" });
+
+        const play = yield* playWithToasts((h) => SectionActions(h, { props })).pipe(
+          Effect.provide(layer([], { hub: { startBatch: answer }, change: answer })),
+        );
+
+        yield* play.click(trigger);
+        yield* play.click(HtmlLocator.role("button", { name: action }));
+        yield* play.click(trigger);
+        yield* Deferred.fail(decision, new HubRequestFailed({ message: "Check your connection" }));
+        yield* play.expect(noticeSaying("Check your connection")).toExist();
+        assert(play.root.query(noticeSaying("Check your connection")));
+      }),
+    ),
+  );
+}

@@ -3,6 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import {
   ArrowDownToLine,
   Check,
@@ -17,13 +18,14 @@ import {
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
+import { notice } from "#/ui/notice.ts";
 import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import { canFetch, canPull, cloneBlocker } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
-import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { batchResults, failedToStart, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { LayoutError, layoutFailure } from "./gridLayout.ts";
 import { moveToGroup, setPinned } from "./layoutChanges.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
@@ -32,6 +34,7 @@ import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutServic
 
 const trigger = Html.ref("Repository actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
+const placement = notice("repository-placement");
 export const RepositoryTarget = Schema.Struct({ fleet: RepositoryFleet, repository: Repository });
 
 const Change = Schema.TaggedUnion({
@@ -89,6 +92,7 @@ export const RepositoryActionMenu = Html.component({
     placementError: Schema.NullOr(Schema.String),
   }),
   queries: { layout: { query: CurrentLayout, args: () => ({}) } },
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   message: Message,
   events: Events,
 })
@@ -110,7 +114,10 @@ export const RepositoryActionMenu = Html.component({
               }),
             ),
       Started: ($) => $.evolve({ ...ready, open: false }),
-      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+      FailedToConfirm: ($, { error }) =>
+        $.model.open
+          ? $.evolve({ pending: false, error })
+          : $.evolve({ pending: false }).send(ToastProvider, failedToStart("fetch", error)),
       ChosePlacement: ($, { change }) =>
         $.evolve({ error: null, placementError: null }).run(
           PlaceRepository.make({ key: $.props.repository.key, change }).pipe(
@@ -120,7 +127,10 @@ export const RepositoryActionMenu = Html.component({
             }),
           ),
         ),
-      FailedPlacement: ($, { error }) => $.evolve({ placementError: error }),
+      FailedPlacement: ($, { error }) =>
+        $.model.open
+          ? $.evolve({ placementError: error })
+          : $.send(ToastProvider, placement.failed(error)),
     },
     view: (h, { open, pending, error, placementError }) => {
       const { fleet, repository } = h.props;

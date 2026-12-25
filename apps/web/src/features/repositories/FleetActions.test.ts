@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { Hub, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
 import { CurrentSession, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { MachineNotFound, NothingToRun } from "@fleetfrog/protocol/dashboard/rpcs";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
@@ -512,3 +513,35 @@ test(
     }),
   ),
 );
+
+for (const [action, item, exit] of [
+  ["fetch", fetch, Exit.fail(new NothingToRun())],
+  [
+    "rescan",
+    HtmlLocator.role("button", { name: "Rescan now" }),
+    Exit.fail(new MachineNotFound({ machineId: machine.id })),
+  ],
+] as const) {
+  test(
+    `a refused ${action} is reported to someone who has closed the menu`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { hub, requests, write } = yield* testDashboard;
+        const refusal = noticeSaying(`Couldn't ${action}. `);
+
+        const play = yield* playWithToasts((h) =>
+          FleetActions(h, { props: { fleet, machine, live: true } }),
+        ).pipe(Effect.provide(layer(signedIn("admin"), hub)));
+
+        yield* play.click(onlineMachineTrigger);
+        yield* play.click(item);
+        yield* play.click(onlineMachineTrigger);
+        const { id: requestId } = yield* Queue.take(requests);
+        yield* play.expect(refusal).toBeAbsent();
+        yield* write({ _tag: "Exit", clientId: 0, requestId, exit });
+        yield* play.expect(refusal).toExist();
+        assert(play.root.query(refusal));
+      }),
+    ),
+  );
+}
