@@ -31,7 +31,7 @@ export function connectClient<M>(
             text: Redacted.make(address),
             label: "Copy address",
             tone: "secondary",
-            align: "end",
+            whenCopied: "Copied the address",
             whenRefused: "Couldn’t copy. Select the address and copy it yourself.",
           },
         }),

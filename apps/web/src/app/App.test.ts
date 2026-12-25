@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
@@ -45,6 +45,8 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { App } from "./App.ts";
 import { AppRoute, routing } from "./routes.ts";
 
+import type { RpcMessage } from "effect/rpc";
+
 const open = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
 function signedIn(role: Role): SessionState {
@@ -88,7 +90,11 @@ const dashboard = Effect.fnUntraced(function* (
     }),
     Layer.mock(PreferencesService, {}),
     Layer.mock(RepositoryLayoutService, {}),
-    Layer.mock(Hub, { ...hub, fleet: SubscriptionRef.changes(hubState) }),
+    Layer.mock(Hub, {
+      ...hub,
+      fleet: SubscriptionRef.changes(hubState),
+      runs: SubscriptionRef.changes(runs),
+    }),
     CurrentSession.toLayer(() => SubscriptionRef.changes(session)),
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
     CurrentPolling.toLayer(() => Stream.never),
@@ -123,6 +129,7 @@ const dashboard = Effect.fnUntraced(function* (
     runs,
     requests,
     write,
+    hub,
     settle: TestHost.settle.pipe(Effect.provide(context)),
     router: Context.get(context, Router.Router),
   };
@@ -283,18 +290,17 @@ const slowFetch = Effect.fnUntraced(function* (
 
   yield* app.settle;
 
-  const finish = Effect.fnUntraced(function* (counts: Partial<ActionBatch["counts"]>) {
-    yield* SubscriptionRef.update(app.runs, (r) => ({
-      ...r,
-      activeBatches: [],
-      latest: actions,
-    }));
+  let openReads: ReadonlyArray<RpcMessage.RequestId> = [];
 
-    yield* app.settle;
-
+  const answerReads = Effect.fnUntraced(function* (
+    counts: Partial<ActionBatch["counts"]>,
+    finishedAt: ActionBatch["finishedAt"] = active.requestedAt,
+  ) {
     const reads = (yield* Queue.clear(app.requests)).filter(({ tag }) => tag === "WatchBatch");
 
-    for (const [index, { id }] of reads.entries()) {
+    openReads = reads.length === 0 ? openReads : reads.map(({ id }) => id);
+
+    for (const [index, id] of openReads.entries()) {
       yield* app.write({
         _tag: "Chunk",
         clientId: 0,
@@ -304,7 +310,7 @@ const slowFetch = Effect.fnUntraced(function* (
             batch: {
               ...active,
               id: batches[index] ?? batch.id,
-              finishedAt: active.requestedAt,
+              finishedAt,
               counts: { ...active.counts, Running: 0, ...counts },
             },
             runs: actions.map((run) => ({ run, output: [] })),
@@ -316,7 +322,16 @@ const slowFetch = Effect.fnUntraced(function* (
     yield* app.settle;
   });
 
-  return { ...app, finish };
+  const leaveRunning = SubscriptionRef.update(app.runs, (r) => ({
+    ...r,
+    activeBatches: [],
+    latest: actions,
+  })).pipe(Effect.andThen(app.settle));
+
+  const finish = (counts: Partial<ActionBatch["counts"]>) =>
+    leaveRunning.pipe(Effect.andThen(answerReads(counts)));
+
+  return { ...app, answerReads, finish };
 });
 
 test(
@@ -407,10 +422,10 @@ const anyResult = HtmlLocator.role("button", { name: "Dismiss" });
 
 for (const { who, actions, on, reported } of [
   {
-    who: "someone whose panel shows how the pull ended",
+    who: "someone whose panel shows the checkout it ran in",
     actions: [pullOf(checkout.path)],
     on: panel(),
-    reported: false,
+    reported: true,
   },
   {
     who: "someone whose panel shows why the clone failed",
@@ -466,10 +481,98 @@ for (const { who, actions, on, reported } of [
         yield* settle;
         yield* finish({ Failed: actions.length });
         assert.equal(play.root.query(anyResult) !== undefined, reported);
+        assert.equal(
+          play.root.query(Locator.text("Failed: Access denied")) !== undefined,
+          reported && actions.length === 1,
+        );
       }),
     ),
   );
 }
+
+const quickFetch = Effect.fnUntraced(function* ({
+  leavesFirst = false,
+}: { readonly leavesFirst?: boolean } = {}) {
+  const app = yield* slowFetch({}, { batches: [] });
+  yield* Queue.clear(app.requests);
+
+  const starting = yield* app.hub
+    .startBatch({ _tag: "Fetch", scope: { _tag: "All" } })
+    .pipe(Effect.forkChild);
+
+  const { id } = yield* Queue.take(app.requests);
+
+  if (leavesFirst) {
+    yield* Fiber.interrupt(starting);
+  }
+
+  yield* app.write({
+    _tag: "Exit",
+    clientId: 0,
+    requestId: id,
+    exit: Exit.succeed({ batchId: batch.id }),
+  });
+
+  yield* app.settle;
+
+  return app;
+});
+
+for (const leavesFirst of [false, true]) {
+  test(
+    `an action that ends before it's seen running is reported to someone who ${leavesFirst ? "has left its page" : "is still on its page"}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, answerReads } = yield* quickFetch({ leavesFirst });
+        yield* answerReads({ MachineOffline: 3 });
+        assert(play.root.query(result));
+      }),
+    ),
+  );
+}
+
+test(
+  "a result waits until the whole action has finished",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answerReads } = yield* quickFetch();
+      yield* answerReads({ Running: 1, Failed: 2 }, null);
+      assert.equal(play.root.query(result), undefined);
+
+      yield* answerReads({ Succeeded: 1, Failed: 2 });
+      assert(play.root.query(result));
+    }),
+  ),
+);
+
+test(
+  "a dismissed result stays away when the list of running actions catches up",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, runs, settle, answerReads, finish } = yield* quickFetch();
+      yield* answerReads({ Failed: 3 });
+      yield* play.click(HtmlLocator.role("button", { name: "Dismiss" }));
+
+      yield* SubscriptionRef.update(runs, (r) => ({ ...r, activeBatches: [batch] }));
+      yield* settle;
+      yield* finish({ Failed: 3 });
+      assert.equal(play.root.get(result).attrs?.["data-ending-style"], "");
+    }),
+  ),
+);
+
+test(
+  "someone who cancels an action is told when it has stopped",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, finish } = yield* slowFetch();
+      yield* finish({ Cancelled: 3 });
+      assert(play.root.query(result));
+      yield* TestClock.adjust("10 seconds");
+      assert.equal(play.root.get(result).attrs?.["data-ending-style"], "");
+    }),
+  ),
+);
 
 test(
   "every failure can be reached when several arrive together",
@@ -543,22 +646,30 @@ for (const listed of [true, false]) {
   );
 }
 
-for (const [who, requestedBy] of [
+const otherRequesters = [
   ["another person", { userId: UserId.make(crypto.randomUUID()), name: "Grace" }],
   ["the person's own agent", { userId: admin.id, name: "Ada", viaClient: true }],
-] as const) {
-  test(
-    `an action started by ${who} isn't reported`,
-    testEffect(() =>
-      Effect.gen(function* () {
-        const { play, router, settle, finish } = yield* slowFetch({ requestedBy });
-        yield* router.navigate(AppRoute.Account.href());
-        yield* settle;
-        yield* finish({ Failed: 3 });
-        assert.equal(play.root.query(result), undefined);
-      }),
-    ),
-  );
+] as const;
+
+for (const [who, requestedBy] of otherRequesters) {
+  for (const batches of [[batch.id], []]) {
+    test(
+      `${batches.length > 0 ? "an" : "a quick"} action started by ${who} isn't reported`,
+      testEffect(() =>
+        Effect.gen(function* () {
+          const { play, router, settle, finish } = yield* slowFetch(
+            { requestedBy },
+            { batches, actions: [pullOf(checkout.path)] },
+          );
+
+          yield* router.navigate(AppRoute.Account.href());
+          yield* settle;
+          yield* finish({ Failed: 3 });
+          assert.equal(play.root.query(result), undefined);
+        }),
+      ),
+    );
+  }
 }
 
 const usage = { route: AppRoute.Usage({}), hash: "" };

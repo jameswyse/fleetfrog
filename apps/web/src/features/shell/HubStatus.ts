@@ -13,12 +13,7 @@ import { Menu } from "#/ui/Menu.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
-import {
-  clearUpdateFailure,
-  reportUpdateFailure,
-  UpdateAgents,
-  updateEveryAgent,
-} from "../fleet/AgentUpdate.ts";
+import { agentsUpdate, UpdateAgents, updateEveryAgent } from "../fleet/AgentUpdate.ts";
 import { fleetNotices, type FleetNotice } from "../fleet/fleetNotices.ts";
 
 import type { View } from "effect/ui";
@@ -126,11 +121,11 @@ export const HubStatus = Html.component({
         $.props.fleet === null
           ? $.model
           : $.evolve({ open: false })
-              .send(ToastProvider, clearUpdateFailure)
+              .send(ToastProvider, agentsUpdate.cleared)
               .run(updateEveryAgent($.props.fleet)),
       SucceededUpdateAgents: ($) => $.model,
       FailedUpdateAgents: ($, { message }) =>
-        $.evolve({}).send(ToastProvider, reportUpdateFailure(message)),
+        $.evolve({}).send(ToastProvider, agentsUpdate.failed(message)),
     },
     subscriptions: ({ props }) => [
       props.stale !== null &&

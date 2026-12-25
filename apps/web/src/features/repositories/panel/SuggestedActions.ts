@@ -81,7 +81,6 @@ export function SuggestedActions<M>(
     cleanUp,
     runs,
     pending,
-    failure,
     onPull,
   }: {
     readonly machine: Machine;
@@ -90,7 +89,6 @@ export function SuggestedActions<M>(
     readonly cleanUp: { readonly count: number; readonly onPress: M } | null;
     readonly runs: RunsSnapshot;
     readonly pending: boolean;
-    readonly failure: string | null;
     readonly onPull: (path: string) => M;
   },
 ) {
@@ -118,11 +116,7 @@ export function SuggestedActions<M>(
       : [{ tree, checkout, behind: upstream.behind }];
   });
 
-  if (
-    problems.length + behind.length + remoteGone.length === 0 &&
-    cleanUp === null &&
-    failure === null
-  ) {
+  if (problems.length + behind.length + remoteGone.length === 0 && cleanUp === null) {
     return null;
   }
 
@@ -180,10 +174,5 @@ export function SuggestedActions<M>(
             children: [plural(cleanUp.count, "worktree"), " merged and clean"],
           }),
       ),
-      failure !== null &&
-        h.p
-          .attr("role", "status")
-          .class("border-t border-line px-3 py-2 text-sm text-danger")
-          .children(failure),
     );
 }

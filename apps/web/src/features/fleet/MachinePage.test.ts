@@ -5,10 +5,12 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { playWithToasts } from "#/ui/testToasts.ts";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { FleetPage } from "./FleetPage.ts";
+import { MachineHeader } from "./MachineHeader.ts";
 import { MachinePage } from "./MachinePage.ts";
 import {
   machine,
@@ -308,3 +310,29 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+for (const { answer, shown } of [
+  { answer: Exit.void, shown: "Rescan requested" },
+  {
+    answer: Exit.fail(new MachineNotFound({ machineId: machine.id })),
+    shown: "Couldn't start a rescan.",
+  },
+]) {
+  test(
+    `asking for a rescan answers "${shown}" beside the page`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { sent, write, hub } = yield* controlledHub;
+
+        yield* Effect.gen(function* () {
+          const play = yield* playWithToasts((h) => MachineHeader(h, { props: { machine } }));
+          yield* play.click(HtmlLocator.role("button", { name: "Rescan" }));
+          const request = yield* takeRequest(sent, "Refresh");
+          yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit: answer });
+          yield* TestHost.settle;
+          assert(play.root.query(Locator.text(shown)));
+        }).pipe(Effect.provide(hub));
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}

@@ -77,9 +77,8 @@ test("a suggested pull runs on the worktree that is behind even when a different
     }),
   );
   assert.equal(scene.get(button("Pull")).attrs?.disabled, "");
-  const warning = new HubRequestUnconfirmed({});
-  scene.fail(StartBatch, warning).props(props);
-  assert(scene.query(Locator.text(warning.message)));
+  scene.fail(StartBatch, new HubRequestUnconfirmed({}));
+  assert.equal(scene.get(button("Pull")).attrs?.disabled, undefined);
 });
 
 test("changing selection reopens the detail and reveals the selected worktree in a collapsed group", () => {

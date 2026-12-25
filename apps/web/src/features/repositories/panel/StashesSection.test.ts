@@ -144,7 +144,7 @@ test(
           }),
         ),
         LiveRuns.toLayer(() => Stream.make({ active: [], activeBatches: [], latest: [] })),
-        Layer.mock(Hub, { write: () => Effect.fail(new HubRequestUnconfirmed({})) }),
+        Layer.mock(Hub, { startBatch: () => Effect.fail(new HubRequestUnconfirmed({})) }),
       ]),
     ),
   ),

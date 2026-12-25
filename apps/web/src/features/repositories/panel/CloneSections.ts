@@ -176,16 +176,6 @@ export const CloneForm = Html.component({
         .on("submit", Message.Submitted())
         .class("space-y-3 text-sm")
         .children(
-          lastFailure !== null &&
-            h.p
-              .attrs(showsResult(lastFailure.runId))
-              .class("flex items-start gap-2 rounded-lg bg-danger-soft px-2.5 py-2 text-danger")
-              .children(
-                Icon(h, TriangleAlert, "mt-0.5"),
-                h.span
-                  .class("min-w-0 break-words")
-                  .children("The last clone failed: ", lastFailure.reason),
-              ),
           h.div.children(
             h.p.class("text-ink-muted").children("From"),
             h.p.class("mt-1 font-mono text-[13px] break-all").children(source),
@@ -225,6 +215,16 @@ export const CloneForm = Html.component({
               ),
               h.p.attr("role", "status").class("text-danger").children(error?.message),
             ),
+          lastFailure !== null &&
+            h.p
+              .attrs(showsResult(lastFailure.runId))
+              .class("flex items-start gap-2 rounded-lg bg-danger-soft px-2.5 py-2 text-danger")
+              .children(
+                Icon(h, TriangleAlert, "mt-0.5"),
+                h.span
+                  .class("min-w-0 break-words")
+                  .children("The last clone failed: ", lastFailure.reason),
+              ),
         );
     },
   })

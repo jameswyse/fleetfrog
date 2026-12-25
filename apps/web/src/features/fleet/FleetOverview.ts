@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Layers, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -25,6 +26,7 @@ import { OverviewTable } from "../overview/OverviewTable.ts";
 import { addButtonClass, manageGroupsRef, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { AnsweredBoat } from "../settings/boat/liveBoat.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage, usesCosts } from "../usage/recentCosts.ts";
@@ -114,10 +116,10 @@ export const FleetOverview = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
-    saved: SaveState,
     dialog: Schema.NullOr(GroupDialog),
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
     boat: {
@@ -138,7 +140,7 @@ export const FleetOverview = Html.component({
   },
 })
   .make({
-    init: () => ({ menu: null, folded: false, saved: SaveState.Idle(), dialog: null }),
+    init: () => ({ menu: null, folded: false, dialog: null }),
     update: {
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
@@ -164,14 +166,14 @@ export const FleetOverview = Html.component({
       ChangedView: ($, { view }) => {
         const { grouped } = savedView($.queries.preferences);
 
-        return $.evolve({ saved: SaveState.Idle() }).run(
+        return $.run(
           Command.map(SavePreference.make({ patch: { fleet: view } }), (state) =>
             Message.FinishedSave({ state }),
           ),
           ...(grouped && !view.grouped ? [narrow($.props.route, { group: undefined })] : []),
         );
       },
-      FinishedSave: ($, { state }) => $.evolve({ saved: state }),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("fleet", state)),
       Folded: ($, { folded }) => $.evolve({ folded }),
       OpenedDialog: ($, { dialog }) => $.evolve({ dialog }),
       ClosedDialog: ($) => $.evolve({ dialog: null }),
@@ -181,7 +183,7 @@ export const FleetOverview = Html.component({
     subscriptions: ({ props }) => [
       props.shown && HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, saved, dialog }) => {
+    view: (h, { menu, folded, dialog }) => {
       const { boat } = h.queries;
       const fleet = currentFleet(h.queries.fleet);
       const readingBoat = h.props.owner !== null && AsyncResult.isInitial(boat);
@@ -367,8 +369,6 @@ export const FleetOverview = Html.component({
                 ? `${plural(found, "machine")} and ${plural(foundSandboxes, "sandbox", "sandboxes")} found`
                 : `${plural(found, "machine")} found`),
           ),
-        saved._tag === "Failed" &&
-          h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
         h.div.class("@container " + width.container).children(
           h.div.class("space-y-5 " + width.table).children(
             sections

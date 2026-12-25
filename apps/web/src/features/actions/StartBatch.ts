@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 
 import { Hub, HubRequestFailed, HubRequestUnconfirmed } from "#/rpc/Hub.ts";
+import { notice } from "#/ui/notice.ts";
 import { BatchId, BatchRequest } from "@fleetfrog/protocol/domain/activity";
 
 const BatchError = Schema.Union([HubRequestFailed, HubRequestUnconfirmed]);
@@ -17,9 +18,8 @@ export class StartBatch extends Command.Service<StartBatch>()("web/StartBatch", 
       (hub) =>
         ({ request }) =>
           hub
-            .write((client) => client.StartBatch({ request }))
+            .startBatch(request)
             .pipe(
-              Effect.map(({ batchId }) => batchId),
               Effect.tapError((error) =>
                 Effect.logWarning(
                   error._tag === "HubRequestFailed"
@@ -36,6 +36,8 @@ export const batchResults = {
   Started: { batchId: BatchId },
   FailedToConfirm: { error: BatchError },
 };
+
+export const actionStart = notice("action-start");
 
 const Result = UiSchema.TaggedEnum(batchResults);
 

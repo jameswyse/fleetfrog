@@ -2,6 +2,7 @@ import { Array, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Archive, FolderGit2, GitBranch } from "lucide";
 
 import { LiveRuns } from "#/rpc/Hub.ts";
@@ -18,8 +19,7 @@ import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
-import { ready, submission } from "../actions/ActionForm.ts";
-import { StartBatch, batchResults, startBatch } from "../actions/StartBatch.ts";
+import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { PurgeDialog, PurgeSelection, purgeSelection } from "./PurgeDialog.ts";
 import { sameTarget, trashEntries, type TrashEntry } from "./trashEntries.ts";
 import { emptyTrash, trashList, trashSection } from "./trashSection.ts";
@@ -114,31 +114,35 @@ const TrashRow = Html.component({
     }),
     run: Schema.UndefinedOr(ActionRun),
   }),
-  model: Schema.Struct(submission),
+  model: Schema.Struct({ pending: Schema.Boolean }),
   message: RowMessage,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   events: RowEvents,
 })
   .make({
-    init: () => ready,
+    init: () => ({ pending: false }),
     update: {
       RequestedRestore: ($) => {
         const { machine, target } = $.props.entry;
 
         return $.model.pending
           ? $.model
-          : $.evolve({ pending: true, error: null }).run(
-              startBatch({
-                _tag: "Targeted",
-                runs: [{ machineId: machine.id, request: { _tag: "Restore", target } }],
-              }),
-            );
+          : $.evolve({ pending: true })
+              .send(ToastProvider, actionStart.cleared)
+              .run(
+                startBatch({
+                  _tag: "Targeted",
+                  runs: [{ machineId: machine.id, request: { _tag: "Restore", target } }],
+                }),
+              );
       },
       RequestedPurge: ($) =>
         $.emit(RowEvents.RequestedPurge({ selection: purgeSelection([$.props.entry]) })),
-      Started: () => ready,
-      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+      Started: () => ({ pending: false }),
+      FailedToConfirm: ($, { error }) =>
+        $.evolve({ pending: false }).send(ToastProvider, actionStart.failed(error.message)),
     },
-    view: (h, { pending, error }) => {
+    view: (h, { pending }) => {
       const { entry, run } = h.props;
       const blocked = machineBlocker(entry.machine, "Restore");
       const purgeBlocked = machineBlocker(entry.machine, "Purge");
@@ -148,13 +152,7 @@ const TrashRow = Html.component({
         Icon(h, icon, "text-ink-muted"),
         h.div
           .class("min-w-0 flex-1 wrap-anywhere max-md:basis-48")
-          .children(
-            entryDetails(h, entry),
-            h.p
-              .attr("role", "status")
-              .class("text-xs text-danger empty:hidden")
-              .children(error?.message),
-          ),
+          .children(entryDetails(h, entry)),
         run !== undefined
           ? h.span.class("text-sm text-sync").children(`${describeActiveRunBriefly(run)}…`)
           : h.div.class("flex flex-wrap items-center gap-2").children(
