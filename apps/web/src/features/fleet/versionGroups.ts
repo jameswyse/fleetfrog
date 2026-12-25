@@ -34,7 +34,7 @@ export interface ToolVersion {
 }
 
 export function toolVersions(
-  { id, t3CodeVersion }: Machine,
+  { id, features, t3CodeVersion }: Machine,
   sessionVersions: ReadonlyArray<SessionVersion>,
 ): ReadonlyArray<ToolVersion> {
   return toolOrder.flatMap((tool): ReadonlyArray<ToolVersion> => {
@@ -42,7 +42,9 @@ export function toolVersions(
       return t3CodeVersion === null ? [] : [{ tool, version: t3CodeVersion, seenAt: null }];
     }
 
-    const seen = sessionVersions.find((known) => known.machine === id && known.tool === tool);
+    const seen = sessionVersions.find(
+      (known) => features.sessions && known.machine === id && known.tool === tool,
+    );
 
     return seen === undefined ? [] : [{ tool, version: seen.version, seenAt: seen.seenAt }];
   });

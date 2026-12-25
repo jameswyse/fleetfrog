@@ -17,23 +17,32 @@ const named = (index: number, customName: string) => ({
 test("machines group by version, with the newest first and those without one last", () => {
   const seenAt = DateTime.makeUnsafe("2026-06-10T00:00:00Z");
 
-  const [barn, creek, dam, hill, shed] = [
+  const sessionsOff = { repositories: true, sessions: false };
+
+  const [barn, creek, dam, hill, shed, mill] = [
     named(1, "Barn"),
     named(2, "Creek"),
     named(3, "Dam"),
     named(4, "Hill"),
-    { ...named(5, "Shed"), features: { repositories: true, sessions: false } },
+    { ...named(5, "Shed"), features: sessionsOff },
+    { ...named(6, "Mill"), features: sessionsOff, t3CodeVersion: "0.9.1" },
   ] as const;
 
   const ran = (
-    { id }: typeof barn,
+    { id }: Pick<typeof barn, "id">,
     version: string,
     tool: SessionVersion["tool"] = "codex",
   ): SessionVersion => ({ machine: id, tool, version, seenAt });
 
   const { tools, groupsOf } = compareVersions(
-    [hill, shed, dam, creek, { ...barn, t3CodeVersion: "0.9.1" }],
-    [ran(hill, "0.99.0"), ran(dam, "0.150.0"), ran(barn, "0.99.0"), ran(creek, "2.4.0", "pi")],
+    [hill, shed, mill, dam, creek, { ...barn, t3CodeVersion: "0.9.1" }],
+    [
+      ran(hill, "0.99.0"),
+      ran(dam, "0.150.0"),
+      ran(barn, "0.99.0"),
+      ran(creek, "2.4.0", "pi"),
+      ran(mill, "0.150.0"),
+    ],
   );
 
   const listed = groupsOf("codex").map(({ version, machines }) => [
@@ -45,6 +54,6 @@ test("machines group by version, with the newest first and those without one las
   assert.deepEqual(listed, [
     ["0.150.0", "Dam"],
     ["0.99.0", "Barn", "Hill"],
-    [null, "Creek"],
+    [null, "Creek", "Mill"],
   ]);
 });

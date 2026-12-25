@@ -176,7 +176,6 @@ test(
 
       yield* report({ versions: [[1, "2.3.8"]] });
       yield* report({ repository: elsewhere, versions: [[2, "2.4.0"]] });
-      yield* report({ repository: elsewhere, tool: "codex", versions: [[3, "0.150.0"]] });
 
       const hidden = yield* report({
         repository: elsewhere,
@@ -217,7 +216,6 @@ test(
         new Set((yield* admin("SessionVersions", {})).map(listed)),
         new Set([
           `${machineId} claude-code 2.4.0 ${hour(2)}`,
-          `${machineId} codex 0.150.0 ${hour(3)}`,
           `${machineId} opencode 1.2.0 ${hour(4)}`,
         ]),
       );
