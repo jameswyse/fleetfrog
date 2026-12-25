@@ -50,7 +50,7 @@ export function filesFromInput(chosen: readonly File[]): Choice {
     return isLeftOut(path) ? [] : [{ path, file }];
   });
 
-  return { files: inOrder(files), leftOut: files.length < chosen.length };
+  return { files, leftOut: files.length < chosen.length };
 }
 
 function sharedFolder(files: readonly ChosenFile[]) {

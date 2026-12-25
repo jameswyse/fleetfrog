@@ -43,17 +43,13 @@ test("each filter counts what choosing it would show alongside the other filters
     Workshop: 0,
   });
 
-  assert.deepEqual(counts(described.agents), {
-    "Claude Code": 2,
-    Codex: 4,
-    DeepSeek: 0,
-    "Grok Build": 0,
-    Pi: 0,
-    OpenCode: 0,
-    "Kimi Code": 0,
-    Antigravity: 0,
-    ZCode: 0,
-  });
+  assert.deepEqual(counts(described.agents), { "Claude Code": 2, Codex: 4 });
+});
+
+test("only providers with sessions are offered, and one already chosen can be cleared", () => {
+  const described = describeCounts(rows, { agents: ["pi"], projects: [orchard] }, places, null);
+
+  assert.deepEqual(counts(described.agents), { "Claude Code": 2, Codex: 4, Pi: 0 });
 });
 
 test("until sessions load, only machines that collect them are offered, then every machine that has some", () => {
