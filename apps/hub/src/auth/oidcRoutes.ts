@@ -1,23 +1,30 @@
-import { Duration, Effect, Layer, Option, Result } from "effect";
+import { Duration, Effect, Layer, Option, Result, Schema } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
 import { localPath } from "@fleetfrog/protocol/dashboard/auth";
 import { isSignedInAdmin } from "@fleetfrog/protocol/dashboard/rpcs";
+import { PasswordAttempt } from "@fleetfrog/protocol/domain/user";
 
 import { isCrossOrigin } from "../http/isCrossOrigin.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { isStorageError, logStorageFailure } from "../persistence/storageFailure.ts";
 import { authResponse, cookieOptions, forbidden } from "./authResponse.ts";
 import { AuthSettingsStore } from "./authSettingsStore.ts";
+import { confirmOwner } from "./confirmOwner.ts";
 import { DashboardSessions, sessionCookieLifetime } from "./dashboardSessions.ts";
 import { OidcSignIn } from "./oidcSignIn.ts";
+import { UserStore } from "./userStore.ts";
 
 import type { OidcFailure, OidcStart } from "./oidcSignIn.ts";
 
 const oidcStateCookie = "fleetfrog_oidc_state";
 
-function failed({ intent, kind }: Pick<OidcFailure, "intent" | "kind" | "detail">) {
-  const page = intent === "Activate" ? "/settings/authentication" : "/login";
+const LinkRequest = Schema.Struct({ password: Schema.optionalKey(PasswordAttempt) });
+
+const returnsTo = { SignIn: "/login", Activate: "/settings/authentication", Link: "/account" };
+
+function failed({ intent, kind }: Pick<OidcFailure, "intent" | "kind">) {
+  const page = returnsTo[intent];
 
   return Effect.logWarning("Sign-in through the provider didn't work").pipe(
     Effect.annotateLogs({ intent, kind }),
@@ -62,7 +69,6 @@ const start = HttpRouter.add(
       return yield* failed({
         intent: "SignIn",
         kind: "ProviderOff",
-        detail: "Signing in through a provider is off.",
       });
     }
 
@@ -90,8 +96,46 @@ const activate = HttpRouter.add(
     return yield* toProvider({
       intent: "Activate",
       sessionHash: viewer.value.sessionHash,
-      redirect: "/settings/authentication",
+      redirect: returnsTo.Activate,
     });
+  }).pipe(authResponse),
+);
+
+const link = HttpRouter.add(
+  "POST",
+  "/auth/oidc/link",
+  Effect.gen(function* () {
+    const request = yield* HttpServerRequest.HttpServerRequest;
+
+    const viewer = yield* DashboardSessions.use((sessions) =>
+      sessions.optionalViewer(request.headers),
+    );
+
+    if (isCrossOrigin(request) || Option.isNone(viewer) || viewer.value._tag !== "SignedIn") {
+      return forbidden;
+    }
+
+    const refused = (kind: OidcFailure["kind"]) => failed({ intent: "Link", kind });
+
+    if (!(yield* AuthSettingsStore.use((auth) => auth.methods)).provider) {
+      return yield* refused("ProviderOff");
+    }
+
+    const { userId, sessionHash } = viewer.value;
+    const account = yield* UserStore.use((users) => users.find(userId));
+
+    const { password = "" } = yield* HttpServerRequest.schemaBodyUrlParams(LinkRequest).pipe(
+      Effect.orElseSucceed(() => ({ password: "" })),
+    );
+
+    return yield* confirmOwner(account, password).pipe(
+      Effect.andThen(toProvider({ intent: "Link", sessionHash, redirect: returnsTo.Link })),
+      Effect.catchTags({
+        WrongPassword: () => refused("WrongPassword"),
+        TooManyAttempts: () => refused("TooManyAttempts"),
+        OwnerUnconfirmed: () => refused("OwnerUnconfirmed"),
+      }),
+    );
   }).pipe(authResponse),
 );
 
@@ -107,7 +151,6 @@ const callback = HttpRouter.add(
       return yield* failed({
         intent: "SignIn",
         kind: "OtherBrowser",
-        detail: "The state cookie didn't match the callback's state.",
       });
     }
 
@@ -149,4 +192,4 @@ const callback = HttpRouter.add(
   }).pipe(authResponse),
 );
 
-export const oidcRoutes = Layer.mergeAll(start, activate, callback);
+export const oidcRoutes = Layer.mergeAll(start, activate, link, callback);

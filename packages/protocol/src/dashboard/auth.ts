@@ -60,6 +60,12 @@ export const SignInFailure = Schema.Literals([
   "NotInAdminGroup",
   "WrongAdminAccount",
   "EmailTaken",
+  "EmailInUse",
+  "ProviderAccountTaken",
+  "LinkedToAnotherProviderAccount",
+  "WrongPassword",
+  "TooManyAttempts",
+  "OwnerUnconfirmed",
 ]);
 export type SignInFailure = typeof SignInFailure.Type;
 

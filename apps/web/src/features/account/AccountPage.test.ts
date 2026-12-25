@@ -13,6 +13,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferenceSettings } from "../preferences/PreferenceSettings.ts";
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
+import { LinkedAccounts } from "./LinkedAccounts.ts";
 import { PasswordSection } from "./PasswordSection.ts";
 import { ProfileSection } from "./ProfileSection.ts";
 
@@ -109,4 +110,31 @@ test("a pending name save keeps the field focusable but prevents a lost correcti
   const scene = HtmlScene.start(ProfileSection, { user: admin }).type(name, "Beth").blur(name);
   assert.equal(scene.get(name).attrs?.disabled, undefined);
   assert.notEqual(scene.get(name).attrs?.readonly, undefined);
+});
+
+for (const { hasPassword, passwords, asks } of [
+  { hasPassword: true, passwords: true, asks: true },
+  { hasPassword: false, passwords: true, asks: false },
+  { hasPassword: true, passwords: false, asks: false },
+]) {
+  test(`linking a provider ${asks ? "asks for" : "doesn't ask for"} a password with passwords ${passwords ? "on" : "off"} and ${hasPassword ? "one" : "none"} set`, () => {
+    const scene = HtmlScene.start(LinkedAccounts, {
+      user: { ...admin, hasPassword, linkedToProvider: false },
+      provider: "Greenhouse",
+      passwords,
+    }).click(HtmlLocator.role("button", { name: "Link… Greenhouse" }));
+
+    assert.equal(scene.query(HtmlLocator.label("Your FleetFrog password")) !== undefined, asks);
+    assert.equal(scene.get(Locator.attr("action", "/auth/oidc/link")).attrs?.method, "post");
+  });
+}
+
+test("a linked provider has nothing left to link", () => {
+  const scene = HtmlScene.start(LinkedAccounts, {
+    user: { ...admin, linkedToProvider: true },
+    provider: "Greenhouse",
+    passwords: true,
+  });
+
+  assert(!scene.query(HtmlLocator.role("button", { name: "Link… Greenhouse" })));
 });
