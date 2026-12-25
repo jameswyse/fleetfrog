@@ -6,6 +6,7 @@ import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
 import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import {
+  itemsPerPage,
   LibraryCounts,
   LibraryCursor,
   LibraryFilter,
@@ -13,12 +14,14 @@ import {
   LibraryNeighbours,
   LibraryPage,
   LibraryRead,
+  LibrarySections,
   LibrarySort,
   LibraryStatus,
   LibraryTrash,
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { SearchText } from "../sessions/sessionQueries.ts";
+import { ReadDocument } from "./preview/markdown/ReadDocument.ts";
 import { OpenPage } from "./preview/page/OpenPage.ts";
 import { ReadText } from "./preview/ReadText.ts";
 
@@ -31,6 +34,7 @@ const listing = {
   text: SearchText,
   filter: LibraryFilter,
   sort: LibrarySort,
+  sections: Schema.optionalKey(LibrarySections),
 };
 
 const options = { error: ClientError, idleTimeToLive: 0 } as const;
@@ -64,23 +68,24 @@ const pushedUntilSearched = {
 export class ListItems extends Query.InfiniteService<ListItems>()("Library/list", {
   ...options,
   ...pushedUntilSearched,
-  args: listing,
-  page: LibraryPage,
+  args: { ...listing, first: Schema.optionalKey(Schema.Int) },
+  page: Schema.Struct({ ...LibraryPage.fields, kinds: LibraryFilter.fields.kinds }),
   items: (page) => page.items,
   key: ({ item }) => item,
   cursor: LibraryCursor,
   next: ({ next }) => Option.fromNullishOr(next),
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, text, filter, sort }, cursor) =>
+    stayRefused(({ owner, text, filter, sort, sections, first = itemsPerPage }, cursor) =>
       read(owner, (client) =>
         client("LibraryItems", {
           ...filter,
           ...phrase(text),
           sort,
-          ...(Option.isSome(cursor) && { after: cursor.value }),
+          ...(sections && { sections }),
+          ...(Option.isSome(cursor) ? { after: cursor.value } : { limit: first }),
         }),
-      ),
+      ).pipe(Effect.map((page) => ({ ...page, ...(filter.kinds && { kinds: filter.kinds }) }))),
     ),
   );
 }
@@ -136,9 +141,15 @@ export class ReadNeighbours extends Query.Service<ReadNeighbours>()("Library/nei
   ...pushedUntilSearched,
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, text, filter, sort, item }) =>
+    stayRefused(({ owner, text, filter, sort, sections, item }) =>
       read(owner, (client) =>
-        client("LibraryNeighbours", { ...filter, ...phrase(text), sort, item }),
+        client("LibraryNeighbours", {
+          ...filter,
+          ...phrase(text),
+          sort,
+          ...(sections && { sections }),
+          item,
+        }),
       ),
     ),
   );
@@ -178,6 +189,7 @@ export const refreshItem = Command.make("Library/refreshItem", {}, () =>
     ReadNeighbours.invalidate(),
     ReadStatus.invalidate(),
     ReadText.invalidate(),
+    ReadDocument.invalidate(),
     OpenPage.invalidate(),
   ]).pipe(Effect.as(Component.noop)),
 );

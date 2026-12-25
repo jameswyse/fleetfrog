@@ -3,28 +3,60 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { SessionOrigin } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { openedFrom } from "../../projects/openedFrom.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { plusMeaning } from "../../usage/usageLabels.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
 import { loadedPlaces, noPlaces } from "../sessionList.ts";
 import { ReadPromptTotals, ReadStartedTotals, refreshReader } from "../sessionQueries.ts";
-import { sessionGroups } from "./sessionGroups.ts";
+import { sessionGroups, sessionRows } from "./sessionGroups.ts";
 import { sessionName, startedTable } from "./StartedTable.ts";
 import { briefCost } from "./timelineLabels.ts";
 
-const Message = UiSchema.TaggedEnum({ RequestedMore: {}, Retried: {} });
+import type { PromptTotals, StartedTotals } from "@fleetfrog/protocol/domain/history";
+
+const Message = UiSchema.TaggedEnum({
+  Toggled: { session: SessionId },
+  ToggledAll: {},
+  RequestedMore: {},
+  Retried: {},
+});
 type Message = typeof Message.Type;
 
+const Model = Schema.Struct({ limit: Count, opened: Schema.Array(SessionId) });
+
 const rowsPerPage = 200;
+
+function shownSessions(
+  started: StartedTotals | null,
+  prompts: PromptTotals | null,
+  { opened }: typeof Model.Type,
+) {
+  const open = new Set(opened);
+
+  const groups = sessionGroups(started ?? [], prompts ?? []).map((group) => ({
+    group,
+    rows: sessionRows(group.sessions, ({ session }) => open.has(session.session)),
+  }));
+
+  const starters = [...new Set((started ?? []).flatMap(({ startedBy }) => startedBy ?? []))];
+
+  return {
+    groups,
+    rows: groups.flatMap(({ rows }) => rows),
+    starters,
+    open,
+    allOpen: starters.every((session) => open.has(session)),
+  };
+}
 
 export const StartedTimeline = Html.component({
   name: "StartedTimeline",
@@ -34,9 +66,9 @@ export const StartedTimeline = Html.component({
     session: SessionId,
     tool: HistoryTool,
     machine: Schema.String,
-    project: Schema.NullOr(ProjectId),
+    within: SessionOrigin,
   }),
-  model: Schema.Struct({ limit: Count }),
+  model: Model,
   message: Message,
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
@@ -52,21 +84,43 @@ export const StartedTimeline = Html.component({
   },
 })
   .make({
-    init: () => ({ limit: rowsPerPage }),
+    init: () => ({ limit: rowsPerPage, opened: [] }),
     update: {
       RequestedMore: ($) => {
         const { limit } = $.model;
-        const first = loadedValue($.queries.started)?.[limit];
+        const { started, prompts } = $.queries;
+        const { rows } = shownSessions(loadedValue(started), loadedValue(prompts), $.model);
+        const first = rows[limit]?.row.session;
         const next = $.evolve({ limit: limit + rowsPerPage });
 
         return first === undefined
           ? next
           : next.run(HtmlCommand.focus(sessionName.at(first.session), () => Component.noop));
       },
+      Toggled: ($, { session }) => {
+        const { opened, limit } = $.model;
+
+        if (opened.includes(session)) {
+          return $.evolve({ opened: opened.filter((other) => other !== session) });
+        }
+
+        const started = loadedValue($.queries.started);
+        const next = { opened: [...opened, session], limit };
+        const { rows } = shownSessions(started, null, $.model);
+        const revealed = shownSessions(started, null, next).rows.length - rows.length;
+
+        return $.evolve({ ...next, limit: limit + revealed });
+      },
+      ToggledAll: ($) => {
+        const { starters, allOpen } = shownSessions(loadedValue($.queries.started), null, $.model);
+
+        return $.evolve({ opened: allOpen ? [] : starters });
+      },
       Retried: ($) => $.run(refreshReader.make({})),
     },
-    view: (h, { limit }) => {
-      const { tool, machine, project } = h.props;
+    view: (h, model) => {
+      const { limit } = model;
+      const { tool, machine, within } = h.props;
       const started = keepLoaded(h.queries.started);
       const prompts = keepLoaded(h.queries.prompts);
       const failure = failureOf(started, prompts);
@@ -91,14 +145,20 @@ export const StartedTimeline = Html.component({
         return h.p.class("text-ink-muted").children("This session didn’t start any others.");
       }
 
-      const left = started.value.length - limit;
+      const { groups, rows, starters, open, allOpen } = shownSessions(
+        started.value,
+        prompts.value,
+        model,
+      );
+
+      const left = rows.length - limit;
 
       return h.div.class("@container space-y-4").children(
         h.p
           .key("note")
           .class("max-w-prose text-xs text-pretty text-ink-muted")
           .children(
-            "Each group has its own scale. A new group starts after 5 minutes with no started sessions running. Started sessions include waits between prompts. This session shows only time spent working in each group.",
+            "Bars show when each session was working. Each group has its own scale, and a new one starts after 5 minutes with no started sessions running.",
             started.value.some(({ cost }) => briefCost(cost).minimum) && ` ${plusMeaning}`,
           ),
         isOutdated([h.queries.started]) &&
@@ -106,13 +166,20 @@ export const StartedTimeline = Html.component({
             .key("outdated")
             .class("text-ink-muted")
             .children("These sessions couldn’t be refreshed. They may be out of date."),
+        starters.length > 0 &&
+          Button(h, { size: "compact", onPress: Message.ToggledAll() })
+            .key("nested")
+            .children(allOpen ? "Hide nested sessions" : "Show nested sessions"),
         startedTable(h, {
-          groups: sessionGroups(started.value, prompts.value),
+          groups,
           limit,
+          nests: starters.length > 0,
+          isOpen: (session) => open.has(session),
+          onToggle: (session) => Message.Toggled({ session }),
           own: { tool, machine },
           places,
           icons: loadedValue(h.queries.icons) ?? [],
-          within: openedFrom(project),
+          within,
         }),
         left > 0 &&
           Button(h, { onPress: Message.RequestedMore() })

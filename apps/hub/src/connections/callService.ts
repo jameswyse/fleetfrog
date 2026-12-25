@@ -3,13 +3,8 @@ import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
 
 import { unavailable } from "./connectionFailure.ts";
 
-export const callService = (
-  service: string,
-  secret: string,
-  request: HttpClientRequest.HttpClientRequest,
-) =>
+export const askService = (service: string, request: HttpClientRequest.HttpClientRequest) =>
   request.pipe(
-    HttpClientRequest.bearerToken(Redacted.make(secret)),
     HttpClientRequest.acceptJson,
     HttpClientRequest.setHeader("user-agent", "FleetFrog"),
     HttpClient.execute,
@@ -18,6 +13,12 @@ export const callService = (
     Effect.provideService(HttpClient.TracerPropagationEnabled, false),
     Effect.provide(FetchHttpClient.layer),
   );
+
+export const callService = (
+  service: string,
+  secret: string,
+  request: HttpClientRequest.HttpClientRequest,
+) => askService(service, request.pipe(HttpClientRequest.bearerToken(Redacted.make(secret))));
 
 export const giveUpAfter20Seconds = (service: string) =>
   Effect.timeoutOrElse({

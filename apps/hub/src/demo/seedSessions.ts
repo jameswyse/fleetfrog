@@ -28,6 +28,7 @@ interface Upload {
   readonly session: typeof NativeSessionId.Type;
   readonly subagent: typeof SubagentId.Type | null;
   readonly origin: HistoryOrigin;
+  readonly branch: string;
   readonly events: ReadonlyArray<Event>;
   readonly version: string | undefined;
 }
@@ -74,22 +75,23 @@ function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity
   });
 }
 
-function settingsOf(
-  events: ReadonlyArray<Event>,
-  version: string | undefined,
-): ReadonlyArray<SessionActivity> {
+const branchTools: ReadonlySet<HistoryTool> = new Set(["claude-code", "codex"]);
+
+function settingsOf({ tool, branch, version, events }: Upload): ReadonlyArray<SessionActivity> {
   const at = events.find((event) => event.at !== null)?.at ?? null;
 
-  return at === null || version === undefined ? [] : [{ kind: "settings", key: at, at, version }];
+  const settings = {
+    ...(branchTools.has(tool) && { branch }),
+    ...(version !== undefined && { version }),
+  };
+
+  return at === null || Object.keys(settings).length === 0
+    ? []
+    : [{ kind: "settings", key: at, at, ...settings }];
 }
 
-const upload = Effect.fnUntraced(function* ({
-  machineId,
-  events,
-  origin,
-  version,
-  ...recording
-}: Upload) {
+const upload = Effect.fnUntraced(function* (item: Upload) {
+  const { machineId, events, origin, branch: _, version: __, ...recording } = item;
   const history = yield* HistoryIngest;
   const target = events.length;
   let position = { pieces: 0, chain: "" };
@@ -112,7 +114,7 @@ const upload = Effect.fnUntraced(function* ({
     ({ position } = reply);
   }
 
-  const rows = [...settingsOf(events, version), ...activityOf(events)];
+  const rows = [...settingsOf(item), ...activityOf(events)];
   const read = { reader: 1, events: 0, rows: 0, chain: "" };
 
   const activity = yield* history.saveActivity(machineId, {
@@ -192,9 +194,12 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
       minutes: Math.round((hoursAgo + hoursAway) * 60) + minutes,
     });
 
+    const { branch = "main" } = demo;
+
     const recording = {
       machineId,
       tool,
+      branch,
       version: demoToolVersion(machine, tool),
       session: NativeSessionId.make(id),
     };
@@ -256,6 +261,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
 
         return {
           machineId,
+          branch,
           tool: demoAgents[handover.agent].tool,
           version: demoToolVersion(machine, demoAgents[handover.agent].tool),
           session: NativeSessionId.make(handedOver),

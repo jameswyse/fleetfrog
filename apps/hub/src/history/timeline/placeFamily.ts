@@ -11,6 +11,7 @@ import { promptEvents } from "../usageFormats.ts";
 import { readableBy } from "../visibleHistory.ts";
 import { eventTime } from "./eventTime.ts";
 import { copiedRuns, placeRuns, runDuring, startedDuring } from "./placeRuns.ts";
+import { readSinglePromptUsage } from "./readSinglePromptUsage.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -205,7 +206,7 @@ export const placeFamily = Effect.fnUntraced(function* (
   session: typeof SessionId.Type,
   during?: number,
 ) {
-  yield* openSession(reader, session);
+  const { numbering } = yield* openSession(reader, session);
   const earlierCopies = yield* readEarlierCopies(reader, session);
   const [root, ...others] = yield* readFamily(reader, session, earlierCopies);
   const isCopy = (id: string | null) => earlierCopies.some((copy) => copy === id);
@@ -221,9 +222,14 @@ export const placeFamily = Effect.fnUntraced(function* (
   const subagents = chosen ? startedDuring(chosen, descendants) : descendants;
   const family = [root, ...subagents];
 
+  const promptsOf = Map.groupBy(prompts, (prompt) => prompt.session);
+  const summaries = chosen ? [] : yield* readSinglePromptUsage(reader.owner, subagents, promptsOf);
+  const summarized = new Set(summaries.map((summary) => summary.session));
+  const detailed = subagents.filter((member) => !summarized.has(member.session));
+
   const { responses, unusable } = yield* readResponses(
     reader.owner,
-    [...family, ...copies],
+    [root, ...detailed, ...copies],
     chosen,
   );
 
@@ -231,12 +237,11 @@ export const placeFamily = Effect.fnUntraced(function* (
     root,
     subagents,
     prompts,
-    yield* readCopiedParts(reader.owner, subagents, responses),
+    yield* readCopiedParts(reader.owner, detailed, responses),
   );
 
   const runs = [...promptRuns, ...started];
   const runsOf = Map.groupBy(runs, (run) => run.session);
-  const promptsOf = Map.groupBy(prompts, (prompt) => prompt.session);
 
   const runsOfCopy = new Map(
     copies.map((copy) => [
@@ -273,11 +278,25 @@ export const placeFamily = Effect.fnUntraced(function* (
 
   const unreadable = new Set(unusable.flatMap((report) => runOf(report) ?? []));
 
+  const summarizedRuns = new Map(
+    summaries.flatMap(({ session: id, ...total }) => {
+      const run = runsOf.get(id)?.at(-1);
+
+      return run ? [[run, total] as const] : [];
+    }),
+  );
+
   return {
+    numbering,
     prompts: promptRuns,
     runs,
     responses: placedResponses,
-    reported: new Set([...placedResponses.map(({ run }) => run), ...unreadable]),
+    summarizedRuns,
+    reported: new Set([
+      ...placedResponses.map(({ run }) => run),
+      ...unreadable,
+      ...summarizedRuns.keys(),
+    ]),
     titles: new Map(family.map((member) => [member.session, member.title])),
     isSettled: (run: Run) => !uncounted.has(run.session) && !unreadable.has(run),
   };

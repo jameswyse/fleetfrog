@@ -19,7 +19,7 @@ use serde_json::Value;
 use url::Url;
 
 use crate::audit::{self, AuditEntry};
-use crate::config::AgentConfig;
+use crate::config::{self, AgentConfig};
 use crate::http::{self, GetError};
 use crate::hub::rpc::HubClient;
 use crate::machine::AGENT_VERSION;
@@ -42,6 +42,59 @@ const SIGNATURE: &str = "SHA256SUMS.sig";
 /// The start of the download's name, as `install.sh` names it. The rest is random, and the file is
 /// created new, so nothing can plant a file or link there first.
 const DOWNLOAD_PREFIX: &str = ".fleetfrog.download.";
+
+pub fn staged_check() -> Option<Check> {
+    let program = std::env::args_os().next()?;
+    let suffix = Path::new(&program)
+        .file_name()?
+        .to_str()?
+        .strip_prefix(DOWNLOAD_PREFIX)?;
+
+    let from_released_agent =
+        suffix.len() == 16 && suffix.bytes().all(|byte| byte.is_ascii_hexdigit());
+    Some(if from_released_agent {
+        Check::Update
+    } else {
+        Check::Install
+    })
+}
+
+pub enum Check {
+    Update,
+    Install,
+    Pair,
+}
+
+pub async fn check(mode: Check) -> Result<(), &'static str> {
+    if matches!(mode, Check::Install | Check::Pair) {
+        std::env::current_exe()
+            .and_then(std::fs::File::open)
+            .and_then(|file| file.sync_all())
+            .map_err(|_| "Couldn't save the new agent to disk. Check the drive and try again.")?;
+    }
+    config::load_policy().map_err(|_| "The new agent couldn't read the saved policy.")?;
+    if matches!(mode, Check::Pair) {
+        return Ok(());
+    }
+
+    let unreadable = "The new agent couldn't read the saved pairing.";
+    let Some(config) = config::load_agent_config().map_err(|_| unreadable)? else {
+        return match mode {
+            Check::Update => Err(unreadable),
+            _ => Ok(()),
+        };
+    };
+
+    let timeout = std::time::Duration::from_secs(45);
+    match tokio::time::timeout(timeout, target_version(&config)).await {
+        Ok(Ok(version)) if version == AGENT_VERSION => Ok(()),
+        Ok(Ok(_)) => Err("The hub runs a different version. Check its version and try again."),
+        Ok(Err(TargetError::MachineRemoved)) => {
+            Err("The hub no longer recognises this machine. Pair it again.")
+        }
+        _ => Err("The new agent couldn't confirm the hub's version. Check the hub and try again."),
+    }
+}
 
 /// A version's first three numbers, or zeros when it doesn't start with them.
 fn version_numbers(version: &str) -> [u64; 3] {
@@ -243,13 +296,9 @@ pub async fn install(version: &str) -> Result<PathBuf, String> {
     }
 
     let downloaded = Download::write(directory, &binary)?;
-    let reported = run_tool(
-        &downloaded.path.to_string_lossy(),
-        &directory.to_string_lossy(),
-        &["--version"],
-    )
-    .await
-    .map_err(|error| format!("The downloaded agent doesn't run on this machine: {error}."))?;
+    let reported = run_tool(&downloaded.path.to_string_lossy(), ".", &["check-update"])
+        .await
+        .map_err(|error| format!("Kept version {AGENT_VERSION}. {error}"))?;
 
     if reported.trim() != version {
         return Err(format!(

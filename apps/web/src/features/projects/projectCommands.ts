@@ -1,9 +1,10 @@
-import { Effect, Function, Predicate, Schedule, Schema, Stream } from "effect";
+import { Effect, Function, Predicate, Schema, Stream } from "effect";
 import { Command, Query } from "effect/ui";
 
+import { Hub } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { tabVisible } from "#/rpc/tabVisible.ts";
-import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import { ProjectReceipt } from "@fleetfrog/protocol/projects";
 
@@ -19,18 +20,39 @@ export class LiveProjects extends Query.StreamService<LiveProjects>()("Projects/
   idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(OwnerClient, (api) => ({ owner }) => {
-      const updates = api.watch(owner).pipe(
-        Stream.mapEffect(({ directory, ...snapshot }) =>
-          directory ? Effect.succeed({ ...snapshot, directory }) : Effect.fail(new Denied()),
-        ),
-        Stream.catchTags({
-          ProjectsUnavailable: () => Stream.succeed(null),
-          StorageUnavailable: () => Stream.succeed(null),
-          ConnectionFailed: () => Stream.succeed(null),
-        }),
-        Stream.repeat(Schedule.spaced("3 seconds")),
+    Effect.map(Hub, (hub) => ({ owner }) => {
+      const disconnected = hub.fleet.pipe(
+        Stream.filter(({ status }) => status !== "Connecting" && status !== "Live"),
+        Stream.as(null),
       );
+
+      const updates = hub
+        .watch((client) =>
+          client.WatchProjects({}, { headers: { "x-fleetfrog-owner": owner } }).pipe(
+            Stream.catchTags({
+              ProjectsUnavailable: () => Stream.succeed(null),
+              Denied: (denied) => Stream.succeed(denied),
+            }),
+          ),
+        )
+        .pipe(
+          Stream.mapEffect((update) => {
+            if (update._tag === "Failed" || update.value === null) {
+              return Effect.succeed(null);
+            }
+
+            if (update.value instanceof Denied) {
+              return Effect.fail(update.value);
+            }
+
+            const { directory, ...snapshot } = update.value;
+
+            return directory === null
+              ? Effect.fail(new Denied())
+              : Effect.succeed({ ...snapshot, directory });
+          }),
+          Stream.merge(disconnected),
+        );
 
       return tabVisible.pipe(
         Stream.switchMap((visible) =>
@@ -68,8 +90,16 @@ function save(client: OwnerConnection, write: ProjectWrite): Effect.Effect<Messa
   return client.save(write.command).pipe(
     Effect.mapError((error) => Message.Failed({ ...write, error })),
     Effect.flatMap((receipt): Effect.Effect<Message, Message> => {
-      if (write.appearance && receipt.status !== "Unchanged") {
-        return arrange(client, write.appearance, receipt);
+      if ("appearance" in write.command) {
+        const revision = receipt.directoryRevision;
+
+        if (Predicate.isNotNullish(revision)) {
+          return Effect.succeed(Message.SavedDirectory({ revision, receipt }));
+        }
+
+        const error = revision === null ? new Conflict() : new ProjectsUnavailable();
+
+        return Effect.fail(Message.FailedDirectory({ error, receipt }));
       }
 
       const next = write.remaining && nextLink(receipt.projectId, write.remaining);

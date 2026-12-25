@@ -1,21 +1,17 @@
-import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
+import { decodedAddress } from "#/ui/decodedAddress.ts";
 
-function decoded(path: string) {
-  try {
-    return decodeURIComponent(path);
-  } catch {
-    return path;
-  }
-}
-
-export function fileBeside(files: ReadonlyArray<ShownFile>, document: string, url: string) {
+export function fileBeside<File extends { readonly path: string }>(
+  files: ReadonlyArray<File>,
+  document: string,
+  url: string,
+) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/|\\|#|\?)/iu.test(url)) {
     return undefined;
   }
 
   const folders = document.split("/").slice(0, -1);
 
-  for (const name of decoded(url.replace(/[?#].*$/su, "")).split("/")) {
+  for (const name of decodedAddress(url.replace(/[?#].*$/su, "")).split("/")) {
     if (name === "..") {
       if (folders.pop() === undefined) {
         return undefined;

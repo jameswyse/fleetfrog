@@ -73,19 +73,12 @@ const openPage = Effect.fnUntraced(function* (
   refuse: (command: ProjectCommand, attempts: number) => boolean = () => false,
 ) {
   const commands: Array<ProjectCommand> = [];
-  const grouped: Array<unknown> = [];
 
   const { request } = yield* testSessionHub;
 
   const connection: OwnerConnection = {
     request,
-    watch: () => assert.fail("Unexpected watch"),
-    arrange: (change) =>
-      Effect.sync(() => {
-        grouped.push(change);
-
-        return { revision: 1 };
-      }),
+    arrange: () => Effect.die("Unexpected directory change"),
     save: (command) =>
       Effect.suspend(() => {
         commands.push(command);
@@ -110,7 +103,7 @@ const openPage = Effect.fnUntraced(function* (
 
   const play = yield* HtmlPlay.make(Page, { groupId }).pipe(Effect.provide(context));
 
-  return { play, commands, grouped };
+  return { play, commands };
 });
 
 const checkbox = (name: RegExp) => HtmlLocator.role("checkbox", { name });
@@ -120,7 +113,7 @@ test(
   "each repository chosen becomes its own project in the chosen group",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, commands, grouped } = yield* openPage(garden);
+      const { play, commands } = yield* openPage(garden);
 
       assert.match(
         play.root.all(HtmlLocator.role("listitem")).map((item) => Locator.textOf(item)),
@@ -141,15 +134,10 @@ test(
       assert(pond && lamp);
 
       assert.match(commands, [
-        { _tag: "Create", name: "pond" },
+        { _tag: "Create", name: "pond", appearance: { groupId: garden } },
         { _tag: "Link", projectId: pond.projectId, key: "remote:example.test/pond" },
-        { _tag: "Create", name: "lamp" },
+        { _tag: "Create", name: "lamp", appearance: { groupId: garden } },
         { _tag: "Link", projectId: lamp.projectId, key: "remote:example.test/lamp" },
-      ]);
-
-      assert.match(grouped, [
-        { _tag: "SetAppearance", projectId: pond.projectId, groupId: garden },
-        { _tag: "SetAppearance", projectId: lamp.projectId, groupId: garden },
       ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),

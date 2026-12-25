@@ -8,8 +8,8 @@
  * Each hue has one meaning: blue is anything you can act on (buttons, links, focus and selection),
  * violet is commits to push or pull and work in progress, amber is uncommitted changes, red is a
  * problem, green is clean, and teal is section headings. Status colours always travel with a symbol
- * or a label. Providers, charts and the colours people choose for groups are exceptions, and so is
- * code, which borrows any hue but blue.
+ * or a label. Providers, charts and the colours people choose for groups are exceptions, and so are
+ * code, which borrows any hue but blue, and the notes in Markdown, which follow GitHub's hues.
  */
 :root {
   color-scheme: light dark;
@@ -118,6 +118,11 @@
   --xai-2: light-dark(#5c605c, #868e86);
   --pi-1: light-dark(#ad7c17, #f1be58);
   --opencode-1: light-dark(#9d4fb5, #d59cea);
+  --kimi-1: light-dark(#0a4f8f, #a8d4ff);
+  --kimi-2: light-dark(#55b4e8, #2f6f9f);
+  --google-1: light-dark(#6a3fc4, #b9a0f5);
+  --google-2: light-dark(#b79df0, #6f4fc0);
+  --zai-1: light-dark(#a42763, #ff8abc);
 
   --chart-1: light-dark(#048dc6, #3abefc);
   --chart-2: light-dark(#7a5101, #b27e03);
@@ -203,6 +208,8 @@
   --color-danger: var(--danger);
   --color-danger-soft: var(--danger-soft);
   --color-clean: var(--clean);
+  --color-inserted: var(--code-inserted);
+  --color-deleted: var(--code-deleted);
   --color-logo-frog: var(--logo-frog);
   --color-logo-tile: var(--logo-tile);
   --color-anthropic-1: var(--anthropic-1);
@@ -218,6 +225,11 @@
   --color-xai-2: var(--xai-2);
   --color-pi-1: var(--pi-1);
   --color-opencode-1: var(--opencode-1);
+  --color-kimi-1: var(--kimi-1);
+  --color-kimi-2: var(--kimi-2);
+  --color-google-1: var(--google-1);
+  --color-google-2: var(--google-2);
+  --color-zai-1: var(--zai-1);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);
@@ -259,8 +271,35 @@
     outline: none;
   }
 
+  ::placeholder {
+    color: var(--ink-muted);
+  }
+
   dialog::backdrop {
     background: var(--scrim);
+  }
+}
+
+@media (forced-colors: active) {
+  [aria-pressed="true"],
+  [role="tab"][aria-selected="true"],
+  label:has(> .sr-only:checked),
+  button[aria-current="true"],
+  nav a[aria-current] {
+    forced-color-adjust: none;
+    background-color: Highlight;
+    color: HighlightText;
+
+    &:focus-visible,
+    &:has(:focus-visible) {
+      outline: 2px solid HighlightText;
+      outline-offset: -4px;
+    }
+
+    & * {
+      background-color: transparent;
+      color: inherit;
+    }
   }
 }
 
@@ -339,7 +378,7 @@
 }
 
 .appears-late,
-.page-loader > p,
+.page-loader,
 :is(:fullscreen, [data-preview-frame]:popover-open) [data-loading="pane"]::after {
   animation:
     appear 300ms ease-out var(--loading-delay) both,
@@ -394,20 +433,24 @@
 }
 
 .page-loader {
-  position: fixed;
-  inset: 0;
-  display: grid;
-  place-items: center;
+  display: none;
   pointer-events: none;
 }
 
 .page-loader > p {
+  position: fixed;
+  inset: 0;
   display: none;
+  place-content: center;
   justify-items: center;
   gap: 0.875rem;
   color: var(--ink-muted);
   font-size: 0.875rem;
   line-height: 1.25rem;
+}
+
+.page-loader > p:not(.anchored-loader) {
+  display: grid;
 }
 
 .page-loader > p::before,
@@ -429,8 +472,8 @@
   background: url("./ui/frog.svg") center / 2.125rem no-repeat;
 }
 
-body:has(> #root:empty, [data-loading]) .page-loader > p {
-  display: grid;
+body:has(> #root:empty, [data-loading]) .page-loader {
+  display: block;
 }
 
 [data-loading="settings"],
@@ -438,15 +481,30 @@ body:has(> #root:empty, [data-loading]) .page-loader > p {
   anchor-name: --loading;
 }
 
-body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
+.page-loader > .anchored-loader {
   position-anchor: --loading;
   inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
 }
 
+body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
+  & > p:not(.anchored-loader) {
+    display: none;
+  }
+
+  & > .anchored-loader {
+    display: grid;
+  }
+}
+
 @container page (width < 47rem) {
   :root:not([data-opens-settings]) body:has(main [data-loading="settings"]) .page-loader {
-    position-anchor: --loading;
-    inset: anchor(top) anchor(right) anchor(bottom) anchor(left);
+    & > p:not(.anchored-loader) {
+      display: none;
+    }
+
+    & > .anchored-loader {
+      display: grid;
+    }
   }
 
   :root[data-opens-settings] #content > :has([data-loading="settings"]) {
@@ -460,8 +518,8 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
 }
 
 @container page (width >= 47rem) {
-  :root[data-opens-settings] body:has(> #root:empty) .page-loader,
-  body:has([data-loading="settings"]) .page-loader {
+  :root[data-opens-settings] body:has(> #root:empty) .page-loader > p:not(.anchored-loader),
+  body:has([data-loading="settings"]) .page-loader > p:not(.anchored-loader) {
     left: 16rem;
   }
 }
@@ -637,6 +695,30 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   }
 }
 
+[data-changed="odd"] {
+  animation: changed-odd 2.5s ease-in;
+}
+[data-changed="even"] {
+  animation: changed-even 2.5s ease-in;
+}
+@media (prefers-reduced-motion: reduce) {
+  [data-changed] {
+    animation-timing-function: step-end;
+  }
+}
+@keyframes changed-odd {
+  from {
+    background-color: var(--accent-soft);
+    box-shadow: 0 0 0 0.25rem var(--accent-soft);
+  }
+}
+@keyframes changed-even {
+  from {
+    background-color: var(--accent-soft);
+    box-shadow: 0 0 0 0.25rem var(--accent-soft);
+  }
+}
+
 .more-below {
   display: none;
 }
@@ -752,5 +834,40 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
   to {
     opacity: 0;
     transform: translateX(35%);
+  }
+}
+
+@media print {
+  :root:has([data-printed-document]) {
+    color-scheme: light;
+
+    :not(:has([data-printed-document]), [data-printed-document], [data-printed-document] *) {
+      display: none;
+    }
+
+    :has([data-printed-document]) {
+      display: block;
+      height: auto;
+      min-height: 0;
+      margin: 0;
+      padding: 0;
+      overflow: visible;
+      border: none;
+    }
+
+    [data-printed-document] {
+      max-width: none;
+      padding: 0;
+    }
+
+    [data-printed-document] pre {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
+    details::details-content {
+      content-visibility: visible;
+      block-size: auto;
+    }
   }
 }

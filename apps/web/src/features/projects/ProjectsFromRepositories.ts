@@ -7,6 +7,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { ClientFailure, clientFailure } from "#/rpc/clientFailure.ts";
 import { ClientError, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { Button } from "#/ui/Button.ts";
+import { Checklist } from "#/ui/Checklist.ts";
 import { PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -14,7 +15,6 @@ import { Select } from "#/ui/Select.ts";
 import { RepositorySessions } from "@fleetfrog/protocol/dashboard/history";
 import { nameLimit, ProjectCommand } from "@fleetfrog/protocol/projects";
 
-import { icon as glyph } from "./directoryIcons.ts";
 import { Snapshot } from "./directoryModel.ts";
 import { repositoriesWithoutProject } from "./repositoriesWithoutProject.ts";
 
@@ -36,11 +36,8 @@ const Batch = Schema.Struct({
   projects: Schema.Array(NewProject),
 });
 
-const manyRepositories = 8;
-
 const Message = UiSchema.TaggedEnum({
   Searched: { search: Schema.String },
-  ConfirmedSearch: {},
   Checked: { key: Schema.String, name: Schema.String, checked: Schema.Boolean },
   ChoseGroup: { groupId: Schema.NullOr(Schema.String) },
   Submitted: {},
@@ -71,13 +68,11 @@ const create = Effect.fnUntraced(function* (
   { linkId, linkCommandId, key, ...project }: NewProject,
 ) {
   const { projectId } = project;
-  yield* client.save({ _tag: "Create", ...project });
-
-  if (groupId !== null) {
-    yield* client
-      .arrange({ _tag: "SetAppearance", projectId, groupId, icon: null, revision: 0 })
-      .pipe(Effect.catchTag("Conflict", () => Effect.void));
-  }
+  yield* client.save({
+    _tag: "Create",
+    ...project,
+    ...(groupId !== null && { appearance: { groupId, icon: null, revision: 0 } }),
+  });
 
   yield* client.save({
     _tag: "Link",
@@ -159,7 +154,6 @@ export const ProjectsFromRepositories = Html.component({
       }).run(HtmlCommand.focus(listRef, () => Component.noop)),
     update: {
       Searched: ($, { search }) => $.evolve({ search }),
-      ConfirmedSearch: ($) => $.model,
       Checked: ($, { key, name, checked }) =>
         $.evolve({
           problem: null,
@@ -250,86 +244,49 @@ export const ProjectsFromRepositories = Html.component({
                 ),
               AsyncResult.isInitial(waiting)
                 ? PanelLoading(h, "Loading repositories…")
-                : h.div.class("overflow-hidden rounded-md border border-line").children(
-                    (repositories.length > manyRepositories || search !== "") &&
-                      h.label.class("flex items-center gap-2 border-b border-line px-3").children(
-                        glyph(h, "search"),
-                        h.input
-                          .attrs({
-                            type: "search",
-                            "aria-label": "Search repositories",
-                            placeholder: "Search repositories",
-                          })
-                          .value(search)
-                          .on("input", ({ value }) => Message.Searched({ search: value }))
-                          .on(
-                            "keydown",
-                            ({ key, composing }) =>
-                              key === "Enter" && !composing ? Message.ConfirmedSearch() : undefined,
-                            { preventDefault: true },
-                          )
-                          .class("min-h-10 min-w-0 flex-1 bg-transparent text-sm"),
-                      ),
-                    h.ul
-                      .class(
-                        "max-h-[44dvh] divide-y divide-line overflow-y-auto overscroll-contain",
-                      )
-                      .children(
-                        found.map(({ label, key }) => {
-                          const history = sessions.get(key);
+                : Checklist(h, {
+                    searchLabel: "Search repositories",
+                    search,
+                    onSearch: (value) => Message.Searched({ search: value }),
+                    total: repositories.length,
+                    emptyText:
+                      repositories.length === 0
+                        ? "Every repository is in a project."
+                        : "No repositories match.",
+                    items: found.map(({ label, key }) => {
+                      const history = sessions.get(key);
 
-                          return h.li.key(key).children(
-                            h.label
-                              .class(
-                                "flex min-h-13 cursor-pointer items-center gap-3 px-3 py-2 has-checked:bg-accent-soft hover:bg-surface-raised",
-                              )
-                              .children(
-                                h.input
-                                  .attr("type", "checkbox")
-                                  .class("size-4 shrink-0 accent-accent")
-                                  .disabled(locked)
-                                  .checked(isChosen(key))
-                                  .on("change", ({ checked }) =>
-                                    Message.Checked({ key, name: label, checked }),
-                                  ),
-                                h.span
-                                  .class("min-w-0 flex-1 font-medium wrap-anywhere")
-                                  .children(label),
-                                AsyncResult.isSuccess(waiting) &&
-                                  h.span
-                                    .class("shrink-0 text-end text-ink-muted tabular-nums")
-                                    .children(
-                                      h.span
-                                        .class("block")
-                                        .children(
-                                          history
-                                            ? plural(history.sessions, "session")
-                                            : "No sessions to add",
-                                        ),
-                                      history?.activeAt &&
-                                        h.span.class("block text-xs").children(
-                                          RelativeTime(h, {
-                                            key,
-                                            props: {
-                                              at: DateTime.makeUnsafe(history.activeAt),
-                                              format: "phrase",
-                                            },
-                                          }),
-                                        ),
-                                    ),
-                              ),
-                          );
-                        }),
-                      ),
-                    h.p
-                      .attr("role", "status")
-                      .class("p-3 text-ink-muted empty:sr-only empty:p-0")
-                      .children(
-                        repositories.length === 0
-                          ? "Every repository is in a project."
-                          : found.length === 0 && "No repositories match.",
-                      ),
-                  ),
+                      return {
+                        key,
+                        checked: isChosen(key),
+                        disabled: locked,
+                        onCheck: (checked) => Message.Checked({ key, name: label, checked }),
+                        content: [
+                          h.span.class("min-w-0 flex-1 font-medium wrap-anywhere").children(label),
+                          AsyncResult.isSuccess(waiting) &&
+                            h.span.class("shrink-0 text-end text-ink-muted tabular-nums").children(
+                              h.span
+                                .class("block")
+                                .children(
+                                  history
+                                    ? plural(history.sessions, "session")
+                                    : "No sessions to add",
+                                ),
+                              history?.activeAt &&
+                                h.span.class("block text-xs").children(
+                                  RelativeTime(h, {
+                                    key,
+                                    props: {
+                                      at: DateTime.makeUnsafe(history.activeAt),
+                                      format: "phrase",
+                                    },
+                                  }),
+                                ),
+                            ),
+                        ],
+                      };
+                    }),
+                  }),
               AsyncResult.isFailure(waiting) &&
                 h.p
                   .class("mt-2 text-ink-muted")

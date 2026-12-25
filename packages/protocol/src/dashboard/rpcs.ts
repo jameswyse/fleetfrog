@@ -14,7 +14,7 @@ import { BackupInput, BackupStatus } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
-import { FolderOutcome } from "../domain/fleet.ts";
+import { DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
   GithubOwner,
@@ -30,6 +30,7 @@ import { MachineGroup, MachineGroupId } from "../domain/machineGroup.ts";
 import { MachineIconChoice } from "../domain/machineIcon.ts";
 import { MachineLinks } from "../domain/machineLink.ts";
 import { DiskReadings, MachineReadings, ReadingRange } from "../domain/machineReading.ts";
+import { PriceChange } from "../domain/modelPrices.ts";
 import { PollingPatch } from "../domain/polling.ts";
 import { PreferencesPatch, Preferences } from "../domain/preferences.ts";
 import { RepositoryKey } from "../domain/repositoryIdentity.ts";
@@ -37,6 +38,11 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
+import {
+  IgnoredTailscaleDeviceChange,
+  TailscaleClientSecret,
+  TailscaleStatus,
+} from "../domain/tailscale.ts";
 import { InspectionResult } from "../domain/trash.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import {
@@ -52,7 +58,7 @@ import {
 } from "../domain/user.ts";
 import { LibrarySettings, LibraryUsage } from "../library/libraryItem.ts";
 import { ChangeTopic } from "./changeTopic.ts";
-import { ProjectsUnavailable } from "./clientRpcs.ts";
+import { ClientAuthentication, ProjectsUnavailable, WatchProjects } from "./clientRpcs.ts";
 
 export const Access = Context.Reference<Role | "signedInAdmin">("fleetfrog/Access", {
   defaultValue: () => "admin",
@@ -306,7 +312,7 @@ export const FleetRpcs = RpcGroup.make(
     success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
   Rpc.make("SetDiscoveryRoots", {
-    payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
+    payload: { machineId: MachineId, ...DiscoveryRootChange.fields },
     error: MachineNotFound,
   }),
   Rpc.make("SetSessionCollection", {
@@ -330,6 +336,7 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("UpdatePolling", { payload: { patch: PollingPatch } }),
   Rpc.make("UpdateCleanup", { payload: { change: CleanupChange } }),
+  Rpc.make("UpdatePrice", { payload: { change: PriceChange } }).annotate(Access, "signedInAdmin"),
   Rpc.make("SetArchiveFolder", {
     payload: { machineId: MachineId, folder: Schema.NullOr(Schema.NonEmptyString) },
     error: Schema.Union([MachineNotFound, InvalidArchiveFolder]),
@@ -358,7 +365,10 @@ export const ActivityRpcs = RpcGroup.make(
       Forbidden,
     ]),
   }).annotate(Access, "user"),
-  Rpc.make("Cancel", { payload: { target: CancelTarget } }).annotate(Access, "user"),
+  Rpc.make("Cancel", { payload: { target: CancelTarget }, error: Forbidden }).annotate(
+    Access,
+    "user",
+  ),
   Rpc.make("WatchRuns", { success: RunsSnapshot, stream: true }).annotate(Access, "user"),
   Rpc.make("WatchActivity", {
     payload: {
@@ -448,7 +458,7 @@ export const AuthenticationRpcs = RpcGroup.make(
     error: InvalidIcon,
   }),
   Rpc.make("SetOidcSettings", {
-    payload: { settings: OidcInput },
+    payload: { patch: OidcInput },
     success: Schema.Struct({ turnedOff: Schema.Boolean }),
     error: ProviderRejected,
   }),
@@ -466,11 +476,24 @@ export class BucketRejected extends Schema.TaggedError<
   { readonly brand: unique symbol }
 >()("BucketRejected", { message: Schema.String }) {}
 
+export class BackupKeyLost extends Schema.TaggedError<
+  BackupKeyLost,
+  { readonly brand: unique symbol }
+>()("BackupKeyLost", {}) {}
+
 export const BackupRpcs = RpcGroup.make(
   Rpc.make("WatchBackups", { success: BackupStatus, stream: true }),
   Rpc.make("SetBackups", { payload: { settings: BackupInput }, error: BucketRejected }),
   Rpc.make("TurnOffBackups"),
   Rpc.make("BackUpNow"),
+  Rpc.make("ShowBackupKey", {
+    success: Schema.Struct({ secret: Schema.String, recipient: Schema.String }),
+    error: BackupKeyLost,
+  }),
+  Rpc.make("SetBackupEncryption", {
+    payload: { recipient: Schema.NullOr(Schema.String) },
+    error: BackupKeyLost,
+  }),
 )
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
@@ -506,7 +529,32 @@ export const SandboxRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
+export class TailscaleRejected extends Schema.TaggedError<
+  TailscaleRejected,
+  { readonly brand: unique symbol }
+>()("TailscaleRejected", { message: Schema.String }) {}
+
+export const TailscaleRpcs = RpcGroup.make(
+  Rpc.make("WatchTailscale", {
+    success: Schema.NullOr(TailscaleStatus),
+    stream: true,
+  }),
+  Rpc.make("ConnectTailscale", {
+    payload: { clientSecret: TailscaleClientSecret },
+    error: TailscaleRejected,
+  }),
+  Rpc.make("DisconnectTailscale"),
+  Rpc.make("ChangeIgnoredTailscaleDevices", { payload: IgnoredTailscaleDeviceChange }),
+)
+  .annotateRpcs(Access, "signedInAdmin")
+  .middleware(DashboardAuthentication);
+
+export const ProjectWatchRpcs = RpcGroup.make(WatchProjects.annotate(Access, "user")).middleware(
+  ClientAuthentication,
+);
+
 export class DashboardRpcs extends FleetRpcs.merge(
+  ProjectWatchRpcs,
   ActivityRpcs,
   AccountRpcs,
   UserRpcs,
@@ -515,4 +563,5 @@ export class DashboardRpcs extends FleetRpcs.merge(
   BackupRpcs,
   GithubRpcs,
   SandboxRpcs,
+  TailscaleRpcs,
 ) {}

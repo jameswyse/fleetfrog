@@ -93,7 +93,10 @@ export function TopSessions<M>(
             h.a
               .attr(
                 "href",
-                AppRoute.Session.href({ params: { session }, search: openedFrom(within) }),
+                AppRoute.Session.href({
+                  params: { session },
+                  search: { ...openedFrom(within), from: "usage" },
+                }),
               )
               .class(
                 "group grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-4 px-3 py-2.5 max-xs:grid-cols-1 hover:bg-surface-raised focus-visible:-outline-offset-2 sm:gap-x-3 sm:px-4 " +

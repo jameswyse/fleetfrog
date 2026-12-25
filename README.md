@@ -88,7 +88,7 @@ Open an item to view or download it. FleetFrog keeps every version and shows whi
 
 ## Sessions
 
-Find and read your Codex, Claude Code, DeepSeek Harness, Grok Build, Pi and OpenCode sessions from every computer.
+Find and read your Codex, Claude Code, DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode sessions from every computer.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/sessions-dark.webp">
@@ -135,7 +135,7 @@ Open the address it prints. Press Ctrl+C to stop it. Nothing you do in the demo 
 
 ## Install
 
-You need a Linux machine with Docker. This starts the hub and prints a code for creating your account:
+On a Linux machine with Docker 25 or later and Compose, start the hub and get a set-up code:
 
 ```sh
 mkdir fleetfrog && cd fleetfrog
@@ -145,8 +145,8 @@ docker compose up -d --wait
 docker compose exec hub fleetfrog-hub set-up-code
 ```
 
-1. Open `http://<hub machine>:7420` and enter the code.
-2. Choose **Add machine** and run the command it gives you on each computer. The agent runs on Linux and on Macs with Apple silicon.
+1. Open `http://<hub machine>:7420` using a private address all your computers can reach. Enter the code to create your account.
+2. Choose **Add machine** for each computer and run its command there. The agent runs on Linux with systemd and on Macs with Apple silicon.
 
 The [installation guide](docs/install.md) explains each step. To connect your coding agents, see [Connect your agents](docs/mcp.md).
 

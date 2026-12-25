@@ -1,4 +1,4 @@
-import { Context, Effect, Layer, Option } from "effect";
+import { Context, Effect, Layer, Option, Predicate } from "effect";
 import { Router } from "effect/ui";
 import { TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
@@ -17,9 +17,9 @@ test("a signed-out audit log link returns to its filters after sign-in", () => {
   assert.equal(route._tag, "Running");
   assert.deepEqual(route.search, { outcomes: ["Failed", "Skipped"] });
   const login = redirectFor(route, "SignedOut");
-  assert(login !== null);
+  assert(Predicate.isString(login));
   const target = redirectFor(parse(login), "user");
-  assert(target !== null);
+  assert(Predicate.isString(target));
   assert.deepEqual(parse(target), route);
 });
 
@@ -33,7 +33,7 @@ test("links to the old Activity pages keep their filters and open entry, whoever
       ["/activity/running", "/settings/audit-log/running", "Running"],
     ] as const) {
       const target = redirectFor(parse(old + query), access);
-      assert(target !== null);
+      assert(Predicate.isString(target));
       assert(target.startsWith(next + "?"));
       const route = parse(target);
       assert.equal(route._tag, tag);
@@ -51,7 +51,7 @@ test("a login return URL stays on this dashboard and cannot loop back to login",
 
 test("FleetFrog opens on Fleet, or on Repos for people who can't see Fleet", () => {
   const login = redirectFor(parse("/"), "SignedOut");
-  assert(login !== null);
+  assert(Predicate.isString(login));
 
   for (const route of [parse("/"), parse(login)]) {
     assert.equal(redirectFor(route, "admin"), "/fleet");
@@ -97,6 +97,8 @@ test("a signed-in owner can open projects, sessions and usage without administra
     "/settings/github",
     "/settings/boat",
     "/settings/exe-dev",
+    "/settings/fly",
+    "/settings/tailscale",
     "/settings/sessions",
   ]) {
     assert.equal(redirectFor(parse(path), "admin"), null);
@@ -109,6 +111,8 @@ test("a signed-in owner can open projects, sessions and usage without administra
     "/settings/github",
     "/settings/boat",
     "/settings/exe-dev",
+    "/settings/fly",
+    "/settings/tailscale",
     "/settings/sessions",
     "/settings/scanning",
     "/settings/authentication/users",
@@ -117,7 +121,10 @@ test("a signed-in owner can open projects, sessions and usage without administra
     "/fleet/f5e72945-9dfe-4537-9617-cd0af1b41e7c",
     "/repos/archive",
   ]) {
-    assert.equal(redirectFor(parse(path), "user"), "/repos");
+    assert.deepEqual(redirectFor(parse(path), "user"), {
+      _tag: "Denied",
+      fallback: AppRoute.Repositories(),
+    });
     assert.equal(redirectFor(parse(path), "admin"), null);
   }
 });
@@ -163,7 +170,7 @@ test("repository links preserve numeric and quoted search text", () => {
 
 test("a sign-in round trip keeps the fragment on the original page", () => {
   const login = redirectFor(parse("/sessions"), "SignedOut", "#content");
-  assert(login !== null);
+  assert(Predicate.isString(login));
   assert.equal(redirectFor(parse(login), "user"), "/sessions#content");
 });
 
@@ -217,7 +224,7 @@ test("links to the old Cleanup and Library trash pages open the page that replac
     }
 
     const login = redirectFor(parse(old), "SignedOut");
-    assert(login !== null);
+    assert(Predicate.isString(login));
     assert.equal(redirectFor(parse(login), "user"), old);
   }
 });
@@ -254,11 +261,11 @@ test("a client's sign-in request survives signing in to the dashboard unchanged"
     const request = { ...search, state };
     const route = parse(`/oauth/authorize?${new URLSearchParams(request).toString()}&scope=all`);
     const login = redirectFor(route, "SignedOut");
-    assert(login !== null);
+    assert(Predicate.isString(login));
 
     for (const role of ["admin", "user"] as const) {
       const target = redirectFor(parse(login), role);
-      assert(target !== null);
+      assert(Predicate.isString(target));
       const returned = parse(target);
       assert.equal(returned._tag, "ClientSignIn");
       assert.deepEqual(returned.search, request);
@@ -270,7 +277,7 @@ test("a client's sign-in request survives signing in to the dashboard unchanged"
 test("a link to a project's usage by tokens from before the tabs opens its Usage tab", () => {
   const path = "/projects/f036d74d-b741-4c46-a7ea-cf941322049a";
   const target = redirectFor(parse(path + "?measure=tokens"), "admin");
-  assert(target !== null);
+  assert(Predicate.isString(target));
   assert.deepEqual(parse(target).search, { measure: "tokens", tab: "usage" });
   assert.equal(redirectFor(parse(target), "admin"), null);
   assert.equal(redirectFor(parse(path), "admin"), null);

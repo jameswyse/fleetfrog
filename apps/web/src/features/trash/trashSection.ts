@@ -1,7 +1,24 @@
-import type { Renderer, View } from "effect/ui";
-import type { Html } from "effect/ui/html";
+import { Schema } from "effect";
+import { Router } from "effect/ui";
+import { Html } from "effect/ui/html";
 
-export const trashList = "divide-y divide-line rounded-xl border border-line bg-surface text-sm";
+import { pageLoadingMark } from "#/ui/Loading.ts";
+import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
+
+import type { Renderer, View } from "effect/ui";
+
+export const LoadingTrash = Html.component({
+  name: "LoadingTrash",
+  model: Schema.Null,
+  message: Schema.Never,
+}).make({
+  init: () => null,
+  update: () => null,
+  subscriptions: () => [Router.unsettled],
+  view: (h) => pageLoadingMark(h),
+});
+
+export const trashList = `divide-y divide-line text-sm ${sectionBody}`;
 
 export function trashSection<M, R>(
   h: Html.H<M>,
@@ -9,39 +26,24 @@ export function trashSection<M, R>(
     readonly id: string;
     readonly title: string;
     readonly heading?: Renderer.Ref<HTMLHeadingElement>;
-    readonly note: string;
     readonly action?: View.Children<M, R>[number];
     readonly content: View.Children<M, R>;
   },
 ) {
-  const { id, title, heading, note, action, content } = options;
+  const { id, title, heading, action, content } = options;
 
-  const name = h.h2.attrs({ id, tabindex: "-1" }).class("scroll-mt-20 font-semibold");
+  const name = h.h2.attrs({ id, tabindex: "-1" }).class("scroll-mt-20 text-base font-semibold");
 
   return h.section
     .attr("aria-labelledby", id)
-    .class("space-y-4")
     .children(
       h.div
-        .class("flex flex-wrap items-start justify-between gap-x-6 gap-y-3")
-        .children(
-          h.div
-            .class("min-w-0 flex-1 basis-64")
-            .children(
-              (heading ? name.ref(heading) : name).children(title),
-              h.p.class("max-w-prose text-sm text-ink-muted wrap-anywhere").children(note),
-            ),
-          action,
-        ),
+        .class(`${titleHeading} justify-between pe-1.5`)
+        .children((heading ? name.ref(heading) : name).children(title), action),
       ...content,
     );
 }
 
 export function emptyTrash<M>(h: Html.H<M>, text: string) {
-  return h.p
-    .key("empty")
-    .class(
-      "rounded-xl border border-dashed border-line px-4 py-8 text-center text-sm text-ink-muted",
-    )
-    .children(text);
+  return h.p.key("empty").class(`px-4 py-3.5 text-sm text-ink-muted ${sectionBody}`).children(text);
 }

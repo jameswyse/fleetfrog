@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight } from "lucide";
+import { ArrowLeft, ChevronDown, ChevronRight } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -14,14 +14,17 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { toggled } from "../../overview/overviewMenus.ts";
 import { revealCurrent } from "../../overview/OverviewSidebar.ts";
-import { openedFrom } from "../../projects/openedFrom.ts";
+import { senderName } from "../promptSender.ts";
 import { dayName } from "../sessionDates.ts";
+import { originOf } from "../sessionOrigin.ts";
 import { ReadOutline, ReadPromptTotals, Today } from "../sessionQueries.ts";
 import { instant } from "../sessionsView.ts";
 import { shownView, viewOf, wholeSession } from "../SessionViewSwitch.ts";
 import { addSpending, describePromptTotal } from "../timeline/timelineLabels.ts";
-import { listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
+import { isOwn, listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
+import { PromptSteps } from "./PromptSteps.ts";
 import { startedLinks } from "./startedLinks.ts";
+import { toolClass } from "./toolClass.ts";
 
 import type { ListedPrompt } from "./promptDays.ts";
 
@@ -31,7 +34,6 @@ const Model = Schema.Struct({
   listed: Schema.Boolean,
   daysOpen: Schema.NullOr(Schema.Boolean),
   changed: Schema.Array(Schema.String),
-  announced: Schema.String,
 });
 type Model = typeof Model.Type;
 
@@ -39,7 +41,7 @@ const Message = UiSchema.TaggedEnum({
   Outlined: {},
   Moved: {},
   Chose: { at: Count },
-  Stepped: { at: Count, announced: Schema.String },
+  Stepped: { at: Count },
   Toggled: { key: Schema.String },
   ToggledList: {},
 });
@@ -60,9 +62,6 @@ function numberWidth(largest: number) {
 
   return largest < 1000 ? "w-[3ch]" : largest < 10_000 ? "w-[5ch]" : "w-[6ch]";
 }
-
-const toolClass =
-  "grid size-9 shrink-0 place-items-center rounded-md text-ink-muted hover:bg-surface-raised hover:text-ink aria-disabled:cursor-not-allowed aria-disabled:opacity-40 aria-disabled:hover:bg-transparent aria-disabled:hover:text-ink-muted";
 
 const disclosure =
   "flex w-full items-start rounded-md text-start text-xs leading-5 text-ink-muted tabular-nums hover:bg-ink/5 hover:text-ink";
@@ -154,7 +153,7 @@ export const PromptsSidebar = Html.component({
   },
 })
   .make({
-    init: () => ({ listed: false, daysOpen: null, changed: [], announced: "" }),
+    init: () => ({ listed: false, daysOpen: null, changed: [] }),
     onPropsChange: ({ current }, previous) =>
       current === previous.current ? undefined : Message.Moved(),
     update: ($, message) => {
@@ -177,9 +176,8 @@ export const PromptsSidebar = Html.component({
         Outlined: () => (model.daysOpen === null ? $.set(revealed()) : model),
         Moved: () => $.set({ ...revealed(), listed: false }),
         Chose: ({ at }) =>
-          $.evolve({ listed: false, announced: "" }).emit(Events.Opened({ at, keepFocus: false })),
-        Stepped: ({ at, announced }) =>
-          $.evolve({ announced }).emit(Events.Opened({ at, keepFocus: true })),
+          $.evolve({ listed: false }).emit(Events.Opened({ at, keepFocus: false })),
+        Stepped: ({ at }) => $.emit(Events.Opened({ at, keepFocus: true })),
         Toggled: ({ key }) =>
           $.evolve({ changed: toggled(model.changed, key, !model.changed.includes(key)) }),
         ToggledList: () => $.evolve({ listed: !model.listed }),
@@ -187,13 +185,13 @@ export const PromptsSidebar = Html.component({
     },
     view: (h, model) => {
       const { route, current, back } = h.props;
-      const { listed, announced } = model;
+      const { listed } = model;
       const outline = loadedValue(h.queries.outline);
       const day = loadedValue(h.queries.day);
       const totals = loadedValue(h.queries.totals);
       const shown = shownView(route, outline?.session.started ?? 0);
       const timed = shown !== "conversation";
-      const within = openedFrom(route.search.project);
+      const within = originOf(route.search);
       const prompts = outline === null ? [] : listPrompts(outline, totals);
       const days = promptDays(prompts, day?.zone ?? null);
       const daysOpen = model.daysOpen ?? opensDays(days);
@@ -274,7 +272,10 @@ export const PromptsSidebar = Html.component({
                 )
                 .children(number === null ? "" : whole.format(number)),
               h.span.class("min-w-0 flex-1").children(
-                fromAgent && h.span.class("sr-only").children("From an agent: "),
+                number !== null &&
+                  !isOwn(prompt) &&
+                  outline !== null &&
+                  h.span.class("sr-only").children(`${senderName(prompt, outline.session.tool)}: `),
                 h.span
                   .attr("dir", "auto")
                   .class("line-clamp-2" + (fromAgent ? " text-ink-muted" : ""))
@@ -368,29 +369,6 @@ export const PromptsSidebar = Html.component({
           );
       };
 
-      const step = (label: string, prompt: ListedPrompt | undefined, icon: typeof ArrowUp) => {
-        const button = h.button
-          .key(label)
-          .attrs({
-            type: "button",
-            "aria-label": label,
-            title: label,
-            "aria-disabled": prompt === undefined ? "true" : undefined,
-          })
-          .class(toolClass)
-          .children(Icon(h, icon, "size-4.5"));
-
-        return prompt === undefined
-          ? button
-          : button.on(
-              "click",
-              Message.Stepped({
-                at: prompt.ordinal,
-                announced: `Prompt ${whole.format(prompt.number ?? 0)}: ${prompt.text.trim()}`,
-              }),
-            );
-      };
-
       return h.nav.attr("aria-label", "Prompts").children(
         h.div.class(sidebarList.toolbar).children(
           h.a
@@ -406,18 +384,16 @@ export const PromptsSidebar = Html.component({
                 .class("font-normal text-ink-muted tabular-nums")
                 .children(whole.format(outline?.prompts.length ?? 0)),
             ),
-          own.length > 0 && [
-            step(
-              "Your previous prompt",
-              own.findLast(({ ordinal }) => current !== null && ordinal < current),
-              ArrowUp,
-            ),
-            step(
-              "Your next prompt",
-              own.find(({ ordinal }) => current === null || ordinal > current),
-              ArrowDown,
-            ),
-          ],
+          own.length > 0 &&
+            h.div
+              .key("steps")
+              .class(timed ? "" : "max-md:hidden")
+              .children(
+                PromptSteps(h, {
+                  props: { prompts: own, current },
+                  onEmit: { Opened: ({ at }) => Message.Stepped({ at }) },
+                }),
+              ),
           h.button
             .key("list")
             .attrs({
@@ -429,7 +405,6 @@ export const PromptsSidebar = Html.component({
             .class(toolClass + " md:hidden")
             .children(Icon(h, ChevronDown, "size-4.5 " + (listed ? "rotate-180" : ""))),
         ),
-        h.p.key("announced").attr("role", "status").class("sr-only").children(announced),
         h.div
           .class(
             "relative max-h-[min(18rem,50dvh)] md:max-h-[calc(100dvh-var(--app-header-height)-3.25rem)] " +

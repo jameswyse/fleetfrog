@@ -108,6 +108,9 @@ test(
         { tool: "grok-build", enabled: true },
         { tool: "pi", enabled: true },
         { tool: "opencode", enabled: true },
+        { tool: "kimi-code", enabled: true },
+        { tool: "antigravity", enabled: true },
+        { tool: "zcode", enabled: true },
       ]);
 
       yield* machines.setSessionCollection({ ...codex, enabled: true });
@@ -329,6 +332,43 @@ test(
       assert.match(yield* reader.client("Session", { session: key.session }), {
         session: { project, matchedProject: project, requiredProjects: [project, chosen] },
       });
+    }),
+  ),
+);
+
+test(
+  "moving a session to another project is recorded once, without naming the session",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* collected;
+      const { rpc, owner, project, key, database, create, editor, history, machineId, start } = hub;
+      const pond = randomUUID();
+      yield* create(pond, editor.client, "remote:example.test/pond");
+      yield* execute(editor.client, {
+        _tag: "Rename",
+        projectId: pond,
+        commandId: randomUUID(),
+        revision: 2,
+        name: "Pond",
+      });
+
+      const move = { _tag: "Move", session: key.session, from: project, project: pond };
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+
+      const sql = yield* SqlClient.SqlClient.pipe(Effect.provide(database));
+      const recorded = yield* recordedEntries(sql, ["Sessions"]);
+
+      assert.match(recorded, [
+        { event: { _tag: "SessionMoved" }, detail: { name: "Pond", previousName: "Orchard" } },
+      ]);
+      assert.notContains(JSON.stringify(recorded), key.session);
+
+      const copy = randomUUID();
+      yield* history.append(machineId, { ...start, session: copy });
+      yield* sql`update history_sessions set copy_of=${key.session} where session=${copy}`;
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      assert.equal((yield* recordedEntries(sql, ["Sessions"])).length, 2);
     }),
   ),
 );
@@ -1018,6 +1058,71 @@ test(
       assert.match(yield* rpc(owner, read), { value: [{ machine: machineId, counts }] });
       assert.match(yield* rpc(yield* signIn("other"), read), { value: [] });
       assert.equal((yield* Effect.flip(reader.client("CollectionCounts", {})))._tag, "Denied");
+    }),
+  ),
+);
+
+test(
+  "a machine's session takes its project from its own machine's subagents, never another's",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, claude, position, machineId, machines, project, sql } = hub;
+      const [first] = yield* machines.all;
+      assert(first);
+      const other = MachineId.make(randomUUID());
+
+      yield* machines.create({
+        id: other,
+        tokenHash: "other",
+        info: first.info,
+        discoveryRoots: [],
+        pairedAt: hub.now,
+        owner: null,
+        purpose: null,
+        features: { repositories: true, sessions: true },
+      });
+
+      const record = Effect.fnUntraced(function* (
+        machine: MachineId,
+        links: { readonly parent?: string; readonly forkedFrom?: string } = {},
+        session: string = randomUUID(),
+      ) {
+        yield* history.append(machine, {
+          ...claude,
+          session,
+          position,
+          target: 2,
+          origin: { folder: null, repository: null, parent: null, forkedFrom: null, ...links },
+          pieces: [line({ ...common, kind: "session", body: "/pond" }), prompt("Dredge it")],
+        });
+
+        return session;
+      });
+
+      const assignedTo = (session: string) =>
+        sql`select assigned_project from history_sessions where source_session=${session}`;
+
+      const placed = yield* record(machineId);
+      yield* sql`update history_sessions set assigned_project=${project} where source_session=${placed}`;
+
+      for (const [machine, expected] of [
+        [machineId, project],
+        [other, null],
+      ] as const) {
+        const main = yield* record(machine);
+        const between = randomUUID();
+        yield* record(machineId, { parent: between, forkedFrom: placed });
+        yield* record(machineId, { parent: main }, between);
+
+        assert.deepEqual(yield* assignedTo(main), [{ assigned_project: expected }]);
+
+        const late = randomUUID();
+        yield* record(machineId, { parent: late, forkedFrom: placed });
+        yield* record(machine, {}, late);
+
+        assert.deepEqual(yield* assignedTo(late), [{ assigned_project: expected }]);
+      }
     }),
   ),
 );

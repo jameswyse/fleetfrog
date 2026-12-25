@@ -9,6 +9,7 @@ import {
 } from "@fleetfrog/protocol/domain/hubEvent";
 
 import { purposeLabels } from "../../fleet/PurposeSelect.ts";
+import { priceText } from "../prices/priceText.ts";
 
 import type { ActivityEntry } from "@fleetfrog/protocol/domain/activity";
 import type { BackupField } from "@fleetfrog/protocol/domain/backup";
@@ -44,9 +45,14 @@ const backupFields = {
   folder: "folder",
   accessKeyId: "access key ID",
   secretAccessKey: "secret access key",
+  every: "frequency",
   hour: "time",
   timeZone: "time zone",
-  keep: "number to keep",
+  keep: "latest number to keep",
+  keepDaily: "daily number to keep",
+  keepWeekly: "weekly number to keep",
+  keepMonthly: "monthly number to keep",
+  keepYearly: "yearly number to keep",
 } satisfies Record<BackupField, string>;
 
 const signInMethods = {
@@ -123,18 +129,45 @@ function describeAccountChange({
   return others.length === 0 ? assigned : `${assigned} and changed their ${list.format(others)}`;
 }
 
-function describeItemChange({ name, previousName, projectsChanged }: OwnerDetail) {
+function describeItemChange({ name, previousName, projectsChanged, folder, pinned }: OwnerDetail) {
   if (name === undefined) {
     return "Changed a Library item";
   }
 
-  if (previousName === undefined) {
-    return `Changed the project of “${name}”`;
+  const changes: Array<{ readonly first: string; readonly further: string }> = [];
+
+  if (projectsChanged) {
+    changes.push({ first: `Changed the project of “${name}”`, further: "changed its project" });
   }
 
-  const renamed = `Renamed “${previousName}” to “${name}” in the Library`;
+  if (folder !== undefined) {
+    const where = folder === null ? "out of its folder" : `to the folder “${folder}”`;
+    changes.push({
+      first: `Moved “${name}” ${where} in the Library`,
+      further: `moved it ${where}`,
+    });
+  }
 
-  return projectsChanged ? `${renamed} and changed its project` : renamed;
+  if (pinned !== undefined) {
+    const verb = pinned ? "pinned" : "unpinned";
+    changes.push({
+      first: `${pinned ? "Pinned" : "Unpinned"} “${name}” in the Library`,
+      further: `${verb} it`,
+    });
+  }
+
+  if (previousName !== undefined) {
+    return list.format([
+      `Renamed “${previousName}” to “${name}” in the Library`,
+      ...changes.map(({ further }) => further),
+    ]);
+  }
+
+  const [start, ...rest] = changes;
+
+  return start === undefined
+    ? "Changed a Library item"
+    : list.format([start.first, ...rest.map(({ further }) => further)]);
 }
 
 function describeClientChange({ name, previousName, projectsChanged, sessionAccess }: OwnerDetail) {
@@ -184,6 +217,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
     CleanupChanged: () => "Changed the ignored branches",
+    PriceChanged: ({ model, price }) =>
+      price === null
+        ? `Removed the price of ${model}`
+        : `Set the price of ${model} to ${priceText(price)}`,
     ArchiveFolderChanged: ({ machineName, folder }) =>
       folder === null
         ? `Turned off archiving on ${machineName}`
@@ -210,6 +247,9 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     BackupSettingsChanged: ({ fields }) =>
       `Changed the backup ${list.format(fields.map((field) => backupFields[field]))}`,
     BackupsTurnedOff: () => "Turned off backups to a bucket",
+    BackupEncryptionChanged: ({ encrypted }) =>
+      encrypted ? "Turned on backup encryption" : "Turned off backup encryption",
+    BackupKeyShown: () => "Viewed the backup key",
     BackupFinished: ({ bytes }) => `Saved a ${formatBytes(bytes)} backup to the bucket`,
     BackupFailed: ({ reason }) => `Couldn’t save a backup. ${reason}`,
     GithubConnected: ({ login, owner }) =>
@@ -224,6 +264,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     BoatDisconnected: () => "Disconnected Boat",
     ExeDevConnected: () => "Connected exe.dev",
     ExeDevDisconnected: () => "Disconnected exe.dev",
+    FlyConnected: () => "Connected Fly.io",
+    FlyDisconnected: () => "Disconnected Fly.io",
+    TailscaleConnected: () => "Connected Tailscale",
+    TailscaleDisconnected: () => "Disconnected Tailscale",
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`
@@ -261,6 +305,12 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         : `Connected ${client} with a token`,
     ClientChanged: () => describeClientChange(detail ?? {}),
     ClientRevoked: ({ reason }) => revocations[reason](client),
+    SessionMoved: () =>
+      name === undefined
+        ? "Moved a session to another project"
+        : previousName === undefined
+          ? `Moved a session to ${name}`
+          : `Moved a session from ${previousName} to ${name}`,
     SessionDeleted: () => "Deleted a session’s history",
   });
 }

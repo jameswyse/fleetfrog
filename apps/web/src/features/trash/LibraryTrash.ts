@@ -11,10 +11,11 @@ import { dateOnly } from "#/ui/dateFormats.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { sectionBody } from "#/ui/sectionBand.ts";
 import {
   LibraryTarget,
   type LibraryTrash as TrashedItems,
@@ -24,10 +25,9 @@ import { describeFailure } from "../library/libraryFailure.ts";
 import { ReadTrash, refreshTrash } from "../library/libraryQueries.ts";
 import { kinds } from "../library/libraryTypes.ts";
 import { ChangeItem, ChangeOutcome, ItemChange } from "../library/trash/ChangeItem.ts";
-import { emptyPanel } from "../overview/overviewFeedback.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
-import { emptyTrash, trashList, trashSection } from "./trashSection.ts";
+import { emptyTrash, LoadingTrash, trashList, trashSection } from "./trashSection.ts";
 
 type Trashed = (typeof TrashedItems.Type)[number];
 
@@ -149,11 +149,14 @@ export const LibraryTrash = Html.component({
       const failure = failureOf(trash);
       const busy = h.isRunning(ChangeItem);
 
+      if (h.props.holdsPage && failure === undefined && entries === null) {
+        return LoadingTrash(h, { key: "loading" });
+      }
+
       return trashSection(h, {
         id: libraryTrashId,
         title: "Library",
         heading,
-        note: "Items and versions are permanently deleted after 30 days.",
         content: [
           RefreshNotice(h, {
             subject: "the trash",
@@ -163,14 +166,16 @@ export const LibraryTrash = Html.component({
           failure !== undefined &&
             h.div
               .key("failure")
-              .class(emptyPanel)
+              .class(
+                `flex flex-wrap items-center gap-3 px-4 py-3 text-sm wrap-anywhere text-ink-muted ${sectionBody}`,
+              )
               .children(
                 h.p.attr("role", "alert").children(describeFailure(failure, "load the trash")),
                 Button(h, { onPress: Message.Retried() }).children("Try again"),
               ),
           failure === undefined &&
             entries === null &&
-            (h.props.holdsPage ? pageLoadingMark(h) : PanelLoading(h, "Loading the trash…")),
+            h.div.key("loading").class(sectionBody).children(PanelLoading(h, "Loading the trash…")),
           entries !== null &&
             (entries.length === 0
               ? emptyTrash(h, "No deleted items or versions.")

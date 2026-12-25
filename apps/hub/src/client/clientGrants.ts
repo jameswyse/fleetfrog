@@ -4,7 +4,7 @@ import { Effect, Redacted, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
-import { Conflict, Denied, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
 
 import { AuditLog, decodeLabels, nameOf, requesterOf } from "../activity/auditLog.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
@@ -16,7 +16,6 @@ import type { UserId } from "@fleetfrog/protocol/domain/user";
 import type { Owner } from "./clientAuthenticationLive.ts";
 
 const conflict = new Conflict();
-const denied = new Denied();
 
 const decodeClients = Schema.decodeUnknownEffect(Schema.Array(ClientGrant));
 
@@ -36,7 +35,7 @@ export const listGrants = Effect.fnUntraced(function* (owner: UserId, id?: strin
 
 const validateSelection = Effect.fnUntraced(function* (owner: UserId, ids: readonly string[]) {
   if (ids.length && !(yield* selectedProjectsExist(owner, ids))) {
-    return yield* denied;
+    return yield* new InvalidSelection();
   }
 
   return undefined;

@@ -39,7 +39,13 @@ export function libraryFilterMenu<M>(
         active: search.projects,
         find,
         onFind,
-        onChange: (projects) => onChange({ projects }),
+        onChange: (projects) => onChange({ projects, folders: undefined }),
+      }),
+      checkFacet(h, {
+        legend: "Folders",
+        options: counts.folders,
+        active: search.folders,
+        onChange: (folders) => onChange({ folders }),
       }),
       checkFacet(h, {
         legend: "Machines",

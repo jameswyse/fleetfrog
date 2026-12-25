@@ -7,6 +7,7 @@ import {
   appNotes,
   isAgentMessage,
   readAppPrompt,
+  readSender,
   wrapperClosings,
   wrapperOpenings,
 } from "./apps/sessionApps.ts";
@@ -54,16 +55,32 @@ const setupBlocks = [
   `# Context from my IDE setup:${upTo("\\n", "## My request for Codex:")}`,
 ];
 
-const opening = (blocks: readonly string[]) => `^(?:\\s*(?:${blocks.join("|")}))*\\s*`;
+const commandOpening = "<command-message>[^<]*</command-message>\\s*<command-name>(?=/)";
+
+const opening = (blocks: readonly string[]) =>
+  `^(?:\\s*(?!${commandOpening})(?:${blocks.join("|")}))*\\s*`;
 
 const anyOf = (patterns: readonly string[]) => `(?:${patterns.join("|")})`;
 
-export const beforeOwnWords = opening([...setupBlocks, ...wrapperOpenings, ...appNotes]);
+const setupBeforeWords = opening([...setupBlocks, ...wrapperOpenings, ...appNotes]);
+
+export const beforeOwnWords = `${setupBeforeWords}(?:${commandOpening})?`;
+export const openingCommand = setupBeforeWords + commandOpening;
+export const tagsInCommand = ["</command-name>", "<command-args>", "</command-args>"];
+
 export const openingWrapper = opening(setupBlocks) + anyOf(wrapperOpenings);
 export const afterWrappedWords = `\\s*${anyOf(wrapperClosings)}`;
 export const openingAgentNote = opening([...setupBlocks, ...wrapperOpenings]) + anyOf(agentNotes);
 
+const typedCommand = new RegExp(
+  `^${commandOpening}([^<]*)</command-name>\\s*(?:<command-args>([^]*?)(?:</command-args>|$))?`,
+);
+
 function setupEnd(text: string) {
+  if (typedCommand.test(text)) {
+    return undefined;
+  }
+
   if (instructionFile.test(text)) {
     return "</INSTRUCTIONS>";
   }
@@ -133,7 +150,7 @@ export function readRequest(body: string) {
     return { text: "Code review", sender };
   }
 
-  const request = text.replace(editorContext, "");
+  const request = text.replace(editorContext, "").replace(typedCommand, "$1 $2");
   const words = personWords(request.slice(0, mostRead), { cut: request.length > mostRead });
 
   return { text: sample(words), sender };
@@ -141,6 +158,10 @@ export function readRequest(body: string) {
 
 export function isFromAgent(body: string) {
   return isAgentMessage(withoutSetup(body));
+}
+
+export function promptSender(body: string) {
+  return readSender(withoutSetup(body));
 }
 
 export function promptExcerpt(body: string) {

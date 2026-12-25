@@ -24,6 +24,8 @@ export const filterNames = [
   "agent",
   "model",
   "project",
+  "repository",
+  "branch",
   "machine",
 ] as const satisfies ReadonlyArray<keyof UsageFilters>;
 export type FilterName = (typeof filterNames)[number];
@@ -302,6 +304,8 @@ export function sortGroups(
 
 const nextGrouping = {
   project: ["model", "machine", "day"],
+  repository: ["model", "machine", "day"],
+  branch: ["model", "machine", "day"],
   machine: ["project", "model", "day"],
   model: ["project", "machine", "day"],
   agent: ["model", "project", "day"],

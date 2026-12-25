@@ -24,11 +24,12 @@ const Message = UiSchema.TaggedEnum({ Searched: { text: SearchText }, Moved: {},
 export const { Searched } = Message;
 
 export function projectLibrary({ search }: ProjectRoute) {
-  const { type, machines, period, from, to, archived } = search;
+  const { type, folders, machines, period, from, to, archived } = search;
 
   return AppRoute.Library({
     search: {
       ...(type && { type }),
+      ...(folders && { folders }),
       ...(machines && { machines }),
       ...(period && { period }),
       ...(from && { from }),
@@ -80,7 +81,11 @@ export const listedIn = (
   isListed(open, project, tab) ? open : { route: projectTab(project, tab), text: noText };
 
 function listedAt(route: AppRoute, open: Listed | null): Listed | null {
-  if (route._tag === "LibraryItem" || route._tag === "LibraryVersion") {
+  if (
+    route._tag === "LibraryItem" ||
+    route._tag === "LibraryVersion" ||
+    route._tag === "LibraryCompare"
+  ) {
     return isListed(open, route.search.project, "library") ? open : null;
   }
 

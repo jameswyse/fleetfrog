@@ -2,10 +2,15 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { loadedValue } from "#/rpc/keepLoaded.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
+import { isAdmin } from "#/rpc/viewerRole.ts";
 import { totalTokens } from "@fleetfrog/protocol/domain/usage";
 
 import { AmountFigure } from "./AmountFigure.ts";
 import { FigureNotes } from "./FigureNotes.ts";
+import { ReadUsage } from "./readUsage.ts";
 import { UsageChart } from "./UsageChart.ts";
 import {
   agentName,
@@ -30,6 +35,7 @@ const Message = UiSchema.TaggedEnum({
 export const UsagePanel = Html.component({
   name: "UsagePanel",
   props: Schema.Struct({
+    owner: Schema.String,
     period: UsagePeriod,
     measure: UsageMeasure,
     names: UsageNames,
@@ -42,6 +48,15 @@ export const UsagePanel = Html.component({
   }),
   message: Message,
   events: Events,
+  queries: {
+    fleet: fleetQuery,
+    session: { query: CurrentSession, args: () => ({}) },
+    models: {
+      query: ReadUsage,
+      args: ({ props: { owner, period }, model: { notesOpen } }) =>
+        notesOpen ? { owner, ...period.scope, by: "model" as const } : undefined,
+    },
+  },
 }).make({
   init: () => ({ cursor: null, notesOpen: false }),
   onPropsChange: ({ period }, previous) =>
@@ -110,6 +125,9 @@ export const UsagePanel = Html.component({
                   FigureNotes(h, {
                     period,
                     outdated,
+                    models: loadedValue(h.queries.models)?.groups ?? [],
+                    prices: currentFleet(h.queries.fleet)?.prices ?? [],
+                    admin: isAdmin(h.queries.session),
                     open: notesOpen,
                     onOpenChange: (open) => Message.ToggledNotes({ open }),
                   }),

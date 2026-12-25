@@ -5,7 +5,7 @@ import { plural } from "#/ui/plural.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { RepositoryTotals } from "./repositoryTotals.ts";
+import type { RepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTotals";
 
 function tally<M>(
   h: Html.H<M>,

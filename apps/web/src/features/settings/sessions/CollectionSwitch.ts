@@ -1,38 +1,20 @@
-import { Effect, Schema } from "effect";
-import { Command, Component, UiSchema } from "effect/ui";
+import { Schema } from "effect";
+import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { Hub } from "#/rpc/Hub.ts";
-import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { agentNames } from "#/ui/agentNames.ts";
+import { AgentIcon } from "#/ui/BrandIcon.ts";
+import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import { SaveMachine } from "../../fleet/SaveMachine.ts";
 import { CollectedText, longCollectedText } from "./collectedText.ts";
 
 const Message = UiSchema.TaggedEnum({
   Switched: { enabled: Schema.Boolean },
-  ReceivedSetting: {},
   FinishedSaving: { state: SaveState },
 });
-
-class SaveCollection extends Command.Service<SaveCollection>()("web/SaveCollection", {
-  args: { machineId: MachineId, tool: HistoryTool, enabled: Schema.Boolean },
-  success: Message,
-}) {
-  static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) => (setting) =>
-        save(hub.write((client) => client.SetSessionCollection(setting))).pipe(
-          Effect.map((state) => Message.FinishedSaving({ state })),
-        ),
-    ),
-  );
-}
-
-export function collectionSwitchId(machine: MachineId, tool: HistoryTool) {
-  return `collect-${machine}-${tool}`;
-}
 
 export const CollectionSwitch = Html.component({
   name: "CollectionSwitch",
@@ -43,58 +25,54 @@ export const CollectionSwitch = Html.component({
     enabled: Schema.Boolean,
     collected: Schema.NullOr(CollectedText),
   }),
-  model: Schema.Struct({ chosen: Schema.NullOr(Schema.Boolean), state: SaveState }),
+  model: Schema.Struct({ state: SaveState }),
   message: Message,
 })
   .make({
-    init: () => ({ chosen: null, state: SaveState.Idle() }),
-    onPropsChange: ({ enabled }, previous) =>
-      enabled === previous.enabled ? undefined : Message.ReceivedSetting(),
+    init: () => ({ state: SaveState.Idle() }),
     update: {
       Switched: ($, { enabled }) =>
         $.model.state._tag === "Saving"
           ? $.model
-          : $.set({ chosen: enabled, state: SaveState.Saving() }).run(
-              SaveCollection.make({ machineId: $.props.machineId, tool: $.props.tool, enabled }),
+          : $.set({ state: SaveState.Saving() }).run(
+              SaveMachine.make({
+                machineId: $.props.machineId,
+                change: { _tag: "Collection", tool: $.props.tool, enabled },
+              }).pipe(finishSaving(Message.FinishedSaving)),
             ),
-      ReceivedSetting: ($) => $.evolve({ chosen: null }),
-      FinishedSaving: ($, { state }) =>
-        $.set({ chosen: state._tag === "Failed" ? null : $.model.chosen, state }),
+      FinishedSaving: ($, { state }) => $.set({ state }),
     },
-    view: (h, { chosen, state }) => {
+    view: (h, { state }) => {
       const { machineId, tool, label, enabled, collected } = h.props;
       const counted = `collected-${machineId}-${tool}`;
 
       const lines = ({ sessions, days }: typeof CollectedText.Type) => [
         h.p.key("sessions").children(sessions),
-        days !== null && h.p.key("days").class("text-xs").children(days),
+        days !== null && h.p.key("days").children(days),
       ];
 
-      return h.div.class("space-y-1").children(
-        h.div.class("flex items-start gap-x-2").children(
-          h.label
-            .class("-mx-2.5 -mt-2 -mb-3 grid size-9 shrink-0 cursor-pointer place-items-center")
-            .children(
-              h.input
-                .attrs({
-                  id: collectionSwitchId(machineId, tool),
-                  type: "checkbox",
-                  "aria-label": label,
-                  "aria-describedby": collected === null ? undefined : counted,
-                })
-                .checked(chosen ?? enabled)
-                .on("change", ({ checked }) => Message.Switched({ enabled: checked }))
-                .class("size-4 accent-accent"),
-            ),
-          h.div
-            .class("grid min-w-0 text-ink-muted tabular-nums *:[grid-area:1/1]")
-            .children(
-              h.div.class("invisible").children(lines(longCollectedText)),
-              collected !== null && h.div.attr("id", counted).children(lines(collected)),
-            ),
+      return h.div.children(
+        h.label.class("flex min-h-9 cursor-pointer items-center gap-2").children(
+          h.input
+            .attrs({
+              type: "checkbox",
+              "aria-label": label,
+              "aria-describedby": collected === null ? undefined : counted,
+            })
+            .checked(enabled)
+            .on("change", ({ checked }) => Message.Switched({ enabled: checked }))
+            .class("size-4 shrink-0 accent-accent"),
+          AgentIcon(h, tool),
+          h.span.children(agentNames[tool]),
         ),
+        h.div
+          .class("grid ps-6 text-xs text-ink-muted tabular-nums *:[grid-area:1/1]")
+          .children(
+            h.div.class("invisible truncate").children(lines(longCollectedText)),
+            collected !== null && h.div.attr("id", counted).children(lines(collected)),
+          ),
         SaveStatus(h, { state }),
       );
     },
   })
-  .pipe(Component.provide(SaveCollection.layer));
+  .pipe(Component.provide(SaveMachine.layer));

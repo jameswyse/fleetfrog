@@ -59,6 +59,7 @@ export const machine: RepositoryMachine = {
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   t3CodeVersion: null,
+  tailscale: null,
   trash: [],
 };
 
@@ -182,10 +183,12 @@ export const fleet: RepositoryFleet = {
   newerVersion: null,
   failedBackup: null,
   rejectedGithubOwners: [],
+  tailscaleFailure: null,
   groups: [],
   machines: [machine],
   repositories: [repository],
   archive: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
+  prices: [],
 };

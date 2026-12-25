@@ -309,7 +309,7 @@ const repeatedLongAgo = Effect.gen(function* () {
   const hub = yield* sessionLibrary;
   const { record, otherProject } = hub;
 
-  yield* record(Array.makeBy(501, () => ({ at: "2026-09-05T00:00:00Z", events: [say("Prune")] })));
+  yield* record(Array.makeBy(1001, () => ({ at: "2026-09-05T00:00:00Z", events: [say("Prune")] })));
 
   const [repeated, rare] = yield* record([
     {
@@ -438,16 +438,29 @@ test(
       ]);
       const reader = { owner: account, projects: "all" } as const;
 
-      const search = Effect.gen(function* () {
-        const sql = yield* SqlClient.SqlClient;
-        const clock = yield* secondsEachRead(4);
+      const text = `${"a".repeat(4000)}b`;
 
-        return yield* sql
-          .withTransaction(readSessions(reader, { text: `${"a".repeat(4000)}b` }))
-          .pipe(Effect.provideService(Clock.Clock, clock));
-      }).pipe(Effect.provide(database));
+      const search = (seconds: number) =>
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          const clock = yield* secondsEachRead(seconds);
 
-      assert.match(yield* search, { sessions: [], searchedTo: "2026-09-05T00:00:00.000Z" });
+          return yield* sql
+            .withTransaction(readSessions(reader, { text }))
+            .pipe(Effect.provideService(Clock.Clock, clock));
+        }).pipe(Effect.provide(database));
+
+      assert.match(yield* search(4), { sessions: [], searchedTo: "2026-09-05T00:00:00.000Z" });
+
+      const [match] = yield* record([{ at: "2026-09-04T00:00:00Z", events: [say(text)] }]);
+      yield* record(
+        Array.makeBy(810, () => ({ at: "2026-09-03T00:00:00Z", events: [say("Prune")] })),
+      );
+
+      assert.match(yield* search(2), {
+        sessions: [{ session: match }],
+        searchedTo: "2026-09-03T00:00:00.000Z",
+      });
     }),
   ),
 );
@@ -509,19 +522,46 @@ test(
   "a limited reader sees no session, count or snippet from another project",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, repeated, rare, project, otherProject, limitReader } = yield* repeatedLongAgo;
+      const hub = yield* repeatedLongAgo;
+      const { reader, database, record, repeated, rare, project, otherProject } = hub;
+
       const { client } = reader;
-      yield* limitReader([project]);
+      yield* hub.limitReader([project]);
 
       assert.match(yield* client("Sessions", { text: "valve" }), {
         sessions: [{ session: rare, match: { snippet: "Valve closed" } }],
         before: null,
       });
       assert.match(yield* client("SessionCounts", { text: "valve" }), [{ project, sessions: 1 }]);
-      assert.match(yield* client("SessionCounts", {}), [{ project, sessions: 502 }]);
+      assert.match(yield* client("SessionCounts", {}), [{ project, sessions: 1002 }]);
       assert.equal(
         (yield* Effect.flip(client("Sessions", { projects: [project, otherProject] })))._tag,
         "Denied",
+      );
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set title='Mend the sluice' where ${sql.in("session", [repeated, rare])}`,
+      ).pipe(Effect.provide(database));
+
+      const titled = yield* client("Sessions", { text: "sluice" });
+      assert.deepEqual(
+        titled.sessions.map(({ session, match }) => [session, match]),
+        [[rare, undefined]],
+      );
+
+      const [, previous] = yield* record([
+        { at: "2026-09-08T00:00:00Z", events: [say("Valve"), say("Valve")] },
+        { at: "2026-09-07T00:00:00Z", events: [say("Valve")] },
+      ]);
+
+      assert.match(
+        yield* client("Search", {
+          text: "valve",
+          limit: 1,
+          before: `2026-09-07T00:00:00.000Z/${previous}/1`,
+        }),
+        { hits: [{ session: rare, ordinal: 2 }], before: null },
       );
 
       const denials = yield* Effect.all([
@@ -535,6 +575,60 @@ test(
         denials.map(({ _tag }) => _tag),
         ["Denied", "Denied", "Denied", "Denied"],
       );
+    }),
+  ),
+);
+
+test(
+  "a phrase only in a session's title finds that session, without a place in its text",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { rpc, owner, reader, database, record, project, otherProject, limitReader } =
+        yield* sessionLibrary;
+
+      const [titled, said, hidden] = yield* record([
+        { at: "2026-09-03T00:00:00Z", events: [say("Closed the valve")] },
+        { at: "2026-09-02T00:00:00Z", events: [say("Drain the pond")] },
+        { at: "2026-09-01T00:00:00Z", project: otherProject, events: [say("Oiled the hinge")] },
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set title='Drain the pond' where session<>${said}`,
+      ).pipe(Effect.provide(database));
+
+      const { value: found } = yield* rpc(owner, { _tag: "Sessions", text: "DRAIN" });
+
+      assert.match(found, {
+        sessions: [
+          { session: titled },
+          { session: said, match: { ordinal: 1, offset: 0 } },
+          { session: hidden },
+        ],
+      });
+
+      const counts = yield* reader.client("SessionCounts", { text: "drain" });
+      assert.deepEqual(
+        new Map(counts?.map((count) => [count.project, count.sessions])),
+        new Map([
+          [project, 2],
+          [otherProject, 1],
+        ]),
+      );
+
+      const { value: byAgent } = yield* rpc(owner, {
+        _tag: "Sessions",
+        text: "drain",
+        saidBy: "agent",
+      });
+
+      assert.match(byAgent, { sessions: [{ session: said }] });
+
+      yield* limitReader([otherProject]);
+      const { sessions } = yield* reader.client("Sessions", { text: "drain" });
+      const [only, ...others] = sessions;
+      assert.equal(only?.session, hidden);
+      assert.equal(only?.match, undefined);
+      assert.equal(others.length, 0);
     }),
   ),
 );
@@ -989,6 +1083,20 @@ test(
       assert.match(yield* hits("deck", "person"), [{ session: asked, snippet: "Sweep the deck" }]);
       assert.deepEqual(yield* hits("review", "agent"), []);
       assert.deepEqual(yield* hits("weekly", "person"), []);
+
+      const command =
+        "<command-message>survey</command-message>\n<command-name>/survey</command-name>\n<command-args>the culvert</command-args>";
+
+      const [surveyed] = yield* record([{ events: [{ kind: "user", body: command }] }]);
+
+      assert.match(yield* hits("culvert", "person"), [
+        { session: surveyed, offset: command.indexOf("culvert") },
+      ]);
+      assert.match(yield* hits("/survey", "person"), [{ session: surveyed }]);
+
+      for (const tag of ["command-message", "command-name", "command-args"]) {
+        assert.deepEqual(yield* hits(tag, "person"), []);
+      }
 
       for (const wrap of [wrappedForDeepSeek, wrappedForGrok]) {
         const typed = wrap("Mend the trellis");

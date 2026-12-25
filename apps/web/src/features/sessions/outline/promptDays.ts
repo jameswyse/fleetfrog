@@ -6,13 +6,14 @@ import type { DateTime } from "effect";
 
 import type { PromptTotals, SessionOutline } from "@fleetfrog/protocol/domain/history";
 
+import type { SentPrompt } from "../promptSender.ts";
+
 export type StartedSession = SessionOutline["started"][number];
 
-export interface ListedPrompt {
+export interface ListedPrompt extends SentPrompt {
   readonly ordinal: number;
   readonly number: number | null;
   readonly at: string | null;
-  readonly fromAgent: boolean;
   readonly text: string;
   readonly started: ReadonlyArray<StartedSession>;
 }
@@ -82,12 +83,15 @@ function splitDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.TimeZone
   return days;
 }
 
-const isOwn = ({ number, fromAgent }: ListedPrompt) => number !== null && !fromAgent;
+type OwnPrompt = ListedPrompt & { readonly number: number };
+
+export const isOwn = (prompt: ListedPrompt): prompt is OwnPrompt =>
+  prompt.number !== null && !prompt.fromAgent && prompt.sender === undefined;
 
 export function ownPrompts(prompts: ReadonlyArray<ListedPrompt>) {
   const own = prompts.filter(isOwn);
 
-  return prompts.some(({ fromAgent }) => fromAgent) ? own : [];
+  return own.length === prompts.filter(isRecorded).length ? [] : own;
 }
 
 function foldAgents(prompts: ReadonlyArray<ListedPrompt>) {
@@ -126,7 +130,7 @@ export function promptDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.
         ? [{ date: null, prompts }]
         : [];
 
-  const folds = prompts.some(isOwn);
+  const folds = prompts.some((prompt) => isRecorded(prompt) && !prompt.fromAgent);
 
   return days.map(({ date, prompts: sent }) => ({
     key: `day-${(sent.find(isRecorded) ?? sent[0]).ordinal}`,

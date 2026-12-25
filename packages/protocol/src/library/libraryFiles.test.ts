@@ -32,6 +32,25 @@ test("refuses a path that could leave its version's folder or not exist on disk"
   }
 });
 
+test("refuses files inside a Git folder, however its name is written", () => {
+  for (const path of [
+    ".git/config",
+    "site/.git/HEAD",
+    ".GIT/config",
+    ".git./config",
+    ".git /config",
+    "git~1/config",
+    ".g\u200cit/config",
+    ".git::$INDEX_ALLOCATION/config",
+    ".git",
+  ]) {
+    assert.equal(isManifest(manifest(path)), false, JSON.stringify(path));
+    assert.equal(isPath(path), true, JSON.stringify(path));
+  }
+
+  assert.equal(isManifest(manifest(".gitignore", ".github/ci.yml", "notes.git/a.md")), true);
+});
+
 test("refuses files that would overwrite each other on a disk that ignores case or accents' form", () => {
   assert.equal(isManifest(manifest("lid.stl", "photos/lid.stl")), true);
   assert.equal(isManifest(manifest("lid.stl", "Lid.STL")), false);

@@ -5,7 +5,9 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { agentNames } from "#/ui/agentNames.ts";
 import { ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { SessionOptions } from "./SessionOptions.ts";
@@ -19,7 +21,7 @@ import {
   workshop,
 } from "./testSessions.ts";
 
-import type { StartedBy } from "@fleetfrog/protocol/domain/history";
+import type { SessionOutline, StartedBy } from "@fleetfrog/protocol/domain/history";
 import type { Project, ProjectCommand } from "@fleetfrog/protocol/projects";
 
 const pump = { key: "remote:example.test/pump", label: "example.test/pump" };
@@ -44,10 +46,12 @@ const openOptions = Effect.fnUntraced(function* ({
   lostAnswers = 0,
   delay = 0,
   startedBy = null,
+  recorded,
 }: {
   readonly lostAnswers?: number;
   readonly delay?: Duration.Input;
   readonly startedBy?: StartedBy | null;
+  readonly recorded?: Pick<SessionOutline["session"], "tool" | "nativeSession">;
 }) {
   const commands: Array<ProjectCommand> = [];
   const hub = yield* testSessionHub;
@@ -59,7 +63,6 @@ const openOptions = Effect.fnUntraced(function* ({
       makeOwnerClient(() =>
         Effect.succeed({
           request: hub.request,
-          watch: () => assert.fail("Unexpected watch"),
           arrange: () => assert.fail("Unexpected directory change"),
           save: (command) =>
             Effect.suspend(() => {
@@ -83,7 +86,7 @@ const openOptions = Effect.fnUntraced(function* ({
     owner: "tester",
     id: lidSession,
     otherCopies: 0,
-    session: { ...session, repository: pump.key, project: current, startedBy },
+    session: { ...session, repository: pump.key, project: current, startedBy, ...recorded },
     snapshot: {
       ...snapshot,
       projects: snapshot.projects.map((project) =>
@@ -120,6 +123,41 @@ const openMove = Effect.fnUntraced(function* (lostAnswers: number = 0, delay: Du
 
   return opened;
 });
+
+test(
+  "session options show an agent's own session ID, and leave it out when FleetFrog only has a key it made",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const uuid = "0198f2c4-6a1b-4c3d-9e4f-5a6b7c8d9e0f";
+      const hash = "5d41402a-bc4b-8a76-b971-9d911017c592";
+
+      const cases = [
+        ["claude-code", uuid, uuid],
+        ["antigravity", hash, hash],
+        ["grok-build", uuid, `agent-${uuid}`],
+        ["deepseek", uuid, uuid],
+        ["deepseek", hash, null],
+        ["kimi-code", uuid, null],
+        ["zcode", hash, null],
+      ] as const;
+
+      for (const [tool, key, shown] of cases) {
+        const nativeSession = NativeSessionId.make(key);
+        const { play } = yield* openOptions({ recorded: { tool, nativeSession } });
+        const label = Locator.text(`${agentNames[tool]} session ID`);
+        yield* play.expect(Locator.text("FleetFrog session ID")).toExist();
+
+        if (shown === null) {
+          assert.equal(play.root.query(label), undefined, tool);
+          assert.equal(play.root.query(Locator.text(key)), undefined, tool);
+        } else {
+          yield* play.expect(label).toExist();
+          yield* play.expect(Locator.text(shown)).toExist();
+        }
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a subagent follows the session that started it, and can only be moved while that one is missing",

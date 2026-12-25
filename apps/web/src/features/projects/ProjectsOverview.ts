@@ -6,7 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
@@ -97,7 +97,11 @@ export const ProjectsOverview = Html.component({
   events: Events,
   reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
-    fleet: fleetQuery,
+    fleet: {
+      ...repositoryQuery,
+      args: ({ props: { shown, snapshot } }) =>
+        shown && snapshot?.projects.length ? repositoryQuery.args() : undefined,
+    },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,

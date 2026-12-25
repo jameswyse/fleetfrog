@@ -49,8 +49,12 @@ const usageReport = Effect.fnUntraced(function* (
   const format = from === to ? 'YYYY-MM-DD"T"HH24:00' : "YYYY-MM-DD";
   const local = sql`(u.start at time zone ${timeZone}::text)`;
 
+  const branch = sql`coalesce(s.repository,'') || ':' || u.branch`;
+
   const groupings = {
     project: sql`s.project`,
+    repository: sql`s.repository`,
+    branch,
     machine: sql`s.machine`,
     model: sql`u.model`,
     agent: sql`s.tool`,
@@ -59,14 +63,17 @@ const usageReport = Effect.fnUntraced(function* (
 
   const chosen = chosenSessions(sql, filters);
 
-  const chosenModel =
-    filters.model === undefined ? [] : [sql`u.model is not distinct from ${filters.model}::text`];
+  const chosenResponses = [
+    filters.model !== undefined && sql`u.model is not distinct from ${filters.model}::text`,
+    filters.branch !== undefined && sql`${branch} is not distinct from ${filters.branch}::text`,
+  ].filter((condition) => condition !== false);
 
   const rows = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
       s.tool as agent,${groupings[by]} as id,
       to_char(date_trunc(${step},${local}),${format}) as bucket,
-      u.input,u.cache_read,u.cache_write,u.output,u.reasoning,
-      u.cost,u.saving,u.unpriced
+      sum(u.input) as input,sum(u.cache_read) as cache_read,sum(u.cache_write) as cache_write,
+      sum(u.output) as output,sum(u.reasoning) as reasoning,
+      sum(u.cost) as cost,sum(u.saving) as saving,sum(u.unpriced) as unpriced
     from (${pricedUsage(sql)}) u join retained_history_sessions s using(owner,session)
     where ${sql.and([
       visible,
@@ -74,8 +81,8 @@ const usageReport = Effect.fnUntraced(function* (
       sql`u.start<(${to}::date + 2)::timestamp at time zone 'UTC'`,
       sql`${local}::date between ${from}::date and ${to}::date`,
       ...chosen,
-      ...chosenModel,
-    ])}`;
+      ...chosenResponses,
+    ])} group by 1,2,3,4,5`;
 
   const firstDay = sql`(c.observed_at at time zone ${timeZone}::text)::date`;
   const defaultRetentionDays = 30;
@@ -88,7 +95,7 @@ const usageReport = Effect.fnUntraced(function* (
         select 1 from retained_history_sessions s join history_usage u using(owner,session)
         where s.claude_collector=c.machine
           and u.start + make_interval(secs => ${bucketMillis / 1000}) <= c.observed_at
-          and ${sql.and([visible, ...chosen, ...chosenModel])}
+          and ${sql.and([visible, ...chosen, ...chosenResponses])}
       )`;
 
   const [{ totals, series, topSessions, uncounted, claudeUsageMayBeIncompleteBefore }] =
@@ -113,33 +120,42 @@ const usageReport = Effect.fnUntraced(function* (
         sum(cost) as cost,sum(unpriced) as unpriced
       from rows group by session
     ), parents as (
-      select s.session,p.session as parent
+      select s.session,p.session as parent,s.parent is not null as started
       from retained_history_sessions s
       join retained_history_sessions p on p.session=coalesce(s.parent,s.copy_of)
       where s.owner=${reader.owner} and ${readableBy(sql, reader, "p")}
     ), ancestors as (
-      select session as spender,session from spent
+      select session as spender,session,false as started from spent
       union
-      select a.spender,p.parent from ancestors a join parents p using(session)
+      select a.spender,p.parent,a.started or p.started from ancestors a join parents p using(session)
     ), conversations as (
-      select a.session,sum(tokens) as tokens,sum(cost) as cost,sum(unpriced) as unpriced
+      select a.session,sum(tokens) as tokens,sum(cost) as cost,sum(unpriced) as unpriced,
+        case when bool_or(a.started) then json_build_object(
+          'sessions',count(*) filter (where a.started),
+          'tokens',sum(tokens) filter (where a.started),
+          'cost',sum(cost) filter (where a.started)
+        ) end as subagents,
+        sum(cost) filter (where a.started) as subagents_cost
       from spent join ancestors a on a.spender=spent.session
       where not exists(select 1 from parents p where p.session=a.session)
       group by a.session
     ), ranked as (
       select *,row_number() over (order by cost desc nulls last,tokens desc,session) as by_cost,
-        row_number() over (order by tokens desc,session) as by_tokens
+        row_number() over (order by tokens desc,session) as by_tokens,
+        case when subagents_cost>0
+          then row_number() over (order by subagents_cost desc nulls last,session) end as by_subagents
       from conversations
     ), top as (
       select r.*,s.title,s.project,s.machine,s.tool as agent
       from ranked r join retained_history_sessions s on s.owner=${reader.owner} and s.session=r.session
-      where least(by_cost,by_tokens)<=${topSessionCount}
+      where least(by_cost,by_tokens,by_subagents)<=${topSessionCount}
     )
     select (select json_agg(totals) from totals) as totals,
       (select coalesce(json_agg(series order by start),'[]') from series) as series,
       (select json_build_object(
         'cost',coalesce(json_agg(top order by by_cost) filter (where by_cost<=${topSessionCount}),'[]'),
-        'tokens',coalesce(json_agg(top order by by_tokens) filter (where by_tokens<=${topSessionCount}),'[]')
+        'tokens',coalesce(json_agg(top order by by_tokens) filter (where by_tokens<=${topSessionCount}),'[]'),
+        'subagents',coalesce(json_agg(top order by by_subagents) filter (where by_subagents<=${topSessionCount}),'[]')
       ) from top) as "topSessions",
       (${claudeCoverage}) as "claudeUsageMayBeIncompleteBefore",
       (select count(*)::int from retained_history_sessions s
@@ -154,7 +170,9 @@ const usageReport = Effect.fnUntraced(function* (
 
   const whole = yield* wholeCosts(
     reader,
-    [...topSessions.cost, ...topSessions.tokens].map(({ session }) => session),
+    Object.values(topSessions)
+      .flat()
+      .map(({ session }) => session),
   );
 
   const withWholeCost = (sessions: typeof topSessions.cost) =>
@@ -172,6 +190,7 @@ const usageReport = Effect.fnUntraced(function* (
     topSessions: {
       cost: withWholeCost(topSessions.cost),
       tokens: withWholeCost(topSessions.tokens),
+      subagents: withWholeCost(topSessions.subagents ?? []),
     },
     uncounted,
     claudeUsageMayBeIncompleteBefore,

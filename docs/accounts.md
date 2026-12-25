@@ -32,6 +32,8 @@ You can also set two groups, which FleetFrog reads from the `groups` claim:
 - **Admin group**: its members are admins, and everyone else is a user.
 - **Sign-in group**: only its members can sign in.
 
+You can change the name and groups without entering the client secret again. If you change the issuer URL or client ID, enter the secret for that client.
+
 Keep **Email and password** on too, so you can still sign in when the provider isn't working.
 
 ## If nobody can sign in

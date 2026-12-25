@@ -16,9 +16,9 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
-import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { unreadSettings } from "../unreadSettings.ts";
 import { LiveAuth, LiveUsers } from "./liveAccess.ts";
 import { UserAction, UserDialog } from "./UserDialog.ts";
 
@@ -111,12 +111,7 @@ export const UsersSettings = Html.component({
           .ref(add)
           .children(Icon(h, Plus), "Add user"),
         content: [
-          list === null && waitingForHub(h, h.queries.fleet, "settings"),
-          list?._tag === "Failed" &&
-            h.p
-              .attr("role", "alert")
-              .class("py-16 text-center text-sm text-danger")
-              .children(list.message),
+          unreadSettings(h, list, h.queries.fleet),
           list?._tag === "Ready" &&
             SettingsSection(h, {
               title: plural(list.value.length, "user", "users"),
@@ -142,10 +137,12 @@ export const UsersSettings = Html.component({
                               .children(
                                 h.p
                                   .class(
-                                    "flex items-center gap-2 text-sm font-medium max-xs:flex-wrap",
+                                    "flex flex-wrap items-center gap-x-2 gap-y-1 text-sm font-medium",
                                   )
                                   .children(
-                                    h.span.class("truncate").children(user.displayName),
+                                    h.span
+                                      .class("min-w-0 wrap-anywhere")
+                                      .children(user.displayName),
                                     isMe && Chip(h, "neutral").children("You"),
                                     user.role === "admin" && Chip(h, "neutral").children("Admin"),
                                   ),

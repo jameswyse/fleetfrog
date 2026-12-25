@@ -30,19 +30,20 @@ export const chosenCalls = Effect.fnUntraced(function* (
   const { localTime, holds, overlaps } = periodOf(sql, read);
   const sessions = sql.and([visible, overlaps, ...chosenSessions(sql, read)]);
 
-  const everyCall = sql`select c.*,
+  const everyCall = sql`select c.*,s.project,s.machine,s.tool as agent,s.numbering,
+      ${sessions} as chosen,
       c.identity is null
-        or ${isFirstCopy(sql, sql`c.identity`, sql`${placeInTime(sql, "p", sql`c.at`)},c.ordinal`)} as original
-    from history_tool_calls c join retained_history_sessions p using(owner,session)
-    where p.calls_prepared and ${readableBy(sql, reader, "p")} and ${considered}`;
+        or ${isFirstCopy(sql, sql`c.identity`, sql`${placeInTime(sql, "s", sql`c.at`)},c.ordinal`)} as original
+    from history_tool_calls c join retained_history_sessions s using(owner,session)
+    where s.calls_prepared and ${readableBy(sql, reader, "s")} and ${considered}`;
 
   return {
     localTime,
-    from: sql`(${everyCall}) c join retained_history_sessions s using(owner,session)`,
+    from: sql`(${everyCall}) c`,
     areChosen: sql.and([
       sql`c.original`,
       holds(sql`c.at`),
-      sessions,
+      sql`c.chosen`,
       ...(tool === undefined ? [] : [sql`c.tool=${tool}`]),
       ...(program === undefined ? [] : [sql`${ranPrograms(sql, program)}<>'{}'`]),
       ...(model === undefined ? [] : [sql`c.model is not distinct from ${model}::text`]),

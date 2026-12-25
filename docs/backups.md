@@ -12,11 +12,27 @@ Wait for "Backup finished". If the command fails, delete the file, because it's 
 
 Keep the file on another machine, with copies of `compose.yaml` and `.env`. It holds everyone's data and the key to every machine's connection, so keep it private.
 
-### Back up to a bucket every day
+### Back up to a bucket automatically
 
-An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there straight away, then every day.
+An admin can choose a bucket on any S3-compatible storage in **Settings › Backups**. The hub saves the same file there straight away, then on the schedule you choose.
 
-Use an access key that can read, write, list and delete objects in that bucket, and nothing in any other. On AWS, it also needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. If several installations share a bucket, give each its own folder. If the bucket keeps old versions of files, as Backblaze B2 does by default, set it to delete them, or old backups go on taking up space. Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
+After each backup, the hub deletes the older ones it made, except those that a number under **Backups to keep** covers. **Latest** counts the newest backups, whenever they were made. **Daily**, **Weekly**, **Monthly** and **Yearly** keep the last backup from each of that many days, weeks, months or years. One backup can count towards several.
+
+About once a week, the hub also downloads the backup it just made, decrypts it if it's encrypted, and reads all of it, including every row of the database. If it can't, it tells you, and deletes no older backups until one passes. Your storage provider may charge for the download. The check doesn't load the data into a database, so also try [a restore](#restore) on another machine now and then.
+
+Use an access key that can read, write, list and delete objects in that bucket, and nothing in any other. On AWS, it also needs `s3:ListBucketMultipartUploads` and `s3:AbortMultipartUpload`. If several installations share a bucket, give each its own folder. If the bucket keeps old versions of files, as Backblaze B2 does by default, set it to delete them, or old backups go on taking up space.
+
+On AWS, a lifecycle rule that moves files to Glacier Instant Retrieval after 35 days makes monthly and yearly backups cheaper. Don't use Glacier Flexible Retrieval or Deep Archive, because you'd have to wait hours before you could restore.
+
+Keep copies of `compose.yaml` and `.env` too, because the backup doesn't include them.
+
+### Encrypt backups in the bucket
+
+Without encryption, anyone who can read the bucket can read everyone's sessions and connect as any of your machines. To encrypt new backups before they leave the hub, choose **Encrypt backups** in **Settings › Backups**.
+
+The hub shows you a key. Save it somewhere other than the hub, such as a password manager, before you turn encryption on. **If you lose both the hub and the key, nobody can open the backups.** While the hub is running, an admin can see the key again with **Show backup key**. The hub keeps its copy in its data folder, so losing that disk loses the copy too.
+
+Encryption covers only the files in the bucket. A file you make with `fleetfrog-hub backup` isn't encrypted, and it includes the key.
 
 ## Restore
 
@@ -52,7 +68,26 @@ Download the newest file from the installation's folder in the bucket and use it
 aws s3 cp --endpoint-url https://s3.example.com s3://<bucket>/<file> - | docker compose run --rm -T hub fleetfrog-hub restore
 ```
 
-The new installation also backs up to that folder, with a different ID in its file names. It never deletes the original's backups, so delete those yourself when you no longer need them.
+The new installation also backs up to that folder. It never deletes the backups that were there before the restore, so delete those yourself when you no longer need them.
+
+### Restore an encrypted backup
+
+A file that ends in `.age` is encrypted. Put its key in `FLEETFROG_BACKUP_KEY`, then follow the same [steps](#restore), with this as step 2. The first line waits for you to paste the key, and doesn't show it:
+
+```sh
+read -rs FLEETFROG_BACKUP_KEY && export FLEETFROG_BACKUP_KEY
+docker compose run --rm -T --env FLEETFROG_BACKUP_KEY hub fleetfrog-hub restore < fleetfrog.tar.age
+```
+
+Give the key even if the installation already has it. The restore then refuses a file that isn't encrypted, in case someone swapped the one in the bucket.
+
+If you've lost `compose.yaml` and `.env` too, run the first three commands in [Start the hub](install.md#1-start-the-hub) to make new ones, but don't start the hub yet.
+
+You can also turn it back into an ordinary backup with [age](https://age-encryption.org) 1.3 or later and the key file you downloaded:
+
+```sh
+(umask 077 && age --decrypt --identity fleetfrog-backup-key.txt fleetfrog.tar.age > fleetfrog.tar)
+```
 
 ### Restore over an existing installation
 
@@ -63,7 +98,7 @@ docker compose stop hub
 docker compose run --rm -T hub fleetfrog-hub restore --replace < fleetfrog.tar
 ```
 
-Check the list it prints, as in step 3 of [Restore](#restore). If it backs up to a bucket, it keeps deleting the oldest backups there, so copy any you still need first. Then start the hub:
+Check the list it prints, as in step 3 of [Restore](#restore). Then start the hub:
 
 ```sh
 docker compose up -d --wait
@@ -111,7 +146,7 @@ When everything works, run `docker compose down --volumes` in the old folder to 
 
 If an [update](install.md#update) causes trouble, set the hub's `image` in `compose.yaml` to the version you used before, such as `ghcr.io/jameswyse/fleetfrog-hub:1.2.0`, and run `docker compose up -d --wait`.
 
-If that version can't read the updated database, it won't start, and `docker compose logs hub` says so. Go back to the copy that the hub saved before the update. You lose everything saved since then. PostgreSQL needs about as much free disk space as the database already takes up.
+If that version can't read the updated database, it won't start, and `docker compose logs hub` says so. Go back to the copy that the hub saved before the update. You lose everything saved since then. The hub also goes back to its earlier settings, so if they kept fewer backups in the bucket, first copy any you still need somewhere else. PostgreSQL needs about as much free disk space as the database already takes up.
 
 ```sh
 docker compose stop hub

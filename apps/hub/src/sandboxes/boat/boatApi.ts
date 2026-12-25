@@ -1,8 +1,7 @@
 import { DateTime, Effect, Option, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { callService } from "../../connections/callService.ts";
-import { rateLimitedBy, tokenRejected, unavailable } from "../../connections/connectionFailure.ts";
+import { askProvider } from "../askProvider.ts";
 
 const api = "https://boat.dev/api/v1";
 
@@ -58,52 +57,30 @@ const refusals = {
     "Boat doesn't let this key read sandboxes and their cost. Create one with the sandbox.read action.",
 };
 
-const refuse = Effect.fnUntraced(function* (response: HttpClientResponse.HttpClientResponse) {
-  const { status, headers } = response;
+const describeRefusal = (response: HttpClientResponse.HttpClientResponse) =>
+  Effect.match(readRefusal(response), {
+    onSuccess: ({ code }) => refusals[code],
+    onFailure: () => "Boat refused this key. Check the key and its organisation on Boat.",
+  });
 
-  if (status === 401) {
-    return yield* tokenRejected(
-      "Boat doesn't accept this key. It may be incomplete or revoked, so create a new one.",
-    );
-  }
-
-  if (status === 403) {
-    const refusal = yield* Effect.option(readRefusal(response));
-
-    return yield* tokenRejected(
-      Option.isSome(refusal)
-        ? refusals[refusal.value.code]
-        : "Boat refused this key. Check the key and its organisation on Boat.",
-    );
-  }
-
-  if (status === 429) {
-    return yield* rateLimitedBy("Boat", headers);
-  }
-
-  return yield* unavailable(`Boat couldn't answer (status ${status}).`);
-});
-
-const ask = Effect.fn("BoatApi.ask")(function* <Answer extends Schema.Constraint>(
-  key: string,
-  path: string,
-  query: Readonly<Record<string, string>>,
-  answer: Answer,
-) {
-  const response = yield* callService(
-    "Boat",
-    key,
-    HttpClientRequest.get(api + path, { urlParams: query }),
-  );
-
-  if (response.status !== 200) {
-    return yield* refuse(response);
-  }
-
-  return yield* HttpClientResponse.schemaBodyJson(answer)(response).pipe(
-    Effect.mapError(() => unavailable("Boat's answer wasn't one the hub understands.")),
-  );
-});
+const ask = Effect.fn("BoatApi.ask")(
+  <Answer extends Schema.Constraint>(
+    key: string,
+    path: string,
+    query: Readonly<Record<string, string>>,
+    answer: Answer,
+  ) =>
+    askProvider({
+      provider: "boat",
+      key,
+      request: HttpClientRequest.get(api + path, { urlParams: query }),
+      answer,
+      refusals: {
+        401: "Boat doesn't accept this key. It may be incomplete or revoked, so create a new one.",
+        403: describeRefusal,
+      },
+    }),
+);
 
 const list = Effect.fnUntraced(function* (key: string, query: Readonly<Record<string, string>>) {
   const listed: Array<ListedSandbox> = [];

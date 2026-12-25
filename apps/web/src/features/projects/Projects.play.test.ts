@@ -8,9 +8,10 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
-import { Hub, LiveFleet, LiveRuns, MachineIcons } from "#/rpc/Hub.ts";
+import { LiveFleet, LiveRuns, MachineIcons } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
+import { projectConnection, testProjectHub } from "#/rpc/testProjectHub.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { UsageRead } from "@fleetfrog/protocol/domain/usage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -31,25 +32,36 @@ import { Projects } from "./Projects.ts";
 import { type ProjectRoute, ProjectsRoute } from "./projectSelection.ts";
 import { other, projectId, snapshot, testProblem } from "./testProjects.ts";
 
+import type { Hub } from "#/rpc/Hub.ts";
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import type { Snapshot } from "./directoryModel.ts";
 
-function projectLayer(
-  operations: Pick<OwnerConnection, "watch" | "save"> &
-    Partial<Pick<OwnerConnection, "arrange" | "request">>,
-) {
-  return Layer.effect(
-    OwnerClient,
-    makeOwnerClient(() =>
-      Effect.succeed({
-        request: () => Effect.never,
-        arrange: () => Effect.die("Unexpected directory change"),
-        ...operations,
-      }),
+type ProjectHub = Effect.Success<ReturnType<typeof testProjectHub>>;
+
+function connectedTo(hub: ProjectHub, operations: Partial<OwnerConnection> = {}) {
+  return Layer.merge(
+    hub.layer,
+    Layer.effect(
+      OwnerClient,
+      makeOwnerClient(() =>
+        Effect.succeed({
+          request: () => Effect.never,
+          save: () => Effect.die("Unexpected project change"),
+          arrange: () => Effect.die("Unexpected directory change"),
+          ...operations,
+        }),
+      ),
     ),
   );
+}
+
+function projectLayer({
+  watch,
+  ...operations
+}: { readonly watch: Parameters<typeof testProjectHub>[0] } & Partial<OwnerConnection>) {
+  return Layer.unwrap(Effect.map(testProjectHub(watch), (hub) => connectedTo(hub, operations)));
 }
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: ProjectsRoute } });
@@ -83,7 +95,10 @@ const ProjectsPage = Html.component({
 const projectRoute = (id: string, search: ProjectRoute["search"] = {}) =>
   AppRoute.Project({ params: { projectId: id }, search });
 
-function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = projectRoute(other)) {
+function openPage(
+  services: Layer.Layer<OwnerClient | Hub>,
+  route: ProjectsRoute = projectRoute(other),
+) {
   const history = Router.memoryHistory(AppRoute.print(route));
 
   return Effect.gen(function* () {
@@ -99,7 +114,6 @@ function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = pro
         LiveRuns.toLayer(() => Stream.never),
         CurrentSession.toLayer(() => Stream.never),
         CurrentLayout.toLayer(() => Stream.never),
-        Layer.mock(Hub, {}),
         Reactivity.layer,
         Layer.mock(RepositoryLayoutService, {}),
         Router.memory({ ...routing, history }),
@@ -125,7 +139,7 @@ test(
   "a link to a project opens it",
   testEffect(() =>
     Effect.gen(function* () {
-      const services = Layer.mock(OwnerClient, {
+      const services = projectLayer({
         request: () => Effect.fail(new Denied()),
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
       });
@@ -149,7 +163,7 @@ test(
         icon: "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAEAAAABAAAAA",
       } as const;
 
-      const services = Layer.mock(OwnerClient, {
+      const services = projectLayer({
         request: () => Effect.never,
         watch: () =>
           Stream.make({
@@ -182,7 +196,7 @@ test(
     Effect.gen(function* () {
       const group = { id: other, name: "Garden", color: null, icon: null };
 
-      const services = Layer.mock(OwnerClient, {
+      const services = projectLayer({
         request: () => Effect.never,
         watch: () =>
           Stream.make({
@@ -280,9 +294,16 @@ test(
               ),
             }));
 
-            return { commandId, projectId: id, status: "Saved" as const, revision: 2 };
+            const { revision } = yield* Deferred.await(appearance);
+
+            return {
+              commandId,
+              projectId: id,
+              status: "Saved" as const,
+              revision: 2,
+              directoryRevision: revision,
+            };
           }),
-        arrange: () => Deferred.await(appearance),
       });
 
       const { play } = yield* openPage(services);
@@ -315,38 +336,41 @@ test(
   ),
 );
 
-test(
-  "a failed appearance save after a rename closes the picker and keeps the chosen icon",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const services = projectLayer({
-        watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
-        save: (command) =>
-          Effect.succeed({
-            projectId: other,
-            commandId: command.commandId,
-            revision: 2,
-            status: "Saved" as const,
-          }),
-        arrange: () => Effect.fail(new Conflict()),
-      });
+for (const confirmation of [{ directoryRevision: null }, {}]) {
+  test(
+    "a rename keeps the chosen icon when its save is " +
+      ("directoryRevision" in confirmation ? "refused" : "unconfirmed"),
+    testEffect(() =>
+      Effect.gen(function* () {
+        const services = projectLayer({
+          watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
+          save: (command) =>
+            Effect.succeed({
+              projectId: other,
+              commandId: command.commandId,
+              revision: 2,
+              status: "Saved" as const,
+              ...confirmation,
+            }),
+        });
 
-      const { play } = yield* openPage(services);
+        const { play } = yield* openPage(services);
 
-      const icon = HtmlLocator.role("button", { name: /Project icon/ });
-      const leaf = HtmlLocator.role("radio", { name: "leaf" });
-      yield* play.click("Edit project");
-      yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
-      yield* play.click(icon);
-      yield* play.click(leaf);
-      yield* play.click("Save changes");
-      yield* play.expect(Locator.text("Name saved.")).toExist();
-      assert(play.root.query(Locator.and(icon, Locator.attr("aria-expanded", "false"))));
-      yield* play.click(icon);
-      assert(HtmlLocator.checked(play.root.get(leaf)));
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        const icon = HtmlLocator.role("button", { name: /Project icon/ });
+        const leaf = HtmlLocator.role("radio", { name: "leaf" });
+        yield* play.click("Edit project");
+        yield* play.type(HtmlLocator.role("textbox", { name: "Project name" }), "Garden");
+        yield* play.click(icon);
+        yield* play.click(leaf);
+        yield* play.click("Save changes");
+        yield* play.expect(Locator.text("Name saved.")).toExist();
+        assert(play.root.query(Locator.and(icon, Locator.attr("aria-expanded", "false"))));
+        yield* play.click(icon);
+        assert(HtmlLocator.checked(play.root.get(leaf)));
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "leaving Projects during a rename still saves the chosen appearance",
@@ -360,26 +384,23 @@ test(
         watch: () => Stream.make(snapshot).pipe(Stream.concat(Stream.never)),
         save: (command) =>
           Effect.gen(function* () {
-            assert.equal(command._tag, "Rename");
+            assert(command._tag === "Rename");
+            assert.equal(command.projectId, other);
+            assert(command.appearance);
             yield* Deferred.succeed(rename, undefined);
             yield* Deferred.await(renamed).pipe(
               Effect.onInterrupt(() => Deferred.interrupt(applied)),
             );
 
+            yield* Deferred.succeed(applied, command.appearance.icon);
+
             return {
               commandId: command.commandId,
               projectId: command.projectId,
               revision: 2,
+              directoryRevision: 1,
               status: "Saved" as const,
             };
-          }),
-        arrange: (change) =>
-          Effect.gen(function* () {
-            assert(change._tag === "SetAppearance");
-            assert.equal(change.projectId, other);
-            yield* Deferred.succeed(applied, change.icon);
-
-            return { revision: 1 };
           }),
       });
 
@@ -852,6 +873,7 @@ test(
         project,
         kind,
         items,
+        folder: null,
         machine: null,
       });
 
@@ -937,7 +959,7 @@ const countedProjects = Effect.gen(function* () {
 });
 
 test(
-  "a background tab gives its connection back, and keeps its page until it has caught up",
+  "a background tab stops watching, and keeps its page until it has caught up",
   testEffect(() =>
     Effect.gen(function* () {
       const { state, open, watch } = yield* countedProjects;
@@ -969,7 +991,86 @@ test(
 );
 
 test(
-  "a tab opened in the background while the hub starts loads its page and gives its connection back",
+  "a change made while the connection is down appears when it returns",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const state = yield* SubscriptionRef.make<Snapshot>(snapshot);
+      const watch = () => SubscriptionRef.changes(state);
+      const hub = yield* testProjectHub(watch);
+      const { play } = yield* openPage(connectedTo(hub));
+
+      yield* TestHost.settle;
+      const before = play.root.text();
+      yield* play.expect(HtmlLocator.role("heading", { name: "Orchard" })).toExist();
+
+      yield* SubscriptionRef.set(hub.connection, null);
+      yield* SubscriptionRef.set(hub.status, "Reconnecting");
+      yield* SubscriptionRef.set(state, renamed("Garden", 2));
+      yield* TestHost.settle;
+      assert.equal(play.root.text(), before);
+
+      yield* SubscriptionRef.set(hub.connection, yield* projectConnection(watch));
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("heading", { name: "Garden" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a page opened while the hub can't be reached says so, then loads when it can",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* testProjectHub(() => Stream.never);
+      yield* SubscriptionRef.set(hub.connection, null);
+      yield* SubscriptionRef.set(hub.status, "Reconnecting");
+      const { play } = yield* openPage(connectedTo(hub));
+
+      assert(play.root.query(Locator.text("Can't reach the hub. Reconnecting…")));
+
+      yield* SubscriptionRef.set(
+        hub.connection,
+        yield* projectConnection(() => Stream.make(snapshot).pipe(Stream.concat(Stream.never))),
+      );
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("heading", { name: "Orchard" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "projects disappear when the hub ends the watch because the person lost access",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const access = yield* SubscriptionRef.make(true);
+
+      const { play } = yield* openPage(
+        projectLayer({
+          watch: () =>
+            SubscriptionRef.changes(access).pipe(
+              Stream.mapEffect((allowed) =>
+                allowed ? Effect.succeed(snapshot) : Effect.fail(new Denied()),
+              ),
+            ),
+        }),
+      );
+
+      assert(play.root.query(orchard(other)));
+      yield* SubscriptionRef.set(access, false);
+      yield* TestHost.settle;
+      yield* play
+        .expect(
+          Locator.text(
+            "You don't have access to these projects. Sign in again. If a change wasn't confirmed, check whether it was saved before trying again.",
+          ),
+        )
+        .toExist();
+      assert(!play.root.query(orchard(other)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a tab opened in the background while the hub starts loads its page and stops watching",
   testEffect(() =>
     Effect.gen(function* () {
       const { state, open, watch } = yield* countedProjects;

@@ -1,4 +1,5 @@
 import { execFile, spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import {
   appendFileSync,
@@ -25,6 +26,7 @@ import { Effect, Schema, Stream } from "effect";
 import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
 import { MachineId } from "../../packages/protocol/src/domain/machine.ts";
 import { encodePairingString } from "../../packages/protocol/src/pairing/pairingString.ts";
+import { localDockerArgs } from "../database/localDockerArgs.ts";
 import { startPostgres } from "../database/startPostgres.ts";
 import { withDashboard } from "./dashboard.ts";
 import { createFleetDirectory, fleetDirectory, fleetReportDirectory } from "./fleetDirectory.ts";
@@ -60,7 +62,9 @@ export function inheritedEnvironment(
   const environment: NodeJS.ProcessEnv = {};
 
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(FLEETFROG|GIT|GH|GITHUB|CODEX|CLAUDE|DSH|PI|OPENCODE|T3|T3CODE)_/.test(key)) {
+    if (
+      !/^(FLEETFROG|GIT|GH|GITHUB|CODEX|CLAUDE|DSH|PI|OPENCODE|KIMI|ZCODE|T3|T3CODE)_/.test(key)
+    ) {
       environment[key] = value;
     }
   }
@@ -169,6 +173,45 @@ export interface OwnerFleet {
   readonly createSetUpCode: () => Promise<string>;
 }
 
+async function createOwnerDatabase(signal: AbortSignal) {
+  const id = process.env.FLEETFROG_E2E_POSTGRES_CONTAINER;
+  const server = process.env.FLEETFROG_E2E_DATABASE_URL;
+
+  if (!id || !server) {
+    throw new Error("Run pnpm test:e2e to start the fleet's PostgreSQL server.");
+  }
+
+  const name = "owner_" + randomUUID().replaceAll("-", "");
+  const url = new URL(server);
+  url.pathname = "/" + name;
+  const docker = [...localDockerArgs(), "exec", id];
+
+  await promisify(execFile)(
+    "docker",
+    [
+      ...docker,
+      "createdb",
+      "-U",
+      "postgres",
+      "-O",
+      "fleetfrog_hub",
+      "-T",
+      "fleetfrog_template",
+      name,
+    ],
+    { signal },
+  );
+
+  return {
+    id,
+    url: url.href,
+    close: () =>
+      promisify(execFile)("docker", [...docker, "dropdb", "-U", "postgres", "--force", name], {
+        timeout: 30_000,
+      }),
+  };
+}
+
 export async function startEnvironment(
   signal: AbortSignal,
   signIn?: (fleet: OwnerFleet) => Promise<string>,
@@ -261,20 +304,21 @@ export async function startEnvironment(
     const gitRemote = await startGitRemote(directory);
     resources.defer(gitRemote.close);
     environment.GIT_SSL_CAINFO = gitRemote.certificate;
-    const database = startPostgres();
+    const postgres = parent ? undefined : startPostgres("tests");
+    const database = postgres ?? (await createOwnerDatabase(signal));
 
     const stopOnExit = () => {
       for (const child of children) {
         child.kill("SIGKILL");
       }
 
-      database.kill();
+      postgres?.kill();
     };
 
     process.once("exit", stopOnExit);
-    resources.defer(() => {
-      database.close();
+    resources.defer(async () => {
       process.off("exit", stopOnExit);
+      await database.close();
     });
 
     const dashboardPort = await freePort();
@@ -401,7 +445,8 @@ export async function startEnvironment(
 
             yield* client.SetDiscoveryRoots({
               machineId: config.machineId,
-              roots: [target.roots],
+              action: "Add",
+              path: target.roots,
             });
             yield* client.SetArchiveFolder({ machineId: config.machineId, folder: target.archive });
             yield* client.RenameMachine({ machineId: config.machineId, customName: target.name });
@@ -443,7 +488,7 @@ export async function startEnvironment(
       connection,
     );
 
-    return { ...dashboard, close };
+    return { ...dashboard, close, database };
   } catch (error) {
     try {
       await close("failed");

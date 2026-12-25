@@ -1,11 +1,21 @@
 import { Schema } from "effect";
 
+import { BranchKey } from "./branchKey.ts";
 import { CalendarDay } from "./calendarDay.ts";
 import { Amount, Count } from "./count.ts";
 import { HistoryTool, ProjectId, SessionCost, SessionId, TokenCounts, Usage } from "./history.ts";
 import { MachineId } from "./machine.ts";
+import { RepositoryKey } from "./repositoryIdentity.ts";
 
-export const UsageGrouping = Schema.Literals(["agent", "model", "project", "machine", "day"]);
+export const UsageGrouping = Schema.Literals([
+  "agent",
+  "model",
+  "project",
+  "repository",
+  "branch",
+  "machine",
+  "day",
+]);
 export type UsageGrouping = typeof UsageGrouping.Type;
 
 export const UsageDay = CalendarDay.check(
@@ -29,6 +39,8 @@ export const TimeZoneName = Schema.String.check(
 
 export const UsageFilters = Schema.Struct({
   project: Schema.optionalKey(Schema.NullOr(ProjectId)),
+  repository: Schema.optionalKey(Schema.NullOr(RepositoryKey)),
+  branch: Schema.optionalKey(Schema.NullOr(BranchKey)),
   machine: Schema.optionalKey(MachineId),
   model: Schema.optionalKey(Usage.fields.model),
   agent: Schema.optionalKey(HistoryTool),
@@ -56,6 +68,7 @@ export type UsageTotal = typeof UsageTotal.Type;
 export const UsageGroup = Schema.Struct({
   id: Schema.NullOr(Schema.String),
   ...UsageTotal.fields,
+  pullRequest: Schema.optionalKey(Schema.Struct({ number: Count, url: Schema.String })),
 });
 export type UsageGroup = typeof UsageGroup.Type;
 
@@ -68,6 +81,9 @@ const SessionUsage = Schema.Struct({
   tokens: Amount,
   cost: Schema.NullOr(Amount),
   unpriced: Amount,
+  subagents: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ sessions: Count, tokens: Amount, cost: Schema.NullOr(Amount) })),
+  ),
   wholeCost: Schema.optionalKey(SessionCost),
 });
 
@@ -87,6 +103,7 @@ export const UsageReport = Schema.Struct({
   topSessions: Schema.Struct({
     cost: Schema.Array(SessionUsage),
     tokens: Schema.Array(SessionUsage),
+    subagents: Schema.optionalKey(Schema.Array(SessionUsage)),
   }),
   uncounted: Count,
   claudeUsageMayBeIncompleteBefore: Schema.NullOr(CalendarDay),

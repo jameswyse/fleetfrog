@@ -42,7 +42,7 @@ A change goes through these steps:
 1. The client makes a project ID and a command ID before it sends anything. If the reply is lost, it sends the same IDs again, and the change happens once.
 2. The hub checks who's asking, on every read, write and retry.
 3. The [project store](../../apps/hub/src/projects/projectStore.ts) saves the command as pending, then sends it to the project. After a crash or a timeout, the hub sends pending commands again.
-4. The hub applies the result to its own copy of the project and clears the pending command in one transaction. Reads use that copy, so they work while a change is pending.
+4. The hub applies the result to its own copy of the project and clears the pending command in one transaction. When a create or rename includes an icon and group, the hub saves them in that transaction too. If someone changed the icon or group in the meantime, the hub keeps their choice and tells the editor which part it saved. Reads use the hub's copy, so they work while a change is pending.
 
 Changing or removing something needs the revision the client last saw, so two people can't silently overwrite each other. If a project has a change that the hub can't settle, it answers `ProjectsUnavailable` instead of guessing.
 
@@ -55,6 +55,8 @@ A link in a project never grants access to anything.
 Work that runs more often while someone uses FleetFrog follows [`DashboardPresence`](../../apps/hub/src/dashboard/dashboardPresence.ts), which counts the dashboards that are on screen. A dashboard in a background tab doesn't count, and one that stops answering stops counting within a minute.
 
 ## Telling open pages what changed
+
+The dashboard asks `WatchFleet` for machine status and repository counts with the `x-fleetfrog-view: overview` header. Pages that need working copies use `repositoryQuery`, which requests `x-fleetfrog-view: batched`. The hub sends up to 500 working copies per message. The dashboard applies the whole update at once. Older dashboards still receive each update in one message. The dashboard keeps that stream live for 30 seconds after you leave the page so you can return without downloading it again.
 
 A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed, or after 30 seconds when a read failed.
 
@@ -69,6 +71,8 @@ An agent stops when the hub answers a request with `Unauthorised`, which means i
 An agent reports its machine's readings once a minute, and the hub stores them. While a page that shows them is open and visible, the hub asks every agent for live readings every two seconds, through the same `Configure` command that sets its other timers. [`liveUsage.ts`](../../apps/hub/src/machines/liveUsage.ts) keeps those in memory only and sends each page the ones that changed, at most once a second. They aren't stored and never reach the fleet feed.
 
 While a dashboard is on screen, the hub asks for Git status at the pace set for that in **Settings › Scanning**, which is every 10 seconds unless someone changed it. The agent checks the copies that changed in the last hour and the quiet ones on separate timers, so a slow read of the quiet ones doesn't hold up the rest. Each timer aims to keep Git near 5% of one core, and stretches a shorter pace to as much as 30 seconds when a check costs more. It always runs `git status`, but reuses a repository's branches and worktrees while [the files that hold them](../../apps/agent/src/git/fingerprint.rs) are unchanged. `Configure` also says whether a dashboard is on screen, and only then does the agent look for new clones and worktrees between its scheduled searches, on a third timer. Agents from before 1.2 don't limit their own cost, so the hub never asks them more often than every 30 seconds.
+
+A read from a network drive can wait forever when its server goes away. The agent runs on one thread, so it reads repositories through [`ask`](../../apps/agent/src/silent_drives.rs), which runs the read on another thread and gives up after 10 seconds. It then leaves that folder or repository out of its checks until the read ends, and the hub keeps what it last knew. While any folder is left out, the agent sends what it found as changes, because a full list would remove the rest from the hub. Git gets its folder with `-C`, since starting a program in a folder also waits for the drive.
 
 An agent whose machine is signed in to the GitHub CLI asks GitHub about each repository at the pace in **Settings › Scanning**. While a dashboard is on screen, it also asks about the repositories that changed in the last hour, [every two minutes or less often](../../apps/agent/src/github.rs) when there are many. Every machine and tool signed in to the same GitHub account shares one limit of 5,000 requests an hour, so the agent aims to add no more than about 360, and adds none once less than a fifth of the limit is left. These requests run outside the Git checks, so a slow answer doesn't hold them up.
 
@@ -90,9 +94,13 @@ In a chat, the MCP App is a small script that loads the viewer from the hub. The
 
 ## Backups and upgrades
 
-`fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place. Daily backups upload the same archive to a bucket in parts, and complete the upload only after `tar` has finished, so a failed backup never appears there.
+`fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place. Scheduled backups upload the same archive to a bucket in parts, and complete the upload only after `tar` has finished, so a failed backup never appears there.
+
+Encrypted backups use the [age](https://age-encryption.org) format. The database holds only the public half of the key, which is all the hub needs to encrypt. The secret half is in `backup-key` in the data folder, and never in the database, because every backup includes the database.
 
 Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
+
+When you merge `main` into a branch, Git keeps both lists in `migrations.ts` without a conflict. Give each of your migrations its own number, higher than every one on `main`, in its file name, its test and `migrations.ts`.
 
 ## Conventions
 

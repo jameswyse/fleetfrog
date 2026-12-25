@@ -1,17 +1,17 @@
-import { Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
-import { Component, UiSchema } from "effect/ui";
+import { Effect, Schema, Struct } from "effect";
+import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { fleetQuery } from "#/rpc/fleetQuery.ts";
-import { SaveStatus } from "#/ui/SaveState.ts";
+import { currentFleet, fleetQuery, patchFleet } from "#/rpc/fleetQuery.ts";
+import { Hub, HubRequestError } from "#/rpc/Hub.ts";
+import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
-import { Name, CurrentPolling, IntervalsState, SavePolling } from "./Polling.ts";
+const Name = Schema.Literals(Struct.keys(PollingSettings.fields));
 
 type Field = {
   readonly name: keyof PollingSettings;
@@ -48,125 +48,220 @@ function secondsPerUnit(name: keyof PollingSettings) {
   return fields.find((field) => field.name === name)?.unit === "minutes" ? 60 : 1;
 }
 
+const intervalSeconds = (name: keyof PollingSettings, value: string) =>
+  Math.round(Number(value) * secondsPerUnit(name));
+
 const input = (name: keyof PollingSettings) => Html.ref(name, "input");
 
-export const IntervalMessage = UiSchema.TaggedEnum({
+const IntervalMessage = UiSchema.TaggedEnum({
   ChangedInterval: { name: Name, value: Schema.String },
   PressedEnter: { name: Name },
   LeftInterval: { name: Name },
+  FinishedSaving: { name: Name, seconds: Schema.Int, state: SaveState },
 });
+
+class SaveInterval extends Command.Service<SaveInterval>()("web/SaveInterval", {
+  args: { name: Name, seconds: Schema.Int },
+  success: Schema.Void,
+  error: HubRequestError,
+  optimistic: ({ name, seconds }) => [
+    patchFleet((fleet) => ({ ...fleet, polling: { ...fleet.polling, [name]: seconds } })),
+  ],
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) =>
+        ({ name, seconds }) =>
+          hub.saveInterval(name, seconds),
+    ),
+  );
+}
 
 export const Intervals = Html.component({
   name: "Intervals",
-  props: IntervalsState,
+  props: Schema.Struct({ polling: PollingSettings }),
   model: Schema.Struct({
-    drafts: Schema.Record(Schema.String, Schema.String),
-    invalid: Schema.Array(Name),
+    drafts: Schema.Record(
+      Schema.String,
+      Schema.Struct({
+        value: Schema.String,
+        invalid: Schema.Boolean,
+        pending: Schema.Int,
+        error: Schema.NullOr(Schema.String),
+      }),
+    ),
+    saved: Schema.Boolean,
   }),
   message: IntervalMessage,
-}).make({
-  init: () => ({ drafts: {}, invalid: [] }),
-  update: {
-    ChangedInterval: ($, { name, value }) =>
-      $.evolve({ drafts: { ...$.model.drafts, [name]: value } }),
-    PressedEnter: ($, { name }) => $.run(HtmlCommand.blur(input(name), () => Component.noop)),
-    LeftInterval: ($, { name }) => {
-      const value = $.model.drafts[name];
+})
+  .make({
+    init: () => ({ drafts: {}, saved: false }),
+    update: {
+      ChangedInterval: ($, { name, value }) =>
+        $.evolve({
+          drafts: {
+            ...$.model.drafts,
+            [name]: {
+              value,
+              invalid: false,
+              pending: $.model.drafts[name]?.pending ?? 0,
+              error: null,
+            },
+          },
+          saved: false,
+        }),
+      PressedEnter: ($, { name }) => $.run(HtmlCommand.blur(input(name), () => Component.noop)),
+      LeftInterval: ($, { name }) => {
+        const draft = $.model.drafts[name];
 
-      if (value === undefined) {
-        return $.model;
-      }
+        if (!draft) {
+          return $.model;
+        }
 
-      const seconds = Math.round(Number(value) * secondsPerUnit(name));
-      const invalid = $.model.invalid.filter((field) => field !== name);
+        const { value } = draft;
+        const seconds = intervalSeconds(name, value);
+        const drafts = { ...$.model.drafts };
 
-      if (value.trim() === "" || !Schema.is(PollingSettings.fields[name])(seconds)) {
-        return $.evolve({ invalid: [...invalid, name] });
-      }
+        if (value.trim() === "" || !Schema.is(PollingSettings.fields[name])(seconds)) {
+          drafts[name] = { ...draft, invalid: true };
 
-      const drafts = { ...$.model.drafts };
-      delete drafts[name];
-      const change = $.evolve({ invalid, drafts });
+          return $.evolve({ drafts });
+        }
 
-      return $.props.polling[name] === seconds
-        ? change
-        : change.run(SavePolling.make({ name, seconds }));
-    },
-  },
-  view: (h, model) => {
-    const { polling } = h.props;
+        if ($.props.polling[name] === seconds) {
+          if (draft.pending > 0) {
+            return $.model;
+          }
 
-    return SettingsSection(h, {
-      title: "Intervals for every machine",
-      status: SaveStatus(h, h.props),
-      children: fields.map(({ name, label, unit }) => {
-        const invalid = model.invalid.includes(name);
-        const scale = secondsPerUnit(name);
+          delete drafts[name];
 
-        return SettingsRow(h, {
-          title: label,
-          htmlFor: name,
-          control: h.span.class("flex items-center gap-2 text-sm max-xs:flex-wrap").children(
-            h.span.class("text-ink-muted").children("Every"),
-            h.input
-              .ref(input(name))
-              .attrs({
-                id: name,
-                type: "number",
-                inputmode: "decimal",
-                min: String(minimumSeconds / scale),
-                step: "any",
-                required: "",
-                "aria-describedby": name + "-unit" + (invalid ? " " + name + "-error" : ""),
-                "aria-invalid": invalid ? "true" : undefined,
-              })
-              .value(model.drafts[name] ?? String(polling[name] / scale))
-              .on("input", ({ value }) => IntervalMessage.ChangedInterval({ name, value }))
-              .on("keydown", ({ key, composing }) =>
-                key === "Enter" && !composing ? IntervalMessage.PressedEnter({ name }) : undefined,
-              )
-              .on("blur", IntervalMessage.LeftInterval({ name }))
-              .class(
-                "min-h-9 w-20 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger",
-              ),
-            h.span
-              .attr("id", name + "-unit")
-              .class("w-14 text-ink-muted")
-              .children(unit),
+          return $.evolve({ drafts });
+        }
+
+        drafts[name] = { ...draft, pending: draft.pending + 1, error: null };
+
+        return $.evolve({ drafts }).run(
+          SaveInterval.make({ name, seconds }).pipe(
+            finishSaving(({ state }) => IntervalMessage.FinishedSaving({ name, seconds, state })),
           ),
-          ...(invalid && {
-            children: [
-              h.p
-                .attr("id", name + "-error")
-                .class("text-sm text-danger")
-                .children("Enter an interval of at least 5 seconds."),
-            ],
-          }),
-        });
-      }),
-    });
-  },
-});
+        );
+      },
+      FinishedSaving: ($, { name, seconds, state }) => {
+        const drafts = { ...$.model.drafts };
+        const draft = drafts[name];
+
+        if (!draft) {
+          return $.model;
+        }
+
+        const pending = draft.pending - 1;
+
+        if (
+          pending === 0 &&
+          state._tag === "Saved" &&
+          intervalSeconds(name, draft.value) === seconds
+        ) {
+          delete drafts[name];
+
+          return $.evolve({ drafts, saved: true });
+        }
+
+        drafts[name] = {
+          ...draft,
+          pending,
+          error: pending === 0 && state._tag === "Failed" ? state.message : null,
+        };
+
+        return $.evolve({ drafts });
+      },
+    },
+    view: (h, model) => {
+      const { polling } = h.props;
+      const failure = Object.values(model.drafts).find((draft) => draft.error !== null);
+
+      const status = h.isRunning(SaveInterval)
+        ? SaveState.Saving()
+        : model.saved
+          ? SaveState.Saved()
+          : SaveState.Idle();
+
+      return SettingsSection(h, {
+        title: "Intervals for every machine",
+        status: SaveStatus(h, {
+          state: failure?.error ? SaveState.Failed({ message: failure.error }) : status,
+        }),
+        children: fields.map(({ name, label, unit }) => {
+          const draft = model.drafts[name];
+          const invalid = draft?.invalid;
+          const scale = secondsPerUnit(name);
+
+          return SettingsRow(h, {
+            title: label,
+            htmlFor: name,
+            control: h.span.class("flex items-center gap-2 text-sm max-xs:flex-wrap").children(
+              h.span.class("text-ink-muted").children("Every"),
+              h.input
+                .ref(input(name))
+                .attrs({
+                  id: name,
+                  type: "number",
+                  inputmode: "decimal",
+                  min: String(minimumSeconds / scale),
+                  step: "any",
+                  required: "",
+                  "aria-describedby": name + "-unit" + (invalid ? " " + name + "-error" : ""),
+                  "aria-invalid": invalid ? "true" : undefined,
+                })
+                .value(draft?.value ?? String(polling[name] / scale))
+                .on("input", ({ value }) => IntervalMessage.ChangedInterval({ name, value }))
+                .on("keydown", ({ key, composing }) =>
+                  key === "Enter" && !composing
+                    ? IntervalMessage.PressedEnter({ name })
+                    : undefined,
+                )
+                .on("blur", IntervalMessage.LeftInterval({ name }))
+                .class(
+                  "min-h-9 w-20 rounded-md border border-line bg-canvas px-2.5 text-end tabular-nums aria-invalid:border-danger",
+                ),
+              h.span
+                .attr("id", name + "-unit")
+                .class("w-14 text-ink-muted")
+                .children(unit),
+            ),
+            ...(invalid && {
+              children: [
+                h.p
+                  .attrs({ id: name + "-error", role: "alert" })
+                  .class("text-sm text-danger")
+                  .children("Enter an interval of at least 5 seconds."),
+              ],
+            }),
+          });
+        }),
+      });
+    },
+  })
+  .pipe(Component.provide(SaveInterval.layer));
 
 export const ScanningSettings = Html.component({
   name: "ScanningSettings",
   props: Schema.Struct({ route: AppRoute.subset(["Scanning"]) }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { fleet: fleetQuery, intervals: { query: CurrentPolling, args: () => ({}) } },
+  queries: { fleet: fleetQuery },
 }).make({
   init: () => null,
   update: () => null,
   view: (h) => {
-    const { intervals } = h.queries;
-    const polling = AsyncResult.isSuccess(intervals) ? intervals.value : null;
+    const fleet = currentFleet(h.queries.fleet);
 
     return SidebarPage(h, {
       title: "Scanning",
       content: [
-        polling === null
+        fleet === null
           ? waitingForHub(h, h.queries.fleet, "settings")
-          : Intervals(h, { key: "intervals", props: polling }),
+          : Intervals(h, { key: "intervals", props: { polling: fleet.polling } }),
       ],
     });
   },

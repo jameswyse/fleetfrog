@@ -3,7 +3,7 @@ import { Command, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, currentSnapshot, fleetQuery, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
@@ -46,7 +46,21 @@ export const MachinePage = Html.component({
   }),
   model: Schema.Struct({ removing: Schema.NullOr(Machine) }),
   message: Message,
-  queries: { fleet: fleetQuery },
+  queries: {
+    fleet: fleetQuery,
+    details: {
+      ...repositoryQuery,
+      args: ({ props: { route }, queries: { fleet } }) => {
+        const machine = currentFleet(fleet)?.machines.find(
+          ({ id }) => id === route.params.machineId,
+        );
+
+        return machine && shownTab(machine, route.search.tab) === "repos"
+          ? repositoryQuery.args()
+          : undefined;
+      },
+    },
+  },
 }).make({
   init: () => ({ removing: null }),
   update: {
@@ -65,6 +79,7 @@ export const MachinePage = Html.component({
   view: (h, { removing }) => {
     const { route, owner } = h.props;
     const { machineId } = route.params;
+    const details = currentSnapshot(h.queries.details);
     const snapshot = currentSnapshot(h.queries.fleet);
 
     if (snapshot === null) {
@@ -85,7 +100,7 @@ export const MachinePage = Html.component({
     const { features } = machine;
     const tabs = machineTabs.filter(({ tab }) => shownTab(machine, tab) === tab);
     const tab = shownTab(machine, requested);
-    const described = describeMachine(fleet, machine);
+    const described = describeMachine(snapshot, machine);
     const actions = ActionsText(h, { machine });
     const requestRemoval = Message.RequestedRemoval({ machine });
 
@@ -103,7 +118,7 @@ export const MachinePage = Html.component({
             UsageSummary(h, { key: "usage", props: { owner, route, titleClass: sectionTitle } }),
           h.div.class("peer-aria-busy/usage:invisible").children(
             MachineFacts(h, {
-              machine,
+              described,
               codingAgents: CodingAgents(h, {
                 key: "coding-agents",
                 props: {
@@ -116,13 +131,17 @@ export const MachinePage = Html.component({
           ),
         ),
       ],
-      repos: () => [MachineRepositories(h, { fleet, machine })],
+      repos: () => [
+        details === null
+          ? waitingForHub(h, h.queries.details, "pane")
+          : MachineRepositories(h, { fleet: details.fleet, machine }),
+      ],
       settings: () => [
         MachineConfiguration(h, {
           key: "configuration",
           props: { fleet, machine },
         }),
-        MachineFeatures(h, { key: "features", props: { fleet, machine, receivedAt } }),
+        MachineFeatures(h, { key: "features", props: { machine, receivedAt } }),
         SettingsSection(h, {
           title: "Agent",
           children: [

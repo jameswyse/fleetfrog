@@ -158,7 +158,8 @@ testOwner(
     for (const route of ["/settings/authentication/users", "/repos/archive"]) {
       await browser.goto(fleet.url + route);
       await expect(screen.getByRole("heading", { name: "Repos", exact: true })).toBeVisible();
-      expect(new URL(await browser.url()).pathname).toBe("/repos");
+      await expect(browser).toHaveURL(/\/repos$/);
+      await expect(screen.getByText("Only admins can open that page.")).toBeVisible();
     }
 
     const forbidden = await browser.evaluate<number>(

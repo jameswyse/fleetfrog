@@ -15,6 +15,8 @@ import {
   repository,
 } from "#/features/actions/testActionTargets.ts";
 import { FileUpload } from "#/features/library/adding/FileUpload.ts";
+import { SaveText } from "#/features/library/editing/SaveText.ts";
+import { TaskTicks } from "#/features/library/editing/TaskTicks.ts";
 import {
   CurrentPreferences,
   PreferencesService,
@@ -23,7 +25,6 @@ import {
   CurrentLayout,
   RepositoryLayoutService,
 } from "#/features/repositories/RepositoryLayoutService.ts";
-import { CurrentPolling, SavePolling } from "#/features/settings/scanning/Polling.ts";
 import { DashboardVersion } from "#/rpc/DashboardVersion.ts";
 import { Hub, LiveFleet, LiveRuns, type HubState, MachineIcons } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
@@ -97,13 +98,13 @@ const dashboard = Effect.fnUntraced(function* (
     }),
     CurrentSession.toLayer(() => SubscriptionRef.changes(session)),
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
-    CurrentPolling.toLayer(() => Stream.never),
-    SavePolling.toLayer(() => Effect.void),
     LiveFleet.toLayer(() => SubscriptionRef.changes(hubState)),
     MachineIcons.toLayer(() => Stream.never),
     LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
     DashboardVersion.toLayer(() => Stream.never),
     FileUpload.layer,
+    Layer.mock(SaveText, {}),
+    Layer.mock(TaskTicks, {}),
     CurrentLayout.toLayer(() =>
       Stream.make(unsavedRepositoryLayout.layout).pipe(Stream.concat(Stream.never)),
     ),
@@ -166,6 +167,7 @@ test(
       yield* play.expect(setup).toBeAbsent();
       yield* play.expect(passwords).toBeAbsent();
       assert(play.root.query(HtmlLocator.role("heading", { name: "Repos" })));
+      assert(play.root.query(Locator.text("Only admins can open that page.")));
     }),
   ),
 );

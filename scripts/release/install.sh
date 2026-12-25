@@ -19,6 +19,10 @@ main() {
   version="${FLEETFROG_VERSION:-latest}"
   install_dir="${FLEETFROG_INSTALL_DIR:-$HOME/.local/bin}"
 
+  if [ -d "$install_dir/fleetfrog" ]; then
+    fail "$install_dir/fleetfrog is a directory. Choose another install location with FLEETFROG_INSTALL_DIR."
+  fi
+
   case "$(uname -s)" in
     Linux) os=linux ;;
     Darwin) os=macos ;;
@@ -49,6 +53,11 @@ main() {
 
   command -v ssh-keygen >/dev/null 2>&1 ||
     fail "needs ssh-keygen, from OpenSSH, to check the release's signature"
+
+  if [ "$os" = linux ] && [ -n "$pairing_string" ]; then
+    systemctl --user show >/dev/null 2>&1 ||
+      fail "the agent needs a systemd user session on Linux. Sign in directly as the user who owns the repos and try again."
+  fi
 
   mkdir -p "$install_dir"
   # Downloaded beside the installed binary, so moving it into place is a rename. A running agent
@@ -86,7 +95,11 @@ main() {
   fi
 
   chmod 755 "$download"
-  installed=$("$download" --version)
+  if [ -n "$pairing_string" ]; then
+    installed=$("$download" --version --pair)
+  else
+    installed=$("$download" --version)
+  fi
   case "$installed" in
     [1-9]*.*.*) ;;
     *) fail "expected a FleetFrog release from 1.0.0 onwards" ;;
@@ -94,11 +107,15 @@ main() {
   if [ "$version" != latest ] && [ "$installed" != "${version#v}" ]; then
     fail "the downloaded agent doesn't match the requested release"
   fi
+  if [ -n "$pairing_string" ]; then
+    "$download" pair "$pairing_string" >/dev/null
+    "$download" --version >/dev/null ||
+      fail "the pairing was saved but the new agent wasn't installed. Restart the previous agent to use the new pairing, or get a new code and try again."
+  fi
   mv -f "$download" "$install_dir/fleetfrog"
   echo "Installed the FleetFrog agent $installed at $install_dir/fleetfrog."
 
   if [ -n "$pairing_string" ]; then
-    "$install_dir/fleetfrog" pair "$pairing_string" >/dev/null
     echo "Paired this machine with the hub."
     "$install_dir/fleetfrog" service install
   else

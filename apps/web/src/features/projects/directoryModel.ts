@@ -18,7 +18,6 @@ export type Snapshot = typeof Snapshot.Type;
 
 export const ProjectWrite = Schema.Struct({
   command: ProjectCommand,
-  appearance: Schema.optionalKey(DirectoryChange.cases.SetAppearance),
   remaining: Schema.optionalKey(Schema.Array(Schema.String)),
 });
 export type ProjectWrite = typeof ProjectWrite.Type;

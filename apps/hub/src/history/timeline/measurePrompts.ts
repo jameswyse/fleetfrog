@@ -23,18 +23,35 @@ export const measurePrompts = Effect.fnUntraced(function* (
   session: typeof SessionId.Type,
 ) {
   const { owner } = reader;
-  const { prompts, runs, responses, reported, isSettled } = yield* placeFamily(reader, session);
-  const activity = yield* readActivity(owner, runs);
+
+  const { prompts, runs, responses, summarizedRuns, reported, isSettled } = yield* placeFamily(
+    reader,
+    session,
+  );
+
+  const activity = yield* readActivity(
+    owner,
+    runs.filter((run) => !summarizedRuns.has(run)),
+  );
 
   const workedItself = (run: Run) => reported.has(run) || activity.get(run)?.acted === true;
   const working = runsWithWork(runs, workedItself);
 
   const position = new Map(runs.map((run, index) => [run, index]));
-  const counted = yield* responsesCountedHere(owner, responses);
-  const costs = yield* responseCosts([...counted], ({ run }) => position.get(run) ?? 0);
-  const responsesOf = Map.groupBy(counted, ({ run }) => run);
 
-  const countedKeys = new Set([...counted].map(({ key }) => key));
+  const counted = [...(yield* responsesCountedHere(owner, responses))];
+
+  const usage = [
+    ...counted,
+    ...[...summarizedRuns].flatMap(([run, { buckets }]) =>
+      buckets.map((bucket) => ({ ...bucket, run })),
+    ),
+  ];
+
+  const costs = yield* responseCosts(usage, ({ run }) => position.get(run) ?? 0);
+  const responsesOf = Map.groupBy(usage, ({ run }) => run);
+
+  const countedKeys = new Set(counted.map(({ key }) => key));
 
   const responsesDuring = Map.groupBy(
     responses.filter(({ run, ordinal }) => ordinal >= run.from),
@@ -47,7 +64,7 @@ export const measurePrompts = Effect.fnUntraced(function* (
       const cost = costs.get(position.get(run) ?? 0);
 
       return {
-        end: activity.get(run)?.at ?? null,
+        end: summarizedRuns.get(run)?.end ?? activity.get(run)?.at ?? null,
         known: cost?.known ?? null,
         complete: isSettled(run) && cost?.complete !== false,
         tokens: (responsesOf.get(run) ?? []).reduce(addTokens, null),

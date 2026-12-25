@@ -3,7 +3,9 @@ import {
   afterWrappedWords,
   beforeOwnWords,
   openingAgentNote,
+  openingCommand,
   openingWrapper,
+  tagsInCommand,
 } from "./sessionSummary.ts";
 
 import type { SqlClient, Statement } from "effect/sql";
@@ -16,6 +18,7 @@ type Sql = SqlClient.SqlClient;
 
 export interface Said {
   readonly sessions: Statement.Fragment;
+  readonly titles: boolean;
   readonly events: (event: string) => Statement.Fragment;
   readonly among: (matches: Statement.Fragment) => Statement.Fragment;
   readonly recorded: Statement.Fragment;
@@ -24,6 +27,7 @@ export interface Said {
 export function saidByAnyone(sql: Sql): Said {
   return {
     sessions: sql`true`,
+    titles: true,
     events: () => sql`true`,
     among: (matches) => matches,
     recorded: sql`(select *,0 as skipped from history_events)`,
@@ -34,8 +38,16 @@ export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, tex
   const fromOwnWords = (body: Statement.Fragment) =>
     sql`regexp_replace(${body},${beforeOwnWords},'')`;
 
+  const withoutCommandTags = (words: Statement.Fragment) =>
+    tagsInCommand.reduce(
+      (masked, tag) => sql`replace(${masked},${tag},${" ".repeat(tag.length)})`,
+      words,
+    );
+
   const ownWords = (body: Statement.Fragment) => sql`case when ${body} ~ ${openingWrapper}
-    then regexp_replace(${fromOwnWords(body)},${afterWrappedWords},'') else ${fromOwnWords(body)} end`;
+    then regexp_replace(${fromOwnWords(body)},${afterWrappedWords},'')
+    when ${body} ~ ${openingCommand} then ${withoutCommandTags(fromOwnWords(body))}
+    else ${fromOwnWords(body)} end`;
 
   const saidEvents = (event: string) => {
     const kind = sql`${sql(event)}.kind`;
@@ -67,6 +79,7 @@ export function saidBy(sql: Sql, { owner }: HistoryReader, speaker: Speaker, tex
 
   return {
     sessions: speaker === "person" ? sql`s.parent is null` : sql`true`,
+    titles: false,
     events: saidEvents,
     among: (matches) => sql`(select m.session,m.ordinal from ${matches} m(session,ordinal)
       join history_events e on e.owner=${owner} and e.session=m.session and e.ordinal=m.ordinal

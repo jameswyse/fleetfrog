@@ -44,6 +44,7 @@ const machine: Machine = {
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   t3CodeVersion: null,
+  tailscale: null,
   trash: [],
 };
 
@@ -88,6 +89,7 @@ const fleet: Fleet = {
   newerVersion: null,
   failedBackup: null,
   rejectedGithubOwners: [],
+  tailscaleFailure: null,
   groups: [],
   machines: [machine],
   repositories: [
@@ -117,6 +119,7 @@ const fleet: Fleet = {
   archive: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
+  prices: [],
 };
 
 describe("trashEntries", () => {
