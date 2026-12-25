@@ -3,7 +3,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use tokio::sync::watch;
+use tokio::sync::{oneshot, watch};
+use tokio::task::JoinHandle;
 
 use crate::log;
 
@@ -60,6 +61,22 @@ fn mark_ended(place: &str) {
     });
 }
 
+pub fn drive_failed(error: &std::io::Error) -> bool {
+    matches!(
+        error.raw_os_error(),
+        Some(
+            libc::EIO
+                | libc::ENXIO
+                | libc::ENODEV
+                | libc::ENOTCONN
+                | libc::ESTALE
+                | libc::ETIMEDOUT
+                | libc::EHOSTDOWN
+                | libc::EHOSTUNREACH
+        )
+    )
+}
+
 pub fn is_silent(place: &str) -> bool {
     OVERDUE.borrow().contains_key(place)
 }
@@ -87,33 +104,45 @@ pub async fn ask_in_steps<Answer: Send + 'static>(
     }
 
     let steps = Arc::new(Steps::default());
-    let mut reading = {
+    let reading = {
         let steps = steps.clone();
 
         tokio::task::spawn_blocking(move || read(&steps))
     };
+    let (sender, answer) = oneshot::channel();
 
+    tokio::spawn(follow(place.to_string(), reading, steps, sender));
+    answer.await.map_err(|_| Silent)
+}
+
+async fn follow<Answer>(
+    place: String,
+    mut reading: JoinHandle<Answer>,
+    steps: Arc<Steps>,
+    answer: oneshot::Sender<Answer>,
+) {
     loop {
         let taken = steps.taken();
 
         match tokio::time::timeout(ANSWER_LIMIT, &mut reading).await {
-            Ok(Ok(answer)) => return Ok(answer),
-            Ok(Err(crashed)) => std::panic::resume_unwind(crashed.into_panic()),
+            Ok(read) => {
+                if let Ok(read) = read {
+                    let _ = answer.send(read);
+                }
+
+                return;
+            }
             Err(_) if steps.taken() != taken => {}
             Err(_) => break,
         }
     }
 
-    let place = place.to_string();
-
     mark_overdue(&place);
-    tokio::spawn(async move {
-        let _ = reading.await;
+    drop(answer);
 
-        mark_ended(&place);
-    });
+    let _ = reading.await;
 
-    Err(Silent)
+    mark_ended(&place);
 }
 
 #[cfg(test)]
@@ -125,10 +154,10 @@ mod tests {
     async fn a_silent_place_is_skipped_until_its_read_ends() {
         let place = "a drive that comes back";
         let (release, held) = mpsc::channel::<()>();
-        let (first, ()) = tokio::join!(
-            ask(place, move || held.recv()),
-            tokio::time::advance(ANSWER_LIMIT)
-        );
+        let (first, ()) = tokio::join!(ask(place, move || held.recv()), async {
+            tokio::task::yield_now().await;
+            tokio::time::advance(ANSWER_LIMIT).await;
+        });
 
         assert_eq!(first, Err(Silent));
         assert_eq!(ask(place, || 1).await, Err(Silent));
@@ -138,6 +167,23 @@ mod tests {
         until_answering(&[place.to_string()]).await;
 
         assert_eq!(ask(place, || 2).await, Ok(2));
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn a_read_nobody_waits_for_any_more_still_marks_its_place_silent() {
+        let place = "a drive asked by a scan that ended";
+        let (_release, held) = mpsc::channel::<()>();
+
+        tokio::select! {
+            biased;
+            _ = ask(place, move || held.recv()) => panic!("a stuck read answered"),
+            () = tokio::task::yield_now() => {}
+        }
+
+        tokio::time::advance(ANSWER_LIMIT).await;
+        tokio::task::yield_now().await;
+
+        assert!(is_silent(place));
     }
 
     #[tokio::test(start_paused = true)]

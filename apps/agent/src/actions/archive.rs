@@ -8,7 +8,6 @@ use crate::protocol::{
     ActionOutcome, ActionResult, MovedFolder, Placement, SkipReason, Worktree, failed, skipped,
     succeeded,
 };
-use crate::silent_drives::{NOT_ANSWERING, is_silent};
 use crate::store::{self, ArchiveRecord, ArchivedWorktree};
 use crate::time::Utc;
 
@@ -54,10 +53,6 @@ pub async fn archive_checkout(
     else {
         return Ok(skipped(SkipReason::NoArchiveFolder));
     };
-
-    if is_silent(&archive) {
-        return Ok(failed(NOT_ANSWERING));
-    }
 
     if let Some(problem) = movable_problem(location) {
         return Ok(problem);

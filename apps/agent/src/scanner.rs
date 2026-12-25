@@ -3,7 +3,6 @@
 
 use std::collections::{HashMap, HashSet};
 use std::convert::Infallible;
-use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -14,8 +13,8 @@ use tokio::sync::{OnceCell, watch};
 
 use crate::actions::archive::Folders;
 use crate::discovery::{
-    UnknownCheckout, discover_checkouts, find_unknown_checkouts, name_main_checkouts,
-    repository_checkouts, root_path,
+    UnknownCheckout, by_repository, discover_checkouts, find_unknown_checkouts,
+    name_main_checkouts, repository_checkouts, root_path,
 };
 use crate::git::fingerprint::{Fingerprint, fingerprint_repository};
 use crate::git::{self, CheckoutLocation, RepositoryRefs};
@@ -27,7 +26,9 @@ use crate::protocol::{
     RepositoryIdentity, ScanReport,
 };
 use crate::scan_pace::{Finished, child_processor_time};
-use crate::silent_drives::{NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, ask, is_silent};
+use crate::silent_drives::{
+    NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, ask, ask_in_steps, drive_failed, is_silent,
+};
 use crate::store;
 use crate::time::Utc;
 
@@ -45,46 +46,40 @@ struct KnownRefs {
     refs: Arc<OnceCell<RepositoryRefs>>,
 }
 
+#[derive(Default)]
 struct Present {
     checkouts: Vec<CheckoutLocation>,
     removed_paths: Vec<String>,
 }
 
 async fn find_present(locations: &[CheckoutLocation]) -> Present {
-    let mut repositories: Vec<Vec<CheckoutLocation>> = Vec::new();
+    let answered: Vec<Result<Present, Silent>> = stream::iter(by_repository(locations))
+        .map(|(common_directory, checkouts)| async move {
+            ask_in_steps(&common_directory, move |steps| {
+                let mut found = Present::default();
 
-    for location in locations {
-        match repositories
-            .iter_mut()
-            .find(|checkouts| checkouts[0].common_directory == location.common_directory)
-        {
-            Some(checkouts) => checkouts.push(location.clone()),
-            None => repositories.push(vec![location.clone()]),
-        }
-    }
+                for location in checkouts {
+                    steps.advance();
 
-    let answered: Vec<Result<(Vec<_>, Vec<_>), Silent>> = stream::iter(repositories)
-        .map(|checkouts| async move {
-            ask(&checkouts[0].common_directory.clone(), move || {
-                checkouts
-                    .into_iter()
-                    .partition(|location| Path::new(&location.path).exists())
+                    match std::fs::metadata(&location.path) {
+                        Ok(_) => found.checkouts.push(location),
+                        Err(error) if drive_failed(&error) => {}
+                        Err(_) => found.removed_paths.push(location.path),
+                    }
+                }
+
+                found
             })
             .await
         })
         .buffered(PLACES_ASKED_AT_ONCE)
         .collect()
         .await;
-    let mut found = Present {
-        checkouts: Vec::new(),
-        removed_paths: Vec::new(),
-    };
+    let mut found = Present::default();
 
-    for (present, removed) in answered.into_iter().flatten() {
-        found.checkouts.extend(present);
-        found
-            .removed_paths
-            .extend(removed.into_iter().map(|location| location.path));
+    for repository in answered.into_iter().flatten() {
+        found.checkouts.extend(repository.checkouts);
+        found.removed_paths.extend(repository.removed_paths);
     }
 
     found
@@ -273,8 +268,8 @@ impl Scanner {
         let fingerprints: Vec<(String, Option<Fingerprint>)> = stream::iter(directories)
             .map(|directory| async move {
                 let common_directory = directory.clone();
-                let fingerprint = ask(&directory, move || {
-                    fingerprint_repository(&common_directory)
+                let fingerprint = ask_in_steps(&directory, move |steps| {
+                    fingerprint_repository(&common_directory, steps)
                 })
                 .await;
 
@@ -488,11 +483,15 @@ impl Scanner {
             .read_all(&found.locations, github_maximum_age, Refs::ReadAgain)
             .await;
         let finished = Finished::now(child_processor_time().saturating_sub(before));
+        let read: HashSet<&str> = checkouts
+            .iter()
+            .map(|checkout| checkout.path.as_str())
+            .collect();
         let silent: Vec<String> = found
             .locations
             .iter()
+            .filter(|location| !read.contains(location.path.as_str()))
             .map(|location| location.common_directory.clone())
-            .filter(|directory| is_silent(directory))
             .chain(found.silent)
             .collect();
 

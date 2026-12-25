@@ -3,11 +3,12 @@
 
 use crate::git::{self, CheckoutLocation};
 use crate::paths;
-use crate::process::GitError;
+use crate::process::{CommandFailed, GitError};
 use crate::protocol::{
     ActionOutcome, LinkedWorktree, MovedFolder, SkipReason, Worktree, WorktreeState, failed,
     skipped,
 };
+use crate::silent_drives::ask;
 
 use super::Context;
 
@@ -219,6 +220,13 @@ pub async fn plan_checkout_move(
     when_taken: WhenTaken,
 ) -> Result<Result<CheckoutMove, ActionOutcome>, GitError> {
     let linked = git::read_linked_worktrees(path, common_directory).await?;
+    let place = destination.to_string();
+
+    ask(destination, move || {
+        std::fs::symlink_metadata(place).is_ok()
+    })
+    .await
+    .map_err(CommandFailed::from)?;
     plan_with_worktrees(
         path,
         common_directory,

@@ -13,6 +13,7 @@ use crate::git::{self, remote::remote_identity};
 use crate::paths;
 use crate::protocol::{HistoryOrigin, HistoryTool, RepositoryIdentity, Worktree};
 use crate::scanner::Scanner;
+use crate::silent_drives::ask;
 
 const FOLDER_BYTES: usize = 4096;
 
@@ -214,16 +215,23 @@ impl Repositories {
     }
 
     async fn find(&mut self, folder: &str) -> Option<RepositoryIdentity> {
-        let existing = Path::new(folder).ancestors().find(|path| path.is_dir())?;
-        let inside = if is_in_repository(existing) {
-            git::locate_checkout(existing.to_str()?)
+        let wanted = folder.to_string();
+        let (existing, in_repository) = ask(folder, move || {
+            let existing = Path::new(&wanted).ancestors().find(|path| path.is_dir())?;
+
+            Some((existing.to_str()?.to_string(), is_in_repository(existing)))
+        })
+        .await
+        .ok()??;
+        let inside = if in_repository {
+            git::locate_checkout(&existing)
                 .await
                 .map(|checkout| checkout.identity)
         } else {
             None
         };
 
-        if inside.is_some() || existing == Path::new(folder) {
+        if inside.is_some() || existing == folder {
             return inside;
         }
 
