@@ -5,6 +5,7 @@ interface TestSandbox {
   readonly stopsAt?: string | null;
   readonly stoppedAt?: string;
   readonly startedWith?: string;
+  readonly labels?: Readonly<Record<string, string>> | null;
   readonly multiplier?: number;
   readonly seconds?: number;
   readonly dollars?: number;
@@ -82,6 +83,7 @@ export function testBoat(key: string, sandboxes: Array<TestSandbox>) {
             awakeSince = null,
             stopsAt = "2026-12-31T00:00:00.000Z",
             startedWith = null,
+            labels,
             multiplier = 1,
             seconds = 60,
             dollars = 0,
@@ -102,6 +104,7 @@ export function testBoat(key: string, sandboxes: Array<TestSandbox>) {
             ...(include.includes("createdByApiKey") && {
               createdByApiKey: startedWith === null ? null : { id: "key_1", name: startedWith },
             }),
+            ...(labels !== undefined && { labels }),
             ...(include.includes("cost") && {
               cost: { since: "2026-12-01T00:00:00.000Z", seconds, dollars },
             }),

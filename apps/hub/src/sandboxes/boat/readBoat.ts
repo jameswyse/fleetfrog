@@ -24,7 +24,7 @@ const endedStayFor = Duration.hours(24);
 type LastDisks = ReadonlyMap<string, EndedSandbox["disk"]>;
 
 const describe = (
-  { id, name, vcpu, memoryGB, createdByApiKey, cost }: ListedSandbox,
+  { id, name, vcpu, memoryGB, createdByApiKey, labels, cost }: ListedSandbox,
   lastDisks: LastDisks,
 ) => ({
   id,
@@ -34,6 +34,7 @@ const describe = (
   startedWith: createdByApiKey?.name ?? null,
   dollarsThisMonth: cost.dollars,
   disk: lastDisks.get(id) ?? null,
+  ciRunner: labels?.ci === "github",
 });
 
 const diskIn = ({ diskPct, diskTotalGB }: Sample) =>

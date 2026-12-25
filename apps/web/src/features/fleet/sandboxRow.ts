@@ -24,12 +24,14 @@ import {
 import { money } from "../usage/usageLabels.ts";
 import { isNearlyFull } from "./fleetView.ts";
 import { ReadingCell } from "./ReadingCell.ts";
+import { readingLabels } from "./readingLabels.ts";
 import { stateWords, type Listed } from "./sandboxGroup.ts";
 import { cornerDot, statusDot } from "./statusDot.ts";
 import { statusLabel } from "./statusLabel.ts";
 import {
   describeDiskShare,
   describeMemoryShare,
+  formatDiskSize,
   formatExactMemory,
   percent,
 } from "./systemFormat.ts";
@@ -142,12 +144,15 @@ function identity<M>(
                 )
                 .children(` on ${sandboxProviderNames[provider]}`),
             ),
-          h.span
-            .class(
-              detailNote(compact) +
-                (startedWith === null && state !== null ? "@machines:hidden" : ""),
-            )
-            .children(startedWith === null ? describeSize(sandbox) : `Started with ${startedWith}`),
+          provider !== "fly" &&
+            h.span
+              .class(
+                detailNote(compact) +
+                  (startedWith === null && state !== null ? "@machines:hidden" : ""),
+              )
+              .children(
+                startedWith === null ? describeSize(sandbox) : `Started with ${startedWith}`,
+              ),
           state !== null &&
             h.span
               .class("block text-[0.8125rem] leading-snug text-ink-muted")
@@ -251,14 +256,27 @@ function awakeStatus<M>(h: Html.H<M>, sandbox: AwakeSandbox, { compact, now }: R
     );
 }
 
+function capacityCell<M>(h: Html.H<M>, reading: ReadingMetric, amount: string) {
+  return h.span
+    .key(reading)
+    .class(overviewCell + "col-span-2 text-[0.8125rem] text-ink-muted @max-machines:self-start")
+    .children(
+      h.span.class("block @machines:sr-only").children(readingLabels[reading] + " "),
+      amount,
+    );
+}
+
 function sandboxReading<M>(
   h: Html.H<M>,
-  sandbox: AwakeSandbox | NotAwakeSandbox,
+  { sandbox, from }: Listed<AwakeSandbox | NotAwakeSandbox>,
   { reading, compact }: { readonly reading: ReadingMetric; readonly compact: boolean },
 ) {
   const { memoryBytes } = sandbox;
   const awake = "usage" in sandbox;
   const { usage, disk } = awake ? sandbox : { usage: null, disk: null };
+
+  const diskLimit =
+    sandbox.diskLimitBytes === undefined ? null : formatDiskSize(sandbox.diskLimitBytes);
 
   const shown = {
     cpu: { share: usage?.cpuShare ?? null, amount: vCpus(sandbox) },
@@ -271,9 +289,13 @@ function sandboxReading<M>(
     },
     disk: {
       share: disk?.share ?? null,
-      amount: disk && describeDiskShare(disk.share, disk.totalBytes),
+      amount: disk === null ? diskLimit : describeDiskShare(disk.share, disk.totalBytes),
     },
   }[reading];
+
+  if ((compact || from.provider === "fly") && shown.share === null && shown.amount !== null) {
+    return capacityCell(h, reading, from.provider === "fly" ? `${shown.amount} max` : shown.amount);
+  }
 
   return ReadingCell(h, {
     reading,
@@ -312,6 +334,14 @@ function pastReading<M>(
     },
   }[reading];
 
+  if (compact && share === null) {
+    const capacity = { cpu: vCpus(sandbox), memory: memory(sandbox), disk: null }[reading];
+
+    if (capacity !== null) {
+      return capacityCell(h, reading, capacity);
+    }
+  }
+
   return ReadingCell(h, {
     reading,
     compact,
@@ -335,9 +365,9 @@ export function awakeRow<M>(h: Html.H<M>, listed: Listed<AwakeSandbox>, options:
 
   const cells = {
     status: () => awakeStatus(h, sandbox, options),
-    cpu: () => sandboxReading(h, sandbox, { reading: "cpu", compact }),
-    memory: () => sandboxReading(h, sandbox, { reading: "memory", compact }),
-    disk: () => sandboxReading(h, sandbox, { reading: "disk", compact }),
+    cpu: () => sandboxReading(h, listed, { reading: "cpu", compact }),
+    memory: () => sandboxReading(h, listed, { reading: "memory", compact }),
+    disk: () => sandboxReading(h, listed, { reading: "disk", compact }),
     cost: () => costCell(h, sandbox, { compact, dollarsPerHour }),
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
@@ -377,9 +407,9 @@ export function notAwakeRow<M>(
         .key("status")
         .class(wideOnPhones)
         .children(statusLabel(h, { running: false, className: wrapsInTable, children: state })),
-    cpu: () => sandboxReading(h, sandbox, { reading: "cpu", compact }),
-    memory: () => sandboxReading(h, sandbox, { reading: "memory", compact }),
-    disk: () => sandboxReading(h, sandbox, { reading: "disk", compact }),
+    cpu: () => sandboxReading(h, listed, { reading: "cpu", compact }),
+    memory: () => sandboxReading(h, listed, { reading: "memory", compact }),
+    disk: () => sandboxReading(h, listed, { reading: "disk", compact }),
     cost: () => costCell(h, sandbox, { compact, dollarsPerHour: null }),
   } satisfies Record<SandboxColumn, () => View.Content<M>>;
 
