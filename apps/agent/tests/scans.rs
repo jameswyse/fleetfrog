@@ -395,7 +395,7 @@ async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
 }
 
 #[tokio::test]
-async fn keeps_new_worktrees_with_a_main_checkout_whose_git_directory_is_elsewhere() {
+async fn keeps_new_worktrees_with_a_main_checkout_whose_git_directory_moved() {
     let mut world = World::new().await;
     world.repository("Projects/orchard", None);
 
@@ -403,6 +403,13 @@ async fn keeps_new_worktrees_with_a_main_checkout_whose_git_directory_is_elsewhe
     let [spring, autumn] =
         ["spring", "autumn"].map(|name| world.text_path(&format!("trees/{name}")));
 
+    world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+    world.start();
+    world
+        .until("the first scan arrives", |state| {
+            latest_status(state, &orchard).is_some()
+        })
+        .await;
     world.git(
         "Projects/orchard",
         &[
@@ -413,10 +420,8 @@ async fn keeps_new_worktrees_with_a_main_checkout_whose_git_directory_is_elsewhe
         ],
     );
     world.git("Projects/orchard", &["worktree", "add", "-q", &spring]);
-    world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
-    world.start();
     world
-        .until("the first scan arrives", |state| {
+        .until("the first worktree arrives", |state| {
             latest_main_path(state, &spring).is_some()
         })
         .await;

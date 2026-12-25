@@ -91,7 +91,7 @@ pub fn find_unknown_checkouts(
 ) -> Vec<UnknownCheckout> {
     let known_paths: HashSet<&str> = known
         .iter()
-        .filter(|known| Path::new(&known.common_directory).exists())
+        .filter(|known| Path::new(&known.common_directory).is_dir())
         .map(|known| known.path.as_str())
         .collect();
     let repositories: BTreeSet<&str> = known
