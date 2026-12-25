@@ -293,7 +293,7 @@ export const SessionOptions = Html.component({
         ...(nativeSession !== String(id)
           ? [
               {
-                label: ["deepseek", "pi", "opencode"].includes(tool)
+                label: ["deepseek", "pi", "opencode", "kimi-code"].includes(tool)
                   ? `${agentNames[tool]} recording key`
                   : `${agentNames[tool]} session ID`,
                 value: tool === "grok-build" ? `agent-${nativeSession}` : nativeSession,

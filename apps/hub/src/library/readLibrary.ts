@@ -28,7 +28,11 @@ import { FoundFile, matchingLine } from "./matchingLine.ts";
 
 import type { Statement } from "effect/sql";
 
-import type { LibraryFilter, LibraryRead } from "@fleetfrog/protocol/library/libraryItem";
+import type {
+  LibraryFilter,
+  LibraryRead,
+  LibrarySections,
+} from "@fleetfrog/protocol/library/libraryItem";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { LibraryReader } from "./libraryAccess.ts";
@@ -48,6 +52,7 @@ const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       key: Schema.Union([Schema.String, Schema.Finite]),
+      section: Schema.String,
       item: Schema.String,
       lead: Schema.Struct({ path: Schema.String, size: Schema.Finite }),
       excerpt: Schema.NullOr(Schema.String),
@@ -229,6 +234,19 @@ function sortKey(
   }
 }
 
+function sectionOf(sql: SqlClient.SqlClient, sections: LibrarySections | undefined) {
+  if (sections === undefined) {
+    return sql`''`;
+  }
+
+  const folder = folderOf(sql);
+
+  const named =
+    sections === "folder" ? sql`when ${folder} is not null then '1'||lower(${folder})` : sql``;
+
+  return sql`(case when i.pinned then '0' ${named} else '2' end) collate pg_c_utf8`;
+}
+
 function matchedFile(sql: SqlClient.SqlClient, text: string | undefined) {
   if (text === undefined || text.length < shortestTextSearch) {
     return sql`select null::json as match`;
@@ -273,7 +291,7 @@ const countArchived = Effect.fnUntraced(function* (reader: LibraryReader, filter
 export const readItems = Effect.fn("Library.items")(function* (input: LibraryRead["Items"]) {
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
-  const { after, sort, text, limit = itemsPerPage } = input;
+  const { after, sort, sections, text, limit = itemsPerPage } = input;
   const key = sortKey(sql, input);
   const direction = sort.descending ? sql`desc` : sql`asc`;
   const beyond = sort.descending ? sql`<` : sql`>`;
@@ -281,13 +299,18 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
   const { source, matches } = yield* itemsMatching(reader, input);
 
   const found = yield* sql`with found as materialized (
-      select i.id,v.save_id,searched.saves,${key.value} as key ${source} and ${matches}
+      select i.id,v.save_id,searched.saves,${sectionOf(sql, sections)} as section,${key.value} as key ${source} and ${matches}
     ), page as (
       select * from found p
-      ${after ? sql`where (p.key,p.id)${beyond}(${after.key}::${key.type},${after.item}::uuid)` : sql``}
-      order by p.key ${direction},p.id ${direction} limit ${limit + 1}
+      ${
+        after
+          ? sql`where p.section>${after.section ?? ""} or (p.section=${after.section ?? ""}
+              and (p.key,p.id)${beyond}(${after.key}::${key.type},${after.item}::uuid))`
+          : sql``
+      }
+      order by p.section,p.key ${direction},p.id ${direction} limit ${limit + 1}
     )
-    select case when ${sort.by === "title"} then to_json(p.key) else to_json(p.key::text::float8) end as key,
+    select case when ${sort.by === "title"} then to_json(p.key) else to_json(p.key::text::float8) end as key,p.section,
       i.id as item,json_build_object('path',l.path,'size',l.size) as lead,
       left(l.body,${excerptLength}) as excerpt,
       json_build_object('item',i.id,'title',i.title,'project',i.project_id,
@@ -305,8 +328,9 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
     from page p join library_items i using(id) join library_versions v using(save_id)
     ${versionTotals(sql)} join library_files l on l.save_id=v.save_id and l.position=v.lead
     left join lateral (${matchedFile(sql, text)}) m on true
-    order by p.key ${direction},p.id ${direction}`.pipe(Effect.flatMap(decodeRows), (rows) =>
-    search(text, rows),
+    order by p.section,p.key ${direction},p.id ${direction}`.pipe(
+    Effect.flatMap(decodeRows),
+    (rows) => search(text, rows),
   );
 
   const rows = found.slice(0, limit);
@@ -334,7 +358,10 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
         }),
       };
     }),
-    next: last && found.length > limit ? { key: last.key, item: last.item } : null,
+    next:
+      last && found.length > limit
+        ? { key: last.key, item: last.item, ...(sections && { section: last.section }) }
+        : null,
   });
 }, transaction);
 
@@ -344,8 +371,9 @@ export const readCounts = Effect.fn("Library.counts")(function* (input: LibraryR
 
   const { source, matches } = yield* itemsMatching(reader, input);
 
-  return yield* sql`select kind,project,folder,machine,count(*)::integer as items from (
-      select v.kind,i.project_id as project,${folderOf(sql)} as folder,(${yield* versionSource()})::json->>'machine' as machine
+  return yield* sql`select kind,project,folder,machine,count(*)::integer as items,
+      ${isoTime(sql, sql`max(saved)`)} as latest from (
+      select v.kind,v.saved_at as saved,i.project_id as project,${folderOf(sql)} as folder,(${yield* versionSource()})::json->>'machine' as machine
       ${source} and ${matches}
     ) found group by kind,project,folder,machine order by kind,project,folder,machine`.pipe(
     Effect.flatMap(decodeCounts),
@@ -358,7 +386,8 @@ export const readNeighbours = Effect.fn("Library.neighbours")(function* (
 ) {
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
-  const { item, sort } = input;
+  const { item, sort, sections } = input;
+  const section = sectionOf(sql, sections);
   const key = sortKey(sql, input).value;
   const [forwards, backwards] = sort.descending ? [sql`desc`, sql`asc`] : [sql`asc`, sql`desc`];
   const [later, earlier] = sort.descending ? [sql`<`, sql`>`] : [sql`>`, sql`<`];
@@ -370,22 +399,27 @@ export const readNeighbours = Effect.fn("Library.neighbours")(function* (
     return yield* new LibraryItemMissing();
   }
 
+  const before = sql`(f.section<h.section
+    or (f.section=h.section and (f.key,f.id)${earlier}(h.key,${item}::uuid)))`;
+
   const { source, matches } = yield* itemsMatching(reader, input);
 
   const [neighbours] = yield* sql`with here as (
-      select ${key} as key ${source} and i.id=${item}
-    ), found as materialized (select i.id,${key} as key ${source} and ${matches})
+      select ${section} as section,${key} as key ${source} and i.id=${item}
+    ), found as materialized (
+      select i.id,${section} as section,${key} as key ${source} and ${matches}
+    )
     select
-      (select f.id from found f,here h where (f.key,f.id)${earlier}(h.key,${item}::uuid)
-        order by f.key ${backwards},f.id ${backwards} limit 1) as previous,
-      (select f.id from found f,here h where (f.key,f.id)${later}(h.key,${item}::uuid)
-        order by f.key ${forwards},f.id ${forwards} limit 1) as next,
+      (select f.id from found f,here h where ${before}
+        order by f.section desc,f.key ${backwards},f.id ${backwards} limit 1) as previous,
+      (select f.id from found f,here h where f.section>h.section
+          or (f.section=h.section and (f.key,f.id)${later}(h.key,${item}::uuid))
+        order by f.section,f.key ${forwards},f.id ${forwards} limit 1) as next,
       (select count(*)::integer from found) as total,
       case when exists (select 1 from found where id=${item}) then
         (select 1+count(*)::integer from found f,here h
-          where (f.key,f.id)${earlier}(h.key,${item}::uuid)) end as position`.pipe(
-    Effect.flatMap(decodeNeighbours),
-    (rows) => search(input.text, rows),
+          where ${before}) end as position`.pipe(Effect.flatMap(decodeNeighbours), (rows) =>
+    search(input.text, rows),
   );
 
   return neighbours;

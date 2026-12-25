@@ -198,7 +198,7 @@ test(
       const admin = yield* signIn("admin");
       const { spec, now, agent } = yield* addMachine;
 
-      const reportAll = Effect.fnUntraced(function* (name: string) {
+      const reportAll = Effect.fnUntraced(function* (name: string, copies: number) {
         const checkout = (folder: string, placement: Checkout["placement"]): Checkout => ({
           path: `/work/${folder}/${name}`,
           identity: { _tag: "Remote", host: "example.test", path: `orchard/${folder}-${name}` },
@@ -240,7 +240,10 @@ test(
               roots: [{ path: "~/Code", status: "Folder" }],
               completedAt: now,
               checkouts: [
-                checkout("listed", { _tag: "Repositories" }),
+                ...Array.from({ length: copies }, (_, index) => ({
+                  ...checkout("listed", { _tag: "Repositories" }),
+                  path: `/work/listed/${name}/${index}`,
+                })),
                 checkout("archived", { _tag: "Archive", originalPath: null, archivedAt: null }),
               ],
             },
@@ -275,9 +278,28 @@ test(
           );
       });
 
-      yield* reportAll("first");
+      yield* reportAll("first", 501);
 
       for (const viewer of [user, admin]) {
+        const sizes = (headers: Readonly<Record<string, string>>) =>
+          client.WatchFleet(undefined, { headers }).pipe(
+            Stream.takeUntil((change) => !change.more),
+            Stream.map(
+              ({ changedMachines }) =>
+                changedMachines.flatMap(({ changedCheckouts }) => changedCheckouts).length,
+            ),
+            Stream.runCollect,
+          );
+
+        const complete = viewer === admin ? [502] : [501];
+
+        assert.deepEqual(yield* sizes(viewer.headers), complete);
+        assert.deepEqual(yield* sizes({ ...viewer.headers, "x-fleetfrog-view": "full" }), complete);
+        assert.deepEqual(
+          yield* sizes({ ...viewer.headers, "x-fleetfrog-view": "batched" }),
+          viewer === admin ? [500, 2] : [500, 1],
+        );
+
         const overview = yield* client
           .WatchFleet(undefined, { headers: { ...viewer.headers, "x-fleetfrog-view": "overview" } })
           .pipe(fleetsFrom, Stream.runHead, Effect.flatMap(Effect.fromOption));
@@ -319,7 +341,7 @@ test(
         yield* DashboardPresence.use(({ watchers }) => SubscriptionRef.get(watchers)),
         0,
       );
-      yield* reportAll("second");
+      yield* reportAll("second", 1);
       assert.deepEqual(
         { user: yield* userSees("second"), admin: yield* adminSees("second") },
         shownTo("second"),

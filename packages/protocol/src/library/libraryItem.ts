@@ -51,6 +51,7 @@ export type LibrarySort = typeof LibrarySort.Type;
 export const LibraryCursor = Schema.Struct({
   key: Schema.Union([Schema.String.check(Schema.isMaxLength(longestTitle)), Count]),
   item: Id,
+  section: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(longestFolder * 3))),
 });
 
 const continuesSort = Schema.makeFilter(
@@ -60,10 +61,15 @@ const continuesSort = Schema.makeFilter(
 
 export const itemsPerPage = 60;
 
+export const LibrarySections = Schema.Literals(["pinned", "folder"]);
+export type LibrarySections = typeof LibrarySections.Type;
+const sections = Schema.optionalKey(LibrarySections);
+
 export const LibraryRead = {
   Items: Schema.Struct({
     ...LibraryFilter.fields,
     sort: LibrarySort,
+    sections,
     after: Schema.optionalKey(LibraryCursor),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: itemsPerPage })),
@@ -77,7 +83,7 @@ export const LibraryRead = {
     path: FilePath,
     offset: Schema.optionalKey(Count),
   }),
-  Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, item: Id }),
+  Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, sections, item: Id }),
 };
 export type LibraryRead = {
   [Name in keyof typeof LibraryRead]: (typeof LibraryRead)[Name]["Type"];
@@ -155,6 +161,7 @@ export const LibraryCounts = Schema.Array(
     folder: placed.folder,
     machine: Schema.NullOr(Schema.String),
     items: Count,
+    latest: Schema.optionalKey(Schema.String),
   }),
 );
 

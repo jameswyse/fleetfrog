@@ -11,6 +11,8 @@ export const HistoryTool = Schema.Literals([
   "grok-build",
   "pi",
   "opencode",
+  "kimi-code",
+  "antigravity",
 ]);
 export type HistoryTool = typeof HistoryTool.Type;
 

@@ -573,9 +573,10 @@ test(
             ageSeconds: Schema.is(Count),
             readAt: /^\d{4}-\d{2}-\d{2}T/,
             windows: [
-              { ...window, runsOutAt: null },
+              { ...window, name: "5 hours", runsOutAt: null },
               {
                 ...window,
+                name: "5 hours",
                 usedPercent: 80,
                 resetsAt: DateTime.formatIso(resetsLater),
                 runsOutAt: (at: unknown) =>

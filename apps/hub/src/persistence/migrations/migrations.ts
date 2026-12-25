@@ -77,6 +77,8 @@ import { tailscale } from "./0077_tailscale.ts";
 import { backupPeriods } from "./0078_backupPeriods.ts";
 import { libraryVisibleText } from "./0079_libraryVisibleText.ts";
 import { libraryFolders } from "./0080_libraryFolders.ts";
+import { kimiCodeSessions } from "./0081_kimiCodeSessions.ts";
+import { antigravitySessions } from "./0082_antigravitySessions.ts";
 import { editedFiles } from "./9000_editedFiles.ts";
 
 export const migrations = {
@@ -159,5 +161,7 @@ export const migrations = {
   "0078_backupPeriods": backupPeriods,
   "0079_libraryVisibleText": libraryVisibleText,
   "0080_libraryFolders": libraryFolders,
+  "0081_kimiCodeSessions": kimiCodeSessions,
+  "0082_antigravitySessions": antigravitySessions,
   "9000_editedFiles": editedFiles,
 };
