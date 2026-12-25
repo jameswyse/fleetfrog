@@ -19,22 +19,27 @@ const openAll = Effect.fnUntraced(function* (
 ) {
   yield* TestClock.setTime(Date.parse(at));
 
-  const play = yield* HtmlPlay.make(CloudSandboxes, {
+  const props = {
     status: { connected, before: null },
     search: "",
     narrowed: false,
-    columns: ["status", "cpu", "memory", "disk", "cost"],
+    columns: ["status", "cpu", "memory", "disk", "cost"] as const,
     compact: false,
-  });
+  };
+
+  const play = yield* HtmlPlay.make(CloudSandboxes, props);
 
   yield* TestHost.settle;
+
+  const nowConnected = (next: ReadonlyArray<ConnectedSandboxProvider>) =>
+    play.root.setProps({ ...props, status: { connected: next, before: null } });
 
   const rows = () => play.root.all(HtmlLocator.role("listitem")).map((row) => Locator.textOf(row));
 
   const linkTo = (name: string | RegExp) =>
     play.root.get(HtmlLocator.role("link", { name })).attrs?.href;
 
-  return { play, rows, linkTo };
+  return { play, rows, linkTo, nowConnected };
 }, Effect.provide(TestHost.layer()));
 
 const open = (
@@ -259,6 +264,22 @@ test(
       assert.equal(linkTo("Check the connection to exe.dev"), "/settings/exe-dev");
       assert(linkTo(/Open Boat/));
       assert.equal(play.root.query(HtmlLocator.role("link", { name: /to Boat/ })), undefined);
+    }),
+  ),
+);
+
+test(
+  "a provider that stops answering is announced, and its return clears the announcement",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, nowConnected } = yield* openAll([boat, exeDev]);
+      const announcement = play.expect(HtmlLocator.role("status"));
+
+      assert.equal(Locator.textOf(play.root.get(HtmlLocator.role("status"))), "");
+      nowConnected([boat, { ...exeDev, failure: "exe.dev took too long to answer." }]);
+      yield* announcement.toHaveText("The hub can't read exe.dev.");
+      nowConnected([boat, exeDev]);
+      yield* announcement.toHaveText("");
     }),
   ),
 );

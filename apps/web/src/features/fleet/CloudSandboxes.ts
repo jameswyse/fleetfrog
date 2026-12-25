@@ -129,6 +129,14 @@ export const CloudSandboxes = Html.component({
                   : [],
               ),
         content: h.div.class(sectionBody).children(
+          h.p
+            .attr("role", "status")
+            .class("sr-only")
+            .children(
+              failed
+                .map(({ provider }) => `The hub can't read ${sandboxProviderNames[provider]}.`)
+                .join(" "),
+            ),
           total > 0 &&
             h.ul.class("border-b border-line").children(rows.slice(0, shown).map((row) => row())),
           h.div
