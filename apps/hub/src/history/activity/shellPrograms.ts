@@ -69,6 +69,7 @@ const withoutProgram = new Set(
 
 const maxScriptLength = 16 * 1024;
 const maxShellsInside = 3;
+const unreadable: readonly string[] = ["other"];
 
 function wordEnd(script: string, start: number) {
   const open: string[] = [];
@@ -100,8 +101,8 @@ function wordEnd(script: string, start: number) {
   return script.length;
 }
 
-const heredocOpening = /<<-?[ \t]*(["']?)([\w-]+)\1/y;
-const redirection = /&?[<>]+[&|]?[ \t]*/y;
+const heredocOpening = /\d*<<-?[ \t]*(["']?)([\w-]+)\1/y;
+const redirection = /(?:\d+|&)?[<>]+[&|]?[ \t]*/y;
 
 function matchAt(pattern: RegExp, script: string, at: number) {
   pattern.lastIndex = at;
@@ -132,9 +133,9 @@ function programName(word = "") {
   return unquoted(word).replace(/^.*\//s, "");
 }
 
-function commandsIn(text: string) {
+function commandsIn(text: string): ReadonlyArray<readonly string[]> {
   if (text.length > maxScriptLength) {
-    return [["other"]];
+    return [unreadable];
   }
 
   const script = text.replaceAll("\\\n", " ");
@@ -212,18 +213,31 @@ function subcommandOf(program: string, words: readonly string[]) {
     if (known.optionsWithValue.has(word)) {
       at++;
     } else if (!/^[-+]/.test(word)) {
-      return known.subcommands.has(word) ? word : null;
+      return known.subcommands.has(word)
+        ? { name: word, args: words.slice(at + 1).map(unquoted) }
+        : null;
     }
   }
 
   return null;
 }
 
+interface ProgramRun {
+  readonly kind: "program";
+  readonly program: string;
+  readonly args: readonly string[];
+}
+
 type Run =
-  | { readonly kind: "program"; readonly program: string }
+  | ProgramRun
+  | { readonly kind: "unreadable" }
   | { readonly kind: "script"; readonly script: string };
 
 function runOf(words: readonly string[]): Run | null {
+  if (words === unreadable) {
+    return { kind: "unreadable" };
+  }
+
   let at = 0;
   let wrapped = false;
 
@@ -257,41 +271,47 @@ function runOf(words: readonly string[]): Run | null {
   }
 
   if (!knownPrograms.has(program)) {
-    return { kind: "program", program: "other" };
+    return { kind: "program", program: "other", args: [] };
   }
 
-  const subcommand = subcommandOf(program, words.slice(at + 1));
+  const args = words.slice(at + 1);
+  const subcommand = subcommandOf(program, args);
 
-  return { kind: "program", program: subcommand ? `${program} ${subcommand}` : program };
+  return subcommand
+    ? { kind: "program", program: `${program} ${subcommand.name}`, args: subcommand.args }
+    : { kind: "program", program, args: args.map(unquoted) };
 }
 
-function programsOf(commands: readonly (readonly string[])[]) {
-  const programs: string[] = [];
+function runsOf(
+  commands: readonly (readonly string[])[],
+  scriptsIn: (word: string) => readonly string[] = () => [],
+) {
+  const runs: Exclude<Run, { readonly kind: "script" }>[] = [];
   let inside = commands;
 
   for (let shellsInside = 0; inside.length > 0; shellsInside++) {
-    const scripts: string[] = [];
+    const scripts = inside.flat().flatMap(scriptsIn);
 
     for (const run of inside.map(runOf)) {
-      if (run?.kind === "program") {
-        programs.push(run.program);
-      } else if (run) {
+      if (run?.kind === "script") {
         scripts.push(run.script);
+      } else if (run) {
+        runs.push(run);
       }
     }
 
     if (scripts.length > 0 && shellsInside === maxShellsInside) {
-      return [...programs, "other"];
+      return [...runs, { kind: "unreadable" as const }];
     }
 
     inside = scripts.flatMap(commandsIn);
   }
 
-  return programs;
+  return runs;
 }
 
 function distinctPrograms(commands: readonly (readonly string[])[]) {
-  const programs = programsOf(commands);
+  const programs = runsOf(commands).map((run) => (run.kind === "program" ? run.program : "other"));
   const main = programs.filter((program) => !helpers.has(program));
   const distinct = [...new Set(main.length > 0 ? main : programs)];
 
@@ -322,7 +342,7 @@ function scriptedCommands(body: string) {
     const [, text] = scriptedCommand.exec(body.slice(index, index + length)) ?? [];
 
     return text === undefined
-      ? [["other"]]
+      ? [unreadable]
       : commandsIn(
           text
             .slice(1, -1)
@@ -342,26 +362,86 @@ export const shellTools = [
   scriptTool,
 ];
 
-export function shellPrograms(tool: string, body: string): readonly string[] {
+function commandsRun(tool: string, body: string) {
   if (!shellTools.includes(tool)) {
-    return [];
+    return null;
   }
 
   const input = decodeCommand(body);
 
   if (Option.isSome(input)) {
-    return distinctPrograms(
-      Object.values(input.value).flatMap((command) =>
-        Predicate.isString(command) ? commandsIn(command) : [command],
-      ),
+    return Object.values(input.value).flatMap((command) =>
+      Predicate.isString(command) ? commandsIn(command) : [command],
     );
   }
 
   if (tool !== scriptTool) {
-    return ["other"];
+    return [unreadable];
   }
 
   const commands = scriptedCommands(body);
 
-  return commands.length > 0 ? distinctPrograms(commands) : [];
+  return commands.length > 0 ? commands : null;
+}
+
+export function shellPrograms(tool: string, body: string): readonly string[] {
+  const commands = commandsRun(tool, body);
+
+  return commands === null ? [] : distinctPrograms(commands);
+}
+
+function restoresFiles(args: readonly string[]) {
+  const paths = args.indexOf("--");
+  const has = (...options: string[]) => args.some((arg) => options.includes(arg));
+
+  return (
+    (paths !== -1 && paths < args.length - 1) ||
+    has("--ours", "--theirs", "--patch", "-p", ".") ||
+    (!has("-b", "-B", "--orphan") && args.filter((arg) => !arg.startsWith("-")).length > 1)
+  );
+}
+
+function movesToPullRequest(args: readonly string[]) {
+  const action = args.find(
+    (arg, at) => !arg.startsWith("-") && !["-R", "--repo"].includes(args[at - 1] ?? ""),
+  );
+
+  return (
+    action === "checkout" ||
+    action === "co" ||
+    (action === "merge" && args.some((arg) => arg === "--delete-branch" || /^-\w*d/.test(arg)))
+  );
+}
+
+function movesBranch({ program, args }: ProgramRun) {
+  if (args.includes("--help") || args.includes("-h")) {
+    return false;
+  }
+
+  switch (program) {
+    case "git switch":
+      return true;
+    case "git checkout":
+      return !restoresFiles(args);
+    case "git worktree":
+      return args[0] === "add" || args[0] === "move";
+    case "git branch":
+      return args.some((arg) => ["-m", "-M", "--move"].includes(arg));
+    case "gh pr":
+      return movesToPullRequest(args);
+    default:
+      return false;
+  }
+}
+
+function substitutedScript(word: string) {
+  const start = word.startsWith("'") ? -1 : word.indexOf("$(");
+
+  return start === -1 ? [] : [word.slice(start + 2)];
+}
+
+export function mayMoveBranch(tool: string, body: string) {
+  return runsOf(commandsRun(tool, body) ?? [], substitutedScript).some(
+    (run) => run.kind === "unreadable" || movesBranch(run),
+  );
 }

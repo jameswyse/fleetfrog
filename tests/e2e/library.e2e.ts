@@ -66,6 +66,37 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] a missing page after a version check reloads the requested section",
+  async ({ fleet, screen, browser }) => {
+    const home = /^https?:\/\/[^/]+\/$/;
+    const checked = browser.waitForResponse(home);
+
+    await browser.goto(`${fleet.url}/library`);
+    await checked;
+    await browser.evaluate(
+      `void (document.querySelector('script[type="module"][src]').src = "/previous.js")`,
+    );
+
+    let missing = true;
+    await browser.route(/\/TrashPage-[^/]+\.js$/, (route) => {
+      if (!missing) {
+        return route.continue();
+      }
+
+      missing = false;
+
+      return route.abort();
+    });
+
+    await screen.getByRole("main").getByRole("link", { name: "Trash", exact: true }).click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
+    expect(
+      await browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
+    ).toBe("reload");
+  },
+);
+
+testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
@@ -78,6 +109,7 @@ testOwner(
 
     await button(screen, "Move item to the trash").click();
     await link(screen, "trash").click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
 
@@ -793,5 +825,29 @@ testOwner(
     } finally {
       otherSite.close();
     }
+  },
+);
+
+testOwner(
+  "[deterministic] choosing versions to compare keeps your place in the page",
+  async ({ fleet, browser, screen }) => {
+    const file = "guide.md";
+    await addItem({ fleet, browser, screen }, "Priming notes", { [file]: "Use clean water.\n" });
+    const item = await itemIdFromAddress(browser);
+    await saveVersion(browser, item, { file, text: "Use cold water.\n", after: 1 });
+    await saveVersion(browser, item, { file, text: "Use cold tank water.\n", after: 2 });
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await link(screen, "Compare versions").click();
+    await expect(screen.getByRole("heading", { name: "Compare versions" })).toBeFocused();
+    await expect(screen.getByText("tank", { exact: true })).toBeVisible();
+
+    const from = screen.getByRole("combobox", { name: "From" });
+    await from.focus();
+    await from.selectOption({ value: "1" });
+
+    await expect(screen.getByText("clean", { exact: true })).toBeVisible();
+    await expect(from).toBeFocused();
+    assert.match(await browser.url(), /\/compare\?from=1&to=3$/u);
   },
 );

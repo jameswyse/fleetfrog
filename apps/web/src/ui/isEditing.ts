@@ -1,5 +1,8 @@
-const openDialog = '[role="dialog"]:not([inert]), [role="alertdialog"]:not([inert])';
-const textField = "textarea, input:not([type=checkbox], [type=radio], [type=range], [type=hidden])";
+const openDialog =
+  '[role="dialog"]:not([inert], [data-toast-root]), [role="alertdialog"]:not([inert])';
+
+const textField =
+  "textarea, input:not(nav input[type=search], [type=checkbox], [type=radio], [type=range], [type=hidden])";
 
 export function isEditing(page: ParentNode) {
   return (

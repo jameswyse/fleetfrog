@@ -15,6 +15,7 @@ const colors = {
   opencode: "text-ink",
   kimi: "text-kimi-1",
   google: "text-google-1",
+  zai: "text-zai-1",
 } satisfies Record<Brand, string>;
 
 const spokes = ["0", "30", "60", "90", "120", "150"];
@@ -65,6 +66,14 @@ function mark<M>(h: Html.H<M>, brand: Brand) {
         }),
         h.path.key("moon").attrs({
           d: "M20.5 1.5a2 2 0 1 0 0 4 2 2 0 0 0 0-4Z",
+          fill: "currentColor",
+          stroke: "none",
+        }),
+      ];
+    case "zai":
+      return [
+        h.path.key("z").attrs({
+          d: "M4 4h17l-3 4H2zm2 12 6-8h6l-6 8zm0 0h16l-3 4H3z",
           fill: "currentColor",
           stroke: "none",
         }),

@@ -1136,6 +1136,7 @@ pub enum HistoryTool {
     Opencode,
     KimiCode,
     Antigravity,
+    Zcode,
 }
 
 impl HistoryTool {
@@ -1148,6 +1149,7 @@ impl HistoryTool {
         Self::Opencode,
         Self::KimiCode,
         Self::Antigravity,
+        Self::Zcode,
     ];
 }
 

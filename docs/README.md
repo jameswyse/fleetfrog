@@ -11,6 +11,8 @@ New to FleetFrog? [Install it](install.md), then [connect your coding agents](mc
 - [Sessions](sessions.md): find and read past conversations with coding agents
 - [Usage](usage.md): what your coding agents cost and how much of each plan is left
 
+Press `Ctrl K`, or `⌘K` on a Mac, to find a machine, project, repo, session, Library item, setting or problem by name.
+
 ## Running the hub
 
 - [Install FleetFrog](install.md): start the hub, create your account and update

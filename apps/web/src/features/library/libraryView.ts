@@ -67,12 +67,18 @@ const hasItems = <Item>(
   items: ReadonlyArray<Item> | undefined,
 ): items is readonly [Item, ...Item[]] => items !== undefined && items.length > 0;
 
+export function chosenKinds(type: LibraryType | undefined): LibraryFilter["kinds"] {
+  const wanted = type && kindsOf(type);
+
+  return hasItems(wanted) ? wanted : undefined;
+}
+
 export function libraryFilter(search: LibrarySearch, day: Day): LibraryFilter {
   const { type, projects, folders, machines, archived } = search;
-  const wanted = type === undefined ? undefined : kindsOf(type);
+  const wanted = chosenKinds(type);
 
   return {
-    ...(hasItems(wanted) && { kinds: wanted }),
+    ...(wanted && { kinds: wanted }),
     ...(hasItems(projects) && { projects }),
     ...(hasItems(folders) && { folders }),
     ...(hasItems(machines) && { machines }),

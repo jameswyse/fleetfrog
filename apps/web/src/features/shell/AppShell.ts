@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 
 import { page } from "#/app/page.ts";
 import { startPage } from "#/app/redirectFor.ts";
+import { Reload } from "#/app/reload.ts";
 import { AppRoute, besideSettingsMenu } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
@@ -14,8 +15,11 @@ import { notice } from "#/ui/notice.ts";
 import { SidebarLayout } from "#/ui/SidebarLayout.ts";
 import { User } from "@fleetfrog/protocol/domain/user";
 
+import { CommandPalette } from "../commandPalette/CommandPalette.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
+import { AskedSearch } from "../sessions/askedSearch.ts";
+import { SearchText } from "../sessions/sessionQueries.ts";
 import { BatchResults } from "./BatchResults.ts";
 import { HubStatus } from "./HubStatus.ts";
 import { MainNavigation } from "./MainNavigation.ts";
@@ -24,11 +28,14 @@ import { SettingsSidebar } from "./SettingsSidebar.ts";
 import { Toasts } from "./Toasts.ts";
 import { UserMenu } from "./UserMenu.ts";
 
-const Message = UiSchema.TaggedEnum({ RequestedReload: {}, ChangedViewer: {} });
+const Message = UiSchema.TaggedEnum({
+  RequestedReload: {},
+  ChangedViewer: {},
+  AskedSessions: { text: SearchText },
+  LeftSessions: {},
+});
 
-export const Reload = Command.make("web/Reload", { args: {} }, () =>
-  Effect.sync(() => window.location.reload()),
-);
+const isSessionsPage = (route: AppRoute) => route._tag === "Sessions" || route._tag === "Session";
 
 const args = () => ({});
 
@@ -56,7 +63,7 @@ const ShellProps = Schema.Struct({
 
 export const AppShell = Html.component({
   name: "AppShell",
-  model: Schema.Struct({ pageRevision: Schema.Int }),
+  model: Schema.Struct({ pageRevision: Schema.Int, asked: Schema.NullOr(AskedSearch) }),
   message: Message,
   props: ShellProps,
   queries: {
@@ -66,18 +73,30 @@ export const AppShell = Html.component({
   },
 })
   .make({
-    init: () => ({ pageRevision: 0 }),
-    onPropsChange: ({ account }, previous) =>
-      previous.account !== "Open" &&
-      previous.account !== "Unreachable" &&
-      (account === "Open" || account === "Unreachable" || previous.account.id !== account.id)
-        ? Message.ChangedViewer()
-        : undefined,
+    init: () => ({ pageRevision: 0, asked: null }),
+    onPropsChange: ({ route, account }, previous) => {
+      if (
+        previous.account !== "Open" &&
+        previous.account !== "Unreachable" &&
+        (account === "Open" || account === "Unreachable" || previous.account.id !== account.id)
+      ) {
+        return Message.ChangedViewer();
+      }
+
+      return isSessionsPage(previous.route) && !isSessionsPage(route)
+        ? Message.LeftSessions()
+        : undefined;
+    },
     update: {
-      ChangedViewer: ($) => $.evolve({ pageRevision: $.model.pageRevision + 1 }),
+      ChangedViewer: ($) => $.set({ pageRevision: $.model.pageRevision + 1, asked: null }),
+      AskedSessions: ($, { text }) =>
+        $.evolve({ asked: { text, times: ($.model.asked?.times ?? 0) + 1 } }).run(
+          Router.push(AppRoute, AppRoute.Sessions()).pipe(Command.asNoop),
+        ),
+      LeftSessions: ($) => $.evolve({ asked: null }),
       RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
     },
-    view: (h, { pageRevision }) => {
+    view: (h, { pageRevision, asked }) => {
       const { route, account } = h.props;
       const { hub, runs, preferences } = h.queries;
       const state = AsyncResult.isSuccess(hub) ? hub.value : null;
@@ -113,7 +132,7 @@ export const AppShell = Html.component({
       return ToastProvider(h, {
         props: { timeout: 8000, limit: Infinity },
         view: (toasts) => {
-          const body = page(h, route, user, pageRevision);
+          const body = page(h, route, user, pageRevision, asked);
 
           return h.div
             .class(
@@ -154,6 +173,15 @@ export const AppShell = Html.component({
                           "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 max-xs:gap-x-0 lg:gap-x-4",
                         )
                         .children(
+                          CommandPalette(h, {
+                            key: `search:${user?.id ?? "open"}`,
+                            props: {
+                              route,
+                              owner: user?.id ?? null,
+                              access: user?.role ?? "Open",
+                            },
+                            onEmit: (event) => event,
+                          }),
                           HubStatus(h, {
                             props: {
                               status: state?.status ?? "Connecting",

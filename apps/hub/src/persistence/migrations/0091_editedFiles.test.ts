@@ -30,7 +30,7 @@ const tool = (key: string, event: number, details: Schema.JsonObject) => ({
 });
 
 const upgrade = upgradedTestDatabase(
-  "9000_editedFiles",
+  "0091_editedFiles",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     yield* sql`insert into users(id,email,display_name,role,created_at)

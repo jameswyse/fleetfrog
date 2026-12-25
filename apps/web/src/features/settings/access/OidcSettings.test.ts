@@ -25,7 +25,6 @@ const provider = {
   providerName: "SSO",
   issuerUrl: "https://issuer.example.test",
   clientId: "dashboard",
-  clientSecret: null,
   adminGroup: null,
   requiredGroup: null,
 };
@@ -62,7 +61,7 @@ test(
 
 test("a change that turns off the provider explains how to turn it back on", () => {
   const story = Story.start(ProviderForm, { ...props, turningOn: false })
-    .send({ _tag: "Submitted", settings: provider })
+    .send({ _tag: "Submitted", settings: { ...provider, clientSecret: null } })
     .expectExact(SaveProvider)
     .resolve(SaveProvider, { _tag: "Saved", turnedOff: true });
 
@@ -162,9 +161,48 @@ test("a saved provider draft no longer masks another administrator's changes", (
       .submit(Locator.attr("novalidate"))
       .expectExact(
         SaveProvider.make({
-          settings: { ...updated, providerName: "Renamed", clientSecret: null },
+          settings: { providerName: "Renamed" },
           enable: true,
         }),
       );
   }
+});
+
+test("reverting a draft lets another admin's rename through before a group save", () => {
+  const name = HtmlLocator.role("textbox", { name: "Name" });
+  const settings = { ...props.settings, oidc: provider };
+
+  const scene = HtmlScene.start(ProviderForm, { ...props, settings })
+    .expectMount(
+      ClearSecret({ issuerUrl: provider.issuerUrl, clientId: provider.clientId, revision: 0 }),
+    )
+    .type(name, "Temporary")
+    .type(name, provider.providerName + " ")
+    .type(HtmlLocator.role("textbox", { name: "Admin group (optional)" }), "ops")
+    .props({ ...props, settings: { ...settings, oidc: { ...provider, providerName: "Other" } } })
+    .submit(Locator.attr("novalidate"))
+    .expectExact(SaveProvider.make({ settings: { adminGroup: "ops" }, enable: true }));
+
+  assert.equal(HtmlLocator.value(scene.get(name)), "Other");
+});
+
+test("correcting the client after a failed save clears the secret for the old client", () => {
+  const scene = HtmlScene.start(ProviderForm, {
+    ...props,
+    settings: { ...props.settings, oidc: provider },
+  })
+    .expectMount(
+      ClearSecret({ issuerUrl: provider.issuerUrl, clientId: provider.clientId, revision: 0 }),
+    )
+    .submit(Locator.attr("novalidate"))
+    .resolve(SaveProvider, { _tag: "Failed", message: "Try again." })
+    .type(HtmlLocator.role("textbox", { name: "Client ID" }), "corrected")
+    .expectMount(
+      ClearSecret({ issuerUrl: provider.issuerUrl, clientId: "corrected", revision: 0 }),
+    );
+
+  assert.equal(
+    HtmlLocator.value(scene.get(HtmlLocator.role("textbox", { name: "Client ID" }))),
+    "corrected",
+  );
 });

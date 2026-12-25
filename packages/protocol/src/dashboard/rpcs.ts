@@ -14,7 +14,7 @@ import { BackupInput, BackupStatus } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
-import { FolderOutcome } from "../domain/fleet.ts";
+import { DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
   GithubOwner,
@@ -312,7 +312,7 @@ export const FleetRpcs = RpcGroup.make(
     success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
   Rpc.make("SetDiscoveryRoots", {
-    payload: { machineId: MachineId, roots: Schema.Array(Schema.NonEmptyString) },
+    payload: { machineId: MachineId, ...DiscoveryRootChange.fields },
     error: MachineNotFound,
   }),
   Rpc.make("SetSessionCollection", {
@@ -458,7 +458,7 @@ export const AuthenticationRpcs = RpcGroup.make(
     error: InvalidIcon,
   }),
   Rpc.make("SetOidcSettings", {
-    payload: { settings: OidcInput },
+    payload: { patch: OidcInput },
     success: Schema.Struct({ turnedOff: Schema.Boolean }),
     error: ProviderRejected,
   }),

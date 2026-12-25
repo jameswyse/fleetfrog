@@ -66,6 +66,7 @@ import { ClientServer } from "./clientServer.ts";
 import type { ChangeTopic } from "@fleetfrog/protocol/dashboard/changeTopic";
 import type { ClientGrant, ProjectSelection } from "@fleetfrog/protocol/dashboard/clientGrants";
 import type { ActivityFilter } from "@fleetfrog/protocol/domain/activity";
+import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Role } from "@fleetfrog/protocol/domain/user";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
 
@@ -358,7 +359,11 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
     discoveryRoots: [],
   });
 
-  const scan = (repository: string, placement: "Repositories" | "Archive" = "Repositories") =>
+  const scan = (
+    repository: string,
+    placement: "Repositories" | "Archive" = "Repositories",
+    github: Checkout["github"] = null,
+  ) =>
     checkouts
       .replace({
         machineId,
@@ -373,7 +378,7 @@ export const machineInstallation = Effect.fnUntraced(function* (store: typeof co
               placement === "Repositories"
                 ? { _tag: "Repositories" }
                 : { _tag: "Archive", originalPath: null, archivedAt: null },
-            github: null,
+            github,
             scannedAt: now,
             status: { _tag: "Failed", message: "Unreadable" },
           },

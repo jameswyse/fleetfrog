@@ -19,6 +19,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
+import { NameHandlers } from "../names/nameHandlers.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { authenticateClient, McpAuthenticationLive } from "./clientAuthenticationLive.ts";
 import { mcpResource } from "./mcpResource.ts";
@@ -164,6 +165,7 @@ export const HubMcpServer = Layer.merge(McpRoutes, Unserved).pipe(
     ProjectHandlers,
     HistoryHandlers,
     LibraryHandlers,
+    NameHandlers,
     McpAuthenticationLive,
   ]),
   Layer.orDie,

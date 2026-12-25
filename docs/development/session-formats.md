@@ -1,12 +1,12 @@
 # Session formats
 
-What DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code and Antigravity write to disk, and how FleetFrog reads it. All six record conversations and token usage locally. DeepSeek, Pi and Kimi Code keep them in the same log, and OpenCode keeps every session in one database. Antigravity keeps the conversation in a log and its tokens in a database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
+What DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode write to disk, and how FleetFrog reads it. All seven record conversations and token usage locally. DeepSeek, Pi and Kimi Code keep them in the same log, and OpenCode and ZCode each keep every session in one database. Antigravity keeps the conversation in a log and its tokens in a database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
 
 ## DeepSeek Harness
 
 The [sample session](../../apps/agent/tests/fixtures/deepseek.jsonl) came from the JSONL writer in dsh 0.3.0-rc.4, with invented events. That version uses version 4 of the [JSONL session store](https://github.com/deepseek-ai/deepseek-harness). Under `$DSH_HOME`, normally `~/.dsh`, the files are `sessions/<folder>/<encoded-id>/session.v4.jsonl.zstd`. The writer appends checksummed Zstandard frames. With compression disabled it writes `session.v4.jsonl`. A format upgrade can leave earlier generations alongside the current one. Read only the supported generation. The separate SQLite backend has a different format.
 
-The recording key keeps a bare lowercase UUID. Other IDs retain their case when hashed. Headless sessions, browser sessions and forks can instead have a `session-<uuid>` ID. The SDK accepts other strings. To fit the wire format without disclosing a custom name, the agent hashes `fleetfrog:dsh:` and the writer's encoded directory name with SHA-256. It uses the first 16 bytes with UUID version 8 and variant bits `10`. The same mapping applies to parent links. Use the original ID to resume in dsh.
+The recording key keeps a bare lowercase UUID. Other IDs retain their case when hashed. Headless sessions, browser sessions and forks can instead have a `session-<uuid>` ID. The SDK accepts other strings. To fit the wire format without disclosing a custom name, the agent hashes `fleetfrog:dsh:` and the writer's encoded directory name with SHA-256. It uses the first 16 bytes with UUID version 8 and variant bits `10`. The same mapping applies to parent links. The app shows DeepSeek's session ID only when the recording key isn't version 8.
 
 If a crash leaves the last compressed frame incomplete, FleetFrog waits for the file to change before trying again. Earlier frames in that file can stay uncollected until dsh repairs it on resume.
 
@@ -65,7 +65,7 @@ The [sample session](../../apps/agent/tests/fixtures/activity/pi.jsonl) came fro
 
 Each session is one file, `sessions/--<folder>--/<time>_<id>.jsonl` under `$PI_CODING_AGENT_DIR`, normally `~/.pi/agent`. When `PI_CODING_AGENT_SESSION_DIR` is set, the files go straight into that folder. The agent finds it only if its own environment has the variable. It doesn't read the folder from Pi's settings or from `--session-dir`.
 
-Pi looks an ID up only in the current folder, so two sessions can have the same one when someone uses `--session-id`. The agent identifies a session by a UUID made from a hash of `fleetfrog:pi:` and the file's name without `.jsonl`, so the app shows a recording key instead of Pi's ID, as it does for DeepSeek. An imported session keeps the name of the file it came from, so the name can be anything.
+Pi looks an ID up only in the current folder, so two sessions can have the same one when someone uses `--session-id`. The agent identifies a session by a UUID made from a hash of `fleetfrog:pi:` and the file's name without `.jsonl`, so the app doesn't show an ID for Pi. An imported session keeps the name of the file it came from, so the name can be anything.
 
 The first row has the version, ID, time and working folder. Every other row is an entry with an eight-character ID, its parent's ID and a time. Entry IDs are too short to identify anything alone, so FleetFrog always joins one with its time.
 
@@ -102,7 +102,7 @@ Never select anything else, copy the file or put a row in an error. Reasoning st
 
 A session's `event_sequence` number stands in for a file's size, so the agent reads messages only when it changes. OpenCode edits a reply in place until its tools finish. The agent waits for the last reply to finish, or for the session to be quiet for 10 minutes.
 
-The app shows a recording key instead of OpenCode's ID, as it does for DeepSeek. The key is a UUID made from a hash of `fleetfrog:opencode:` and the ID. A subagent is a session of its own that names its parent.
+FleetFrog's recording key is a UUID made from a hash of `fleetfrog:opencode:` and the ID, so the app doesn't show OpenCode's ID. A subagent is a session of its own that names its parent.
 
 Left out are reasoning, data that OpenCode replays to a provider, images and attachments. Text that OpenCode or a skill added appears as setup text. A command someone ran with `!` appears once they send another prompt, because that's when OpenCode adds it to the conversation.
 
@@ -129,7 +129,7 @@ Each session is a folder, `sessions/<workspace>/<session>` under `$KIMI_CODE_HOM
 
 `~/.kimi-code/credentials` holds sign-ins, and a session's `tasks` folder holds the output of its background commands. The agent opens neither.
 
-A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the app shows a recording key, as it does for DeepSeek. The key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID.
+A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the recording key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID. Neither is the whole ID, so the app doesn't show one.
 
 The first row of a log has the format's version, and every other row has a type and usually a time. FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. Text that Kimi Code added, such as a reminder, a finished background task or a skill's instructions, appears as setup text. So does the text of a skill or plugin command, after a prompt with the command as the person typed it. Reasoning, images, system prompts and the notes that Kimi Code adds to a tool's result for the model are left out.
 
@@ -177,3 +177,15 @@ Each row of `gen_metadata` is one response, with the steps it produced. Input, c
 A response without an ID gets a key from its reply's time, step and output, which are the same in a fork, so the hub counts it once.
 
 The model is the name people see, such as Gemini 3.8 Flash, without its effort. When that is missing, FleetFrog uses the internal name, also without the effort of a Gemini model.
+
+## ZCode
+
+The [sample database](../../apps/agent/tests/fixtures/activity/zcode.sql) is written by hand from [ZCode's CLI source](https://github.com/zai-org/ZCode/tree/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli). FleetFrog reads `~/.zcode/cli/db/db.sqlite` and any database named by `ZCODE_SESSION_DB_PATH` or `ZCODE_SESSION_DB` in the agent's environment. It skips the older JSONL logs.
+
+The agent opens SQLite read-only. It checks update times and the last message sequence. For active sessions it counts requests and completed turns. For quiet sessions it checks the latest request outside a turn, such as an MCP sampling request. ZCode edits replies and tool results in place. The agent waits for the last reply and its tools to finish, or for the session to be quiet for 10 minutes. It reads the messages ZCode still stores, including any it kept after a rewind.
+
+Messages and parts follow `sequence`, with unnumbered rows last. Within a reply, `blockIndex` gives the order of text and calls when every block has one. The agent leaves out reasoning, attachments, system prompts and messages meant only for the model. Launching a workflow counts as a prompt. A compaction leaves a marker without its hidden text.
+
+ZCode replaces call IDs in a fork. FleetFrog identifies a call by the reply and call start times, tool name and position in the reply. The recording key hashes `fleetfrog:zcode:` and the session ID as [OpenCode](#opencode) does. A fork names the original in `parent_id`. For a subagent this field names the parent, and the parent's tool part gives the child's ID in `metadata.childSessionId`.
+
+The agent takes each reply's tokens from the assistant message. Forks keep the times, model and token counts of copied replies, so the hub counts them once. If a request has no message with token counts, the agent takes its counts from `model_usage` and records them separately. This includes compactions and failed attempts. Input includes cache reads and writes. Output includes reasoning. FleetFrog uses [Z.ai's API prices](https://docs.z.ai/guides/overview/pricing) for listed GLM models from Z.ai, including its coding plans. A GLM model from another provider keeps that provider's name.

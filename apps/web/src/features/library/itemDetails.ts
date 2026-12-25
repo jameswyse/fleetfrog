@@ -1,4 +1,4 @@
-import { ChevronDown, CircleCheck, CircleDashed, Download, FileX, Lock } from "lucide";
+import { ChevronDown, CircleCheck, CircleDashed, Download, FileDiff, FileX, Lock } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
@@ -243,6 +243,19 @@ export function itemFiles<M>(
   );
 }
 
+export function comparedVersions({ versions, shown }: Pick<LibraryItem, "versions" | "shown">) {
+  const newestFirst = versions.toSorted((left, right) => right.version - left.version);
+  const index = newestFirst.findIndex(({ version }) => version === shown.version);
+  const earlier = newestFirst[index + 1];
+  const later = newestFirst[index - 1];
+
+  if (earlier) {
+    return { from: earlier.version, to: shown.version };
+  }
+
+  return later ? { from: shown.version, to: later.version } : null;
+}
+
 export function itemVersions<M, R>(
   h: Html.H<M>,
   {
@@ -250,12 +263,14 @@ export function itemVersions<M, R>(
     search,
     unfolded,
     onUnfold,
+    compared,
     action,
   }: {
     readonly item: LibraryItem;
     readonly search: OpenedFrom;
     readonly unfolded: ReadonlyArray<number>;
     readonly onUnfold: (version: number) => M;
+    readonly compared: ReturnType<typeof comparedVersions>;
     readonly action: View.Input<M, R>;
   },
 ) {
@@ -301,18 +316,32 @@ export function itemVersions<M, R>(
     .key("versions")
     .attr("aria-labelledby", "library-versions")
     .children(
-      h.div
-        .class(`${titleHeading} justify-between pe-2`)
-        .children(
-          h.h2
-            .attr("id", "library-versions")
-            .class(heading)
-            .children(
-              "Versions",
-              h.span.class(headingCount).children(item.versions.length.toLocaleString()),
-            ),
+      h.div.class(`${titleHeading} justify-between pe-2`).children(
+        h.h2
+          .attr("id", "library-versions")
+          .class(heading)
+          .children(
+            "Versions",
+            h.span.class(headingCount).children(item.versions.length.toLocaleString()),
+          ),
+        h.div.class("flex items-center gap-1").children(
+          compared &&
+            h.a
+              .key("compare")
+              .attrs({
+                href: AppRoute.LibraryCompare.href({
+                  params: { item: item.item },
+                  search: { ...search, ...compared },
+                }),
+                "aria-label": "Compare versions",
+              })
+              .class(
+                "inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:bg-surface-raised hover:text-ink",
+              )
+              .children(Icon(h, FileDiff), "Compare"),
           action,
         ),
+      ),
       h.ol.class(listScroller).children(
         foldVersions(item).flatMap(([newest, ...folded], index) => {
           const place = (folded.at(-1) ?? newest).version;

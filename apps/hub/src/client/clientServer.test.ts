@@ -548,7 +548,7 @@ test(
 );
 
 test(
-  "only the signed-in owner can delete a project",
+  "only the signed-in owner can change the appearance or delete a project",
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, rpc, signIn } = yield* installation;
@@ -562,6 +562,17 @@ test(
         commandId: randomUUID(),
         name: "Orchard",
       });
+
+      const rename = {
+        _tag: "Rename",
+        projectId,
+        commandId: randomUUID(),
+        name: "Garden",
+        revision,
+        appearance: { groupId: null, icon: "leaf", revision: 0 },
+      } as const;
+
+      assert.equal((yield* Effect.flip(execute(client, rename)))._tag, "Denied");
 
       const remove = { _tag: "Delete", projectId, commandId: randomUUID(), revision } as const;
       assert.equal((yield* Effect.flip(execute(client, remove)))._tag, "Denied");

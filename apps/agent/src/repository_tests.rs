@@ -2280,15 +2280,102 @@ async fn a_checkout_below_a_linked_projects_folder_archives_and_comes_back() {
 }
 
 #[tokio::test]
+async fn emptying_the_trash_removes_finder_metadata_even_after_an_interruption() {
+    use crate::actions::trash;
+    use crate::protocol::ActionOutcome;
+
+    for stopped in [false, true] {
+        let home = Sandbox::new();
+        let (main, _) = worktree_pair(&home).await;
+        let context = context();
+        let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+            .await
+            .unwrap();
+        let trash = home.path("trash");
+        trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+            .await
+            .unwrap();
+        let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+        let folder = crate::store::item_directory(&trash, &item.id);
+        let metadata = format!("{folder}/.DS_Store");
+        if stopped {
+            fs::remove_dir_all(crate::store::item_checkout_path(&trash, &item.id)).unwrap();
+            fs::remove_dir_all(format!("{folder}/worktrees")).unwrap();
+            fs::create_dir(&metadata).unwrap();
+            assert!(!matches!(
+                trash::purge_checkout(&trash, &item.id, &context).await,
+                Ok(ActionOutcome::Succeeded { .. })
+            ));
+            assert!(crate::store::read_trash_item(&trash, &item.id).is_some());
+            fs::remove_dir(&metadata).unwrap();
+        }
+        fs::write(metadata, "Finder metadata").unwrap();
+
+        let result = trash::purge_checkout(&trash, &item.id, &context).await;
+        assert!(
+            matches!(result, Ok(ActionOutcome::Succeeded { .. })),
+            "{result:?}"
+        );
+        assert!(!std::path::Path::new(&folder).try_exists().unwrap());
+    }
+}
+
+#[tokio::test]
+async fn emptying_the_trash_can_finish_when_only_the_record_remains() {
+    use crate::actions::trash;
+    use crate::protocol::ActionOutcome;
+    use std::os::unix::fs::PermissionsExt;
+
+    let home = Sandbox::new();
+    let (main, _) = worktree_pair(&home).await;
+    let context = context();
+    let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
+        .await
+        .unwrap();
+    let trash = home.path("trash");
+    trash::trash_checkout(&main, &inspection.fingerprint, false, &trash, &context)
+        .await
+        .unwrap();
+    let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
+    let folder = crate::store::item_directory(&trash, &item.id);
+    fs::remove_dir_all(crate::store::item_checkout_path(&trash, &item.id)).unwrap();
+    let purge = || trash::purge_checkout(&trash, &item.id, &context);
+    assert!(!matches!(
+        purge().await,
+        Ok(ActionOutcome::Succeeded { .. })
+    ));
+    assert!(fs::metadata(&item.worktrees[0].trashed_path).is_ok());
+    fs::remove_dir_all(format!("{folder}/worktrees")).unwrap();
+
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o300)).unwrap();
+    assert!(!matches!(
+        purge().await,
+        Ok(ActionOutcome::Succeeded { .. })
+    ));
+    fs::set_permissions(&folder, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(
+        crate::store::list_trash(&trash).unwrap(),
+        std::slice::from_ref(&item)
+    );
+
+    let result = purge().await;
+    assert!(
+        matches!(result, Ok(ActionOutcome::Succeeded { .. })),
+        "{result:?}"
+    );
+    assert!(crate::store::list_trash(&trash).unwrap().is_empty());
+}
+
+#[tokio::test]
 async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
     use crate::actions::trash;
     use crate::protocol::ActionOutcome;
     use std::os::unix::fs::PermissionsExt;
 
-    for stopped_in in ["main", "linked"] {
+    for stopped_in in ["main", "linked", "extra"] {
         let home = Sandbox::new();
         let (main, _) = worktree_pair(&home).await;
-        fs::create_dir(home.path(&format!("{stopped_in}/locked"))).unwrap();
+        fs::create_dir_all(home.path(&format!("{stopped_in}/locked"))).unwrap();
         fs::write(home.path(&format!("{stopped_in}/locked/file")), "kept").unwrap();
         let context = context();
         let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
@@ -2300,7 +2387,12 @@ async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
             .unwrap();
         let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
         let folder = home.path(&format!("trash/{}", item.id));
-        let (locked, locked_after) = if stopped_in == "main" {
+        fs::write(format!("{folder}/.DS_Store"), "Finder metadata").unwrap();
+        let (locked, locked_after) = if stopped_in == "extra" {
+            let locked = format!("{folder}/locked");
+            fs::rename(home.path("extra/locked"), &locked).unwrap();
+            (locked.clone(), locked)
+        } else if stopped_in == "main" {
             (
                 format!(
                     "{}/locked",
@@ -2326,13 +2418,14 @@ async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
             std::slice::from_ref(&item)
         );
 
+        fs::set_permissions(&locked_after, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(crate::store::deletion_began(&trash, &item.id));
         let restored = trash::restore_checkout(&trash, &item.id, &context).await;
         assert!(
             matches!(&restored, Ok(ActionOutcome::Failed { message }) if message.contains(&folder)),
             "{restored:?}"
         );
 
-        fs::set_permissions(&locked_after, fs::Permissions::from_mode(0o700)).unwrap();
         let purged = trash::purge_checkout(&trash, &item.id, &context).await;
         assert!(
             matches!(purged, Ok(ActionOutcome::Succeeded { .. })),

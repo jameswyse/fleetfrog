@@ -13,6 +13,7 @@ export const HistoryTool = Schema.Literals([
   "opencode",
   "kimi-code",
   "antigravity",
+  "zcode",
 ]);
 export type HistoryTool = typeof HistoryTool.Type;
 

@@ -3,7 +3,7 @@ use std::io;
 use serde_json::{Value, json};
 
 use super::opencode_database::{Messages, example};
-use super::{antigravity, claude, codex, deepseek, kimi, opencode, pi};
+use super::{antigravity, claude, codex, deepseek, kimi, opencode, pi, zcode, zcode_database};
 use crate::test_support::Sandbox;
 
 const CODEX: &str = include_str!("../../tests/fixtures/codex.jsonl");
@@ -132,6 +132,22 @@ fn read_opencode() -> io::Result<Vec<Value>> {
     Ok(events)
 }
 
+fn read_zcode() -> io::Result<Vec<Value>> {
+    let home = Sandbox::new();
+    let file = zcode_database::example(&home);
+    let session = file.zcode().unwrap();
+    let mut transcript = zcode::Transcript::default();
+    let mut messages = zcode_database::Messages::open(session, 0, false)?;
+    let mut events = Vec::new();
+    while let Some(row) = messages.next()? {
+        transcript.visit(&row, session, |event| {
+            events.push(event);
+            Ok(())
+        })?;
+    }
+    Ok(events)
+}
+
 fn read_antigravity() -> io::Result<Vec<Value>> {
     let home = Sandbox::new();
     let file = antigravity::example(&home);
@@ -150,6 +166,7 @@ fn read_antigravity() -> io::Result<Vec<Value>> {
 #[test]
 fn readers_record_the_events_the_hub_is_tested_with() {
     let examples: Value = serde_json::from_str(EXAMPLES).unwrap();
+    assert_eq!(json!(read_zcode().unwrap()), examples["zcode"]);
     assert_eq!(json!(read_codex().unwrap()), examples["codex"]);
     assert_eq!(json!(read_deepseek().unwrap()), examples["deepseek"]);
     assert_eq!(json!(read_pi().unwrap()), examples["pi"]);

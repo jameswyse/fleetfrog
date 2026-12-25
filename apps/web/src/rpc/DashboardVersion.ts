@@ -14,7 +14,7 @@ const runningScript = Effect.sync(() => {
 
 const makeDashboardVersion = Effect.gen(function* () {
   const hub = yield* Hub;
-  const http = yield* HttpClient.HttpClient;
+  const http = HttpClient.retryTransient(yield* HttpClient.HttpClient, { times: 2 });
 
   const servedPage = http.get("/").pipe(
     Effect.flatMap(HttpClientResponse.filterStatusOk),

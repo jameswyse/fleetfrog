@@ -83,14 +83,20 @@ export const OidcSettings = Schema.Struct({
 });
 export type OidcSettings = typeof OidcSettings.Type;
 
-export const OidcInput = Schema.Struct({
-  ...OidcSettings.fields,
-  clientSecret: Schema.NullOr(OidcSettings.fields.clientSecret),
-});
-export type OidcInput = typeof OidcInput.Type;
-
 export const OidcSummary = OidcSettings.mapFields(Struct.omit(["clientSecret"]));
 export type OidcSummary = typeof OidcSummary.Type;
+
+const OidcCredentials = Schema.Struct({
+  issuerUrl: OidcSettings.fields.issuerUrl,
+  clientId: OidcSettings.fields.clientId,
+  clientSecret: Schema.RedactedFromValue(OidcSettings.fields.clientSecret),
+});
+
+export const OidcInput = Schema.Struct({
+  ...Struct.map(OidcSummary.fields, Schema.optionalKey),
+  credentials: Schema.optionalKey(OidcCredentials),
+});
+export type OidcInput = typeof OidcInput.Type;
 
 export const AuthSettings = Schema.Struct({
   passwords: Schema.Boolean,

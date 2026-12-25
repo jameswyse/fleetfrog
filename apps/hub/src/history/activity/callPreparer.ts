@@ -11,6 +11,7 @@ import { repeatInBackground } from "../../persistence/repeatInBackground.ts";
 import { catchUpSessions, type StaleSession } from "../catchUpSessions.ts";
 import { isoTime } from "../sessionHeader.ts";
 import { readTime } from "../sessionSummary.ts";
+import { activityFormats } from "./activityFormats.ts";
 import { recordedOutcome } from "./callFailures.ts";
 import { codexScriptOpening, failureReason } from "./failureReason.ts";
 import { shellPrograms, shellTools } from "./shellPrograms.ts";
@@ -78,21 +79,16 @@ function resultOf(events: readonly CallEvent[], call: CallEvent) {
 }
 
 function identityOf(agent: HistoryTool, call: string, at: string | null) {
-  const copiesKeepTheirTime = [
-    "claude-code",
-    "pi",
-    "opencode",
-    "kimi-code",
-    "antigravity",
-  ].includes(agent);
+  const { copiedCallsKeep } = activityFormats[agent];
+  const keepsTime = copiedCallsKeep === "id and time";
 
-  const canBeCopied = agent === "codex" || (copiesKeepTheirTime && at !== null);
+  if (copiedCallsKeep === null || (keepsTime && at === null)) {
+    return null;
+  }
 
-  return canBeCopied
-    ? createHash("md5")
-        .update(JSON.stringify([agent, call, copiesKeepTheirTime ? at : null]))
-        .digest("hex")
-    : null;
+  return createHash("md5")
+    .update(JSON.stringify([agent, call, keepsTime ? at : null]))
+    .digest("hex");
 }
 
 function preparedCalls({ agent, covered, startedAt }: Recording, events: readonly CallEvent[]) {

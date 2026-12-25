@@ -2,16 +2,15 @@ import { Schema } from "effect";
 import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { Checklist } from "#/ui/Checklist.ts";
 import { ProjectCommand } from "@fleetfrog/protocol/projects";
 
 import { cancelButton } from "./cancelButton.ts";
-import { icon as glyph } from "./directoryIcons.ts";
 import { editorProps, EditorEvents, Submission, primary } from "./directoryModel.ts";
 
 const Message = UiSchema.TaggedEnum({
   SearchedRepos: { text: Schema.String },
   Checked: { key: Schema.String, checked: Schema.Boolean },
-  ConfirmedSearch: {},
   SubmittedLinks: {},
   Cancelled: {},
 });
@@ -36,7 +35,6 @@ export const RepositoryPicker = Html.component({
           ? [...$.model.selected, key]
           : $.model.selected.filter((item) => item !== key),
       }),
-    ConfirmedSearch: ($) => $.model,
     SubmittedLinks: ($) =>
       $.emit(EditorEvents.Submitted({ submission: Submission.Links({ keys: $.model.selected }) })),
   },
@@ -71,67 +69,36 @@ export const RepositoryPicker = Html.component({
           h.legend
             .class("font-semibold")
             .children("Repos · " + String(selected.size) + " selected"),
-          h.label
-            .class("flex items-center gap-2 rounded-lg border border-ink-muted bg-surface px-3")
-            .children(
-              glyph(h, "search"),
-              h.input
-                .class("min-h-11 min-w-0 flex-1 bg-transparent text-sm")
-                .attrs({
-                  "aria-label": "Search repos",
-                  type: "search",
-                  placeholder: "Search repos",
-                })
-                .value(model.repoFilter)
-                .on(
-                  "keydown",
-                  ({ key, composing }) =>
-                    key === "Enter" && !composing ? Message.ConfirmedSearch() : undefined,
-                  { preventDefault: true },
-                )
-                .on("input", ({ value }) => Message.SearchedRepos({ text: value })),
-            ),
-
-          !choices.length &&
-            h.p.children(
-              filter
-                ? "No matching repos."
-                : snapshot.repositories.length
-                  ? "All available repos are linked."
-                  : "Scan a machine to find repos.",
-            ),
+          Checklist(h, {
+            searchLabel: "Search repos",
+            search: model.repoFilter,
+            onSearch: (text) => Message.SearchedRepos({ text }),
+            total: candidates.length + unavailable.length,
+            emptyText: filter
+              ? "No matching repos."
+              : snapshot.repositories.length
+                ? "All available repos are linked."
+                : "Scan a machine to find repos.",
+            items: choices.map(({ label, key }) => ({
+              key,
+              checked: selected.has(key),
+              disabled: blocked || !validKey(key),
+              onCheck: (checked) => Message.Checked({ key, checked }),
+              content: [
+                h.span
+                  .class("min-w-0 font-medium wrap-anywhere")
+                  .children(
+                    label,
+                    !validKey(key) && " · Unsupported repo key",
+                    h.span
+                      .class("block text-xs font-normal text-ink-muted")
+                      .children(key.replace(remotePrefix, "")),
+                  ),
+              ],
+            })),
+          }),
           unavailable.length > 0 &&
             h.p.attr("role", "alert").children("Deselect unavailable repos to continue."),
-          h.div
-            .class(
-              "max-h-[44dvh] divide-y divide-line overflow-y-auto overscroll-contain rounded-lg border border-line bg-surface",
-            )
-            .children(
-              choices.map(({ label, key }) =>
-                h.label
-                  .key(key)
-                  .class(
-                    "flex cursor-pointer items-center gap-3 px-4 py-3 has-checked:bg-accent-soft hover:bg-canvas",
-                  )
-                  .children(
-                    h.input
-                      .attr("type", "checkbox")
-                      .class("size-4 shrink-0 accent-accent")
-                      .disabled(blocked || !validKey(key))
-                      .checked(selected.has(key))
-                      .on("change", ({ checked }) => Message.Checked({ key, checked })),
-                    h.span
-                      .class("min-w-0 font-medium")
-                      .children(
-                        label,
-                        !validKey(key) && " · Unsupported repo key",
-                        h.span
-                          .class("block text-xs font-normal text-ink-muted")
-                          .children(key.replace(remotePrefix, "")),
-                      ),
-                  ),
-              ),
-            ),
         ),
         h.div.class("flex gap-2").children(
           h.button

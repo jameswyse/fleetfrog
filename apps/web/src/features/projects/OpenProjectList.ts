@@ -83,7 +83,11 @@ export const listedIn = (
   isListed(open, project, tab) ? open : { route: projectTab(project, tab), text: noText };
 
 function listedAt(route: AppRoute, open: Listed | null): Listed | null {
-  if (route._tag === "LibraryItem" || route._tag === "LibraryVersion") {
+  if (
+    route._tag === "LibraryItem" ||
+    route._tag === "LibraryVersion" ||
+    route._tag === "LibraryCompare"
+  ) {
     return isListed(open, route.search.project, "library") ? open : null;
   }
 

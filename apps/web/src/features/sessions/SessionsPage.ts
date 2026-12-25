@@ -6,6 +6,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
 import { listedIn, OpenProjectList, projectSessions } from "../projects/OpenProjectList.ts";
+import { AskedSearch } from "./askedSearch.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { SessionsPatch } from "./sessionFilterMenu.ts";
 import { noText } from "./sessionList.ts";
@@ -43,7 +44,11 @@ function asksForOthers({ search }: SessionsRoute, { search: left }: SessionsRout
 
 export const SessionsPage = Html.component({
   name: "SessionsPage",
-  props: Schema.Struct({ route: SessionsPageRoute, owner: Schema.String }),
+  props: Schema.Struct({
+    route: SessionsPageRoute,
+    owner: Schema.String,
+    asked: Schema.NullOr(AskedSearch),
+  }),
   model: Model,
   message: Message,
   reads: { open: OpenProjectList },
@@ -65,10 +70,14 @@ export const SessionsPage = Html.component({
   .make({
     init: ({ props }) => ({
       overview: overviewRoute({ overview: AppRoute.Sessions() }, props.route),
-      text: noText,
+      text: props.asked?.text ?? noText,
       held: null,
     }),
-    onPropsChange: ({ route }, previous) => {
+    onPropsChange: ({ route, asked }, previous) => {
+      if (asked !== null && asked.times !== previous.asked?.times) {
+        return Message.Searched({ text: asked.text });
+      }
+
       if (route._tag !== "Sessions" && previous.route._tag === "Sessions") {
         return Message.LeftOverview({ overview: previous.route });
       }

@@ -85,7 +85,9 @@ import { setPrices } from "./0085_setPrices.ts";
 import { backupRecipient } from "./0086_backupRecipient.ts";
 import { backupCheck } from "./0087_backupCheck.ts";
 import { slashCommandPrompts } from "./0088_slashCommandPrompts.ts";
-import { editedFiles } from "./9000_editedFiles.ts";
+import { zcodeSessions } from "./0089_zcodeSessions.ts";
+import { usageBranches } from "./0090_usageBranches.ts";
+import { editedFiles } from "./0091_editedFiles.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -175,5 +177,7 @@ export const migrations = {
   "0086_backupRecipient": backupRecipient,
   "0087_backupCheck": backupCheck,
   "0088_slashCommandPrompts": slashCommandPrompts,
-  "9000_editedFiles": editedFiles,
+  "0089_zcodeSessions": zcodeSessions,
+  "0090_usageBranches": usageBranches,
+  "0091_editedFiles": editedFiles,
 };
