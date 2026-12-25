@@ -13,7 +13,7 @@ use crate::git::{self, remote::remote_identity};
 use crate::paths;
 use crate::protocol::{HistoryOrigin, HistoryTool, RepositoryIdentity, Worktree};
 use crate::scanner::Scanner;
-use crate::silent_drives::ask;
+use crate::silent_drives::{ask, ask_in_steps};
 
 const FOLDER_BYTES: usize = 4096;
 
@@ -152,17 +152,22 @@ enum Siblings {
 }
 
 async fn identify_siblings(parent: &str) -> Siblings {
+    let folder = parent.to_string();
+    let checkouts: Vec<String> = ask_in_steps(parent, move |steps| {
+        let entries = Path::new(&folder).read_dir().into_iter().flatten();
+
+        entries
+            .flatten()
+            .inspect(|_| steps.advance())
+            .filter(|entry| entry.path().join(".git").exists())
+            .filter_map(|entry| entry.path().into_os_string().into_string().ok())
+            .collect()
+    })
+    .await
+    .unwrap_or_default();
     let mut found = Siblings::None;
 
-    for entry in Path::new(parent).read_dir().into_iter().flatten().flatten() {
-        let Some(path) = entry.path().to_str().map(String::from) else {
-            continue;
-        };
-
-        if !Path::new(&path).join(".git").exists() {
-            continue;
-        }
-
+    for path in checkouts {
         let Some(checkout) = git::locate_checkout(&path).await else {
             continue;
         };

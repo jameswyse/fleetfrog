@@ -29,9 +29,9 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     )
     .unwrap();
 
-    let discovery = crate::discovery::discover_checkouts(&[root], Some(&archive)).await;
-    discovery.complete.unwrap();
-    let found = discovery.locations;
+    let found = crate::discovery::discover_checkouts(&[root], Some(&archive))
+        .await
+        .locations;
     let prefix = home.path("");
     let mut paths: Vec<_> = found
         .iter()
@@ -1556,11 +1556,7 @@ async fn purge_and_restore_refuse_a_replacement_in_a_trashed_worktree_folder() {
         ));
     }
     assert!(std::path::Path::new(path).is_dir());
-    assert!(
-        crate::store::read_trash_item(&trash, &item.id)
-            .unwrap()
-            .is_some()
-    );
+    assert!(crate::store::read_trash_item(&trash, &item.id).is_some());
 }
 
 #[cfg(target_os = "linux")]

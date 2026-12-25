@@ -481,7 +481,6 @@ impl Scanner {
             }
         }
         self.first_walk.send_replace(true);
-        found.complete?;
 
         let before = child_processor_time();
         let checkouts = self

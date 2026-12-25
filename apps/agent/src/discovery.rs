@@ -270,17 +270,16 @@ impl LocalFolders {
 async fn place_location(
     mut location: CheckoutLocation,
     archive: Option<&str>,
-) -> Result<Result<CheckoutLocation, String>, Silent> {
+) -> Result<CheckoutLocation, Silent> {
     if !archive.is_some_and(|archive| paths::is_within(&location.path, archive)) {
         location.placement = Placement::Repositories;
 
-        return Ok(Ok(location));
+        return Ok(location);
     }
 
     ask(&location.common_directory.clone(), move || {
-        location.placement = store::archived_placement(&location)?;
-
-        Ok(location)
+        location.placement = store::archived_placement(&location);
+        location
     })
     .await
 }
@@ -288,7 +287,6 @@ async fn place_location(
 pub struct Discovery {
     pub locations: Vec<CheckoutLocation>,
     pub silent: Vec<String>,
-    pub complete: Result<(), String>,
 }
 
 pub fn name_main_checkouts(locations: &mut [CheckoutLocation]) {
@@ -323,7 +321,6 @@ async fn locate_all(
         .await;
     let mut locations: Vec<CheckoutLocation> = Vec::new();
     let mut silent = Vec::new();
-    let mut complete = Ok(());
 
     for located in located {
         let location = match located {
@@ -336,11 +333,7 @@ async fn locate_all(
         };
         let common_directory = location.common_directory.clone();
         let location = match place_location(location, archive).await {
-            Ok(Ok(location)) => location,
-            Ok(Err(error)) => {
-                complete = Err(error);
-                continue;
-            }
+            Ok(location) => location,
             Err(Silent) => {
                 silent.push(common_directory);
                 continue;
@@ -357,11 +350,7 @@ async fn locate_all(
 
     name_main_checkouts(&mut locations);
 
-    Discovery {
-        locations,
-        silent,
-        complete,
-    }
+    Discovery { locations, silent }
 }
 
 /// The main checkout at `main` and its linked worktrees, wherever they live, as a discovery walk
@@ -374,7 +363,6 @@ pub async fn repository_checkouts(
         .await
         .map_err(|Silent| NOT_ANSWERING)?;
     let found = locate_all(std::iter::once(main.to_string()).chain(worktrees), archive).await;
-    found.complete?;
 
     if found.silent.is_empty() {
         Ok(found.locations)

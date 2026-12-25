@@ -315,7 +315,7 @@ struct CheckoutInTrash {
 async fn checkout_in_trash(trash: &str, id: &str) -> Result<Option<CheckoutInTrash>, GitError> {
     let root = paths::resolve_existing(trash)
         .map_err(|error| GitError::Failed(format!("Check the trash folder at {trash}. {error}")))?;
-    let Some(mut item) = store::read_trash_item(&root, id).map_err(GitError::Failed)? else {
+    let Some(mut item) = store::read_trash_item(&root, id) else {
         return Ok(None);
     };
     let checkout = store::item_checkout_path(&root, id);
