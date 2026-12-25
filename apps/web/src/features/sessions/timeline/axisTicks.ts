@@ -2,6 +2,10 @@ import { DateTime } from "effect";
 
 import { formatDuration } from "#/ui/formatDuration.ts";
 
+import { placeOn, sectionsOf } from "./timeScale.ts";
+
+import type { TimeScale } from "./timeScale.ts";
+
 const second = 1000;
 const minute = 60 * second;
 const hour = 60 * minute;
@@ -53,11 +57,30 @@ function ticksFrom(first: number, length: number, gap: number) {
   );
 }
 
-export function elapsedTicks(length: number): ReadonlyArray<AxisTick> {
-  return ticksFrom(0, length, gapFor(length, 4)).map((at) => ({
-    at,
-    label: at === 0 ? "0" : formatDuration(at),
-  }));
+const leastApart = 0.18;
+
+export function elapsedTicks(scale: TimeScale): ReadonlyArray<AxisTick> {
+  const { length, waits } = scale;
+  const waited = waits.reduce((total, { start, end }) => total + end - start, 0);
+  const gap = gapFor(length - waited, 4);
+
+  const round = sectionsOf(scale).flatMap(({ start, end }) =>
+    ticksFrom(Math.ceil(start / gap) * gap, end, gap),
+  );
+
+  const ticks: AxisTick[] = [];
+  let latest = -Infinity;
+
+  for (const at of round) {
+    const place = placeOn(scale, at);
+
+    if (waits.length === 0 || place - latest >= leastApart) {
+      ticks.push({ at, label: at === 0 ? "0" : formatDuration(at) });
+      latest = place;
+    }
+  }
+
+  return ticks;
 }
 
 export function clockTicks(start: number, length: number): ReadonlyArray<AxisTick> {

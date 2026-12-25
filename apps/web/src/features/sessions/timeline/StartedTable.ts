@@ -14,6 +14,7 @@ import { clockTicks } from "./axisTicks.ts";
 import { BriefCost } from "./BriefCost.ts";
 import { lengthOf } from "./sessionGroups.ts";
 import { columns, lane, timeAxis } from "./timelineLanes.ts";
+import { evenScale } from "./timeScale.ts";
 
 import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
@@ -85,7 +86,7 @@ function groupHeading<M>(h: Html.H<M>, group: SessionGroup) {
             length !== null &&
             h.div
               .class("text-xs @max-timeline:hidden")
-              .children(timeAxis(h, clockTicks(group.start, length), length)),
+              .children(timeAxis(h, clockTicks(group.start, length), evenScale(length))),
         ),
     );
 }
@@ -111,7 +112,7 @@ function laneCell<M>(
       lane(
         h,
         periods.map(({ start, end }) => ({ start: start - origin, end: end - origin })),
-        { length, color },
+        { scale: length === null ? null : evenScale(length), color },
       ),
     );
 }

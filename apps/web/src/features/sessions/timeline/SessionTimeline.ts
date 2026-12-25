@@ -20,7 +20,13 @@ import { ReadPromptSteps, refreshReader } from "../sessionQueries.ts";
 import { StepDetails } from "./StepDetails.ts";
 import { splitParts } from "./timelineLabels.ts";
 import { isWithin, openedRows, rowKey, RowPlace, type TimelineRow } from "./timelineRows.ts";
-import { promptLength, rowButton, RowKeyName, timelineTable } from "./TimelineTable.ts";
+import {
+  promptLength,
+  promptScale,
+  rowButton,
+  RowKeyName,
+  timelineTable,
+} from "./TimelineTable.ts";
 import { splitTime } from "./timeSplit.ts";
 
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
@@ -151,6 +157,8 @@ function splitBar<M>(h: Html.H<M>, steps: PromptSteps, length: number) {
           "Reply times start at the end of the previous step because agents omit start times. Tool times include waits for approval.",
           overlaps &&
             " Time when several steps ran at once counts once: as a reply, then a subagent, then a tool.",
+          (promptScale(steps)?.waits.length ?? 0) > 0 &&
+            " The breaks in the lines below are long waits, drawn shorter.",
         ),
     );
 }
