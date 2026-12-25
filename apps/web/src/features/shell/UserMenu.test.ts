@@ -112,6 +112,7 @@ test(
         user: before.user,
         colorScheme: "system",
         version: null,
+        commit: null,
       });
 
       const menu = HtmlLocator.role("button", { name: /Account menu/ });

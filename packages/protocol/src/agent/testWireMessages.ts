@@ -61,6 +61,7 @@ const machines = [
   {
     ...machine,
     prettyName: "Fixture",
+    agentCommit: "0a1b2c3d4",
     platform: "linux",
     githubCli: tag("Unavailable", { reason: "missing" }),
     system: { ...system, versions: { git: null }, model: null, kind: null, hypervisor: null },

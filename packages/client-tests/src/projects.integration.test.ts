@@ -304,6 +304,13 @@ test(
         ],
       });
       assert.notContains(JSON.stringify(compared), "hostname");
+
+      const { info } = yield* machines.find(machineId);
+      yield* machines.recordConnection({ machineId, info: { ...info, agentCommit: "0a1b2c3d4" } });
+      yield* feed.invalidate;
+      assert.match(yield* read({ machineId }), {
+        machines: [{ agentVersion: "1.0.0", agentCommit: "0a1b2c3d4" }],
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

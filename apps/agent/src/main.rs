@@ -316,7 +316,7 @@ fn status() -> ExitCode {
     match config {
         None => println!(
             "FleetFrog agent {} (Rust)\nNot paired. Create a pairing code in the dashboard, under Fleet › Add machine, and run its command.",
-            machine::AGENT_VERSION
+            machine::agent_build()
         ),
         Some(config) => {
             let service = match runtime().block_on(service::is_running()) {
@@ -332,7 +332,7 @@ fn status() -> ExitCode {
 
             println!(
                 "FleetFrog agent {} (Rust)\nService: {service}\nService log: {}\nHub: {}\nMachine: {}\nHub certificate: {}\nCredentials: {}\nAllowed actions: {} ({})\nAudit log: {}",
-                machine::AGENT_VERSION,
+                machine::agent_build(),
                 service::log_location(),
                 config.agent_url,
                 config.machine_id,
@@ -633,7 +633,7 @@ fn main() -> ExitCode {
                     _ => mode,
                 });
             }
-            println!("{}", machine::AGENT_VERSION);
+            println!("{}", machine::agent_build());
             ExitCode::SUCCESS
         }
         Some("-h" | "--help") | None => {
