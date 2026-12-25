@@ -42,23 +42,23 @@ export function nearMatch(snippet: string, phrase: string) {
 
 export const mark = <M>(
   h: Html.H<M>,
-  { key, match, text }: { readonly key: string; readonly match: number; readonly text: string },
+  { key, match, text }: { readonly key: string; readonly match?: number; readonly text: string },
 ) =>
   h.mark
     .key(key)
-    .attr("data-match", String(match))
+    .attr("data-match", match?.toString())
     .class(
       "scroll-my-32 rounded-xs bg-changes-soft font-semibold text-changes data-current:bg-changes data-current:text-surface",
     )
     .children(text);
 
-export function highlighted<M>(h: Html.H<M>, body: string, phrase: string, earlier = 0) {
+export function highlighted<M>(h: Html.H<M>, body: string, phrase: string) {
   const matches = matchesOf(body, phrase);
 
   return [
     ...matches.flatMap(({ from, to }, index) => [
       body.slice(matches[index - 1]?.to ?? 0, from),
-      mark(h, { key: String(from), match: earlier + index, text: body.slice(from, to) }),
+      mark(h, { key: String(from), text: body.slice(from, to) }),
     ]),
     body.slice(matches.at(-1)?.to ?? 0),
   ];
@@ -70,10 +70,9 @@ export function countingHighlighter(phrase: string) {
   return {
     phrase,
     highlight: <M>(h: Html.H<M>, body: string) => {
-      const earlier = shown;
       shown += matchesOf(body, phrase).length;
 
-      return highlighted(h, body, phrase, earlier);
+      return highlighted(h, body, phrase);
     },
     shown: () => shown,
   };
