@@ -495,6 +495,7 @@ export const BoatRpcs = RpcGroup.make(
   Rpc.make("WatchBoat", { success: Schema.NullOr(BoatStatus), stream: true }),
   Rpc.make("ConnectBoat", { payload: { key: BoatKey }, error: BoatRejected }),
   Rpc.make("DisconnectBoat"),
+  Rpc.make("PlaceSandboxes", { payload: { before: Schema.NullOr(MachineGroupId) } }),
 )
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);

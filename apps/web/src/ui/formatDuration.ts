@@ -34,6 +34,12 @@ export function formatDuration(milliseconds: number): string {
   return next === undefined || rest === 0 ? whole : `${whole} ${formats[next[0]].format(rest)}`;
 }
 
+export function formatMinutes(milliseconds: number) {
+  const seconds = Math.round(milliseconds / 1000);
+
+  return formatDuration(seconds < 60 ? milliseconds : (seconds - (seconds % 60)) * 1000);
+}
+
 const tenths = new Intl.NumberFormat(undefined, {
   style: "unit",
   unit: "second",

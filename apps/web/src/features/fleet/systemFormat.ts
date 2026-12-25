@@ -76,6 +76,12 @@ function diskSize(bytes: number): Size {
     : { value: oneDecimal.format(bytes / 1000 ** 4), unit: "TB" };
 }
 
+export const describeMemoryShare = (share: number, totalBytes: number) =>
+  formatShare(memorySize(share * totalBytes), memorySize(totalBytes));
+
+export const describeDiskShare = (share: number, totalBytes: number) =>
+  formatShare(diskSize(share * totalBytes), diskSize(totalBytes));
+
 export const formatDiskSize = (bytes: number) => formatSize(diskSize(bytes));
 
 export const describeDiskAmount = (disk: Disk | ShownDisk) =>
