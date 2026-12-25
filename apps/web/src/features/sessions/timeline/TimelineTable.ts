@@ -18,6 +18,7 @@ import {
   rowSummary,
 } from "./timelineLabels.ts";
 import { columns, lane, timeAxis } from "./timelineLanes.ts";
+import { shortenWaits } from "./timeScale.ts";
 
 import type { PromptSteps } from "@fleetfrog/protocol/domain/history";
 
@@ -44,6 +45,17 @@ export function promptLength([{ end }]: PromptSteps["runs"]) {
   return end === 0 ? null : end;
 }
 
+export const promptScale = Function.memoize(({ runs }: PromptSteps) => {
+  const length = promptLength(runs);
+
+  return length === null
+    ? null
+    : shortenWaits(
+        runs.flatMap((run) => [run, ...run.steps]),
+        length,
+      );
+});
+
 interface RowState {
   readonly current: boolean;
   readonly tabStop: boolean;
@@ -62,9 +74,10 @@ export function timelineTable<M>({
   const drawRow = (
     h: Html.H<M>,
     row: TimelineRow,
-    { runs }: PromptSteps,
+    steps: PromptSteps,
     { current, tabStop, open }: RowState,
   ) => {
+    const { runs } = steps;
     const { key, level, item } = row;
     const duration = durationOf(row);
     const cost = costOf(row);
@@ -151,7 +164,7 @@ export function timelineTable<M>({
           .class("max-xs:col-span-full")
           .children(
             h.span.class("sr-only").children(describeStart(row)),
-            lane(h, [row], { length: promptLength(runs), color: rowColors[item.kind].bar }),
+            lane(h, [row], { scale: promptScale(steps), color: rowColors[item.kind].bar }),
           ),
         h.td
           .attr("role", "cell")
@@ -191,7 +204,7 @@ export function timelineTable<M>({
       readonly stateOf: (key: string) => RowState;
     },
   ) => {
-    const length = promptLength(steps.runs);
+    const scale = promptScale(steps);
 
     return h.table
       .attr("role", "table")
@@ -219,7 +232,7 @@ export function timelineTable<M>({
                   .attrs({ role: "columnheader", scope: "col" })
                   .children(
                     h.span.class("sr-only").children("Start"),
-                    length !== null && timeAxis(h, elapsedTicks(length), length),
+                    scale !== null && timeAxis(h, elapsedTicks(scale), scale),
                   ),
                 heading(h, "Time", "text-end"),
                 heading(h, "Cost", "text-end"),

@@ -20,7 +20,8 @@ export function lockoutReason(
     {
       method: "provider",
       on: settings.provider,
-      usable: self.oidc !== null,
+      usable:
+        self.oidc !== null && settings.signedInSinceProviderChange?.includes(self.id) === true,
       fix: `sign in through ${providerName} once`,
     },
     {

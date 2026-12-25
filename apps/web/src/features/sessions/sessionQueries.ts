@@ -21,7 +21,6 @@ import {
   SessionOutline,
   StartedTotals,
   isLongEnoughToSearch,
-  windowSize,
 } from "@fleetfrog/protocol/domain/history";
 
 import type { RpcClientError } from "effect/rpc";
@@ -299,26 +298,26 @@ export class FindInSession extends Query.Service<FindInSession>()("Sessions/find
   );
 }
 
-const EventWindow = Schema.Struct({ ...EventBody.fields, offset: ordinal });
+const EventWindow = Schema.Struct({ ...EventBody.fields, offset: ordinal, size: Count });
 
 export class ReadEvent extends Query.InfiniteService<ReadEvent>()("Sessions/event", {
   ...options,
   staleTime: "Infinity",
-  args: { ...session, ordinal, start: ordinal },
+  args: { ...session, ordinal, start: ordinal, size: Count },
   page: EventWindow,
   items: (page) => [page],
   key: ({ offset }) => String(offset),
   cursor: ordinal,
-  next: ({ offset, length }) =>
-    offset + windowSize < length ? Option.some(offset + windowSize) : Option.none(),
+  next: ({ offset, size, length }) =>
+    offset + size < length ? Option.some(offset + size) : Option.none(),
 }) {
   static readonly layer = this.toLayer(
-    stayRefused(({ owner, session: id, ordinal: event, start }, cursor) => {
+    stayRefused(({ owner, session: id, ordinal: event, start, size }, cursor) => {
       const offset = Option.getOrElse(cursor, () => start);
 
-      return read(owner, (client) => client("Event", { session: id, ordinal: event, offset })).pipe(
-        Effect.map((window) => ({ ...window, offset })),
-      );
+      return read(owner, (client) =>
+        client("Event", { session: id, ordinal: event, offset, size }),
+      ).pipe(Effect.map((window) => ({ ...window, offset, size })));
     }),
   );
 }

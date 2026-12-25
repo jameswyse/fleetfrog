@@ -174,12 +174,6 @@ export const AuditLogFilters = Html.component({
                 h.p.class(menuLegend).children("Person"),
                 h.p.class("px-3 py-2 text-sm text-ink-muted").children(listed.message),
               ),
-          checkFacet(h, {
-            legend: "Machine",
-            options: facetOptions(null, machineNames.keys(), (id) => machineNames.get(id) ?? id),
-            active: machines,
-            onChange: (next) => filter({ machines: next }),
-          }),
           searchFacet(h, {
             noun: "repository",
             legend: "Repository",
@@ -192,6 +186,12 @@ export const AuditLogFilters = Html.component({
             find,
             onFind: (next) => Message.FoundRepository({ find: next }),
             onChange: (next) => filter({ repositories: next }),
+          }),
+          checkFacet(h, {
+            legend: "Machine",
+            options: facetOptions(null, machineNames.keys(), (id) => machineNames.get(id) ?? id),
+            active: machines,
+            onChange: (next) => filter({ machines: next }),
           }),
         ],
       });

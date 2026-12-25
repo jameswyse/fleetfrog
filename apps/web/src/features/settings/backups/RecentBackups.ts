@@ -40,6 +40,14 @@ const Message = UiSchema.TaggedEnum({
   ClosedDialog: {},
 });
 
+function announce({ running, failed }: BackupStatus) {
+  if (running === null) {
+    return failed !== null && "The last backup failed";
+  }
+
+  return running.checking ? "Checking the backup" : "Backing up";
+}
+
 function describeRunning({ sent, checking }: NonNullable<BackupStatus["running"]>) {
   if (checking) {
     return "Checking that the backup can be read back";
@@ -78,8 +86,7 @@ export const RecentBackups = Html.component({
         focusableWhenDisabled: true,
       }).children("Back up now");
 
-      const announced =
-        running === null ? failed !== null && "The last backup failed" : "Backing up";
+      const announced = announce(h.props.status);
 
       return h.div.children(
         h.p.attr("role", "status").class("sr-only").children(announced),

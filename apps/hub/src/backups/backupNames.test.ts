@@ -84,3 +84,24 @@ test("days begin at midnight in the schedule's time zone", () => {
   assert.deepEqual(expiredIn("Australia/Brisbane"), []);
   assert.deepEqual(expiredIn("UTC"), [beforeMidnight]);
 });
+
+test("an unproven backup never takes a good one's place, and goes once it's older than all of them", () => {
+  const names = backupNames("garden", randomUUID());
+
+  const [good, unproven, newest] = [18, 19, 20].map((day) =>
+    names.startedAt(DateTime.makeUnsafe(`2026-12-${day}T03:05:12.250Z`)),
+  );
+
+  assert(good !== undefined && unproven !== undefined && newest !== undefined);
+
+  const expired = (keep: number) =>
+    names.expired(
+      [good, unproven, newest],
+      newest,
+      { keep, keepDaily: 0, keepWeekly: 0, keepMonthly: 0, keepYearly: 0, timeZone: "UTC" },
+      new Set([unproven]),
+    );
+
+  assert.deepEqual(expired(2), []);
+  assert.deepEqual(expired(1), [unproven, good]);
+});

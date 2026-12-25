@@ -38,8 +38,11 @@ mod repository_tests;
 mod scan_pace;
 mod scanner;
 mod service;
+#[cfg(target_os = "macos")]
+mod startup_volume;
 mod store;
 mod t3_code;
+mod tailscale;
 #[cfg(test)]
 mod test_support;
 mod time;

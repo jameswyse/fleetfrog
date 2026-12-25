@@ -10,6 +10,7 @@ import {
   withEarlierClaudeUsage,
   setup,
   header,
+  orchard,
   correction,
   line,
   common,
@@ -391,6 +392,15 @@ test(
       assert.match(JSON.parse(yield* report("machine")), {
         groups: [{ id: machineId, name: machine.label }],
       });
+
+      const inRepository = (remote: string) =>
+        cli("history-usage", "--by", "repository", "--repository", remote, "--from", "2026-06-01");
+
+      assert.match(JSON.parse(yield* report("repository")), { groups: [{ id: orchard }] });
+      assert.match(JSON.parse(yield* inRepository("git@example.test:orchard.git")), {
+        groups: [{ id: orchard }],
+      });
+      assert.match(JSON.parse(yield* inRepository("https://example.test/meadow")), { groups: [] });
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -538,14 +548,14 @@ test(
       const [hyphens, id, starter] = yield* Effect.all(
         [
           refusal("history-search", "--text", "--private phrase"),
-          refusal("read", "--project-id", "private"),
+          refusal("read", "--project", "private"),
           refusal("history-sessions", "--started-by", "private"),
         ],
         { concurrency: 3 },
       );
 
       assert.contains(hyphens, "--text=--draft");
-      assert.contains(id, "project-id: Expected a UUID.");
+      assert.contains(id, "project: Expected a UUID.");
       assert.contains(starter, "started-by: Expected a UUID.");
       assert.notContains(hyphens + id + starter, "private");
     }).pipe(Effect.provide(NodeServices.layer)),

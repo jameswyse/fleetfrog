@@ -3,18 +3,36 @@ import { assert, test } from "ubqtest";
 
 import { isCheckDue } from "./checkBackup.ts";
 
-const now = DateTime.makeUnsafe("2026-12-20T18:00:00Z");
-const checked = { at: DateTime.subtract(now, { days: 5 }), encrypted: false };
+const at = DateTime.makeUnsafe("2026-12-20T18:00:00Z");
 
-test("a backup is checked when the last check is old, or says nothing about this one", () => {
-  assert.equal(isCheckDue(checked, { encrypted: false, at: now }), false);
-  assert.equal(isCheckDue(null, { encrypted: false, at: now }), true);
-  assert.equal(
-    isCheckDue(
-      { ...checked, at: DateTime.subtract(now, { days: 6 }) },
-      { encrypted: false, at: now },
-    ),
-    true,
-  );
-  assert.equal(isCheckDue(checked, { encrypted: true, at: now }), true);
+const now = {
+  at,
+  endpoint: "https://s3.example.test",
+  bucket: "orchard",
+  prefix: "garden/fleetfrog-",
+  recipient: null,
+};
+
+const last = { ...now, at: DateTime.subtract(at, { days: 5 }) };
+
+const run = {
+  key: "garden/fleetfrog-today.tar",
+  startedAt: DateTime.subtract(at, { days: 1 }),
+  endedAt: at,
+  bytes: 1,
+  failure: null,
+  mayHaveUpload: false,
+};
+
+test("a pass counts for six days, for the same bucket, installation and key", () => {
+  assert.equal(isCheckDue(last, now, [run]), false);
+  assert.equal(isCheckDue(null, now, []), true);
+  assert.equal(isCheckDue({ ...last, at: DateTime.subtract(at, { days: 6 }) }, now, []), true);
+  assert.equal(isCheckDue(last, { ...now, bucket: "meadow" }, []), true);
+  assert.equal(isCheckDue(last, { ...now, prefix: "garden/restored-" }, []), true);
+  assert.equal(isCheckDue(last, { ...now, recipient: "age1pq1orchard" }, []), true);
+});
+
+test("a run that failed after the last pass means the next backup is checked", () => {
+  assert.equal(isCheckDue(last, now, [{ ...run, bytes: null }]), true);
 });

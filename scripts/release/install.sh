@@ -50,6 +50,11 @@ main() {
   command -v ssh-keygen >/dev/null 2>&1 ||
     fail "needs ssh-keygen, from OpenSSH, to check the release's signature"
 
+  if [ "$os" = linux ] && [ -n "$pairing_string" ]; then
+    systemctl --user show >/dev/null 2>&1 ||
+      fail "the agent needs a systemd user session on Linux. Sign in directly as the user who owns the repos and try again."
+  fi
+
   mkdir -p "$install_dir"
   # Downloaded beside the installed binary, so moving it into place is a rename. A running agent
   # keeps its old copy, and macOS runs the new one instead of refusing a binary changed in place.

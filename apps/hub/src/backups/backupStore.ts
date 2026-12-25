@@ -1,7 +1,7 @@
 import { Context, DateTime, Effect, Layer, Schema, SubscriptionRef } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { BackupCheck, BackupSettings } from "@fleetfrog/protocol/domain/backup";
+import { BackupSettings } from "@fleetfrog/protocol/domain/backup";
 import { Count } from "@fleetfrog/protocol/domain/count";
 
 import { JsonColumn } from "../persistence/database.ts";
@@ -30,6 +30,15 @@ const BackupRun = Schema.Struct({
   mayHaveUpload: Schema.Boolean,
 });
 export type BackupRun = typeof BackupRun.Type;
+
+const BackupCheck = Schema.Struct({
+  at: Schema.DateTimeUtc,
+  endpoint: Schema.String,
+  bucket: Schema.String,
+  prefix: Schema.String,
+  recipient: Schema.NullOr(Schema.String),
+});
+export type BackupCheck = typeof BackupCheck.Type;
 
 const CheckJson = JsonColumn(BackupCheck);
 const encodeCheck = Schema.encodeSync(CheckJson);
@@ -60,6 +69,9 @@ export class BackupStore extends Context.Service<
     readonly finish: (key: string, bytes: number) => Effect.Effect<void, StorageError>;
     readonly fail: (key: string, reason: string) => Effect.Effect<void, StorageError>;
     readonly forget: (key: string) => Effect.Effect<void, StorageError>;
+    readonly forgetDeleted: (
+      stillStored: ReadonlyArray<string>,
+    ) => Effect.Effect<void, StorageError>;
     readonly lastCheck: Effect.Effect<BackupCheck | null, StorageError>;
     readonly recordCheck: (check: BackupCheck) => Effect.Effect<void, StorageError>;
     readonly uploadCleared: (key: string) => Effect.Effect<void, StorageError>;
@@ -90,7 +102,6 @@ export class BackupStore extends Context.Service<
 
               if (!holdsSameBackups(previous, next)) {
                 yield* sql`delete from backup_runs`;
-                yield* sql`update settings set backup_check_json=null where id=1`;
               }
 
               yield* recordChange(previous);
@@ -113,7 +124,8 @@ export class BackupStore extends Context.Service<
         finish: Effect.fn("BackupStore.finish")(function* (key, bytes) {
           yield* sql`update backup_runs
             set ended_at=clock_timestamp(),bytes=${bytes} where key=${key}`;
-          yield* sql`delete from backup_runs where key<>${key} and not may_have_upload`;
+          yield* sql`delete from backup_runs
+            where key<>${key} and not may_have_upload and bytes is not null`;
         }),
         fail: Effect.fn("BackupStore.fail")(function* (key, reason) {
           yield* sql`update backup_runs set ended_at=clock_timestamp(),failure=${reason}
@@ -121,6 +133,11 @@ export class BackupStore extends Context.Service<
         }),
         forget: Effect.fn("BackupStore.forget")(function* (key) {
           yield* sql`delete from backup_runs where key=${key}`;
+        }),
+        forgetDeleted: Effect.fn("BackupStore.forgetDeleted")(function* (stillStored) {
+          yield* sql`delete from backup_runs
+            where ended_at is not null and not may_have_upload and bytes is null
+              and not key=any(${[...stillStored]})`;
         }),
         lastCheck: sql`select backup_check_json as "check" from settings where id=1`.pipe(
           Effect.flatMap(decodeCheck),

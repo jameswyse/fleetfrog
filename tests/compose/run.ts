@@ -103,6 +103,7 @@ const encrypted = await step(
     assert(first !== undefined && first.endsWith(".tar"));
 
     bucket.write("garden/notes.txt");
+    const checkedBefore = await bucket.lastCheck();
     const key = await bucket.encrypt();
     await bucket.backUpAgain();
     const files = bucket.files();
@@ -112,7 +113,7 @@ const encrypted = await step(
     const file = bucket.read(files.find((name) => name.endsWith(".tar.age")));
     assert(!file.includes("database.dump"));
 
-    assert.equal((await bucket.lastCheck())?.encrypted, true);
+    assert.notDeepEqual(await bucket.lastCheck(), checkedBefore);
 
     return { key, file };
   },
@@ -137,6 +138,9 @@ await step("A backup that couldn't be read back left the older one in place", as
   const older = bucket.files().find((name) => name.endsWith(".tar.age"));
   assert.match(String(await bucket.refuseUnreadableBackup()), /couldn't read the backup back/);
   assert(older !== undefined && bucket.files().includes(older));
+
+  await bucket.backUpAgain();
+  assert.equal(bucket.files().filter((name) => name.includes(".tar")).length, 1);
 });
 
 bucket.remove();

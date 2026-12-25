@@ -110,13 +110,14 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
                 });
               }
 
-              const disable =
-                latest.provider &&
-                (previous?.issuerUrl !== settings.issuerUrl ||
-                  previous.clientId !== settings.clientId ||
-                  !sameSecret(previous.clientSecret, settings.clientSecret) ||
-                  previous.requiredGroup !== settings.requiredGroup ||
-                  previous.adminGroup !== settings.adminGroup);
+              const accessChanged =
+                previous?.issuerUrl !== settings.issuerUrl ||
+                previous.clientId !== settings.clientId ||
+                !sameSecret(previous.clientSecret, settings.clientSecret) ||
+                previous.requiredGroup !== settings.requiredGroup ||
+                previous.adminGroup !== settings.adminGroup;
+
+              const disable = latest.provider && accessChanged;
 
               if (disable) {
                 const self = yield* users
@@ -150,7 +151,12 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
 
               return [
                 disable,
-                { ...latest, oidc: settings, provider: latest.provider && !disable },
+                {
+                  ...latest,
+                  oidc: settings,
+                  provider: latest.provider && !disable,
+                  ...(accessChanged && { signedInSinceProviderChange: [] }),
+                },
               ] as const;
             }),
           );

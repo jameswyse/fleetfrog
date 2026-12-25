@@ -71,6 +71,9 @@ const untilItPasses = Schedule.exponential("1 second").pipe(
 const persistently = <A, R>(effect: Effect.Effect<A, BucketFailure, R>) =>
   Effect.retry(effect, { schedule: untilItPasses, while: ({ passing }) => passing });
 
+export const longestTransfer = (bytes: number) =>
+  Duration.seconds(60 + bytes / slowestBytesPerSecond);
+
 export function partSizeFor(expectedBytes: number) {
   return Math.max(smallestPart, Math.ceil(expectedBytes / partsPlanned));
 }
@@ -191,22 +194,26 @@ export function openBucket(location: BucketLocation) {
       ),
     ).pipe(Stream.runCollect);
 
-  const download = (key: string) =>
-    execute({ method: "GET", key }).pipe(
-      Effect.flatMap((response) =>
-        response.status === 200
-          ? Effect.succeed(response.stream)
-          : Effect.flatMap(answerOf(response), (answer) =>
-              Effect.fail(refused({ status: response.status, code: errorCode(answer) }, address)),
-            ),
-      ),
-      Stream.unwrap,
-      Stream.catchTag("HttpClientError", (error) => Stream.fail(unreachable(error, address))),
-      Stream.timeoutOrElse({
-        duration: "1 minute",
-        orElse: () => Stream.fail(tooSlow(address)),
-      }),
-    );
+  const download = Effect.fn("Bucket.download")(
+    function* (key: string) {
+      const response = yield* execute({ method: "GET", key });
+
+      if (response.status !== 200) {
+        const code = errorCode(yield* answerOf(response));
+
+        return yield* refused({ status: response.status, code }, address);
+      }
+
+      return response.stream.pipe(
+        Stream.catchTag("HttpClientError", (error) => Stream.fail(unreachable(error, address))),
+        Stream.timeoutOrElse({
+          duration: "1 minute",
+          orElse: () => Stream.fail(tooSlow(address)),
+        }),
+      );
+    },
+    Effect.catchTag("HttpClientError", (error) => Effect.fail(unreachable(error, address))),
+  );
 
   const remove = (key: string) => call({ method: "DELETE", key }).pipe(Effect.asVoid);
 
@@ -270,7 +277,7 @@ export function openBucket(location: BucketLocation) {
     readonly onSent: (bytes: number) => Effect.Effect<void>;
   }) {
     const part = new Uint8Array(partSizeFor(expectedBytes));
-    const patience = Duration.seconds(part.byteLength / slowestBytesPerSecond);
+    const patience = longestTransfer(part.byteLength);
     const tags: string[] = [];
     let filled = 0;
     let sent = 0;
@@ -348,7 +355,7 @@ export function openBucket(location: BucketLocation) {
     });
   });
 
-  return { list, download, remove, abandonUploads, check, upload };
+  return { name: location.bucket, list, download, remove, abandonUploads, check, upload };
 }
 
 export type Bucket = ReturnType<typeof openBucket>;

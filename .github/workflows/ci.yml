@@ -21,8 +21,11 @@ jobs:
         vars.USE_BOAT == 'true' &&
         github.repository == 'jameswyse/fleetfrog' &&
         github.run_attempt == '1' &&
-        github.event.pull_request.head.repo.full_name == github.repository &&
-        contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.event.pull_request.user.login) &&
+        (
+          github.event_name == 'workflow_dispatch' ||
+          github.event.pull_request.head.repo.full_name == github.repository &&
+          contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.event.pull_request.user.login)
+        ) &&
         contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.actor) &&
         contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.triggering_actor) &&
         'boat' || 'ubuntu-24.04'
@@ -81,7 +84,7 @@ jobs:
     name: Verify
     needs: [build, checks]
     if: always()
-    runs-on: ubuntu-slim
+    runs-on: *linux
     timeout-minutes: 2
     steps:
       - run: test "${{ needs.build.result }}" = success && test "${{ needs.checks.result }}" = success

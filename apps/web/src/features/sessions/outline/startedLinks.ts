@@ -1,4 +1,4 @@
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 
 import { startedCount } from "../sessionRow.ts";
@@ -6,13 +6,12 @@ import { sessionTitle } from "../sessionsView.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { OpenedFrom } from "../../projects/openedFrom.ts";
 import type { StartedSession } from "./promptDays.ts";
 
 export function startedLinks<M>(
   h: Html.H<M>,
   sessions: ReadonlyArray<StartedSession>,
-  { search }: { readonly search: OpenedFrom & { readonly view?: "timeline" } },
+  { search }: { readonly search: SessionOrigin & { readonly view?: "timeline" } },
 ) {
   return sessions.map((item) => {
     const { session, tool, started } = item;

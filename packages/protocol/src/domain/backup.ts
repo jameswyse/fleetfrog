@@ -110,19 +110,13 @@ export type BackupSummary = typeof BackupSummary.Type;
 
 export const BackupFailure = Schema.Struct({ at: Schema.DateTimeUtc, reason: Schema.String });
 
-export const BackupCheck = Schema.Struct({
-  at: Schema.DateTimeUtc,
-  encrypted: Schema.Boolean,
-});
-export type BackupCheck = typeof BackupCheck.Type;
-
 export const BackupStatus = Schema.Struct({
   settings: Schema.NullOr(BackupSummary),
   encrypted: Schema.Boolean,
   running: Schema.NullOr(
     Schema.Struct({ startedAt: Schema.DateTimeUtc, sent: Count, checking: Schema.Boolean }),
   ),
-  checked: Schema.NullOr(BackupCheck),
+  checked: Schema.NullOr(Schema.Struct({ at: Schema.DateTimeUtc })),
   finished: Schema.NullOr(Schema.Struct({ at: Schema.DateTimeUtc, bytes: Count })),
   failed: Schema.NullOr(BackupFailure),
   next: Schema.NullOr(Schema.DateTimeUtc),
