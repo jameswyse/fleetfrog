@@ -2,4 +2,4 @@
 "@fleetfrog/agent": minor
 ---
 
-See new messages in a running session within about 5 seconds while the dashboard is on screen, instead of up to 15. A slow computer or connection can take longer.
+See new messages in a running session sooner. While the dashboard is on screen, machines send them to the hub about every 5 seconds instead of every 15.
