@@ -1,5 +1,45 @@
 # @fleetfrog/web
 
+## 1.2.0
+
+### Minor Changes
+
+- Fleet shows whether a machine is online with a dot on its picture, and session lists show each session's providers beside its title and a picture of its machine. The **Status** and **Provider** columns are off to make room: turn them on in the **View** menu. ([#361](https://github.com/jameswyse/fleetfrog/pull/361))
+- Find your way around long sessions: prompts are grouped by day, messages from other agents are folded, and the sessions a prompt started are listed under it. ([#343](https://github.com/jameswyse/fleetfrog/pull/343))
+- The lists beside an open machine or project now look like the first column of Fleet and Projects, and follow the row height you chose there. The small gauges beside each machine are gone. ([#349](https://github.com/jameswyse/fleetfrog/pull/349))
+- Update your agents from the header: when some are out of date, the status menu has a button that updates them. An agent older than the hub is now called "Agent out of date" everywhere. ([#328](https://github.com/jameswyse/fleetfrog/pull/328))
+- Open saved web pages in the Library and in chats, with a button to read their source. Scripts are off until you enable them, and never run in chats. If your proxy has its own sign-in page, let everything under `/library-pages` through without it. ([#339](https://github.com/jameswyse/fleetfrog/pull/339))
+- See pull requests from all of your GitHub organisations. **Settings › GitHub** lists each owner of your repos that the hub can't read yet, with a link that creates a token for it. If GitHub stops accepting one token, the others keep working and a notice names the owner. Your existing connection keeps working. ([#330](https://github.com/jameswyse/fleetfrog/pull/330))
+- Find your way around Settings: its pages are in groups, with a search box, and your profile is among them. If the last backup failed, the list says so. Actions that are still running have moved to a tab in the audit log, and its filters to a **Filter** menu. ([#347](https://github.com/jameswyse/fleetfrog/pull/347))
+- Show the other providers a session's nested sessions used, beside its own. ([#337](https://github.com/jameswyse/fleetfrog/pull/337))
+- Settings pages and machine settings use the tinted headings from Fleet, show warnings and failures more clearly, and say less. Replacing the Boat key and changing the backup bucket now open from a button. ([#354](https://github.com/jameswyse/fleetfrog/pull/354))
+- Project records, problems and the Library usually update within two seconds when an agent, or another of your devices, changes them. Settings › Clients updates when a client signs in or out. ([#345](https://github.com/jameswyse/fleetfrog/pull/345))
+- See CPU, memory, network speed and temperature change every two seconds on Fleet and a machine's page. Figures that stop arriving are marked. Update each machine's agent to get live readings. ([#342](https://github.com/jameswyse/fleetfrog/pull/342))
+- See more about your Boat sandboxes on Fleet. **Cloud sandboxes** is now a group like your machine groups, with each sandbox's CPU, memory and disk use, when it stops, and what it costs. Sandboxes that ended in the last 24 hours stay listed, with how long they ran and the most CPU and memory they used. Filter to the group, or move it among your own groups in **Manage groups**. ([#341](https://github.com/jameswyse/fleetfrog/pull/341))
+- Ignore a GitHub organisation you don't want to connect in Settings › GitHub, so FleetFrog stops asking for a token for it. ([#363](https://github.com/jameswyse/fleetfrog/pull/363))
+- A dashboard left in a background tab, or on a laptop you've closed, no longer makes your machines check Git more often or the hub keep reading GitHub. They speed up again when you come back to it. After you upgrade, reload any dashboard you left open, so that the hub can tell when you're looking at it. ([#333](https://github.com/jameswyse/fleetfrog/pull/333))
+- The session lists, an open session, Usage and your limits update a few seconds after an agent does something, instead of every 30 seconds or every minute. ([#350](https://github.com/jameswyse/fleetfrog/pull/350))
+- Give each group on Fleet and Projects, and each day on Sessions, a tinted heading joined to its rows. ([#336](https://github.com/jameswyse/fleetfrog/pull/336))
+- New accounts start with a more useful view of each page. Fleet shows network speed and temperature and hides empty groups, Projects leaves out services, the Library shows a grid, Sessions is compact with each session's duration and working time, and Usage shows every token column. Views you've changed stay as they are, and Reset view gives you the new ones. ([#369](https://github.com/jameswyse/fleetfrog/pull/369))
+- See a machine's network speed and CPU temperature on its Overview, now and over the last hour, day or week. Coding agents get the latest figures too. Update each machine's agent to start collecting them. ([#332](https://github.com/jameswyse/fleetfrog/pull/332))
+- Show network speed and CPU temperature on Fleet: turn on their columns in the **View** menu. ([#349](https://github.com/jameswyse/fleetfrog/pull/349))
+
+### Patch Changes
+
+- Use the tinted headings on Repos, the Library, Usage, and each project's and machine's page, so lists and tables stand apart from what surrounds them. ([#352](https://github.com/jameswyse/fleetfrog/pull/352))
+- Name the GitHub interval in Settings after when it applies, and stop saying a cancelled clone failed. ([#364](https://github.com/jameswyse/fleetfrog/pull/364))
+- Keep the numbers beside long lists of prompts on one line. ([#335](https://github.com/jameswyse/fleetfrog/pull/335))
+- Keep the controls and search boxes you reach from the keyboard clear of the header on Fleet, Projects, Sessions, Library, Usage, and a project's or machine's page. Stop Sessions scrolling sideways on a small screen with large text. ([#346](https://github.com/jameswyse/fleetfrog/pull/346))
+- Stop Usage scrolling sideways on a small screen with large text. ([#357](https://github.com/jameswyse/fleetfrog/pull/357))
+- Show the result of an action, such as Copy SSH command or Fetch, in the corner instead of moving the page. ([#356](https://github.com/jameswyse/fleetfrog/pull/356))
+- Show a Raspberry Pi's model in Fleet instead of the name of its processor. ([#365](https://github.com/jameswyse/fleetfrog/pull/365))
+- Show the result of changing a client or creating a token in the corner of Settings instead of moving the page. ([#362](https://github.com/jameswyse/fleetfrog/pull/362))
+- Make your prompts easier to find in a session: each one has a tinted heading. ([#358](https://github.com/jameswyse/fleetfrog/pull/358))
+- The Library list shows a result only when it's about the item's latest version, so it matches what you see when you open the item. ([#368](https://github.com/jameswyse/fleetfrog/pull/368))
+- Show how many open pull requests the hub knows about in Settings › GitHub, with a link to them. ([#334](https://github.com/jameswyse/fleetfrog/pull/334))
+- All the text in the dashboard now grows when you enlarge it, and every page, menu and dialog fits the screen at 200%, on phones and computers. ([#367](https://github.com/jameswyse/fleetfrog/pull/367))
+- Name the root disk Root in a machine's disks, and show where each disk is mounted. ([#356](https://github.com/jameswyse/fleetfrog/pull/356))
+
 ## 1.1.0
 
 ### Minor Changes
