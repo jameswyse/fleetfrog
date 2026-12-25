@@ -192,7 +192,7 @@ fn parse_pools(output: &str) -> Vec<Pool> {
             Some(Pool {
                 name,
                 space: Space {
-                    total_bytes: used + free_bytes,
+                    total_bytes: used.saturating_add(free_bytes),
                     free_bytes,
                 },
             })
