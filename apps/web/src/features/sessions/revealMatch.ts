@@ -23,8 +23,9 @@ export const revealMatch = Mount.make(
             const marks = Array.from(body.querySelectorAll("mark"));
             let found: Element | undefined;
 
-            for (const mark of marks) {
-              const isCurrent = wanted && mark.dataset["match"] === String(current);
+            for (const [position, mark] of marks.entries()) {
+              const match = mark.dataset["match"] ?? String(position);
+              const isCurrent = wanted && match === String(current);
               mark.toggleAttribute("data-current", isCurrent);
               found ??= isCurrent ? mark : undefined;
             }

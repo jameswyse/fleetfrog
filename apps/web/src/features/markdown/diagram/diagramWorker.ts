@@ -5,7 +5,7 @@ initialize({
   secure: ["theme", "themeVariables", "themeCSS", "darkMode", "fontFamily"],
   fontFamily: "ui-sans-serif, system-ui, sans-serif",
   output: { cssVariables: false },
-  limits: { maxOutputLength: 1_000_000 },
+  limits: { maxOutputLength: 250_000 },
 });
 
 const schemes = {

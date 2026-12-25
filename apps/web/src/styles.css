@@ -802,6 +802,11 @@ body:has([data-loading="pane"]):not(:has([data-loading="page"])) .page-loader {
       padding: 0;
     }
 
+    [data-printed-document] pre {
+      overflow-wrap: anywhere;
+      white-space: pre-wrap;
+    }
+
     details::details-content {
       content-visibility: visible;
       block-size: auto;
