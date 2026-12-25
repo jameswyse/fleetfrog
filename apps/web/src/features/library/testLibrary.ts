@@ -177,10 +177,11 @@ function matchedBy(item: LibraryListing, text: string | undefined): LibraryListi
   return line === undefined ? null : { ...item, match: { path: item.lead.path, line } };
 }
 
-const rankOf = (item: LibraryListing) => (item.match === undefined ? "0" : "1");
+const longerThanAnyTime = 1e14;
 
 const order = {
-  saved: (item: LibraryListing) => Date.parse(item.savedAt),
+  saved: ({ match, savedAt }: LibraryListing) =>
+    (match === undefined ? longerThanAnyTime : 0) + Date.parse(savedAt),
   title: (item: LibraryListing) => item.title,
   size: (item: LibraryListing) => item.size,
   files: (item: LibraryListing) => item.files,
@@ -261,12 +262,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const matching = (
     filter: Pick<
       LibraryRead["Neighbours"],
-      "text" | "from" | "to" | "projects" | "machines" | "kinds" | "sort" | "archived" | "arrange"
+      "text" | "from" | "to" | "projects" | "machines" | "kinds" | "sort" | "archived"
     >,
   ) =>
     Effect.map(Effect.all([Ref.get(items), Ref.get(trashed), Ref.get(archives)]), (state) => {
       const [all, targets, archived] = state;
-      const { text, from, to, projects, machines, kinds, sort, arrange } = filter;
+      const { text, from, to, projects, machines, kinds, sort } = filter;
       const machineOf = (item: LibraryListing) => item.source?.machine ?? null;
       const key = order[sort.by];
 
@@ -287,10 +288,6 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             (kinds === undefined || kinds.includes(item.kind)),
         )
         .toSorted((left, right) => {
-          if (arrange === "match" && rankOf(left) !== rankOf(right)) {
-            return rankOf(left) < rankOf(right) ? -1 : 1;
-          }
-
           const [a, b] = [key(left), key(right)];
           const ascending = a < b ? -1 : a > b ? 1 : left.item.localeCompare(right.item);
 
@@ -321,11 +318,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         next:
           last === undefined || start + pageSize >= found.length
             ? null
-            : {
-                ...(filter.arrange && { rank: rankOf(last) }),
-                key: order[filter.sort.by](last),
-                item: last.item,
-              },
+            : { key: order[filter.sort.by](last), item: last.item },
       };
     }),
     LibraryCounts: ({ text, from, to, archived }) =>

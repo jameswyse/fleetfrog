@@ -15,7 +15,7 @@ export const foundTitle = <M>(h: Html.H<M>, { title }: LibraryListing, typed: st
 export const matchId = ({ item }: LibraryListing) => "match-" + item;
 
 export function matchNote<M>(h: Html.H<M>, item: LibraryListing, typed: string) {
-  if (item.match === undefined || typed === "") {
+  if (item.match === undefined) {
     return false;
   }
 

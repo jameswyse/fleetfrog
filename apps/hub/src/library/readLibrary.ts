@@ -56,7 +56,6 @@ const decodeRows = Schema.decodeUnknownEffect(
       excerpt: Schema.NullOr(Schema.String),
       listing: Schema.Record(Schema.String, Schema.Unknown),
       archived: Schema.NullOr(LibraryArchived),
-      rank: Schema.String,
       match: Schema.NullOr(FoundFile),
     }),
   ),
@@ -157,10 +156,61 @@ const matching = Effect.fnUntraced(function* (reader: LibraryReader, filter: Lib
     }`;
 });
 
-function sortKey(sql: SqlClient.SqlClient, { by }: LibrarySort) {
-  switch (by) {
-    case "saved":
-      return { value: sql`(extract(epoch from v.saved_at)*1000)::bigint`, type: sql`bigint` };
+const confirmedSaves = (sql: SqlClient.SqlClient, reader: LibraryReader) =>
+  sql`select c.save_id from (${aboutItem(sql, reader, "result")}) c where c.confirmed`;
+
+const inSearchedVersion = (
+  sql: SqlClient.SqlClient,
+  reader: LibraryReader,
+  { confirmed }: LibraryFilter,
+) => (confirmed ? sql`f.save_id in (${confirmedSaves(sql, reader)})` : sql`f.save_id=v.save_id`);
+
+const oftenMentioned = 3;
+
+function closeness(sql: SqlClient.SqlClient, text: string, inVersion: Statement.Fragment) {
+  const phrase = phrasePattern(text);
+  const often = phrase.repeat(oftenMentioned);
+  const title = sql`i.title collate pg_c_utf8`;
+
+  const everyWord = (column: Statement.Fragment) =>
+    sql.and(searchWords(text).map((word) => hasPhrase(sql, column, word)));
+
+  const inFile = (found: Statement.Fragment) =>
+    sql`exists (select 1 from library_files f where ${inVersion} and ${found})`;
+
+  const inFiles =
+    text.length < shortestTextSearch
+      ? sql``
+      : sql`when ${inFile(everyWord(sql`f.path`))} then 3
+        when ${inFile(sql`${searchedText(sql)} collate pg_c_utf8 ilike ${often}`)} then 2
+        when ${inFile(hasPhrase(sql, searchedText(sql), text))} then 1`;
+
+  return sql`case when ${title} ilike ${phrase.slice(1, -1)} then 6
+    when ${title} ilike ${phrase} then 5
+    when ${everyWord(sql`i.title`)} then 4 ${inFiles} else 0 end`;
+}
+
+const longerThanAnyTime = 1e14;
+
+function sortKey(
+  sql: SqlClient.SqlClient,
+  reader: LibraryReader,
+  { sort, ...filter }: LibraryFilter & { readonly sort: LibrarySort },
+) {
+  switch (sort.by) {
+    case "saved": {
+      const saved = sql`(extract(epoch from v.saved_at)*1000)::bigint`;
+      const type = sql`bigint`;
+
+      if (filter.text === undefined || !sort.descending) {
+        return { value: saved, type };
+      }
+
+      const rank = closeness(sql, filter.text, inSearchedVersion(sql, reader, filter));
+
+      return { value: sql`((${rank})*${longerThanAnyTime}::bigint+${saved})`, type };
+    }
+
     case "title":
       return { value: sql`lower(i.title)`, type: sql`text` };
     case "size":
@@ -169,61 +219,16 @@ function sortKey(sql: SqlClient.SqlClient, { by }: LibrarySort) {
       return { value: sql`t.files`, type: sql`integer` };
 
     default: {
-      const _exhaustive: never = by;
+      const _exhaustive: never = sort.by;
 
       return _exhaustive;
     }
   }
 }
 
-const oftenMentioned = 3;
+function matchedFile(sql: SqlClient.SqlClient, reader: LibraryReader, filter: LibraryFilter) {
+  const { text } = filter;
 
-function matchRank(sql: SqlClient.SqlClient, text: string) {
-  const phrase = phrasePattern(text);
-  const often = phrase.repeat(oftenMentioned);
-  const title = sql`i.title collate pg_c_utf8`;
-  const inTitle = searchWords(text).map((word) => hasPhrase(sql, sql`i.title`, word));
-
-  const inFiles =
-    text.length < shortestTextSearch
-      ? sql``
-      : sql`when ${inSomeFile(sql, hasPhrase(sql, sql`f.path`, text))} then '3'
-        when ${inSomeFile(sql, sql`${searchedText(sql)} collate pg_c_utf8 ilike ${often}`)} then '4'
-        when ${inSomeFile(sql, hasPhrase(sql, searchedText(sql), text))} then '5'`;
-
-  return sql`case when ${title} ilike ${phrase.slice(1, -1)} then '0'
-    when ${title} ilike ${phrase} then '1'
-    when ${sql.and(inTitle)} then '2' ${inFiles} else '6' end`;
-}
-
-function ordering(
-  sql: SqlClient.SqlClient,
-  { text, sort, arrange }: Pick<LibraryRead["Items"], "text" | "sort" | "arrange">,
-) {
-  const key = sortKey(sql, sort);
-  const [forwards, backwards] = sort.descending ? [sql`desc`, sql`asc`] : [sql`asc`, sql`desc`];
-  const [later, earlier] = sort.descending ? [sql`<`, sql`>`] : [sql`>`, sql`<`];
-
-  const beside = (
-    place: { rank: Statement.Fragment; key: Statement.Fragment; item: Statement.Fragment },
-    ranked: Statement.Fragment,
-    keyed: Statement.Fragment,
-  ) =>
-    sql`(f.rank${ranked}${place.rank} or (f.rank=${place.rank}
-      and (f.key,f.id)${keyed}(${place.key},${place.item})))`;
-
-  return {
-    columns: sql`(${arrange === undefined ? sql`''` : matchRank(sql, text ?? "")}) collate "C" as rank,
-      ${key.value} as key`,
-    keyType: key.type,
-    after: (place: Parameters<typeof beside>[0]) => beside(place, sql`>`, later),
-    before: (place: Parameters<typeof beside>[0]) => beside(place, sql`<`, earlier),
-    forwards: sql`f.rank,f.key ${forwards},f.id ${forwards}`,
-    backwards: sql`f.rank desc,f.key ${backwards},f.id ${backwards}`,
-  };
-}
-
-function matchedFile(sql: SqlClient.SqlClient, text: string | undefined) {
   if (text === undefined || text.length < shortestTextSearch) {
     return sql`select null::json as match`;
   }
@@ -236,8 +241,8 @@ function matchedFile(sql: SqlClient.SqlClient, text: string | undefined) {
       'offset',case when ${inText} then ${found.offset} end,'snippet',${found.snippet}) as match
     from library_files f,unnest(${terms}::text[],${terms.map(phrasePattern)}::text[])
       with ordinality t(term,pattern,place)
-    where f.save_id=v.save_id and (${inText} or f.path collate pg_c_utf8 ilike t.pattern)
-    order by t.place,${inText} desc,f.position<>v.lead,f.position limit 1`;
+    where ${inSearchedVersion(sql, reader, filter)} and (${inText} or f.path collate pg_c_utf8 ilike t.pattern)
+    order by t.place,(${inText}) is not true,f.position<>v.lead,f.position limit 1`;
 }
 
 function describeVersion(sql: SqlClient.SqlClient, source: Statement.Fragment) {
@@ -266,23 +271,19 @@ const countArchived = Effect.fnUntraced(function* (reader: LibraryReader, filter
 export const readItems = Effect.fn("Library.items")(function* (input: LibraryRead["Items"]) {
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
-  const { after, sort, text, arrange, limit = itemsPerPage } = input;
-  const order = ordering(sql, input);
-
-  const place = after && {
-    rank: sql`${after.rank ?? ""}`,
-    key: sql`${after.key}::${order.keyType}`,
-    item: sql`${after.item}::uuid`,
-  };
+  const { after, sort, text, limit = itemsPerPage } = input;
+  const key = sortKey(sql, reader, input);
+  const direction = sort.descending ? sql`desc` : sql`asc`;
+  const beyond = sort.descending ? sql`<` : sql`>`;
 
   const found = yield* sql`with found as materialized (
-      select i.id,v.save_id,${order.columns} ${yield* matching(reader, input)}
+      select i.id,v.save_id,${key.value} as key ${yield* matching(reader, input)}
     ), page as (
-      select * from found f ${place ? sql`where ${order.after(place)}` : sql``}
-      order by ${order.forwards} limit ${limit + 1}
+      select * from found f
+      ${after ? sql`where (f.key,f.id)${beyond}(${after.key}::${key.type},${after.item}::uuid)` : sql``}
+      order by f.key ${direction},f.id ${direction} limit ${limit + 1}
     )
-    select f.rank,
-      case when ${sort.by === "title"} then to_json(f.key) else to_json(f.key::text::float8) end as key,
+    select case when ${sort.by === "title"} then to_json(f.key) else to_json(f.key::text::float8) end as key,
       i.id as item,json_build_object('path',l.path,'size',l.size) as lead,
       left(l.body,${excerptLength}) as excerpt,
       json_build_object('item',i.id,'title',i.title,'project',i.project_id,
@@ -298,8 +299,10 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
       ${describeArchived(sql, reader)} as archived,m.match
     from page f join library_items i using(id) join library_versions v using(save_id)
     ${versionTotals(sql)} join library_files l on l.save_id=v.save_id and l.position=v.lead
-    left join lateral (${matchedFile(sql, text)}) m on true
-    order by ${order.forwards}`.pipe(Effect.flatMap(decodeRows), (rows) => search(text, rows));
+    left join lateral (${matchedFile(sql, reader, input)}) m on true
+    order by f.key ${direction},f.id ${direction}`.pipe(Effect.flatMap(decodeRows), (rows) =>
+    search(text, rows),
+  );
 
   const rows = found.slice(0, limit);
   const last = rows.at(-1);
@@ -324,10 +327,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
         ...(match && { match: { path: match.path, line: matchingLine(match) } }),
       };
     }),
-    next:
-      last && found.length > limit
-        ? { ...(arrange && { rank: last.rank }), key: last.key, item: last.item }
-        : null,
+    next: last && found.length > limit ? { key: last.key, item: last.item } : null,
   });
 }, transaction);
 
@@ -349,9 +349,10 @@ export const readNeighbours = Effect.fn("Library.neighbours")(function* (
 ) {
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
-  const { item } = input;
-  const order = ordering(sql, input);
-  const here = { rank: sql`h.rank`, key: sql`h.key`, item: sql`${item}::uuid` };
+  const { item, sort } = input;
+  const key = sortKey(sql, reader, input).value;
+  const [forwards, backwards] = sort.descending ? [sql`desc`, sql`asc`] : [sql`asc`, sql`desc`];
+  const [later, earlier] = sort.descending ? [sql`<`, sql`>`] : [sql`>`, sql`<`];
 
   const [current] = yield* sql`select 1 from library_items i
     where ${openItems(sql, reader)} and i.trashed_at is null and i.id=${item}`;
@@ -361,17 +362,17 @@ export const readNeighbours = Effect.fn("Library.neighbours")(function* (
   }
 
   const [neighbours] = yield* sql`with here as (
-      select ${order.columns} ${latestVersions(sql, reader)} and i.id=${item}
-    ), found as materialized (select i.id,${order.columns} ${yield* matching(reader, input)})
+      select ${key} as key ${latestVersions(sql, reader)} and i.id=${item}
+    ), found as materialized (select i.id,${key} as key ${yield* matching(reader, input)})
     select
-      (select f.id from found f,here h where ${order.before(here)}
-        order by ${order.backwards} limit 1) as previous,
-      (select f.id from found f,here h where ${order.after(here)}
-        order by ${order.forwards} limit 1) as next,
+      (select f.id from found f,here h where (f.key,f.id)${earlier}(h.key,${item}::uuid)
+        order by f.key ${backwards},f.id ${backwards} limit 1) as previous,
+      (select f.id from found f,here h where (f.key,f.id)${later}(h.key,${item}::uuid)
+        order by f.key ${forwards},f.id ${forwards} limit 1) as next,
       (select count(*)::integer from found) as total,
       case when exists (select 1 from found where id=${item}) then
         (select 1+count(*)::integer from found f,here h
-          where ${order.before(here)}) end as position`.pipe(
+          where (f.key,f.id)${earlier}(h.key,${item}::uuid)) end as position`.pipe(
     Effect.flatMap(decodeNeighbours),
     (rows) => search(input.text, rows),
   );

@@ -143,7 +143,13 @@ test(
       const reversed = yield* saveAs("Grass for the heron", { "a.md": "Seeds" });
       const file = yield* saveAs("Drawings", { "a.md": "Plans", "heron grass.svg": "<svg/>" });
 
+      const nearly = yield* saveAs("Sketches", {
+        "a.md": "Plans",
+        "grass-for-heron.svg": "<svg/>",
+      });
+
       const often = yield* saveAs("Pond", {
+        "heron.png": "",
         "a.md": "Heron grass\n\nHeron grass\n\nHeron grass",
       });
 
@@ -155,7 +161,7 @@ test(
       const scattered = yield* saveAs("Paths", { "a.md": "The heron stands\nbeside the grass" });
       yield* saveAs("Only one word", { "a.md": "A heron" });
 
-      const read = { text: "heron grass", sort: newest, arrange: "match" } as const;
+      const read = { text: "heron grass", sort: newest } as const;
       const found = yield* dashboard("LibraryItems", read);
 
       assert.deepEqual(
@@ -164,6 +170,7 @@ test(
           { item: exact, match: undefined },
           { item: titled, match: undefined },
           { item: reversed, match: undefined },
+          { item: nearly, match: { path: "grass-for-heron.svg", line: null } },
           { item: file, match: { path: "heron grass.svg", line: null } },
           { item: often, match: { path: "a.md", line: "Heron grass" } },
           { item: page, match: { path: "a.html", line: "Cut the HERON grass & reeds" } },
@@ -197,10 +204,14 @@ test(
 
       assert.equal(after, undefined);
 
-      const newestFirst = yield* dashboard("LibraryItems", { text: read.text, sort: newest });
+      const byTitle = yield* dashboard("LibraryItems", {
+        text: read.text,
+        sort: { by: "title", descending: false },
+      });
+
       assert.deepEqual(
-        newestFirst.items.map(({ item }) => item),
-        [scattered, page, often, file, reversed, titled, exact],
+        byTitle.items.map(({ item }) => item),
+        [page, titled, file, reversed, exact, scattered, often, nearly],
       );
     }),
   ),
@@ -417,7 +428,7 @@ test(
 
       const addVersion = (expectedVersion: number) =>
         save(
-          { "cover.pdf": "cover" },
+          { "cover.pdf": "cover", "notes.md": "No clearance left" },
           { kind: "document", to: { _tag: "Version", item, expectedVersion } },
         );
 
@@ -470,6 +481,10 @@ test(
         assert.deepEqual(yield* find(filter), both);
       }
 
+      const measured = { sort: newest, confirmed: true, text: "clearance" } as const;
+      assert.match(yield* client("LibraryItems", measured), {
+        items: [{ match: { path: "notes.md", line: "0.4 mm of clearance" } }],
+      });
       assert.deepEqual(yield* find({ text: "cover.pdf" }), []);
       assert.deepEqual(yield* find({ text: "even better" }), []);
       assert.deepEqual(yield* find({ kinds: ["document"] }), []);

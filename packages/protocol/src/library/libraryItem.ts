@@ -44,35 +44,14 @@ export const LibrarySort = Schema.Struct({
 });
 export type LibrarySort = typeof LibrarySort.Type;
 
-export const LibraryArrangement = Schema.Literals(["match"]);
-export type LibraryArrangement = typeof LibraryArrangement.Type;
-
-const arranged = { arrange: Schema.optionalKey(LibraryArrangement) };
-
 export const LibraryCursor = Schema.Struct({
-  rank: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(longestTitle))),
   key: Schema.Union([Schema.String.check(Schema.isMaxLength(longestTitle)), Count]),
   item: Id,
 });
 
-interface Ordered {
-  readonly text?: string;
-  readonly sort: LibrarySort;
-  readonly arrange?: LibraryArrangement;
-  readonly after?: typeof LibraryCursor.Type;
-}
-
-const continuesOrder = Schema.makeFilter(
-  ({ sort, arrange, after }: Ordered) =>
-    after === undefined ||
-    (Predicate.isString(after.key) === (sort.by === "title") &&
-      (after.rank === undefined) === (arrange === undefined)),
-);
-
-const matchesText = Schema.makeFilter(
-  (wanted: Pick<Ordered, "text" | "arrange">) =>
-    wanted.arrange !== "match" || wanted.text !== undefined,
-  { expected: "text to match" },
+const continuesSort = Schema.makeFilter(
+  ({ sort, after }: { sort: LibrarySort; after?: typeof LibraryCursor.Type }) =>
+    after === undefined || Predicate.isString(after.key) === (sort.by === "title"),
 );
 
 export const itemsPerPage = 60;
@@ -81,12 +60,11 @@ export const LibraryRead = {
   Items: Schema.Struct({
     ...LibraryFilter.fields,
     sort: LibrarySort,
-    ...arranged,
     after: Schema.optionalKey(LibraryCursor),
     limit: Schema.optionalKey(
       Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: itemsPerPage })),
     ),
-  }).check(continuesOrder, matchesText),
+  }).check(continuesSort),
   Counts: Schema.Struct(found),
   Item: Schema.Struct({ item: Id, version: Schema.optionalKey(Version) }),
   File: Schema.Struct({
@@ -95,12 +73,7 @@ export const LibraryRead = {
     path: FilePath,
     offset: Schema.optionalKey(Count),
   }),
-  Neighbours: Schema.Struct({
-    ...LibraryFilter.fields,
-    sort: LibrarySort,
-    ...arranged,
-    item: Id,
-  }).check(matchesText),
+  Neighbours: Schema.Struct({ ...LibraryFilter.fields, sort: LibrarySort, item: Id }),
 };
 export type LibraryRead = {
   [Name in keyof typeof LibraryRead]: (typeof LibraryRead)[Name]["Type"];

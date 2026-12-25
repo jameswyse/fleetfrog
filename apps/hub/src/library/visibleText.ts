@@ -1,12 +1,10 @@
 import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 
-const markup = /(<!--|-->|<\/?[a-z][^<>]*>)/iu;
-const tagName = /^<(\/?)([a-z][a-z\d]*)/iu;
+const markup =
+  /<!--(?:-?>|[^]*?(?:--!?>|$))|<(?<unseen>script|style|template)(?![\w-])[^]*?(?:<\/\k<unseen>(?![\w-])[^>]*>?|$)|<[!?][^>]*>?|<\/?(?<name>[a-z][^\s/>]*)(?:[^>=]+|=\s*(?:"[^"]*"?|'[^']*'?)|=)*>?/giu;
 
 const inline =
-  /^(?:a|abbr|b|bdi|bdo|cite|code|del|em|font|i|ins|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr)$/u;
-
-const unseen = new Set(["script", "style", "template"]);
+  /^(?:a|abbr|b|bdi|bdo|cite|code|del|em|font|i|ins|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var|wbr)$/iu;
 
 const entities = new Map([
   ["amp", "&"],
@@ -33,43 +31,22 @@ function character(entity: string, name: string) {
   }
 
   const code = Number(/^#x/iu.test(name) ? `0x${name.slice(2)}` : name.slice(1));
-
   const named = code > 0 && code <= largestCharacter ? String.fromCodePoint(code) : entity;
 
   return surrogate.test(named) ? entity : named;
 }
 
-const readable = (text: string) => text.replace(/&(#\d{1,7}|#x[\da-f]{1,6}|[a-z]+);/giu, character);
-
-function seenIn(html: string) {
-  const seen: string[] = [];
-  let hiddenBy: string | null = null;
-
-  for (const piece of html.split(markup)) {
-    const [, closing, tag] = tagName.exec(piece) ?? [];
-    const name = tag?.toLowerCase() ?? piece;
-
-    if (hiddenBy !== null) {
-      hiddenBy = hiddenBy === (closing === "/" ? name : piece) ? null : hiddenBy;
-    } else if (piece === "<!--") {
-      hiddenBy = "-->";
-    } else if (tag === undefined) {
-      seen.push(readable(piece).replace(/\s+/gu, " "));
-    } else if (closing === "" && unseen.has(name)) {
-      hiddenBy = name;
-    } else if (!inline.test(name)) {
-      seen.push("\n");
-    }
-  }
-
-  return seen.join("");
-}
+const seenIn = (html: string) =>
+  html
+    .replace(/\s+/gu, " ")
+    .replace(markup, (_, _unseen: string | undefined, name: string | undefined) =>
+      name === undefined || inline.test(name) ? "" : "\n",
+    )
+    .replace(/&(#\d{1,7}|#x[\da-f]{1,6}|[a-z]+);/giu, character)
+    .split("\n")
+    .map((line) => line.replace(/\s+/gu, " ").trim())
+    .filter((line) => line !== "")
+    .join("\n");
 
 export const visibleText = (path: string, body: string | null) =>
-  body !== null && mediaTypeOf(path) === "text/html"
-    ? seenIn(body)
-        .split("\n")
-        .map((line) => line.trim())
-        .filter((line) => line !== "")
-        .join("\n")
-    : null;
+  body !== null && mediaTypeOf(path) === "text/html" ? seenIn(body) : null;
