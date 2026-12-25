@@ -9,7 +9,9 @@ import { readableBy } from "./visibleHistory.ts";
 import type { Statement } from "effect/sql";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
-import type { Event } from "@fleetfrog/protocol/domain/history";
+import type { Event, SessionId } from "@fleetfrog/protocol/domain/history";
+
+import type { HistoryReader } from "./visibleHistory.ts";
 
 const decodeReceipt = Schema.decodeUnknownOption(
   Schema.fromJsonString(Schema.Union([RecordReceipt, LibrarySaveReceipt, LibraryArchiveReceipt])),
@@ -53,21 +55,26 @@ interface Receipt {
   readonly at: Statement.Fragment;
 }
 
-export const receiptSource = Effect.fnUntraced(function* (
-  caller: CurrentCaller["Service"],
-  { owner, key, written, at }: Receipt,
-) {
-  const sql = yield* SqlClient.SqlClient;
+const firstPlace = (sql: SqlClient.SqlClient, { key }: Pick<Receipt, "key">) =>
+  sql`coalesce(min(e.ordinal) filter (where e.record_receipts @> array[${key}]),max(e.ordinal))`;
 
-  const projects = yield* caller.history.pipe(
-    Effect.catchTag("Denied", () => Effect.succeed(null)),
-  );
+const holdsReceipt = (
+  sql: SqlClient.SqlClient,
+  { key, written }: Pick<Receipt, "key" | "written">,
+) => sql`e.record_receipts is not null and e.record_receipts && array[${key},${written}]`;
 
-  if (!projects) {
-    return sql`null`;
-  }
+export const receiptPlace = (
+  sql: SqlClient.SqlClient,
+  receipt: Receipt,
+  session: typeof SessionId.Type,
+) => sql`(select ${firstPlace(sql, receipt)} from history_events e
+  join history_sessions h using(owner,session)
+  where e.owner=${receipt.owner} and e.session=${session} and e.ordinal<h.events
+    and ${holdsReceipt(sql, receipt)})`;
 
-  const visible = readableBy(sql, { owner: caller.owner, projects }, "s");
+export function readableSource(sql: SqlClient.SqlClient, reader: HistoryReader, receipt: Receipt) {
+  const { owner, key, at } = receipt;
+  const visible = readableBy(sql, reader, "s");
 
   const earliest = sql`fork_seen_at nulls first,active_at nulls first,session`;
 
@@ -80,17 +87,27 @@ export const receiptSource = Effect.fnUntraced(function* (
         select h.session,h.copy_of,h.fork_seen_at,h.active_at,
           h.fork_seen_at is null or ${at}>h.fork_seen_at as held_before,
           bool_or(e.record_receipts @> array[${key}]) as shown,
-          coalesce(min(e.ordinal) filter (where e.record_receipts @> array[${key}]),
-            max(e.ordinal)) as ordinal,
+          ${firstPlace(sql, receipt)} as ordinal,
           bool_or(bool_or(e.record_receipts @> array[${key}])) over () as any_shown
         from history_events e join history_sessions h using(owner,session)
         where e.owner=${owner} and e.ordinal<h.events
-          and e.record_receipts is not null
-          and e.record_receipts && array[${key},${written}]
+          and ${holdsReceipt(sql, receipt)}
         group by h.owner,h.session
       ) found
       where held_before and (shown or not any_shown)
       having count(distinct coalesce(copy_of,session))=1
     ) saved join retained_history_sessions s using(session)
     where ${visible})`;
+}
+
+export const receiptSource = Effect.fnUntraced(function* (
+  caller: CurrentCaller["Service"],
+  receipt: Receipt,
+) {
+  const sql = yield* SqlClient.SqlClient;
+
+  return yield* caller.history.pipe(
+    Effect.map((projects) => readableSource(sql, { owner: caller.owner, projects }, receipt)),
+    Effect.catchTag("Denied", () => Effect.succeed(sql`null`)),
+  );
 });

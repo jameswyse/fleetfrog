@@ -106,10 +106,11 @@ export const librarySetup = Effect.gen(function* () {
       client = hub.editor.client,
       to = { _tag: "New", title: "Lid drawing", project: null },
       kind,
-    }: { client?: Client; to?: LibrarySave["to"]; kind?: LibrarySave["kind"] } = {},
+      id = randomUUID(),
+    }: { client?: Client; to?: LibrarySave["to"]; kind?: LibrarySave["kind"]; id?: string } = {},
   ) {
     const progress = yield* start(client, {
-      save: randomUUID(),
+      save: id,
       to,
       files: describe(contents),
       ...(kind && { kind }),

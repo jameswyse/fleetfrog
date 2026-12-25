@@ -24,6 +24,7 @@ import {
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
 import { isoTime, promptBody, sessionHeader, startedSessions } from "./sessionHeader.ts";
+import { readSaves } from "./sessionSaves.ts";
 import { isFromAgent, promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { eventTime } from "./timeline/eventTime.ts";
@@ -291,6 +292,7 @@ export const readOutline = Effect.fnUntraced(function* (
     prompts,
     started: header.started === 0 ? [] : yield* describeStarted(reader, covered, recorded),
     startingPrompt: yield* findStartingPrompt(reader, session, about.startedBy),
+    saves: yield* readSaves(reader, session),
     subagents,
     otherCopies: recordings.length - 1,
     earlierCopies,

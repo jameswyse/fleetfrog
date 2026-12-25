@@ -16,6 +16,7 @@ The list starts with the sessions that were active most recently. **View** chang
 
 - **Conversation** shows each prompt and reply, with the tool calls between them. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them ran.
+- **Saved** lists the Library versions, decisions, results and problems the agent saved, with a link to each one and to the step that saved it. It appears once the session has saved something.
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 

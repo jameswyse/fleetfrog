@@ -59,16 +59,18 @@ const decodeRows = Schema.decodeUnknownEffect(
   ),
 );
 
+export const versionReceipt = (sql: SqlClient.SqlClient) => ({
+  owner: sql`i.owner`,
+  key: sql`'library:'||i.id||':'||v.save_id`,
+  written: writtenKey(sql, sql`v.save_id`),
+  at: sql`v.started_at`,
+});
+
 const versionSource = Effect.fnUntraced(function* () {
   const caller = yield* CurrentCaller;
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* receiptSource(caller, {
-    owner: sql`i.owner`,
-    key: sql`'library:'||i.id||':'||v.save_id`,
-    written: writtenKey(sql, sql`v.save_id`),
-    at: sql`v.started_at`,
-  });
+  return yield* receiptSource(caller, versionReceipt(sql));
 });
 
 const versionTotals = (sql: SqlClient.SqlClient) => sql`cross join lateral (

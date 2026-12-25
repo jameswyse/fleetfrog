@@ -162,7 +162,7 @@ export const AppRoute = Route.union({
       numbering: Schema.optionalKey(Count),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
       length: Schema.optionalKey(Count.check(Schema.isLessThanOrEqualTo(maxSearchLength))),
-      view: Schema.optionalKey(Schema.Literals(["timeline", "sessions"])),
+      view: Schema.optionalKey(Schema.Literals(["timeline", "sessions", "saved"])),
       step: Schema.optionalKey(StepName),
       subagent: Schema.optionalKey(SessionId),
       project: Schema.optionalKey(ProjectId),
