@@ -64,11 +64,6 @@ function connection(client: Client) {
 
   return {
     request,
-    watch: () =>
-      client("WatchProjects", {}).pipe(
-        Stream.mapError(connectionError),
-        Stream.withSpan("OwnerClient.watch"),
-      ),
     save: ({ _tag, ...payload }: ProjectCommand) => request((rpc) => rpc(_tag, payload)),
     arrange: ({ _tag, ...payload }: DirectoryChange) => request((rpc) => rpc(_tag, payload)),
   };
@@ -114,8 +109,6 @@ export const makeOwnerClient = Effect.fnUntraced(function* (
       Stream.runHead,
       Effect.asVoid,
     ),
-    watch: (owner: string) =>
-      Stream.unwrap(Effect.map(ScopedCache.get(clients, owner), (client) => client.watch())),
   };
 });
 

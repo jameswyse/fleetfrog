@@ -2,6 +2,7 @@ import { Layer } from "effect";
 
 import { BackupHandlers } from "../backups/backupHandlers.ts";
 import { BoatHandlers } from "../boat/boatHandlers.ts";
+import { ProjectHandlers } from "../client/projectHandlers.ts";
 import { GithubHandlers } from "../github/githubHandlers.ts";
 import { LibrarySettingsHandlers } from "../library/librarySettingsHandlers.ts";
 import { AccountHandlers } from "./accountHandlers.ts";
@@ -20,4 +21,5 @@ export const DashboardHandlers = Layer.mergeAll(
   BackupHandlers,
   GithubHandlers,
   BoatHandlers,
+  ProjectHandlers,
 );

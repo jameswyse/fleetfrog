@@ -181,7 +181,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] Projects follows creates, renames and deletions in another tab on one connection",
+  "[deterministic] Projects follows creates, renames and deletions in another tab",
   async ({ fleet, browser, screen }) => {
     const projects = `${fleet.url}/projects`;
     const [observer] = browser.tabs();
@@ -190,14 +190,6 @@ testOwner(
       throw new Error("The signed-in tab closed.");
     }
 
-    let watches = 0;
-    await browser.route(/\/client\/?$/, async (route) => {
-      if (route.request.postData?.includes('"tag":"WatchProjects"')) {
-        watches++;
-      }
-
-      await route.continue();
-    });
     await browser.goto(projects);
     const empty = screen.getByRole("heading", { name: "Create your first project" });
     await expect(empty).toBeVisible();
@@ -223,7 +215,49 @@ testOwner(
     await expect(empty).toBeVisible();
     await observer.activate();
     await expect(empty).toBeVisible();
-    expect(watches).toBe(2);
+  },
+);
+
+testOwner(
+  "[deterministic] eight visible tabs all load over plain HTTP and follow a new project",
+  async ({ fleet, browser, screen }) => {
+    await browser.addInitScript(`
+      const tabs = new BroadcastChannel("e2e.visible");
+      tabs.onmessage = ({ data }) => {
+        if (data === "count" && document.visibilityState === "visible") {
+          tabs.postMessage("visible");
+        }
+      };
+    `);
+
+    const visibleTabs = () =>
+      browser.evaluate<number>(`async () => {
+        const tabs = new BroadcastChannel("e2e.visible");
+        let visible = 0;
+        tabs.onmessage = ({ data }) => { visible += data === "visible" ? 1 : 0; };
+        tabs.postMessage("count");
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        tabs.close();
+        return visible;
+      }`);
+
+    const projects = `${fleet.url}/projects`;
+    await browser.goto(projects);
+
+    for (let opened = 1; opened < 8; opened++) {
+      await browser.newTab();
+      await browser.goto(projects);
+      await expect(button(screen, "Create project")).toBeVisible();
+    }
+
+    expect(await visibleTabs()).toBe(8);
+    await createProject(screen, "Orchard");
+    expect(await visibleTabs()).toBe(8);
+
+    for (const tab of browser.tabs()) {
+      await tab.activate();
+      await expect(screen.getByRole("link", { name: /^Orchard/ })).toBeVisible();
+    }
   },
 );
 
