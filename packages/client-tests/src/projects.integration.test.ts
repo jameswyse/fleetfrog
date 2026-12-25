@@ -212,7 +212,7 @@ test(
 
       const lookup = mcp.callTool({
         tool: locate,
-        arguments: { machineId, path },
+        arguments: { machine: machineId, path },
       });
 
       assert.match((yield* lookup).structuredContent, {
