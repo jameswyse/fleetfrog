@@ -45,7 +45,7 @@ import {
   sandboxGroup,
   sandboxColumns,
   sandboxesIndex,
-  describeFailures,
+  describeSandboxStatus,
 } from "./sandboxGroup.ts";
 import { comparableMachines } from "./versionGroups.ts";
 
@@ -207,10 +207,10 @@ export const FleetOverview = Html.component({
           : null;
 
       const announcement = h.p
-        .key("sandbox-failures")
+        .key("sandbox-status")
         .attr("role", "status")
         .class("sr-only")
-        .children(describeFailures(status));
+        .children(describeSandboxStatus(status));
 
       if (snapshot === null || readingSandboxes) {
         return page.children(

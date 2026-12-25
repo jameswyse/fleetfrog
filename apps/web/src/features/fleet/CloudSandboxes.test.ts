@@ -16,15 +16,16 @@ const expired = "This Boat key has expired. Create a new one.";
 const openAll = Effect.fnUntraced(function* (
   connected: ReadonlyArray<ConnectedSandboxProvider>,
   at: string = "2026-12-28T12:00:00Z",
+  { search = "", compact = false }: { search?: string; compact?: boolean } = {},
 ) {
   yield* TestClock.setTime(Date.parse(at));
 
   const play = yield* HtmlPlay.make(CloudSandboxes, {
     status: { connected, before: null },
-    search: "",
+    search,
     narrowed: false,
     columns: ["status", "cpu", "memory", "disk", "cost"],
-    compact: false,
+    compact,
   });
 
   yield* TestHost.settle;
@@ -259,6 +260,97 @@ test(
       assert.equal(linkTo("Check the connection to exe.dev"), "/settings/exe-dev");
       assert(linkTo(/Open Boat/));
       assert.equal(play.root.query(HtmlLocator.role("link", { name: /to Boat/ })), undefined);
+    }),
+  ),
+);
+
+test(
+  "only CI runners collapse into one row and search reveals matching runners",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const connected = [
+        {
+          ...boat,
+          reading: {
+            ...boatReading,
+            awake: [
+              { ...greenhouse, name: "build", ciRunner: true },
+              { ...greenhouse, id: "manual", name: "ci-manual" },
+            ],
+            ended: [compost, { ...compost, id: "done", name: "build-old", ciRunner: true }],
+          },
+        },
+        exeDev,
+      ];
+
+      const { play, rows } = yield* openAll(connected);
+      const toggle = HtmlLocator.role("button", { name: /Boat CI runners/ });
+      contains(rows().join(), ["ci-manual", "trellis", "orchard", "compost"]);
+      assert.equal(rows().length, 4);
+      contains(Locator.textOf(play.root.get(toggle)), ["1 awake", "1 ended"]);
+      yield* play.click(toggle);
+      assert.equal(play.root.get(toggle).attrs?.["aria-expanded"], "true");
+      assert.equal(rows().length, 6);
+      contains(rows().join(), ["build on Boat", "build-old on Boat"]);
+      yield* play.click(toggle);
+      assert.equal(rows().length, 4);
+      assert.contains(rows().join(), "compost");
+      const searched = yield* openAll(connected, undefined, { search: "build" });
+      assert.equal(searched.rows().length, 2);
+      assert.equal(searched.play.root.query(toggle), undefined);
+    }),
+  ),
+);
+
+test(
+  "compact rows show a Sprite's limits when Fly reports no utilisation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const sprite = { ...trellis, usage: null, disk: null, diskLimitBytes: 100e9 };
+
+      const { rows } = yield* openAll(
+        [
+          {
+            provider: "fly",
+            reading: { ...boatReading, awake: [sprite], thisMonth: null },
+            failure: null,
+          },
+        ],
+        undefined,
+        { compact: true },
+      );
+
+      contains(rows()[0], ["2 vCPUs max", "4 GB max", "100 GB max"]);
+      assert.notContains(rows()[0] ?? "", "%");
+    }),
+  ),
+);
+
+test(
+  "compact rows show capacity in place of missing usage samples",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { rows } = yield* openAll(
+        [
+          {
+            ...boat,
+            reading: {
+              ...boatReading,
+              awake: [{ ...greenhouse, usage: null }],
+              ended: [{ ...compost, startedWith: "Nightly tests", lifetime: null }],
+            },
+          },
+          exeDev,
+        ],
+        undefined,
+        { compact: true },
+      );
+
+      contains(rows()[0], ["8 vCPUs", "16 GB"]);
+      contains(rows()[1], ["35%", "50%"]);
+      contains(rows()[2], ["4 vCPUs", "1.5 GB"]);
+      contains(rows()[3], ["compost", "4 vCPUs", "8 GB"]);
+      assert.notContains(rows()[3] ?? "", "Peak");
     }),
   ),
 );

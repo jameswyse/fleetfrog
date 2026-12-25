@@ -17,6 +17,7 @@ const Listed = Schema.Struct({
     Schema.Struct({
       max_cpus: Schema.optionalKey(Schema.Finite),
       max_ram_gb: Schema.optionalKey(Schema.Finite),
+      max_disk_gb: Schema.optionalKey(Schema.Finite),
       auto_idle: Schema.optionalKey(Schema.Unknown),
     }),
   ),

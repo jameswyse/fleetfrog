@@ -2,9 +2,11 @@ import { DateTime, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ChevronDown } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { externalLink } from "#/ui/guideLink.ts";
+import { Icon } from "#/ui/Icon.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
 import { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
@@ -18,7 +20,13 @@ import {
 import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/OverviewTable.ts";
 import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
-import { countSandboxes, listSandboxes, sandboxGroup } from "./sandboxGroup.ts";
+import {
+  countSandboxes,
+  hasSandboxes,
+  listSandboxes,
+  sandboxGroup,
+  sandboxNotice,
+} from "./sandboxGroup.ts";
 import { awakeRow, endedRow, isSandboxColumn, notAwakeRow } from "./sandboxRow.ts";
 
 const dashboards = {
@@ -56,7 +64,10 @@ function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandbox
   );
 }
 
-const Message = UiSchema.TaggedEnum({ ToggledAll: {} });
+const Message = UiSchema.TaggedEnum({
+  ToggledAll: {},
+  ToggledRunners: {},
+});
 
 export const CloudSandboxes = Html.component({
   name: "CloudSandboxes",
@@ -67,20 +78,31 @@ export const CloudSandboxes = Html.component({
     columns: Schema.Array(FleetColumn),
     compact: Schema.Boolean,
   }),
-  model: Schema.Struct({ all: Schema.Boolean }),
+  model: Schema.Struct({ all: Schema.Boolean, runners: Schema.Boolean }),
   message: Message,
   queries: { now: { query: Now, args: () => ({}) } },
 })
   .make({
-    init: () => ({ all: false }),
-    update: { ToggledAll: ($) => $.set({ all: !$.model.all }) },
-    view: (h, { all }) => {
+    init: () => ({ all: false, runners: false }),
+    update: {
+      ToggledAll: ($) => $.evolve({ all: !$.model.all }),
+      ToggledRunners: ($) => $.evolve({ runners: !$.model.runners }),
+    },
+    view: (h, model) => {
       const { status, search, narrowed, columns, compact } = h.props;
       const { connected } = status;
       const { awake, notAwake, ended, total } = listSandboxes(status, search);
 
-      const most = Math.max(fewestRows, Math.min(mostRows, awake.length));
-      const shown = all || narrowed ? total : most;
+      const listed = [...awake, ...notAwake, ...ended];
+      const searching = search.trim() !== "";
+
+      const { ordinary = [], runners = [] } = Object.groupBy(listed, ({ sandbox }) =>
+        !searching && sandbox.ciRunner ? "runners" : "ordinary",
+      );
+
+      const running = awake.filter(({ sandbox }) => sandbox.ciRunner).length;
+      const most = Math.max(fewestRows, Math.min(mostRows, awake.length - running));
+      const shown = model.all || narrowed || searching ? ordinary : ordinary.slice(0, most);
 
       const readings = connected.flatMap(({ reading }) => (reading === null ? [] : [reading]));
       const latest = Math.max(0, ...readings.map(({ readAt }) => DateTime.toEpochMillis(readAt)));
@@ -89,29 +111,41 @@ export const CloudSandboxes = Html.component({
       const lastKnown = ({ failure, reading }: ConnectedSandboxProvider) =>
         failure === null || reading === null ? now : DateTime.toEpochMillis(reading.readAt);
 
-      const rows = [
-        ...awake.map(
-          (listed) => () => awakeRow(h, listed, { columns, compact, now: lastKnown(listed.from) }),
-        ),
-        ...notAwake.map((listed) => () => notAwakeRow(h, listed, { columns, compact })),
-        ...ended.map((listed) => () => {
-          const since = listed.from.reading?.thisMonth?.since;
+      const rows = (items: typeof listed) =>
+        items.length > 0 &&
+        h.ul.class("border-b border-line").children(
+          items.map(({ from, sandbox }) => {
+            if ("endedAt" in sandbox) {
+              const since = from.reading?.thisMonth?.since;
 
-          return endedRow(h, listed, {
-            columns,
-            compact,
-            now,
-            endedThisMonth:
-              since !== undefined && DateTime.isGreaterThanOrEqualTo(listed.sandbox.endedAt, since),
-          });
-        }),
-      ];
+              return endedRow(
+                h,
+                { from, sandbox },
+                {
+                  columns,
+                  compact,
+                  now,
+                  endedThisMonth:
+                    since !== undefined && DateTime.isGreaterThanOrEqualTo(sandbox.endedAt, since),
+                },
+              );
+            }
 
-      const failed = connected.filter(({ failure }) => failure !== null);
+            if ("state" in sandbox) {
+              return notAwakeRow(h, { from, sandbox }, { columns, compact });
+            }
+
+            return awakeRow(h, { from, sandbox }, { columns, compact, now: lastKnown(from) });
+          }),
+        );
+
+      const failed = connected.some(({ failure }) => failure !== null);
 
       const answered = connected.flatMap(({ provider, reading, failure }) =>
         reading === null || failure !== null ? [] : [{ provider, reading }],
       );
+
+      const populated = answered.filter(({ reading }) => hasSandboxes(reading));
 
       return overviewGroup(h, {
         id: "cloud-sandboxes",
@@ -131,25 +165,45 @@ export const CloudSandboxes = Html.component({
                   : [],
               ),
         content: h.div.class(sectionBody).children(
-          total > 0 &&
-            h.ul.class("border-b border-line").children(rows.slice(0, shown).map((row) => row())),
+          rows(shown),
+          runners.length > 0 &&
+            h.button
+              .key("ci-runners")
+              .attrs({ type: "button", "aria-expanded": model.runners ? "true" : "false" })
+              .on("click", Message.ToggledRunners())
+              .class(
+                "flex min-h-11 w-full flex-wrap items-center gap-x-3 gap-y-1 border-b border-line px-4 py-2 text-start text-sm hover:bg-surface-raised focus-visible:-outline-offset-2 @min-[68rem]:px-6",
+              )
+              .children(
+                Icon(
+                  h,
+                  ChevronDown,
+                  "size-4 text-ink-muted " + (model.runners ? "" : "-rotate-90"),
+                ),
+                h.span.class("font-medium text-accent-text").children("Boat CI runners"),
+                h.span
+                  .class("text-[0.8125rem] text-ink-muted tabular-nums")
+                  .children(`${running} awake · ${runners.length - running} ended`),
+              ),
+          model.runners && rows(runners),
           h.div
             .class(
               "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
             )
             .children(
-              total > most &&
+              ordinary.length > most &&
                 !narrowed &&
+                !searching &&
                 h.button
                   .attr("type", "button")
                   .on("click", Message.ToggledAll())
                   .class("min-h-6 font-medium text-accent-text hover:underline")
                   .children(
-                    all ? "Show fewer" : `Show all ${total}`,
+                    model.all ? "Show fewer" : `Show all ${ordinary.length}`,
                     h.span.class("sr-only").children(" sandboxes"),
                   ),
-              ...(failed.length > 0
-                ? answered.map(({ provider, reading }) =>
+              ...(failed
+                ? populated.map(({ provider, reading }) =>
                     h.p
                       .key(provider)
                       .children(
@@ -157,10 +211,18 @@ export const CloudSandboxes = Html.component({
                       ),
                   )
                 : [
-                    answered.length > 0 &&
-                      h.p.children(countSandboxes(answered.map(({ reading }) => reading))),
+                    populated.length > 0 &&
+                      h.p.children(countSandboxes(populated.map(({ reading }) => reading))),
                   ]),
-              failed.map((provider) => failedProvider(h, provider)),
+              connected.map((from) => {
+                if (from.failure !== null) {
+                  return failedProvider(h, from);
+                }
+
+                const notice = sandboxNotice(from);
+
+                return notice !== null && h.p.key(from.provider).children(notice);
+              }),
               h.div.class("flex flex-wrap items-center gap-x-4 gap-y-1 sm:ms-auto").children(
                 connected.map(
                   ({ provider, reading }) =>

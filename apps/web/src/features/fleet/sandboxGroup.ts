@@ -8,6 +8,7 @@ import type {
   CloudSandboxesStatus,
   ConnectedSandboxProvider,
   SandboxReading,
+  SandboxProvider,
 } from "@fleetfrog/protocol/domain/sandbox";
 
 import type { Group } from "../groups/groupCommands.ts";
@@ -130,13 +131,31 @@ export function listSandboxes({ connected }: CloudSandboxesStatus, search = "") 
 }
 
 export const isActive = (status: CloudSandboxesStatus) =>
-  status.connected.some(({ failure }) => failure !== null) || listSandboxes(status).total > 0;
+  status.connected.some(({ reading, failure }) => reading !== null || failure !== null);
 
-export const describeFailures = (status: CloudSandboxesStatus | null) =>
-  (status?.connected ?? [])
-    .filter(({ failure }) => failure !== null)
-    .map(({ provider }) => `The hub can't read ${sandboxProviderNames[provider]}.`)
-    .join(" ");
+const emptyAnswers = {
+  boat: "No Boat sandboxes are awake or have ended in the last 24 hours.",
+  exeDev: "exe.dev returned no VMs.",
+  fly: "Fly.io returned no Sprites.",
+} satisfies Record<SandboxProvider, string>;
+
+export const hasSandboxes = ({ awake, notAwake, ended }: SandboxReading) =>
+  awake.length + notAwake.length + ended.length > 0;
+
+export function sandboxNotice({ provider, reading, failure }: ConnectedSandboxProvider) {
+  if (failure !== null) {
+    return `The hub can't read ${sandboxProviderNames[provider]}.`;
+  }
+
+  if (reading === null) {
+    return `Reading ${sandboxProviderNames[provider]}…`;
+  }
+
+  return hasSandboxes(reading) ? null : emptyAnswers[provider];
+}
+
+export const describeSandboxStatus = (status: CloudSandboxesStatus | null) =>
+  (status?.connected ?? []).map(sandboxNotice).filter(Boolean).join(" ");
 
 export const describeAwake = (awake: number) => (awake === 0 ? "None awake" : `${awake} awake`);
 

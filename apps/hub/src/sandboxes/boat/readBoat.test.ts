@@ -160,6 +160,36 @@ const endings = ({ reading }: SandboxReadings) =>
   reading?.ended.map(({ name, endedAt }) => [name, DateTime.formatIso(endedAt)]);
 
 test(
+  "Boat identifies runners by their GitHub CI label, even when renamed or ended",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      const awakeSince = "2026-12-05T08:00:00Z";
+      const stoppedAt = "2026-12-05T08:30:00Z";
+      const labels = { ci: "github", "ci-job": "build", "ci-repo": "owner/repo" };
+      boat.sandboxes.push(
+        { name: "builder", awakeSince, labels },
+        { name: "ci-manual", awakeSince, labels: null },
+        { name: "finished", stoppedAt, labels },
+        { name: "ci-other", stoppedAt, labels: { ci: "other" } },
+      );
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+      const { reading } = yield* boat.current;
+      assert.deepEqual(names(reading?.awake.filter((row) => row.ciRunner)), ["builder"]);
+      assert.deepEqual(names(reading?.ended.filter((row) => row.ciRunner)), ["finished"]);
+      assert.notContains(JSON.stringify(reading), "owner/repo");
+
+      boat.remove("builder");
+      const deleted = yield* nextReading(boat);
+      assert.deepEqual(names(deleted.reading?.ended.filter((row) => row.ciRunner)), [
+        "builder",
+        "finished",
+      ]);
+    }),
+  ),
+);
+
+test(
   "an awake sandbox has its size, price, key and readings, and one that never stops itself comes first",
   testEffect(() =>
     Effect.gen(function* () {

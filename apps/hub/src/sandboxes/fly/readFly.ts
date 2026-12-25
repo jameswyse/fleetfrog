@@ -12,6 +12,7 @@ const describe = ({ id, name, config }: ListedSprite) => ({
   name,
   vcpus: config?.max_cpus ?? null,
   memoryBytes: config?.max_ram_gb === undefined ? null : config.max_ram_gb * 1024 ** 3,
+  ...(config?.max_disk_gb !== undefined && { diskLimitBytes: config.max_disk_gb * 1000 ** 3 }),
   startedWith: null,
   dollarsThisMonth: null,
 });
