@@ -56,7 +56,7 @@ Work that runs more often while someone uses FleetFrog follows [`DashboardPresen
 
 ## Telling open pages what changed
 
-The dashboard asks `WatchFleet` for machine status and repository counts with the `x-fleetfrog-view: overview` header. Older dashboards omit the header and get every working copy. Pages that need working copies use `repositoryQuery`. The dashboard keeps that stream live for 30 seconds after you leave the page so you can return without downloading it again.
+The dashboard asks `WatchFleet` for machine status and repository counts with the `x-fleetfrog-view: overview` header. Pages that need working copies use `repositoryQuery`, which requests `x-fleetfrog-view: batched`. The hub sends up to 500 working copies per message. The dashboard applies the whole update at once. Older dashboards still receive each update in one message. The dashboard keeps that stream live for 30 seconds after you leave the page so you can return without downloading it again.
 
 A page on screen listens for [`ChangeNotices`](../../apps/hub/src/dashboard/changeNotices.ts), which name the topics that changed and nothing else. It then loads the queries on screen that list a topic in their `reactivityKeys`. A notice goes only to pages of the account that owns the data, so nobody learns that someone else is busy. Queries also reload every five minutes in case a notice is missed, or after 30 seconds when a read failed.
 

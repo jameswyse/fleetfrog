@@ -4,7 +4,7 @@ import { assert, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { buildFleet } from "./buildFleet.ts";
-import { FleetChange, fleetChanges, fleetsFrom } from "./fleetChange.ts";
+import { batchFleetChanges, FleetChange, fleetChanges, fleetsFrom } from "./fleetChange.ts";
 import { RepositoryKey } from "./repositoryIdentity.ts";
 import { desktop, laptop, testCheckout, testFleet, testMachine } from "./testFleet.ts";
 
@@ -69,6 +69,52 @@ test(
       assert.deepEqual(
         shown,
         states.map((state) => buildFleet(state)),
+      );
+    }),
+  ),
+);
+
+test(
+  "large updates arrive in separate frames and appear as one complete fleet",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const copies = Array.from({ length: 501 }, (_, index) =>
+        testCheckout(`/work/${index}`, remote("orchard/pump")),
+      );
+
+      const initial = testFleet([testMachine(laptop), [roof]], [testMachine(desktop), copies]);
+
+      const frames = yield* Stream.make(initial).pipe(
+        fleetChanges,
+        batchFleetChanges,
+        Stream.chunks,
+        Stream.runCollect,
+      );
+
+      assert.deepEqual(
+        frames.map(
+          (frame) =>
+            frame.flatMap(({ changedMachines }) =>
+              changedMachines.flatMap(({ changedCheckouts }) => changedCheckouts),
+            ).length,
+        ),
+        [500, 2],
+      );
+
+      const shown = yield* Stream.fromArrays(...frames).pipe(
+        Stream.mapEffect((change) => encode(change)),
+        Stream.mapEffect((message) => decode(message)),
+        fleetsFrom,
+        Stream.runCollect,
+      );
+
+      assert.equal(shown.length, 1);
+      assert.deepEqual(
+        shown[0]?.repositories.map(({ name, checkouts }) => [name, checkouts.length]),
+        [
+          ["pump", 501],
+          ["roof", 1],
+        ],
       );
     }),
   ),
