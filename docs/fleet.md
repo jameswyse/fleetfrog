@@ -37,7 +37,7 @@ Fleet adds a machine's disks together. To show the fullest disk or a particular 
 
 ### Choose where it looks for repos
 
-The agent searches `~/Projects`, `~/projects`, `~/code`, `~/src` and `~/dev`, up to five folders deep. To use other folders, change **Repository folders** in the machine's settings.
+When you first pair a machine, the agent looks for `~/code`, `~/src`, `~/dev` and `~/Projects`. If `~/Projects` is missing, it looks for `~/projects` instead. It searches those folders up to five levels deep. Add any others, including folders you create later, under **Repository folders** in the machine's settings.
 
 To archive repos you're finished with, set an **Archive folder** there too.
 
