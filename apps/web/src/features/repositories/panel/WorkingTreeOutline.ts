@@ -4,11 +4,11 @@ import { Chip } from "#/ui/Chip.ts";
 import { folderName } from "#/ui/folderName.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { commitsToSync } from "@fleetfrog/protocol/domain/checkoutSummary";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
 import { SyncGlyphs } from "../../branches/BranchState.ts";
 import { Glyph } from "../CellContent.ts";
-import { commitsToSync } from "../checkoutSummary.ts";
 import { workingTreesOf } from "../workingTrees.ts";
 import { CountPill, ListCard, ListSection } from "./ListSection.ts";
 import { WorkingTreeDetail } from "./WorkingTreeDetail.ts";

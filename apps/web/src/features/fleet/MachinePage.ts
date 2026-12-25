@@ -3,7 +3,7 @@ import { Command, Head, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, currentSnapshot, fleetQuery, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { PageTabs } from "#/ui/PageTabs.ts";
@@ -45,7 +45,21 @@ export const MachinePage = Html.component({
   }),
   model: Schema.Struct({ removing: Schema.NullOr(Machine) }),
   message: Message,
-  queries: { fleet: fleetQuery },
+  queries: {
+    fleet: fleetQuery,
+    details: {
+      ...repositoryQuery,
+      args: ({ props: { route }, queries: { fleet } }) => {
+        const machine = currentFleet(fleet)?.machines.find(
+          ({ id }) => id === route.params.machineId,
+        );
+
+        const tab = machine && shownTab(machine, route.search.tab);
+
+        return tab === "repos" || tab === "disk" ? repositoryQuery.args() : undefined;
+      },
+    },
+  },
 }).make({
   init: () => ({ removing: null }),
   update: {
@@ -64,6 +78,7 @@ export const MachinePage = Html.component({
   view: (h, { removing }) => {
     const { route, owner } = h.props;
     const { machineId } = route.params;
+    const details = currentSnapshot(h.queries.details);
     const snapshot = currentSnapshot(h.queries.fleet);
 
     if (snapshot === null) {
@@ -105,14 +120,22 @@ export const MachinePage = Html.component({
             h.div.class("peer-aria-busy/usage:invisible").children(MachineFacts(h, { described })),
           ),
       ],
-      repos: () => [MachineRepositories(h, { fleet, machine })],
-      disk: () => [MachineDiskUse(h, { key: "disk-use", props: { fleet, machine } })],
+      repos: () => [
+        details === null
+          ? waitingForHub(h, h.queries.details, "pane")
+          : MachineRepositories(h, { fleet: details.fleet, machine }),
+      ],
+      disk: () => [
+        details === null
+          ? waitingForHub(h, h.queries.details, "pane")
+          : MachineDiskUse(h, { key: "disk-use", props: { fleet: details.fleet, machine } }),
+      ],
       settings: () => [
         MachineConfiguration(h, {
           key: "configuration",
           props: { fleet, machine },
         }),
-        MachineFeatures(h, { key: "features", props: { fleet, machine, receivedAt } }),
+        MachineFeatures(h, { key: "features", props: { machine, receivedAt } }),
         SettingsSection(h, {
           title: "Agent",
           children: [

@@ -164,8 +164,26 @@ export const orchardItems: ReadonlyArray<TestItem> = [
   }),
 ];
 
+const includes = (searched: string | null, text: string) =>
+  searched?.toLowerCase().includes(text.toLowerCase()) === true;
+
+function matchedBy(item: LibraryListing, text: string | undefined): LibraryListing | null {
+  if (text === undefined || includes(item.title, text)) {
+    return item;
+  }
+
+  const line = item.excerpt?.split("\n").find((candidate) => includes(candidate, text));
+
+  return line === undefined
+    ? null
+    : { ...item, match: { version: item.version, path: item.lead.path, line } };
+}
+
+const longerThanAnyTime = 1e14;
+
 const order = {
-  saved: (item: LibraryListing) => Date.parse(item.savedAt),
+  saved: ({ match, savedAt }: LibraryListing) =>
+    (match === undefined ? longerThanAnyTime : 0) + Date.parse(savedAt),
   title: (item: LibraryListing) => item.title,
   size: (item: LibraryListing) => item.size,
   files: (item: LibraryListing) => item.files,
@@ -257,11 +275,14 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
       return all
         .filter(({ item }) => !isTrashed(targets, item))
-        .map((item) => ({ ...listing(item), ...describeArchive(all, archived, item.item) }))
+        .flatMap(
+          (item) =>
+            matchedBy({ ...listing(item), ...describeArchive(all, archived, item.item) }, text) ??
+            [],
+        )
         .filter(
           (item) =>
             (item.archived !== undefined) === (filter.archived === true) &&
-            (text === undefined || item.title.toLowerCase().includes(text.toLowerCase())) &&
             (from === undefined || item.savedAt >= from) &&
             (to === undefined || item.savedAt < to) &&
             (projects === undefined || projects.includes(item.project)) &&

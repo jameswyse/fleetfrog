@@ -75,9 +75,11 @@ import { eventPositions } from "./0075_eventPositions.ts";
 import { flyConnection } from "./0076_flyConnection.ts";
 import { tailscale } from "./0077_tailscale.ts";
 import { backupPeriods } from "./0078_backupPeriods.ts";
+import { libraryVisibleText } from "./0079_libraryVisibleText.ts";
 import { diskUse } from "./9000_diskUse.ts";
 
 export const migrations = {
+  "9000_diskUse": diskUse,
   "0001_initial": initial,
   "0002_projects": projects,
   "0003_history": history,
@@ -155,5 +157,5 @@ export const migrations = {
   "0076_flyConnection": flyConnection,
   "0077_tailscale": tailscale,
   "0078_backupPeriods": backupPeriods,
-  "9000_diskUse": diskUse,
+  "0079_libraryVisibleText": libraryVisibleText,
 };
