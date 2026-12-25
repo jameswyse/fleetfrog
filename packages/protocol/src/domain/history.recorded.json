@@ -2113,7 +2113,7 @@
       "at": "2026-12-18T09:00:29.000Z",
       "kind": "usage",
       "last": null,
-      "model": "gemini-3.1-pro-high",
+      "model": "gemini-3.1-pro",
       "request": null,
       "response": {
         "cacheWrite": 0,
@@ -2131,7 +2131,7 @@
       "body": "{\"CommandLine\":\"water --all\",\"Cwd\":\"/orchard\",\"WaitMsBeforeAsync\":100,\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
       "call": "antigravity:14:0:90fc1f6f0b97",
       "kind": "call",
-      "model": "gemini-3.1-pro-high",
+      "model": "gemini-3.1-pro",
       "name": "run_command",
       "turn": null
     },
@@ -2297,7 +2297,7 @@
       "response": {
         "cacheWrite": 0,
         "cached": 0,
-        "message": "antigravity:0f8fad5b-d9cb-469f-a165-70867728950e:10:0",
+        "message": "antigravity:1797584470000:24:0:12",
         "output": 12,
         "reasoning": 0,
         "uncached": 450

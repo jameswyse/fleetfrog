@@ -2308,18 +2308,54 @@ fn antigravity_database(world: &World, session: &str, contents: &str) -> rusqlit
 }
 
 fn protobuf_text(field: u8, text: &[u8]) -> Vec<u8> {
-    [&[field << 3 | 2, text.len().try_into().unwrap()], text].concat()
+    let tag = field << 3 | 2;
+    let tag = if tag < 0x80 {
+        vec![tag]
+    } else {
+        vec![tag, field >> 4]
+    };
+
+    [&tag[..], &[text.len().try_into().unwrap()], text].concat()
+}
+
+fn antigravity_usage(response: &str, output: &[u8]) -> Vec<u8> {
+    [
+        &[2 << 3, output[0], 3 << 3],
+        output,
+        &protobuf_text(11, response.as_bytes()),
+    ]
+    .concat()
+}
+
+fn antigravity_retry(usage: &[u8]) -> Vec<u8> {
+    protobuf_text(2, usage)
+}
+
+fn antigravity_generation_of(step: u8, chat: &[u8]) -> Vec<u8> {
+    [protobuf_text(1, chat), protobuf_text(2, &[step])].concat()
 }
 
 fn antigravity_generation(step: u8, response: &str, output: u8) -> Vec<u8> {
-    let usage = [
-        vec![2 << 3, 5, 3 << 3, output],
-        protobuf_text(11, response.as_bytes()),
-    ]
-    .concat();
-    let chat = protobuf_text(4, &usage);
+    antigravity_generation_of(
+        step,
+        &protobuf_text(4, &antigravity_usage(response, &[output])),
+    )
+}
 
-    [protobuf_text(1, &chat), protobuf_text(2, &[step])].concat()
+fn usage_counted(stored: &support::Stored) -> Vec<(String, u64)> {
+    stored
+        .events()
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .map(|event| {
+            let response = &event["response"];
+
+            (
+                response["message"].as_str().unwrap().to_owned(),
+                response["output"].as_u64().unwrap(),
+            )
+        })
+        .collect()
 }
 
 fn antigravity_step(step: u64, source: &str, kind: &str, content: &str) -> String {
@@ -2410,6 +2446,7 @@ async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_
     assert_eq!(fork.origin["parent"], Value::Null);
     assert_eq!(fork.origin["forkedFrom"], FIXTURE_ID);
     assert_eq!(bodies(&fork.events()[copied..]), ["Rake the leaves again."]);
+    assert_eq!(usage_counted(&fork), usage_counted(&session));
     assert!(!json!(world.state().batches).to_string().contains(secret));
 }
 
@@ -2456,6 +2493,178 @@ async fn antigravity_reads_past_a_damaged_row_and_without_a_readable_database() 
 }
 
 #[tokio::test]
+async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_rows() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let retried = |primary: &[u8], retries: &[&[u8]]| {
+        let retries = retries
+            .iter()
+            .flat_map(|retry| protobuf_text(17, &antigravity_retry(retry)));
+
+        protobuf_text(4, primary)
+            .into_iter()
+            .chain(retries)
+            .collect::<Vec<_>>()
+    };
+    let unnamed = |output: u8| vec![2 << 3, 5, 3 << 3, output];
+    let too_many = [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01];
+    let sum = retried(
+        &antigravity_usage("sum", &[30]),
+        &[
+            &antigravity_usage("sum", &[10]),
+            &antigravity_usage("part", &[20]),
+        ],
+    );
+    let mirrored = retried(&unnamed(7), &[&unnamed(7), &unnamed(7)]);
+    let step = [
+        protobuf_text(9, &antigravity_usage("step", &[9])),
+        protobuf_text(28, &antigravity_retry(&antigravity_usage("retry", &[4]))),
+    ]
+    .concat();
+    let db = antigravity_database(
+        &world,
+        FIXTURE_ID,
+        "create table trajectory_metadata_blob(id text,data blob);
+         create table steps(idx integer primary key,metadata blob);
+         create table gen_metadata(idx integer primary key,data blob,size integer);
+         insert into gen_metadata values(3,null,0),(4,'text',0);",
+    );
+    let folder = protobuf_text(7, b"file:///orchard");
+
+    db.execute(
+        "insert into trajectory_metadata_blob values('main',?1)",
+        [folder],
+    )
+    .unwrap();
+    db.execute("insert into steps values(5,?1)", [step])
+        .unwrap();
+    for (index, generation) in [
+        (0, antigravity_generation_of(1, &sum)),
+        (1, antigravity_generation_of(3, &mirrored)),
+        (2, antigravity_generation_of(5, &[])),
+        (
+            5,
+            antigravity_generation_of(
+                7,
+                &protobuf_text(4, &antigravity_usage("damaged", &too_many)),
+            ),
+        ),
+        (6, antigravity_generation(9, "last", 6)),
+    ] {
+        db.execute(
+            "insert into gen_metadata values(?1,?2,0)",
+            rusqlite::params![index, generation],
+        )
+        .unwrap();
+    }
+    let log: String = (0..5)
+        .flat_map(|turn| {
+            [
+                antigravity_prompt(turn * 2, "Count."),
+                antigravity_reply(turn * 2 + 1, "Counted."),
+            ]
+        })
+        .collect();
+
+    world.write(&antigravity_log(FIXTURE_ID), log, 30);
+    world.start();
+
+    let id = key("antigravity", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let session = world.stored(&id);
+    let usage = usage_counted(&session);
+    let counted: Vec<_> = usage.iter().map(|(_, output)| *output).collect();
+
+    assert_eq!(counted, [30, 7, 7, 4, 9, 6]);
+    assert_ne!(usage[1].0, usage[2].0);
+    assert_eq!(session.origin["folder"], "/orchard");
+}
+
+#[tokio::test]
+async fn antigravity_matches_results_that_arrive_early_or_after_a_damaged_one() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    world.state().takes_activity = true;
+    let reply = |step: u64, calls: Value| {
+        let row = json!({"step_index":step,"source":"MODEL","type":"PLANNER_RESPONSE","status":"DONE",
+            "created_at":format!("2026-12-18T09:00:{step:02}Z"),"tool_calls":calls});
+
+        format!("{row}\n")
+    };
+    let failed = antigravity_step(6, "MODEL", "GREP_SEARCH", "No limes").replace("DONE", "ERROR");
+    let log = [
+        antigravity_prompt(0, "Count the limes."),
+        reply(
+            1,
+            json!([
+                {"name":"list_dir","args":{"DirectoryPath":"/orchard"}},
+                {"name":"write_file","args":{"Path":"/orchard/limes.txt","Content":"7\nlimes\n"}}
+            ]),
+        ),
+        "{\"step_index\":2,\"typ\n".to_owned(),
+        antigravity_step(3, "MODEL", "CODE_ACTION", "Created"),
+        failed,
+        antigravity_step(5, "MODEL", "LIST_DIRECTORY", "Unmatched"),
+        reply(
+            4,
+            json!([{"name":5,"args":{}},{"name":"grep_search","args":{"Query":"limes"}}]),
+        ),
+        antigravity_reply(7, "There are none."),
+    ]
+    .concat();
+
+    world.write(&antigravity_log(FIXTURE_ID), log, 30);
+    world.start();
+
+    let id = key("antigravity", FIXTURE_ID, None);
+
+    world
+        .until("the session is described", |state| {
+            state.stored.get(&id).is_some_and(|stored| {
+                let rows = &stored.activity.rows;
+
+                stored.is_complete() && rows.iter().any(|row| row["outcome"] == "finished")
+            })
+        })
+        .await;
+
+    let session = world.stored(&id);
+    let events = session.events();
+    let call_named = |name: &str| {
+        let call = events.iter().find(|event| event["name"] == name).unwrap();
+
+        call["call"].clone()
+    };
+    let results: Vec<_> = events
+        .iter()
+        .filter(|event| event["kind"] == "result")
+        .map(|event| (event["call"].clone(), event["body"].as_str().unwrap()))
+        .collect();
+    let (written, searched) = (call_named("write_file"), call_named("grep_search"));
+    let last = |call: &Value| {
+        let rows = &session.activity.rows;
+
+        rows.iter()
+            .rev()
+            .find(|row| row["key"] == *call)
+            .unwrap()
+            .clone()
+    };
+
+    assert_eq!(
+        results,
+        [(written.clone(), "Created"), (searched.clone(), "No limes")]
+    );
+    assert_eq!(
+        last(&written)["files"],
+        json!([{"path":"/orchard/limes.txt","added":2,"removed":0}])
+    );
+    assert_eq!(last(&searched)["outcome"], "failed");
+}
+
+#[tokio::test]
 async fn antigravity_counts_a_reply_whose_tokens_are_saved_after_its_text() {
     let mut world = World::new().await;
     world.collect(&["antigravity"]);
@@ -2474,21 +2683,6 @@ async fn antigravity_counts_a_reply_whose_tokens_are_saved_after_its_text() {
         .unwrap();
     };
     let id = key("antigravity", FIXTURE_ID, None);
-    let outputs = |stored: &support::Stored| -> Vec<(String, u64)> {
-        stored
-            .events()
-            .iter()
-            .filter(|event| event["kind"] == "usage")
-            .map(|event| {
-                let response = &event["response"];
-
-                (
-                    response["message"].as_str().unwrap().to_owned(),
-                    response["output"].as_u64().unwrap(),
-                )
-            })
-            .collect()
-    };
     let expected = [
         ("antigravity:first".to_owned(), 7),
         ("antigravity:second".to_owned(), 9),
@@ -2501,7 +2695,7 @@ async fn antigravity_counts_a_reply_whose_tokens_are_saved_after_its_text() {
     );
     world.start();
     world.until_collected(std::slice::from_ref(&id)).await;
-    assert_eq!(outputs(&world.stored(&id)), []);
+    assert_eq!(usage_counted(&world.stored(&id)), []);
 
     save(0, antigravity_generation(1, "first", 7));
     save(1, antigravity_generation(3, "second", 9));
@@ -2513,16 +2707,20 @@ async fn antigravity_counts_a_reply_whose_tokens_are_saved_after_its_text() {
     world.check_again();
     world
         .until("both replies' tokens are stored", |state| {
-            state.stored[&id].is_complete() && outputs(&state.stored[&id]) == expected
+            state.stored[&id].is_complete() && usage_counted(&state.stored[&id]) == expected
         })
         .await;
 
-    fs::File::options()
-        .write(true)
-        .open(world.path(&path))
-        .unwrap()
-        .set_modified(SystemTime::now() - Duration::from_secs(20 * 60))
-        .unwrap();
+    let database = format!("{ANTIGRAVITY_HOME}/conversations/{FIXTURE_ID}.db");
+
+    for file in [path, format!("{database}-wal"), database] {
+        fs::File::options()
+            .write(true)
+            .open(world.path(&file))
+            .unwrap()
+            .set_modified(SystemTime::now() - Duration::from_secs(20 * 60))
+            .unwrap();
+    }
     world.check_again();
     world
         .until("the finished session is read again in order", |state| {
@@ -2542,7 +2740,7 @@ async fn antigravity_counts_a_reply_whose_tokens_are_saved_after_its_text() {
                     ]
         })
         .await;
-    assert_eq!(outputs(&world.stored(&id)), expected);
+    assert_eq!(usage_counted(&world.stored(&id)), expected);
 }
 
 #[tokio::test]

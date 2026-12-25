@@ -39,7 +39,7 @@ pub(in super::super) struct Reader {
     turn: Option<Turn>,
     working: bool,
     calls: BTreeMap<String, Call>,
-    early: Vec<Ended>,
+    ended: Vec<Ended>,
 }
 
 fn failure_code(row: &Value) -> Option<i64> {
@@ -67,6 +67,12 @@ fn diff(content: &str) -> Option<(u64, u64)> {
 
         (added + more, removed + fewer)
     }))
+}
+
+fn call_place(id: &str) -> Option<(u64, u64)> {
+    let mut parts = id.split(':').skip(1).map(str::parse);
+
+    Some((parts.next()?.ok()?, parts.next()?.ok()?))
 }
 
 fn started_conversations(content: &str) -> Vec<String> {
@@ -118,6 +124,7 @@ impl Reader {
 
         match kind {
             USER_INPUT => {
+                self.finish_calls(&emitted.results, facts);
                 if self.working
                     && let Some(unfinished) = &self.turn
                 {
@@ -142,10 +149,8 @@ impl Reader {
             _ if is_result(row) => {
                 let ended = Ended::read(row, step);
 
-                match emitted.results.first() {
-                    Some(call) => self.finish_call(call, ended, facts),
-                    None => self.early.push(ended),
-                }
+                self.ended.push(ended);
+                self.finish_calls(&emitted.results, facts);
             }
             _ => (),
         }
@@ -185,19 +190,21 @@ impl Reader {
         let made = row["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
 
         for call in &emitted.calls {
-            let place = call
-                .id
-                .split(':')
-                .nth(2)
-                .and_then(|place| place.parse().ok());
-            let arguments = place
-                .and_then(|place: usize| made.get(place))
-                .map_or(&Value::Null, |call| &call["args"]);
-            let written = arguments["CodeContent"].as_str().map_or(0, line_count);
-            let file = arguments["TargetFile"].as_str().map(|path| ChangedFile {
-                path: path.to_owned(),
-                written,
-            });
+            let request = call_place(&call.id)
+                .and_then(|(_, place)| made.get(usize::try_from(place).ok()?))
+                .unwrap_or(&Value::Null);
+            let arguments = &request["args"];
+            let is_edit = arguments["TargetFile"].is_string()
+                || matches!(request["name"].as_str(), Some("write_file" | "edit_file"));
+            let either =
+                |older: &str, newer: &str| arguments[older].as_str().or(arguments[newer].as_str());
+            let written = either("CodeContent", "Content").map_or(0, line_count);
+            let file = either("TargetFile", "Path")
+                .filter(|_| is_edit)
+                .map(|path| ChangedFile {
+                    path: path.to_owned(),
+                    written,
+                });
 
             self.calls.insert(
                 call.id.clone(),
@@ -209,17 +216,35 @@ impl Reader {
             );
         }
 
-        self.early.retain(|ended| ended.step > step);
-        self.early.sort_by_key(|ended| ended.step);
-        for (call, ended) in emitted.results.iter().zip(std::mem::take(&mut self.early)) {
-            self.finish_call(call, ended, facts);
-        }
+        self.finish_calls(&emitted.results, facts);
+        self.ended.retain(|ended| ended.step > step);
 
         match row["status"].as_str() {
             Some("ERROR") => self.end_turn("failed", at, row["error"].as_str(), facts),
             Some("CANCELED" | "INTERRUPTED") => self.end_turn("interrupted", at, None, facts),
             _ if made.is_empty() => self.end_turn("finished", at, None, facts),
             _ => self.working = true,
+        }
+    }
+
+    fn finish_calls(&mut self, calls: &[String], facts: &mut Vec<Value>) {
+        self.ended.sort_by_key(|ended| ended.step);
+        for call in calls {
+            let Some((reply, place)) = call_place(call) else {
+                continue;
+            };
+            let expected = reply + 1 + place;
+            let ended = self
+                .ended
+                .iter()
+                .position(|ended| ended.step == expected)
+                .or_else(|| self.ended.iter().position(|ended| ended.step > expected));
+
+            if let Some(ended) = ended {
+                let ended = self.ended.remove(ended);
+
+                self.finish_call(call, ended, facts);
+            }
         }
     }
 

@@ -14,6 +14,9 @@ fn varint(bytes: &mut &[u8]) -> Option<u64> {
     for shift in (0..64).step_by(7) {
         let (&byte, rest) = bytes.split_first()?;
 
+        if shift == 63 && byte > 1 {
+            return None;
+        }
         *bytes = rest;
         number |= u64::from(byte & 0x7f) << shift;
         if byte < 0x80 {
@@ -77,14 +80,17 @@ impl<'a> Message<'a> {
             .collect()
     }
 
-    pub(super) fn text(&self, number: u64) -> Option<&'a str> {
+    pub(super) fn texts(&self, number: u64) -> impl DoubleEndedIterator<Item = &'a str> + '_ {
         self.all(number)
-            .rev()
-            .find_map(|field| match field {
+            .filter_map(|field| match field {
                 Field::Bytes(bytes) => std::str::from_utf8(bytes).ok(),
                 _ => None,
             })
             .filter(|text| !text.is_empty())
+    }
+
+    pub(super) fn text(&self, number: u64) -> Option<&'a str> {
+        self.texts(number).next_back()
     }
 
     pub(super) fn messages(&self, number: u64) -> Vec<Message<'a>> {
@@ -117,6 +123,13 @@ mod tests {
         assert_eq!(message.text(2), Some("testing"));
         assert_eq!(message.numbers(6), [3, 270, 86942]);
         assert_eq!(message.number(9), None);
+
+        let largest = Message::parse(&[
+            0x08, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0x01,
+        ])
+        .unwrap();
+
+        assert_eq!(largest.number(1), Some(u64::MAX));
     }
 
     #[test]
@@ -128,6 +141,9 @@ mod tests {
             &[0x0d, 0x00],
             &[0x0b],
             &[0xff; 12],
+            &[
+                0x08, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x02,
+            ],
         ] {
             assert_eq!(Message::parse(cut_off), None, "{cut_off:?}");
         }

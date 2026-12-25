@@ -166,10 +166,14 @@ FleetFrog keeps prompts, replies, tool calls and results, and compaction summari
 
 ### Matching calls with results
 
-A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, in the order of the calls, so the agent matches them by number and then by order. A result can reach the log before its reply. The agent holds it until the reply arrives.
+A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, in the order of the calls, so the agent matches them by number and then by order. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number doesn't match a call, the agent waits for the next prompt or reply before it gives the result to a call of the reply before it.
+
+A command that runs in the background has only its first output. FleetFrog doesn't read the rest, which Antigravity writes to a file of its own.
 
 ### Antigravity's tokens and models
 
-Each row of `gen_metadata` is one response, with the steps it produced. Input, cache reads and cache writes are separate, and reasoning is part of output. A retry has its own usage, marked as `background`. The database can be saved after the log, so the agent reads a finished session once more to put late tokens in their place.
+Each row of `gen_metadata` is one response, with the steps it produced. Input, cache reads and cache writes are separate, and reasoning is part of output. Some tokens are only in the metadata of the reply's row in `steps`. A retry has its own usage, marked as `background`, unless the response's usage is already the sum of its retries. The database can be saved after the log, so the agent reads a session once more after both files have been quiet for 10 minutes, to put late tokens in their place.
 
-The model is the name people see, such as Gemini 3.8 Flash, without its effort. The internal name is used only when that is missing.
+A response without an ID gets a key from its reply's time, step and output, which are the same in a fork, so the hub counts it once.
+
+The model is the name people see, such as Gemini 3.8 Flash, without its effort. When that is missing, FleetFrog uses the internal name, also without the effort of a Gemini model.

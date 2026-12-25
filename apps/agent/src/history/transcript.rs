@@ -460,12 +460,9 @@ pub fn read(
                 }
             }
             Transcript::KimiCode(transcript) => transcript.visit(row, &mut emit)?,
-            Transcript::Antigravity(transcript) => transcript.visit(
-                row,
-                &mut conversation,
-                &file.key.recording.session,
-                &mut emit,
-            )?,
+            Transcript::Antigravity(transcript) => {
+                transcript.visit(row, &mut conversation, &mut emit)?
+            }
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
         }
