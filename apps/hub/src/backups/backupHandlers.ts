@@ -93,17 +93,20 @@ export const BackupHandlers = BackupRpcs.toLayer(
       BackUpNow: () => backups.backUpNow,
       ShowBackupKey: () =>
         Effect.gen(function* () {
-          const { secret } = yield* encryption.key;
+          const key = yield* encryption.key;
           yield* audit.record({ _tag: "BackupKeyShown" }, yield* dashboardActor);
 
-          return { secret };
+          return key;
         }).pipe(rpcStorage),
-      SetBackupEncryption: ({ encrypted }) =>
+      SetBackupEncryption: ({ recipient }) =>
         encryption
           .change(
-            encrypted,
+            recipient,
             Effect.flatMap(dashboardActor, (actor) =>
-              audit.record({ _tag: "BackupEncryptionChanged", encrypted }, actor),
+              audit.record(
+                { _tag: "BackupEncryptionChanged", encrypted: recipient !== null },
+                actor,
+              ),
             ),
           )
           .pipe(rpcStorage),

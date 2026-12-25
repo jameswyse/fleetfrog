@@ -17,7 +17,7 @@ export class StopEncrypting extends Command.Service<StopEncrypting>()("web/StopE
     Effect.map(
       Hub,
       (hub) => () =>
-        save(hub.write((client) => client.SetBackupEncryption({ encrypted: false }))).pipe(
+        save(hub.write((client) => client.SetBackupEncryption({ recipient: null }))).pipe(
           Effect.map((state) => (state._tag === "Saved" ? SaveState.Idle() : state)),
         ),
     ),

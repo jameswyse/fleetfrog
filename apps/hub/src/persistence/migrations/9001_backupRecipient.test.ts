@@ -21,11 +21,11 @@ test(
       const fs = yield* FileSystem.FileSystem;
       const config = testHubConfig({ dataDirectory: yield* fs.makeTempDirectoryScoped() });
 
-      yield* BackupEncryption.use(({ recipient, change }) =>
+      yield* BackupEncryption.use(({ recipient, key, change }) =>
         Effect.gen(function* () {
           assert.equal(yield* SubscriptionRef.get(recipient), null);
 
-          yield* change(true, Effect.void);
+          yield* change((yield* key).recipient, Effect.void);
 
           assert.match(String(yield* SubscriptionRef.get(recipient)), /^age1/);
         }),

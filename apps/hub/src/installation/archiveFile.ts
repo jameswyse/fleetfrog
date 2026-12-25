@@ -1,7 +1,7 @@
 import { once } from "node:events";
 
 import { NodeStream } from "@effect/platform-node";
-import { Config, Effect, Option, Redacted, Ref, Stream } from "effect";
+import { Config, Console, Effect, Option, Redacted, Stream } from "effect";
 
 import { ageKeyIn, decryptedWith, type AgeKey } from "../backups/ageFiles.ts";
 import { readBackupKey } from "../backups/backupKeyFile.ts";
@@ -14,7 +14,6 @@ import type { PlatformError } from "effect/PlatformError";
 export type ArchiveFile = {
   readonly content: Stream.Stream<Uint8Array, PlatformError>;
   readonly key: Option.Option<AgeKey>;
-  readonly requireWhole: Effect.Effect<void, InstallationFailure>;
 };
 
 const givenKey = Config.Redacted("FLEETFROG_BACKUP_KEY").pipe(Config.withDefault(null));
@@ -50,11 +49,14 @@ export const openArchive = Effect.fnUntraced(function* (input: Readable) {
   const source = NodeStream.fromReadable<Uint8Array, PlatformError>({ evaluate: () => input });
 
   if (!hasContent || start.subarray(0, 3).toString() !== "age") {
-    return {
-      content: source,
-      key: Option.none(),
-      requireWhole: Effect.void,
-    } satisfies ArchiveFile;
+    if ((yield* givenKey) !== null) {
+      return yield* new InstallationFailure({
+        message:
+          "Nothing was restored, because FLEETFROG_BACKUP_KEY is set but this backup isn't encrypted. If it came from a bucket with encrypted backups, someone may have replaced it. To restore it anyway, unset FLEETFROG_BACKUP_KEY.",
+      });
+    }
+
+    return { content: source, key: Option.none() } satisfies ArchiveFile;
   }
 
   const key = yield* keyForRestore;
@@ -77,23 +79,11 @@ export const openArchive = Effect.fnUntraced(function* (input: Readable) {
     ),
   );
 
-  const damaged = yield* Ref.make(false);
-
   const content = decrypted.pipe(
-    Stream.catchTag("AgeFailure", () => Stream.fromEffectDrain(Ref.set(damaged, true))),
-  );
-
-  const requireWhole = Ref.get(damaged).pipe(
-    Effect.filterOrFail(
-      (isDamaged) => !isDamaged,
-      () =>
-        new InstallationFailure({
-          message:
-            "Nothing was restored, because the encrypted backup is damaged or incomplete. Download it again, or use an older backup.",
-        }),
+    Stream.catchTag("AgeFailure", () =>
+      Stream.fromEffectDrain(Console.error("The encrypted backup is damaged or incomplete.")),
     ),
-    Effect.asVoid,
   );
 
-  return { content, key, requireWhole } satisfies ArchiveFile;
+  return { content, key } satisfies ArchiveFile;
 });

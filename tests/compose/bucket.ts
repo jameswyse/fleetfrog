@@ -80,7 +80,7 @@ export function startStorage(hub: Installation, { cookie }: Orchard) {
         hub.url,
         (client) =>
           client.ShowBackupKey().pipe(
-            Effect.tap(() => client.SetBackupEncryption({ encrypted: true })),
+            Effect.tap(({ recipient }) => client.SetBackupEncryption({ recipient })),
             Effect.map(({ secret }) => secret),
           ),
         { cookie },

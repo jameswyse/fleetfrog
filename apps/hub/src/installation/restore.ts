@@ -4,6 +4,7 @@ import { Console, Effect, FileSystem, Option } from "effect";
 import { ChildProcess } from "effect/process";
 import { SqlClient } from "effect/sql";
 
+import { ageKeyIn } from "../backups/ageFiles.ts";
 import { saveBackupKey } from "../backups/backupKeyFile.ts";
 import { startNamingAfresh } from "../backups/backupNames.ts";
 import { HubConfig } from "../hubConfig.ts";
@@ -63,10 +64,7 @@ const requireEmptyInstallation = Effect.gen(function* () {
   return undefined;
 });
 
-const extract = Effect.fnUntraced(function* (
-  directory: string,
-  { content, requireWhole }: ArchiveFile,
-) {
+const extract = Effect.fnUntraced(function* (directory: string, content: ArchiveFile["content"]) {
   const fs = yield* FileSystem.FileSystem;
   const { library, restoring } = yield* libraryFolders;
   const discard = fs.remove(restoring, { recursive: true, force: true });
@@ -100,8 +98,6 @@ const extract = Effect.fnUntraced(function* (
       { stdin: content, stderr: "inherit" },
     ),
   );
-
-  yield* requireWhole;
 
   if (extracted !== 0) {
     return yield* new InstallationFailure({
@@ -181,7 +177,7 @@ export const restore = Effect.fn("Installation.restore")(function* ({
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fleetfrog-restore-" });
   yield* Console.error("Reading the backup…");
   const archive = yield* openArchive(process.stdin);
-  const details = yield* extract(directory, archive);
+  const details = yield* extract(directory, archive.content);
 
   if (details.migration > (yield* newestMigration)) {
     return yield* new InstallationFailure({
@@ -189,6 +185,9 @@ export const restore = Effect.fn("Installation.restore")(function* ({
         "Nothing was restored, because the backup comes from a newer version of FleetFrog. Get the newest image with docker compose pull, then try again.",
     });
   }
+
+  const movedKey =
+    details.backupKey === undefined ? Option.none() : yield* ageKeyIn(details.backupKey);
 
   yield* startNamingAfresh.pipe(
     Effect.mapError(
@@ -202,7 +201,10 @@ export const restore = Effect.fn("Installation.restore")(function* ({
 
   yield* Console.error("Restoring the database…");
   yield* restoreDatabase(directory);
-  yield* putFilesInPlace(directory, archive.key);
+  yield* putFilesInPlace(
+    directory,
+    Option.orElse(archive.key, () => movedKey),
+  );
 
   return yield* Console.log(yield* describeInstallation(details));
 }, Effect.scoped);

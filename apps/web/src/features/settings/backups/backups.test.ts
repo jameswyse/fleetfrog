@@ -289,7 +289,7 @@ test(
         _tag: "Exit",
         clientId: 0,
         requestId: shown.id,
-        exit: Exit.succeed({ secret: "AGE-SECRET-KEY-PQ-1ORCHARD" }),
+        exit: Exit.succeed({ secret: "AGE-SECRET-KEY-PQ-1ORCHARD", recipient: "age1pq1orchard" }),
       });
 
       const dialog = HtmlLocator.role("dialog", { name: "Encrypt backups" });
@@ -306,7 +306,7 @@ test(
       const turnedOn = yield* Queue.take(requests);
       assert.deepEqual<unknown>(
         [turnedOn.tag, turnedOn.payload],
-        ["SetBackupEncryption", { encrypted: true }],
+        ["SetBackupEncryption", { recipient: "age1pq1orchard" }],
       );
       yield* write({ _tag: "Exit", clientId: 0, requestId: turnedOn.id, exit: Exit.void });
       yield* play.expect(dialog).toBeAbsent();

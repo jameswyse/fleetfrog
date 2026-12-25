@@ -178,7 +178,7 @@ test(
         Effect.flip(dashboard.TurnOffBackups(undefined, { headers })),
         Effect.flip(dashboard.BackUpNow(undefined, { headers })),
         Effect.flip(dashboard.ShowBackupKey(undefined, { headers })),
-        Effect.flip(dashboard.SetBackupEncryption({ encrypted: true }, { headers })),
+        Effect.flip(dashboard.SetBackupEncryption({ recipient: null }, { headers })),
       ]) {
         assert.equal((yield* refusal)._tag, "Forbidden");
       }
@@ -258,6 +258,28 @@ test(
 );
 
 test(
+  "a backup that was starting when encryption was turned on starts again encrypted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { backups, dashboard, headers, holdNextRequest, save, sql, status } = yield* setup;
+      const { recipient } = yield* dashboard.ShowBackupKey(undefined, { headers });
+      yield* save();
+
+      const held = yield* Effect.forkChild(holdNextRequest, { startImmediately: true });
+      yield* Effect.forkScoped(backups.keepBackingUp);
+      const forward = yield* Fiber.join(held);
+      yield* status.pipe(Effect.repeat({ until: ({ encrypted }) => !encrypted }));
+      yield* dashboard.SetBackupEncryption({ recipient }, { headers });
+      forward();
+
+      yield* status.pipe(Effect.repeat({ until: ({ failed }) => failed !== null }));
+      const runs = yield* sql`select key from backup_runs`;
+      assert.match(runs, [{ key: /\.tar\.age$/u }]);
+    }),
+  ),
+);
+
+test(
   "turning encryption on keeps the key an admin was shown, and never puts it in a backup",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -267,7 +289,12 @@ test(
       assert.equal(shown.secret, toSomeoneElse.secret);
       assert.equal((yield* status).encrypted, false);
 
-      yield* dashboard.SetBackupEncryption({ encrypted: true }, { headers });
+      const { recipient: neverShown } = yield* createAgeKey;
+      const replaced = dashboard.SetBackupEncryption({ recipient: neverShown }, { headers });
+      assert.equal((yield* Effect.flip(replaced))._tag, "BackupKeyLost");
+      assert.equal((yield* status).encrypted, false);
+
+      yield* dashboard.SetBackupEncryption({ recipient: shown.recipient }, { headers });
       assert.equal((yield* status).encrypted, true);
       assert.equal((yield* showKey).secret, shown.secret);
 
@@ -276,7 +303,7 @@ test(
       assert.equal(settings?.recipient, key.recipient);
       assert.notEqual(key.recipient, key.secret);
 
-      yield* dashboard.SetBackupEncryption({ encrypted: false }, { headers });
+      yield* dashboard.SetBackupEncryption({ recipient: null }, { headers });
       assert.equal((yield* status).encrypted, false);
       assert.equal((yield* showKey).secret, shown.secret);
 

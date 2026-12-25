@@ -63,7 +63,10 @@ const archiveOf = Effect.fnUntraced(function* (directory: string, recipient: str
   const fs = yield* FileSystem.FileSystem;
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-  const { write } = yield* prepareArchive(directory, yield* newestMigration);
+  const { write } = yield* prepareArchive(directory, {
+    migration: yield* newestMigration,
+  });
+
   const dump = yield* fs.stat(path.join(directory, dumpFile));
 
   const [library] =
@@ -345,11 +348,17 @@ export class BucketBackups extends Context.Service<
 
       const untilChanged = Effect.gen(function* () {
         const settings = yield* SubscriptionRef.get(store.settings);
+        const recipient = yield* SubscriptionRef.get(currentRecipient);
 
         yield* Effect.raceFirst(
           settings === null ? idle : followWithoutStopping(settings),
-          SubscriptionRef.changes(store.settings).pipe(
-            Stream.filter((latest) => latest !== settings),
+          Stream.zipLatest(
+            SubscriptionRef.changes(store.settings),
+            SubscriptionRef.changes(currentRecipient),
+          ).pipe(
+            Stream.filter(
+              ([latest, encryptsTo]) => latest !== settings || encryptsTo !== recipient,
+            ),
             Stream.runHead,
           ),
         );

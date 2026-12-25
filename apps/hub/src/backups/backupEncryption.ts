@@ -22,7 +22,7 @@ export class BackupEncryption extends Context.Service<
     readonly recipient: SubscriptionRef.SubscriptionRef<string | null>;
     readonly key: Effect.Effect<AgeKey, BackupKeyLost>;
     readonly change: <E, R>(
-      encrypted: boolean,
+      next: string | null,
       recordChange: Effect.Effect<void, E, R>,
     ) => Effect.Effect<void, BackupKeyLost | E | StorageError, R>;
   }
@@ -41,37 +41,49 @@ export class BackupEncryption extends Context.Service<
 
       const oneAtATime = yield* Semaphore.make(1);
 
-      const keyFor = Effect.fnUntraced(
-        function* (current: string | null) {
-          const saved = yield* readBackupKey;
+      const saved = readBackupKey.pipe(Effect.orDie, Effect.provideContext(context));
 
-          if (Option.isSome(saved) && (current === null || saved.value.recipient === current)) {
-            return saved.value;
-          }
-
-          if (current !== null) {
-            return yield* new BackupKeyLost();
-          }
-
-          const created = yield* createAgeKey;
-          yield* saveBackupKey(created);
-
-          return created;
-        },
-        (effect) => oneAtATime.withPermit(effect),
-        Effect.catchTag(["PlatformError", "AgeFailure"], Effect.die),
+      const create = createAgeKey.pipe(
+        Effect.tap(saveBackupKey),
+        Effect.orDie,
         Effect.provideContext(context),
       );
 
+      const savedFor = (wanted: string) =>
+        saved.pipe(
+          Effect.map(Option.filter((found) => found.recipient === wanted)),
+          Effect.flatMap(
+            Option.match({
+              onNone: () => new BackupKeyLost(),
+              onSome: (found) => Effect.succeed(found),
+            }),
+          ),
+        );
+
+      const key = Effect.gen(function* () {
+        const current = yield* SubscriptionRef.get(recipient);
+
+        if (current !== null) {
+          return yield* savedFor(current);
+        }
+
+        const existing = yield* saved;
+
+        return Option.isSome(existing) ? existing.value : yield* create;
+      }).pipe((effect) => oneAtATime.withPermit(effect));
+
       const change = Effect.fn("BackupEncryption.change")(
-        <E, R>(encrypted: boolean, recordChange: Effect.Effect<void, E, R>) =>
+        <E, R>(next: string | null, recordChange: Effect.Effect<void, E, R>) =>
           SubscriptionRef.updateEffect(recipient, (current) =>
             Effect.gen(function* () {
-              if (encrypted === (current !== null)) {
+              if (next === current) {
                 return current;
               }
 
-              const next = encrypted ? (yield* keyFor(current)).recipient : null;
+              if (next !== null) {
+                yield* savedFor(next);
+              }
+
               yield* sql`insert into settings (id) values (1) on conflict (id) do nothing`;
               yield* sql`update settings set backup_recipient=${next} where id=1`;
               yield* recordChange;
@@ -82,11 +94,7 @@ export class BackupEncryption extends Context.Service<
         Effect.uninterruptible,
       );
 
-      return {
-        recipient,
-        key: Effect.flatMap(SubscriptionRef.get(recipient), keyFor),
-        change,
-      };
+      return { recipient, key, change };
     }),
   ).pipe(Layer.provide(NodeFileSystem.layer));
 }
