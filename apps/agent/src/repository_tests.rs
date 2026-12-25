@@ -1911,6 +1911,23 @@ async fn a_failed_link_update_keeps_the_trashed_checkout_and_its_record() {
 }
 
 #[tokio::test]
+async fn a_damaged_checkout_is_not_read_as_the_repository_around_it() {
+    let home = Sandbox::new();
+    let (main, linked) = worktree_pair(&home).await;
+    git(&home.path(""), &["init", "-q", "-b", "outer"]).await;
+    fs::remove_dir_all(home.path("main/.git/objects")).unwrap();
+    let context = context();
+
+    for checkout in [&main, &linked] {
+        let status = read_git_status(checkout).await;
+        let inspection = inspect_checkout(checkout, Fetch::NotAllowed, context.cancel).await;
+
+        assert!(status.is_err(), "{status:?}");
+        assert!(inspection.is_err());
+    }
+}
+
+#[tokio::test]
 async fn checkout_deletion_checks_for_repositories_after_git_status() {
     use crate::actions::trash;
     let home = Sandbox::new();

@@ -179,6 +179,7 @@ fn tool_command(tool: &str, cwd: &str) -> Command {
     if tool == "git" {
         command
             .current_dir("/")
+            .env("GIT_CEILING_DIRECTORIES", paths::dirname(cwd))
             .args(["-C", cwd])
             .args(GIT_CONFIG_ARGS);
     } else {

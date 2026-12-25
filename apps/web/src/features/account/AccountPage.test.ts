@@ -121,7 +121,7 @@ for (const { hasPassword, passwords, asks } of [
     const scene = HtmlScene.start(LinkedAccounts, {
       user: { ...admin, hasPassword, linkedToProvider: false },
       provider: "Greenhouse",
-      onTailscale: false,
+      tailscale: null,
       passwords,
     }).click(HtmlLocator.role("button", { name: "Link… Greenhouse" }));
 
@@ -130,21 +130,51 @@ for (const { hasPassword, passwords, asks } of [
   });
 }
 
-for (const { hasPassword, linkedToTailscale, onTailscale, offered } of [
-  { hasPassword: true, linkedToTailscale: false, onTailscale: false, offered: true },
-  { hasPassword: false, linkedToTailscale: true, onTailscale: true, offered: true },
-  { hasPassword: false, linkedToTailscale: true, onTailscale: false, offered: false },
-  { hasPassword: false, linkedToTailscale: false, onTailscale: true, offered: false },
+const theirs = { login: "ada@tailnet.example", isOwn: true };
+const another = { login: "bo@tailnet.example", isOwn: false };
+
+for (const { hasPassword, tailscale, visiting, offered } of [
+  { hasPassword: true, tailscale: null, visiting: "with Tailscale off", offered: true },
+  { hasPassword: false, tailscale: null, visiting: "with Tailscale off", offered: false },
+  { hasPassword: false, tailscale: theirs, visiting: "with their Tailscale login", offered: true },
+  { hasPassword: false, tailscale: another, visiting: "with another login", offered: false },
 ]) {
-  test(`a linked provider ${offered ? "can" : "can't"} be linked again ${hasPassword ? "with" : "without"} a password, ${linkedToTailscale ? "linked" : "not linked"} to Tailscale and ${onTailscale ? "on" : "off"} it`, () => {
+  test(`someone ${hasPassword ? "with" : "without"} a password ${offered ? "can" : "can't"} link the provider again ${visiting}`, () => {
     const scene = HtmlScene.start(LinkedAccounts, {
-      user: { ...admin, linkedToProvider: true, hasPassword, linkedToTailscale },
+      user: { ...admin, linkedToProvider: true, hasPassword, linkedToTailscale: true },
       provider: "Greenhouse",
       passwords: true,
-      onTailscale,
+      tailscale,
     });
 
     const again = HtmlLocator.role("button", { name: "Link again… Greenhouse" });
     assert.equal(scene.query(again) !== undefined, offered);
   });
 }
+
+test("someone the provider created confirms a Tailscale login there, and only from their tailnet", () => {
+  const props = {
+    user: { ...admin, hasPassword: false },
+    provider: "Greenhouse",
+    passwords: true,
+  };
+
+  const link = HtmlLocator.role("button", { name: "Link… Tailscale" });
+
+  const scene = HtmlScene.start(LinkedAccounts, {
+    ...props,
+    tailscale: { login: "ada@tailnet.example", isOwn: false },
+  }).click(link);
+
+  assert(scene.query(Locator.text("ada@tailnet.example")));
+  assert(scene.query(HtmlLocator.role("button", { name: "Continue to Greenhouse" })));
+  assert(!scene.query(HtmlLocator.label("Your FleetFrog password")));
+  assert(scene.query(Locator.attr("action", "/auth/tailscale/link")));
+
+  const elsewhere = HtmlScene.start(LinkedAccounts, {
+    ...props,
+    tailscale: { login: null, isOwn: false },
+  });
+
+  assert(!elsewhere.query(link));
+});
