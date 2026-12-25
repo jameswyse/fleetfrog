@@ -73,7 +73,7 @@ export const RepositoryPicker = Html.component({
             searchLabel: "Search repos",
             search: model.repoFilter,
             onSearch: (text) => Message.SearchedRepos({ text }),
-            total: candidates.length,
+            total: candidates.length + unavailable.length,
             emptyText: filter
               ? "No matching repos."
               : snapshot.repositories.length
