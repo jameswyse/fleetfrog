@@ -135,7 +135,7 @@ test("search reveals a collapsed group, disables collapse and distinguishes no m
   scene.expect(work).toBeDisabled();
   assert(scene.query(shop));
   scene.props({ ...props, layout: grouped, query: "nothing" });
-  assert(scene.query(Locator.text("No repositories match.")));
+  assert(scene.query(Locator.text('No repositories match "nothing".')));
   scene.click(button("Show all repositories")).emitted({ _tag: "ShowedAll" });
 });
 

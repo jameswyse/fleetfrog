@@ -236,7 +236,7 @@ export const ManageGroups = Html.component({
                                     )
                                     .children(
                                       h.span
-                                        .class("max-w-full font-medium wrap-anywhere")
+                                        .class("max-w-full truncate font-medium")
                                         .children(group.name),
                                       h.span
                                         .class("shrink-0 text-ink-muted")

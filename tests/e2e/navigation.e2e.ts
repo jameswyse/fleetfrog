@@ -13,7 +13,9 @@ test("[deterministic] search shortcut, empty results and URL survive reload", as
   const search = screen.getByRole("searchbox", { name: "Search repositories" });
   await expect(search).toBeFocused();
   await search.fill("nothing-matches-this-name");
-  await expect(screen.getByText("No repositories match.")).toBeVisible();
+  await expect(
+    screen.getByText('No repositories match "nothing-matches-this-name".'),
+  ).toBeVisible();
   expect(await browser.url()).toContain("q=nothing-matches-this-name");
   await browser.reload();
   await screen.getByRole("heading", { name: "Repos", exact: true }).press("/");
