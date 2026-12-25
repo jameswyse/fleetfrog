@@ -22,12 +22,15 @@ import {
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { LibraryItemMissing, LibraryVersionMissing } from "@fleetfrog/protocol/library/libraryItem";
 
-import { runWrite } from "./runWrite.ts";
+import { clientFailure, type ClientFailure } from "./clientFailure.ts";
+import { runWrite, type WriteOptions } from "./runWrite.ts";
 
 import type { RpcClientError } from "effect/rpc";
 
 import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { ProjectCommand } from "@fleetfrog/protocol/projects";
+
+import type { WriteProblem } from "./lateFailures.ts";
 
 class ConnectionFailed extends Schema.TaggedError<
   ConnectionFailed,
@@ -69,6 +72,20 @@ function connection(client: Client) {
   };
 }
 
+const refusals = {
+  Denied: "You don't have access to this. Sign in again.",
+  Invalid: "The hub didn't accept it.",
+  Conflict: "It was changed or removed in the meantime.",
+} satisfies Record<Exclude<typeof ClientFailure.Type, "Unavailable">, string>;
+
+function describeProblem(error: ClientError): WriteProblem {
+  const failure = clientFailure(error);
+
+  return failure === "Unavailable"
+    ? { _tag: "Unconfirmed" }
+    : { _tag: "Refused", reason: refusals[failure] };
+}
+
 export type OwnerConnection = ReturnType<typeof connection>;
 
 export const makeOwnerClient = Effect.fnUntraced(function* (
@@ -91,13 +108,18 @@ export const makeOwnerClient = Effect.fnUntraced(function* (
       ),
   );
 
-  const write = Effect.fn("OwnerClient.write")(function* <A, E>(
-    owner: string,
-    call: (client: OwnerConnection) => Effect.Effect<A, E>,
-  ) {
+  const write = Effect.fn("OwnerClient.write")(function* <
+    A,
+    E extends ClientError | { readonly error: ClientError },
+  >(owner: string, call: (client: OwnerConnection) => Effect.Effect<A, E>, options?: WriteOptions) {
     const client = yield* ScopedCache.get(clients, owner);
 
-    return yield* runWrite(scope, call(client));
+    return yield* runWrite(
+      scope,
+      call(client),
+      (error) => describeProblem("error" in error ? error.error : error),
+      options,
+    );
   });
 
   return {

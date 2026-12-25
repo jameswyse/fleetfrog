@@ -85,7 +85,7 @@ export const BatchRequest = Schema.TaggedUnion({
 });
 export type BatchRequest = typeof BatchRequest.Type;
 
-function batchKind(request: BatchRequest): ActionKind {
+export function batchKind(request: BatchRequest): ActionKind {
   if (request._tag === "Targeted") {
     return request.runs[0].request._tag;
   }

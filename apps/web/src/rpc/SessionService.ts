@@ -20,6 +20,8 @@ import { runWrite } from "./runWrite.ts";
 import type { MethodChange, SetUpRequest } from "@fleetfrog/protocol/dashboard/auth";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
+import type { WriteProblem } from "./lateFailures.ts";
+
 const Owner = Schema.NullOr(Schema.Union([UserId, Schema.Literal("open")]));
 const checking = Schema.optionalKey(Schema.Struct({ previous: UserId, expected: Owner }));
 
@@ -102,6 +104,19 @@ type Hidden<Account extends { readonly password: string }> = Omit<Account, "pass
 type SessionChange =
   | Exclude<MethodChange, { _tag: "EnablePasswords" }>
   | Hidden<Extract<MethodChange, { _tag: "EnablePasswords" }>>;
+
+function describeProblem(error: { readonly _tag: string }): WriteProblem {
+  if (error instanceof SessionConflict) {
+    return { _tag: "Refused", reason: error.message };
+  }
+
+  return error instanceof SessionFailure &&
+    error.reason !== "Unreachable" &&
+    error.reason !== "Unconfirmed" &&
+    error.reason !== "StorageUnconfirmed"
+    ? { _tag: "Refused", reason: null }
+    : { _tag: "Unconfirmed" };
+}
 
 interface Snapshot {
   readonly session: SessionState;
@@ -266,7 +281,8 @@ const makeSession = Effect.gen(function* () {
 
   yield* discover.pipe(Effect.repeat(Schedule.spaced("6 hours")), Effect.forkScoped);
 
-  const write = <A, E>(operation: Effect.Effect<A, E>) => runWrite(scope, operation);
+  const write = <A, E extends { readonly _tag: string }>(operation: Effect.Effect<A, E>) =>
+    runWrite(scope, operation, describeProblem);
 
   const post = Effect.fnUntraced(function* (
     path: string,

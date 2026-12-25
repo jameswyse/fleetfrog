@@ -23,6 +23,7 @@ import { AskedSearch } from "../sessions/askedSearch.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
 import { BatchResults } from "./BatchResults.ts";
 import { HubStatus } from "./HubStatus.ts";
+import { LateFailures } from "./LateFailures.ts";
 import { MainNavigation } from "./MainNavigation.ts";
 import { ReloadNotice } from "./ReloadNotice.ts";
 import { SettingsSidebar } from "./SettingsSidebar.ts";
@@ -249,9 +250,10 @@ export const AppShell = Html.component({
                     : body,
                 ),
               BatchResults(h, { key: "batch-results", props: { route, userId: user?.id ?? null } }),
+              LateFailures(h, { key: "late-failures" }),
               h.props.denied && DeniedPage(h, { props: { route } }),
               ReloadNotice(h, { key: "reload-notice" }),
-              Toasts(h, toasts, { onReload: Message.RequestedReload() }),
+              Toasts(h, toasts, { route, onReload: Message.RequestedReload() }),
             );
         },
       });

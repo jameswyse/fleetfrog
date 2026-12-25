@@ -1,6 +1,8 @@
 import { Schema } from "effect";
 import { Html } from "effect/ui/html";
 
+import { LineNumber } from "@fleetfrog/protocol/domain/history";
+
 import { findIn, highlighted, matchesOf } from "../highlighted.ts";
 import { revealMatch } from "../revealMatch.ts";
 import { FoundText, SearchText } from "../sessionQueries.ts";
@@ -52,6 +54,7 @@ export const ToolInput = Html.component({
     text: SearchText,
     match: Schema.NullOr(FoundText),
     wanted: Schema.Boolean,
+    editedLine: Schema.NullOr(LineNumber),
   }),
   model: Schema.Null,
   message: Schema.Never,
@@ -59,9 +62,9 @@ export const ToolInput = Html.component({
   init: () => null,
   update: () => null,
   view: (h) => {
-    const { body, text, match, wanted } = h.props;
+    const { body, text, match, wanted, editedLine } = h.props;
     const { phrase, matches, current } = findIn(body, { text, match });
-    const { texts, parts, fields } = readToolInput(body);
+    const { texts, parts, fields } = readToolInput(body, editedLine);
     const { earlier, total } = countMatches(texts, phrase);
     const textAt = (at: number) => texts[at] ?? "";
 

@@ -25,7 +25,7 @@ export class RequestBackup extends Command.Service<RequestBackup>()("web/Request
     Effect.map(
       Hub,
       (hub) => () =>
-        save(hub.write((client) => client.BackUpNow())).pipe(
+        save(hub.write((client) => client.BackUpNow(), { task: "start a backup" })).pipe(
           Effect.map((state) => (state._tag === "Saved" ? SaveState.Idle() : state)),
         ),
     ),

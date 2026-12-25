@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 
 import { Count } from "./count.ts";
-import { Compaction, identifier, instant, ordinal, ToolOutcome } from "./history.ts";
+import { Compaction, identifier, instant, LineNumber, ordinal, ToolOutcome } from "./history.ts";
 import { isStorableText } from "./storableText.ts";
 
 const text = Schema.String.check(Schema.isMaxLength(1024), isStorableText);
@@ -12,7 +12,12 @@ const event = Schema.optionalKey(ordinal);
 const started = { key: identifier, at: Schema.optionalKey(instant) };
 const spanned = { ...started, until: Schema.optionalKey(instant) };
 
-const ChangedFile = Schema.Struct({ path: text, added: Count, removed: Count });
+const ChangedFile = Schema.Struct({
+  path: text,
+  added: Count,
+  removed: Count,
+  line: Schema.optionalKey(LineNumber),
+});
 
 export const SessionActivity = Schema.Union([
   Schema.Struct({

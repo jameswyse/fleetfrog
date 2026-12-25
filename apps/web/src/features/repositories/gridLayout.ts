@@ -22,6 +22,7 @@ import { RepositoryFleet } from "./repositoryFleet.ts";
 import { arrangeRepositories } from "./repositoryLayout.ts";
 import { RepositoryLayoutService } from "./RepositoryLayoutService.ts";
 
+import type { WriteProblem } from "#/rpc/lateFailures.ts";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import type { ArrangedSection } from "./repositoryLayout.ts";
@@ -156,6 +157,11 @@ export function layoutFailure(error: typeof LayoutError.Type) {
     }
   }
 }
+
+export const layoutProblem = (error: typeof LayoutError.Type): WriteProblem =>
+  error._tag === "HubRequestUnconfirmed"
+    ? { _tag: "Unconfirmed" }
+    : { _tag: "Refused", reason: layoutFailure(error) };
 
 export class EditGrid extends Command.Service<EditGrid>()("web/EditGrid", {
   args: { edit: GridEdit },

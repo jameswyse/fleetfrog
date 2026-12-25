@@ -16,7 +16,8 @@ import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { HistoryRead, HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 
-type Work = Omit<Extract<SessionActivity, { kind: "tool" }>, "kind" | "key">;
+type Tool = Extract<SessionActivity, { kind: "tool" }>;
+type Work = Omit<Tool, "kind" | "key"> & { readonly key?: Tool["key"] };
 
 interface Recording extends Partial<typeof HistoryOrigin.Encoded> {
   readonly tool?: HistoryTool;
@@ -234,6 +235,31 @@ for (const [name, path, expected] of [
     ),
   );
 }
+
+test(
+  "a call that edited one place says which line it was at",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, record } = yield* orchard;
+      const basket = { path: `${clone}/basket.ts`, added: 5, removed: 2 };
+      const crate = { path: `${clone}/crate.ts`, added: 1, removed: 0 };
+
+      const lineOf = Effect.fnUntraced(function* (files: NonNullable<Work["files"]>) {
+        const { session } = yield* record({
+          work: [{ ...edited(1, basket.path), key: "patch", files }],
+        });
+
+        const { editedLine } = yield* client("Event", { session, ordinal: 1, offset: 0 });
+
+        return editedLine;
+      });
+
+      assert.equal(yield* lineOf([{ ...basket, line: 98 }]), 98);
+      assert.equal(yield* lineOf([basket]), undefined);
+      assert.equal(yield* lineOf([{ ...basket, line: 98 }, crate]), undefined);
+    }),
+  ),
+);
 
 test(
   "edits in sessions a client can't read stay out of the list, the counts and the edited files",

@@ -66,10 +66,12 @@ export class CreateOffer extends Command.Service<CreateOffer>()("web/CreateOffer
       (hub) =>
         ({ machineId, settings }) =>
           hub
-            .write((client) =>
-              machineId === null
-                ? client.CreatePairingOffer(settings)
-                : client.CreatePairingOfferFor({ machineId }),
+            .write(
+              (client) =>
+                machineId === null
+                  ? client.CreatePairingOffer(settings)
+                  : client.CreatePairingOfferFor({ machineId }),
+              { whenLate: "ignore" },
             )
             .pipe(
               Effect.match({

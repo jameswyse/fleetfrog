@@ -14,6 +14,7 @@ import {
   machine,
   repository,
 } from "#/features/actions/testActionTargets.ts";
+import { saveFolder } from "#/features/fleet/CreateFolder.ts";
 import { FileUpload } from "#/features/library/adding/FileUpload.ts";
 import { SaveText } from "#/features/library/editing/SaveText.ts";
 import { TaskTicks } from "#/features/library/editing/TaskTicks.ts";
@@ -30,6 +31,7 @@ import { Hub, LiveFleet, LiveRuns, type HubState, MachineIcons } from "#/rpc/Hub
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { CurrentSession, SessionService, type SessionState } from "#/rpc/SessionService.ts";
 import { admin, testDashboard } from "#/rpc/testDashboard.ts";
+import { NothingToRun } from "@fleetfrog/protocol/dashboard/rpcs";
 import {
   BatchId,
   RunId,
@@ -40,6 +42,7 @@ import {
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { defaultAuthSettings, UserId, type Role } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -48,14 +51,16 @@ import { AppRoute, routing } from "./routes.ts";
 
 import type { RpcMessage } from "effect/rpc";
 
+import type { FolderOutcome } from "@fleetfrog/protocol/domain/fleet";
+
 const open = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
-function signedIn(role: Role): SessionState {
+function signedIn(role: Role, id = admin.id): SessionState {
   return {
     ...open,
     _tag: "SignedIn",
     methods: { passwords: true, provider: null, tailscale: null },
-    user: { ...admin, role },
+    user: { ...admin, id, role },
   };
 }
 
@@ -493,6 +498,127 @@ for (const { who, actions, on, reported } of [
   );
 }
 
+type Writer = Pick<Hub["Service"], "startBatch" | "write">;
+
+const fetchAll = (hub: Writer) =>
+  hub.startBatch({ _tag: "Fetch", scope: { _tag: "All" } }, "fetch");
+
+const lateRequest = Effect.fnUntraced(function* <A, E>(
+  exit: Exit.Exit<FolderOutcome, NothingToRun | StorageUnavailable>,
+  request: (hub: Writer) => Effect.Effect<A, E>,
+) {
+  const app = yield* slowFetch({}, { batches: [] });
+  yield* Queue.clear(app.requests);
+
+  const starting = yield* request(app.hub).pipe(Effect.forkChild);
+  const { id } = yield* Queue.take(app.requests);
+  yield* Fiber.interrupt(starting);
+
+  return {
+    ...app,
+    answer: app
+      .write({ _tag: "Exit", clientId: 0, requestId: id, exit })
+      .pipe(Effect.andThen(app.settle)),
+  };
+});
+
+const refusedFetch = Locator.text("Couldn't fetch");
+
+test(
+  "a refusal that arrives after its page closes says what failed, why, and where",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, router, settle, answer } = yield* lateRequest(
+        Exit.fail(new NothingToRun()),
+        fetchAll,
+      );
+
+      const link = HtmlLocator.role("link", { name: "Open Repos" });
+      yield* answer;
+      yield* play.expect(refusedFetch).toHaveCount(1);
+      yield* play
+        .expect(
+          Locator.text("There's nothing to run. The checkouts may have moved since the last scan."),
+        )
+        .toExist();
+      assert.equal(play.root.query(link), undefined);
+
+      yield* router.navigate(AppRoute.Account.href());
+      yield* settle;
+      yield* play.expect(link).toHaveAttribute("href", AppRoute.Repositories.href());
+      yield* TestClock.adjust("1 minute");
+      yield* play.expect(refusedFetch).toHaveCount(1);
+    }),
+  ),
+);
+
+test(
+  "a request that loses its answer after its page closes isn't reported as refused",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answer } = yield* lateRequest(Exit.fail(new StorageUnavailable()), fetchAll);
+      yield* answer;
+      yield* play.expect(Locator.text("Couldn't confirm the request to fetch")).toExist();
+      assert.equal(play.root.query(refusedFetch), undefined);
+    }),
+  ),
+);
+
+test(
+  "a late save with no name of its own says which page it was on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answer } = yield* lateRequest(Exit.fail(new StorageUnavailable()), (hub) =>
+        hub.write((client) => client.Refresh({ target: { _tag: "All" } })),
+      );
+
+      const title = Locator.text("Couldn't confirm the request to save a change on the Repos page");
+
+      yield* answer;
+      yield* play.expect(title).toExist();
+      assert(play.root.query(title));
+    }),
+  ),
+);
+
+test(
+  "a folder that the machine can't create after its page closes is reported with the reason",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answer } = yield* lateRequest(
+        Exit.succeed({ _tag: "Failed", message: "The disk is read-only." }),
+        (hub) =>
+          saveFolder(hub, machine.id, () => Effect.void, { path: "~/Archive", attempt: 1 }).pipe(
+            Stream.runDrain,
+          ),
+      );
+
+      yield* answer;
+      yield* play.expect(Locator.text("Couldn't set up the folder")).toExist();
+      yield* play.expect(Locator.text("The disk is read-only.")).toExist();
+      assert(play.root.query(Locator.text("The disk is read-only.")));
+    }),
+  ),
+);
+
+test(
+  "a late refusal isn't shown to the next person who signs in",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, session, settle, answer } = yield* lateRequest(
+        Exit.fail(new NothingToRun()),
+        fetchAll,
+      );
+
+      yield* SubscriptionRef.set(session, signedIn("admin", UserId.make(crypto.randomUUID())));
+
+      yield* settle;
+      yield* answer;
+      assert.equal(play.root.query(refusedFetch), undefined);
+    }),
+  ),
+);
+
 const quickFetch = Effect.fnUntraced(function* ({
   leavesFirst = false,
 }: { readonly leavesFirst?: boolean } = {}) {
@@ -500,7 +626,7 @@ const quickFetch = Effect.fnUntraced(function* ({
   yield* Queue.clear(app.requests);
 
   const starting = yield* app.hub
-    .startBatch({ _tag: "Fetch", scope: { _tag: "All" } })
+    .startBatch({ _tag: "Fetch", scope: { _tag: "All" } }, "fetch")
     .pipe(Effect.forkChild);
 
   const { id } = yield* Queue.take(app.requests);

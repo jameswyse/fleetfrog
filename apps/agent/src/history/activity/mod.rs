@@ -22,7 +22,7 @@ use crate::protocol::{ActivityPosition, HistoryTool};
 use crate::sha256_hex;
 use crate::time::Utc;
 
-pub const READER: u32 = 2;
+pub const READER: u32 = 3;
 
 const TARGET_CHARACTERS: usize = 200;
 const CALL_CHARACTERS: usize = 8_000;
@@ -299,6 +299,12 @@ impl Files {
 
             self.0
                 .push(json!({"path":cut(&path, PATH_CHARACTERS),"added":added,"removed":removed}));
+        }
+    }
+
+    fn edited_from(&mut self, line: usize) {
+        if let Some(file) = self.0.last_mut() {
+            file["line"] = line.into();
         }
     }
 
