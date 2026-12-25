@@ -94,18 +94,22 @@ export function wholeFamily(
 }
 
 function countMostAtOnce(sessions: ReadonlyArray<GroupedSession>) {
-  const periods = wholeFamily(sessions)
-    .flatMap(({ period, working }) => working ?? period ?? [])
-    .toSorted((left, right) => left.start - right.start);
+  const known = wholeFamily(sessions).flatMap(
+    ({ period, working }): ReadonlyArray<Period | null> => working ?? [period],
+  );
 
-  if (periods.some((period) => lengthOf(period) === null)) {
+  const periods = known.flatMap((period) =>
+    period === null || lengthOf(period) === null ? [] : [period],
+  );
+
+  if (periods.length < known.length) {
     return null;
   }
 
   let running: ReadonlyArray<number> = [];
   let most = 0;
 
-  for (const { start, end } of periods) {
+  for (const { start, end } of periods.toSorted((left, right) => left.start - right.start)) {
     running = [...running.filter((other) => other > start), end];
     most = Math.max(most, running.length);
   }

@@ -162,10 +162,13 @@ describe("sessions beneath the one that started them", () => {
     );
 
     assert.deepEqual(
-      groups.map((group) => [titles(group.sessions), group.kind === "dated" && group.start]),
+      groups.map((group) => [
+        titles(group.sessions),
+        group.kind === "dated" && [group.start, group.mostAtOnce],
+      ]),
       [
-        [["Session 2"], minutes(0)],
-        [["Session 1"], minutes(40)],
+        [["Session 2"], [minutes(0), null]],
+        [["Session 1"], [minutes(40), 1]],
       ],
     );
   });

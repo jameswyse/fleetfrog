@@ -147,6 +147,21 @@ test(
 );
 
 test(
+  "opening the last session on a page shows the sessions it started",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(sessionsOf(lidSession), (hub) =>
+        Effect.andThen(hub.addLidHelpers(202), hub.nestLidHelpersAfter(200)),
+      );
+
+      yield* play.click(button("2 sessions started by Lid helper 200"));
+      yield* play.expect(link("Lid helper 202")).toExist();
+      assert.equal(play.root.query(button(/^Show more/)), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "started sessions that can't be read offer another try, and a new one appears by itself",
   testEffect(() =>
     Effect.gen(function* () {

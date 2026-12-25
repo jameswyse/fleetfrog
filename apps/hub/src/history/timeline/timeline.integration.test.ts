@@ -999,7 +999,7 @@ test(
       const at = time("10:00:00");
       const [parent] = yield* hub.record([{ at, events: [ask("10:00:00", "Fix the pump")] }]);
 
-      const [helper, undated] = yield* hub.record([
+      const [helper, undated, atOnce, untimed] = yield* hub.record([
         {
           at,
           parent,
@@ -1021,8 +1021,29 @@ test(
             say("10:41:00", "Measured again."),
           ],
         },
+        {
+          at,
+          parent,
+          events: [
+            ask("10:00:00", "Measure the pipe"),
+            say("10:00:00", "Measured."),
+            ask("10:00:00", "Measure it again"),
+            say("10:00:00", "Measured again."),
+          ],
+        },
+        {
+          at,
+          parent,
+          events: [
+            ask("10:00:00", "Measure the drain"),
+            say("10:02:00", "Measured."),
+            ask("10:40:00", "Measure it again"),
+            say("10:40:00", "Measured again."),
+          ],
+        },
       ]);
 
+      assert(undated && atOnce && untimed);
       const totals = yield* hub.reader.client("StartedTotals", { session: parent });
       const working = new Map(totals.map((started) => [started.session, started.working]));
 
@@ -1030,8 +1051,8 @@ test(
         { from: time("10:00:00"), to: time("10:02:00") },
         { from: time("10:40:00"), to: time("10:41:00") },
       ]);
-      assert(undated);
-      assert.equal(working.get(undated), null);
+      assert.deepEqual(working.get(atOnce), [{ from: at, to: at }]);
+      assert.deepEqual([working.get(undated), working.get(untimed)], [null, null]);
     }),
   ),
 );

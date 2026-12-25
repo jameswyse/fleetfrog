@@ -338,6 +338,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const addedBySubagent = yield* Ref.make(0);
   const recordsFailure = yield* Ref.make(false);
   const helpers = yield* Ref.make(0);
+  const lastDirectHelper = yield* Ref.make(999);
   const usage = yield* Ref.make(usageCosting({}));
   const steps = yield* Ref.make(orderedValves);
   const counted = yield* Ref.make(true);
@@ -398,6 +399,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const visible = Effect.gen(function* () {
     const gone = yield* Ref.get(purged);
     const count = yield* Ref.get(helpers);
+    const lastDirect = yield* Ref.get(lastDirectHelper);
     const front = (yield* Ref.get(copied)) ? pumpCopy : pumpSession;
 
     const latest = yield* Ref.get(continued);
@@ -410,7 +412,14 @@ export const makeTestHub = Effect.fnUntraced(function* (
             ? { ...item, session: front }
             : item,
       ),
-      ...Array.from({ length: count }, (_, index) => lidHelper(index + 1)),
+      ...Array.from({ length: count }, (_, index) => {
+        const helper = lidHelper(index + 1);
+        const { session, title } = lidHelper(lastDirect);
+
+        return index < lastDirect
+          ? helper
+          : { ...helper, startedBy: { kind: "app" as const, session, title } };
+      }),
     ].flatMap((item) =>
       gone.includes(item.session)
         ? []
@@ -914,6 +923,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     keepOlder: Ref.set(older, true),
     pauseSearches: Ref.set(pausesSearches, true),
     addLidHelpers: (count: number) => Ref.set(helpers, count),
+    nestLidHelpersAfter: (last: number) => Ref.set(lastDirectHelper, last),
     continueAt: (session: typeof SessionId.Type, at: string) =>
       Ref.update(continued, (latest) => new Map(latest).set(session, at)),
     renumber: Ref.set(moves, [[{ from: 100, by: 10 }]]),

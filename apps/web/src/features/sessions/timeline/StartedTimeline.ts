@@ -104,11 +104,12 @@ export const StartedTimeline = Html.component({
           return $.evolve({ opened: opened.filter((other) => other !== session) });
         }
 
-        const beneath = (loadedValue($.queries.started) ?? []).filter(
-          ({ startedBy }) => startedBy === session,
-        );
+        const started = loadedValue($.queries.started);
+        const next = { opened: [...opened, session], limit };
+        const { rows } = shownSessions(started, null, $.model);
+        const revealed = shownSessions(started, null, next).rows.length - rows.length;
 
-        return $.evolve({ opened: [...opened, session], limit: limit + beneath.length });
+        return $.evolve({ ...next, limit: limit + revealed });
       },
       ToggledAll: ($) => {
         const { starters, allOpen } = shownSessions(loadedValue($.queries.started), null, $.model);

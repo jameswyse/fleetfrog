@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { eventTime, formatTime } from "./eventTime.ts";
+import { eventTime, timestamp } from "./eventTime.ts";
 import { ownRuns } from "./placeRuns.ts";
 import { readActivity } from "./promptActivity.ts";
 
@@ -67,7 +67,7 @@ export const workingPeriods = Effect.fnUntraced(function* (
     sessions.map((session): [typeof SessionId.Type, Working] => {
       const runs = runsOf.get(session.session);
 
-      if (runs === undefined) {
+      if (runs === undefined || session.startedAt === session.activeAt) {
         return [session.session, wholePeriod(session)];
       }
 
@@ -75,15 +75,18 @@ export const workingPeriods = Effect.fnUntraced(function* (
 
       const periods = runs.flatMap((run) => {
         const { worked, at: to } = activity.get(run) ?? { worked: false, at: null };
-        const from = run.at === null ? null : Math.max(run.at, started);
-        const isBeforeStart = to !== null && to <= (from ?? started);
 
-        return !worked || isBeforeStart ? [] : [{ from: formatTime(from), to: formatTime(to) }];
+        if (!worked || (to !== null && to <= started)) {
+          return [];
+        }
+
+        const from = run.at === null ? null : Math.max(run.at, started);
+        const isMeasured = from !== null && to !== null && from < to;
+
+        return [isMeasured ? { from: timestamp(from), to: timestamp(to) } : null];
       });
 
-      const known = periods.flatMap(({ from, to }) =>
-        from === null || to === null ? [] : [{ from, to }],
-      );
+      const known = periods.filter((period) => period !== null);
 
       return [session.session, known.length < periods.length ? null : known];
     }),
