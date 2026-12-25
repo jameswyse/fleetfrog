@@ -2,6 +2,7 @@ import { CloudOff, Download, TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { forwardLink } from "#/ui/forwardLink.ts";
+import { externalLink } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -16,7 +17,7 @@ import type { FleetMachine } from "./fleetView.ts";
 
 export function MachineNotices<M>(
   h: Html.H<M>,
-  { machine, nearlyFullDisks, repositories, agentUpdate: update }: FleetMachine,
+  { machine, nearlyFullDisks, repositories, agentUpdate: update, endingKey }: FleetMachine,
 ) {
   const { connection, usage } = machine;
 
@@ -73,6 +74,20 @@ export function MachineNotices<M>(
           disk.holdsHome ? forwardLink(h, AppRoute.Trash.href(), "Open Trash") : undefined,
         ),
       ),
+      endingKey !== null &&
+        notice(
+          "tailscale",
+          TriangleAlert,
+          endingKey.expired ? "danger" : "changes",
+          h.span.children(
+            endingKey.expired ? "The Tailscale key expired " : "The Tailscale key expires ",
+            RelativeTime(h, { key: "key", props: { at: endingKey.expiresAt } }),
+            endingKey.expired
+              ? ". Sign in to Tailscale on this machine to bring it back."
+              : ", and this machine then drops off your network.",
+          ),
+          externalLink(h, "Open Tailscale", "https://console.tailscale.com/admin/machines"),
+        ),
       repositories.problems > 0 &&
         notice(
           "repositories",

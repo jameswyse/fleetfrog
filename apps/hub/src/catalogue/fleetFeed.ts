@@ -25,6 +25,7 @@ import { MachineStore } from "../machines/machineStore.ts";
 import { AutomationStore } from "../settings/automationStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { TailscaleReadings, unwarnedFailure } from "../tailscale/tailscaleReadings.ts";
 import { CheckoutStore } from "./checkoutStore.ts";
 import { fleetForUsers } from "./fleetForUsers.ts";
 import { fleetMachine } from "./fleetMachine.ts";
@@ -61,27 +62,32 @@ export class FleetFeed extends Context.Service<
       const release = yield* ReleaseCheck;
       const backups = yield* BucketBackups;
       const github = yield* GithubReadings;
+      const tailscale = yield* TailscaleReadings;
 
       const hubVersion = agentUpdates.targetVersion;
 
       const read = Effect.gen(function* () {
-        const { records, online, latest, backup, fromGithub, ...settings } = yield* Effect.all({
-          records: machines.all,
-          online: sessions.online,
-          latest: SubscriptionRef.get(release.latest),
-          backup: SubscriptionRef.get(backups.progress),
-          fromGithub: SubscriptionRef.get(github),
-          groups: groups.all,
-          polling: SubscriptionRef.get(polling.settings),
-          cleanup: SubscriptionRef.get(cleanup.settings),
-          automation: SubscriptionRef.get(automation.settings),
-        });
+        const { records, online, latest, backup, fromGithub, fromTailscale, ...settings } =
+          yield* Effect.all({
+            records: machines.all,
+            online: sessions.online,
+            latest: SubscriptionRef.get(release.latest),
+            backup: SubscriptionRef.get(backups.progress),
+            fromGithub: SubscriptionRef.get(github),
+            fromTailscale: SubscriptionRef.get(tailscale),
+            groups: groups.all,
+            polling: SubscriptionRef.get(polling.settings),
+            cleanup: SubscriptionRef.get(cleanup.settings),
+            automation: SubscriptionRef.get(automation.settings),
+          });
+
+        const tailscaleDevices = fromTailscale.reading?.devices ?? new Map();
 
         const known = yield* Effect.forEach(
           records,
           Effect.fnUntraced(function* (record) {
             const { id } = record;
-            const machine = fleetMachine(record, online.get(id));
+            const machine = fleetMachine(record, online.get(id), tailscaleDevices);
 
             return [
               id,
@@ -116,6 +122,7 @@ export class FleetFeed extends Context.Service<
             ),
           ),
           rejectedGithubOwners: fromGithub.rejected.map(({ owner }) => owner),
+          tailscaleFailure: unwarnedFailure(fromTailscale),
         };
 
         const partsFor = {
@@ -162,6 +169,7 @@ export class FleetFeed extends Context.Service<
             Stream.as(undefined),
           ),
           SubscriptionRef.changes(github).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(tailscale).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(automation.settings).pipe(Stream.as(undefined)),

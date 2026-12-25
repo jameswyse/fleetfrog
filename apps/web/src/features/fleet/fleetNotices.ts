@@ -10,6 +10,7 @@ import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/doma
 import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { currentReadings, type MachineFilter } from "./fleetView.ts";
 import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
+import { endingKey } from "./tailscaleKey.ts";
 
 import type { IconNode } from "lucide";
 
@@ -23,7 +24,14 @@ interface Notice {
 }
 
 export interface MachinesNotice extends Notice {
-  readonly kind: "disks" | "missingAgents" | "failedUpdates" | "offline" | "updating";
+  readonly kind:
+    | "disks"
+    | "expiredKeys"
+    | "expiringKeys"
+    | "missingAgents"
+    | "failedUpdates"
+    | "offline"
+    | "updating";
   readonly href: string;
 }
 
@@ -48,11 +56,17 @@ export interface GithubNotice extends Notice {
   readonly href: string;
 }
 
+export interface TailscaleNotice extends Notice {
+  readonly kind: "tailscale";
+  readonly href: string;
+}
+
 export type FleetNotice =
   | MachinesNotice
   | AgentUpdatesNotice
   | BackupNotice
   | GithubNotice
+  | TailscaleNotice
   | ReleaseNotice;
 
 const ownerList = new Intl.ListFormat("en-AU", { type: "conjunction" });
@@ -71,8 +85,15 @@ function offlineForAWhile(machine: Machine, now: number) {
 }
 
 export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNotice> {
-  const { hubVersion, newerVersion, failedBackup, rejectedGithubOwners, machines, automation } =
-    fleet;
+  const {
+    hubVersion,
+    newerVersion,
+    failedBackup,
+    rejectedGithubOwners,
+    tailscaleFailure,
+    machines,
+    automation,
+  } = fleet;
 
   const about = <Kind extends string>(
     concerned: ReadonlyArray<Machine>,
@@ -137,6 +158,21 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       !missing.includes(machine),
   );
 
+  const keys = machines.flatMap((machine) => {
+    const key = endingKey(machine, DateTime.makeUnsafe(now));
+
+    return key === null ? [] : [{ machine, ...key }];
+  });
+
+  const withKey = (state: "expired" | "expiring") =>
+    keys.filter(({ expired }) => expired === (state === "expired")).map(({ machine }) => machine);
+
+  const expiredKeys = withKey("expired");
+  const expiringKeys = withKey("expiring");
+
+  const keyExpiry = ({ tailscale }: Machine) =>
+    tailscale?.keyExpiresAt ? formatRelative(tailscale.keyExpiresAt, now) : "soon";
+
   return [
     ...about(disks, {
       kind: "disks",
@@ -152,6 +188,15 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
           : `${plural(full.length, "disk")} are nearly full.`;
       },
       several: `${plural(disks.length, "machine")} have a nearly full disk`,
+      filter: "attention",
+    }),
+    ...about(expiredKeys, {
+      kind: "expiredKeys",
+      tone: "danger",
+      icon: TriangleAlert,
+      label: "Tailscale key expired",
+      one: (machine) => `Its Tailscale key expired ${keyExpiry(machine)}.`,
+      several: `${plural(expiredKeys.length, "machine")} have an expired Tailscale key`,
       filter: "attention",
     }),
     ...(failedBackup === null
@@ -208,6 +253,29 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
           },
         ]
       : []),
+    ...(tailscaleFailure === null
+      ? []
+      : [
+          {
+            kind: "tailscale" as const,
+            tone: "danger" as const,
+            icon: TriangleAlert,
+            label: "Can't read Tailscale",
+            title: "The hub can't read your Tailscale devices",
+            detail: tailscaleFailure,
+            href: AppRoute.TailscaleSettings.href(),
+          },
+        ]),
+    ...about(expiringKeys, {
+      kind: "expiringKeys",
+      tone: "changes",
+      icon: TriangleAlert,
+      label: "Tailscale key expires soon",
+      one: (machine) =>
+        `Its Tailscale key expires ${keyExpiry(machine)}, and it then drops off your network.`,
+      several: `${plural(expiringKeys.length, "machine")} have a Tailscale key that expires soon`,
+      filter: "attention",
+    }),
     ...about(offline, {
       kind: "offline",
       tone: "changes",

@@ -3,7 +3,7 @@ import { Schema } from "effect";
 import { Count } from "./count.ts";
 import {
   HistoryTool,
-  matchCursor,
+  datedMatchCursor,
   ordinal,
   phrase,
   ProjectId,
@@ -150,7 +150,7 @@ export type ActivityReport = typeof ActivityReport.Type;
 export const FailedCallsRead = Schema.Struct({
   outcome: Schema.optionalKey(ToolFailure.fields.outcome),
   text: Schema.optionalKey(phrase),
-  before: Schema.optionalKey(matchCursor),
+  before: Schema.optionalKey(datedMatchCursor),
   ...callFilters,
 });
 export type FailedCallsRead = typeof FailedCallsRead.Type;
@@ -176,7 +176,7 @@ const FailedCall = Schema.Struct({
 
 export const FailedCalls = Schema.Struct({
   calls: Schema.Array(FailedCall),
-  before: Schema.NullOr(matchCursor),
+  before: Schema.NullOr(datedMatchCursor),
   uncounted: Count,
 });
 export type FailedCalls = typeof FailedCalls.Type;

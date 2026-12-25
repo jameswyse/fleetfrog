@@ -17,6 +17,7 @@ import { MachineLinks } from "./machineLink.ts";
 import { PollingSettings } from "./polling.ts";
 import { ReportedText } from "./reported.ts";
 import { RepositoryIdentity, RepositoryKey } from "./repositoryIdentity.ts";
+import { TailscaleDevice } from "./tailscale.ts";
 import { TrashedCheckout } from "./trash.ts";
 
 export const Connection = Schema.TaggedUnion({
@@ -69,6 +70,7 @@ export const Machine = Schema.Struct({
   update: Schema.NullOr(AgentUpdate),
   sessionCollection: Schema.Array(SessionCollection),
   t3CodeVersion: Schema.NullOr(Schema.String),
+  tailscale: Schema.NullOr(TailscaleDevice),
 });
 export type Machine = typeof Machine.Type;
 
@@ -97,6 +99,7 @@ export const Fleet = Schema.Struct({
   repositories: Schema.Array(Repository),
   archive: Schema.Array(Repository),
   rejectedGithubOwners: Schema.Array(GithubOwner),
+  tailscaleFailure: Schema.NullOr(Schema.String),
   polling: PollingSettings,
   cleanup: CleanupSettings,
   automation: AutomationSettings,

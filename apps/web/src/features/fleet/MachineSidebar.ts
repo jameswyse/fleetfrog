@@ -5,7 +5,7 @@ import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { TriangleAlert } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultFleetView } from "@fleetfrog/protocol/domain/preferences";
@@ -149,14 +149,15 @@ export const MachineSidebar = Html.component({
     view: (h, { search, folded, listed }) => {
       const { open } = h.props;
       const { preferences } = h.queries;
-      const fleet = currentFleet(h.queries.fleet);
+      const snapshot = currentSnapshot(h.queries.fleet);
+      const fleet = snapshot?.fleet ?? null;
       const view = AsyncResult.isSuccess(preferences) ? preferences.value.fleet : defaultFleetView;
       const searching = search.trim() !== "";
 
       const sections =
-        fleet === null
+        snapshot === null
           ? []
-          : fleetSections(fleet, describeFleet(fleet), {
+          : fleetSections(snapshot.fleet, describeFleet(snapshot), {
               selection: null,
               search,
               filters: [],

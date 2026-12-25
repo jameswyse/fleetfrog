@@ -15,6 +15,7 @@ import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { MachineIcon } from "@fleetfrog/protocol/domain/machineIcon";
 import { MachineLinks } from "@fleetfrog/protocol/domain/machineLink";
 import { MachineReading, readingRanges } from "@fleetfrog/protocol/domain/machineReading";
+import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
 import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 import { UploadedImage } from "@fleetfrog/protocol/domain/uploadedImage";
 import { UserId } from "@fleetfrog/protocol/domain/user";
@@ -62,6 +63,7 @@ const MachineRow = Schema.Struct({
   has_sessions: Schema.Boolean,
   t3_code_version: Schema.NullOr(Schema.String),
   agent_update_json: Schema.NullOr(JsonColumn(AgentUpdate)),
+  tailscale_node_id: Schema.NullOr(TailscaleNodeId),
 });
 
 export interface MachineRecord {
@@ -86,12 +88,17 @@ export interface MachineRecord {
   readonly sessionCollection: ReadonlyArray<SessionCollection>;
   readonly t3CodeVersion: string | null;
   readonly update: AgentUpdate | null;
+  readonly tailscaleNode: TailscaleNodeId | null;
 }
 
 const decodeRows = Schema.decodeUnknownEffect(Schema.Array(MachineRow));
 
 const decodeOwners = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ owner: Schema.NullOr(UserId) })),
+);
+
+const decodeNodes = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ node: TailscaleNodeId })),
 );
 
 const decodeImages = Schema.decodeUnknownEffect(Schema.Array(UploadedImage));
@@ -187,7 +194,9 @@ export class MachineStore extends Context.Service<
     readonly recordUsage: (report: {
       readonly machineId: MachineId;
       readonly usage: SystemUsage;
+      readonly tailscaleNode?: string | undefined;
     }) => Effect.Effect<void, StorageError>;
+    readonly tailscaleNodes: Effect.Effect<ReadonlySet<TailscaleNodeId>, StorageError>;
     readonly readings: (query: {
       readonly machineId: MachineId;
       readonly range: ReadingRange;
@@ -294,6 +303,7 @@ export class MachineStore extends Context.Service<
               })),
               t3CodeVersion: row.t3_code_version,
               update: row.agent_update_json,
+              tailscaleNode: row.tailscale_node_id,
             })),
           ),
         );
@@ -351,7 +361,8 @@ export class MachineStore extends Context.Service<
         pairAgain: Effect.fn("MachineStore.pairAgain")(({ machineId, tokenHash, pairedAt }) =>
           updateOne(
             machineId,
-            sql`update machines set token_hash = ${tokenHash}, paired_at = ${DateTime.formatIso(pairedAt)}
+            sql`update machines set token_hash = ${tokenHash}, paired_at = ${DateTime.formatIso(pairedAt)},
+                tailscale_node_id = null
               where id = ${machineId} returning id`,
           ),
         ),
@@ -383,11 +394,16 @@ export class MachineStore extends Context.Service<
           },
           Effect.map((recorded) => recorded.length > 0),
         ),
-        recordUsage: Effect.fn("MachineStore.recordUsage")(function* ({ machineId, usage }) {
-          const [machine] =
-            yield* sql`update machines set usage_json = ${encodeUsage(usage)} where id = ${machineId} returning info_json`.pipe(
-              Effect.flatMap(decodeReadingContext),
-            );
+        recordUsage: Effect.fn("MachineStore.recordUsage")(function* ({
+          machineId,
+          usage,
+          tailscaleNode = null,
+        }) {
+          const [machine] = yield* sql`update machines set usage_json = ${encodeUsage(usage)},
+                tailscale_node_id = coalesce(${tailscaleNode}, tailscale_node_id)
+              where id = ${machineId} returning info_json`.pipe(
+            Effect.flatMap(decodeReadingContext),
+          );
 
           if (machine === undefined) {
             return;
@@ -400,6 +416,11 @@ export class MachineStore extends Context.Service<
           )} on conflict (machine_id, at) do nothing`;
           yield* sql`delete from machine_readings where machine_id = ${machineId} and at < ${DateTime.formatIso(DateTime.subtract(at, readingsKept))}`;
         }, sql.withTransaction),
+        tailscaleNodes:
+          sql`select tailscale_node_id as node from machines where tailscale_node_id is not null`.pipe(
+            Effect.flatMap(decodeNodes),
+            Effect.map((rows) => new Set(rows.map(({ node }) => node))),
+          ),
         readings: Effect.fn("MachineStore.readings")(function* ({ machineId, range }) {
           const { length, step } = readingRanges[range];
           const until = yield* DateTime.now;
