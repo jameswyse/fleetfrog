@@ -31,7 +31,7 @@ A record is something worth remembering, so the next person or agent doesn't hav
 
 Either can link to a version in the [Library](library.md), which shows it on that item.
 
-You can add records yourself, and agents can add them as they work. An agent's result is shown as **claimed** until you choose **Confirm**. Agents can't confirm results.
+You can add records yourself, here or [from a message in a session](sessions.md#read-a-session), and agents can add them as they work. An agent's result is shown as **claimed** until you choose **Confirm**. Agents can't confirm results.
 
 When something changes, a new record replaces the old one. The earlier versions stay available.
 

@@ -1,16 +1,19 @@
 import { Effect, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { Conflict, CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { Conflict, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { MessagePlace } from "@fleetfrog/protocol/domain/history";
 import { LibraryVersion, LibraryVersionMissing } from "@fleetfrog/protocol/library/libraryItem";
 import {
   ProjectRecord,
   RecordReceipt,
+  type DashboardRecordInput,
   type RecordInput,
   type RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
+import { openSession } from "../history/openSession.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { libraryReader, openItems } from "../library/libraryAccess.ts";
 import { transaction } from "../persistence/transaction.ts";
@@ -105,9 +108,37 @@ const trashedVersion = Effect.fnUntraced(function* ({ projectId, recordId }: Tar
   return linked;
 });
 
+const requireMessage = Effect.fnUntraced(function* (
+  caller: CurrentCaller["Service"],
+  { session, ordinal }: MessagePlace,
+) {
+  const reader = { owner: caller.owner, projects: yield* caller.history };
+
+  return yield* openSession(reader, session).pipe(
+    Effect.filterOrFail(
+      ({ events }) => ordinal < events,
+      () => new Denied(),
+    ),
+  );
+});
+
+const messageOf = Effect.fnUntraced(function* ({ projectId, recordId }: Target) {
+  const { owner } = yield* CurrentCaller;
+  const sql = yield* SqlClient.SqlClient;
+
+  const [message] = yield* sql`select source_session as session,source_ordinal as ordinal,
+      source_numbering as numbering from project_records
+    where owner=${owner} and project_id=${projectId} and record_id=${recordId}
+      and source_session is not null`.pipe(
+    Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(MessagePlace))),
+  );
+
+  return message;
+});
+
 const sameVersion = Schema.toEquivalence(LibraryVersion);
 
-export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput) {
+export const addRecord = Effect.fn("Records.add")(function* (input: DashboardRecordInput) {
   const { projectId, commandId, kind, title, explanation = null, replaces = null } = input;
   const caller = yield* projectAccess(projectId, "write");
   const { owner } = caller;
@@ -122,11 +153,25 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
   const library = input.library ?? trashed;
   const { item = null, version = null } = library ?? {};
 
+  const kept =
+    caller._tag === "Owner" && replaces !== null
+      ? yield* messageOf({ projectId, recordId: replaces })
+      : undefined;
+
+  if (input.message) {
+    yield* requireOwner;
+  }
+
+  const { session = null, ordinal = null, numbering = null } = input.message ?? kept ?? {};
+
   const [existing] = yield* sql`select record_id as "recordId",
     kind=${kind} and title=${title} and explanation is not distinct from ${explanation}
     and recorded_by is not distinct from ${grant} and replaces is not distinct from ${replaces}
     and library_item is not distinct from ${item}
-    and library_version is not distinct from ${version} as matches
+    and library_version is not distinct from ${version}
+    and source_session is not distinct from ${session}
+    and source_ordinal is not distinct from ${ordinal}
+    and source_numbering is not distinct from ${numbering} as matches
     from project_records where owner=${owner} and project_id=${projectId} and command_id=${commandId}`;
 
   if (existing && !existing.matches) {
@@ -137,11 +182,17 @@ export const addRecord = Effect.fn("Records.add")(function* (input: RecordInput)
     yield* requireVersion(caller, library);
   }
 
+  if (!existing && input.message) {
+    yield* requireMessage(caller, input.message);
+  }
+
   const [saved] = existing
     ? [existing]
     : yield* sql`insert into project_records
-    (owner,project_id,command_id,recorded_by,kind,title,explanation,replaces,library_item,library_version,confirmed_at,series)
+    (owner,project_id,command_id,recorded_by,kind,title,explanation,replaces,library_item,library_version,
+      source_session,source_ordinal,source_numbering,confirmed_at,series)
     select ${owner},${projectId},${commandId},${grant},${kind},${title},${explanation},${replaces},${item}::uuid,${version}::integer,
+    ${session}::uuid,${ordinal}::integer,${numbering}::integer,
     ${caller._tag === "Owner" && kind === "result" ? sql`clock_timestamp()` : sql`null`},
     ${
       replaces
@@ -205,6 +256,7 @@ export const manageRecord = Effect.fn("Records.manage")(function* (
       action === "confirm"
         ? sql`confirmed_at=coalesce(confirmed_at,clock_timestamp())`
         : sql`title=null,explanation=null,recorded_by=null,confirmed_at=null,library_item=null,library_version=null,
+          source_session=null,source_ordinal=null,source_numbering=null,
           workaround=null,cost=null`
     }
     where owner=${owner} and project_id=${projectId}

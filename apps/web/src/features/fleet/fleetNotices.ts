@@ -6,7 +6,7 @@ import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { plural } from "#/ui/plural.ts";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 
-import { agentsToUpdate, describeAgentUpdate } from "./AgentUpdate.ts";
+import { agentsToUpdate, describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { expiresSoon } from "./expiresSoon.ts";
 import { currentReadings, type MachineFilter } from "./fleetView.ts";
 import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
@@ -28,6 +28,7 @@ export interface MachinesNotice extends Notice {
     | "disks"
     | "expiredKeys"
     | "expiringKeys"
+    | "missingAgents"
     | "failedUpdates"
     | "offline"
     | "updating";
@@ -92,6 +93,7 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
     githubTokenExpiries,
     tailscaleFailure,
     machines,
+    automation,
   } = fleet;
 
   const about = <Kind extends string>(
@@ -137,12 +139,23 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
 
   const disks = machines.filter((machine) => currentReadings(machine).nearlyFullDisks.length > 0);
 
-  const withAgentUpdate = (state: "updating" | "failed") =>
-    machines.filter((machine) => describeAgentUpdate(machine, hubVersion)?.state === state);
+  const withAgentUpdate = (state: AgentUpdateNote["state"]) =>
+    machines.filter((machine) => describeAgentUpdate(machine, fleet)?.state === state);
 
+  const missing = withAgentUpdate("missing");
   const failed = withAgentUpdate("failed");
-  const updating = withAgentUpdate("updating");
-  const updatable = agentsToUpdate(fleet);
+  const waiting = withAgentUpdate("waiting");
+  const updating = automation.updateAgents ? [] : withAgentUpdate("updating");
+
+  const updatable = automation.updateAgents ? [] : agentsToUpdate(fleet);
+
+  const offline = machines.filter(
+    (machine) =>
+      alwaysOn(machine) &&
+      offlineForAWhile(machine, now) &&
+      machine.update?._tag !== "Updating" &&
+      !missing.includes(machine),
+  );
 
   const keys = machines.flatMap((machine) => {
     const key = endingKey(machine, DateTime.makeUnsafe(now));
@@ -167,8 +180,6 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
   );
 
   const [expiringToken] = expiringTokens;
-
-  const offline = machines.filter((machine) => alwaysOn(machine) && offlineForAWhile(machine, now));
 
   return [
     ...about(disks, {
@@ -209,6 +220,18 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
             href: AppRoute.BackupSettings.href(),
           },
         ]),
+    ...about(missing, {
+      kind: "missingAgents",
+      tone: "danger",
+      icon: TriangleAlert,
+      label: "Agent hasn't come back",
+      one: ({ update }) =>
+        "The agent hasn't come back from its update." +
+        (waiting.length > 0 && update?.version === hubVersion ? " The others wait for it." : ""),
+      several: `${plural(missing.length, "agent")} haven't come back from an update`,
+      tab: "settings",
+      filter: "attention",
+    }),
     ...about(failed, {
       kind: "failedUpdates",
       tone: "danger",

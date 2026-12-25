@@ -37,14 +37,13 @@ export function startedBy(sql: SqlClient.SqlClient, reader: HistoryReader) {
 export function startedSessions(
   sql: SqlClient.SqlClient,
   reader: HistoryReader,
-  counted: Statement.Fragment,
+  counted: Statement.Fragment = sql`${readableBy(sql, reader, "c")} and not ${isEarlierCopy(sql, reader, "c")}`,
 ) {
   return sql`lateral (
     select count(*)::integer as started,
       coalesce(array_agg(distinct c.tool order by c.tool),'{}') as "startedTools"
     from retained_history_sessions c
     where c.starter=any(${conversationSessions(sql, reader, "s")}) and ${counted}
-      and not ${isEarlierCopy(sql, reader, "c")}
   ) started_sessions`;
 }
 

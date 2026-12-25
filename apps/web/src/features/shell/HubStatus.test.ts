@@ -56,6 +56,14 @@ const link = (name: RegExp) => HtmlLocator.role("link", { name });
 
 const nothing = "Connected";
 
+const failedUpdate = {
+  _tag: "Failed",
+  version: "1.1.0",
+  failures: 1,
+  message: "No space left.",
+  at: start,
+} as const;
+
 test(
   "a server is reported five minutes after it was last seen, and a laptop or an unlabelled machine never is",
   testEffect(() =>
@@ -97,7 +105,7 @@ test(
           named(1, "Behind", outdated),
           named(2, "Failed", {
             ...outdated,
-            update: { _tag: "Failed", version: "1.1.0", message: "No space left." },
+            update: failedUpdate,
           }),
           named(3, "Full", nearlyFull),
         ],
@@ -156,12 +164,12 @@ test(
 
         const failed = named(2, "Beacon", {
           ...outdated,
-          update: { _tag: "Failed", version: "1.1.0", message: "No space left." },
+          update: failedUpdate,
         });
 
         const earlier = named(4, "Cherry", {
           ...outdated,
-          update: { _tag: "Failed", version: "1.0.1", message: "No space left." },
+          update: { ...failedUpdate, version: "1.0.1" },
         });
 
         const play = yield* status({
@@ -229,6 +237,58 @@ test(
       const warning = play.root.get(link(/token for orchard expires in 14 days/));
       assert.equal(warning.attrs?.href, "/settings/github");
       yield* play.expect(link(/barn|dairy/)).toBeAbsent();
+    }).pipe(Effect.provide(connected)),
+  ),
+);
+
+test(
+  "agents FleetFrog updates by itself are reported only once one needs somebody",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const automation = { updateAgents: true };
+
+      const quiet = yield* status({
+        automation,
+        machines: [
+          named(1, "Waiting", outdated),
+          named(2, "Updating", {
+            ...outdated,
+            update: { _tag: "Updating", version: "1.1.0", failures: 0, since: start },
+          }),
+          named(3, "Retrying", { ...outdated, update: failedUpdate }),
+          named(4, "Restarting", {
+            ...outdated,
+            ...seenAtStart,
+            purpose: "server",
+            update: { _tag: "Updating", version: "1.1.0", failures: 0, since: start },
+          }),
+        ],
+      });
+
+      yield* TestClock.adjust("6 minutes");
+      yield* quiet.click(button(nothing));
+      assert.equal(quiet.root.query(HtmlLocator.role("listitem")), undefined);
+
+      const stopped = yield* status({
+        automation,
+        machines: [
+          named(1, "Waiting", outdated),
+          named(2, "Atlas", {
+            ...outdated,
+            ...seenAtStart,
+            purpose: "server",
+            update: { _tag: "Missing", version: "1.1.0", failures: 0 },
+          }),
+          named(3, "Beacon", { ...outdated, update: { ...failedUpdate, failures: 3 } }),
+        ],
+      });
+
+      yield* TestClock.adjust("1 hour");
+      yield* stopped.click(button("Agent hasn't come back, and 1 more"));
+      yield* stopped
+        .expect(link(/^Atlas/))
+        .toHaveText(/hasn't come back from its update\. The others wait for it\./u);
+      yield* stopped.expect(link(/^Beacon.*couldn't update/u)).toExist();
     }).pipe(Effect.provide(connected)),
   ),
 );

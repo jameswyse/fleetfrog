@@ -26,7 +26,9 @@ const Message = UiSchema.TaggedEnum({
 });
 
 const startedBy = (userId: UserId | null, by: Actor) =>
-  by === null ? userId === null : by.userId === userId && by.viaClient === undefined;
+  by === null
+    ? userId === null
+    : "userId" in by && by.userId === userId && by.viaClient === undefined;
 
 class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
   args: { batchId: BatchId },

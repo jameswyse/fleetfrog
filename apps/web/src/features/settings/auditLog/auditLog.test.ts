@@ -305,7 +305,10 @@ test("the audit log tells a replaced token from a new connection", () => {
     [connected, { ...connected, replaced: true } as const].map((event) =>
       describeEvent({ event, detail: null }),
     ),
-    ["Connected GitHub for orchard as gardener", "Replaced the GitHub token for orchard"],
+    [
+      "Connected GitHub for orchard as gardener",
+      "Replaced the GitHub token for orchard, connected as gardener",
+    ],
   );
 });
 

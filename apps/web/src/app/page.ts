@@ -11,6 +11,7 @@ import type { Html } from "effect/ui/html";
 
 import type { LibraryPageRoute } from "#/features/library/LibraryPage.ts";
 import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
+import type { AskedSearch } from "#/features/sessions/askedSearch.ts";
 import type { SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
@@ -62,6 +63,12 @@ const PriceSettings = Component.lazy("PriceSettings", () =>
 
 const RunningPage = Component.lazy("RunningPage", () =>
   import("#/features/settings/auditLog/RunningPage.ts").then((module) => module.RunningPage),
+);
+
+const AutomationSettings = Component.lazy("AutomationSettings", () =>
+  import("#/features/settings/automation/AutomationSettings.ts").then(
+    (module) => module.AutomationSettings,
+  ),
 );
 
 const BackupsPage = Component.lazy("BackupsPage", () =>
@@ -119,6 +126,7 @@ export function page<M>(
   current: AppRoute,
   user: Pick<User, "id" | "role"> | null,
   revision: number,
+  asked: AskedSearch | null,
 ) {
   const owner = user?.id ?? null;
   const key = `${revision}:${AppRoute.printPath(current)}`;
@@ -141,7 +149,7 @@ export function page<M>(
   const sessions = (route: typeof SessionsPageRoute.Type) =>
     owner === null
       ? null
-      : SessionsPage(h, { fallback, key: `${revision}:sessions`, props: { owner, route } });
+      : SessionsPage(h, { fallback, key: `${revision}:sessions`, props: { owner, route, asked } });
 
   const library = (route: LibraryPageRoute) =>
     owner === null
@@ -158,6 +166,7 @@ export function page<M>(
     Trash: () => TrashPage(h, { fallback, key, props: { owner, admin: user?.role !== "user" } }),
     Scanning: (route) => ScanningSettings(h, { fallback, key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { fallback, key, props: { route } }),
+    AutomationSettings: (route) => AutomationSettings(h, { fallback, key, props: { route } }),
     SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
     PriceSettings: () => owner && PriceSettings(h, { fallback, key, props: { owner } }),
     LibrarySettings: () => owner && LibrarySettings(h, { fallback, key, props: { owner } }),
