@@ -698,9 +698,14 @@ test(
       const { history, machineId, position, reader, owner, project, rpc } = hub;
       const meadow = "remote:example.test/meadow";
 
-      const save = (place: Partial<typeof HistoryOrigin.Encoded>, pieces: readonly string[]) =>
+      const save = (
+        place: Partial<typeof HistoryOrigin.Encoded>,
+        pieces: readonly string[],
+        tool: HistoryTool = "claude-code",
+      ) =>
         history.append(machineId, {
-          ...hub.claude,
+          ...hub.key,
+          tool,
           session: NativeSessionId.make(randomUUID()),
           position,
           target: pieces.length + 1,
@@ -717,9 +722,26 @@ test(
         priced("three", "claude-opus-5-6", third),
         priced("four", "heron", third),
       ]);
-      yield* save({ folder: "/elsewhere", repository: null }, [
-        priced("five", "claude-fable-5-1", third),
-      ]);
+      const codexCounts = { input: 4444, cached: 3333, output: 333, reasoning: 0 };
+      yield* save(
+        { folder: "/elsewhere", repository: null },
+        [
+          line({
+            ...common,
+            at: "2026-06-05T10:00:00Z",
+            turn: "turn-1",
+            model: "gpt-5.5",
+            kind: "usage",
+            request: null,
+            last: codexCounts,
+            total: codexCounts,
+          }),
+        ],
+        "codex",
+      );
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set machine=${randomUUID()} where repository is null`,
+      ).pipe(Effect.provide(hub.database));
       yield* hub.usageCounter.countStale;
 
       const reports = yield* Effect.forEach(UsageGrouping.literals, (by) =>
@@ -732,6 +754,7 @@ test(
 
       for (const { total, agents, groups, series } of reports) {
         assert.deepEqual(total, first.total);
+        assert(groups.filter(({ cost }) => cost !== null).length > 1);
 
         for (const parts of [agents, groups, series]) {
           assert.equal(

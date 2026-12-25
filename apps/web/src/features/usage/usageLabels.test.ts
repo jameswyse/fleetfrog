@@ -34,7 +34,7 @@ test("an unfamiliar agent keeps its identity in Usage", () => {
   assert.equal(groupName("agent", "other-tool", { snapshot: null, fleet: null }), "other-tool");
 });
 
-test("a repository goes by its name in Repos, and one that isn't there by its address or first commit", () => {
+test("a repository goes by its name in Repos, and one that isn't there by its full address or first commit", () => {
   const names = {
     snapshot: null,
     fleet: { ...fleet, repositories: [{ ...repository, label: "acme/shop" }] },
@@ -43,7 +43,7 @@ test("a repository goes by its name in Repos, and one that isn't there by its ad
   assert.equal(groupName("repository", repository.key, names), "acme/shop");
   assert.equal(
     groupName("repository", "remote:example.test/heron/orchard", names),
-    "heron/orchard",
+    "example.test/heron/orchard",
   );
   assert.equal(
     groupName("repository", "root:0123456789abcdef", names),

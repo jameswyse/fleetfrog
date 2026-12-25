@@ -20,7 +20,6 @@ import { plural } from "#/ui/plural.ts";
 import { Fleet, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-import { repositoryTarget } from "../projects/destinations.ts";
 import { Snapshot } from "../projects/directoryModel.ts";
 import { projectTitleById } from "../projects/projectLabels.ts";
 import { formatDate } from "../sessions/sessionDates.ts";
@@ -257,16 +256,20 @@ export function UsageAgentIcon<M>(h: Html.H<M>, agent: string | null, size: stri
   return isAgent(agent) ? AgentIcon(h, agent, size) : Icon(h, Bot, size);
 }
 
+const remotePrefix = "remote:";
+
 function repositoryName(key: string, fleet: Fleet | null) {
   const known = [...(fleet?.repositories ?? []), ...(fleet?.archive ?? [])].find(
     (repository) => repository.key === key,
   );
 
-  return (
-    known?.label ??
-    repositoryTarget(key)?.path ??
-    `Local repository (${key.replace(/^root:/u, "").slice(0, 7)})`
-  );
+  if (known) {
+    return known.label;
+  }
+
+  return key.startsWith(remotePrefix)
+    ? key.slice(remotePrefix.length)
+    : `Local repository (${key.replace(/^root:/u, "").slice(0, 7)})`;
 }
 
 export function groupName(by: UsageGrouping, id: string | null, { snapshot, fleet }: UsageNames) {
