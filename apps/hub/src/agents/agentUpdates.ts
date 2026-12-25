@@ -7,7 +7,8 @@ import {
   canUpdateAgent,
   compareVersions,
 } from "@fleetfrog/protocol/domain/agentUpdate";
-import { Connection } from "@fleetfrog/protocol/domain/fleet";
+import { Connection, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { HubEvent } from "@fleetfrog/protocol/domain/hubEvent";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { MachineStore } from "../machines/machineStore.ts";
@@ -36,7 +37,10 @@ export class AgentUpdates extends Context.Service<
     readonly start: (update: {
       readonly machineId: MachineId;
       readonly automatic: boolean;
-    }) => Effect.Effect<void, StorageError | MachineNotFound | AgentNotUpdatable>;
+    }) => Effect.Effect<
+      typeof HubEvent.cases.AgentUpdateStarted.Type,
+      StorageError | MachineNotFound | AgentNotUpdatable
+    >;
     readonly fail: (failure: {
       readonly machineId: MachineId;
       readonly version: string;
@@ -68,7 +72,7 @@ export class AgentUpdates extends Context.Service<
       return {
         targetVersion,
         start: Effect.fn("AgentUpdates.start")(function* ({ machineId, automatic }) {
-          yield* machines.find(machineId);
+          const machineName = machineLabel(yield* machines.find(machineId));
           const agent = (yield* sessions.online).get(machineId);
           const since = yield* DateTime.now;
           let before: AgentUpdate | null = null;
@@ -118,9 +122,15 @@ export class AgentUpdates extends Context.Service<
             return yield* new AgentNotUpdatable({ machineId });
           }
 
-          return yield* Effect.logInfo(`Asked the agent to update to ${targetVersion}`).pipe(
+          yield* Effect.logInfo(`Asked the agent to update to ${targetVersion}`).pipe(
             Effect.annotateLogs({ machineId }),
           );
+
+          return HubEvent.cases.AgentUpdateStarted.make({
+            machineId,
+            machineName,
+            version: targetVersion,
+          });
         }),
         fail: Effect.fn("AgentUpdates.fail")(function* ({ machineId, version, message }) {
           yield* Effect.logWarning("The agent couldn't update.").pipe(
