@@ -18,6 +18,7 @@ export default defineConfig({
       },
     },
   },
+  worker: { format: "es" },
   experimental: {
     renderBuiltUrl: (_, { hostType }) => (hostType === "js" ? { relative: true } : undefined),
   },
