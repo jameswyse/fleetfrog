@@ -17,7 +17,12 @@ import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
 import { FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
-import { GithubOwner, GithubStatus, GithubToken } from "../domain/github.ts";
+import {
+  GithubOwner,
+  IgnoredGithubOwnerChange,
+  GithubStatus,
+  GithubToken,
+} from "../domain/github.ts";
 import { HistoryTool } from "../domain/history.ts";
 import { LiveReadings } from "../domain/liveReadings.ts";
 import { MachineId } from "../domain/machine.ts";
@@ -482,6 +487,7 @@ export const GithubRpcs = RpcGroup.make(
     error: GithubRejected,
   }),
   Rpc.make("DisconnectGithub", { payload: { owner: GithubOwner } }),
+  Rpc.make("ChangeIgnoredGithubOwners", { payload: IgnoredGithubOwnerChange }),
 )
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);

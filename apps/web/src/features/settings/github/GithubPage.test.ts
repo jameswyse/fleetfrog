@@ -1,10 +1,12 @@
-import { DateTime, Effect, Layer, Queue, Stream } from "effect";
+import { DateTime, Effect, Exit, Layer, Queue, Stream } from "effect";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { Hub, LiveFleet } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
+import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -29,6 +31,7 @@ const status: GithubStatus = {
   ],
   checkedAt: null,
   failure: null,
+  ignored: [],
 };
 
 test(
@@ -55,6 +58,56 @@ test(
 
       yield* play.click(button("Close"));
       yield* play.expect(button("Connect for orchard")).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an owner can be ignored, and brought back from the group at the end",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, hub, write } = yield* testDashboard;
+
+      const play = yield* playWithToasts((h) => GithubPage(h, { props: {} })).pipe(
+        Effect.provide([Layer.mock(Hub, hub), LiveFleet.toLayer(() => Stream.never)]),
+      );
+
+      const { id: requestId } = yield* Queue.take(requests);
+      const answer = { _tag: "Chunk" as const, clientId: 0, requestId };
+      yield* write({ ...answer, values: [status] });
+
+      yield* play.click(button("Ignore orchard"));
+      const ignoring = yield* Queue.take(requests);
+      assert.deepEqual<unknown>(
+        [ignoring.tag, ignoring.payload],
+        ["ChangeIgnoredGithubOwners", { owner: "orchard", ignored: true }],
+      );
+
+      const [gardener] = status.owners;
+      assert(gardener);
+      yield* write({
+        ...answer,
+        values: [{ ...status, owners: [gardener], ignored: [GithubOwner.make("orchard")] }],
+      });
+      yield* write({ _tag: "Exit", clientId: 0, requestId: ignoring.id, exit: Exit.void });
+      yield* play.expect(Locator.text("Ignored (1)")).toExist();
+      yield* play.expect(HtmlLocator.role("heading", { name: "GitHub" })).toBeFocused();
+      assert(!play.root.query(button("Connect for orchard")));
+
+      const restore = HtmlLocator.role("button", { name: "Stop ignoring orchard", hidden: true });
+      yield* play.click(restore);
+      const restoring = yield* Queue.take(requests);
+      assert.deepEqual<unknown>(restoring.payload, { owner: "orchard", ignored: false });
+      yield* write({
+        _tag: "Exit",
+        clientId: 0,
+        requestId: restoring.id,
+        exit: Exit.fail(new Forbidden()),
+      });
+      const failure = noticeSaying("Not saved");
+      yield* play.expect(failure).toExist();
+      yield* play.click(restore);
+      yield* play.expect(failure).toHaveCount(0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

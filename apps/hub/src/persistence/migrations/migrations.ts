@@ -67,6 +67,7 @@ import { sandboxesPlace } from "./0067_sandboxesPlace.ts";
 import { optionalFleetColumns } from "./0068_optionalFleetColumns.ts";
 import { quickerGitStatus } from "./0069_quickerGitStatus.ts";
 import { marksBesideNames } from "./0070_marksBesideNames.ts";
+import { ignoredGithubOwners } from "./0071_ignoredGithubOwners.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -138,4 +139,5 @@ export const migrations = {
   "0068_optionalFleetColumns": optionalFleetColumns,
   "0069_quickerGitStatus": quickerGitStatus,
   "0070_marksBesideNames": marksBesideNames,
+  "0071_ignoredGithubOwners": ignoredGithubOwners,
 };

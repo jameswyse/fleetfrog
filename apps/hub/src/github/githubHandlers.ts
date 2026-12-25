@@ -1,4 +1,4 @@
-import { Array, Effect, Stream, SubscriptionRef } from "effect";
+import { Effect, Stream, SubscriptionRef } from "effect";
 
 import {
   Forbidden,
@@ -17,7 +17,7 @@ import { rpcStorage } from "../persistence/storageFailure.ts";
 import { readLogin } from "./githubApi.ts";
 import { GithubReadings } from "./githubReadings.ts";
 import { githubStatus } from "./githubStatus.ts";
-import { GithubStore } from "./githubStore.ts";
+import { changeIgnoredOwners, GithubStore } from "./githubStore.ts";
 
 export const GithubHandlers = GithubRpcs.toLayer(
   Effect.gen(function* () {
@@ -33,7 +33,11 @@ export const GithubHandlers = GithubRpcs.toLayer(
           SubscriptionRef.changes(store.connection),
           SubscriptionRef.changes(readings),
         ).pipe(
-          Stream.map(([connections, latest]) => connections && githubStatus(connections, latest)),
+          Stream.map(([settings, latest]) =>
+            settings !== null && settings.connections.length > 0
+              ? githubStatus(settings, latest)
+              : null,
+          ),
         ),
       ConnectGithub: ({ owner: chosen, token }, { headers }) =>
         Effect.gen(function* () {
@@ -54,18 +58,22 @@ export const GithubHandlers = GithubRpcs.toLayer(
           const { owner } = connection;
 
           return yield* store.save(
-            (connections) =>
-              connections === null
-                ? [connection]
-                : connections.some((saved) => saved.owner === owner)
-                  ? Array.map(connections, (saved) => (saved.owner === owner ? connection : saved))
-                  : Array.append(connections, connection),
+            (settings) => {
+              const { connections, ignored } = settings ?? { connections: [], ignored: [] };
+
+              return {
+                connections: connections.some((saved) => saved.owner === owner)
+                  ? connections.map((saved) => (saved.owner === owner ? connection : saved))
+                  : [...connections, connection],
+                ignored: ignored.filter((other) => other !== owner),
+              };
+            },
             Effect.fnUntraced(function* (previous) {
               if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
                 return yield* new Forbidden();
               }
 
-              const holder = previous?.find(
+              const holder = previous?.connections.find(
                 (saved) => saved.owner !== owner && sameSecret(saved.token, token),
               );
 
@@ -85,14 +93,28 @@ export const GithubHandlers = GithubRpcs.toLayer(
       DisconnectGithub: ({ owner }) =>
         store
           .save(
-            (connections) => {
-              const others = connections?.filter((saved) => saved.owner !== owner) ?? [];
-
-              return Array.isReadonlyArrayNonEmpty(others) ? others : null;
-            },
+            (settings) =>
+              settings && {
+                ...settings,
+                connections: settings.connections.filter((saved) => saved.owner !== owner),
+              },
             Effect.fnUntraced(function* (previous) {
-              if (previous?.some((saved) => saved.owner === owner)) {
+              if (previous?.connections.some((saved) => saved.owner === owner)) {
                 yield* audit.record({ _tag: "GithubDisconnected", owner }, yield* dashboardActor);
+              }
+            }),
+          )
+          .pipe(rpcStorage),
+      ChangeIgnoredGithubOwners: (change) =>
+        store
+          .save(
+            (settings) => changeIgnoredOwners(settings, change),
+            Effect.fnUntraced(function* (previous) {
+              if (changeIgnoredOwners(previous, change) !== previous) {
+                yield* audit.record(
+                  { _tag: "IgnoredGithubOwnersChanged", ...change },
+                  yield* dashboardActor,
+                );
               }
             }),
           )

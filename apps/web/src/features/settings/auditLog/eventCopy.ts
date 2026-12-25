@@ -218,6 +218,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
         : `Connected GitHub for ${owner} as ${login}`,
     GithubDisconnected: ({ owner }) =>
       owner === undefined ? "Disconnected GitHub" : `Disconnected GitHub for ${owner}`,
+    IgnoredGithubOwnersChanged: ({ owner, ignored }) =>
+      ignored ? `Ignored ${owner} on GitHub` : `Stopped ignoring ${owner} on GitHub`,
     BoatConnected: () => "Connected Boat",
     BoatDisconnected: () => "Disconnected Boat",
     AccountCreated: ({ name: person, role, roleFrom }) =>

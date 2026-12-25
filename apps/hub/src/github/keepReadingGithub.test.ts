@@ -1,6 +1,6 @@
 import { setImmediate } from "node:timers/promises";
 
-import { Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Fiber, Layer, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
@@ -17,11 +17,11 @@ import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { GithubReadings } from "./githubReadings.ts";
 import { githubStatus } from "./githubStatus.ts";
-import { GithubStore } from "./githubStore.ts";
+import { changeIgnoredOwners, GithubStore } from "./githubStore.ts";
 import { keepReadingGithub } from "./keepReadingGithub.ts";
 import { testGithub } from "./testGithub.ts";
 
-import type { GithubConnection, GithubConnections } from "./githubStore.ts";
+import type { GithubConnection, GithubSettings } from "./githubStore.ts";
 
 const connected = (owner: string, token = `github_pat_${owner}`): GithubConnection => ({
   owner: GithubOwner.make(owner),
@@ -33,14 +33,17 @@ const keyOf = (path: string) => RepositoryKey.make(`remote:github.com/${path}`);
 
 const setUp = Effect.fnUntraced(function* (
   paths: ReadonlyArray<string>,
-  connections: GithubConnections = [connected("orchard")],
+  connections: ReadonlyArray<GithubConnection> = [connected("orchard")],
 ) {
   const github = testGithub(
     new Map(["orchard", "gardener", "meadow"].map((owner) => [`github_pat_${owner}`, owner])),
     new Map(paths.map((path) => [path, { open: [] }])),
   );
 
-  const connection = yield* SubscriptionRef.make<GithubConnections | null>(connections);
+  const connection = yield* SubscriptionRef.make<GithubSettings | null>({
+    connections,
+    ignored: [],
+  });
 
   const fleet = buildFleet(
     testFleet([
@@ -62,7 +65,7 @@ const setUp = Effect.fnUntraced(function* (
         save: (change, recordChange) =>
           SubscriptionRef.updateEffect(connection, (previous) =>
             Effect.as(recordChange(previous), change(previous)),
-          ),
+          ).pipe(Effect.uninterruptible),
       }),
       Layer.mock(FleetFeed, { current: () => Effect.succeed(fleet) }),
       Layer.mock(PollingStore, { settings: polling }),
@@ -402,6 +405,44 @@ test(
 );
 
 test(
+  "the hub stops asking about an ignored owner and forgets its pull requests, until it's no longer ignored",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { connection, numbers, open, owners, repositories, requests, settled } = yield* setUp([
+        "orchard/pump",
+        "meadow/hive",
+        "meadow/gate",
+      ]);
+
+      repositories.set("meadow/gate", { private: false, open: [{ number: 5, branch: "hinge" }] });
+      yield* open;
+      yield* settled(1);
+      const [meadow] = yield* owners;
+      assert.deepEqual<unknown>([meadow?.owner, meadow?.unreadable], ["meadow", ["meadow/hive"]]);
+      assert.deepEqual(yield* numbers("meadow/gate"), [5]);
+
+      const change = (ignored: boolean) =>
+        SubscriptionRef.update(connection, (settings) =>
+          changeIgnoredOwners(settings, { owner: GithubOwner.make("meadow"), ignored }),
+        );
+
+      yield* change(true);
+      yield* settled(2);
+      assert.deepEqual(requests[1]?.asked, ["orchard/pump"]);
+      assert.deepEqual<unknown>(
+        (yield* owners).map(({ owner }) => owner),
+        ["orchard"],
+      );
+      assert.equal(yield* numbers("meadow/gate"), undefined);
+
+      yield* change(false);
+      yield* settled(3);
+      assert.deepEqual((yield* owners)[0]?.unreadable, ["meadow/hive"]);
+    }),
+  ),
+);
+
+test(
   "disconnecting while GitHub is answering leaves nothing behind",
   testEffect(() =>
     Effect.gen(function* () {
@@ -494,7 +535,7 @@ test(
       yield* open;
 
       yield* SubscriptionRef.changes(connection).pipe(
-        Stream.filter((saved) => saved?.[0].owner === "orchard"),
+        Stream.filter((saved) => saved?.connections[0]?.owner === "orchard"),
         Stream.runHead,
       );
 
@@ -506,6 +547,41 @@ test(
           ["orchard", true, []],
         ],
       );
+    }),
+  ),
+);
+
+test(
+  "a token doesn't move to an owner someone is ignoring as GitHub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const connections = [connected("gardener", "github_pat_meadow")];
+
+      const { connection, open, settled } = yield* setUp(
+        ["gardener/shed", "meadow/hive"],
+        connections,
+      );
+
+      const saved = yield* Deferred.make<void>();
+
+      const ignoring = yield* SubscriptionRef.updateEffect(connection, (settings) =>
+        Effect.as(
+          Deferred.await(saved),
+          changeIgnoredOwners(settings, { owner: GithubOwner.make("meadow"), ignored: true }),
+        ),
+      ).pipe(Effect.forkScoped);
+
+      yield* open;
+      yield* settled(1);
+      yield* Effect.promise(() => setImmediate());
+      yield* Deferred.succeed(saved, undefined);
+      yield* Fiber.join(ignoring);
+      yield* Effect.promise(() => setImmediate());
+
+      assert.deepEqual<unknown>(yield* SubscriptionRef.get(connection), {
+        connections,
+        ignored: ["meadow"],
+      });
     }),
   ),
 );
@@ -524,7 +600,7 @@ test(
       assert.deepEqual(yield* numbers("meadow/hive"), [5]);
 
       answerReadsWith(() => new Response("Bad gateway", { status: 502 }));
-      yield* SubscriptionRef.set(connection, [connected("orchard")]);
+      yield* SubscriptionRef.set(connection, { connections: [connected("orchard")], ignored: [] });
 
       yield* SubscriptionRef.changes(readings).pipe(
         Stream.filter(({ failure }) => failure !== null),
@@ -602,7 +678,7 @@ test(
       yield* open;
 
       yield* SubscriptionRef.changes(connection).pipe(
-        Stream.filter((saved) => saved?.[1]?.owner === "orchard"),
+        Stream.filter((saved) => saved?.connections[1]?.owner === "orchard"),
         Stream.runHead,
       );
 
