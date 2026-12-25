@@ -22,9 +22,19 @@ export class EditItem extends Command.Service<EditItem>()("Library/edit", {
       (api) =>
         ({ owner, edit }) =>
           api
-            .write(owner, ({ request }) => request((client) => client("EditLibraryItem", edit)))
+            .write(owner, ({ request }) =>
+              request((client) =>
+                client("EditLibraryItem", edit).pipe(
+                  Effect.as(EditOutcome.Changed()),
+                  Effect.catchTag("LibraryFolderNeedsProject", () =>
+                    Effect.succeed(
+                      EditOutcome.Refused({ message: "Choose a project to use a folder." }),
+                    ),
+                  ),
+                ),
+              ),
+            )
             .pipe(
-              Effect.as(EditOutcome.Changed()),
               Effect.catchTag("LibraryItemMissing", () =>
                 Effect.succeed(
                   EditOutcome.Refused({ message: "This item is no longer in the Library." }),

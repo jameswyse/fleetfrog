@@ -43,11 +43,25 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 ## See cloud sandboxes
 
-Fleet can show your sandboxes from [Boat](https://boat.dev) and your VMs from [exe.dev](https://exe.dev) in a **Cloud sandboxes** group, with how busy each one is. Connect them in **Settings › Boat**, with a key that has only the `sandbox.read` action, and **Settings › exe.dev**, with a token made by the command on that page. The token can only list your VMs and read their usage.
+Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.dev](https://exe.dev) and your [Fly.io Sprites](https://docs.fly.io/sprites) in a **Cloud sandboxes** group. Connect Boat in **Settings › Boat**, with a key that has only the `sandbox.read` action. Connect the others in **Settings › exe.dev** and **Settings › Fly.io**, each with a read-only token made by the command on that page.
 
-Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes. Move the group among your own in **Manage groups**.
+Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes.
+
+A Sprite normally sleeps when nothing is using it, and shows as **Asleep**. FleetFrog never wakes one. Its read-only token can't see usage or cost, so those stay empty.
+
+Move the group among your own in **Manage groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and the cost is Boat's own figure for machine time at list price, before anything your plan includes.
+
+## Watch your Tailscale network
+
+A machine drops off your Tailscale network when its key expires, after 180 days by default. Connect Tailscale in **Settings › Tailscale** and FleetFrog warns admins 14 days before. To renew a key, run `tailscale up --force-reauth` on the machine, or [turn off its key expiry](https://tailscale.com/docs/features/access-control/key-expiry) on Tailscale. The command can drop the machine's connection, so don't run it over Tailscale unless you have another way in.
+
+You need an OAuth credential with only **Read** for **Core**, under **Devices**, so FleetFrog can look but not change anything. An Owner, Admin or IT admin of the network can create one.
+
+Each machine's page then shows its Tailscale address, name and version. The settings page lists the Linux and macOS devices that aren't in FleetFrog, so you can add or ignore them. Only admins see any of this.
+
+FleetFrog recognises a machine by the device its agent reports, not by name, so update the machine's agent first. If a machine leaves your network, remove its device on Tailscale too.
 
 ## Choose what the hub can do
 

@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import {
+  LibraryFolderNeedsProject,
   LibraryItemMissing,
   LibraryOnlyVersion,
   LibraryPreviewRefused,
@@ -83,6 +84,10 @@ export const editItem = Effect.fn("Library.edit")(function* ({
 
       const destination = project === undefined ? before.project : project;
       const moved = destination !== before.project;
+
+      if (folder !== undefined && folder !== null && destination === null) {
+        return yield* new LibraryFolderNeedsProject();
+      }
 
       const after = {
         title: title ?? before.title,

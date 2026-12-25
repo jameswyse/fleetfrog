@@ -3,6 +3,7 @@ import { randomUUID } from "node:crypto";
 import { Effect } from "effect";
 import { assert, test } from "ubqtest";
 
+import { LibraryFolderNeedsProject } from "@fleetfrog/protocol/library/libraryItem";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
@@ -58,10 +59,12 @@ test(
       assert.match(yield* edit({ item: first, project: other }), { project: other, folder: null });
       yield* edit({ item: first, folder: "Site Reports" });
       assert.match(yield* edit({ item: second, project: other }), { folder: "Site Reports" });
-      assert.match(yield* edit({ item: second, project: null, folder: "A" }), {
-        project: null,
-        folder: null,
-      });
+      assert.deepEqual(
+        yield* Effect.flip(edit({ item: second, project: null, folder: "A" })),
+        new LibraryFolderNeedsProject(),
+      );
+      assert.match(yield* edit({ item: second }), { project: other, folder: "Site Reports" });
+      assert.match(yield* edit({ item: second, project: null }), { project: null, folder: null });
 
       assert.match((yield* recordedEntries(sql, ["Library"])).slice(3, 4), [
         { event: { _tag: "LibraryItemChanged" }, detail: { folder: "Drawings", pinned: true } },

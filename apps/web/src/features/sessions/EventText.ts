@@ -8,7 +8,12 @@ import { Button, Spinner } from "#/ui/Button.ts";
 import { focusNewRows } from "#/ui/focusNewRows.ts";
 import { LineLoading } from "#/ui/Loading.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
+import {
+  largestWindow,
+  maxSearchLength,
+  SessionId,
+  windowSize,
+} from "@fleetfrog/protocol/domain/history";
 import { opensWithSetup } from "@fleetfrog/protocol/transcript/personWords";
 
 import { FormattedReply } from "./FormattedReply.ts";
@@ -16,7 +21,7 @@ import { findIn, highlighted, recordedText } from "./highlighted.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
 import { revealMatch } from "./revealMatch.ts";
 import { FoundText, lengthOf, ReadEvent, SearchText } from "./sessionQueries.ts";
-import { ToolInput, toolOutput } from "./ToolText.ts";
+import { ToolInput, toolOutput } from "./tool/ToolInput.ts";
 
 const Message = UiSchema.TaggedEnum({
   Loaded: {},
@@ -44,12 +49,22 @@ export type EventProps = typeof EventProps.Type;
 
 const matchLeadIn = 200;
 
-function windowFor(match: FoundText | null) {
-  return match !== null && match.offset > windowSize / 2 ? match.offset - matchLeadIn : 0;
+const sizeFor = (kind: typeof TextKind.Type) => (kind === "input" ? largestWindow : windowSize);
+
+const matchEnd = (
+  match: FoundText,
+  text: typeof SearchText.Type,
+  { unknownLength }: { readonly unknownLength: number },
+) => match.offset + (lengthOf(text) || (match.length ?? unknownLength));
+
+function windowFor(match: FoundText | null, text: typeof SearchText.Type, size: number) {
+  return match !== null && matchEnd(match, text, { unknownLength: maxSearchLength }) > size
+    ? match.offset - matchLeadIn
+    : 0;
 }
 
 function holds(
-  { start, windows }: { readonly start: number; readonly windows: number },
+  { start, loaded }: { readonly start: number; readonly loaded: number },
   match: FoundText | null,
   text: typeof SearchText.Type,
 ) {
@@ -57,9 +72,7 @@ function holds(
     return start === 0;
   }
 
-  const end = match.offset + (lengthOf(text) || (match.length ?? 1));
-
-  return match.offset >= start && end <= start + windows * windowSize;
+  return match.offset >= start && matchEnd(match, text, { unknownLength: 1 }) <= start + loaded;
 }
 
 function executorReferences<M>(h: Html.H<M>, ids: ReadonlyArray<string>) {
@@ -103,12 +116,13 @@ const EventWindows = Html.component({
   queries: {
     event: {
       query: ReadEvent,
-      args: ({ model, props: { owner, purges, session, ordinal } }) => ({
+      args: ({ model, props: { owner, purges, session, ordinal, kind } }) => ({
         owner,
         purges,
         session,
         ordinal,
         start: model.start,
+        size: sizeFor(kind),
       }),
       onChange: (result) =>
         AsyncResult.isSuccess(result) && !result.waiting ? Message.Loaded() : undefined,
@@ -116,7 +130,7 @@ const EventWindows = Html.component({
   },
 })
   .make({
-    init: ({ props }) => ({ start: windowFor(props.match) }),
+    init: ({ props }) => ({ start: windowFor(props.match, props.text, sizeFor(props.kind)) }),
     onPropsChange: ({ wanted, match, text }, previous) => {
       const stays =
         previous.wanted &&
@@ -142,11 +156,14 @@ const EventWindows = Html.component({
       RequestedMore: ($) => $.loadMore("event"),
       RequestedStart: () => ({ start: 0 }),
       Targeted: ($) => {
-        const { match, text } = $.props;
+        const { match, text, kind } = $.props;
         const { start } = $.model;
-        const windows = loadedValue($.queries.event)?.pages.length ?? 0;
+        const size = sizeFor(kind);
+        const loaded = (loadedValue($.queries.event)?.pages.length ?? 0) * size;
 
-        return holds({ start, windows }, match, text) ? $.model : { start: windowFor(match) };
+        return holds({ start, loaded }, match, text)
+          ? $.model
+          : { start: windowFor(match, text, size) };
       },
     },
     view: (h, model) => {
@@ -176,11 +193,13 @@ const EventWindows = Html.component({
 
       const ids = [...new Set(loaded?.pages.flatMap(({ executorCalls = [] }) => executorCalls))];
 
-      const wanted = h.props.wanted && holds({ start, windows: pages.length }, match, text);
+      const size = sizeFor(kind);
+      const shown = pages.length * size;
+      const wanted = h.props.wanted && holds({ start, loaded: shown }, match, text);
       const place = wanted && match !== null ? { ...match, offset: match.offset - start } : null;
       const { phrase, current } = findIn(body, { text, match: place });
       const reveal = () => revealMatch({ wanted, text, current });
-      const left = length - start - pages.length * windowSize;
+      const left = length - start - shown;
       const cut = left > 0;
 
       const content = () => {
@@ -188,7 +207,7 @@ const EventWindows = Html.component({
           return h.p.class("text-ink-muted").children("Empty");
         }
 
-        const recorded = start > 0 || length > windowSize;
+        const recorded = start > 0 || length > size;
 
         if (kind === "output" || (kind === "input" && recorded)) {
           return toolOutput(h, {
