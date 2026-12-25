@@ -43,7 +43,14 @@ import { countArgs, listArgs, settled, typedArgs } from "./libraryListing.ts";
 import { CountItems, ListItems, ReadStatus, refreshLibrary, typedText } from "./libraryQueries.ts";
 import { libraryHeader, libraryRow, libraryTableColumns, sortable } from "./libraryRow.ts";
 import { LibraryType, typeNames } from "./libraryTypes.ts";
-import { activeFacets, describeCounts, FacetPatch, LibraryPatch, noFacets } from "./libraryView.ts";
+import {
+  activeFacets,
+  describeCounts,
+  FacetPatch,
+  LibraryPatch,
+  noFacets,
+  onlyProject,
+} from "./libraryView.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 export const LibraryRoute = AppRoute.subset(["Library"]);
@@ -267,9 +274,6 @@ export const LibraryOverview = Html.component({
         .class(addButtonClass)
         .on("click", Message.OpenedAdd());
 
-      const chosenProject =
-        project ?? (search.projects?.length === 1 ? (search.projects[0] ?? null) : null);
-
       return page.children(
         OverviewToolbar(h, {
           groups: {
@@ -460,7 +464,7 @@ export const LibraryOverview = Html.component({
               owner: h.props.owner,
               largest: status?.maximumFileBytes ?? null,
               saving: Saving.New({
-                project: chosenProject,
+                project: onlyProject(search, project),
                 projects:
                   loadedValue(projects) &&
                   [...places.projects].map(([id, { name }]) => ({ id, name })),

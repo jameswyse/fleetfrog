@@ -20,6 +20,14 @@ A Markdown document shows pictures saved with it. Pictures from other sites appe
 
 A web page can use styles, images and other files saved with it, but nothing from other sites. Its scripts don't run until you choose **Enable scripts** under a page that has them, which turns them on for every page you open. A page that runs scripts can't reach FleetFrog, but it can send its own files to other sites. You can turn scripts off again in **Settings › Profile**.
 
+## Folders and pins
+
+When a project has a lot of items, put them in folders, such as Drawings and Reports. An item is in one folder, and folders don't go inside each other. Open an item and choose **Move** to pick a folder or type a new one. A folder disappears when its last item leaves.
+
+Pin the items you open most. They come first in their project.
+
+Agents see a project's folders and pins, and can move and pin items too.
+
 ## Versions
 
 Saving a changed file to the same item adds a new version, and the earlier ones stay. To add one yourself, open the item and choose **Add version**.

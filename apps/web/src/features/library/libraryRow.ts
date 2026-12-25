@@ -26,6 +26,7 @@ import {
   kindLabel,
   makerName,
   missingNote,
+  pinnedMark,
   resultNote,
   versionLabel,
 } from "./libraryLabels.ts";
@@ -203,7 +204,7 @@ export function libraryRow<M>(
                       ? "block truncate text-[0.9375rem]"
                       : "line-clamp-2 text-base @machines:line-clamp-1"),
                 )
-                .children(foundTitle(h, item, typed)),
+                .children(item.pinned && pinnedMark(h), foundTitle(h, item, typed)),
               h.span
                 .attr("id", "kind-" + item.item)
                 .class(
