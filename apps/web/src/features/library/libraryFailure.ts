@@ -1,3 +1,4 @@
+import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { FilesUnavailable } from "@fleetfrog/protocol/library/libraryItem";
 
 export function describeFailure(error: { readonly _tag: string } | null, action: string) {
@@ -8,6 +9,16 @@ export function describeFailure(error: { readonly _tag: string } | null, action:
   return error?._tag === "SearchTimeout"
     ? "That search took too long. Try a more distinctive word."
     : `Couldn’t ${action}. Check your connection and try again.`;
+}
+
+export function describeMissing(error: ClientError | null) {
+  if (error?._tag === "LibraryItemMissing") {
+    return "This item may have been deleted or saved under another account.";
+  }
+
+  return error?._tag === "LibraryVersionMissing"
+    ? "This version is no longer available."
+    : describeFailure(error, "load this item");
 }
 
 export const unavailableReasons = {

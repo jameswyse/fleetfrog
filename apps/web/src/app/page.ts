@@ -182,6 +182,7 @@ export function page<M>(
     Library: library,
     LibraryItem: library,
     LibraryVersion: library,
+    LibraryCompare: library,
     History: () => null,
     RetiredActivity: () => null,
     RetiredRunning: () => null,

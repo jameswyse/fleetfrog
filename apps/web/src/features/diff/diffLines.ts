@@ -1,4 +1,7 @@
+import { pairInOrder } from "../markdown/pairSame.ts";
+
 type Lines = ReadonlyArray<string>;
+type Match = readonly [before: number, after: number];
 
 export type LineChange =
   | { readonly kind: "same"; readonly before: number; readonly after: number }
@@ -19,10 +22,6 @@ function sharedStart(before: Lines, after: Lines) {
 }
 
 function longestShared(before: Lines, after: Lines) {
-  if (before.length * after.length > mostCompared) {
-    return () => 0;
-  }
-
   const ids = new Map(before.map((line, index) => [line, index]));
   const oldIds = Int32Array.from(before, (line) => ids.get(line) ?? 0);
   const newIds = Int32Array.from(after, (line) => ids.get(line) ?? -1);
@@ -43,40 +42,65 @@ function longestShared(before: Lines, after: Lines) {
   return (left: number, right: number) => lengths[left * width + right] ?? 0;
 }
 
-const sameLines = (count: number, before: number, after: number): ReadonlyArray<LineChange> =>
-  Array.from({ length: count }, (_, index) => ({
-    kind: "same",
-    before: before + index,
-    after: after + index,
-  }));
+function matchLines(before: Lines, after: Lines): ReadonlyArray<Match> {
+  if (before.length * after.length > mostCompared) {
+    return Array.from(pairInOrder(before, after), ([now, then]): Match => [then, now]).toSorted(
+      ([left], [right]) => left - right,
+    );
+  }
+
+  const shared = longestShared(before, after);
+  const matches: Match[] = [];
+  let left = 0;
+  let right = 0;
+
+  while (left < before.length && right < after.length) {
+    if (before[left] === after[right]) {
+      matches.push([left++, right++]);
+    } else if (shared(left + 1, right) >= shared(left, right + 1)) {
+      left++;
+    } else {
+      right++;
+    }
+  }
+
+  return matches;
+}
 
 export function diffLines(before: Lines, after: Lines): ReadonlyArray<LineChange> {
   const start = sharedStart(before, after);
   const end = sharedStart(before.slice(start).toReversed(), after.slice(start).toReversed());
   const oldLines = before.slice(start, before.length - end);
   const newLines = after.slice(start, after.length - end);
-  const shared = longestShared(oldLines, newLines);
   const changes: LineChange[] = [];
   let left = 0;
   let right = 0;
 
-  while (left < oldLines.length || right < newLines.length) {
-    const removes =
-      right === newLines.length ||
-      (left < oldLines.length && shared(left + 1, right) >= shared(left, right + 1));
-
-    if (oldLines[left] === newLines[right]) {
-      changes.push({ kind: "same", before: start + left++, after: start + right++ });
-    } else if (removes) {
-      changes.push({ kind: "removed", before: start + left++ });
-    } else {
-      changes.push({ kind: "added", after: start + right++ });
+  const changeUntil = ([oldLine, newLine]: Match) => {
+    while (left < oldLine) {
+      changes.push({ kind: "removed", before: left++ });
     }
+
+    while (right < newLine) {
+      changes.push({ kind: "added", after: right++ });
+    }
+  };
+
+  const keep = (count: number) => {
+    for (let index = 0; index < count; index++) {
+      changes.push({ kind: "same", before: left++, after: right++ });
+    }
+  };
+
+  keep(start);
+
+  for (const [oldLine, newLine] of matchLines(oldLines, newLines)) {
+    changeUntil([start + oldLine, start + newLine]);
+    keep(1);
   }
 
-  return [
-    ...sameLines(start, 0, 0),
-    ...changes,
-    ...sameLines(end, before.length - end, after.length - end),
-  ];
+  changeUntil([before.length - end, after.length - end]);
+  keep(end);
+
+  return changes;
 }
