@@ -197,17 +197,17 @@ export const AppShell = Html.component({
                             h.a
                               .attr("href", AppRoute.Running.href())
                               .class(
-                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync @max-[26rem]/page:gap-0 @max-[26rem]/page:px-1.5 hover:bg-surface-raised",
+                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync @max-[26rem]/page:px-1.5 hover:bg-surface-raised",
                               )
                               .children(
                                 Spinner(h),
-                                h.span(
-                                  h.span.class("sr-only").children("Actions: "),
-                                  h.span
-                                    .class("@max-[26rem]/page:sr-only")
-                                    .children(String(active)),
-                                  h.span.class("max-lg:sr-only").children(" running"),
-                                ),
+                                h.span
+                                  .class("@max-[26rem]/page:sr-only")
+                                  .children(
+                                    h.span.class("sr-only").children("Actions: "),
+                                    String(active),
+                                    h.span.class("max-lg:sr-only").children(" running"),
+                                  ),
                               ),
                           UserMenu(h, {
                             key: user?.id ?? "open",

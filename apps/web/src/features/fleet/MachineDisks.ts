@@ -106,7 +106,7 @@ function diskRow(
         ),
       h.p
         .class(
-          "order-2 col-span-3 flex flex-wrap gap-x-4 gap-y-0.5 text-[0.8125rem] text-ink-muted tabular-nums @min-[40rem]:col-start-2",
+          "order-2 col-span-3 flex flex-wrap items-center gap-x-4 gap-y-0.5 text-[0.8125rem] text-ink-muted tabular-nums @min-[40rem]:col-start-2",
         )
         .children(
           h.span.children(
