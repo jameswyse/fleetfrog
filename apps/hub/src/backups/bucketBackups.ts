@@ -39,9 +39,28 @@ import { ProjectStore } from "../projects/projectStore.ts";
 import { encryptedTo, type AgeFailure } from "./ageFiles.ts";
 import { BackupEncryption } from "./backupEncryption.ts";
 import { backupNames, installationId } from "./backupNames.ts";
-import { BackupStore, type BackupRun, type StoredBackups } from "./backupStore.ts";
-import { findBucket, openBucket, type Bucket, type BucketLocation } from "./bucket.ts";
+import {
+  BackupStore,
+  type BackupCheck,
+  type BackupRun,
+  type StoredBackups,
+} from "./backupStore.ts";
+import {
+  findBucket,
+  longestTransfer,
+  openBucket,
+  type Bucket,
+  type BucketLocation,
+} from "./bucket.ts";
 import { BucketFailure } from "./bucketFailure.ts";
+import {
+  fingerprinted,
+  isCheckDue,
+  isCheckOf,
+  keyLost,
+  readWholeBackup,
+  unreadable,
+} from "./checkBackup.ts";
 import { nextBackup } from "./nextBackup.ts";
 
 import type { PlatformError } from "effect/PlatformError";
@@ -150,7 +169,7 @@ export class BucketBackups extends Context.Service<
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
       const store = yield* BackupStore;
-      const { recipient: currentRecipient } = yield* BackupEncryption;
+      const { recipient: currentRecipient, key: backupKey } = yield* BackupEncryption;
       const audit = yield* AuditLog;
       const projects = yield* ProjectStore;
       const fs = yield* FileSystem.FileSystem;
@@ -171,6 +190,7 @@ export class BucketBackups extends Context.Service<
 
       const progress = yield* SubscriptionRef.make<Progress>({
         ...progressAfter(yield* store.runs),
+        checked: null,
         next: null,
       });
 
@@ -236,16 +256,66 @@ export class BucketBackups extends Context.Service<
           () => Effect.ignore(discardDirectory),
         );
 
-        return yield* bucket.upload({
+        const { content, expectedBytes } = yield* archiveOf(directory, recipient);
+        const sending = fingerprinted(content);
+
+        const bytes = yield* bucket.upload({
           key,
-          ...(yield* archiveOf(directory, recipient)),
+          content: sending.content,
+          expectedBytes,
           onSent: (sent) =>
             SubscriptionRef.update(progress, (current) => ({
               ...current,
               running: current.running && { ...current.running, sent },
             })),
         });
+
+        return { bytes, fingerprint: yield* sending.fingerprint };
       }, Effect.scoped);
+
+      const check = Effect.fnUntraced(function* ({
+        bucket,
+        key,
+        uploaded,
+        subject,
+      }: {
+        readonly bucket: Bucket;
+        readonly key: string;
+        readonly uploaded: { readonly bytes: number; readonly fingerprint: string };
+        readonly subject: Omit<BackupCheck, "at">;
+      }) {
+        const opensWith =
+          subject.recipient === null
+            ? null
+            : yield* backupKey.pipe(Effect.mapError(() => keyLost()));
+
+        const now = { ...subject, at: yield* DateTime.now };
+
+        if (!isCheckDue(yield* store.lastCheck, now)) {
+          return;
+        }
+
+        yield* store.recordCheck(null);
+
+        yield* SubscriptionRef.update(progress, (current) => ({
+          ...current,
+          running: current.running && { ...current.running, checking: true },
+        }));
+
+        yield* readWholeBackup({ download: bucket.download(key), uploaded, key: opensWith }).pipe(
+          Effect.timeoutOrElse({
+            duration: longestTransfer(uploaded.bytes),
+            orElse: () => Effect.fail(unreadable()),
+          }),
+          Effect.retry({
+            schedule: Schedule.exponential("5 seconds"),
+            times: 3,
+            while: (error) => error._tag === "BucketFailure" && error.passing,
+          }),
+        );
+
+        yield* store.recordCheck(now);
+      });
 
       const backUp = Effect.fn("BucketBackups.backUp")(function* (
         settings: StoredBackups,
@@ -260,7 +330,7 @@ export class BucketBackups extends Context.Service<
 
         yield* SubscriptionRef.update(progress, (current) => ({
           ...current,
-          running: { startedAt, sent: 0 },
+          running: { startedAt, sent: 0, checking: false },
         }));
 
         const transferred = yield* transfer(bucket, key, names.connectionTest, recipient).pipe(
@@ -268,6 +338,19 @@ export class BucketBackups extends Context.Service<
             bucket
               .abandonUploads(key)
               .pipe(Effect.timeout("10 seconds"), Effect.andThen(store.forget(key)), Effect.ignore),
+          ),
+          Effect.tap((uploaded) =>
+            check({
+              bucket,
+              key,
+              uploaded,
+              subject: {
+                endpoint: settings.endpoint,
+                bucket: settings.bucket,
+                prefix: names.prefix,
+                recipient,
+              },
+            }),
           ),
           Effect.exit,
         );
@@ -278,7 +361,7 @@ export class BucketBackups extends Context.Service<
           return yield* clearUploads(bucket);
         }
 
-        const bytes = transferred.value;
+        const { bytes } = transferred.value;
 
         yield* record(
           Effect.andThen(
@@ -289,11 +372,16 @@ export class BucketBackups extends Context.Service<
 
         yield* clearUploads(bucket);
 
+        const unproven = yield* store.unproven;
+
         return yield* bucket.list(names.prefix).pipe(
           Effect.flatMap((keys) =>
-            Effect.forEach(names.expired(keys, key, settings), bucket.remove, {
-              discard: true,
-            }),
+            Effect.forEach(
+              names.expired(keys, key, settings, unproven),
+              (expired) =>
+                bucket.remove(expired).pipe(Effect.andThen(store.forgetUnproven(expired))),
+              { discard: true },
+            ),
           ),
           Effect.catchTag("BucketFailure", ({ message }) =>
             Effect.logWarning("Couldn't delete older backups from the bucket.").pipe(
@@ -307,7 +395,15 @@ export class BucketBackups extends Context.Service<
         const runs = yield* store.runs;
         const now = yield* DateTime.now;
         const next = nextBackup(settings, runs, now);
-        yield* SubscriptionRef.set(progress, { ...progressAfter(runs), next });
+        const last = yield* store.lastCheck;
+        const { prefix } = backupNames(settings.folder, installation);
+
+        yield* SubscriptionRef.set(progress, {
+          ...progressAfter(runs),
+          checked:
+            last !== null && isCheckOf(last, { ...settings, prefix }) ? { at: last.at } : null,
+          next,
+        });
 
         const isDue =
           DateTime.isLessThanOrEqualTo(next, now) ||
@@ -343,6 +439,7 @@ export class BucketBackups extends Context.Service<
         running: null,
         finished: null,
         failed: null,
+        checked: null,
         next: null,
       }).pipe(Effect.andThen(Effect.never));
 

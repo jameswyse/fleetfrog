@@ -73,6 +73,7 @@ export function backupNames(folder: string | null, installation: string) {
       keys: ReadonlyArray<string>,
       newest: string,
       { timeZone, ...retention }: BackupRetention & Pick<BackupSchedule, "timeZone">,
+      unproven: ReadonlySet<string> = new Set(),
     ) => {
       const earlier = keys.filter((key) => key !== newest);
 
@@ -81,9 +82,21 @@ export function backupNames(folder: string | null, installation: string) {
         ...Array.sort(backupsAmong(earlier, timeZone), newestFirst),
       ];
 
-      const kept = keptBackups(backups, retention);
+      const kept = keptBackups(
+        backups.filter(({ key }) => !unproven.has(key)),
+        retention,
+      );
 
-      return backups.flatMap((backup) => (kept.has(backup) ? [] : [backup.key]));
+      const oldestKept = [...kept]
+        .map((backup) => backup.startedAt)
+        .reduce((oldest, time) => DateTime.min(oldest, time));
+
+      const isExpired = (backup: (typeof backups)[number]) =>
+        unproven.has(backup.key)
+          ? DateTime.isLessThan(backup.startedAt, oldestKept)
+          : !kept.has(backup);
+
+      return backups.flatMap((backup) => (isExpired(backup) ? [backup.key] : []));
     },
   };
 }
