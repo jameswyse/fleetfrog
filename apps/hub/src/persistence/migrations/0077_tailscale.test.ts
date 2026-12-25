@@ -21,7 +21,7 @@ const [spec] = demoMachines;
 assert(spec);
 
 const upgrade = upgradedTestDatabase(
-  "9000_tailscale",
+  "0077_tailscale",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 
