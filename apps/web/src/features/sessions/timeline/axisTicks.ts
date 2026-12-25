@@ -68,19 +68,33 @@ export function elapsedTicks(scale: TimeScale): ReadonlyArray<AxisTick> {
     ticksFrom(Math.ceil(start / gap) * gap, end, gap),
   );
 
+  const labelled = round.map((at) => ({ at, label: at === 0 ? "0" : formatDuration(at) }));
+  const lastWait = waits.at(-1);
+
+  if (lastWait === undefined) {
+    return labelled;
+  }
+
   const ticks: AxisTick[] = [];
-  let latest = -Infinity;
 
-  for (const at of round) {
-    const place = placeOn(scale, at);
+  for (const tick of labelled) {
+    const latest = ticks.at(-1);
 
-    if (waits.length === 0 || place - latest >= leastApart) {
-      ticks.push({ at, label: at === 0 ? "0" : formatDuration(at) });
-      latest = place;
+    if (
+      latest === undefined ||
+      (tick.label !== latest.label &&
+        placeOn(scale, tick.at) - placeOn(scale, latest.at) >= leastApart)
+    ) {
+      ticks.push(tick);
     }
   }
 
-  return ticks;
+  return ticks.some(({ at }) => at >= lastWait.end)
+    ? ticks
+    : [
+        ...ticks.filter(({ at }) => at === 0 || placeOn(scale, at) <= 1 - leastApart),
+        { at: length, label: formatDuration(length) },
+      ];
 }
 
 export function clockTicks(start: number, length: number): ReadonlyArray<AxisTick> {

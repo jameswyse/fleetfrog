@@ -62,13 +62,38 @@ test("a long command isn't a wait while other steps run beside it", () => {
   assert.equal(shortenWaits([{ start: 0, end: hour }, ...beside], hour).waits.length, 0);
 });
 
-test("the axis names times outside the waits, without crowding them", () => {
-  const scale = scaled(20 * second, hour, 40 * second);
-  const ticks = elapsedTicks(scale);
+test("a prompt with many waits, or one that shortening would lengthen, keeps an even scale", () => {
+  const manyWaits = Array.from({ length: 20 }, () => [minute, second]).flat();
+  const shortest = [hour, hour, minute, ...Array.from({ length: 160 }, () => 15 * second)];
+
+  assert.equal(scaled(...manyWaits).waits.length, 0);
+  assert.equal(scaled(...shortest).waits.length, 0);
+});
+
+const ticksOf = (...lengths: ReadonlyArray<number>) => {
+  const scale = scaled(...lengths);
+
+  return elapsedTicks(scale).map(({ at, label }) => ({ label, place: placeOn(scale, at) }));
+};
+
+test("the axis names a time after a long wait, and never the same time twice", () => {
+  const labels = ticksOf(20 * second, hour, 40 * second).map(({ label }) => label);
+
+  assert(labels.length > 2);
+  assert.equal(new Set(labels).size, labels.length);
 
   assert.deepEqual(
-    ticks.map(({ at }) => at > 20 * second && at < hour + 20 * second),
-    ticks.map(() => false),
+    ticksOf(second, hour, second / 10).map(({ place }) => place),
+    [0, 1],
   );
-  assert(ticks.some(({ at }) => at >= hour + 20 * second));
+});
+
+test("the axis leaves room between its times", () => {
+  const places = ticksOf(second, hour, 100 * second).map(({ place }) => place);
+
+  assert(places.length > 2);
+  assert(
+    places.slice(1).every((place, index) => place - (places[index] ?? 0) >= 0.18),
+    places.join(),
+  );
 });

@@ -14,6 +14,7 @@ interface Wait {
 const mostOfTheTime = 0.75;
 const timesTheNextLongest = 4;
 const shareOfTheRest = 0.125;
+const mostWaits = 3;
 
 const lengthOf = ({ start, end }: { readonly start: number; readonly end: number }) => end - start;
 
@@ -36,7 +37,7 @@ export function shortenWaits(steps: ReadonlyArray<Span>, length: number): TimeSc
 
   let waited = 0;
 
-  for (const [index, stretch] of stretches.entries()) {
+  for (const [index, stretch] of stretches.slice(0, mostWaits).entries()) {
     const next = stretches[index + 1];
     waited += lengthOf(stretch);
 
@@ -44,12 +45,13 @@ export function shortenWaits(steps: ReadonlyArray<Span>, length: number): TimeSc
       break;
     }
 
+    const drawn = Math.max((length - waited) * shareOfTheRest, lengthOf(next));
+
     if (
       lengthOf(stretch) >= timesTheNextLongest * lengthOf(next) &&
-      waited >= mostOfTheTime * length
+      waited >= mostOfTheTime * length &&
+      drawn < lengthOf(stretch)
     ) {
-      const drawn = Math.max((length - waited) * shareOfTheRest, lengthOf(next));
-
       const waits = stretches
         .slice(0, index + 1)
         .map(({ start, end }) => ({ start, end, drawn }))

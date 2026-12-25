@@ -157,8 +157,6 @@ function splitBar<M>(h: Html.H<M>, steps: PromptSteps, length: number) {
           "Reply times start at the end of the previous step because agents omit start times. Tool times include waits for approval.",
           overlaps &&
             " Time when several steps ran at once counts once: as a reply, then a subagent, then a tool.",
-          (promptScale(steps)?.waits.length ?? 0) > 0 &&
-            " The breaks in the lines below are long waits, drawn shorter.",
         ),
     );
 }
@@ -368,6 +366,12 @@ export const SessionTimeline = Html.component({
                   }),
                 }),
               ),
+          steps !== null &&
+            (promptScale(steps)?.waits.length ?? 0) > 0 &&
+            h.p
+              .key("waits")
+              .class("text-xs text-ink-muted")
+              .children("Breaks in the lines are long waits, drawn shorter."),
           shown.length < rows.length &&
             Button(h, { onPress: Message.RequestedMore() })
               .key("more")
