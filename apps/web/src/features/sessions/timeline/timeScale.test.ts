@@ -83,7 +83,7 @@ test("the axis names a time after a long wait, and never the same time twice", (
   assert.equal(new Set(labels).size, labels.length);
 
   assert.deepEqual(
-    ticksOf(second, hour, second / 10).map(({ place }) => place),
+    ticksOf(0.1 * second, minute, 0.4 * second).map(({ place }) => place),
     [0, 1],
   );
 });
