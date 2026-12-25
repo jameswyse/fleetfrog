@@ -1,5 +1,6 @@
 import { assert, test } from "ubqtest";
 
+import { repository } from "../actions/testActionTargets.ts";
 import { fleet, machine } from "../fleet/testFleet.ts";
 import { amountFigure, amountText, describeCost, money, groupName } from "./usageLabels.ts";
 
@@ -31,4 +32,21 @@ test("Usage shows the machine's display name when the project directory hasn't l
 
 test("an unfamiliar agent keeps its identity in Usage", () => {
   assert.equal(groupName("agent", "other-tool", { snapshot: null, fleet: null }), "other-tool");
+});
+
+test("a repository goes by its name in Repos, and one that isn't there by its address or first commit", () => {
+  const names = {
+    snapshot: null,
+    fleet: { ...fleet, repositories: [{ ...repository, label: "acme/shop" }] },
+  };
+
+  assert.equal(groupName("repository", repository.key, names), "acme/shop");
+  assert.equal(
+    groupName("repository", "remote:example.test/heron/orchard", names),
+    "heron/orchard",
+  );
+  assert.equal(
+    groupName("repository", "root:0123456789abcdef", names),
+    "Local repository (0123456)",
+  );
 });

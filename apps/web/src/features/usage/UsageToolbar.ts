@@ -32,6 +32,7 @@ type FilterChoices = Record<FilterName, ReadonlyArray<string | null>>;
 
 const everyLabel = {
   project: "All projects",
+  repository: "All repositories",
   machine: "All machines",
   model: "All models",
   agent: "All providers",

@@ -51,6 +51,7 @@ const usageReport = Effect.fnUntraced(function* (
 
   const groupings = {
     project: sql`s.project`,
+    repository: sql`s.repository`,
     machine: sql`s.machine`,
     model: sql`u.model`,
     agent: sql`s.tool`,
