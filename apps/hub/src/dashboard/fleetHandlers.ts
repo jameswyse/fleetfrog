@@ -88,6 +88,11 @@ export const FleetHandlers = FleetRpcs.toLayer(
                   ...change,
                   failedBackup: null,
                   rejectedGithubOwners: [],
+                  tailscaleFailure: null,
+                  changedMachines: change.changedMachines.map((changed) => ({
+                    ...changed,
+                    machine: { ...changed.machine, tailscale: null },
+                  })),
                 }));
           }),
         ).pipe(streamStorage),

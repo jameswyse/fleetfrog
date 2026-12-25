@@ -59,9 +59,9 @@ function sourceOf(sql: SqlClient.SqlClient) {
 }
 
 function resultOf(events: readonly CallEvent[], call: CallEvent) {
-  const [first, second, ...others] = events;
+  const [first, second] = events;
 
-  return first === call && second?.name === null && others.length === 0 ? second.ordinal : null;
+  return events.length === 2 && first === call && second?.name === null ? second.ordinal : null;
 }
 
 function identityOf(agent: HistoryTool, call: string, at: string | null) {

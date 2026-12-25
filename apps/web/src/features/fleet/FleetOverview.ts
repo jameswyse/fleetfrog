@@ -6,7 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { Layers, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -44,6 +44,7 @@ import {
   sandboxGroup,
   sandboxColumns,
   sandboxesIndex,
+  describeFailures,
 } from "./sandboxGroup.ts";
 
 import type { View } from "effect/ui";
@@ -188,20 +189,13 @@ export const FleetOverview = Html.component({
     ],
     view: (h, { menu, folded, dialog }) => {
       const { sandboxes } = h.queries;
-      const fleet = currentFleet(h.queries.fleet);
+      const snapshot = currentSnapshot(h.queries.fleet);
       const readingSandboxes = h.props.owner !== null && AsyncResult.isInitial(sandboxes);
 
       const page = h.div.class(
         "mx-auto w-full max-w-repositories flex-1 space-y-4 px-4 pt-4 pb-16 sm:px-8",
         clearsAppHeader,
       );
-
-      if (fleet === null || readingSandboxes) {
-        return page.children(
-          h.div.class("flex justify-end").children(addMachineLink(h)),
-          waitingForHub(h, h.queries.fleet, "page"),
-        );
-      }
 
       const status =
         AsyncResult.isSuccess(sandboxes) &&
@@ -210,12 +204,29 @@ export const FleetOverview = Html.component({
           ? sandboxes.value.value
           : null;
 
+      const announcement = h.p
+        .key("sandbox-failures")
+        .attr("role", "status")
+        .class("sr-only")
+        .children(describeFailures(status));
+
+      if (snapshot === null || readingSandboxes) {
+        return page.children(
+          announcement,
+          h.div.class("flex justify-end").children(addMachineLink(h)),
+          waitingForHub(h, h.queries.fleet, "page"),
+        );
+      }
+
+      const { fleet } = snapshot;
+
       const active = status !== null && isActive(status) ? status : null;
       const view = savedView(h.queries.preferences);
       const awake = status === null ? 0 : listSandboxes(status).awake.length;
 
       if (fleet.machines.length === 0) {
         return page.children(
+          announcement,
           h.div
             .class("mx-auto flex max-w-md flex-col items-center gap-4 py-24 text-center text-sm")
             .children(
@@ -245,7 +256,7 @@ export const FleetOverview = Html.component({
       }
 
       const { route } = h.props;
-      const machines = describeFleet(fleet);
+      const machines = describeFleet(snapshot);
       const searchable = machines.length > 1 || active !== null;
       const search = (searchable && route.search.q) || "";
       const filters = (searchable && route.search.filters) || [];
@@ -315,6 +326,7 @@ export const FleetOverview = Html.component({
         Message.ToggledMenu({ menu: name, open });
 
       return page.children(
+        announcement,
         OverviewToolbar(h, {
           groups: {
             choices,

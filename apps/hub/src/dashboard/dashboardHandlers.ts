@@ -5,6 +5,7 @@ import { ProjectHandlers } from "../client/projectHandlers.ts";
 import { GithubHandlers } from "../github/githubHandlers.ts";
 import { LibrarySettingsHandlers } from "../library/librarySettingsHandlers.ts";
 import { SandboxHandlers } from "../sandboxes/sandboxHandlers.ts";
+import { TailscaleHandlers } from "../tailscale/tailscaleHandlers.ts";
 import { AccountHandlers } from "./accountHandlers.ts";
 import { ActivityHandlers } from "./activityHandlers.ts";
 import { AuthenticationHandlers } from "./authenticationHandlers.ts";
@@ -21,5 +22,6 @@ export const DashboardHandlers = Layer.mergeAll(
   BackupHandlers,
   GithubHandlers,
   SandboxHandlers,
+  TailscaleHandlers,
   ProjectHandlers,
 );

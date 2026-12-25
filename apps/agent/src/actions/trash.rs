@@ -364,7 +364,7 @@ pub async fn restore_checkout(
     let planned = match super::moves::plan_with_worktrees(
         &trashed.checkout,
         &paths::join(&trashed.checkout, ".git"),
-        worktrees,
+        worktrees.clone(),
         &item.original_path,
         |worktree| {
             item.worktrees
@@ -373,7 +373,9 @@ pub async fn restore_checkout(
                 .map(|entry| entry.original_path.clone())
         },
         WhenTaken::Number,
-    )? {
+    )
+    .await?
+    {
         Ok(planned) => planned,
         Err(refused) => return Ok(refused),
     };
