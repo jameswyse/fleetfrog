@@ -19,6 +19,7 @@ import packageJson from "../../package.json" with { type: "json" };
 import { HistoryHandlers } from "../history/historyHandlers.ts";
 import { requestOrigin } from "../http/requestOrigin.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
+import { NameHandlers } from "../names/nameHandlers.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { authenticateClient, McpAuthenticationLive } from "./clientAuthenticationLive.ts";
 import { mcpResource } from "./mcpResource.ts";
@@ -26,6 +27,8 @@ import { challenge } from "./oauth/oauthRoutes.ts";
 import { ProjectHandlers } from "./projectHandlers.ts";
 
 import type { SqlClient } from "effect/sql";
+
+import type { ChangeNotices } from "../dashboard/changeNotices.ts";
 
 const sessionHeader = "mcp-session-id";
 
@@ -73,7 +76,7 @@ const unknownSession = HttpServerResponse.jsonUnsafe(
 
 const BearerOnly = HttpRouter.middleware(
   Effect.gen(function* () {
-    const context = yield* Effect.context<SqlClient.SqlClient>();
+    const context = yield* Effect.context<SqlClient.SqlClient | ChangeNotices>();
     const { seal, open } = sealSessions();
 
     return (serve) =>
@@ -164,6 +167,7 @@ export const HubMcpServer = Layer.merge(McpRoutes, Unserved).pipe(
     ProjectHandlers,
     HistoryHandlers,
     LibraryHandlers,
+    NameHandlers,
     McpAuthenticationLive,
   ]),
   Layer.orDie,

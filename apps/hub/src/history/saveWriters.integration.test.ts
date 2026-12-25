@@ -1,21 +1,15 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect } from "effect";
+import { Effect } from "effect";
 import { assert, test } from "ubqtest";
 
 import { makeClient } from "@fleetfrog/protocol/dashboard/clientApi";
-import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { librarySetup } from "../library/testLibrary.ts";
-import { hubSessionId } from "./recordingId.ts";
-import { common, folder, line, origin } from "./testHistory.ts";
+import { common, line } from "./testHistory.ts";
+import { recording, title } from "./testSaves.ts";
 
 import type { Schema } from "effect";
-
-import type { RecordInput } from "@fleetfrog/protocol/projects";
-
-const title = `Don't use "PLA" for the pump's lid: it warps at 60 °C`;
 
 const program = (text: string) =>
   JSON.stringify({
@@ -32,61 +26,6 @@ const shell = (text: string) =>
   JSON.stringify({
     command: `executor call record '${JSON.stringify({ title: text }).replaceAll("'", `'\\''`)}' > saved.json`,
   });
-
-interface Upload {
-  readonly native?: string;
-  readonly forkedFrom?: string;
-}
-
-const recording = Effect.gen(function* () {
-  const hub = yield* librarySetup;
-  const { history, machineId, claude, position, project, editor, reader, now } = hub;
-
-  const at = (minutes: number) => DateTime.formatIso(DateTime.add(now, { minutes }));
-  const start = line({ ...common, at: at(-60), kind: "session", body: folder });
-
-  const called = (minutes: number, body: string, name = "Bash") =>
-    line({ ...common, at: at(minutes), kind: "call", call: `call-${minutes}`, name, body });
-
-  const upload = Effect.fnUntraced(function* (
-    pieces: readonly string[],
-    { native = randomUUID(), forkedFrom }: Upload = {},
-  ) {
-    const reply = yield* history.append(machineId, {
-      ...claude,
-      session: native,
-      position,
-      target: pieces.length,
-      pieces,
-      ...(forkedFrom && { origin: { ...origin, forkedFrom } }),
-    });
-
-    assert.equal(reply._tag, "Position");
-
-    return hubSessionId(claude.tool, { session: NativeSessionId.make(native), subagent: null });
-  });
-
-  const record = (input: Partial<RecordInput> = {}) =>
-    editor.client("Record", {
-      projectId: project,
-      commandId: randomUUID(),
-      kind: "result",
-      title,
-      ...input,
-    });
-
-  const settle = Effect.gen(function* () {
-    yield* hub.describer.describeUnread;
-    yield* hub.copyFinder.findCopies;
-    yield* hub.saveWriters.findWriters;
-  });
-
-  const sources = Effect.andThen(settle, reader.client("ReadRecords", { projectId: project })).pipe(
-    Effect.map((records) => records.map(({ source }) => source?.session ?? null)),
-  );
-
-  return { ...hub, at, start, called, upload, record, settle, sources };
-});
 
 for (const [writer, body] of [
   ["a program", program(title)],

@@ -39,6 +39,7 @@ test(
           revision: 1,
           projects: "all",
           signedIn: null,
+          lastUsedAt: null,
         },
       ]);
 

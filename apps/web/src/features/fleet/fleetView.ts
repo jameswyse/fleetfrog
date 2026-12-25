@@ -20,6 +20,7 @@ import {
   type OverviewSection,
 } from "../overview/overviewSections.ts";
 import { costRank } from "../usage/recentCosts.ts";
+import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { valuesOf, type ChartedMetric } from "./readingSeries.ts";
 import { shortHardwareName, shortProcessorName } from "./systemFormat.ts";
 import { endingKey, type EndingKey } from "./tailscaleKey.ts";
@@ -52,6 +53,7 @@ export interface FleetMachine extends CurrentReadings {
   readonly hardware: string | null;
   readonly online: boolean;
   readonly repositories: RepositoryTotals;
+  readonly agentUpdate: AgentUpdateNote | null;
   readonly endingKey: EndingKey | null;
   readonly needsAttention: boolean;
 }
@@ -96,9 +98,9 @@ export function currentReadings(machine: Machine): CurrentReadings {
 }
 
 function describe(
+  { fleet, receivedAt }: FleetSnapshot,
   machine: Machine,
   copies: ReadonlyArray<MachineCheckout>,
-  now: DateTime.Utc,
 ): FleetMachine {
   const { info } = machine;
   const readings = currentReadings(machine);
@@ -106,7 +108,8 @@ function describe(
   const repositories =
     machine.repositoryTotals ?? machineRepositoryTotals(copies.map(({ checkout }) => checkout));
 
-  const key = endingKey(machine, now);
+  const key = endingKey(machine, receivedAt);
+  const agentUpdate = describeAgentUpdate(machine, fleet);
 
   return {
     machine,
@@ -116,12 +119,13 @@ function describe(
     online: machine.connection._tag === "Online",
     ...readings,
     repositories,
+    agentUpdate,
     endingKey: key,
     needsAttention:
       key !== null ||
       readings.nearlyFullDisks.length > 0 ||
       repositories.problems > 0 ||
-      machine.update?._tag === "Failed",
+      agentUpdate?.tone === "danger",
   };
 }
 
@@ -132,16 +136,16 @@ function copiesByMachine(fleet: Fleet) {
   );
 }
 
-export function describeFleet({ fleet, receivedAt }: FleetSnapshot) {
-  const copies = copiesByMachine(fleet);
+export function describeFleet(snapshot: FleetSnapshot) {
+  const copies = copiesByMachine(snapshot.fleet);
 
-  return fleet.machines.map((machine) =>
-    describe(machine, copies.get(machine.id) ?? [], receivedAt),
+  return snapshot.fleet.machines.map((machine) =>
+    describe(snapshot, machine, copies.get(machine.id) ?? []),
   );
 }
 
-export const describeMachine = ({ fleet, receivedAt }: FleetSnapshot, machine: Machine) =>
-  describe(machine, copiesByMachine(fleet).get(machine.id) ?? [], receivedAt);
+export const describeMachine = (snapshot: FleetSnapshot, machine: Machine) =>
+  describe(snapshot, machine, copiesByMachine(snapshot.fleet).get(machine.id) ?? []);
 
 function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
   switch (filter) {

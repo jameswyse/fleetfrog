@@ -23,15 +23,23 @@ import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   maxSearchLength,
+  MessagePlace,
   minSearchLength,
   mostSessionMatches,
+  ProjectId,
   SessionCost,
 } from "@fleetfrog/protocol/domain/history";
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
+import { RecordForm } from "../projects/RecordForm.ts";
 import { compactNumber, describeCost } from "../usage/usageLabels.ts";
-import { conversationEvent, conversationEvents, conversationTurn } from "./conversation.ts";
+import {
+  conversationEvent,
+  conversationEvents,
+  conversationTurn,
+  recordDecision,
+} from "./conversation.ts";
 import { movedPlace, numbered } from "./eventPlace.ts";
 import { providersOn } from "./otherProviders.ts";
 import { listPrompts, openingText, ownPrompts } from "./outline/promptDays.ts";
@@ -67,9 +75,11 @@ import {
 } from "./sessionQueries.ts";
 import { incompleteNote, placeOf, projectLabel } from "./sessionRow.ts";
 import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
+import { sessionSaves } from "./SessionSaves.ts";
 import { instant, machineName, projectOf, sessionTitle, starterText } from "./sessionsView.ts";
 import { anchorOf, sessionTurns, startFor } from "./sessionTurns.ts";
 import {
+  isTimed,
   SessionView,
   SessionViewSwitch,
   shownView,
@@ -100,6 +110,9 @@ const KnownOutline = Schema.Struct({
   cost: Schema.NullOr(SessionCost),
 });
 
+const DecisionSource = Schema.Struct({ project: ProjectId, message: MessagePlace });
+const recorded = notice("record-decision");
+
 const Message = UiSchema.TaggedEnum({
   Outlined: KnownOutline.fields,
   ReadOn: {},
@@ -110,6 +123,9 @@ const Message = UiSchema.TaggedEnum({
   ClearedSearch: {},
   ChangedPlace: { from: SessionView },
   RequestedMore: {},
+  StartedRecording: DecisionSource.fields,
+  StoppedRecording: {},
+  Recorded: { announcement: Schema.String },
   Retried: {},
   Moved: {},
   Outdated: {},
@@ -130,6 +146,11 @@ function show(ordinal: number, { keepFocus }: { readonly keepFocus: boolean }) {
     ? [scroll]
     : [scroll, HtmlCommand.focus(event, () => Component.noop, { preventScroll: true })];
 }
+
+const returnToMessage = (recording: typeof DecisionSource.Type | null) =>
+  recording === null
+    ? []
+    : [HtmlCommand.focus(recordDecision.at(recording.message.ordinal), () => Component.noop)];
 
 const searchRef = Html.ref("Search this session", "input");
 const focusSearch = HtmlCommand.focus(searchRef, () => Component.noop, { preventScroll: true });
@@ -387,6 +408,7 @@ export const SessionReader = Html.component({
     purges: Schema.NullOr(Count),
     route: SessionRoute,
     overview: AppRoute.subset(["Sessions"]),
+    library: AppRoute.subset(["Library"]),
     text: SearchText,
     held: Schema.NullOr(HeldRows),
   }),
@@ -398,6 +420,7 @@ export const SessionReader = Html.component({
     refused: Schema.Boolean,
     opened: Schema.Boolean,
     text: SearchText,
+    recording: Schema.NullOr(DecisionSource),
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -438,7 +461,7 @@ export const SessionReader = Html.component({
     totals: {
       query: ReadPromptTotals,
       args: ({ props: { owner, purges, route } }) =>
-        purges === null || viewOf(route) === "conversation"
+        purges === null || !isTimed(viewOf(route))
           ? undefined
           : { owner, purges, session: route.params.session },
     },
@@ -465,6 +488,7 @@ export const SessionReader = Html.component({
       refused: false,
       opened: viewOf(props.route) !== "conversation",
       text: props.text,
+      recording: null,
     }),
     onPropsChange: ({ route }, previous) =>
       route.search.at === previous.route.search.at &&
@@ -588,13 +612,17 @@ export const SessionReader = Html.component({
           subagent: undefined,
         };
 
-        const open = (changes: typeof patch & { readonly view?: "timeline" }) =>
+        const open = (changes: typeof patch & { readonly view?: "timeline" | undefined }) =>
           Router.patchSearch(AppRoute, route, changes, {
             history: keepFocus ? "replace" : "push",
           }).pipe(Command.asNoop);
 
         if (viewOf(route) === "sessions") {
           return next.run(open({ ...patch, view: "timeline" }));
+        }
+
+        if (viewOf(route) === "saved") {
+          return next.run(open({ ...patch, view: undefined }));
         }
 
         const moved =
@@ -619,6 +647,14 @@ export const SessionReader = Html.component({
       ClearedSearch: ($) =>
         $.evolve({ text: noText }).run(focusSearch, ...leavePlace($.props.route, noText)),
       RequestedMore: ($) => $.loadMore("conversation"),
+      StartedRecording: ($, { project, message }) =>
+        $.evolve({ recording: { project, message } }).send(ToastProvider, recorded.cleared),
+      StoppedRecording: ($) =>
+        $.evolve({ recording: null }).run(...returnToMessage($.model.recording)),
+      Recorded: ($, { announcement }) =>
+        $.evolve({ recording: null })
+          .run(...returnToMessage($.model.recording))
+          .send(ToastProvider, recorded.confirmed(announcement)),
       Retried: ($) => $.run(refreshReader.make({})),
       Moved: ($) =>
         $.send(ToastProvider, sessionMove.confirmed("Session moved with its token counts")).run(
@@ -641,8 +677,8 @@ export const SessionReader = Html.component({
 
       return outline === null ? [] : [Head.title(sessionTitle(outline.session) + " · FleetFrog")];
     },
-    view: (h, { start, refused, opened, text }) => {
-      const { owner, purges, route, overview } = h.props;
+    view: (h, { start, refused, opened, text, recording }) => {
+      const { owner, purges, route } = h.props;
       const { sessions, projects, preferences, day } = h.queries;
       const outlined = keepLoaded(h.queries.outline);
       const conversation = keepLoadedPages(h.queries.conversation, ({ next }) => next !== null);
@@ -650,7 +686,7 @@ export const SessionReader = Html.component({
       const id = route.params.session;
       const { at } = route.search;
       const within = originOf(route.search);
-      const { route: backTo, label: backLabel } = backFrom({ route, overview });
+      const { route: backTo, label: backLabel } = backFrom(h.props);
       const back = AppRoute.print(backTo);
       const outline = AsyncResult.isSuccess(outlined) ? outlined.value : null;
       const failure = refused ? new Denied() : failureOf(outlined, conversation);
@@ -697,14 +733,15 @@ export const SessionReader = Html.component({
       const { matchedProject } = session;
       const places = loadedPlaces(projects) ?? noPlaces;
       const shown = shownView(route, session.started);
-      const timed = shown !== "conversation";
+      const timed = isTimed(shown);
+      const reading = shown === "conversation";
       const totals = loadedValue(h.queries.totals);
       const listedPrompts = listPrompts(outline, timed ? totals : null);
 
       const place = at ?? Math.max(timed ? 0 : (start ?? 0), prompts[0]?.ordinal ?? 0);
 
       const current =
-        shown === "sessions"
+        shown === "sessions" || shown === "saved"
           ? undefined
           : listedPrompts.findLast(({ ordinal }) => ordinal <= place);
 
@@ -748,7 +785,7 @@ export const SessionReader = Html.component({
                 search: {
                   ...within,
                   ...placeOf(item, h.props.text),
-                  ...(route.search.view && { view: route.search.view }),
+                  ...(timed && { view: route.search.view }),
                 },
               }),
               "aria-label": `${label}: ${sessionTitle(item)}`,
@@ -891,6 +928,9 @@ export const SessionReader = Html.component({
           : `Matched to ${projectOf(places, matchedProject).name}`,
       ].filter((fact) => fact !== null);
 
+      const linkedProject =
+        session.project !== null && places.projects.has(session.project) ? session.project : null;
+
       return ListPanelLayout(h, {
         heading: null,
         list: PromptsSidebar(h, {
@@ -939,6 +979,7 @@ export const SessionReader = Html.component({
                       key: id,
                       props: {
                         owner,
+                        purges,
                         id,
                         session,
                         otherCopies,
@@ -957,11 +998,11 @@ export const SessionReader = Html.component({
                         "flex flex-wrap items-center gap-x-3 gap-y-1 text-[0.8125rem] text-ink-muted tabular-nums",
                       )
                       .children(
-                        session.project !== null && places.projects.has(session.project)
+                        linkedProject !== null
                           ? h.a
                               .attr(
                                 "href",
-                                AppRoute.Project.href({ params: { projectId: session.project } }),
+                                AppRoute.Project.href({ params: { projectId: linkedProject } }),
                               )
                               .class(
                                 "-my-1 min-w-0 py-1 font-medium text-accent-text underline underline-offset-2 hover:decoration-2",
@@ -1007,11 +1048,14 @@ export const SessionReader = Html.component({
             .key("views")
             .class(
               "max-lg:contents lg:-mx-8 lg:-mt-2 lg:mb-3 lg:flex lg:items-center lg:gap-3 lg:px-8 lg:py-2 " +
-                (timed ? "" : "lg:sticky lg:top-(--app-header-height) lg:z-[1] lg:bg-canvas"),
+                (reading ? "lg:sticky lg:top-(--app-header-height) lg:z-[1] lg:bg-canvas" : ""),
             )
             .children(
-              SessionViewSwitch(h, route, { started: session.started }).class("max-lg:mb-5"),
-              !timed && find(),
+              SessionViewSwitch(h, route, {
+                started: session.started,
+                saves: outline.saves.length,
+              }).class("max-lg:mb-5"),
+              reading && find(),
             ),
           RefreshNotice(h, {
             subject: "this session",
@@ -1071,7 +1115,20 @@ export const SessionReader = Html.component({
                   },
                 }),
               ),
-          !timed &&
+          shown === "saved" &&
+            h.section
+              .key("saved")
+              .attr("aria-labelledby", "session-saves")
+              .class("@container max-w-3xl space-y-2")
+              .children(
+                h.h2
+                  .ref(promptHeading)
+                  .attrs({ id: "session-saves", tabindex: "-1" })
+                  .class("scroll-mt-32 font-semibold")
+                  .children("Saved in this session"),
+                sessionSaves(h, outline.saves, { session: id, within }),
+              ),
+          reading &&
             start !== null &&
             start > 0 &&
             Button(h, {
@@ -1087,7 +1144,7 @@ export const SessionReader = Html.component({
                 earlier ? "Show the previous prompt" : "Show the start of the session",
               ),
           loaded === null
-            ? !timed && (opened ? paneLoadingMark(h) : pageLoadingMark(h))
+            ? reading && (opened ? paneLoadingMark(h) : pageLoadingMark(h))
             : loaded.items.length === 0
               ? h.p
                   .key("empty")
@@ -1107,11 +1164,39 @@ export const SessionReader = Html.component({
                             starter: session.startedBy?.session ?? null,
                             sent: promptAt.get(turn.start),
                             within,
+                            record:
+                              linkedProject === null
+                                ? null
+                                : (ordinal) =>
+                                    Message.StartedRecording({
+                                      project: linkedProject,
+                                      message: {
+                                        session: id,
+                                        ordinal,
+                                        numbering: session.numbering ?? 0,
+                                      },
+                                    }),
                           }),
                         ),
                       ),
                     showMoreEvents(h, loaded.more),
                   ),
+          recording !== null &&
+            RecordForm(h, {
+              key: "record",
+              props: {
+                owner,
+                projectId: recording.project,
+                message: recording.message,
+                editing: null,
+                latest: null,
+              },
+              onEmit: {
+                Closed: () => Message.StoppedRecording(),
+                Confirmed: () => Message.StoppedRecording(),
+                Saved: Message.Recorded,
+              },
+            }),
         ],
       });
     },

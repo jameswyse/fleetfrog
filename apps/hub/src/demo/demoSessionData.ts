@@ -17,6 +17,19 @@ export const demoAgents = {
   sol: { tool: "codex", model: "gpt-6.2-sol" },
 } as const satisfies Record<string, { readonly tool: HistoryTool; readonly model: string }>;
 
+const latestVersions: Partial<Record<HistoryTool, string>> = {
+  "claude-code": "2.4.0",
+  codex: "0.150.0",
+};
+
+const olderVersions: Partial<Record<DemoMachineKey, Partial<Record<HistoryTool, string>>>> = {
+  workstation: { "claude-code": "2.3.8" },
+  devbox: { "claude-code": "2.3.8", codex: "0.149.0" },
+};
+
+export const demoToolVersion = (machine: DemoMachineKey, tool: HistoryTool) =>
+  olderVersions[machine]?.[tool] ?? latestVersions[tool];
+
 interface DemoStepResult {
   readonly output: string;
   readonly note?: string;
@@ -557,6 +570,38 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
       turns: 2,
       interruptedPrompt: "Does the export of invoices use the new index too?",
     },
+  },
+  {
+    repository: "lilypad-api",
+    machine: "devbox",
+    agent: "sonnet",
+    hoursAgo: 4.6 * day,
+    minutes: 18,
+    turns: [
+      {
+        prompt: "Sign our webhooks, so customers can check that a delivery came from us.",
+        steps: [
+          {
+            name: "Edit",
+            input: {
+              file_path: "src/webhooks/deliver.ts",
+              old_string: "const response = await post(delivery);",
+              new_string:
+                "const signature = sign(delivery.payload, endpoint.secret);\nconst response = await post(delivery, { signature });",
+            },
+            output: "Updated src/webhooks/deliver.ts.",
+            weight: 0.3,
+          },
+          {
+            command: "pnpm test src/webhooks",
+            output: " ✓ src/webhooks/backoff.test.ts (4)\n ✓ src/webhooks/deliver.test.ts (5)",
+            weight: 14,
+          },
+        ],
+        reply:
+          "Each delivery now carries a `Lilypad-Signature` header, made from the payload and the endpoint's own secret.",
+      },
+    ],
   },
   {
     repository: "lilypad-web",

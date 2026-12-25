@@ -1,5 +1,6 @@
 import { DateTime } from "effect";
 
+import { defaultAutomationSettings } from "./automation.ts";
 import { defaultCleanupSettings } from "./cleanup.ts";
 import { MachineId } from "./machine.ts";
 import { defaultPollingSettings } from "./polling.ts";
@@ -73,8 +74,10 @@ export const testFleet = (
   groups: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
+  automation: defaultAutomationSettings,
   prices: [],
   rejectedGithubOwners: [],
+  githubTokenExpiries: [],
   tailscaleFailure: null,
   pullRequests: new Map(),
   machines: new Map(

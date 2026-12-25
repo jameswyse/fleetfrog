@@ -1,11 +1,18 @@
-import { Schema } from "effect";
+import { Equal, Schema } from "effect";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 
-import { listedIn, OpenProjectList, projectSessions } from "../projects/OpenProjectList.ts";
+import { OpenLibraryList } from "../library/OpenLibraryList.ts";
+import {
+  listedIn,
+  OpenProjectList,
+  projectLibrary,
+  projectSessions,
+} from "../projects/OpenProjectList.ts";
+import { AskedSearch } from "./askedSearch.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
 import { SessionsPatch } from "./sessionFilterMenu.ts";
 import { noText } from "./sessionList.ts";
@@ -25,6 +32,7 @@ const Model = Schema.Struct({
 
 const Message = UiSchema.TaggedEnum({
   LeftOverview: { overview: SessionsRoute },
+  OpenedOverview: { overview: SessionsRoute },
   Searched: { text: SearchText },
   Narrowed: { search: SessionsPatch },
   Held: { held: Schema.NullOr(HeldRows) },
@@ -34,12 +42,22 @@ function overviewRoute({ overview }: { overview: SessionsRoute }, route: Session
   return route._tag === "Sessions" ? route : overview;
 }
 
+function asksForOthers({ search }: SessionsRoute, { search: left }: SessionsRoute) {
+  return (
+    (search.edited !== undefined || search.folder !== undefined) && !Equal.equals(search, left)
+  );
+}
+
 export const SessionsPage = Html.component({
   name: "SessionsPage",
-  props: Schema.Struct({ route: SessionsPageRoute, owner: Schema.String }),
+  props: Schema.Struct({
+    route: SessionsPageRoute,
+    owner: Schema.String,
+    asked: Schema.NullOr(AskedSearch),
+  }),
   model: Model,
   message: Message,
-  reads: { open: OpenProjectList },
+  reads: { open: OpenProjectList, openLibrary: OpenLibraryList },
   queries: { purges: { query: Purges, args: ({ props: { owner } }) => ({ owner }) } },
   children: ({ model, props: { route, owner }, queries }) => ({
     overview: Component.child(SessionsOverview, {
@@ -58,15 +76,26 @@ export const SessionsPage = Html.component({
   .make({
     init: ({ props }) => ({
       overview: overviewRoute({ overview: AppRoute.Sessions() }, props.route),
-      text: noText,
+      text: props.asked?.text ?? noText,
       held: null,
     }),
-    onPropsChange: ({ route }, previous) =>
-      route._tag !== "Sessions" && previous.route._tag === "Sessions"
-        ? Message.LeftOverview({ overview: previous.route })
-        : undefined,
+    onPropsChange: ({ route, asked }, previous) => {
+      if (asked !== null && asked.times !== previous.asked?.times) {
+        return Message.Searched({ text: asked.text });
+      }
+
+      if (route._tag !== "Sessions" && previous.route._tag === "Sessions") {
+        return Message.LeftOverview({ overview: previous.route });
+      }
+
+      return route._tag === "Sessions" && previous.route._tag !== "Sessions"
+        ? Message.OpenedOverview({ overview: route })
+        : undefined;
+    },
     update: {
       LeftOverview: ($, { overview }) => $.evolve({ overview }),
+      OpenedOverview: ($, { overview }) =>
+        asksForOthers(overview, $.model.overview) ? $.evolve({ text: noText }) : $.model,
       Searched: ($, { text }) => $.evolve({ text }),
       Narrowed: ($, { search }) =>
         $.props.route._tag === "Sessions"
@@ -111,6 +140,11 @@ export const SessionsPage = Html.component({
           ? { overview, text, held }
           : { overview: projectSessions(opened.route), text: opened.text, held: null };
 
+      const library =
+        project === undefined
+          ? h.reads.openLibrary.overview
+          : projectLibrary(listedIn(project, "library", h.reads.open).route);
+
       return page.children(
         SessionReader(h, {
           key: route.params.session,
@@ -119,6 +153,7 @@ export const SessionsPage = Html.component({
             purges: count,
             route,
             ...listed,
+            library,
             text: isSearchable(listed.text) ? listed.text : noText,
           },
         }),

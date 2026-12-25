@@ -29,7 +29,7 @@ const gitFolderName = /^(?:\.git|git~1)[ .]*(?::|$)/iu;
 export const isInGitFolder = (path: string) =>
   path.split("/").some((name) => gitFolderName.test(name.replace(ignoredByMacDisks, "")));
 
-const Checksum = Schema.String.check(
+export const Checksum = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "a lowercase SHA-256 checksum" }),
 );
 

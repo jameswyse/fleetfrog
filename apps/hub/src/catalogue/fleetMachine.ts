@@ -2,7 +2,6 @@ import { Connection } from "@fleetfrog/protocol/domain/fleet";
 
 import { searchedFolders } from "../machines/searchedFolders.ts";
 
-import type { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 import type { TailscaleDevice, TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
 
@@ -12,7 +11,6 @@ import type { MachineRecord } from "../machines/machineStore.ts";
 export function fleetMachine(
   { rootStatuses, lastSeenAt, tailscaleNode, ...record }: MachineRecord,
   agent: OnlineAgent | undefined,
-  update: AgentUpdate | null,
   tailscaleDevices: ReadonlyMap<TailscaleNodeId, TailscaleDevice>,
 ): Machine {
   const { discoveryRoots, archiveFolder } = searchedFolders(record);
@@ -30,7 +28,6 @@ export function fleetMachine(
     })),
     archiveFolder,
     archiveFolderStatus: archiveFolder === null ? null : (statuses.get(archiveFolder) ?? null),
-    update,
     tailscale: (tailscaleNode && tailscaleDevices.get(tailscaleNode)) ?? null,
   };
 }

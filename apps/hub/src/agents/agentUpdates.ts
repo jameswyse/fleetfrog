@@ -1,4 +1,4 @@
-import { Context, DateTime, Effect, Layer, Option, SubscriptionRef } from "effect";
+import { Context, DateTime, Duration, Effect, Layer } from "effect";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { AgentNotUpdatable } from "@fleetfrog/protocol/dashboard/rpcs";
@@ -16,41 +16,37 @@ import { AgentSessions } from "./agentSessions.ts";
 import type { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import type { MachineRecord } from "../machines/machineStore.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
+import type { OnlineAgent } from "./agentSessions.ts";
 
-function withUpdate(
-  current: ReadonlyMap<MachineId, AgentUpdate>,
-  machineId: MachineId,
-  update: AgentUpdate | undefined,
-) {
-  const next = new Map(current);
+export const steadyFor = Duration.minutes(2);
+const longestRestart = Duration.minutes(10);
+const longestUpdate = Duration.hours(1);
 
-  if (update === undefined) {
-    next.delete(machineId);
-  } else {
-    next.set(machineId, update);
-  }
-
-  return next;
-}
+const failed = (
+  { version, failures }: Pick<AgentUpdate, "version" | "failures">,
+  { message, at }: { readonly message: string; readonly at: DateTime.Utc },
+) => AgentUpdate.cases.Failed.make({ version, failures: failures + 1, message, at });
 
 export class AgentUpdates extends Context.Service<
   AgentUpdates,
   {
     readonly targetVersion: string;
-    readonly updates: SubscriptionRef.SubscriptionRef<ReadonlyMap<MachineId, AgentUpdate>>;
-    readonly start: (
-      machineId: MachineId,
-    ) => Effect.Effect<void, StorageError | MachineNotFound | AgentNotUpdatable>;
+    readonly start: (update: {
+      readonly machineId: MachineId;
+      readonly automatic: boolean;
+    }) => Effect.Effect<void, StorageError | MachineNotFound | AgentNotUpdatable>;
     readonly fail: (failure: {
       readonly machineId: MachineId;
       readonly version: string;
       readonly message: string;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
     readonly connected: (agent: {
       readonly machineId: MachineId;
       readonly agentVersion: string;
-    }) => Effect.Effect<void>;
+    }) => Effect.Effect<void, StorageError>;
+    readonly settle: Effect.Effect<boolean, StorageError>;
   }
 >()("fleetfrog/AgentUpdates") {
   static readonly layer = Layer.effect(this)(
@@ -58,49 +54,44 @@ export class AgentUpdates extends Context.Service<
       const sessions = yield* AgentSessions;
       const machines = yield* MachineStore;
       const targetVersion = packageJson.version;
-      const updates = yield* SubscriptionRef.make<ReadonlyMap<MachineId, AgentUpdate>>(new Map());
+      const hubStartedAt = yield* DateTime.now;
 
-      const change = (
-        machineId: MachineId,
-        next: (update: AgentUpdate | undefined) => AgentUpdate | undefined,
-      ) =>
-        SubscriptionRef.updateSome(updates, (current) => {
-          const update = current.get(machineId);
-          const changed = next(update);
+      const failedAnotherVersion = ({ update }: Pick<MachineRecord, "update">) =>
+        update?._tag === "Failed" && update.version !== targetVersion;
 
-          return changed === update
-            ? Option.none()
-            : Option.some(withUpdate(current, machineId, changed));
-        });
+      for (const machine of (yield* machines.all).filter(failedAnotherVersion)) {
+        yield* machines.changeAgentUpdate(machine.id, (current) =>
+          failedAnotherVersion(current) ? null : current.update,
+        );
+      }
 
       return {
         targetVersion,
-        updates,
-        start: Effect.fn("AgentUpdates.start")(function* (machineId) {
-          const record = yield* machines.find(machineId);
+        start: Effect.fn("AgentUpdates.start")(function* ({ machineId, automatic }) {
+          yield* machines.find(machineId);
           const agent = (yield* sessions.online).get(machineId);
           const since = yield* DateTime.now;
-          const claim = AgentUpdate.cases.Updating.make({ version: targetVersion, since });
-
-          const connection =
-            agent === undefined
-              ? Connection.cases.Offline.make({ lastSeenAt: record.lastSeenAt })
-              : Connection.cases.Online.make({
-                  since: agent.since,
-                  capabilities: agent.capabilities,
-                });
+          let before: AgentUpdate | null = null;
 
           const requestUpdate = Effect.gen(function* () {
-            const claimed = yield* SubscriptionRef.modifySome(updates, (current) => {
-              const machine = {
-                info: record.info,
-                connection,
-                update: current.get(machineId) ?? null,
-              };
+            const claimed = yield* machines.changeAgentUpdate(machineId, (machine) => {
+              const connection =
+                agent === undefined
+                  ? Connection.cases.Offline.make({ lastSeenAt: machine.lastSeenAt })
+                  : Connection.cases.Online.make({
+                      since: agent.since,
+                      capabilities: agent.capabilities,
+                    });
 
-              return canUpdateAgent(machine, targetVersion)
-                ? [true, Option.some(withUpdate(current, machineId, claim))]
-                : [false, Option.none()];
+              before = machine.update;
+
+              return canUpdateAgent({ ...machine, connection }, targetVersion)
+                ? AgentUpdate.cases.Updating.make({
+                    version: targetVersion,
+                    failures: automatic ? (machine.update?.failures ?? 0) : 0,
+                    since,
+                  })
+                : machine.update;
             });
 
             if (!claimed) {
@@ -113,7 +104,11 @@ export class AgentUpdates extends Context.Service<
             );
 
             if (sent === null) {
-              yield* change(machineId, (update) => (update === claim ? undefined : update));
+              yield* machines.changeAgentUpdate(machineId, ({ update }) =>
+                update?._tag === "Updating" && DateTime.Equivalence(update.since, since)
+                  ? before
+                  : update,
+              );
             }
 
             return sent !== null;
@@ -127,34 +122,97 @@ export class AgentUpdates extends Context.Service<
             Effect.annotateLogs({ machineId }),
           );
         }),
-        fail: Effect.fn("AgentUpdates.fail")(({ machineId, version, message }) =>
-          Effect.logWarning("The agent couldn't update.").pipe(
+        fail: Effect.fn("AgentUpdates.fail")(function* ({ machineId, version, message }) {
+          yield* Effect.logWarning("The agent couldn't update.").pipe(
             Effect.annotateLogs({ machineId }),
-            Effect.andThen(
-              change(machineId, (update) =>
-                update?._tag === "Failed" &&
-                update.version === version &&
-                update.message === message
-                  ? update
-                  : AgentUpdate.cases.Failed.make({ version, message }),
-              ),
-            ),
-          ),
-        ),
-        connected: Effect.fn("AgentUpdates.connected")(({ machineId, agentVersion }) =>
-          change(machineId, (update) => {
-            if (update === undefined || compareVersions(agentVersion, update.version) >= 0) {
-              return undefined;
+          );
+
+          const at = yield* DateTime.now;
+
+          yield* machines.changeAgentUpdate(machineId, ({ update }) => {
+            if (update?._tag !== "Failed" || update.version !== version) {
+              return failed({ version, failures: update?.failures ?? 0 }, { message, at });
             }
 
-            return update._tag === "Updating"
-              ? AgentUpdate.cases.Failed.make({
-                  version: update.version,
+            return update.message === message ? update : { ...update, message };
+          });
+        }),
+        connected: Effect.fn("AgentUpdates.connected")(function* ({ machineId, agentVersion }) {
+          const at = yield* DateTime.now;
+
+          yield* machines.changeAgentUpdate(machineId, ({ update }) => {
+            if (update?.version !== targetVersion) {
+              return null;
+            }
+
+            if (compareVersions(agentVersion, targetVersion) >= 0) {
+              return update._tag === "Failed" ? null : update;
+            }
+
+            return update._tag === "Failed"
+              ? update
+              : failed(update, {
                   message: `The agent reconnected on ${agentVersion} before the update finished.`,
-                })
-              : update;
-          }),
-        ),
+                  at,
+                });
+          });
+        }),
+        settle: Effect.gen(function* () {
+          const now = yield* DateTime.now;
+          const online = yield* sessions.online;
+          let changed = false;
+
+          const overdue = (since: DateTime.Utc, limit: Duration.Duration) =>
+            DateTime.isLessThanOrEqualTo(DateTime.addDuration(since, limit), now);
+
+          const isSteady = ({ since, lastHeartbeatAt }: OnlineAgent) =>
+            lastHeartbeatAt - since.epochMilliseconds >= Duration.toMillis(steadyFor);
+
+          for (const { id, update: current } of yield* machines.all) {
+            if (current === null || current._tag === "Failed") {
+              continue;
+            }
+
+            const agent = online.get(id);
+
+            const ended = yield* machines.changeAgentUpdate(id, ({ update, info, lastSeenAt }) => {
+              if (update === null || update._tag === "Failed") {
+                return update;
+              }
+
+              const updated = compareVersions(info.agentVersion, update.version) >= 0;
+
+              if (updated && agent !== undefined && isSteady(agent)) {
+                return null;
+              }
+
+              if (update._tag === "Missing") {
+                return update;
+              }
+
+              const waitedSince = DateTime.max(update.since, hubStartedAt);
+              const goneSince = DateTime.max(waitedSince, lastSeenAt ?? waitedSince);
+
+              if (
+                !overdue(waitedSince, longestUpdate) &&
+                (agent !== undefined || !overdue(goneSince, longestRestart))
+              ) {
+                return update;
+              }
+
+              return agent !== undefined && !updated
+                ? failed(update, { message: "The update didn't finish within an hour.", at: now })
+                : AgentUpdate.cases.Missing.make({
+                    version: update.version,
+                    failures: update.failures,
+                  });
+            });
+
+            changed ||= ended;
+          }
+
+          return changed;
+        }).pipe(Effect.withSpan("AgentUpdates.settle")),
       };
     }),
   );

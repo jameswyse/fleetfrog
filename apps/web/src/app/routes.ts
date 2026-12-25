@@ -3,6 +3,7 @@ import { Route } from "effect/ui";
 
 import { MachineFilter } from "#/features/fleet/fleetView.ts";
 import { ChartedMetric } from "#/features/fleet/readingSeries.ts";
+import { ComparedTool } from "#/features/fleet/versionGroups.ts";
 import { LibraryType } from "#/features/library/libraryTypes.ts";
 import { ChosenGroup } from "#/features/overview/overviewSections.ts";
 import { ProjectFilter } from "#/features/projects/projectsView.ts";
@@ -18,6 +19,7 @@ import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   BodyWindow,
+  HistoryRead,
   HistoryTool,
   ProjectId,
   SessionId,
@@ -101,12 +103,12 @@ const shownRepository = {
   path: Schema.optionalKey(Schema.String),
 };
 
-export const MachineTab = Schema.Literals(["repos", "settings"]);
+export const MachineTab = Schema.Literals(["repos", "disk", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
 export const SessionOrigin = Schema.Struct({
   project: Schema.optionalKey(ProjectId),
-  from: Schema.optionalKey(Schema.Literal("usage")),
+  from: Schema.optionalKey(Schema.Literals(["usage", "library"])),
 });
 export type SessionOrigin = typeof SessionOrigin.Type;
 
@@ -148,6 +150,8 @@ export const AppRoute = Route.union({
       period: Schema.optionalKey(SessionPeriod),
       from: Schema.optionalKey(CalendarDay),
       to: Schema.optionalKey(CalendarDay),
+      edited: HistoryRead.Sessions.fields.edited,
+      folder: HistoryRead.Sessions.fields.folder,
       archived: Schema.optionalKey(Schema.Literal(true)),
       measure: Schema.optionalKey(UsageMeasure),
     },
@@ -162,6 +166,8 @@ export const AppRoute = Route.union({
       period: Schema.optionalKey(SessionPeriod),
       from: Schema.optionalKey(CalendarDay),
       to: Schema.optionalKey(CalendarDay),
+      edited: HistoryRead.Sessions.fields.edited,
+      folder: HistoryRead.Sessions.fields.folder,
     },
   }),
   Session: Route.make("/sessions/:session", {
@@ -171,7 +177,7 @@ export const AppRoute = Route.union({
       numbering: Schema.optionalKey(Count),
       offset: Schema.optionalKey(BodyWindow.fields.offset),
       length: Schema.optionalKey(Count.check(Schema.isLessThanOrEqualTo(maxSearchLength))),
-      view: Schema.optionalKey(Schema.Literals(["timeline", "sessions"])),
+      view: Schema.optionalKey(Schema.Literals(["timeline", "sessions", "saved"])),
       step: Schema.optionalKey(StepName),
       subagent: Schema.optionalKey(SessionId),
       ...SessionOrigin.fields,
@@ -203,6 +209,7 @@ export const AppRoute = Route.union({
     search: {
       from: Schema.requiredKey(version),
       to: Schema.requiredKey(version),
+      view: Schema.optionalKey(Schema.Literal("formatted")),
       project: shownItem.project,
     },
   }),
@@ -242,6 +249,7 @@ export const AppRoute = Route.union({
   FlySettings: Route.make("/settings/fly"),
   TailscaleSettings: Route.make("/settings/tailscale"),
   CleanupSettings: Route.make("/settings/cleanup"),
+  AutomationSettings: Route.make("/settings/automation"),
   PriceSettings: Route.make("/settings/prices"),
   AuditLog: Route.make("/settings/audit-log", { search: auditLog }),
   Running: Route.make("/settings/audit-log/running", { search: auditLog }),
@@ -258,6 +266,7 @@ export const AppRoute = Route.union({
     },
   }),
   Pair: Route.make("/fleet/pair", { search: { machine: Schema.optionalKey(MachineId) } }),
+  Versions: Route.make("/fleet/versions", { search: { tool: Schema.optionalKey(ComparedTool) } }),
   Machine: Route.make("/fleet/:machineId", {
     params: { machineId: MachineId },
     search: {
@@ -291,6 +300,7 @@ export const titles = {
   FlySettings: "Fly.io",
   TailscaleSettings: "Tailscale",
   CleanupSettings: "Cleanup",
+  AutomationSettings: "Automation",
   PriceSettings: "Prices",
   SessionSettings: "Sessions",
   LibrarySettings: "Library",
@@ -302,6 +312,7 @@ export const titles = {
   Fleet: "Fleet",
   Machine: "Machine",
   Pair: "Add a machine",
+  Versions: "Compare versions",
 
   Login: "Sign in",
   SetUp: "Set up your account",

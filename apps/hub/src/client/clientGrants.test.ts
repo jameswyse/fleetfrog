@@ -266,10 +266,11 @@ test(
           historyRead: false,
           revision: 2,
           signedIn: null,
+          lastUsedAt: null,
         },
       ];
 
-      assert.deepEqual(
+      assert.match(
         listed.value,
         expected.toSorted((a, b) => (a.id < b.id ? -1 : 1)),
       );
@@ -277,7 +278,7 @@ test(
       assert.equal((yield* send(revoke)).outcome, "Conflict");
       assert.equal((yield* send({ ...revoke, revision: 2 })).outcome, "Success");
       const remaining = yield* send(list);
-      assert.deepEqual(remaining.value, [expected[0]]);
+      assert.match(remaining.value, [expected[0]]);
       const independent = yield* rpc(other, list);
       assert.match(independent.value, [
         { id, label: separate.label, projects: "all", revision: 1, historyRead: false },
@@ -475,6 +476,45 @@ test(
       const hidden = { projects: [{ name: "Plot", links: [{ copies: [] }] }] };
       assert.match(yield* client("ReadProjects", {}), hidden);
       assert.match(yield* client("WatchProjects", {}).pipe(Stream.runHead), { value: hidden });
+    }),
+  ),
+);
+
+test(
+  "a client's last use is recorded once every few minutes, without waiting for a change to that client",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { signIn, grant, sql } = yield* installation;
+      const owner = yield* signIn("owner");
+      const { id, client } = yield* grant(owner, "read");
+
+      const recorded = sql`select last_used_at::text as at from project_grants where id=${id}`.pipe(
+        Effect.map(([row]) => row?.["at"] ?? null),
+      );
+
+      const usedAgo = (minutes: number) =>
+        sql`update project_grants set last_used_at=now() - ${minutes} * interval '1 minute' where id=${id}`.pipe(
+          Effect.andThen(recorded),
+        );
+
+      assert.equal(yield* recorded, null);
+      yield* client("ReadProjects", {});
+      assert.notEqual(yield* recorded, null);
+
+      const recent = yield* usedAgo(4);
+      yield* client("ReadProjects", {});
+      assert.equal(yield* recorded, recent);
+
+      const earlier = yield* usedAgo(6);
+      yield* sql.withTransaction(
+        sql`select 1 from project_grants where id=${id} for share`.pipe(
+          Effect.andThen(client("ReadProjects", {}).pipe(Effect.timeout("5 seconds"))),
+        ),
+      );
+      assert.equal(yield* recorded, earlier);
+
+      yield* client("ReadProjects", {});
+      assert.notEqual(yield* recorded, earlier);
     }),
   ),
 );

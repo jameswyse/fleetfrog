@@ -11,6 +11,7 @@ import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { answerT3Code } from "../history/apps/t3CodeThreads.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
+import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
@@ -31,6 +32,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const dispatcher = yield* ActionDispatcher;
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
+    const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
     const notices = yield* ChangeNotices;
     const liveUsage = yield* LiveUsage;
@@ -147,9 +149,15 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) => folders.answer({ machineId: id, requestId, outcome })),
       ReportInspection: ({ requestId, result }) =>
         CurrentMachine.use(({ id }) => inspections.answer({ machineId: id, requestId, result })),
+      ReportDiskUse: ({ requestId, result }) =>
+        CurrentMachine.use(({ id }) => diskUse.receive({ machineId: id, requestId, result })).pipe(
+          rpcStorage,
+        ),
       TargetVersion: () => Effect.succeed({ version: updates.targetVersion }),
       ReportUpdateFailure: ({ version, message }) =>
-        CurrentMachine.use(({ id }) => updates.fail({ machineId: id, version, message })),
+        CurrentMachine.use(({ id }) =>
+          updates.fail({ machineId: id, version, message }).pipe(Effect.andThen(feed.invalidate)),
+        ).pipe(rpcStorage),
     };
   }),
 );

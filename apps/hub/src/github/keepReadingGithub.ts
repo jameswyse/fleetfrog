@@ -1,4 +1,4 @@
-import { Array, DateTime, Duration, Effect, Order, Result, SubscriptionRef } from "effect";
+import { Array, DateTime, Duration, Effect, Option, Order, Result, SubscriptionRef } from "effect";
 
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 
@@ -6,7 +6,7 @@ import { sameSecret } from "../auth/sameSecret.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { followConnection } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
-import { readPullRequests, repositoriesPerRequest } from "./githubApi.ts";
+import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./githubApi.ts";
 import { GithubReadings, readingsFrom } from "./githubReadings.ts";
 import { GithubStore } from "./githubStore.ts";
 
@@ -96,6 +96,24 @@ const withOwner =
           ),
         };
 
+const readMissingExpiry = Effect.fnUntraced(function* ({ owner, token }: GithubConnection) {
+  const readings = yield* GithubReadings;
+  const { tokenExpiries } = yield* SubscriptionRef.get(readings);
+
+  if (tokenExpiries.some((expiry) => sameSecret(expiry.token, token))) {
+    return;
+  }
+
+  const expiry = yield* Effect.option(readTokenExpiry(token));
+
+  if (Option.isSome(expiry)) {
+    yield* SubscriptionRef.update(readings, (current) => ({
+      ...current,
+      tokenExpiries: [...current.tokenExpiries, { owner, token, expiresAt: expiry.value }],
+    }));
+  }
+});
+
 const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   connections,
   ignored,
@@ -123,6 +141,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   );
 
   const rejected: Array<GithubConnection> = [];
+  const answered: Array<GithubConnection> = [];
   let revealed: Pick<GithubConnection, "token" | "owner"> | null = null;
   let { checkedAt } = earlier;
   const failures: Array<ConnectionFailure> = [];
@@ -176,6 +195,8 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
     if (result.failure !== null) {
       failures.push(result.failure);
+    } else {
+      answered.push(connection);
     }
 
     const owner = ownerRevealed(
@@ -193,10 +214,13 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   yield* SubscriptionRef.set(readings, {
     repositories,
     rejected,
+    tokenExpiries: earlier.tokenExpiries,
     checkedAt: failure === null && rejected.length === 0 ? yield* DateTime.now : checkedAt,
     failure,
     nearLimit: nearLimit || (failure !== null && earlier.nearLimit),
   });
+
+  yield* Effect.forEach(answered, readMissingExpiry, { discard: true });
 
   if (revealed !== null) {
     yield* store.save(withOwner(revealed), () => Effect.void);

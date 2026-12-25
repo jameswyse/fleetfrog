@@ -86,6 +86,63 @@ test(
   ),
 );
 
+const keptSearches = [
+  {
+    where: "the Library",
+    list: AppRoute.Library({ search: { type: "documents" } }),
+    back: "Back to the Library",
+  },
+  {
+    where: "a project",
+    list: AppRoute.Project({
+      params: { projectId: orchard },
+      search: { tab: "library", type: "documents" },
+    }),
+    back: "Back to project",
+  },
+] as const;
+
+for (const { where, list, back: returnLink } of keptSearches) {
+  test(
+    `a search in ${where} is still there after opening the session that made an item`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const pump = (index: number, title: string) =>
+          savedItem(index, {
+            title,
+            kind: "document",
+            files: [savedFile("report.md")],
+            project: orchard,
+          });
+
+        const { play, follow, back, address } = yield* openPage(list, {
+          items: [pump(1, "Pump report"), pump(2, "Seed list"), pump(3, "Pump manual")],
+        });
+
+        yield* play.type(searchBox, "pump");
+        yield* TestClock.adjust("300 millis");
+        yield* TestHost.settle;
+        yield* follow(link("Pump report"));
+        yield* follow(link("Which pump suits the orchard?"));
+        assert.match(String(address()), /^\/sessions\//u);
+
+        const returnsToSearch = Effect.gen(function* () {
+          yield* follow(link(returnLink));
+          assert.equal(address(), AppRoute.print(list));
+          assert.equal(HtmlLocator.value(play.root.get(searchBox)), "pump");
+          yield* play.expect(link("Seed list")).toBeAbsent();
+        });
+
+        yield* returnsToSearch;
+        yield* back;
+        yield* back;
+        yield* play.expect(Locator.text("1 of 2")).toExist();
+        yield* returnsToSearch;
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
 test(
   "a search shows the best matches first with the line that matched, and Next follows that order",
   testEffect(() =>
@@ -1050,6 +1107,35 @@ test(
         yield* TestHost.settle;
         const source = play.root.get(shown).attrs?.src;
         assert.equal(source, `/library-files/${itemId(4)}/1/${path}`);
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "several files download together as the version on screen, unless one is missing or in a Git folder",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const all = link("Download all files");
+      const [plan, notes] = [savedFile("plan.md"), savedFile("notes.md")];
+
+      const opened = (files: Parameters<typeof withVersion>[1]) => {
+        const first = savedItem(1, { title: "Tank", kind: "document", files: [plan, notes] });
+
+        return openPage(latest(1), { items: [withVersion(first, files)] });
+      };
+
+      const { play } = yield* opened([plan, notes]);
+      assert.equal(play.root.get(all).attrs?.href, `/library-files/${itemId(1)}/2`);
+
+      for (const files of [
+        [plan],
+        [plan, { ...notes, missing: true }],
+        [plan, savedFile(".git/config")],
+      ] as const) {
+        const { play: without } = yield* opened(files);
+        yield* without.expect(link("Download")).toExist();
+        assert.equal(without.root.all(all).length, 0);
       }
     }).pipe(Effect.provide(TestHost.layer())),
   ),

@@ -124,6 +124,7 @@ const capabilities = {
   refreshesLimits: true,
   reportsLiveUsage: true,
   pacesGitStatus: true,
+  measuresDiskUse: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };
@@ -155,6 +156,8 @@ const stream = [
   tag("CreateFolder", { requestId, path }),
   tag("Inspect", { requestId, path, worktree: null }),
   tag("Inspect", { requestId, path, worktree }),
+  tag("MeasureDiskUse", { requestId }),
+  tag("StopMeasuringDiskUse"),
   tag("Update", { version }),
 ];
 
@@ -431,6 +434,43 @@ const inspectionCases = [
   { operation: null, remote: tag("Unreachable", { message }), deletionProblem: message },
 ];
 
+const diskUseKinds = [
+  "repositories",
+  "rebuildable",
+  "sessions",
+  "containers",
+  "package-caches",
+  "trash",
+  "archive",
+];
+
+const checkoutDiskUse = {
+  path,
+  bytes: 4096,
+  rebuildableBytes: 1024,
+  changedAt: at,
+  incomplete: false,
+};
+
+const diskUse = {
+  measuredAt: at,
+  disk: {
+    name: "/",
+    holdsHome: true,
+    totalBytes: 16_384,
+    freeBytes: 8192,
+    purgeableBytes: 0,
+  },
+  sharesBlocks: false,
+  groups: diskUseKinds.map((kind) => ({
+    kind,
+    bytes: 1024,
+    incomplete: kind === "containers",
+    parts: [{ name: "fixture", bytes: 1024 }],
+  })),
+  checkouts: [checkoutDiskUse, { ...checkoutDiskUse, path: worktree, changedAt: null }],
+};
+
 const worktreeInspection = {
   ...basics,
   path: worktree,
@@ -548,6 +588,10 @@ export const wireMessages = {
       },
     },
     { usage: { cpuUsedShare: null, memoryUsedBytes: null, loadAverage: [1.25, 0.5, 0.25] } },
+  ]),
+  ReportDiskUse: rpc([
+    { requestId, result: tag("Measured", { use: diskUse }) },
+    { requestId, result: tag("Failed", { message }) },
   ]),
   ReportInspection: rpc([
     ...inspectionCases.map((fields) => ({

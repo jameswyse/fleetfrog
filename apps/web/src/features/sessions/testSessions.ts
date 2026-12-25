@@ -14,6 +14,7 @@ import {
   Denied,
   HistoryRpcs,
   LibraryRpcs,
+  NameRpcs,
   ProjectRpcs,
 } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { NativeSessionId, SessionId, windowSize } from "@fleetfrog/protocol/domain/history";
@@ -45,7 +46,7 @@ import type {
   ProblemReport,
   ProjectProblem,
   ProjectRecord,
-  RecordInput,
+  DashboardRecordInput,
   RecordTarget,
 } from "@fleetfrog/protocol/projects";
 
@@ -56,6 +57,8 @@ export const pumpSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a01"
 export const lidSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a02");
 export const valveSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a03");
 export const stockSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a04");
+export const valvePath = "/srv/orchard/src/valve.ts";
+
 export const pumpCopy = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a05");
 
 const laptop = MachineId.make("f5e72945-9dfe-4537-9617-cd0af1b41e7d");
@@ -138,6 +141,21 @@ const sessions = [
     startedBy: { kind: "subagent", session: valveSession, title: "Compare the valves" },
   }),
 ];
+
+const named = (
+  known: ReadonlyArray<ListedSession>,
+  isWanted: (session: ListedSession & { readonly title: string }) => boolean,
+) => ({
+  sessions: known.flatMap((listing) => {
+    const { session, title, project, tool } = listing;
+
+    return title !== null && isWanted({ ...listing, title })
+      ? [{ session, title, project, tool }]
+      : [];
+  }),
+  items: [],
+  problems: [],
+});
 
 const pageSize = 50;
 
@@ -226,6 +244,7 @@ function outline(session: ListedSession): SessionOutline {
     ],
     started: [],
     startingPrompt: null,
+    saves: [],
     subagents: 0,
     otherCopies: 0,
     earlierCopies: [],
@@ -352,6 +371,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const copied = yield* Ref.make(false);
   const agentMessages = yield* Ref.make<ReadonlyArray<number>>([]);
+  const pumpSaves = yield* Ref.make<SessionOutline["saves"]>([]);
   const sender = yield* Ref.make<typeof SessionId.Type | null>(null);
   const continued = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const held = new Map<string, Deferred.Deferred<void>>();
@@ -439,14 +459,14 @@ export const makeTestHub = Effect.fnUntraced(function* (
     return (yield* Ref.get(signedOut)) ? yield* new Denied() : yield* visible;
   });
 
-  const handlers = ProjectRpcs.merge(HistoryRpcs).toLayer(
+  const handlers = ProjectRpcs.merge(HistoryRpcs, NameRpcs).toLayer(
     ProjectRpcs.merge(HistoryRpcs).of({
       ReadProjects: answer("ReadProjects", () => Effect.succeed(snapshot)),
       ReadRecords: () => Effect.succeed([...records]),
       Record: answer(
         "Record",
-        Effect.fnUntraced(function* (input: RecordInput) {
-          const { projectId, commandId, kind, title, explanation, replaces } = input;
+        Effect.fnUntraced(function* (input: DashboardRecordInput) {
+          const { projectId, commandId, kind, title, explanation, replaces, message } = input;
           const recordId = crypto.randomUUID();
           const index = records.findIndex((record) => record.recordId === replaces);
           const found = records[index];
@@ -470,7 +490,15 @@ export const makeTestHub = Effect.fnUntraced(function* (
             confirmedAt: kind === "result" ? "2026-09-02T00:00:00.000Z" : null,
             replacedBy: null,
             library: input.library ? { ...input.library, title: "Lid" } : null,
-            source: null,
+            source: message
+              ? {
+                  session: message.session,
+                  from: message.ordinal,
+                  title: "Pump",
+                  tool: "claude-code",
+                  machine: studio,
+                }
+              : null,
           });
 
           return { projectId, commandId, recordId, status: "Recorded" as const };
@@ -563,6 +591,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       Guide: unexpected,
       ReadMachines: unexpected,
+      SessionVersions: () => Effect.succeed([]),
       ReadRepositories: unexpected,
       WatchProjects: () =>
         Stream.fromEffect(answer("WatchProjects", () => Effect.succeed(snapshot))({})).pipe(
@@ -603,6 +632,20 @@ export const makeTestHub = Effect.fnUntraced(function* (
       Limits: unexpected,
       RefreshLimits: unexpected,
       Session: unexpected,
+      EditedFiles: answer("EditedFiles", ({ session }) =>
+        Effect.succeed({
+          files: [
+            {
+              path: valvePath,
+              inside: "src/valve.ts",
+              added: 12,
+              removed: 3,
+              last: { session, numbering: 0, at: sentAt, ordinal: 502 },
+            },
+          ],
+          more: 0,
+        }),
+      ),
       RepositoriesWithoutProject: () =>
         Effect.succeed([
           {
@@ -628,7 +671,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
         return (yield* Ref.get(purged)).length;
       }),
-      Sessions: answer("Sessions", ({ text, startedBy, before, order }) =>
+      Sessions: answer("Sessions", ({ text, startedBy, before, order, edited }) =>
         Effect.gen(function* () {
           const items = (yield* allowed).toSorted((one, other) =>
             order === "active" ? (other.activeAt ?? "").localeCompare(one.activeAt ?? "") : 0,
@@ -648,6 +691,15 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
             return {
               sessions: items.filter(isMatched).map((item) => ({ ...item, match })),
+              before: null,
+            };
+          }
+
+          if (edited !== undefined) {
+            const edit = { path: valvePath, at: sentAt, ordinal: 502 };
+
+            return {
+              sessions: items.filter(isMatched).map((item) => ({ ...item, edit })),
               before: null,
             };
           }
@@ -718,6 +770,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
               )
               .toSorted((one, other) => one.ordinal - other.ordinal),
             moves: moved,
+            saves: session === pumpSession ? yield* Ref.get(pumpSaves) : [],
             started: (yield* visible)
               .filter(({ startedBy }) => startedBy?.session === session)
               .map(({ session: id, title, tool, started: count }) => ({
@@ -844,6 +897,16 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ),
       Timeline: unexpected,
       Search: unexpected,
+      FindNames: answer("FindNames", ({ text }) =>
+        Effect.map(visible, (known) =>
+          named(known, ({ title }) => title.toLowerCase().includes(text.toLowerCase())),
+        ),
+      ),
+      ReadNames: answer("ReadNames", (asked) =>
+        Effect.map(visible, (known) =>
+          named(known, ({ session }) => asked.sessions.includes(session)),
+        ),
+      ),
       SessionMatches: answer("SessionMatches", ({ session }) =>
         Effect.andThen(open(session), Ref.get(matches)),
       ),
@@ -942,6 +1005,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
     continueAt: (session: typeof SessionId.Type, at: string) =>
       Ref.update(continued, (latest) => new Map(latest).set(session, at)),
     renumber: Ref.set(moves, [[{ from: 100, by: 10 }]]),
+    saveFromPump: (...saves: SessionOutline["saves"]) => Ref.set(pumpSaves, saves),
     addAgentMessages: (...ordinals: ReadonlyArray<number>) => Ref.set(agentMessages, ordinals),
     sendFrom: (session: typeof SessionId.Type) => Ref.set(sender, session),
     addEvent: Ref.update(added, (count) => count + 1),

@@ -31,6 +31,7 @@ import { SessionDescriber } from "./history/sessionDescriber.ts";
 import { ReleaseCheck } from "./installation/releaseCheck.ts";
 import { folderStorage } from "./library/folderStorage.ts";
 import { LibraryUpkeep } from "./library/libraryUpkeep.ts";
+import { DiskUseMeasurements } from "./machines/diskUseMeasurements.ts";
 import { LiveUsage } from "./machines/liveUsage.ts";
 import { MachineGroupStore } from "./machines/machineGroupStore.ts";
 import { MachineStore } from "./machines/machineStore.ts";
@@ -40,6 +41,7 @@ import { Database } from "./persistence/database.ts";
 import { configuredStore } from "./projects/projectStore.ts";
 import { SandboxConnections } from "./sandboxes/sandboxConnections.ts";
 import { SandboxesPlaceStore } from "./sandboxes/sandboxesPlaceStore.ts";
+import { AutomationStore } from "./settings/automationStore.ts";
 import { CleanupStore } from "./settings/cleanupStore.ts";
 import { LibrarySettingsStore } from "./settings/librarySettingsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
@@ -57,6 +59,7 @@ const Stores = Layer.mergeAll(
   ActivityStore.layer,
   PollingStore.layer,
   CleanupStore.layer,
+  AutomationStore.layer,
   PriceStore.layer,
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
@@ -97,6 +100,7 @@ const Requests = Layer.mergeAll(
   ActionDispatcher.layer,
   FolderRequests.layer,
   InspectionRequests.layer,
+  DiskUseMeasurements.layer,
 );
 
 const Files = BucketBackups.layer.pipe(Layer.provideMerge(folderStorage));

@@ -27,6 +27,7 @@ export {
 } from "./projectProblem.ts";
 export {
   ProjectRecord,
+  DashboardRecordInput,
   RecordInput,
   recordLimits,
   RecordReceipt,

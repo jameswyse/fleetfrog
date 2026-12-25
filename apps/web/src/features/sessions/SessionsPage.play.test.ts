@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 import { AppRoute } from "#/app/routes.ts";
 import { clipboard } from "#/ui/testClipboard.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { openPage } from "./openSessionsPage.ts";
@@ -16,7 +17,9 @@ import {
   pumpCopy,
   pumpSession,
   stockSession,
+  studio,
   studioPicture,
+  valvePath,
   valveSession,
 } from "./testSessions.ts";
 
@@ -69,6 +72,110 @@ test(
 
       yield* follow(link(/All sessions/));
       assert.equal(HtmlLocator.value(play.root.get(searchBox)), "sent. order");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session's edited files lead to its edit and to every session that edited one, each opening at its edit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, address } = yield* openPage(reader());
+
+      const openFiles = play
+        .click(button("Session options"))
+        .pipe(Effect.andThen(play.click(button("Edited files…"))));
+
+      yield* openFiles;
+      yield* follow(link("src/valve.ts"));
+      assert.equal(address(), `/sessions/${pumpSession}?at=502`);
+      yield* play.click(link("src/valve.ts"));
+      yield* play.expect(link("src/valve.ts")).toBeAbsent();
+
+      yield* openFiles;
+      yield* follow(link("Find sessions that edited src/valve.ts"));
+      assert.equal(address(), `/sessions?edited=${encodeURIComponent(valvePath)}`);
+      assert.match(filtersAsked(hub.requests).at(-1), { edited: valvePath });
+
+      const counted = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
+      assert.match(counted?.payload, { edited: valvePath });
+
+      yield* follow(link(/Which pump/));
+      assert.equal(address(), `/sessions/${pumpSession}?at=502`);
+      yield* follow(link(/All sessions/));
+      yield* play.click(button("Remove filter: Edited …/src/valve.ts"));
+      yield* play.expect(link(/Print a lid/)).toExist();
+      assert.equal(address(), "/sessions");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+for (const [name, open, target] of [
+  ["a file", button("Edited files…"), link("Find sessions that edited src/valve.ts")],
+  ["a folder", null, link("Sessions in this folder")],
+] as const) {
+  test(
+    `finding the sessions of ${name} drops the search of the narrower list that led to the session`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const narrower = AppRoute.Sessions({
+          search: { edited: valvePath, folder: "/srv/orchard", machines: [MachineId.make(studio)] },
+        });
+
+        const { play, hub, follow, pass } = yield* openPage(narrower);
+        yield* play.type(searchBox, "sent. order");
+        yield* pass("300 millis");
+        yield* follow(link(/Which pump/));
+        yield* play.click(button("Session options"));
+
+        if (open !== null) {
+          yield* play.click(open);
+        }
+
+        yield* follow(target);
+        assert.equal(HtmlLocator.value(play.root.get(searchBox)), "");
+        assert(!Object.hasOwn(filtersAsked(hub.requests).at(-1) ?? {}, "text"));
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
+
+test(
+  "a session's folder leads to the sessions in it on that machine",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow } = yield* openPage(reader());
+      yield* play.click(button("Session options"));
+      yield* follow(link("Sessions in this folder"));
+
+      assert.match(filtersAsked(hub.requests).at(-1), {
+        machines: [studio],
+        folder: "/srv/orchard",
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "typing a path in the filter menu shows the sessions that edited that file",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      yield* play.click(button(/^Filter/));
+      const field = HtmlLocator.role("textbox", { name: "Edited file" });
+      yield* play.change(field, { value: " src/valve.ts " });
+      yield* play.expect(link(/Print a lid/)).toBeAbsent();
+      assert.match(filtersAsked(hub.requests).at(-1), { edited: "src/valve.ts" });
+
+      yield* play.type(field, "src/");
+      assert.equal(HtmlLocator.value(play.root.get(field)), "src/");
+      yield* play.change(field, { value: "src/" });
+      yield* play
+        .expect(Locator.text("Enter a file name, or a path that ends with one."))
+        .toExist();
+      yield* play.expect(button(/^Remove filter: Edited/)).toExist();
+      yield* play.change(field, { value: "" });
+      yield* play.expect(link(/Print a lid/)).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -579,6 +686,11 @@ const origins = {
     label: "Back to project",
     tab: "usage",
   },
+  "a project's Library": {
+    search: { project: ProjectId.make(orchard), from: "library" },
+    label: "Back to project",
+    tab: "library",
+  },
   Usage: { search: { from: "usage" }, label: "Back to Usage", tab: null },
 } as const;
 
@@ -813,6 +925,66 @@ test(
           { session: pumpSession, otherCopies: 1 },
         ],
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session shows what it saved once it has saved something, and leads to each thing and its step",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told, follow, address } = yield* openPage(reader());
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      yield* play.expect(link(/^Saved/)).toBeAbsent();
+
+      const drawing = "3b0c7a52-8a52-4a53-9c1e-5a1f0f5b7d10";
+      const decision = "7a1c9a4e-1c43-4a0c-8f0e-1f2b7a3c9d21";
+      const at = "2026-09-01T03:10:00.000Z";
+
+      yield* hub.saveFromPump(
+        {
+          kind: "library",
+          item: drawing,
+          version: 2,
+          versions: 2,
+          replaced: true,
+          title: "Pump lid",
+          at,
+          source: { session: pumpSession, from: 502, numbering: 0 },
+        },
+        {
+          kind: "decision",
+          project: ProjectId.make(orchard),
+          record: decision,
+          confirmed: false,
+          replaced: false,
+          title: "Print the lid in PETG",
+          at,
+          source: { session: valveSession, from: 3, numbering: 0 },
+        },
+      );
+      yield* told("saves");
+      yield* follow(link("Saved 2"));
+      assert.equal(address(), `/sessions/${pumpSession}?view=saved`);
+
+      const hrefs = play.root
+        .all(link(/Pump lid|Print the lid in PETG/))
+        .map(({ attrs }) => String(attrs?.["href"]));
+
+      assert.deepEqual(hrefs, [
+        `/library/${drawing}/versions/2`,
+        `/sessions/${pumpSession}?at=502`,
+        `/projects/${orchard}?tab=records&record=${decision}`,
+        `/sessions/${valveSession}?at=3`,
+      ]);
+
+      yield* play.click(button(/Order the spare valves/));
+      assert.equal(address(), `/sessions/${pumpSession}?at=500`);
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+
+      yield* follow(link("Saved 2"));
+      yield* follow(link("Show in conversation: Pump lid"));
+      yield* play.expect(Locator.text("from event 502")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1422,6 +1594,61 @@ test(
       yield* TestHost.settle;
       assert.deepEqual(written, ["The **diaphragm** pump."]);
       assert.equal(play.root.all(button("Copy reply")).length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a decision added from a reply names that reply and no other text, and returns to its button",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(reader());
+      const record = button("Record a decision from this reply");
+      yield* play.click(record);
+      yield* play.expect(HtmlLocator.role("dialog")).toHaveText(/will link to this message/u);
+      const title = HtmlLocator.role("textbox", { name: "Title" });
+      yield* play.expect(title).toHaveValue("");
+      const explanation = HtmlLocator.role("textbox", { name: "Explanation (optional)" });
+      yield* play.expect(explanation).toHaveValue("");
+      yield* play.type(title, "Use the diaphragm pump");
+      yield* play.click(button("Add decision"));
+      yield* TestHost.settle;
+      yield* play.expect(HtmlLocator.role("dialog")).toBeAbsent();
+      yield* play.expect(record).toBeFocused();
+
+      assert.match(
+        hub.requests.findLast(({ tag }) => tag === "Record"),
+        {
+          payload: {
+            projectId: orchard,
+            title: "Use the diaphragm pump",
+            message: { session: pumpSession, ordinal: 3, numbering: 0 },
+          },
+        },
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a decision being written keeps its text and its message while the session grows",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told } = yield* openPage(reader(500));
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      yield* play.click(button("Record a decision from this reply"));
+      const title = HtmlLocator.role("textbox", { name: "Title" });
+      yield* play.type(title, "Order twice as many");
+      yield* hub.addEvent;
+      yield* told("sessions");
+      yield* play.expect(Locator.text("Later reply 1.")).toExist();
+      yield* play.expect(title).toHaveValue("Order twice as many");
+
+      yield* play.click(button("Add decision"));
+      yield* TestHost.settle;
+      const added = hub.requests.findLast(({ tag }) => tag === "Record");
+      assert.match(added, { payload: { message: { ordinal: 503 } } });
+      yield* play.expect(button("Record a decision from this note")).toBeFocused();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

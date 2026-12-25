@@ -8,7 +8,8 @@ import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
-import { libraryFileAddress } from "@fleetfrog/protocol/library/libraryItem";
+import { isInGitFolder } from "@fleetfrog/protocol/library/libraryFiles";
+import { libraryFileAddress, libraryFolderAddress } from "@fleetfrog/protocol/library/libraryItem";
 
 import { numbered } from "../sessions/eventPlace.ts";
 import { noPlaces } from "../sessions/sessionList.ts";
@@ -37,6 +38,10 @@ interface ItemFacts {
 
 const heading = "flex items-baseline gap-2 text-base font-semibold";
 const headingCount = "text-sm font-normal text-ink-muted tabular-nums";
+
+const headingLink =
+  "inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:bg-surface-raised hover:text-ink";
+
 const listScroller = `${unclippedBody} max-h-86 divide-y divide-line overflow-y-auto overscroll-contain`;
 const link = "text-accent-text underline-offset-2 hover:underline";
 
@@ -73,7 +78,12 @@ function madeIn<M>(h: Html.H<M>, { shown, places, search }: Omit<ItemFacts, "ite
           .attrs({
             href: AppRoute.Session.href({
               params: { session: source.session },
-              search: { ...search, at: source.from, ...numbered(source.numbering) },
+              search: {
+                ...search,
+                from: "library",
+                at: source.from,
+                ...numbered(source.numbering),
+              },
             }),
             dir: "auto",
           })
@@ -183,17 +193,23 @@ export function itemFiles<M>(
       .key("files")
       .attr("aria-labelledby", "library-files")
       .children(
-        h.div
-          .class(titleHeading)
-          .children(
-            h.h2
-              .attr("id", "library-files")
-              .class(heading)
-              .children(
-                "Files",
-                h.span.class(headingCount).children(files.length.toLocaleString()),
-              ),
-          ),
+        h.div.class(`${titleHeading} justify-between pe-2`).children(
+          h.h2
+            .attr("id", "library-files")
+            .class(heading)
+            .children("Files", h.span.class(headingCount).children(files.length.toLocaleString())),
+          available &&
+            !files.some(({ missing, path }) => missing || isInGitFolder(path)) &&
+            h.a
+              .attrs({
+                href: libraryFolderAddress(item.item, version),
+                rel: "external",
+                download: "",
+                "aria-label": "Download all files",
+              })
+              .class(headingLink)
+              .children(Icon(h, Download), "Download all"),
+        ),
         h.ul.class(listScroller).children(
           files.map(({ path, size, missing }) =>
             h.li
@@ -335,9 +351,7 @@ export function itemVersions<M, R>(
                 }),
                 "aria-label": "Compare versions",
               })
-              .class(
-                "inline-flex min-h-8 items-center gap-2 rounded-md px-2.5 text-[0.8125rem] font-medium whitespace-nowrap text-ink-muted hover:bg-surface-raised hover:text-ink",
-              )
+              .class(headingLink)
               .children(Icon(h, FileDiff), "Compare"),
           action,
         ),
