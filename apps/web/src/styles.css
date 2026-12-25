@@ -234,6 +234,7 @@
 @layer base {
   body {
     container: page / inline-size;
+    overflow-wrap: break-word;
   }
 
   html {

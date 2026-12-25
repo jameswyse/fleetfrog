@@ -134,7 +134,9 @@ function referenceRow(
       .children(
         resource(h, label, id, href, brand.name),
         scope &&
-          h.span.class("rounded-md bg-canvas px-2 py-1 text-xs text-ink-muted").children(scope),
+          h.span
+            .class("max-w-full rounded-md bg-canvas px-2 py-1 text-xs text-ink-muted")
+            .children(scope),
       ),
     edit(brand.name + " · " + id),
   );

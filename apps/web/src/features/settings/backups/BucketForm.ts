@@ -297,7 +297,7 @@ export const BucketForm = Html.component({
                     }),
                     h.p
                       .attr("id", "backup-hour-zone")
-                      .class("text-sm text-ink-muted max-xs:wrap-break-word")
+                      .class("text-sm text-ink-muted")
                       .children(`${scheduleZone(saved).replaceAll("_", " ")} time`),
                   ),
                   TextField(h, {

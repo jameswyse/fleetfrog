@@ -333,7 +333,7 @@ export const LibraryItemPage = Html.component({
                     .class(iconButton + " -ms-2")
                     .onMount(backToList())
                     .children(Icon(h, ArrowLeft, "size-4.5 rtl:-scale-x-100")),
-                  h.div.class("min-w-0").children(
+                  h.div.class("max-w-full min-w-0").children(
                     h.h1
                       .ref(heading)
                       .attrs({ tabindex: "-1", autofocus: "", dir: "auto", title: item?.title })

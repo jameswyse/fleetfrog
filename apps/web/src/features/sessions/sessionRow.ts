@@ -210,10 +210,7 @@ function identity<M>(
       .children(
         h.span
           .attr("dir", "auto")
-          .class(
-            "min-w-0 leading-snug text-ink max-xs:wrap-break-word group-hover:text-accent-text " +
-              size,
-          )
+          .class("min-w-0 leading-snug text-ink group-hover:text-accent-text " + size)
           .children(sessionTitle(item)),
         match === undefined &&
           started > 0 &&

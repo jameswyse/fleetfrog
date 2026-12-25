@@ -949,11 +949,14 @@ export const SessionReader = Html.component({
                               )
                               .children(project)
                           : project,
-                        h.span.key("providers").children(
-                          providersOn(h, session, {
-                            machine: machineName(places, session.machine),
-                          }),
-                        ),
+                        h.span
+                          .key("providers")
+                          .class("min-w-0")
+                          .children(
+                            providersOn(h, session, {
+                              machine: machineName(places, session.machine),
+                            }),
+                          ),
                         facts.map((fact) => h.span.key(fact).children(fact)),
                         session.started > 0 &&
                           h.a
