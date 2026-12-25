@@ -846,7 +846,7 @@ export const SessionReader = Html.component({
               step("Previous match", previous, ChevronUp),
               step("Next match", next, ChevronDown),
             ],
-            !isSearchable(text) &&
+            typedText === "" &&
               own.length > 0 &&
               h.div
                 .key("prompts")

@@ -10,7 +10,7 @@ import { toolClass } from "./toolClass.ts";
 
 const Prompt = Schema.Struct({
   ordinal: Count,
-  number: Schema.NullOr(Count),
+  number: Count,
   text: Schema.String,
 });
 
@@ -70,9 +70,7 @@ export const PromptSteps = Html.component({
         .key("announced")
         .attr("role", "status")
         .class("sr-only")
-        .children(
-          reached ? `Prompt ${whole.format(reached.number ?? 0)}: ${reached.text.trim()}` : "",
-        ),
+        .children(reached ? `Prompt ${whole.format(reached.number)}: ${reached.text.trim()}` : ""),
     );
   },
 });

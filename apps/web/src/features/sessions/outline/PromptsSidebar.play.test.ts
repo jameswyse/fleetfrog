@@ -47,7 +47,7 @@ test(
       assert.equal(address(), `/sessions/${pumpSession}?at=500`);
       yield* play.expect(next).toBeFocused();
 
-      yield* play.type(HtmlLocator.role("searchbox", { name: "Search this session" }), "pump");
+      yield* play.type(HtmlLocator.role("searchbox", { name: "Search this session" }), "p");
       yield* play.expect(next).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
