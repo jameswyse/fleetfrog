@@ -11,12 +11,14 @@ import {
 } from "@fleetfrog/protocol/library/shownItem";
 
 import { itemPageHtml } from "./itemPageHtml.ts";
-import { describeStanding, libraryLink, mostFilesListed } from "./libraryOperations.ts";
+import { describeStanding, libraryLink } from "./libraryOperations.ts";
 import { answeringOperation, requestResult, typedOperation } from "./operation.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
 
 import type { Connection } from "./operation.ts";
+
+const mostFilesShown = 100;
 
 const page = { resourceUri: "ui://fleetfrog/library-item", mimeType: "text/html;profile=mcp-app" };
 
@@ -48,7 +50,7 @@ const openItem = Effect.fnUntraced(function* (
       address: origin + address,
       lead: Struct.pick(lead, fileFields),
       files: files
-        .filter((file, index) => index < mostFilesListed || file === lead)
+        .filter((file, index) => index < mostFilesShown || file === lead)
         .map((file) => Struct.pick(file, fileFields)),
       fileCount: files.length,
     } satisfies ShownFiles,
