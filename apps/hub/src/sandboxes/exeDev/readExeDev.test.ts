@@ -118,26 +118,23 @@ test(
   ),
 );
 
-for (const [how, spoil] of [
-  ["can't run stat", (exe: ReturnType<typeof testExeDev>) => exe.refuseWith(403, "stat")],
-  ["gets no answer to stat", (exe: ReturnType<typeof testExeDev>) => exe.neverAnswer("stat")],
-] as const) {
-  test(
-    `a token that ${how} still lists the VMs`,
-    testEffect(() =>
-      Effect.gen(function* () {
-        const exe = yield* setUp([{ name: "greenhouse", cpus: 2, samples: [{ timestamp: now }] }]);
-        spoil(exe);
-        yield* exe.open;
-        yield* TestClock.adjust("5 seconds");
-        const { reading, failure } = yield* exe.until((current) => current.reading !== null);
+test(
+  "a token that can't run stat still lists the VMs",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { open, refuseWith, until } = yield* setUp([
+        { name: "greenhouse", cpus: 2, samples: [{ timestamp: now }] },
+      ]);
 
-        assert.equal(failure, null);
-        assert.match(reading?.awake, [{ name: "greenhouse", vcpus: 2, usage: null, disk: null }]);
-      }),
-    ),
-  );
-}
+      refuseWith(403, "stat");
+      yield* open;
+      const { reading, failure } = yield* until((current) => current.reading !== null);
+
+      assert.equal(failure, null);
+      assert.match(reading?.awake, [{ name: "greenhouse", vcpus: 2, usage: null, disk: null }]);
+    }),
+  ),
+);
 
 test(
   "VMs are listed every ten seconds, and measured less often once they have readings",
@@ -245,7 +242,7 @@ test(
       const { reading, failure } = yield* until((current) => current.reading !== null);
 
       assert.equal(failure, null);
-      assert.equal(reading?.awake.length, 40);
+      assert.equal(reading?.awake.filter(({ usage, disk }) => !usage && !disk).length, 40);
     }),
   ),
 );

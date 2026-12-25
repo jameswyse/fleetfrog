@@ -106,8 +106,7 @@ export const exeDevReader = Effect.gen(function* () {
       { concurrency: measuredAtOnce, discard: true },
     ).pipe(
       Effect.timeoutOption(longestMeasuring),
-      Effect.as(null),
-      Effect.catch((limited) => Effect.succeed(limited)),
+      Effect.match({ onSuccess: () => null, onFailure: (limited) => limited }),
     );
 
     const reading: SandboxReading = {
