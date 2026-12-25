@@ -68,6 +68,25 @@ impl SessionFile {
     }
 }
 
+#[derive(Default)]
+pub struct Listing {
+    pub files: Vec<SessionFile>,
+    pub out_of_date: HashSet<HistoryTool>,
+}
+
+impl FromIterator<Listing> for Listing {
+    fn from_iter<Listings: IntoIterator<Item = Listing>>(listings: Listings) -> Self {
+        let mut all = Self::default();
+
+        for listing in listings {
+            all.files.extend(listing.files);
+            all.out_of_date.extend(listing.out_of_date);
+        }
+
+        all
+    }
+}
+
 struct Layout {
     variable: Option<&'static str>,
     home: &'static str,
@@ -348,21 +367,26 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
     files
 }
 
-pub fn list(tools: &[HistoryTool]) -> Vec<SessionFile> {
-    let mut files: Vec<SessionFile> = tools
+pub fn list(tools: &[HistoryTool]) -> Listing {
+    let mut listing: Listing = tools
         .iter()
-        .flat_map(|&tool| match tool {
+        .map(|&tool| match tool {
             HistoryTool::Opencode => opencode_database::list(),
             HistoryTool::Zcode => zcode_database::list(),
-            _ => session_folders(tool)
-                .iter()
-                .flat_map(|folder| read_folder(folder, tool))
-                .collect(),
+            _ => Listing {
+                files: session_folders(tool)
+                    .iter()
+                    .flat_map(|folder| read_folder(folder, tool))
+                    .collect(),
+                ..Listing::default()
+            },
         })
         .collect();
 
-    files.sort_by(|left, right| (right.modified, &left.path).cmp(&(left.modified, &right.path)));
-    files
+    listing
+        .files
+        .sort_by(|left, right| (right.modified, &left.path).cmp(&(left.modified, &right.path)));
+    listing
 }
 
 pub fn homes_used_since(tools: &[HistoryTool], since: Utc) -> BTreeSet<ToolHome> {

@@ -52,7 +52,7 @@ use origin::{Repositories, read_origin};
 use pace::Pace;
 use private_sessions::{PrivateSessions, are_still_shared, screen};
 use record::{Record, Scan};
-use sources::{SessionFile, SessionKey};
+use sources::{Listing, SessionFile, SessionKey};
 use titles::CodexNames;
 use transcript::{Checkpoint, EventForm, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
@@ -321,7 +321,7 @@ impl Collector {
         self.may_send_about_sessions().await && self.collected_tools().contains(&tool)
     }
 
-    async fn without_private(&mut self, files: Vec<SessionFile>) -> Option<Vec<SessionFile>> {
+    async fn without_private(&mut self, listing: Listing) -> Option<Vec<SessionFile>> {
         let folders = match private_folders::load() {
             Ok(folders) => folders,
             Err(error) => {
@@ -336,13 +336,13 @@ impl Collector {
         if self.private_folders.is_empty() {
             self.blocked = false;
             self.progress.private = None;
-            return Some(files);
+            return Some(listing.files);
         }
 
         let stopping = self.client.stop_retries.clone();
         let private = &mut self.progress.private;
 
-        match screen(private, files, &self.private_folders, stopping).await {
+        match screen(private, listing, &self.private_folders, stopping).await {
             Ok(screened) => {
                 if is_new_list || self.blocked {
                     log::info(&format!(
@@ -416,11 +416,11 @@ impl Collector {
         self.read_codex_names_before_screening(&tools).await;
 
         let listed = tools.clone();
-        let files = in_background(move || sources::list(&listed)).await;
+        let listing = in_background(move || sources::list(&listed)).await;
 
-        self.progress.record.keep_only(&files);
+        self.progress.record.keep_only(&listing.files);
 
-        let Some(files) = self.without_private(files).await else {
+        let Some(files) = self.without_private(listing).await else {
             return Pass::CaughtUp;
         };
 

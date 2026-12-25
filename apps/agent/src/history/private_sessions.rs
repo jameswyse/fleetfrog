@@ -12,7 +12,7 @@ use super::folder_places::places_of;
 use super::in_background;
 use super::origin::read_origin;
 use super::record::state_folder;
-use super::sources::{self, SessionFile};
+use super::sources::{self, Listing, SessionFile};
 use super::transcript::{open, read_line};
 use crate::files::replace_private;
 use crate::paths;
@@ -99,6 +99,7 @@ pub struct PrivateSessions {
     unsaved: bool,
     saved_unplaced: BTreeSet<String>,
     unread: HashSet<SessionId>,
+    out_of_date: HashSet<HistoryTool>,
     shared: HashSet<SessionId>,
     check_again_at: Option<Instant>,
 }
@@ -244,10 +245,11 @@ impl PrivateSessions {
         Ok(())
     }
 
-    fn visit_all(&mut self, files: &[SessionFile], stopping: &Cancel) -> io::Result<()> {
+    fn visit_all(&mut self, listing: Listing, stopping: &Cancel) -> io::Result<Vec<SessionFile>> {
         self.unread.clear();
+        self.out_of_date = listing.out_of_date;
 
-        for file in files {
+        for file in &listing.files {
             if stopping.is_cancelled() {
                 return Err(io::ErrorKind::Interrupted.into());
             }
@@ -256,7 +258,7 @@ impl PrivateSessions {
             }
         }
 
-        Ok(())
+        Ok(listing.files)
     }
 
     async fn find_places(&mut self) {
@@ -321,7 +323,9 @@ impl PrivateSessions {
         let mut spreading: Vec<SessionId> = folders
             .iter()
             .filter(|(session, named)| {
-                if named.is_empty() {
+                if self.out_of_date.contains(&session.0) {
+                    true
+                } else if named.is_empty() {
                     !parents
                         .get(session)
                         .is_some_and(|parents| parents.iter().any(|id| folders.contains_key(id)))
@@ -386,11 +390,11 @@ impl PrivateSessions {
 
 async fn visit(
     mut sessions: PrivateSessions,
-    files: Vec<SessionFile>,
+    listing: Listing,
     stopping: Cancel,
 ) -> (PrivateSessions, io::Result<Vec<SessionFile>>) {
     let (mut sessions, visited) = in_background(move || {
-        let visited = sessions.visit_all(&files, &stopping).map(|()| files);
+        let visited = sessions.visit_all(listing, &stopping);
 
         (sessions, visited)
     })
@@ -405,14 +409,14 @@ async fn visit(
 
 async fn find_private(
     sessions: PrivateSessions,
-    files: Vec<SessionFile>,
+    listing: Listing,
     folders: &PrivateFolders,
     stopping: Cancel,
 ) -> (
     PrivateSessions,
     io::Result<(Vec<SessionFile>, HashSet<SessionId>)>,
 ) {
-    let (mut sessions, visited) = visit(sessions, files, stopping).await;
+    let (mut sessions, visited) = visit(sessions, listing, stopping).await;
     let files = match visited {
         Ok(files) => files,
         Err(stopped) => return (sessions, Err(stopped)),
@@ -431,7 +435,7 @@ async fn find_private(
 
 pub async fn screen(
     slot: &mut Option<PrivateSessions>,
-    files: Vec<SessionFile>,
+    listing: Listing,
     folders: &PrivateFolders,
     stopping: Cancel,
 ) -> io::Result<Screened> {
@@ -439,7 +443,7 @@ pub async fn screen(
         Some(sessions) => sessions,
         None => in_background(PrivateSessions::load).await?,
     };
-    let (mut sessions, found) = find_private(sessions, files, folders, stopping).await;
+    let (mut sessions, found) = find_private(sessions, listing, folders, stopping).await;
     let screened = found.map(|(files, private)| sessions.share(files, &private));
 
     *slot = Some(sessions);
@@ -456,8 +460,8 @@ pub async fn are_still_shared(
         return true;
     };
     let begun = Instant::now();
-    let files = in_background(move || sources::list(&tools)).await;
-    let (mut sessions, found) = find_private(sessions, files, folders, stopping).await;
+    let listing = in_background(move || sources::list(&tools)).await;
+    let (mut sessions, found) = find_private(sessions, listing, folders, stopping).await;
     let are_shared = found.is_ok_and(|(_, private)| private.is_disjoint(&sessions.shared));
     let pause = begun.elapsed() * TIME_BETWEEN_CHECKS_PER_CHECK_TIME;
 
@@ -467,7 +471,11 @@ pub async fn are_still_shared(
     are_shared
 }
 
-pub async fn are_shared(sessions: Vec<ThreadSession>, stopping: Cancel) -> bool {
+pub async fn are_shared(
+    sessions: Vec<ThreadSession>,
+    tools: Vec<HistoryTool>,
+    stopping: Cancel,
+) -> bool {
     let Ok(folders) = private_folders::load() else {
         return false;
     };
@@ -476,15 +484,17 @@ pub async fn are_shared(sessions: Vec<ThreadSession>, stopping: Cancel) -> bool 
         return true;
     }
 
-    let tools: HashSet<HistoryTool> = sessions.iter().map(|named| named.tool).collect();
-    let tools = Vec::from_iter(tools);
-    let Ok((known, files)) =
+    if !sessions.iter().all(|named| tools.contains(&named.tool)) {
+        return false;
+    }
+
+    let Ok((known, listing)) =
         in_background(move || PrivateSessions::load().map(|known| (known, sources::list(&tools))))
             .await
     else {
         return false;
     };
-    let (known, visited) = visit(known, files, stopping).await;
+    let (known, visited) = visit(known, listing, stopping).await;
     let boundaries = folders.boundaries().await;
 
     visited.is_ok()

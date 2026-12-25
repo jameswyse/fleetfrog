@@ -245,7 +245,12 @@ async fn follow(
         reported_absent = false;
 
         if let Some(T3ThreadAnswer::Read { thread, .. }) = &answer
-            && !(are_shared(std::mem::take(&mut named), stop.clone()).await
+            && !(are_shared(
+                std::mem::take(&mut named),
+                permitted_tools(collected_tools),
+                stop.clone(),
+            )
+            .await
                 && !permitted_tools(collected_tools).is_empty())
         {
             answer = Some(T3ThreadAnswer::Failed {

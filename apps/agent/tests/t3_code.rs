@@ -5,7 +5,7 @@ use std::fs;
 use std::time::Duration;
 
 use serde_json::{Value, json};
-use support::{World, key};
+use support::World;
 
 fn read(thread: &str, sessions: &[&str]) -> Value {
     let sessions: Vec<_> = sessions
@@ -102,6 +102,20 @@ async fn a_thread_is_named_only_when_none_of_its_sessions_is_private() {
         ),
         20,
     );
+
+    let folder = world.path(".local/share/opencode");
+
+    fs::create_dir_all(&folder).unwrap();
+
+    let database = rusqlite::Connection::open(folder.join("opencode.db")).unwrap();
+
+    database
+        .execute_batch(
+            &include_str!("fixtures/activity/opencode.sql")
+                .replace("/home/orchard/orchard-app", &elsewhere),
+        )
+        .unwrap();
+    world.collect(&["codex", "claude-code", "opencode"]);
     world.program(
         "t3",
         r#"#!/bin/sh
@@ -119,10 +133,11 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
     assert!(denied.success());
     world.start();
     world
-        .until_collected(&[
-            key("codex", PUBLIC, None),
-            key("claude-code", DISABLED, None),
-        ])
+        .until("every shared session is collected", |state| {
+            ["codex", "claude-code", "opencode"]
+                .iter()
+                .all(|tool| state.stored.keys().any(|key| key.starts_with(tool)))
+        })
         .await;
     world.stop().await;
     world.write(
@@ -130,7 +145,24 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
         claude(DISABLED, &private),
         20,
     );
-    world.collect(&["codex"]);
+    database
+        .execute_batch("alter table session_v2 rename to session_v3")
+        .unwrap();
+
+    let unreadable = world
+        .state()
+        .stored
+        .keys()
+        .find_map(|key| {
+            Some(
+                key.strip_prefix("opencode/")?
+                    .trim_end_matches('/')
+                    .to_owned(),
+            )
+        })
+        .unwrap();
+
+    world.collect(&["codex", "opencode"]);
     {
         let mut state = world.state();
         state.configuration["readsT3Threads"] = true.into();
@@ -139,6 +171,7 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
             read("both", &[PUBLIC, PRIVATE]),
             read("unknown", &[PUBLIC, UNKNOWN]),
             read("unnamed", &[]),
+            json!({"_tag":"Read","thread":"unreadable","sessions":[{"tool":"opencode","session":unreadable}]}),
             json!({"_tag":"Read","thread":"disabled","sessions":[
                 {"tool":"codex","session":PUBLIC},{"tool":"claude-code","session":DISABLED}]}),
             read("deleted", &[PRIVATE]),
