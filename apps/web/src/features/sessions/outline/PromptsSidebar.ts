@@ -19,7 +19,7 @@ import { dayName } from "../sessionDates.ts";
 import { originOf } from "../sessionOrigin.ts";
 import { ReadOutline, ReadPromptTotals, Today } from "../sessionQueries.ts";
 import { instant } from "../sessionsView.ts";
-import { shownView, viewOf, wholeSession } from "../SessionViewSwitch.ts";
+import { isTimed, shownView, viewOf, wholeSession } from "../SessionViewSwitch.ts";
 import { addSpending, describePromptTotal } from "../timeline/timelineLabels.ts";
 import { isOwn, listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
 import { PromptSteps } from "./PromptSteps.ts";
@@ -146,9 +146,7 @@ export const PromptsSidebar = Html.component({
     totals: {
       query: ReadPromptTotals,
       args: ({ props: { owner, purges, route } }) =>
-        viewOf(route) === "conversation"
-          ? undefined
-          : { owner, purges, session: route.params.session },
+        isTimed(viewOf(route)) ? { owner, purges, session: route.params.session } : undefined,
     },
   },
 })
@@ -190,7 +188,7 @@ export const PromptsSidebar = Html.component({
       const day = loadedValue(h.queries.day);
       const totals = loadedValue(h.queries.totals);
       const shown = shownView(route, outline?.session.started ?? 0);
-      const timed = shown !== "conversation";
+      const timed = isTimed(shown);
       const within = originOf(route.search);
       const prompts = outline === null ? [] : listPrompts(outline, totals);
       const days = promptDays(prompts, day?.zone ?? null);

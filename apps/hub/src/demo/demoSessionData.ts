@@ -572,6 +572,38 @@ export const demoSessions: ReadonlyArray<DemoSession> = [
     },
   },
   {
+    repository: "lilypad-api",
+    machine: "devbox",
+    agent: "sonnet",
+    hoursAgo: 4.6 * day,
+    minutes: 18,
+    turns: [
+      {
+        prompt: "Sign our webhooks, so customers can check that a delivery came from us.",
+        steps: [
+          {
+            name: "Edit",
+            input: {
+              file_path: "src/webhooks/deliver.ts",
+              old_string: "const response = await post(delivery);",
+              new_string:
+                "const signature = sign(delivery.payload, endpoint.secret);\nconst response = await post(delivery, { signature });",
+            },
+            output: "Updated src/webhooks/deliver.ts.",
+            weight: 0.3,
+          },
+          {
+            command: "pnpm test src/webhooks",
+            output: " ✓ src/webhooks/backoff.test.ts (4)\n ✓ src/webhooks/deliver.test.ts (5)",
+            weight: 14,
+          },
+        ],
+        reply:
+          "Each delivery now carries a `Lilypad-Signature` header, made from the payload and the endpoint's own secret.",
+      },
+    ],
+  },
+  {
     repository: "lilypad-web",
     machine: "macbook",
     agent: "sonnet",

@@ -10,6 +10,7 @@ import {
 import { Count } from "../domain/count.ts";
 import {
   ConversationPage,
+  EditedFiles,
   EventBody,
   HistoryRead,
   PromptSteps,
@@ -70,7 +71,7 @@ import {
 } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
-  RecordInput,
+  DashboardRecordInput,
   RecordReceipt,
   RecordTarget,
 } from "../projects/projectRecord.ts";
@@ -171,7 +172,7 @@ const grantError = Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable
 export const ProjectRpcs = RpcGroup.make(
   Rpc.make("Guide", { payload: {}, success: Schema.String }),
   Rpc.make("Record", {
-    payload: RecordInput.fields,
+    payload: DashboardRecordInput.fields,
     success: RecordReceipt,
     error: Schema.Union([Conflict, LibraryVersionMissing, ProjectsUnavailable]),
   }).annotate(Changes, ["saves"]),
@@ -324,6 +325,10 @@ export const HistoryRpcs = RpcGroup.make(
   Rpc.make("Outline", {
     payload: HistoryRead.Outline,
     success: SessionOutline,
+  }),
+  Rpc.make("EditedFiles", {
+    payload: HistoryRead.EditedFiles,
+    success: EditedFiles,
   }),
   Rpc.make("Conversation", {
     payload: HistoryRead.Conversation,

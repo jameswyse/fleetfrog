@@ -59,6 +59,7 @@ const recordings = Effect.gen(function* () {
       tool = claude.tool,
       after = position,
       target = pieces.length,
+      startedIn = origin.folder,
     }: {
       native?: string;
       from?: Recorded | null;
@@ -66,6 +67,7 @@ const recordings = Effect.gen(function* () {
       tool?: "claude-code" | "codex";
       after?: HistoryPosition;
       target?: number;
+      startedIn?: string | null;
     } = {},
   ) {
     const session = parent ? parent.native : native;
@@ -79,7 +81,12 @@ const recordings = Effect.gen(function* () {
       position: after,
       target,
       pieces,
-      origin: { ...origin, forkedFrom: from && from.native, parent: parent && parent.native },
+      origin: {
+        ...origin,
+        folder: startedIn,
+        forkedFrom: from && from.native,
+        parent: parent && parent.native,
+      },
     });
 
     return {
@@ -385,6 +392,145 @@ test(
       assert.match((yield* client("Sessions", { ...search, startedBy: starter.id })).sessions, [
         { session: newer.id, match: { ordinal: 9 } },
       ]);
+    }),
+  ),
+);
+
+test(
+  "a conversation is found once by a file it edited, in the latest copy that recorded the edit",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, history, machineId, claude, record, older, newer, latest } =
+        yield* interrupted;
+
+      const { client } = reader;
+      const helper = yield* record([start], { parent: older, native: "helper" });
+
+      const edit = Effect.fnUntraced(function* (
+        { native, position }: Pick<typeof older, "native" | "position">,
+        path: string,
+        subagent: typeof SubagentId.Type | null = null,
+      ) {
+        const saved = yield* history.activity(machineId, {
+          ...claude,
+          session: native,
+          subagent,
+          transcript: position,
+          rows: [
+            {
+              kind: "tool",
+              key: "edit",
+              at: time(5),
+              event: 0,
+              outcome: "ok",
+              files: [{ path: `${folder}/${path}`, added: 1, removed: 0 }],
+            },
+          ],
+        });
+
+        assert.equal(saved._tag, "Position");
+      });
+
+      const found = client("Sessions", { edited: "nest.ts" });
+      yield* edit(older, "src/nest.ts");
+      yield* edit(newer, "src/nest.ts");
+      yield* edit({ ...helper, native: older.native }, "src/egg.ts", SubagentId.make("helper"));
+
+      assert.deepEqual(
+        (yield* found).sessions.map((one) => [one.session, one.latest]),
+        [[newer.id, latest.id]],
+      );
+      assert.match(yield* client("SessionCounts", { edited: "nest.ts" }), [{ sessions: 1 }]);
+
+      const asked = { edited: "nest.ts", text: "Question 1" };
+
+      assert.deepEqual(
+        (yield* client("Sessions", asked)).sessions.map((one) => one.session),
+        [newer.id],
+      );
+      assert.match(yield* client("SessionCounts", asked), [{ sessions: 1 }]);
+
+      assert.match((yield* client("EditedFiles", { session: latest.id })).files, [
+        { path: `${folder}/src/egg.ts`, last: { session: helper.id } },
+      ]);
+
+      yield* edit(latest, "src/nest.ts");
+
+      assert.deepEqual(
+        (yield* found).sessions.map((one) => one.session),
+        [latest.id],
+      );
+      assert.match(yield* client("SessionCounts", { edited: "nest.ts" }), [{ sessions: 1 }]);
+    }),
+  ),
+);
+
+test(
+  "a conversation that moved to another folder is found in each folder it ran in",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, database } = yield* recordings;
+      const { client } = reader;
+      const first = yield* record(turns(2), { startedIn: "/srv/orchard" });
+
+      const second = yield* record(turns(3), { from: first, startedIn: "/srv/orchard-two" });
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set title='Drain the pond'`,
+      ).pipe(Effect.provide(database));
+
+      for (const [startedIn, { id }] of [
+        ["/srv/orchard", first],
+        ["/srv/orchard-two", second],
+        ["/srv", second],
+      ] as const) {
+        for (const search of [{}, { text: "Question 1" }, { text: "Drain the pond" }]) {
+          const asked = { ...search, folder: startedIn };
+
+          assert.deepEqual(
+            (yield* client("Sessions", asked)).sessions.map((one) => one.session),
+            [id],
+          );
+          assert.match(yield* client("SessionCounts", asked), [{ sessions: 1 }]);
+        }
+      }
+    }),
+  ),
+);
+
+test(
+  "a folder's sessions sit once beneath the copies of their starter that ran there",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, upload, copyFinder, markStartedBy } = yield* recordings;
+      const { client } = reader;
+      const here = { startedIn: "/srv/orchard" };
+      const away = { startedIn: "/srv/pond" };
+      const first = yield* record(turns(2), here);
+      const second = yield* record(turns(3), { ...here, from: first });
+      yield* record(turns(4), { ...away, from: second });
+
+      const task = (count: number) => [
+        start,
+        prompt("Prune the pear tree"),
+        ...Array.range(1, count).map((step) => reply(step, `Pruned ${step}`)),
+      ];
+
+      const child = yield* upload(task(2), here);
+      yield* markStartedBy(first, [child]);
+      const moved = yield* upload(task(3), { ...away, from: child });
+      yield* markStartedBy(first, [moved]);
+      yield* copyFinder.findCopies;
+
+      const asked = { folder: "/srv/orchard" };
+
+      assert.match((yield* client("Sessions", { ...asked, startedBy: null })).sessions, [
+        { session: second.id, started: 1 },
+      ]);
+      assert.match((yield* client("Sessions", { ...asked, startedBy: second.id })).sessions, [
+        { session: child.id },
+      ]);
+      assert.match(yield* client("SessionCounts", asked), [{ sessions: 2 }]);
     }),
   ),
 );
@@ -731,6 +877,7 @@ test(
         [older.id, newer.id].toSorted(),
       );
       assert(rows.every((row) => row.latest === null && row.conversation === row.session));
+      assert.equal((yield* client("Sessions", { folder })).sessions.length, 2);
 
       for (const copy of [older, newer]) {
         assert.match(yield* client("Outline", { session: copy.id }), {

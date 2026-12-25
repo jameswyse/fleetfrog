@@ -32,10 +32,44 @@ export function isEarlierCopy(sql: Sql, reader: HistoryReader, session: string) 
   return sql`(${sql(session)}.copy_of is not null and ${latestCopy(sql, reader, session)} is not null)`;
 }
 
+export function hasLaterCopy(
+  sql: Sql,
+  reader: HistoryReader,
+  session: string,
+  fits: (copy: string) => Statement.Fragment,
+) {
+  const position = (copy: string) =>
+    sql`(coalesce(${sql(copy)}.active_at,'-infinity'),${sql(copy)}.session)`;
+
+  return sql`(${sql(session)}.copy_of is not null and exists(
+    select 1 from (
+      select copy.* from (select ${latestCopy(sql, reader, session)} as session) latest
+      join retained_history_sessions copy
+        on (copy.session=latest.session or copy.copy_of=latest.session
+          and ${position("copy")}>${position(session)})
+      offset 0
+    ) later where ${readableBy(sql, reader, "later")} and ${fits("later")}
+  ))`;
+}
+
+function shownAs(sql: Sql, reader: HistoryReader, session: string) {
+  return sql`coalesce(${latestCopy(sql, reader, session)},${sql(session)}.session)`;
+}
+
+export function sharesConversation(
+  sql: Sql,
+  reader: HistoryReader,
+  { member, session }: { readonly member: string; readonly session: string },
+) {
+  const latest = shownAs(sql, reader, session);
+
+  return sql`(${sql(member)}.session=${latest} or ${sql(member)}.copy_of=${latest})`;
+}
+
 export function conversationSessions(sql: Sql, reader: HistoryReader, session: string) {
   return sql`array(
     select member.session
-    from (select coalesce(${latestCopy(sql, reader, session)},${sql(session)}.session) as latest) shown
+    from (select ${shownAs(sql, reader, session)} as latest) shown
     join retained_history_sessions member
       on member.session=shown.latest or member.copy_of=shown.latest
     where ${readableBy(sql, reader, "member")}
@@ -59,6 +93,15 @@ export function inNoLaterCopy(sql: Sql, reader: HistoryReader) {
     select 1 from retained_history_sessions other cross join history_events f
     where ${isLaterCopy(sql, reader)} and ${comparedKind(sql, "f")}=${comparedKind(sql, "e")} and f.body=e.body
   )`;
+}
+
+export function copyMatches(sql: Sql, copy: string, text: string, said: Said) {
+  const titled = said.titles ? sql`or ${hasPhrase(sql, sql`${sql(copy)}.title`, text)}` : sql``;
+
+  return sql`(exists(select 1 from history_events f
+    where f.owner=${sql(copy)}.owner and f.session=${sql(copy)}.session
+      and ${inSessions(sql, sql`array[${sql(copy)}.session]`, text, "f")}
+      and ${containsText(sql, text, "f")} and ${said.events("f")}) ${titled})`;
 }
 
 export function noLaterCopyMatches(
