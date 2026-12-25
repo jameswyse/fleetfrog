@@ -159,7 +159,7 @@ export const AppShell = Html.component({
                         )
                         .children(
                           CommandPalette(h, {
-                            key: "search",
+                            key: `search:${user?.id ?? "open"}`,
                             props: {
                               route,
                               owner: user?.id ?? null,
