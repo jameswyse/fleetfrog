@@ -12,6 +12,8 @@ import type { FleetMachine, FleetParts, GroupedCheckouts } from "./buildFleet.ts
 const { hubVersion, newerVersion, failedBackup, rejectedGithubOwners, groups, polling, cleanup } =
   Fleet.fields;
 
+export const fleetViewHeader = "x-fleetfrog-view";
+
 const MachineChange = Schema.Struct({
   machine: Machine,
   changedCheckouts: Schema.Array(Checkout),

@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Html } from "effect/ui/html";
 
-import { fleetQuery } from "#/rpc/fleetQuery.ts";
+import { repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
 
@@ -14,7 +14,12 @@ export const TrashPage = Html.component({
   props: Schema.Struct({ owner: Schema.NullOr(Schema.String), admin: Schema.Boolean }),
   model: Schema.Null,
   message: Schema.Never,
-  queries: { fleet: fleetQuery },
+  queries: {
+    fleet: {
+      ...repositoryQuery,
+      args: ({ props: { admin } }) => (admin ? repositoryQuery.args() : undefined),
+    },
+  },
 }).make({
   init: () => null,
   update: () => null,

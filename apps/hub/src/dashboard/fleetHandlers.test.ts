@@ -268,6 +268,21 @@ test(
       });
 
       yield* reportAll("first");
+
+      for (const viewer of [user, admin]) {
+        const overview = yield* client
+          .WatchFleet(undefined, { headers: { ...viewer.headers, "x-fleetfrog-view": "overview" } })
+          .pipe(fleetsFrom, Stream.runHead, Effect.flatMap(Effect.fromOption));
+
+        assert.deepEqual(overview.repositories, []);
+        assert.deepEqual(overview.archive, []);
+        assert.deepEqual(
+          overview.machines.map((machine) => machine.repositoryTotals),
+          [{ total: 1, cloned: 1, problems: 1, uncommitted: 0, toPush: 0, toPull: 0 }],
+        );
+        assert.equal(overview.machines[0]?.trash.length, viewer === admin ? 1 : 0);
+      }
+
       const userSees = yield* watch(user);
       const adminSees = yield* watch(admin);
 

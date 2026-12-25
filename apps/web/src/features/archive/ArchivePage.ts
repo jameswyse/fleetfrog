@@ -6,7 +6,8 @@ import { ToastProvider } from "effect/ui/kit";
 import { Archive } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
+import { repositoryQuery } from "#/rpc/fleetQuery.ts";
+import { LiveRuns } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
@@ -156,7 +157,7 @@ export const ArchivePage = Html.component({
   model: Schema.Null,
   message: Schema.Never,
   queries: {
-    hub: { query: LiveFleet, args: () => ({}) },
+    hub: repositoryQuery,
     runs: { query: LiveRuns, args: () => ({}) },
   },
 }).make({

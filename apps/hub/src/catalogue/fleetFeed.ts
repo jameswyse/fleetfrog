@@ -14,6 +14,7 @@ import { compareVersions } from "@fleetfrog/protocol/domain/agentUpdate";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { fleetChanges } from "@fleetfrog/protocol/domain/fleetChange";
 import { repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
+import { machineRepositoryTotals } from "@fleetfrog/protocol/domain/repositoryTotals";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { AgentUpdates } from "../agents/agentUpdates.ts";
@@ -38,13 +39,32 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 const noCheckouts: ReadonlyMap<string, Checkout> = new Map();
 
+function fleetOverview(parts: FleetParts): FleetParts {
+  return {
+    ...parts,
+    pullRequests: new Map(),
+    machines: new Map(
+      [...parts.machines].map(([id, { machine, checkouts }]) => [
+        id,
+        {
+          machine: { ...machine, repositoryTotals: machineRepositoryTotals(checkouts.values()) },
+          checkouts: noCheckouts,
+        },
+      ]),
+    ),
+  };
+}
+
 export class FleetFeed extends Context.Service<
   FleetFeed,
   {
     readonly invalidate: Effect.Effect<void>;
     readonly current: (role: Role) => Effect.Effect<Fleet, StorageError>;
     readonly watch: (role: Role) => Stream.Stream<Fleet, StorageError>;
-    readonly changesFor: (role: Role) => Stream.Stream<FleetChange, StorageError>;
+    readonly changesFor: (
+      role: Role,
+      view: "overview" | "full",
+    ) => Stream.Stream<FleetChange, StorageError>;
   }
 >()("fleetfrog/FleetFeed") {
   static readonly layer = Layer.effect(this)(
@@ -123,7 +143,11 @@ export class FleetFeed extends Context.Service<
         };
 
         return {
-          parts: partsFor,
+          full: partsFor,
+          overview: {
+            admin: yield* Effect.cached(Effect.map(partsFor.admin, fleetOverview)),
+            user: yield* Effect.cached(Effect.map(partsFor.user, fleetOverview)),
+          },
           fleet: {
             admin: yield* Effect.cached(Effect.map(partsFor.admin, (seen) => buildFleet(seen))),
             user: yield* Effect.cached(Effect.map(partsFor.user, (seen) => buildFleet(seen))),
@@ -180,9 +204,9 @@ export class FleetFeed extends Context.Service<
         invalidate,
         current: (role) => Effect.flatMap(latest, ({ fleet }) => fleet[role]),
         watch: (role) => Stream.mapEffect(states, ({ fleet }) => fleet[role]),
-        changesFor: (role) =>
+        changesFor: (role, view) =>
           states.pipe(
-            Stream.mapEffect(({ parts }) => parts[role]),
+            Stream.mapEffect((state) => state[view][role]),
             fleetChanges,
             Stream.withSpan("FleetFeed.changesFor"),
           ),
