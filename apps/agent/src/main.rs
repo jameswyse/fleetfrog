@@ -39,6 +39,8 @@ mod scan_pace;
 mod scanner;
 mod service;
 mod silent_drives;
+#[cfg(target_os = "macos")]
+mod startup_volume;
 mod store;
 mod t3_code;
 #[cfg(test)]

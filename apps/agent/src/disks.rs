@@ -4,9 +4,10 @@ use std::process::{Command, Stdio};
 use futures_util::future::join_all;
 
 use crate::paths;
-use crate::process::run_tool;
 use crate::protocol::Disk;
 use crate::silent_drives::ask;
+#[cfg(target_os = "macos")]
+use crate::startup_volume::read_startup_volume;
 
 const ZFS_POOLS: &str = "/proc/spl/kstat/zfs";
 const SYSTEM_TOOLS: &str = "/usr/local/sbin:/usr/sbin:/sbin";
@@ -251,58 +252,15 @@ fn disk(name: String, space: Space, holds_home: bool) -> Disk {
     }
 }
 
-const STARTUP_VOLUME_SCRIPT: &str = "ObjC.import(\"Foundation\");
-function run(argv) {
-  const url = $.NSURL.fileURLWithPath(argv[0]);
-  const read = (key) => {
-    const value = Ref();
-    url.getResourceValueForKeyError(value, key, null);
-    return ObjC.unwrap(value[0]);
-  };
-  return read($.NSURLVolumeAvailableCapacityForImportantUsageKey) + \"\\n\" + read($.NSURLVolumeNameKey);
-}";
-
 #[derive(Debug, Default, PartialEq, Eq)]
-struct StartupVolume {
-    name: Option<String>,
-    capacity_after_purging: Option<u64>,
+pub struct StartupVolume {
+    pub name: Option<String>,
+    pub capacity_after_purging: Option<u64>,
 }
 
-fn parse_startup_volume(output: &str) -> StartupVolume {
-    let mut lines = output.lines();
-
-    StartupVolume {
-        capacity_after_purging: lines.next().and_then(|capacity| capacity.parse().ok()),
-        name: lines
-            .next()
-            .filter(|name| !matches!(*name, "" | "undefined"))
-            .map(str::to_string),
-    }
-}
-
-async fn read_startup_disk() -> Vec<Disk> {
-    let home = paths::home();
-    let Some(space) = space_at(&home) else {
-        return Vec::new();
-    };
-    let volume = run_tool(
-        "osascript",
-        &home,
-        &["-l", "JavaScript", "-e", STARTUP_VOLUME_SCRIPT, &home],
-    )
-    .await
-    .map(|output| parse_startup_volume(&output))
-    .unwrap_or_default();
-
-    vec![Disk {
-        name: volume.name.unwrap_or_else(|| "Startup disk".into()),
-        holds_home: true,
-        total_bytes: space.total_bytes,
-        free_bytes: space.free_bytes,
-        purgeable_bytes: volume
-            .capacity_after_purging
-            .map_or(0, |available| available.saturating_sub(space.free_bytes)),
-    }]
+#[cfg(not(target_os = "macos"))]
+fn read_startup_volume(_home: &str) -> StartupVolume {
+    StartupVolume::default()
 }
 
 async fn ask_space(source: &str, folder: &str) -> Option<Space> {
@@ -372,6 +330,31 @@ async fn read_linux_disks() -> Vec<Disk> {
 
     disks.sort_by(|a, b| (!a.holds_home, &a.name).cmp(&(!b.holds_home, &b.name)));
     disks
+}
+
+async fn read_startup_disk() -> Vec<Disk> {
+    let home = paths::home();
+    let volume_folder = home.clone();
+    let (space, volume) = tokio::join!(
+        ask_space("startup disk", &home),
+        ask("startup volume", move || read_startup_volume(
+            &volume_folder
+        )),
+    );
+    let volume = volume.unwrap_or_default();
+
+    space
+        .map(|space| Disk {
+            name: volume.name.unwrap_or_else(|| "Startup disk".into()),
+            holds_home: true,
+            total_bytes: space.total_bytes,
+            free_bytes: space.free_bytes,
+            purgeable_bytes: volume
+                .capacity_after_purging
+                .map_or(0, |available| available.saturating_sub(space.free_bytes)),
+        })
+        .into_iter()
+        .collect()
 }
 
 pub async fn read_disks() -> Vec<Disk> {
@@ -500,20 +483,5 @@ mod tests {
         assert!(only_boots("bpool", &mounts));
         assert!(!only_boots("rpool", &mounts));
         assert!(!only_boots("crates", &mounts));
-    }
-
-    #[test]
-    fn reads_the_startup_volumes_name_and_the_capacity_macos_frees_for_important_use() {
-        assert_eq!(
-            parse_startup_volume("48079333913\nOrchard HD\n"),
-            StartupVolume {
-                name: Some("Orchard HD".into()),
-                capacity_after_purging: Some(48_079_333_913)
-            }
-        );
-        assert_eq!(
-            parse_startup_volume("undefined\nundefined\n"),
-            StartupVolume::default()
-        );
     }
 }

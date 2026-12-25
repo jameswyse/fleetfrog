@@ -20,7 +20,7 @@ const decodeSaved = Schema.decodeEffect(
       receipt: Schema.Struct({
         item: Schema.String,
         save: Schema.String,
-        status: Schema.Literal("SavingToLibrary"),
+        status: Schema.Literal("SavedToLibrary"),
       }),
       version: Schema.Int,
       link: Schema.String,
@@ -68,7 +68,7 @@ const decodeDownloads = Schema.decodeUnknownEffect(
 );
 
 const clients = Effect.gen(function* () {
-  const { signIn, grant, libraryDirectory, url } = yield* installation;
+  const { signIn, grant, libraryDirectory, url, sql } = yield* installation;
   const cookie = yield* signIn("owner");
   const owner = yield* makeClient({ url, headers: { cookie } });
   const { env, client } = yield* grant(cookie, "edit");
@@ -89,7 +89,7 @@ const clients = Effect.gen(function* () {
       { includeStderr: true },
     );
 
-  return { env, client, owner, cli, refusal, fs, folder, libraryDirectory };
+  return { env, client, owner, cli, refusal, fs, folder, libraryDirectory, sql };
 });
 
 const lidFolder = Effect.gen(function* () {
@@ -243,6 +243,30 @@ test(
       assert.contains(refusals[2], "LocalFolderLinked");
       assert.deepEqual(yield* fs.readDirectory(elsewhere), []);
       assert.deepEqual(yield* fs.readDirectory(linked), ["photos"]);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a download refuses an item that would leave a Git folder behind",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { refusal, fs, folder, saved, sql, env } = yield* lidFolder;
+      const { item } = (yield* saved).receipt;
+      const copy = path.join(folder, "copy");
+      yield* sql`update library_files set path='.git/config' where path='notes.md'`;
+
+      assert.contains(
+        yield* refusal("library-download", "--item", item, "--to", copy),
+        "LocalGitFolderRefused",
+      );
+      assert.equal(yield* fs.exists(copy), false);
+
+      const mcp = yield* connect(env);
+      const tool = (yield* mcp.listTools()).find(({ name }) => name === "library-download");
+      assert(tool);
+      const answer = yield* mcp.callTool({ tool, arguments: { item } });
+      assert.contains(JSON.stringify(answer), "LocalGitFolderRefused");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

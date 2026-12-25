@@ -323,6 +323,10 @@ test(
         ["🌏".repeat(8192), "x".repeat(8192), "end", ""],
       );
       assert.match(windows[0], { kind: "assistant", length: 16_387 });
+      assert.equal(
+        (yield* client("Event", { session, ordinal: 1, offset: 0, size: 20_000 })).body,
+        body,
+      );
       assert.match(yield* client("Event", { session, ordinal: 2, offset: 0 }), {
         kind: "usage",
         body: "",
