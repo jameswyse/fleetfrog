@@ -2,7 +2,15 @@ import { Schema } from "effect";
 
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-export type Brand = "anthropic" | "openai" | "deepseek" | "xai" | "pi" | "opencode" | "kimi" | "google";
+export type Brand =
+  | "anthropic"
+  | "openai"
+  | "deepseek"
+  | "xai"
+  | "pi"
+  | "opencode"
+  | "kimi"
+  | "google";
 
 export const agentBrands = {
   "claude-code": "anthropic",

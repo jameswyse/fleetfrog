@@ -241,18 +241,22 @@ impl Usage {
         })
     }
 
-    fn is_same_reply(&self, other: &Self) -> bool {
-        let ids = self.id.as_ref().zip(other.id.as_ref());
+    fn agrees_on_model(&self, other: &Self) -> bool {
         let models = self.model.zip(other.model);
 
-        ids.is_none_or(|(id, other)| id == other)
-            && models.is_none_or(|(model, other)| model == other)
+        models.is_none_or(|(model, other)| model == other)
+    }
+
+    fn is_same_reply(&self, other: &Self) -> bool {
+        let ids = self.id.as_ref().zip(other.id.as_ref());
+
+        ids.is_none_or(|(id, other)| id == other) && self.agrees_on_model(other)
     }
 
     fn repeats(&self, other: &Self) -> bool {
         match (&self.id, &other.id) {
             (Some(id), Some(other)) => id == other,
-            _ => (self.model, self.counts) == (other.model, other.counts),
+            _ => self.counts == other.counts && self.agrees_on_model(other),
         }
     }
 

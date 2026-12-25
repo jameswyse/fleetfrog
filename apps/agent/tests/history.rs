@@ -2531,6 +2531,15 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
     let step_model = protobuf_text(24, &protobuf_text(12, b"gemini-3.1-pro-low"));
     let mirrored = retried(&unnamed(7), &[&unnamed(7), &unnamed(7)]);
     let fuller_unnamed = [step_model.clone(), protobuf_text(9, &unnamed(8))].concat();
+    let unnamed_attempt = |output: u8| vec![2 << 3, output, 3 << 3, output];
+    let unnamed_sum = retried(
+        &unnamed_attempt(30),
+        &[
+            &unnamed_attempt(10),
+            &[vec![1 << 3, 2], unnamed_attempt(20)].concat(),
+        ],
+    );
+    let counted_in_unnamed_sum = protobuf_text(28, &antigravity_retry(&unnamed_attempt(20)));
     let step = [
         step_model.clone(),
         protobuf_text(9, &antigravity_usage("step", &[9])),
@@ -2558,6 +2567,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         (9, fuller),
         (13, fuller_unnamed),
         (15, step_model),
+        (17, counted_in_unnamed_sum),
     ] {
         db.execute(
             "insert into steps values(?1,?2)",
@@ -2583,6 +2593,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
             antigravity_generation_of(13, &protobuf_text(4, &unnamed(6))),
         ),
         (9, antigravity_generation(15, "counts only", 5)),
+        (13, antigravity_generation_of(17, &unnamed_sum)),
         (10, without_a_step("Claude Opus 4.6")),
         (11, without_a_step("Gemini 3.1 Pro")),
         (12, without_a_step("Gemini 3.1 Pro")),
@@ -2594,7 +2605,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         .unwrap();
     }
     let path = antigravity_log(FIXTURE_ID);
-    let rest: String = (0..8)
+    let rest: String = (0..9)
         .flat_map(|turn| {
             [
                 antigravity_prompt(turn * 2, "Count."),
@@ -2617,7 +2628,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         .until("every reply is stored", |state| {
             let stored = &state.stored[&id];
 
-            stored.is_complete() && bodies(&stored.events()).len() == 17
+            stored.is_complete() && bodies(&stored.events()).len() == 19
         })
         .await;
 
@@ -2649,7 +2660,9 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
             [3, null],
             [3, "gemini-3.8-flash"],
             [8, "gemini-3.1-pro"],
-            [5, "gemini-3.1-pro"]
+            [5, "gemini-3.1-pro"],
+            [20, null],
+            [10, null]
         ])
     );
     assert_eq!(keys.len(), counted.len());
