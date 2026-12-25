@@ -68,7 +68,7 @@ const commands = operations.map(({ name, newIds, description, schema, run }) => 
     }
 
     if (key === "sha256") {
-      return Flag.File("file").pipe(
+      return Flag.String("file").pipe(
         Flag.withDefault(undefined),
         Flag.withDescription("A file on this computer, to find by its checksum."),
       );

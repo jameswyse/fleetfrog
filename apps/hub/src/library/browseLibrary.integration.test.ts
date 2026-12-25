@@ -534,6 +534,7 @@ test(
         { text: "mm of clearance" },
         { text: "pond" },
         { kinds: ["model"] },
+        { sha256: sha256("solid") },
       ] as const) {
         assert.deepEqual(yield* find(filter), both);
       }
@@ -545,6 +546,7 @@ test(
       assert.deepEqual(yield* find({ text: "cover.pdf" }), []);
       assert.deepEqual(yield* find({ text: "even better" }), []);
       assert.deepEqual(yield* find({ kinds: ["document"] }), []);
+      assert.deepEqual(yield* find({ sha256: sha256("cover") }), []);
 
       const jams = yield* record("The plug jams", 2);
       yield* confirm(jams.recordId);
