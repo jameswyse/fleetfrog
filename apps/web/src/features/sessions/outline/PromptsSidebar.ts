@@ -1,7 +1,7 @@
 import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { ArrowLeft, ChevronDown, ChevronRight, ChevronUp } from "lucide";
+import { ArrowDown, ArrowLeft, ArrowUp, ChevronDown, ChevronRight } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -368,7 +368,7 @@ export const PromptsSidebar = Html.component({
           );
       };
 
-      const step = (label: string, prompt: ListedPrompt | undefined, icon: typeof ChevronUp) => {
+      const step = (label: string, prompt: ListedPrompt | undefined, icon: typeof ArrowUp) => {
         const button = h.button
           .key(label)
           .attrs({
@@ -410,12 +410,12 @@ export const PromptsSidebar = Html.component({
             step(
               "Your previous prompt",
               own.findLast(({ ordinal }) => current !== null && ordinal < current),
-              ChevronUp,
+              ArrowUp,
             ),
             step(
               "Your next prompt",
               own.find(({ ordinal }) => current === null || ordinal > current),
-              ChevronDown,
+              ArrowDown,
             ),
           ],
           h.button
