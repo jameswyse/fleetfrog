@@ -1,8 +1,8 @@
-import { Schema } from "effect";
+import { Array as Arr, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Head, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { ArrowLeft, ChevronLeft, ChevronRight, Download, Plus } from "lucide";
+import { ArrowLeft, ChevronLeft, ChevronRight, Download, Pencil, Plus } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
@@ -12,7 +12,9 @@ import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, paneLoadingMark } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 import {
+  libraryFileAddress,
   LibraryPreview,
   LibraryTarget,
   type LibraryItem,
@@ -23,7 +25,7 @@ import { openedFrom } from "../projects/openedFrom.ts";
 import { libraryTab } from "../projects/OpenProjectList.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
-import { loadedPlaces, noPlaces } from "../sessions/sessionList.ts";
+import { loadedPlaces } from "../sessions/sessionList.ts";
 import { SearchText, Today } from "../sessions/sessionQueries.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
@@ -46,6 +48,8 @@ import { kindLabel, saverName } from "./libraryLabels.ts";
 import { isGrouped, listArgs, withinProject } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
 import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
+import { addressIn } from "./preview/fileVersions.ts";
+import { previewNotice } from "./preview/previewNotice.ts";
 import { SaveItemPicture } from "./SaveItemPicture.ts";
 import { ChangeItem, ChangeOutcome } from "./trash/ChangeItem.ts";
 import { DeleteItem } from "./trash/DeleteItem.ts";
@@ -57,6 +61,10 @@ import type { ClientError } from "#/rpc/OwnerClient.ts";
 
 import type { OpenedFrom } from "../projects/openedFrom.ts";
 
+const LazyTextEditor = Component.lazy("TextEditor", () =>
+  import("./editing/TextEditor.ts").then((module) => module.TextEditor),
+);
+
 const ItemRoute = AppRoute.subset(["LibraryItem", "LibraryVersion"]);
 type ItemRoute = typeof ItemRoute.Type;
 
@@ -64,6 +72,9 @@ const Message = UiSchema.TaggedEnum({
   Opened: {},
   ChoseFile: { path: Schema.String },
   Pictured: { item: LibraryPreview },
+  Edited: { path: Schema.String },
+  SavedText: { version: Schema.Int },
+  ClosedEditor: {},
   Retried: {},
   Deleted: { target: LibraryTarget },
   RequestedRestore: { target: LibraryTarget },
@@ -208,6 +219,9 @@ export const LibraryItemPage = Html.component({
     problem: Schema.NullOr(Schema.String),
     adding: Schema.NullOr(Saving.cases.Version),
     unfolded: Schema.Array(Schema.Int),
+    editing: Schema.NullOr(
+      Schema.Struct({ path: Schema.String, saved: Schema.NullOr(Schema.Int) }),
+    ),
   }),
   message: Message,
   queries: {
@@ -243,11 +257,26 @@ export const LibraryItemPage = Html.component({
   },
 })
   .make({
-    init: () => ({ opened: false, deleted: null, problem: null, adding: null, unfolded: [] }),
+    init: () => ({
+      opened: false,
+      deleted: null,
+      problem: null,
+      adding: null,
+      unfolded: [],
+      editing: null,
+    }),
     onPropsChange: ({ route }, previous) =>
       route.params.item === previous.route.params.item ? undefined : Message.LeftItem(),
     update: {
-      Opened: ($) => $.evolve({ opened: true }),
+      Opened: ($) => {
+        const { editing } = $.model;
+        const version = loadedValue($.queries.item)?.shown.version ?? 0;
+
+        return $.evolve({
+          opened: true,
+          editing: editing !== null && version >= (editing.saved ?? Infinity) ? null : editing,
+        });
+      },
       ChoseFile: ($, { path }) =>
         $.run(
           Router.replace(AppRoute, {
@@ -257,6 +286,12 @@ export const LibraryItemPage = Html.component({
         ),
       Pictured: ($, { item }) =>
         $.run(SaveItemPicture.make({ owner: $.props.owner, ...item }).pipe(Command.asNoop)),
+      Edited: ($, { path }) => $.evolve({ editing: { path, saved: null } }),
+      SavedText: ($, { version }) =>
+        $.evolve({ editing: (editing) => editing && { ...editing, saved: version } }).run(
+          refreshItem.make({}),
+        ),
+      ClosedEditor: ($) => $.evolve({ editing: null }).run(focusHeading),
       Retried: ($) => $.run(refreshItem.make({})),
       Deleted: ($, { target }) => {
         const { route } = $.props;
@@ -304,7 +339,7 @@ export const LibraryItemPage = Html.component({
         }),
       OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
       ClosedAdd: ($) => $.evolve({ adding: null }),
-      LeftItem: ($) => $.evolve({ adding: null, unfolded: [] }),
+      LeftItem: ($) => $.evolve({ adding: null, unfolded: [], editing: null }),
       Added: ($) => {
         const { route } = $.props;
         const added = $.evolve({ adding: null }).run(focusHeading);
@@ -319,7 +354,7 @@ export const LibraryItemPage = Html.component({
 
       return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
     },
-    view: (h, { opened, deleted, problem, adding, unfolded }) => {
+    view: (h, { opened, deleted, problem, adding, unfolded, editing }) => {
       const { owner, route, overview } = h.props;
       const { project } = route.search;
       const search = openedFrom(project);
@@ -336,7 +371,7 @@ export const LibraryItemPage = Html.component({
       const around = loadedValue(h.queries.neighbours);
       const unavailable = loadedValue(h.queries.status)?.unavailable ?? null;
       const available = unavailable === null;
-      const places = loadedPlaces(h.queries.projects) ?? noPlaces;
+      const places = loadedPlaces(h.queries.projects);
       const item = AsyncResult.isSuccess(loaded) ? loaded.value : null;
       const failure = failureOf(loaded);
 
@@ -518,6 +553,16 @@ export const LibraryItemPage = Html.component({
       const archived = inTrash ? undefined : item.archived;
       const current = !inTrash && archived === undefined;
 
+      const editedPath =
+        editing === null ||
+        route._tag === "LibraryVersion" ||
+        (editing.saved !== null && item.shown.version >= editing.saved)
+          ? null
+          : editing.path;
+
+      const editedFile =
+        item.shown.files.find((other) => other.path === editedPath && !other.missing) ?? null;
+
       return h.div(
         header,
         status,
@@ -550,103 +595,145 @@ export const LibraryItemPage = Html.component({
                     }),
                   item.decisions.length > 0 && itemDecisions(h, item),
                 ),
-            FilePreview(h, {
-              key: AppRoute.printPath(route),
-              props: {
-                item: item.item,
-                title: item.title,
-                kind: shown.kind,
-                version: item.shown.version,
-                versions: item.versions.map(({ version }) => version),
-                savedBy: saverName(shown),
-                savedAt: instant(shown.savedAt),
-                path,
-                files: item.shown.files,
-                available,
-                wantsPicture: !item.shown.preview && !inTrash && path === item.shown.lead.path,
-              },
-              onEmit: {
-                ChoseFile: (chosen) => Message.ChoseFile({ path: chosen.path }),
-                Pictured: ({ image }) =>
-                  Message.Pictured({
-                    item: { item: item.item, version: item.shown.version, image },
+            editedPath !== null
+              ? LazyTextEditor(h, {
+                  key: "editor",
+                  props: {
+                    place: { owner, item: item.item, path: editedPath },
+                    latest: editedFile && {
+                      version: item.shown.version,
+                      sha256: editedFile.sha256,
+                      size: editedFile.size,
+                      address: libraryFileAddress(item.item, item.shown.version, editedPath),
+                    },
+                    files: Arr.map(
+                      item.shown.files,
+                      addressIn(item.item, item.shown.version, new Map()),
+                    ),
+                    drawn: mediaTypeOf(editedPath) === "text/markdown",
+                    locked: !current,
+                  },
+                  onEmit: {
+                    Saved: ({ version }) => Message.SavedText({ version }),
+                    Closed: () => Message.ClosedEditor(),
+                  },
+                  fallback: ({ _tag }) =>
+                    loadingFrame(
+                      h,
+                      _tag === "Failure"
+                        ? previewNotice(
+                            h,
+                            Pencil,
+                            "The editor didn’t load",
+                            "Reload the page to try again.",
+                            Button(h, { onPress: Message.ClosedEditor() }).children("Close editor"),
+                          )
+                        : paneLoadingMark(h),
+                    ),
+                })
+              : FilePreview(h, {
+                  key: AppRoute.printPath(route),
+                  props: {
+                    owner,
+                    editable: current && available && route._tag === "LibraryItem",
+                    item: item.item,
+                    title: item.title,
+                    kind: shown.kind,
+                    version: item.shown.version,
+                    versions: item.versions.map(({ version }) => version),
+                    savedBy: saverName(shown),
+                    savedAt: instant(shown.savedAt),
+                    path,
+                    files: item.shown.files,
+                    available,
+                    wantsPicture: !item.shown.preview && !inTrash && path === item.shown.lead.path,
+                  },
+                  onEmit: {
+                    ChoseFile: (chosen) => Message.ChoseFile({ path: chosen.path }),
+                    Edited: (edited) => Message.Edited({ path: edited.path }),
+                    Pictured: ({ image }) =>
+                      Message.Pictured({
+                        item: { item: item.item, version: item.shown.version, image },
+                      }),
+                  },
+                }),
+            editedPath === null &&
+              h.aside
+                .key("details")
+                .attr("aria-label", "About this item")
+                .class(
+                  "min-w-0 space-y-4 wrap-anywhere max-xs:wrap-break-word sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:items-start sm:max-lg:gap-4 sm:max-lg:space-y-0",
+                )
+                .children(
+                  itemFacts(h, { item, shown, places, search }),
+                  itemFiles(h, {
+                    item,
+                    path,
+                    available,
+                    onChoose: (chosen) => Message.ChoseFile({ path: chosen }),
                   }),
-              },
-            }),
-            h.aside
-              .key("details")
-              .attr("aria-label", "About this item")
-              .class(
-                "min-w-0 space-y-4 wrap-anywhere max-xs:wrap-break-word sm:max-lg:grid sm:max-lg:grid-cols-2 sm:max-lg:items-start sm:max-lg:gap-4 sm:max-lg:space-y-0",
-              )
-              .children(
-                itemFacts(h, { item, shown, places, search }),
-                itemFiles(h, {
-                  item,
-                  path,
-                  available,
-                  onChoose: (chosen) => Message.ChoseFile({ path: chosen }),
-                }),
-                itemVersions(h, {
-                  item,
-                  search,
-                  unfolded,
-                  onUnfold: (version) => Message.ToggledFold({ version }),
-                  action:
-                    current &&
-                    Button(h, {
-                      size: "compact",
-                      tone: "quiet",
-                      disabled: !available,
-                      onPress: Message.OpenedAdd({
-                        saving: Saving.Version({
-                          item: item.item,
-                          expectedVersion: item.versions[0].version,
-                          severalFiles: item.versions[0].files > 1,
-                          inFolders: item.shown.files.some((other) => other.path.includes("/")),
+                  itemVersions(h, {
+                    item,
+                    search,
+                    unfolded,
+                    onUnfold: (version) => Message.ToggledFold({ version }),
+                    action:
+                      current &&
+                      Button(h, {
+                        size: "compact",
+                        tone: "quiet",
+                        disabled: !available,
+                        onPress: Message.OpenedAdd({
+                          saving: Saving.Version({
+                            item: item.item,
+                            expectedVersion: item.versions[0].version,
+                            severalFiles: item.versions[0].files > 1,
+                            inFolders: item.shown.files.some((other) => other.path.includes("/")),
+                          }),
                         }),
-                      }),
-                    }).children(Icon(h, Plus), "Add version"),
-                }),
-                privateNote(h),
-                h.div
-                  .key("actions")
-                  .class("flex flex-wrap items-start gap-1")
-                  .children(
-                    current &&
-                      PlaceItem(h, {
-                        key: "place",
-                        props: {
-                          owner,
-                          item: item.item,
-                          project: item.project,
-                          folder: item.folder,
-                          pinned: item.pinned,
-                          projects: [...places.projects].map(([id, { name }]) => ({ id, name })),
-                        },
-                      }),
-                    current &&
-                      ArchiveItem(h, {
-                        key: "archive",
-                        props: { owner, item: item.item },
-                        onEmit: { Archived: () => Message.Archived() },
-                      }),
-                    !inTrash &&
-                      DeleteItem(h, {
-                        key: "delete",
-                        props: {
-                          owner,
-                          item: item.item,
-                          version: item.versions.length > 1 ? shown.version : null,
-                          versionResults: shown.results.map(({ title }) => title),
-                          itemResults: item.versions.flatMap(({ results }) =>
-                            results.map(({ title }) => title),
-                          ),
-                        },
-                        onEmit: { Deleted: ({ target }) => Message.Deleted({ target }) },
-                      }),
-                  ),
-              ),
+                      }).children(Icon(h, Plus), "Add version"),
+                  }),
+                  privateNote(h),
+                  h.div
+                    .key("actions")
+                    .class("flex flex-wrap items-start gap-1")
+                    .children(
+                      current &&
+                        PlaceItem(h, {
+                          key: "place",
+                          props: {
+                            owner,
+                            item: item.item,
+                            project: item.project,
+                            folder: item.folder,
+                            pinned: item.pinned,
+                            projects:
+                              places &&
+                              [...places.projects].map(([id, { name }]) => ({ id, name })),
+                          },
+                        }),
+                      current &&
+                        ArchiveItem(h, {
+                          key: "archive",
+                          props: { owner, item: item.item },
+                          onEmit: { Archived: () => Message.Archived() },
+                        }),
+                      !inTrash &&
+                        DeleteItem(h, {
+                          key: "delete",
+                          props: {
+                            owner,
+                            item: item.item,
+                            version: item.versions.length > 1 ? shown.version : null,
+                            versionResults: shown.results.map(({ title }) => title),
+                            itemResults: item.versions.flatMap(({ results }) =>
+                              results.map(({ title }) => title),
+                            ),
+                          },
+                          onEmit: { Deleted: ({ target }) => Message.Deleted({ target }) },
+                        }),
+                    ),
+                ),
           ),
         adding !== null &&
           AddItem(h, {

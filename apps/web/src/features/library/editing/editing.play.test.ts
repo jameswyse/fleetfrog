@@ -1,0 +1,558 @@
+import { Effect, Ref } from "effect";
+import { TestClock } from "effect/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
+import { Locator, TestHost } from "effect/ui/testing";
+import { assert, test } from "ubqtest";
+
+import { AppRoute } from "#/app/routes.ts";
+import { testEffect } from "@fleetfrog/testing/effectTest";
+
+import { archivedByAgent, itemId, savedFile, savedItem, withVersion } from "../testLibrary.ts";
+import { openPage } from "../testLibraryPage.ts";
+import { keepDraft, newDraftKey } from "./drafts.ts";
+
+const item = itemId(1);
+const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const task = (name: string) => HtmlLocator.role("checkbox", { name });
+const editor = Locator.attr("aria-label", "Text of report.md");
+const latest = AppRoute.LibraryItem({ params: { item } });
+const newestAddress = (version: number) => `/library-files/${item}/${version}/report.md`;
+
+const savedMeanwhile =
+  "Version 3 was saved while you were editing. Saving adds yours as the newest version.";
+
+const unreachable = "Couldn’t reach your hub to save this. Check your connection and try again.";
+
+const report = savedItem(1, {
+  title: "Pump report",
+  kind: "document",
+  files: [savedFile("report.md"), savedFile("charts/flow.png")],
+  versions: 2,
+});
+
+const chores = "# Chores\n\n- [ ] Prime the pump\n- [ ] Order a hose\n";
+
+const storageIn = (kept: Map<string, string>) =>
+  new Proxy(
+    {
+      getItem: (key: string) => kept.get(key) ?? null,
+      setItem: (key: string, value: string) => void kept.set(key, value),
+      removeItem: (key: string) => void kept.delete(key),
+    },
+    {
+      ownKeys: () => [...kept.keys()],
+      getOwnPropertyDescriptor: () => ({ enumerable: true, configurable: true }),
+    },
+  );
+
+const rememberDrafts = Effect.acquireRelease(
+  Effect.sync(() => {
+    const kept = new Map<string, string>();
+
+    Object.assign(globalThis, { localStorage: storageIn(kept) });
+
+    return kept;
+  }),
+  () => Effect.sync(() => Reflect.deleteProperty(globalThis, "localStorage")),
+);
+
+const openReport = Effect.fnUntraced(function* (
+  text: string,
+  options: Pick<NonNullable<Parameters<typeof openPage>[1]>, "unanswered"> = {},
+) {
+  const kept = yield* rememberDrafts;
+  const page = yield* openPage(latest, { items: [report], text, ...options });
+
+  const saveElsewhere = Effect.fnUntraced(function* (later: string) {
+    const [current] = yield* Ref.get(page.hub.items);
+    assert(current);
+    const version = current.versions[0].version + 1;
+    page.hub.texts.set(newestAddress(version), later);
+    const digit = String(version);
+
+    yield* page.change([
+      withVersion(current, [
+        savedFile("report.md", later.length, digit),
+        savedFile("charts/flow.png"),
+      ]),
+    ]);
+  });
+
+  return {
+    ...page,
+    kept,
+    saveElsewhere,
+    newest: (version: number) => page.hub.texts.get(newestAddress(version)),
+  };
+});
+
+type Play = Effect.Success<ReturnType<typeof openReport>>["play"];
+
+const discard = Effect.fnUntraced(function* (play: Play) {
+  yield* play.click(button("Discard changes"));
+  yield* play.click(
+    button("Discard changes").pipe(
+      Locator.inside(HtmlLocator.role("dialog", { name: "Discard changes" })),
+    ),
+  );
+  yield* TestHost.settle;
+});
+
+const afterAMoment = TestClock.adjust("2 seconds").pipe(Effect.andThen(TestHost.settle));
+
+test(
+  "tasks ticked close together become one version that keeps the item's other files",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, newest } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* TestClock.adjust("1 second");
+      yield* play.change(task("Order a hose"), { checked: true });
+      yield* TestClock.adjust("1 second");
+      yield* TestHost.settle;
+      assert.deepEqual(hub.saves, []);
+      yield* play.expect(task("Order a hose")).toBeChecked();
+
+      yield* afterAMoment;
+      assert.equal(hub.saves.length, 1);
+      assert.equal(newest(3), "# Chores\n\n- [x] Prime the pump\n- [x] Order a hose\n");
+      const [saved] = yield* Ref.get(hub.items);
+      assert.deepEqual(
+        saved?.files.map(({ path }) => path),
+        ["report.md", "charts/flow.png"],
+      );
+
+      yield* play.expect(task("Prime the pump")).toBeChecked();
+      yield* play.expect(button(/^Updated by you/u)).toHaveCount(0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a tick joins a version saved a moment earlier instead of replacing it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saveElsewhere, newest } = yield* openReport(chores);
+      yield* play.change(task("Order a hose"), { checked: true });
+      yield* saveElsewhere("- [ ] Call the plumber\n- [ ] Prime the pump\n- [ ] Order a hose\n");
+      yield* play.expect(task("Order a hose")).toBeChecked();
+      yield* afterAMoment;
+      assert.equal(newest(4), "- [ ] Call the plumber\n- [ ] Prime the pump\n- [x] Order a hose\n");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a tick that can't be saved stays on the page and can be tried again",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, newest } = yield* openReport(chores);
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* TestClock.adjust("5 minutes");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text(unreachable)).toExist();
+      yield* play.expect(task("Prime the pump")).toBeChecked();
+
+      yield* Ref.set(hub.failing, []);
+      yield* play.click(button("Try again"));
+      yield* afterAMoment;
+      assert.equal(newest(3), "# Chores\n\n- [x] Prime the pump\n- [ ] Order a hose\n");
+      yield* play.expect(Locator.text(unreachable)).toHaveCount(0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an archived item and an exact version offer neither editing nor ticking",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change, visit } = yield* openReport(chores);
+      yield* play.expect(button("Edit")).toExist();
+
+      yield* visit(AppRoute.print(AppRoute.LibraryVersion({ params: { item, version: 2 } })));
+      yield* play.expect(button("Edit")).toHaveCount(0);
+      yield* play.expect(task("Prime the pump")).toHaveCount(0);
+
+      yield* Ref.set(hub.archives, [archivedByAgent(item)]);
+      yield* visit(AppRoute.print(latest));
+      yield* change([report]);
+      yield* play.expect(Locator.text("Order a hose")).toExist();
+      assert(!play.root.query(button("Edit")));
+      assert(!play.root.query(task("Prime the pump")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "text saved over a newer version says so first, and the newer version is kept",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, saveElsewhere, newest, kept } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+
+      yield* saveElsewhere("Lift with a hoist.\n");
+      yield* play.expect(Locator.text(savedMeanwhile)).toExist();
+      yield* play.expect(editor).toHaveValue("Lift with two people.\n");
+      assert.deepEqual(hub.saves, []);
+
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal(newest(3), "Lift with a hoist.\n");
+      assert.equal(newest(4), "Lift with two people.\n");
+      assert.equal(kept.size, 0);
+      yield* play.expect(editor).toHaveCount(0);
+      yield* play.expect(Locator.text("Lift with two people.")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a version saved as Save is pressed stops the save until the person has seen it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, newest } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+
+      hub.texts.set(newestAddress(3), "Lift with a hoist.\n");
+      yield* Ref.set(hub.items, [withVersion(report, [savedFile("report.md", 19, "3")])]);
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.deepEqual(hub.saves, []);
+      yield* play.expect(Locator.text(savedMeanwhile)).toExist();
+
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal(newest(4), "Lift with two people.\n");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a save that loses its connection keeps the text and finishes as one version",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, newest } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("2 seconds");
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("Lift with two people.\n");
+
+      yield* Ref.set(hub.failing, []);
+      yield* Ref.set(hub.publishedMeanwhile, true);
+      yield* TestClock.adjust("1 minute");
+      yield* TestHost.settle;
+      assert.equal(new Set(hub.saves.map(({ save }) => save)).size, 1);
+      assert.equal(newest(3), "Lift with two people.\n");
+      assert.equal(newest(4), undefined);
+      yield* play.expect(editor).toHaveCount(0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "text that wasn't saved is there when editing continues, and can be discarded",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, kept, visit } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("5 minutes");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text(unreachable)).toExist();
+
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("Lift with two people.\n");
+
+      yield* discard(play);
+      yield* play.expect(editor).toHaveValue("Lift by hand.\n");
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a file saved on Windows keeps its line endings",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, newest } = yield* openReport("\uFEFFLift\r\nby hand.\r\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("Lift\nby hand.\n");
+      yield* play.type(editor, "Lift\nwith two people.\n");
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      assert.equal(newest(3), "\uFEFFLift\r\nwith two people.\r\n");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "text saved elsewhere while an upload has no connection stops the save and keeps what was typed",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, saveElsewhere, newest, kept } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("2 seconds");
+      yield* saveElsewhere("Lift with a hoist.\n");
+      yield* Ref.set(hub.failing, []);
+      yield* TestClock.adjust("1 minute");
+      yield* TestHost.settle;
+
+      yield* play.expect(Locator.text(savedMeanwhile)).toExist();
+      yield* play.expect(editor).toHaveValue("Lift with two people.\n");
+      assert.equal(newest(4), undefined);
+      assert.equal(kept.size, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "nothing can be typed while the editor loads a newer version",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, saveElsewhere } = yield* openReport("Lift by hand.\n", {
+        unanswered: "/3/report.md",
+      });
+
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* saveElsewhere("Lift with a hoist.\n");
+      yield* play.click(button("Edit version 3"));
+      yield* play.expect(editor).toHaveAttribute("readonly", "");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "typed text can still be reached when the newest file is too large to edit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, kept, change, visit } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("5 minutes");
+      yield* TestHost.settle;
+      assert.equal(kept.size, 1);
+
+      yield* visit("/library");
+      yield* change([withVersion(report, [savedFile("report.md", 5_000_000, "3")])]);
+      yield* visit(AppRoute.print(latest));
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("Lift with two people.\n");
+
+      yield* discard(play);
+      yield* play.expect(editor).toHaveCount(0);
+      yield* play.expect(button("Continue editing")).toHaveCount(0);
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "saving one editor's text keeps the text left in another tab",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, kept, visit } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+
+      const place = { owner: "tester", item, path: "report.md" };
+      const form = { marked: false, newline: "\n" };
+      keepDraft(newDraftKey(place), { text: "Lift with a hoist.\n", form, sha256: "0" });
+      yield* play.click(button("Save"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveCount(0);
+      assert.equal(kept.size, 1);
+
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("Lift with a hoist.\n");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item archived while someone is typing keeps their text and says to restore it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+      yield* Ref.set(hub.archives, [archivedByAgent(item)]);
+      yield* change([report]);
+
+      yield* play.expect(Locator.text("Restore this item to save your changes.")).toExist();
+      yield* play.expect(editor).toHaveValue("Lift with two people.\n");
+      yield* play.expect(button("Save")).toHaveAttribute("aria-disabled", "true");
+      assert.deepEqual(hub.saves, []);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the page goes back to an earlier version's tasks when the ticked version is moved to the trash",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change, visit } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* visit("/library");
+      yield* afterAMoment;
+      yield* change(yield* Ref.get(hub.items));
+      yield* visit(AppRoute.print(latest));
+      assert.equal(hub.saves.length, 1);
+      yield* play.expect(task("Prime the pump")).toBeChecked();
+
+      yield* Ref.set(hub.trashed, [{ item, version: 3 }]);
+      yield* change(yield* Ref.get(hub.items));
+      yield* play.expect(task("Prime the pump")).toBeChecked(false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a ticked version moved to the trash before the page shows it leaves no tick behind",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change, visit } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* visit("/library");
+      yield* afterAMoment;
+      assert.equal(hub.saves.length, 1);
+
+      yield* Ref.set(hub.trashed, [{ item, version: 3 }]);
+      yield* change(yield* Ref.get(hub.items));
+      yield* visit(AppRoute.print(latest));
+      yield* play.expect(task("Prime the pump")).toBeChecked(false);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "editing waits for a tick to be saved, so it can't undo it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, change } = yield* openReport(chores);
+      yield* play.change(task("Prime the pump"), { checked: true });
+      yield* play.expect(button("Edit")).toHaveAttribute("aria-disabled", "true");
+
+      yield* afterAMoment;
+      yield* change(yield* Ref.get(hub.items));
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue(chores.replace("[ ] Prime", "[x] Prime"));
+      assert.equal(hub.saves.length, 1);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "closing the editor during a save leaves no draft once the save finishes",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, kept, newest } = yield* openReport("Lift by hand.\n");
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, "Lift with two people.\n");
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("2 seconds");
+      yield* play.click(button("Close editor"));
+      assert.equal(kept.size, 1);
+
+      yield* Ref.set(hub.failing, []);
+      yield* TestClock.adjust("1 minute");
+      yield* TestHost.settle;
+      assert.equal(newest(3), "Lift with two people.\n");
+      assert.equal(kept.size, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a draft still says a newer version was saved after a failed save, and shows that version's pictures once it's opened",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const picture = "![Flow](charts/flow.png)\n";
+
+      const { play, hub, saveElsewhere, visit } = yield* openReport(picture);
+
+      const drawn = Locator.tag("img").pipe(
+        Locator.inside(HtmlLocator.role("region", { name: "Preview" })),
+      );
+
+      yield* play.click(button("Edit"));
+      yield* TestHost.settle;
+      yield* play.type(editor, `Mine. ${picture}`);
+      yield* saveElsewhere(`Theirs. ${picture}`);
+      yield* Ref.set(hub.failing, ["report.md"]);
+      yield* play.click(button("Save"));
+      yield* TestClock.adjust("10 minutes");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text(unreachable)).toExist();
+
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text(savedMeanwhile)).toExist();
+
+      yield* saveElsewhere(`Theirs again. ${picture}`);
+      yield* discard(play);
+      yield* TestClock.adjust("1 second");
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue(`Theirs again. ${picture}`);
+      assert(String(play.root.get(drawn).attrs?.src).includes(`/${item}/4/`));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a draft the browser can't store again isn't left without asking",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, kept, visit } = yield* openReport("Lift by hand.\n");
+      const place = { owner: "tester", item, path: "report.md" };
+      const form = { marked: false, newline: "\n" };
+      keepDraft(newDraftKey(place), { text: "Lift with a hoist.\n", form, sha256: "0" });
+      yield* visit("/library");
+      yield* visit(AppRoute.print(latest));
+
+      kept.set = () => {
+        throw new Error("The storage is full.");
+      };
+
+      yield* play.click(button("Continue editing"));
+      yield* TestHost.settle;
+      yield* play.expect(editor).toHaveValue("Lift with a hoist.\n");
+      yield* play.click(button("Close editor"));
+      assert(play.root.query(HtmlLocator.role("dialog", { name: "Discard changes" })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

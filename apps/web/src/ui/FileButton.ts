@@ -1,5 +1,6 @@
 import { Icon } from "./Icon.ts";
 
+import type { Renderer } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { IconNode } from "lucide";
 
@@ -11,11 +12,14 @@ export function FileButton<M>(
     readonly accept?: string;
     readonly multiple?: boolean;
     readonly describedBy?: string;
+    readonly invalid?: boolean;
+    readonly input?: Renderer.Ref<HTMLInputElement>;
     readonly disabled: boolean;
     readonly onChoose: (files: ReadonlyArray<File>) => M | undefined;
   },
 ) {
   const { label, icon, accept, multiple = false, describedBy, disabled, onChoose } = options;
+  const { invalid = false, input } = options;
 
   return h.label
     .class(
@@ -24,7 +28,7 @@ export function FileButton<M>(
     .children(
       icon && Icon(h, icon),
       label,
-      h.input
+      (input === undefined ? h.input : h.input.ref(input))
         .class("absolute inset-0 w-full cursor-pointer opacity-0 disabled:cursor-not-allowed")
         .attrs({
           type: "file",
@@ -32,6 +36,7 @@ export function FileButton<M>(
           multiple: multiple ? "" : undefined,
           "aria-label": label,
           "aria-describedby": describedBy,
+          "aria-invalid": invalid ? "true" : undefined,
         })
         .disabled(disabled)
         .value("")
