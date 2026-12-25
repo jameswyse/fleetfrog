@@ -199,6 +199,7 @@ export function waitingPage({
         try {
           const { status } = await fetch("/", {
             cache: "no-store",
+            redirect: "manual",
             signal: AbortSignal.timeout(10000),
           });
 
