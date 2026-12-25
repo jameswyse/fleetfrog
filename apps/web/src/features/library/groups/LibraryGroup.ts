@@ -98,19 +98,23 @@ export const LibraryGroup = Html.component({
       );
     }
 
-    const next = Math.min(count - shown.length, itemsPerPage);
+    const next = Math.min(count - shown.items.length, itemsPerPage);
 
     return body.children(
-      itemSections(h, sectionItems(shown, { view, day, hasFolders: hasNamedFolder(folders) }), {
-        ...heading,
-        places: loadedPlaces(h.queries.projects) ?? noPlaces,
-        view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
-        available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
-        project: null,
-        typed: "",
-      }),
+      itemSections(
+        h,
+        sectionItems(shown.items, { view, day, hasFolders: hasNamedFolder(folders) }),
+        {
+          ...heading,
+          places: loadedPlaces(h.queries.projects) ?? noPlaces,
+          view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
+          available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
+          project: null,
+          typed: "",
+        },
+      ),
       showMore(h, {
-        more: list.more,
+        more: shown.more,
         label: next > 0 ? `Show ${next.toLocaleString()} more` : "Show more",
         className: grid ? "" : "border-t border-line px-4 py-2",
         describe: (error) => describeFailure(error, "load more items"),

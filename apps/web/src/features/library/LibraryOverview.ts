@@ -344,20 +344,22 @@ export const LibraryOverview = Html.component({
       const narrowed = typed !== "" || facets.length > 0;
       const list = AsyncResult.isSuccess(items) ? items.value : null;
 
-      const shownItems =
+      const shownList =
         list === null || counted.found === null
-          ? (list?.items ?? null)
+          ? list
           : itemsToShow(list, search, Math.min(counted.found, itemsPerPage));
 
       const loaded = grouped ? counts !== null && loadedValue(preferences) !== null : list !== null;
-      const empty = loaded && (grouped ? counted.groups.length === 0 : shownItems?.length === 0);
+
+      const empty =
+        loaded && (grouped ? counted.groups.length === 0 : shownList?.items.length === 0);
 
       const archived =
         (grouped
           ? countItems(foundRows(loadedValue(h.queries.archived), search, project))
           : list?.pages[0]?.archived) || null;
 
-      const more = (shownItems && list?.more) ?? { _tag: "End" as const };
+      const more = shownList?.more ?? { _tag: "End" as const };
       const searching = typed !== "" && (h.queries.typed.waiting || items.waiting);
       const within = search.type === undefined ? "" : ` in ${typeNames[search.type]}`;
 
@@ -392,7 +394,7 @@ export const LibraryOverview = Html.component({
       const listed =
         list !== null &&
         day !== null &&
-        (shownItems === null
+        (shownList === null
           ? waitingItems(
               h,
               expectedSections(
@@ -405,8 +407,8 @@ export const LibraryOverview = Html.component({
           : itemSections(
               h,
               typed === ""
-                ? sectionItems(shownItems, { view, day, hasFolders: counted.hasFolders })
-                : [{ key: "items", title: null, items: shownItems }],
+                ? sectionItems(shownList.items, { view, day, hasFolders: counted.hasFolders })
+                : [{ key: "items", title: null, items: shownList.items }],
               {
                 ...frame,
                 places,

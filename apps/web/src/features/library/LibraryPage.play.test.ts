@@ -137,16 +137,16 @@ const whileLoading = [
   {
     where: "a project's group",
     search: {},
-    documents: { documents: 0, images: 0, waiting: 3 },
-    images: { documents: 0, images: 0, waiting: 12 },
-    all: { documents: 0, images: 12, waiting: 0 },
+    documents: { documents: 0, images: 0, waiting: 3, more: 0 },
+    images: { documents: 0, images: 0, waiting: 12, more: 0 },
+    all: { documents: 0, images: 0, waiting: 12, more: 0 },
   },
   {
     where: "one project's list",
     search: { projects: [ProjectId.make(orchard)] },
-    documents: { documents: 3, images: 0, waiting: 0 },
-    images: { documents: 0, images: 0, waiting: 14 },
-    all: { documents: 0, images: 0, waiting: 17 },
+    documents: { documents: 3, images: 0, waiting: 0, more: 0 },
+    images: { documents: 0, images: 0, waiting: 14, more: 0 },
+    all: { documents: 0, images: 0, waiting: 17, more: 0 },
   },
 ];
 
@@ -168,6 +168,7 @@ for (const { where, search, ...expected } of whileLoading) {
             images: play.root.all(link(/^image /u)).length,
             waiting: play.root.all(Locator.tag("li")).filter((row) => Locator.textOf(row) === "")
               .length,
+            more: play.root.all(button(/^Show/u)).length,
           };
 
           yield* hub.answering.open;
