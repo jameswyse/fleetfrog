@@ -3,12 +3,16 @@ import { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
 import { withBuiltInGroup } from "../groups/builtInGroup.ts";
 import { ungrouped, type GroupChoice } from "../overview/overviewSections.ts";
 
-import type { BoatStatus } from "@fleetfrog/protocol/domain/boat";
+import type {
+  CloudSandboxesStatus,
+  ConnectedSandboxProvider,
+  SandboxReading,
+} from "@fleetfrog/protocol/domain/sandbox";
 
 import type { Group } from "../groups/groupCommands.ts";
 import type { FleetSection } from "./fleetView.ts";
 
-type Before = BoatStatus["before"];
+type Before = CloudSandboxesStatus["before"];
 
 export const sandboxGroup: Group = {
   id: "b0a7b0a7-0000-4000-8000-000000000000",
@@ -100,16 +104,48 @@ export const sandboxColumns = (
       (column !== "repositories" || offered.some((other) => other.column === column)),
   );
 
-export const isActive = ({ reading, failure }: BoatStatus) =>
-  failure !== null || (reading !== null && reading.awake.length + reading.ended.length > 0);
+export interface Listed<Sandbox> {
+  readonly from: ConnectedSandboxProvider;
+  readonly sandbox: Sandbox;
+}
+
+export function listSandboxes({ connected }: CloudSandboxesStatus, search = "") {
+  const words = search.trim().toLowerCase();
+
+  const listed = <Sandbox extends { readonly name: string }>(
+    pick: (reading: SandboxReading) => ReadonlyArray<Sandbox>,
+  ): ReadonlyArray<Listed<Sandbox>> =>
+    connected.flatMap((from) =>
+      (from.reading === null ? [] : pick(from.reading)).flatMap((sandbox) =>
+        sandbox.name.toLowerCase().includes(words) ? [{ from, sandbox }] : [],
+      ),
+    );
+
+  const awake = listed((reading) => reading.awake);
+  const notAwake = listed((reading) => reading.notAwake);
+  const ended = listed((reading) => reading.ended);
+
+  return { awake, notAwake, ended, total: awake.length + notAwake.length + ended.length };
+}
+
+export const isActive = (status: CloudSandboxesStatus) =>
+  status.connected.some(({ failure }) => failure !== null) || listSandboxes(status).total > 0;
 
 export const describeAwake = (awake: number) => (awake === 0 ? "None awake" : `${awake} awake`);
 
-export function searchedSandboxes<S extends { readonly name: string }>(
-  sandboxes: ReadonlyArray<S>,
-  search: string,
-) {
-  const words = search.trim().toLowerCase();
+export const stateWords = (state: string) => state.replaceAll("_", " ").toLowerCase();
 
-  return sandboxes.filter(({ name }) => name.toLowerCase().includes(words));
+export function countSandboxes(readings: ReadonlyArray<SandboxReading>) {
+  const states = Map.groupBy(
+    readings.flatMap(({ notAwake }) => notAwake),
+    ({ state }) => stateWords(state),
+  );
+
+  const ended = readings.reduce((sum, reading) => sum + reading.ended.length, 0);
+
+  return [
+    describeAwake(readings.reduce((sum, { awake }) => sum + awake.length, 0)),
+    ...[...states].map(([state, sandboxes]) => `${sandboxes.length} ${state}`),
+    ...(ended > 0 ? [`${ended} ended in the last 24 hours`] : []),
+  ].join(", ");
 }

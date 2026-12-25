@@ -11,11 +11,12 @@ import { UsersSettings } from "#/features/settings/access/UsersSettings.ts";
 import { AuditLogPage } from "#/features/settings/auditLog/AuditLogPage.ts";
 import { RunningPage } from "#/features/settings/auditLog/RunningPage.ts";
 import { BackupsPage } from "#/features/settings/backups/BackupsPage.ts";
-import { BoatPage } from "#/features/settings/boat/BoatPage.ts";
 import { CleanupSettings } from "#/features/settings/cleanup/CleanupSettings.ts";
 import { ClientSettings } from "#/features/settings/clients/ClientSettings.ts";
 import { GithubPage } from "#/features/settings/github/GithubPage.ts";
 import { LibrarySettings } from "#/features/settings/library/LibrarySettings.ts";
+import { BoatPage } from "#/features/settings/sandboxes/BoatPage.ts";
+import { ExeDevPage } from "#/features/settings/sandboxes/ExeDevPage.ts";
 import { ScanningSettings } from "#/features/settings/scanning/ScanningSettings.ts";
 import { SessionSettings } from "#/features/settings/sessions/SessionSettings.ts";
 import { TrashPage } from "#/features/trash/TrashPage.ts";
@@ -72,6 +73,7 @@ export function page<M>(
     BackupSettings: () => BackupsPage(h, { key, props: {} }),
     GithubSettings: () => GithubPage(h, { key, props: {} }),
     BoatSettings: () => BoatPage(h, { key, props: {} }),
+    ExeDevSettings: () => ExeDevPage(h, { key, props: {} }),
     ClientSettings: () => owner && h.div(ClientSettings(h, { key, props: { owner } })),
     Authentication: (route) => AuthenticationSettings(h, { key, props: { route } }),
     Users: (route) => UsersSettings(h, { key, props: { route } }),
