@@ -306,7 +306,7 @@ test(
   "compact rows show a Sprite's limits when Fly reports no utilisation",
   testEffect(() =>
     Effect.gen(function* () {
-      const sprite = { ...trellis, usage: null, disk: null, diskLimitBytes: 100e9 };
+      const sprite = { ...trellis, usage: null, disk: null, diskLimitBytes: 107_374_182_400 };
 
       const { rows } = yield* openAll(
         [
@@ -320,7 +320,7 @@ test(
         { compact: true },
       );
 
-      contains(rows()[0], ["2 vCPUs max", "4 GB max", "100 GB max"]);
+      contains(rows()[0], ["2 vCPUs max", "4 GB max", "107 GB max"]);
       assert.notContains(rows()[0] ?? "", "%");
     }),
   ),

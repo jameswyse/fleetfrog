@@ -28,7 +28,7 @@ test(
           name: "greenhouse",
           vcpus: 2,
           memoryBytes: 4_294_967_296,
-          diskLimitBytes: 100_000_000_000,
+          diskLimitBytes: 107_374_182_400,
           startedWith: null,
           dollarsThisMonth: null,
           awakeSince: null,
