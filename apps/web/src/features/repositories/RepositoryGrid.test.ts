@@ -136,6 +136,7 @@ test("search reveals a collapsed group, disables collapse and distinguishes no m
   assert(scene.query(shop));
   scene.props({ ...props, layout: grouped, query: "nothing" });
   assert(scene.query(Locator.text("No repositories match.")));
+  scene.click(button("Show all repositories")).emitted({ _tag: "ShowedAll" });
 });
 
 test("a repository drop creates a pin destination and moves into a group, while a group drop reorders it", () => {

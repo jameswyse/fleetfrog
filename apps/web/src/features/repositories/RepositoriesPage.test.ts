@@ -215,6 +215,9 @@ test("the toolbar and grid navigate independently, resetting the checkout path o
     patch: { filter: "out-of-sync" },
   });
 
+  const showedAll = start().childEmit(RepositoryGrid, "grid", { _tag: "ShowedAll" });
+  assert.match(showedAll.pending[0]?.command.args, { patch: { q: undefined, filter: undefined } });
+
   const selected = start().childEmit(RepositoryGrid, "grid", {
     _tag: "Selected",
     selection: { repository: repository.key, machine: null },
