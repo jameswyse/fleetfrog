@@ -1,4 +1,4 @@
-import { Array, DateTime, Duration, Effect, Order, Result, SubscriptionRef } from "effect";
+import { Array, DateTime, Duration, Effect, Option, Order, Result, SubscriptionRef } from "effect";
 
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 
@@ -6,7 +6,7 @@ import { sameSecret } from "../auth/sameSecret.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { followConnection } from "../connections/followConnection.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
-import { readPullRequests, repositoriesPerRequest } from "./githubApi.ts";
+import { readPullRequests, readTokenExpiry, repositoriesPerRequest } from "./githubApi.ts";
 import { GithubReadings, readingsFrom } from "./githubReadings.ts";
 import { GithubStore } from "./githubStore.ts";
 
@@ -123,6 +123,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   );
 
   const rejected: Array<GithubConnection> = [];
+  const tokenExpiries = [...earlier.tokenExpiries];
   let revealed: Pick<GithubConnection, "token" | "owner"> | null = null;
   let { checkedAt } = earlier;
   const failures: Array<ConnectionFailure> = [];
@@ -176,6 +177,12 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
 
     if (result.failure !== null) {
       failures.push(result.failure);
+    } else if (!tokenExpiries.some((expiry) => sameSecret(expiry.token, token))) {
+      const expiry = yield* Effect.option(readTokenExpiry(token));
+
+      if (Option.isSome(expiry)) {
+        tokenExpiries.push({ owner: connection.owner, token, expiresAt: expiry.value });
+      }
     }
 
     const owner = ownerRevealed(
@@ -193,6 +200,7 @@ const readEveryRepository = Effect.fn("GitHub.readEveryRepository")(function* ({
   yield* SubscriptionRef.set(readings, {
     repositories,
     rejected,
+    tokenExpiries,
     checkedAt: failure === null && rejected.length === 0 ? yield* DateTime.now : checkedAt,
     failure,
     nearLimit: nearLimit || (failure !== null && earlier.nearLimit),

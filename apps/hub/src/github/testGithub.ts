@@ -50,6 +50,9 @@ export function testGithub(
     readonly asked: ReadonlyArray<string>;
   }> = [];
 
+  const tokenExpiries = new Map<string, string>();
+  const expiryRequests: Array<string | undefined> = [];
+
   const allowance = { limit: 5000, remaining: 4999 };
 
   let refuse:
@@ -58,15 +61,24 @@ export function testGithub(
 
   const fetch: typeof globalThis.fetch = async (input, init) => {
     const request = new Request(input, init);
+    const token = request.headers.get("authorization")?.replace("Bearer ", "") ?? "";
+    const tokenOwner = tokenOwners.get(token);
+
+    if (request.url === "https://api.github.com/rate_limit") {
+      expiryRequests.push(tokenOwner);
+      const expiry = tokenExpiries.get(token);
+
+      return Response.json(
+        {},
+        { headers: expiry ? { "github-authentication-token-expiration": expiry } : {} },
+      );
+    }
+
     const { variables } = Schema.decodeSync(Asked)(await request.text());
 
     const asked = Object.keys(variables)
       .filter((name) => name.startsWith("owner"))
       .map((name) => `${variables[name]}/${variables[name.replace("owner", "name")]}`);
-
-    const tokenOwner = tokenOwners.get(
-      request.headers.get("authorization")?.replace("Bearer ", "") ?? "",
-    );
 
     requests.push({ url: request.url, tokenOwner, asked });
 
@@ -123,6 +135,8 @@ export function testGithub(
     requests,
     repositories,
     tokenOwners,
+    tokenExpiries,
+    expiryRequests,
     allowance,
     answerReadsWith: (next: typeof refuse) => {
       refuse = next;

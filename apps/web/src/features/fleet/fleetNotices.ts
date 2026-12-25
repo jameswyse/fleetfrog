@@ -7,6 +7,7 @@ import { plural } from "#/ui/plural.ts";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { agentsToUpdate, describeAgentUpdate } from "./AgentUpdate.ts";
+import { expiresSoon } from "./expiresSoon.ts";
 import { currentReadings, type MachineFilter } from "./fleetView.ts";
 import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
 import { endingKey } from "./tailscaleKey.ts";
@@ -50,7 +51,7 @@ export interface BackupNotice extends Notice {
 }
 
 export interface GithubNotice extends Notice {
-  readonly kind: "github";
+  readonly kind: "github" | "expiringGithubTokens";
   readonly href: string;
 }
 
@@ -88,6 +89,7 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
     newerVersion,
     failedBackup,
     rejectedGithubOwners,
+    githubTokenExpiries,
     tailscaleFailure,
     machines,
   } = fleet;
@@ -156,6 +158,15 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
 
   const keyExpiry = ({ tailscale }: Machine) =>
     tailscale?.keyExpiresAt ? formatRelative(tailscale.keyExpiresAt, now) : "soon";
+
+  const expiringTokens = githubTokenExpiries.filter(
+    ({ owner, expiresAt }) =>
+      !rejectedGithubOwners.includes(owner) &&
+      DateTime.toEpochMillis(expiresAt) > now &&
+      expiresSoon(expiresAt, DateTime.makeUnsafe(now)),
+  );
+
+  const [expiringToken] = expiringTokens;
 
   const offline = machines.filter((machine) => alwaysOn(machine) && offlineForAWhile(machine, now));
 
@@ -250,6 +261,25 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
       several: `${plural(expiringKeys.length, "machine")} have a Tailscale key that expires soon`,
       filter: "attention",
     }),
+    ...(expiringToken === undefined
+      ? []
+      : [
+          {
+            kind: "expiringGithubTokens" as const,
+            tone: "changes" as const,
+            icon: TriangleAlert,
+            label: "GitHub token expires soon",
+            title:
+              expiringTokens.length === 1
+                ? `The GitHub token for ${expiringToken.owner} expires ${formatRelative(expiringToken.expiresAt, now)}`
+                : `${expiringTokens.length} GitHub tokens expire soon`,
+            detail:
+              expiringTokens.length === 1
+                ? "Replace it to keep pull requests up to date."
+                : `Replace the tokens for ${ownerList.format(expiringTokens.map(({ owner }) => owner))} to keep pull requests up to date.`,
+            href: AppRoute.GithubSettings.href(),
+          },
+        ]),
     ...about(offline, {
       kind: "offline",
       tone: "changes",

@@ -95,6 +95,7 @@ export const fleet: RepositoryFleet = {
   newerVersion: null,
   failedBackup: null,
   rejectedGithubOwners: [],
+  githubTokenExpiries: [],
   tailscaleFailure: null,
   machines: [machine],
   groups: [],

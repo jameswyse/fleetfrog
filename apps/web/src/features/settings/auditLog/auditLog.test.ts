@@ -25,6 +25,7 @@ import {
   type ActionRun,
   type RunsSnapshot,
 } from "@fleetfrog/protocol/domain/activity";
+import { GithubOwner } from "@fleetfrog/protocol/domain/github";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
@@ -290,6 +291,21 @@ test("a moved session's entry names the projects that are known", () => {
       "Moved a session to Pond",
       "Moved a session to another project",
     ],
+  );
+});
+
+test("the audit log tells a replaced token from a new connection", () => {
+  const connected = {
+    _tag: "GithubConnected",
+    login: "gardener",
+    owner: GithubOwner.make("orchard"),
+  } as const;
+
+  assert.deepEqual(
+    [connected, { ...connected, replaced: true } as const].map((event) =>
+      describeEvent({ event, detail: null }),
+    ),
+    ["Connected GitHub for orchard as gardener", "Replaced the GitHub token for orchard"],
   );
 });
 

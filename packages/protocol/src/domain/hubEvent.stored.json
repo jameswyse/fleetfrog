@@ -195,6 +195,12 @@
       "owner": "orchard"
     },
     {
+      "_tag": "GithubConnected",
+      "login": "gardener",
+      "owner": "orchard",
+      "replaced": true
+    },
+    {
       "_tag": "GithubDisconnected",
       "owner": "orchard"
     },
@@ -212,10 +218,18 @@
       "_tag": "BoatConnected"
     },
     {
+      "_tag": "BoatConnected",
+      "replaced": true
+    },
+    {
       "_tag": "BoatDisconnected"
     },
     {
       "_tag": "ExeDevConnected"
+    },
+    {
+      "_tag": "ExeDevConnected",
+      "replaced": true
     },
     {
       "_tag": "ExeDevDisconnected"
@@ -224,10 +238,18 @@
       "_tag": "FlyConnected"
     },
     {
+      "_tag": "FlyConnected",
+      "replaced": true
+    },
+    {
       "_tag": "FlyDisconnected"
     },
     {
       "_tag": "TailscaleConnected"
+    },
+    {
+      "_tag": "TailscaleConnected",
+      "replaced": true
     },
     {
       "_tag": "TailscaleDisconnected"

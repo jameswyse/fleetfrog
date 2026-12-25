@@ -75,6 +75,7 @@ export const testFleet = (
   cleanup: defaultCleanupSettings,
   prices: [],
   rejectedGithubOwners: [],
+  githubTokenExpiries: [],
   tailscaleFailure: null,
   pullRequests: new Map(),
   machines: new Map(

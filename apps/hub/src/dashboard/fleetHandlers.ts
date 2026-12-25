@@ -96,6 +96,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
                   ...change,
                   failedBackup: null,
                   rejectedGithubOwners: [],
+                  githubTokenExpiries: [],
                   tailscaleFailure: null,
                   changedMachines: change.changedMachines.map((changed) => ({
                     ...changed,
