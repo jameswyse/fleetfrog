@@ -107,6 +107,29 @@ test(
 );
 
 test(
+  "a completed backup with the wrong size is rejected and removed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { location, keys } = yield* testStorage();
+      const content = Stream.make(new Uint8Array([1, 2, 3]));
+
+      const failure = yield* openBucket(location)
+        .upload({ ...upload, content, expectedBytes: 3 })
+        .pipe(
+          answering((method) =>
+            method === "HEAD" ? new Response("", { headers: { "content-length": "2" } }) : null,
+          ),
+          Effect.flip,
+        );
+
+      assert(failure instanceof BucketFailure);
+      assert.match(failure.message, /wrong size/);
+      assert.deepEqual(yield* keys, []);
+    }).pipe(overHttp),
+  ),
+);
+
+test(
   "a bucket that can't show what it holds is refused before any backup",
   liveEffect(() =>
     Effect.gen(function* () {
