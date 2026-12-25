@@ -8,8 +8,12 @@ export function eventTime(recorded: string | null) {
   return time === null ? null : Date.parse(time);
 }
 
+export function timestamp(at: number) {
+  return DateTime.formatIso(DateTime.makeUnsafe(at));
+}
+
 export function formatTime(at: number | null) {
-  return at === null ? null : DateTime.formatIso(DateTime.makeUnsafe(at));
+  return at === null ? null : timestamp(at);
 }
 
 export function later(left: number | null, right: number | null) {
