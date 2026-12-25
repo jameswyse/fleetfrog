@@ -26,6 +26,7 @@ interface Output {
 interface Screen {
   readonly path: string;
   readonly ready: string | RegExp;
+  readonly expand?: string;
   readonly link?: string;
   readonly height?: number;
 }
@@ -52,9 +53,10 @@ const screens = {
     link: 'main a[href^="/projects/"]',
     ready: "Claude Code on MacBook Pro",
   },
-  library: { path: "/library", ready: "Watering log", height: 700 },
+  library: { path: "/library", expand: "Lilypad", ready: "Checkout release", height: 700 },
   "library-item": {
     path: "/library",
+    expand: "Lilypad",
     link: 'main a[href^="/library/"]',
     ready: "How Lilypad sends webhooks",
   },
@@ -203,6 +205,16 @@ async function capture(
 
     await page.goto(url + screen.path);
     await page.addStyleTag({ content: pinnedFonts });
+
+    if (screen.expand !== undefined) {
+      const project = page.getByRole("button", {
+        name: new RegExp(`^${RegExp.escape(screen.expand)}\\s*\\d`),
+      });
+
+      if ((await project.getAttribute("aria-expanded")) === "false") {
+        await project.click();
+      }
+    }
 
     if (screen.link !== undefined) {
       await page.locator(screen.link).first().click();

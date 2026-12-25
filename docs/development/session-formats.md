@@ -1,6 +1,6 @@
 # Session formats
 
-What DeepSeek Harness, Grok Build, Pi and OpenCode write to disk, and how FleetFrog reads it. All four record conversations and token usage locally. DeepSeek and Pi keep them in the same log, and OpenCode keeps every session in one database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
+What DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code and Antigravity write to disk, and how FleetFrog reads it. All six record conversations and token usage locally. DeepSeek, Pi and Kimi Code keep them in the same log, and OpenCode keeps every session in one database. Antigravity keeps the conversation in a log and its tokens in a database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
 
 ## DeepSeek Harness
 
@@ -117,3 +117,63 @@ A fork starts with copied messages. They keep their times, so they are older tha
 OpenCode stores reasoning apart from output, so the agent adds them together. It marks a compaction's tokens as `background`. `opencode stats` leaves compactions out, so its totals are lower. Neither counts the request that names a session, because OpenCode adds its tokens to the session's total without saying when or with which model.
 
 A model from a provider other than Anthropic, Fireworks, OpenAI or xAI has the provider in front of its name, [as with Pi](#tokens-and-models), and no price. The agent sends no usage for the `claude-agent` provider. It runs Claude Code, whose own log already counts those tokens.
+
+## Kimi Code
+
+The [sample session](../../apps/agent/tests/fixtures/activity/kimi-code.jsonl) is written by hand after sessions that [Kimi Code](https://github.com/MoonshotAI/kimi-code) 2.11.0 recorded while talking to a scripted model. That version writes version 1.5 of its log. FleetFrog reads any log whose `min_protocol_version` is 1.5 or lower, or whose `protocol_version` is when the first is missing.
+
+Each session is a folder, `sessions/<workspace>/<session>` under `$KIMI_CODE_HOME`, normally `~/.kimi-code`. The agent opens two kinds of file in it:
+
+- `state.json` has the working folder and the original of a fork. FleetFrog skips a session without one.
+- `agents/<agent>/wire.jsonl` is one agent's log. `main` is the session itself, and any other name is a subagent.
+
+`~/.kimi-code/credentials` holds sign-ins, and a session's `tasks` folder holds the output of its background commands. The agent opens neither.
+
+A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the app shows a recording key, as it does for DeepSeek. The key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID.
+
+The first row of a log has the format's version, and every other row has a type and usually a time. FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. Text that Kimi Code added, such as a reminder, a finished background task or a skill's instructions, appears as setup text. So does the text of a skill or plugin command, after a prompt with the command as the person typed it. Reasoning, images, system prompts and the notes that Kimi Code adds to a tool's result for the model are left out.
+
+A provider can reuse a tool call's ID in one session, so the agent identifies each call by the row's own `uuid`.
+
+### Undo, forks and subagents
+
+Undo adds a row and removes nothing, so FleetFrog keeps the messages that were undone.
+
+A fork starts with a copy of the original's rows, with their IDs and times, and then a `forked` row. The agent sends the usage of the copied rows too. A response's key is its step's `uuid` and time, which are the same in both sessions, so the hub counts it once.
+
+### Kimi Code's tokens and models
+
+Ordinary input, cache reads and cache writes are separate, and reasoning is part of output without a count of its own. Kimi Code writes a reply's usage before its text. The agent holds the usage until the text has gone, so both belong to the same reply. If Kimi Code is killed between the two, that reply's usage arrives only when the session continues. Usage that isn't for a reply, such as a compaction's, is marked as `background`.
+
+A model that someone set up with their own key has the provider in front of its name, and a price only [as with Pi](#tokens-and-models). Models from a Kimi account start with `kimi-code/`. FleetFrog has prices for the ones on Kimi's price list. `kimi-for-coding` has none, because the name covers whichever model Kimi serves.
+
+### Kimi Code's activity
+
+A command can run in the background, so its call has a result before the command ends. The agent then takes the outcome from the `task.terminated` row with the same task ID. Replacing a whole file with `Write` reports no removed lines, because the log doesn't have the earlier text.
+
+## Antigravity
+
+FleetFrog reads the sessions of Antigravity's command line, `agy`, and not those of its editor. Google doesn't publish the format, and FleetFrog's reader hasn't been tried against a real session. It follows [SpecStory's description](https://github.com/specstoryai/getspecstory/blob/main/specstory-cli/pkg/providers/antigravitycli/ANTIGRAVITY-FORMAT.md) of the log and the message definitions that [agy-reader](https://github.com/mjacobs/agy-reader) extracted from the program. [ccusage](https://github.com/ccusage/ccusage) and [tokscale](https://github.com/junhoyeo/tokscale) read the tokens from the same fields. The [sample log](../../apps/agent/tests/fixtures/activity/antigravity.jsonl) and [sample database](../../apps/agent/tests/fixtures/activity/antigravity.sql) are written by hand from those descriptions.
+
+Everything is under `~/.gemini/antigravity-cli`. The agent opens two files for each session:
+
+- `brain/<session>/.system_generated/logs/transcript_full.jsonl` has the conversation, one step to a row.
+- `conversations/<session>.db` has the tokens, the model, the working folder, and the session that started this one or that it was forked from. The values are protocol buffers, and the agent decodes only those fields.
+
+It never opens the sign-ins in `~/.gemini`. Older versions encrypted the database, as `conversations/<session>.pb`. A session with one of those, or with a database FleetFrog can't read, has its conversation but no tokens or folder.
+
+FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. A prompt is the text inside `<USER_REQUEST>`. System messages appear as setup text. Reasoning and the time and settings that Antigravity adds to a prompt are left out.
+
+### Matching calls with results
+
+A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, and calls that run together can finish in another order. So the agent matches a result by the kind of tool first, and then by its number. A `GENERIC` result belongs to a tool that has no kind of its own. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number is past its reply's calls, the agent waits for the next prompt or reply before it matches it.
+
+A command that runs in the background has only its first output. FleetFrog doesn't read the rest, which Antigravity writes to a file of its own.
+
+### Antigravity's tokens and models
+
+Each row of `gen_metadata` is one response, with the steps it produced. Input, cache reads and cache writes are separate, and reasoning is part of output. Some tokens are only in the metadata of the reply's row in `steps`. When both have them, the agent keeps the larger counts. A retry has its own usage, marked as `background`, but the response's own usage can be the sum of its retries. The agent then sends the retries and leaves the sum out, so each prompt keeps the price for its own size. The database can be saved after the log, so the agent reads a session once more after both files have been quiet for 10 minutes, to put late tokens in their place.
+
+A response without an ID gets a key from its reply's time, step and output, which are the same in a fork, so the hub counts it once.
+
+The model is the name people see, such as Gemini 3.8 Flash, without its effort. When that is missing, FleetFrog uses the internal name, also without the effort of a Gemini model.

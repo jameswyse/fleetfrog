@@ -1,6 +1,7 @@
 import { DateTime, Schema } from "effect";
 
 import { LimitWindow, paceWhenRead, PlanLimits } from "@fleetfrog/protocol/domain/limits";
+import { limitWindowName } from "@fleetfrog/protocol/domain/limitWindowName";
 
 const PacedLimits = PlanLimits.mapFields((fields) => ({
   ...fields,
@@ -20,6 +21,7 @@ export const describePlans = (accounts: ReadonlyArray<typeof PlanLimits.Type>) =
         ...account,
         windows: account.windows.map((window) => ({
           ...window,
+          name: limitWindowName(window),
           runsOutAt: paceWhenRead(window, account.readAt, answeredAt)?.runsOutAt ?? null,
         })),
       };
