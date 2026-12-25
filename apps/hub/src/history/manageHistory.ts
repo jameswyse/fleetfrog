@@ -34,13 +34,16 @@ export const moveSession = Effect.fnUntraced(function* (
   const audit = yield* AuditLog;
   const { session, from, project } = input;
   const main = yield* findMainSession(owner, session);
+  const recordings = yield* recordingsOfConversation({ owner, projects: "all" }, main);
 
   const nameOfProject = (id: Statement.Fragment) =>
     sql`(select saved::json->>'name' from projects p where p.owner=s.owner and p.project_id=${id})`;
 
   const [current] = yield* sql`select
-      coalesce(assigned_project,project) is distinct from ${project} as moved,
-      ${nameOfProject(sql`coalesce(s.assigned_project,s.project)`)} as from,
+      exists(select 1 from history_sessions r
+        where r.owner=s.owner and r.session=any(${recordings}::uuid[]) and not r.purged
+          and coalesce(r.assigned_project,r.project) is distinct from ${project}) as moved,
+      ${nameOfProject(sql`nullif(coalesce(s.assigned_project,s.project),${project})`)} as from,
       ${nameOfProject(sql`${project}`)} as to
     from history_sessions s
     where owner=${owner} and session=${main} and not purged
@@ -52,8 +55,6 @@ export const moveSession = Effect.fnUntraced(function* (
   if (!current) {
     return yield* new Conflict();
   }
-
-  const recordings = yield* recordingsOfConversation({ owner, projects: "all" }, main);
 
   yield* sql`update history_sessions set
           assigned_project=case when coalesce(assigned_project,project)=${project}

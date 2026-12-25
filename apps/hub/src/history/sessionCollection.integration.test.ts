@@ -337,7 +337,8 @@ test(
   "moving a session to another project is recorded once, without naming the session",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { rpc, owner, project, key, database, create, editor } = yield* collected;
+      const hub = yield* collected;
+      const { rpc, owner, project, key, database, create, editor, history, machineId, start } = hub;
       const pond = randomUUID();
       yield* create(pond, editor.client, "remote:example.test/pond");
       yield* execute(editor.client, {
@@ -359,6 +360,12 @@ test(
         { event: { _tag: "SessionMoved" }, detail: { name: "Pond", previousName: "Orchard" } },
       ]);
       assert.notContains(JSON.stringify(recorded), key.session);
+
+      const copy = randomUUID();
+      yield* history.append(machineId, { ...start, session: copy });
+      yield* sql`update history_sessions set copy_of=${key.session} where session=${copy}`;
+      assert.equal((yield* rpc(owner, move)).outcome, "Success");
+      assert.equal((yield* recordedEntries(sql, ["Sessions"])).length, 2);
     }),
   ),
 );
