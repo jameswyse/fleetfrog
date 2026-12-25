@@ -4,7 +4,7 @@ import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatDuration } from "#/ui/formatDuration.ts";
@@ -192,7 +192,7 @@ export const AuditLogPage = Html.component({
   model: Schema.Struct({ limit: Schema.Int, olderThan: Schema.NullOr(Schema.Finite) }),
   message: Message,
   queries: {
-    fleet: fleetQuery,
+    fleet: repositoryQuery,
     page: {
       query: LiveActivity,
       args: ({ props, model }) => {

@@ -74,6 +74,17 @@ const decodeRead = Schema.decodeEffect(
   ),
 );
 
+const decodeListed = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      link: Schema.String,
+      fileCount: Schema.Int,
+      files: Schema.Array(Schema.Unknown),
+      content: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
+    }),
+  ),
+);
+
 const Address = Schema.Struct({ path: Schema.String, address: Schema.String });
 
 const decodeUploads = Schema.decodeUnknownEffect(
@@ -207,6 +218,65 @@ test(
         ],
         before: null,
       });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "an agent sees a project's folders and pins, and files items in them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, refusal, fs, folder, env } = yield* clients;
+      const file = path.join(folder, "notes.md");
+      yield* fs.writeFileString(file, "Water the beds.");
+
+      const { projectId } = yield* Schema.decodeEffect(
+        Schema.fromJsonString(Schema.Struct({ projectId: Schema.String })),
+      )(yield* cli("create", "--name", "Orchard"));
+
+      const save = (title: string, ...more: ReadonlyArray<string>) =>
+        cli("library-save", file, "--title", title, "--project", projectId, ...more);
+
+      const plan = (yield* decodeSaved(yield* save("Bed plan", "--folder", "Drawings"))).receipt
+        .item;
+
+      const answer = yield* save("Bed report");
+      const report = (yield* decodeSaved(answer)).receipt.item;
+      assert.match(JSON.parse(answer), { folders: { names: ["Drawings"] } });
+
+      const mcp = yield* connect(env);
+      const tools = yield* mcp.listTools();
+      const edit = tools.find(({ name }) => name === "library-edit");
+      assert(edit);
+
+      const moved = yield* mcp.callTool({
+        tool: edit,
+        arguments: { item: report, folder: "drawings", pinned: true },
+      });
+
+      assert.match(moved.structuredContent, { title: "Bed report", folder: "Drawings" });
+
+      assert.match(JSON.parse(yield* cli("read", "--project", projectId)), {
+        libraryItems: 2,
+        libraryFolders: ["Drawings"],
+        pinnedItems: [{ item: report, title: "Bed report" }],
+      });
+      yield* cli("library-edit", "--item", plan, "--folder", "");
+      assert.match(JSON.parse(yield* cli("library-search", "--project", projectId)), {
+        items: [{ item: report, folder: "Drawings", pinned: true }, { item: plan }],
+      });
+      assert.match(
+        JSON.parse(yield* cli("library-search", "--project", projectId, "--folder", "Drawings")),
+        { items: [{ item: report }] },
+      );
+      assert.match(JSON.parse(yield* cli("library-edit", "--item", report, "--project", "")), {
+        project: null,
+        folder: null,
+      });
+      assert.match(
+        yield* refusal("library-edit", "--item", report, "--folder", "Drawings"),
+        /Folders belong to a project/u,
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
@@ -356,6 +426,41 @@ test(
       const lost = yield* read;
       assert.equal(lost.reason, "LibraryFileMissing");
       assert.equal(lost.files.length, 2);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "reading a large folder lists its first files, and all of them when only its details are asked for",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, refusal, fs, folder } = yield* clients;
+      const gallery = path.join(folder, "gallery");
+      yield* fs.makeDirectory(gallery);
+
+      yield* Effect.forEach(
+        Array.from({ length: 21 }, (_, index) => `${index}.md`),
+        (name) => fs.writeFileString(path.join(gallery, name), "Pears."),
+      );
+
+      const saved = yield* cli("library-save", gallery, "--title", "Orchard notes");
+      const { item } = (yield* decodeSaved(saved)).receipt;
+      const read = yield* decodeListed(yield* cli("library-read", "--item", item));
+      assert.match(read, { fileCount: 21, content: { text: "Pears." } });
+      assert.equal(read.files.length, 20);
+
+      const details = yield* cli("library-read", "--item", item, "--only", "details").pipe(
+        Effect.flatMap(decodeListed),
+      );
+
+      assert.equal(details.files.length, 21);
+      assert.equal(details.content, undefined);
+      assert(details.link.endsWith(`/library/${item}`));
+
+      assert.contains(
+        yield* refusal("library-read", "--item", item, "--only", "details", "--path", "0.md"),
+        "path or only, not both",
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

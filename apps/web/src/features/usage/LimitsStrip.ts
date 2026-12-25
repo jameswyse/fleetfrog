@@ -14,7 +14,7 @@ import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark } from "#/ui/Loading.ts";
 import { Now } from "#/ui/RelativeTime.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
-import { AccountLimits, creditsAndResetsAt } from "@fleetfrog/protocol/domain/limits";
+import { AccountLimits, creditsAndResetsAt, paceWhenRead } from "@fleetfrog/protocol/domain/limits";
 
 import { Gauge } from "../fleet/Gauge.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
@@ -27,7 +27,6 @@ import {
   describeSpending,
   describeWindow,
   outcomeFor,
-  paceWhenRead,
   refreshOutcomes,
   tellApart,
 } from "./limitsView.ts";

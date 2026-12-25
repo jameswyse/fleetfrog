@@ -1,6 +1,6 @@
 import type { Html } from "effect/ui/html";
 
-import type { RepositoryFilter } from "./checkoutSummary.ts";
+import type { RepositoryFilter } from "./repositoryFilter.ts";
 
 const filters: ReadonlyArray<{
   readonly value: RepositoryFilter;

@@ -15,6 +15,8 @@ export interface DemoLibraryVersion {
 export interface DemoLibraryItem {
   readonly title: string;
   readonly project: string | null;
+  readonly folder?: string;
+  readonly pinned?: boolean;
   readonly trashedHoursAgo?: number;
   readonly archived?: {
     readonly hoursAgo: number;
@@ -31,6 +33,8 @@ const file = (path: string, source = path): DemoLibraryFile => ({ path, source }
 const webhooks: DemoLibraryItem = {
   title: "How webhook deliveries retry",
   project: "Lilypad",
+  folder: "Guides",
+  pinned: true,
   versions: [
     { hoursAgo: 4 * day, files: [file("webhook-deliveries.md", "webhook-deliveries-1.md")] },
     { hoursAgo: 1.5, files: [file("webhook-deliveries.md", "webhook-deliveries-2.md")] },
@@ -40,6 +44,7 @@ const webhooks: DemoLibraryItem = {
 const checkoutSteps: DemoLibraryItem = {
   title: "Checkout, step by step",
   project: "Lilypad",
+  folder: "Guides",
   versions: [
     {
       hoursAgo: 2.3,
@@ -65,6 +70,7 @@ export const demoLibraryItems: ReadonlyArray<DemoLibraryItem> = [
   {
     title: "Checkout release",
     project: "Lilypad",
+    folder: "Plans",
     versions: [{ hoursAgo: 3, files: [file("checkout-release.md")] }],
   },
   {
@@ -75,11 +81,13 @@ export const demoLibraryItems: ReadonlyArray<DemoLibraryItem> = [
   {
     title: "Colour tokens by role",
     project: "Lilypad",
+    folder: "Mock-ups",
     versions: [{ hoursAgo: 20, files: [file("colour-tokens.svg")] }],
   },
   {
     title: "Spring pond landing page",
     project: "Lilypad",
+    folder: "Mock-ups",
     versions: [
       {
         hoursAgo: 1.8 * day,

@@ -41,6 +41,8 @@ interface TestItem {
   readonly versions: readonly [Version, ...Version[]];
   readonly files: Files;
   readonly decisions?: LibraryItem["decisions"];
+  readonly folder: string | null;
+  readonly pinned: boolean;
 }
 
 export const itemId = (index: number) =>
@@ -56,14 +58,14 @@ export function savedFile(path: string, size = 2_400, digit = "0"): Files[number
 export function savedItem(
   index: number,
   changes: Pick<TestItem, "title" | "kind" | "files"> &
-    Partial<Pick<TestItem, "project" | "excerpt" | "decisions">> & {
+    Partial<Pick<TestItem, "project" | "excerpt" | "decisions" | "folder" | "pinned">> & {
       readonly versions?: number;
       readonly byHand?: boolean;
       readonly result?: Omit<LibraryListing["results"][number], "filesMissing">;
     },
 ): TestItem {
   const { title, kind, files, project = orchard, excerpt = null, byHand = false, result } = changes;
-  const { decisions = [] } = changes;
+  const { decisions = [], folder = null, pinned = false } = changes;
   const count = changes.versions ?? 1;
   const size = files.reduce((total, file) => total + file.size, 0);
 
@@ -97,6 +99,8 @@ export function savedItem(
     excerpt,
     files,
     decisions,
+    folder,
+    pinned,
     versions: [
       versionOf(count),
       ...Array.from({ length: count - 1 }, (_, step) => versionOf(count - 1 - step)),
@@ -124,6 +128,8 @@ export function listing({ versions, files, ...item }: TestItem): LibraryListing 
     item: item.item,
     title: item.title,
     project: item.project,
+    folder: item.folder,
+    pinned: item.pinned,
     ...latest,
     lead: leadOf(item.kind, files),
     excerpt: item.excerpt,
@@ -264,12 +270,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const matching = (
     filter: Pick<
       LibraryRead["Neighbours"],
-      "text" | "from" | "to" | "projects" | "machines" | "kinds" | "sort" | "archived"
+      "text" | "from" | "to" | "projects" | "machines" | "kinds" | "folders" | "sort" | "archived"
     >,
   ) =>
     Effect.map(Effect.all([Ref.get(items), Ref.get(trashed), Ref.get(archives)]), (state) => {
       const [all, targets, archived] = state;
-      const { text, from, to, projects, machines, kinds, sort } = filter;
+      const { text, from, to, projects, machines, kinds, folders, sort } = filter;
       const machineOf = (item: LibraryListing) => item.source?.machine ?? null;
       const key = order[sort.by];
 
@@ -287,6 +293,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             (to === undefined || item.savedAt < to) &&
             (projects === undefined || projects.includes(item.project)) &&
             (machines === undefined || machines.some((machine) => machine === machineOf(item))) &&
+            (folders === undefined || folders.includes(item.folder)) &&
             (kinds === undefined || kinds.includes(item.kind)),
         )
         .toSorted((left, right) => {
@@ -333,9 +340,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           sort: { by: "saved", descending: true },
         }),
         (found) =>
-          found.map(({ kind, project, source }) => ({
+          found.map(({ kind, project, folder, source }) => ({
             kind,
             project,
+            folder,
             machine: source?.machine ?? null,
             items: 1,
           })),
@@ -373,6 +381,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         item,
         title: found.title,
         project: found.project,
+        folder: found.folder,
+        pinned: found.pinned,
         createdAt: found.versions.at(-1)?.savedAt ?? found.versions[0].savedAt,
         size: found.versions.reduce((total, { size }) => total + size, 0),
         trashedAt: isTrashed(targets, item) ? "2026-09-01T07:00:00.000Z" : null,
@@ -463,6 +473,21 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     }),
     UnarchiveLibraryItem: ({ item }) =>
       Ref.update(archives, (all) => all.filter((archive) => archive.item !== item)),
+    EditLibraryItem: Effect.fnUntraced(function* ({ item, ...edit }) {
+      yield* answering.await;
+      const found = (yield* Ref.get(items)).find((other) => other.item === item);
+
+      if (found === undefined) {
+        return yield* new LibraryItemMissing();
+      }
+
+      const { title, project, folder, pinned } = { ...found, ...edit };
+      const place = { title, project, folder, pinned };
+
+      return yield* Ref.update(items, (all) =>
+        all.map((other) => (other.item === item ? { ...other, ...place } : other)),
+      );
+    }),
     TrashFromLibrary: (target) => Ref.update(trashed, (targets) => [...targets, target]),
     RestoreToLibrary: ({ item, version }) =>
       Ref.update(trashed, (targets) =>

@@ -205,7 +205,7 @@ export const placeFamily = Effect.fnUntraced(function* (
   session: typeof SessionId.Type,
   during?: number,
 ) {
-  yield* openSession(reader, session);
+  const { numbering } = yield* openSession(reader, session);
   const earlierCopies = yield* readEarlierCopies(reader, session);
   const [root, ...others] = yield* readFamily(reader, session, earlierCopies);
   const isCopy = (id: string | null) => earlierCopies.some((copy) => copy === id);
@@ -274,6 +274,7 @@ export const placeFamily = Effect.fnUntraced(function* (
   const unreadable = new Set(unusable.flatMap((report) => runOf(report) ?? []));
 
   return {
+    numbering,
     prompts: promptRuns,
     runs,
     responses: placedResponses,

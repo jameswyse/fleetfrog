@@ -538,10 +538,10 @@ export const StartedTotals = Schema.Array(
     title,
     tool: HistoryTool,
     machine: Schema.String,
+    startedBy: Schema.NullOr(SessionId),
     startedAt: common.at,
     activeAt: common.at,
-    started: Count,
-    startedTools: Schema.Array(HistoryTool),
+    working: Schema.NullOr(Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String }))),
     cost: Schema.NullOr(SessionCost),
   }),
 );
@@ -559,6 +559,7 @@ export const SessionTimeline = Schema.Struct({
   prompts: Schema.Array(
     Schema.Struct({
       ordinal,
+      text: Schema.optionalKey(Schema.NullOr(Schema.String)),
       startedAt: common.at,
       duration: Schema.NullOr(Count),
       ...spent,
@@ -623,11 +624,13 @@ export const TimelineRun = Schema.Struct({
   parent: Schema.NullOr(Count),
   title,
   cost: Schema.NullOr(SessionCost),
+  ownCost: Schema.optionalKey(Schema.NullOr(SessionCost)),
   steps: Schema.Array(Schema.Union([ReplyStep, ToolStep, CompactionStep])),
 });
 export type TimelineRun = typeof TimelineRun.Type;
 
 export const PromptSteps = Schema.Struct({
+  numbering,
   startedAt: common.at,
   runs: Schema.NonEmptyArray(TimelineRun),
 });
