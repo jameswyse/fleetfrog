@@ -341,3 +341,29 @@ test(
     }),
   ),
 );
+
+test(
+  "the owner's open pages hear when the session that saved a record is found",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { owner, openPage, sql, start, called, upload, record, settle } = yield* recording;
+      const receipt = yield* record();
+      yield* upload([start, called(-2, program(title))]);
+      yield* settle;
+      const page = yield* openPage(owner);
+
+      const shown = line({ ...common, kind: "result", call: "one", body: JSON.stringify(receipt) });
+
+      yield* page.hears("saves", upload([start, shown]));
+
+      yield* page.hears(
+        "saves",
+        sql.withTransaction(
+          sql`update history_events set record_receipts=null`.pipe(
+            Effect.andThen(sql`update project_records set writer_searched=false`),
+          ),
+        ),
+      );
+    }),
+  ),
+);

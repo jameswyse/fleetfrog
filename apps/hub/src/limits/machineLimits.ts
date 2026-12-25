@@ -11,7 +11,9 @@ import {
   LimitTool,
 } from "@fleetfrog/protocol/domain/limits";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { lockCollectionOwner } from "../history/lockCollectionOwner.ts";
 import { JsonColumn } from "../persistence/database.ts";
 import { planName } from "./planName.ts";
@@ -20,7 +22,6 @@ import type { Statement } from "effect/sql";
 
 import type { AgentCapabilities } from "@fleetfrog/protocol/domain/action";
 import type { AccountLimits, LimitsCheck } from "@fleetfrog/protocol/domain/limits";
-import type { UserId } from "@fleetfrog/protocol/domain/user";
 
 import type { HistoryReader } from "../history/visibleHistory.ts";
 
@@ -54,6 +55,7 @@ const decodeMachines = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       machine: MachineId,
+      owner: Schema.NullOr(UserId),
       uncollected: Schema.Array(HistoryTool),
       limits: Schema.NullOr(LimitsColumn),
     }),
@@ -169,13 +171,19 @@ export const recordLimits = Effect.fnUntraced(
       lockCollectionOwner(machine, tool).pipe(Effect.map((owner) => owner !== null)),
     );
 
-    const machines = yield* sql`select id as machine,uncollected_tools as uncollected,
+    const machines = yield* sql`select id as machine,owner,uncollected_tools as uncollected,
       limits_json as limits
     from machines where id=${machine} or owner=(select owner from machines where id=${machine})`.pipe(
       Effect.flatMap(decodeMachines),
     );
 
-    const prior = machines.find((other) => other.machine === machine)?.limits ?? [];
+    const reporter = machines.find((other) => other.machine === machine);
+    const owner = reporter?.owner;
+    const prior = reporter?.limits ?? [];
+
+    if (owner) {
+      yield* sql.afterCommit(ChangeNotices.use((notices) => notices.publish(owner, ["limits"])));
+    }
 
     const reported = homes
       .filter(({ tool }) => permitted.includes(tool))
@@ -240,7 +248,7 @@ const readAccounts = Effect.fnUntraced(function* (owner: UserId, now: DateTime.U
   const sql = yield* SqlClient.SqlClient;
   const oldest = DateTime.subtractDuration(now, keptFor);
 
-  const machines = yield* sql`select id as machine,uncollected_tools as uncollected,
+  const machines = yield* sql`select id as machine,owner,uncollected_tools as uncollected,
       limits_json as limits
     from machines where owner=${owner} and has_sessions and limits_json is not null order by id`.pipe(
     Effect.flatMap(decodeMachines),

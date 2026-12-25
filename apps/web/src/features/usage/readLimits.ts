@@ -13,6 +13,7 @@ export class ReadLimits extends Query.Service<ReadLimits>()("web/ReadLimits", {
   staleTime: 0,
   refetchInterval: (result) =>
     loadedValue(result)?.some(({ check }) => check === "reading") ? "2 seconds" : "1 minute",
+  reactivityKeys: () => ["limits"],
 }) {
   static readonly layer = this.toLayer(
     Effect.flatMap(OwnerClient, (api) =>
