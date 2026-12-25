@@ -4,7 +4,7 @@ import { assert, test } from "ubqtest";
 
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
-import { BoatStore } from "../../boat/boatStore.ts";
+import { SandboxConnections } from "../../sandboxes/sandboxConnections.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const upgrade = upgradedTestDatabase(
@@ -15,10 +15,10 @@ const upgrade = upgradedTestDatabase(
 test(
   "an upgraded installation isn't connected to Boat until somebody connects it",
   liveEffect(() =>
-    BoatStore.use(({ connection }) =>
+    SandboxConnections.use(({ boat }) =>
       Effect.gen(function* () {
-        assert.equal(yield* SubscriptionRef.get(connection), null);
+        assert.equal(yield* SubscriptionRef.get(boat.store.connection), null);
       }),
-    ).pipe(Effect.provide(BoatStore.layer.pipe(Layer.provide(upgrade)))),
+    ).pipe(Effect.provide(SandboxConnections.layer.pipe(Layer.provide(upgrade)))),
   ),
 );

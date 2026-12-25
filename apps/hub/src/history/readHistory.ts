@@ -95,13 +95,15 @@ export const searchHistory = Effect.fnUntraced(function* (
   const readHits = (matches: Statement.Fragment) =>
     sql`with page as (
       select * from (
-        select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.title,s.events,s.target,
+        select s.owner,s.session,s.started_at,s.project,s.machine,s.tool,s.events,s.target,
           s.parent,s.sender,s.starter,s.copy_of,s.numbering,m.ordinal
         from retained_history_sessions s join ${said.among(matches)} m(session,ordinal) using(session)
         where ${visible} and ${sessions} and ${unread(sql`m.ordinal`)} offset 0
       ) s order by ${newestFirst(sql, "started")},s.ordinal ${direction} limit ${limit + 1}
     )
-    select s.project,s.machine,s.tool,s.session,s.numbering,s.title,s.ordinal,e.kind,
+    select s.project,s.machine,s.tool,s.session,s.numbering,s.ordinal,e.kind,
+      (select h.title from retained_history_sessions h
+        where h.owner=s.owner and h.session=s.session) as title,
       e.skipped+${offset} as "offset",
       ${snippet} as snippet,s.events<s.target as incomplete,${startedBy(sql, reader)},
       ${latestCopy(sql, reader, "s")} as latest,${isoTime(sql, sql`s.started_at`)} as "startedAt",

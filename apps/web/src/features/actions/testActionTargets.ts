@@ -58,6 +58,7 @@ export const machine: RepositoryMachine = {
   links: [],
   features: { repositories: true, sessions: true },
   sessionCollection: [],
+  t3CodeVersion: null,
   trash: [],
 };
 

@@ -67,6 +67,7 @@ export const Machine = Schema.Struct({
   trash: Schema.Array(TrashedCheckout),
   update: Schema.NullOr(AgentUpdate),
   sessionCollection: Schema.Array(SessionCollection),
+  t3CodeVersion: Schema.NullOr(Schema.String),
 });
 export type Machine = typeof Machine.Type;
 

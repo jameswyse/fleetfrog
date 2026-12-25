@@ -8,6 +8,7 @@ import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
+import { answerT3Code } from "../history/apps/t3CodeThreads.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -107,6 +108,20 @@ export const AgentHandlers = AgentRpcs.toLayer(
           Effect.provideService(ChangeNotices, notices),
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(AuthSettingsStore, auth),
+          rpcStorage,
+        ),
+      ReportT3Code: ({ version, answer }) =>
+        Effect.gen(function* () {
+          const { id } = yield* CurrentMachine;
+
+          if (yield* machines.recordT3CodeVersion({ machineId: id, version })) {
+            yield* feed.invalidate;
+          }
+
+          return yield* answerT3Code({ machine: id, version, answer });
+        }).pipe(
+          Effect.provideService(ChangeNotices, notices),
+          Effect.provideService(SqlClient.SqlClient, sql),
           rpcStorage,
         ),
       HistoryPositions: (payload) => CurrentMachine.use(({ id }) => history.positions(id, payload)),
