@@ -19,9 +19,11 @@ const SESSIONS: &str = "
            case when time_updated >= ?1 then
              (select count(*) from model_usage where session_id = s.id) +
              (select count(completed_at) from turn_usage where session_id = s.id)
-           else 0 end
+           else coalesce((select max(rowid) from model_usage
+                           where session_id = s.id and turn_id is null), 0) end
       from session s where time_deleted is null
-       and exists(select 1 from message where session_id = s.id)";
+       and (exists(select 1 from message where session_id = s.id)
+         or exists(select 1 from model_usage where session_id = s.id))";
 
 const MESSAGES: &str = "
     select id from message where session_id = ?1
@@ -35,7 +37,7 @@ const MESSAGE: &str = "
       then json_object('role','hidden')
       else json_object(
         'role', data -> 'role', 'time', data -> 'time', 'synthetic', data -> 'synthetic',
-        'source', data -> 'source',
+        'source', data -> 'source', 'delivery', data -> '$.metadata.turnSteerDelivery',
         'kind', data -> '$.semantics.kind', 'summary', data ->> 'summary' is 1,
         'modelId', data -> 'modelId', 'providerId', data -> 'providerId',
         'mode', data -> 'mode',
@@ -94,7 +96,7 @@ pub(super) struct Session {
     pub created: i64,
     updated: i64,
     sequence: u64,
-    requests: u64,
+    usage_revision: u64,
 }
 
 pub(super) fn session_key(id: &str) -> String {
@@ -122,7 +124,7 @@ fn sessions(db: &Connection, database: &Path) -> rusqlite::Result<Vec<Arc<Sessio
                 version: row.get(6)?,
                 updated: row.get(7)?,
                 sequence: row.get(8)?,
-                requests: row.get(9)?,
+                usage_revision: row.get(9)?,
             }))
         })?
         .collect()
@@ -151,7 +153,7 @@ fn sessions_in(database: &Path) -> Vec<SessionFile> {
                 size: session.sequence + 1,
                 modified: session.updated.saturating_mul(1_000_000),
                 changed: 0,
-                inode: session.requests,
+                inode: session.usage_revision,
                 active: now.saturating_sub(session.updated) < ACTIVE_FOR.as_millis() as i64,
                 source: Source::Zcode(session.clone()),
             }

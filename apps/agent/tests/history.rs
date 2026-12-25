@@ -4459,6 +4459,11 @@ async fn zcode_collects_the_conversation_and_its_children_from_a_live_database()
     world.state().takes_activity = true;
     world.state().event_version = Some(2);
     let db = zcode_database(&world);
+    db.execute_batch(r#"
+        insert into message values
+          ('dropped','copy',1780480800100,1780480800200,'{"role":"assistant","time":{"created":1780480800100,"completed":1780480800200},"finish":"stream_recovery_discarded","error":{"name":"StreamRecoveryDiscarded"}}',0);
+        update message set data=json_set(data,'$.anchor.boundaryMessageId',id) where id='copy-answer';
+    "#).unwrap();
     db.execute_batch("begin immediate; update part set data='{}' where id='p1'")
         .unwrap();
     let child = "bf74d092-014c-8e4a-9949-0e021eb7d5c1";
@@ -4467,16 +4472,29 @@ async fn zcode_collects_the_conversation_and_its_children_from_a_live_database()
     world.start();
     world.until_collected(&keys).await;
     world
-        .until("edits reach the hub", |state| {
-            state.stored[&keys[0]]
+        .until("the edit and the copied turn reach the hub", |state| {
+            state.stored[&keys[2]]
                 .activity
                 .rows
                 .iter()
-                .any(|row| row["files"].is_array())
+                .any(|row| row["kind"] == "turn")
+                && state.stored[&keys[0]]
+                    .activity
+                    .rows
+                    .iter()
+                    .any(|row| row["files"].is_array())
         })
         .await;
     let [parent, helper, copy] = keys.map(|key| world.stored(&key));
     let events = parent.events();
+    let recovered = copy
+        .activity
+        .rows
+        .iter()
+        .find(|row| row["kind"] == "turn")
+        .unwrap();
+    assert_eq!(recovered["outcome"], "finished");
+    assert_eq!(recovered["until"], "2026-06-03T10:00:08.000Z");
     assert_eq!(events[0]["at"], "2026-06-03T10:00:00.000Z");
     assert_eq!(
         bodies(&events)
@@ -4592,11 +4610,14 @@ async fn zcode_keeps_hidden_context_private_and_accounts_for_recovery_and_cancel
         insert into message values
           ('retry','orchard',1780480800300,1780480800600,'{"role":"assistant","time":{"created":1780480800300,"completed":1780480800600},"error":{"data":{"message":"Context exceeded"}},"tokens":{"input":0,"output":0}}',0);
         insert into model_usage values
-          ('retry-request','orchard','retry','main_turn','zai-api','glm-5.3',1780480800300,37,9,0,0,0,null),
-          ('discarded','orchard','gone-reply','main_turn','zai-api','glm-5.3',1780480800400,26,4,0,0,0,null);
+          ('retry-request','orchard','retry','main_turn','zai-api','glm-5.3',1780480800300,37,9,0,0,0,null,'first'),
+          ('discarded','orchard','gone-reply','main_turn','zai-api','glm-5.3',1780480800400,26,4,0,0,0,null,'first');
         insert into turn_usage values
           ('orchard','first','ask','completed',1780480808100,null),
           ('orchard','last','custom','cancelled',1780480817100,null);
+        insert into message values
+          ('guide','orchard',1780480816100,1780480816100,'{"role":"user","time":{"created":1780480816100},"metadata":{"turnSteerDelivery":"guide"}}',9);
+        insert into part values ('guide-text','guide','orchard',1780480816100,1780480816100,'{"type":"text","text":"Keep it short."}',0);
         update message set data=json_set(data,'$.error',json('{"data":{"turnResult":"cancelled","message":"Stopped"}}')) where id='final';
         insert into part values
           ('create','edit','orchard',1780480812000,1780480813000,'{"type":"tool","tool":"Write","callID":"make","state":{"status":"completed","input":{"file_path":"new","content":"one\ntwo\n"},"output":"File created successfully at: new","time":{"start":1780480812000,"end":1780480813000}}}',1);
@@ -4626,6 +4647,7 @@ async fn zcode_keeps_hidden_context_private_and_accounts_for_recovery_and_cancel
     );
     let stored = world.stored(&parent);
     assert!(!stored.text.contains("Hidden"));
+    assert!(stored.text.contains("Keep it short."));
     let output = stored
         .events()
         .iter()
@@ -4646,4 +4668,26 @@ async fn zcode_keeps_hidden_context_private_and_accounts_for_recovery_and_cancel
     assert_eq!(turns[0]["outcome"], "finished");
     assert_eq!(turns[0]["until"], "2026-06-03T10:00:08.100Z");
     assert_eq!(turns[2]["outcome"], "interrupted");
+}
+
+#[tokio::test]
+async fn zcode_collects_sampling_usage_on_a_quiet_session_without_a_new_message() {
+    let mut world = World::new().await;
+    world.collect(&["zcode"]);
+    let db = zcode_database(&world);
+    let id = key("zcode", ZCODE_SESSION, None);
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    db.execute_batch("insert into model_usage values
+        ('sampling','orchard',null,'mcp_app_sampling','zai-api','glm-5.3',1780481817100,100,73,0,0,0,null,null)").unwrap();
+    world.check_again();
+    world
+        .until("the late sample reaches usage", |state| {
+            state.stored[&id].is_complete()
+                && state.stored[&id]
+                    .events()
+                    .iter()
+                    .any(|e| e["response"]["output"] == 73)
+        })
+        .await;
 }

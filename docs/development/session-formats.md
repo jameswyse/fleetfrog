@@ -182,7 +182,7 @@ The model is the name people see, such as Gemini 3.8 Flash, without its effort. 
 
 The [sample database](../../apps/agent/tests/fixtures/activity/zcode.sql) is written by hand from [ZCode's CLI source](https://github.com/zai-org/ZCode/tree/82a618d43999f50b22115cfba5d602ec2c6b9e8b/apps/zcode-cli). FleetFrog reads `~/.zcode/cli/db/db.sqlite` and any database named by `ZCODE_SESSION_DB_PATH` or `ZCODE_SESSION_DB` in the agent's environment. It skips the older JSONL logs.
 
-The agent opens SQLite read-only. It checks update times and the last message sequence, and counts requests and completed turns only for active sessions. ZCode edits replies and tool results in place. The agent waits for the last reply and its tools to finish, or for the session to be quiet for 10 minutes. It reads the messages ZCode still stores, including any it kept after a rewind.
+The agent opens SQLite read-only. It checks update times and the last message sequence. For active sessions it counts requests and completed turns. For quiet sessions it checks the latest request outside a turn, such as an MCP sampling request. ZCode edits replies and tool results in place. The agent waits for the last reply and its tools to finish, or for the session to be quiet for 10 minutes. It reads the messages ZCode still stores, including any it kept after a rewind.
 
 Messages and parts follow `sequence`, with unnumbered rows last. Within a reply, `blockIndex` gives the order of text and calls when every block has one. The agent leaves out reasoning, attachments, system prompts and messages meant only for the model. Launching a workflow counts as a prompt. A compaction leaves a marker without its hidden text.
 

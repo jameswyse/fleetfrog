@@ -61,7 +61,9 @@ impl Reader {
             );
             return;
         }
-        if let Some(event) = emitted.user {
+        if let Some(event) = emitted.user
+            && row["delivery"] != "guide"
+        {
             let text = parts(row)
                 .filter_map(|p| p["text"].as_str())
                 .collect::<String>();
@@ -142,6 +144,7 @@ impl Reader {
         if !self.recorded
             && let Some(completed) = instant(&row["time"]["completed"])
             && row["finish"] != "tool-calls"
+            && row["error"]["name"] != "StreamRecoveryDiscarded"
             && tools(row).next().is_none()
             && let Some(turn) = self.turn.take()
         {

@@ -7,7 +7,7 @@ create table part(id text primary key, message_id text, session_id text, time_cr
 create table model_usage(id text primary key, session_id text, assistant_message_id text,
   query_source text, provider_id text, model_id text, started_at integer, input_tokens integer,
   output_tokens integer, reasoning_tokens integer, cache_read_input_tokens integer,
-  cache_creation_input_tokens integer, variant text);
+  cache_creation_input_tokens integer, variant text, turn_id text);
 create table turn_usage(session_id text, turn_id text, user_message_id text, status text,
   completed_at integer, error_type text, primary key(session_id,turn_id));
 insert into session (id,parent_id,task_type,directory,title,title_source,version,time_updated,time_deleted) values
@@ -48,8 +48,8 @@ insert into part values
  ('p16','child','helper',1780480803000,1780480805000,'{"type":"text","text":"Two."}',0),
  ('p17','gone','removed',1780480800000,1780480800000,'{"type":"text","text":"Hidden removed session"}',0);
 insert into model_usage values
- ('main','orchard','step','main_turn','account:zai-individual-coding-plan','GLM-5.3',1780480801000,1000,80,50,400,100,'high'),
- ('compact','orchard',null,'compact','zai-api','glm-5.3',1780480808500,200,30,0,0,0,null);
+ ('main','orchard','step','main_turn','account:zai-individual-coding-plan','GLM-5.3',1780480801000,1000,80,50,400,100,'high','first'),
+ ('compact','orchard',null,'compact','zai-api','glm-5.3',1780480808500,200,30,0,0,0,null,null);
 insert into message select 'copy-'||id,'copy',time_created,time_updated,data,sequence from message where session_id='orchard' and sequence<4;
 insert into part select 'copy-'||id,'copy-'||message_id,'copy',time_created,time_updated,data,sequence from part where message_id in ('ask','step','notice','answer');
 update part set data=json_set(data,'$.callID',id) where session_id='copy' and data ->> 'type'='tool';
