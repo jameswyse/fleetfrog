@@ -1,4 +1,4 @@
-import { checkFacet, dateFacet, projectFacet } from "../overview/facetFields.ts";
+import { checkFacet, dateFacet, searchFacet } from "../overview/facetFields.ts";
 import { FilterMenu } from "../overview/overviewMenus.ts";
 import { noFacets } from "./libraryView.ts";
 
@@ -31,7 +31,9 @@ export function libraryFilterMenu<M>(
     onOpenChange,
     onClear: onChange(noFacets),
     content: [
-      projectFacet(h, {
+      searchFacet(h, {
+        noun: "project",
+        legend: "Projects",
         options: counts.projects,
         active: search.projects,
         find,

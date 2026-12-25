@@ -90,7 +90,7 @@ export const describeInstallation = Effect.fnUntraced(function* (
 
   return Array.make(
     `Restored the backup from ${describeTime(details.takenAt)}, ${age(details, now)} ago, with ${count(totals.projects, "project", "projects")}, ${count(totals.sessions, "session", "sessions")} and ${count(totals.items, "Library item", "Library items")}.`,
-    list("People (Settings › Authentication › Users)", people),
+    list("People (Settings › Users)", people),
     list("Machines (Fleet)", machines),
     list("Clients (each person removes their own in Settings › Clients)", clients),
     "If the original hub kept running after that, compare these lists with what you've removed or restricted since. If someone or something has access again that shouldn't, or a password has changed, make the hub private before you start it. https://github.com/jameswyse/fleetfrog/blob/main/docs/backups.md#restore says how. Sessions deleted since then can also return, including from your machines, so delete them again.",

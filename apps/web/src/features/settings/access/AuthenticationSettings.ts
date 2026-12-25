@@ -83,7 +83,7 @@ export const AuthenticationSettings = Html.component({
       GravatarFinished: ($, { state }) => $.evolve({ gravatar: state }),
     },
     view: (h, model) => {
-      const title = "Authentication";
+      const title = "Sign-in";
       const { auth, session } = h.queries;
 
       if (!AsyncResult.isSuccess(auth)) {

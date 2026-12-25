@@ -27,7 +27,6 @@ export const OidcSettings = Html.component({
 
       return SidebarPage(h, {
         title: "OpenID Connect",
-        parents: [{ label: "Authentication", href: AppRoute.Authentication.href() }],
         content: [
           settings === null && waitingForHub(h, h.queries.fleet, "settings"),
           settings?._tag === "Failed" &&

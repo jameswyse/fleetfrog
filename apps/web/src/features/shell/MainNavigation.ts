@@ -4,7 +4,7 @@ import { Html } from "effect/ui/html";
 import { ChevronDown } from "lucide";
 
 import { settingsPage } from "#/app/redirectFor.ts";
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, besideSettingsMenu } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { Role } from "@fleetfrog/protocol/domain/user";
@@ -12,7 +12,7 @@ import { Role } from "@fleetfrog/protocol/domain/user";
 interface Section {
   readonly href: string;
   readonly label: string;
-  readonly within?: string;
+  readonly current?: boolean;
 }
 
 const Message = UiSchema.TaggedEnum({ ChangedMenu: { open: Schema.Boolean } });
@@ -33,8 +33,8 @@ export const MainNavigation = Html.component({
     const path = AppRoute.printPath(route);
     const signedIn = account !== "Open";
 
-    const isCurrent = ({ href, within = href }: Section) =>
-      path === within || path.startsWith(within + "/");
+    const isCurrent = ({ href, current = path === href || path.startsWith(href + "/") }: Section) =>
+      current;
 
     const sections: ReadonlyArray<Section> = [
       account !== "user" && { href: AppRoute.Fleet.href(), label: "Fleet" },
@@ -43,7 +43,7 @@ export const MainNavigation = Html.component({
       signedIn && { href: AppRoute.Library.href(), label: "Library" },
       signedIn && { href: AppRoute.Sessions.href(), label: "Sessions" },
       signedIn && { href: AppRoute.Usage.href(), label: "Usage" },
-      { href: settingsPage(account), within: AppRoute.Settings.href(), label: "Settings" },
+      { href: settingsPage(account), current: besideSettingsMenu(route), label: "Settings" },
     ].filter((section) => section !== false);
 
     const nav = (listClass: string, linkClass: string) =>

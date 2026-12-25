@@ -175,7 +175,7 @@ export const ProviderForm = Html.component({
         $.evolve({
           pending: false,
           result: turnedOff
-            ? "Saved. OpenID Connect is off and all other sessions ended. Turn it back on under Authentication."
+            ? "Saved. OpenID Connect is off and all other sessions ended. Turn it back on under Sign-in."
             : "Saved. Connected to the provider.",
           ok: true,
           ...savedFields($.model.revision),
