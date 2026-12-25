@@ -19,7 +19,6 @@ import {
 } from "@fleetfrog/protocol/domain/preferences";
 
 import { GroupDialog, GroupDialogs, managingGroups } from "../groups/GroupDialogs.ts";
-import { openSearch } from "../overview/openSearch.ts";
 import { overviewFilterMenu, overviewViewMenu } from "../overview/overviewMenus.ts";
 import { ChosenGroup, groupChoices } from "../overview/overviewSections.ts";
 import { OverviewTable } from "../overview/OverviewTable.ts";
@@ -119,7 +118,10 @@ export const ProjectsOverview = Html.component({
       ChoseGroup: ($, { selection }) =>
         $.run(narrow($.props.route, { group: selection ?? undefined })),
       Searched: ($, { search }) => $.run(narrow($.props.route, { q: search || undefined })),
-      RequestedSearch: ($) => $.run(...openSearch(searchRef)),
+      RequestedSearch: ($) =>
+        $.run(HtmlCommand.focus(searchRef, () => Component.noop)).run(
+          HtmlCommand.select(searchRef, () => Component.noop),
+        ),
       ClearedSearch: ($) =>
         $.run(
           narrow($.props.route, { q: undefined }),
