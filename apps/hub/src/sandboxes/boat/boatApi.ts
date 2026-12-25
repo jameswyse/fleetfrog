@@ -1,8 +1,8 @@
-import { DateTime, Duration, Effect, Option, Schema } from "effect";
+import { DateTime, Effect, Option, Schema } from "effect";
 import { HttpClientRequest, HttpClientResponse } from "effect/http";
 
-import { callService } from "../connections/callService.ts";
-import { rateLimited, tokenRejected, unavailable } from "../connections/connectionFailure.ts";
+import { callService } from "../../connections/callService.ts";
+import { rateLimitedBy, tokenRejected, unavailable } from "../../connections/connectionFailure.ts";
 
 const api = "https://boat.dev/api/v1";
 
@@ -78,12 +78,7 @@ const refuse = Effect.fnUntraced(function* (response: HttpClientResponse.HttpCli
   }
 
   if (status === 429) {
-    const seconds = Number(headers["retry-after"]);
-
-    return yield* rateLimited(
-      "Boat",
-      seconds > 0 ? Duration.seconds(seconds) : Duration.minutes(1),
-    );
+    return yield* rateLimitedBy("Boat", headers);
   }
 
   return yield* unavailable(`Boat couldn't answer (status ${status}).`);
