@@ -1,10 +1,22 @@
 import { isText, type LibraryFile } from "@fleetfrog/protocol/library/libraryFiles";
+import { largestPage } from "@fleetfrog/protocol/library/savedPage";
 
-export type PreviewKind = "image" | "video" | "pdf" | "model" | "markdown" | "text" | "none";
+export type PreviewKind =
+  | "image"
+  | "video"
+  | "pdf"
+  | "model"
+  | "page"
+  | "markdown"
+  | "text"
+  | "none";
 
 const videoTypes = new Set(["video/mp4", "video/quicktime", "video/webm"]);
 
-export function previewKind({ mediaType }: Pick<LibraryFile, "mediaType">): PreviewKind {
+export function previewKind({
+  mediaType,
+  size,
+}: Pick<LibraryFile, "mediaType" | "size">): PreviewKind {
   if (mediaType.startsWith("image/")) {
     return "image";
   }
@@ -19,6 +31,10 @@ export function previewKind({ mediaType }: Pick<LibraryFile, "mediaType">): Prev
 
   if (mediaType === "model/stl" || mediaType === "model/3mf") {
     return "model";
+  }
+
+  if (mediaType === "text/html" && size > 0 && size <= largestPage) {
+    return "page";
   }
 
   if (mediaType === "text/markdown") {

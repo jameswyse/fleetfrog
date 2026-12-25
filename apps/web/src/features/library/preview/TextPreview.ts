@@ -3,7 +3,6 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, Mount, UiSchema } from "effect/ui";
 import { Html, Markdown, MarkdownParser } from "effect/ui/html";
 
-import { Button } from "#/ui/Button.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { addressUnder } from "@fleetfrog/protocol/library/libraryItem";
 import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
@@ -12,7 +11,7 @@ import { markdownViews } from "../../markdown/markdownViews.ts";
 import { countingHighlighter } from "../../sessions/highlighted.ts";
 import { fileBeside } from "./fileBeside.ts";
 import { measureHeight } from "./measureHeight.ts";
-import { previewLoading } from "./previewNotice.ts";
+import { previewFailure, previewLoading } from "./previewNotice.ts";
 import { previewAdvice, PreviewPlace } from "./previewPlace.ts";
 import { ReadText, shownTextBytes } from "./ReadText.ts";
 
@@ -108,17 +107,9 @@ export const TextPreview = Html.component({
     view: (h) => {
       const { folder, path, size, format, files, place } = h.props;
       const { text } = h.queries;
-      const centred = "grid size-full place-content-center justify-items-center gap-3 p-6";
 
       if (AsyncResult.isFailure(text)) {
-        return h.div
-          .class(centred + " text-center")
-          .children(
-            h.p
-              .attr("role", "alert")
-              .children("Couldn’t load this file. Check your connection and try again."),
-            Button(h, { disabled: text.waiting, onPress: Message.Retried() }).children("Try again"),
-          );
+        return previewFailure(h, { retrying: text.waiting, retry: Message.Retried() });
       }
 
       if (!AsyncResult.isSuccess(text)) {
@@ -126,7 +117,9 @@ export const TextPreview = Html.component({
       }
 
       if (text.value === "") {
-        return h.p.class(centred + " text-ink-muted").children("This file is empty.");
+        return h.p
+          .class("grid size-full place-content-center p-6 text-ink-muted")
+          .children("This file is empty.");
       }
 
       const cut =

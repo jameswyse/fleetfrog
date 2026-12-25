@@ -66,6 +66,7 @@ describe("securityHeaders", () => {
         assert.contains(policy, "default-src 'self'");
         assert.contains(policy, `script-src 'self' ${scriptHash}`);
         assert.contains(policy, `connect-src 'self' ws://${new URL(origin).host} wss://`);
+        assert.contains(policy, `frame-src ${origin}/library-pages/;`);
         assert.contains(policy, "frame-ancestors 'none'");
         assert.equal(response.headers.get("x-frame-options"), "DENY");
         assert.equal(response.headers.get("x-content-type-options"), "nosniff");
