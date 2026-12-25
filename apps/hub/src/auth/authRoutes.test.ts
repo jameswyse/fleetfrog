@@ -29,6 +29,7 @@ import { liveEffect, testEffect } from "@fleetfrog/testing/effectTest";
 import { startIdentityProvider } from "../../../../tools/e2e/oidc.ts";
 import { installation } from "../client/testInstallation.ts";
 import { AuthenticationHandlers } from "../dashboard/authenticationHandlers.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { listenOnServeSocket } from "../http/serveSocket.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { configuredStore } from "../projects/projectStore.ts";
@@ -61,6 +62,7 @@ const services = Layer.mergeAll(
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
 ).pipe(
+  Layer.provideMerge(ChangeNotices.layer),
   Layer.provideMerge(UserStore.layer),
   Layer.provideMerge(AuthSettingsStore.layer),
   Layer.provideMerge(configuredStore),
