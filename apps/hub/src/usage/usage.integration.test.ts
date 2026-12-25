@@ -4,6 +4,7 @@ import { Array, Effect, Layer, Logger, Record } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { BranchKey } from "@fleetfrog/protocol/domain/branchKey";
 import { NativeSessionId, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
 import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -780,6 +781,174 @@ test(
   ),
 );
 
+const settings = (at: string, branch: string) =>
+  ({ kind: "settings", key: at, at, branch }) as const;
+
+test(
+  "each response counts towards the branch recorded when it ran, which can arrive after it was counted",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, position, reader } = hub;
+
+      const saved = yield* history.append(machineId, {
+        ...hub.claude,
+        position,
+        target: 5,
+        pieces: [
+          header,
+          response("one", "2026-06-03T10:00:00Z", 1),
+          response("two", "2026-06-03T10:01:00Z", 2),
+          response("three", "2026-06-03T10:02:00Z", 4),
+          response("four", "2026-06-03T10:03:00Z", 8),
+        ],
+      });
+
+      assert(saved._tag === "Position");
+
+      const outputs = Effect.fnUntraced(function* (filters: UsageFilters = {}) {
+        yield* hub.usageCounter.countStale;
+        const report = yield* reader.client("Usage", { ...usageRead, by: "branch", ...filters });
+
+        return Object.fromEntries(report.groups.map(({ id, output }) => [String(id), output]));
+      });
+
+      assert.deepEqual(yield* outputs(), { null: 15 });
+
+      yield* history.activity(machineId, {
+        ...hub.claude,
+        transcript: saved.position,
+        rows: [
+          settings("2026-06-03T10:00:00.000Z", "main"),
+          settings("2026-06-03T10:01:00.000Z", "feat/gates"),
+          settings("2026-06-03T10:03:00.000Z", "HEAD"),
+        ],
+      });
+
+      const gates = BranchKey.make(`${orchard}:feat/gates`);
+      assert.deepEqual(yield* outputs(), { [`${orchard}:main`]: 1, [gates]: 6, null: 8 });
+      assert.deepEqual(yield* outputs({ branch: gates }), { [gates]: 6 });
+      assert.deepEqual(yield* outputs({ branch: null }), { null: 8 });
+    }),
+  ),
+);
+
+const codexTurn = (command: string, minute: number) => {
+  const at = `2026-06-03T10:0${minute}:00Z`;
+  const last = { input: 0, cached: 0, output: 1, reasoning: 0 };
+
+  return [
+    line({
+      ...common,
+      at,
+      kind: "call",
+      call: `call-${minute}`,
+      name: "exec_command",
+      body: JSON.stringify({ cmd: command }),
+    }),
+    line({
+      ...common,
+      at,
+      kind: "usage",
+      model: "swift",
+      request: null,
+      last,
+      total: { ...last, output: minute + 1 },
+    }),
+  ];
+};
+
+for (const { command, moves } of [
+  { command: "git switch -c feat/gates", moves: true },
+  { command: "cd /pond\ngit -C ../gates --no-pager checkout main", moves: true },
+  { command: "git worktree add ../gates", moves: true },
+  { command: "git branch -m feat/gates", moves: true },
+  { command: "gh pr checkout 12", moves: true },
+  { command: "git checkout -- pond.ts", moves: false },
+  { command: "git add src/checkout.ts && git commit -m 'Switch the pump'", moves: false },
+  { command: "git worktree list; git branch --show-current", moves: false },
+]) {
+  test(
+    `Codex usage after "${command}" ${moves ? "has an unknown branch" : "stays on the session's first branch"}`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const hub = yield* setup;
+        const { history, machineId, position, reader } = hub;
+        const pieces = [header, ...codexTurn("ls", 0), ...codexTurn(command, 1)];
+
+        const saved = yield* history.append(machineId, {
+          ...hub.key,
+          position,
+          target: pieces.length,
+          pieces,
+        });
+
+        assert(saved._tag === "Position");
+        yield* history.activity(machineId, {
+          ...hub.key,
+          transcript: saved.position,
+          rows: [settings("2026-06-03T10:00:00.000Z", "main")],
+        });
+        yield* hub.usageCounter.countStale;
+        const { groups } = yield* reader.client("Usage", { ...usageRead, by: "branch" });
+
+        assert.deepEqual(
+          Object.fromEntries(groups.map(({ id, output }) => [id, output])),
+          moves ? { [`${orchard}:main`]: 1, null: 1 } : { [`${orchard}:main`]: 2 },
+        );
+      }),
+    ),
+  );
+}
+
+test(
+  "a branch names its newest known pull request, and one from a fork isn't mistaken for it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+      const { history, machineId, position, reader } = hub;
+      const url = (number: number) => `https://example.test/orchard/pull/${number}`;
+
+      yield* hub.scan("orchard", "Repositories", {
+        defaultBranch: "main",
+        remoteSha: "a",
+        trackingSha: null,
+        pullRequests: [
+          { number: 9, title: "Gates", url: url(9), branch: "fork:feat/gates", draft: false },
+        ],
+        mergedPullRequests: [3, 7].map((number) => ({
+          number,
+          url: url(number),
+          branch: "feat/gates",
+          sha: "b",
+        })),
+        checkedAt: hub.now,
+      });
+
+      const saved = yield* history.append(machineId, {
+        ...hub.claude,
+        position,
+        target: 2,
+        pieces: [header, response("one", "2026-06-03T10:00:00Z", 1)],
+      });
+
+      assert(saved._tag === "Position");
+      yield* history.activity(machineId, {
+        ...hub.claude,
+        transcript: saved.position,
+        rows: [settings("2026-06-03T10:00:00.000Z", "feat/gates")],
+      });
+      yield* hub.usageCounter.countStale;
+      const { groups } = yield* reader.client("Usage", { ...usageRead, by: "branch" });
+
+      assert.deepEqual(
+        groups.map(({ pullRequest }) => pullRequest),
+        [{ number: 7, url: url(7) }],
+      );
+    }),
+  ),
+);
+
 test(
   "every breakdown adds up to the same total, to the cent, with work in and out of projects and repositories",
   liveEffect(() =>
@@ -792,22 +961,31 @@ test(
         place: Partial<typeof HistoryOrigin.Encoded>,
         pieces: readonly string[],
         tool: HistoryTool = "claude-code",
-      ) =>
-        history.append(machineId, {
-          ...hub.key,
-          tool,
-          session: NativeSessionId.make(randomUUID()),
-          position,
-          target: pieces.length + 1,
-          pieces: [header, ...pieces],
-          origin: { ...origin, ...place },
-        });
+      ) => {
+        const recording = { ...hub.key, tool, session: NativeSessionId.make(randomUUID()) };
+
+        return history
+          .append(machineId, {
+            ...recording,
+            position,
+            target: pieces.length + 1,
+            pieces: [header, ...pieces],
+            origin: { ...origin, ...place },
+          })
+          .pipe(Effect.map((reply) => ({ recording, reply })));
+      };
 
       const third = { uncached: 1111, cached: 3333, cacheWrite: 777, output: 333 };
       const shared = priced("shared", "claude-opus-5-6", third);
 
       yield* save({}, [shared, priced("one", "claude-haiku-5-5", third)]);
-      yield* save({}, [shared, priced("two", "claude-sonnet-5-6", third)]);
+      const onBranch = yield* save({}, [shared, priced("two", "claude-sonnet-5-6", third)]);
+      assert(onBranch.reply._tag === "Position");
+      yield* history.activity(machineId, {
+        ...onBranch.recording,
+        transcript: onBranch.reply.position,
+        rows: [settings("2026-06-03T09:00:00.000Z", "feat/gates")],
+      });
       yield* save({ repository: { _tag: "Remote", host: "example.test", path: "meadow" } }, [
         priced("three", "claude-opus-5-6", third),
         priced("four", "heron", third),

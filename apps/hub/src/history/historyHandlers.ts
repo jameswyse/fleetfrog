@@ -6,11 +6,13 @@ import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboar
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
+import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { askForLimits, readLimits, readPlanLimits } from "../limits/machineLimits.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { selectedProjectsExist } from "../projects/projectAccess.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
+import { withPullRequests } from "../usage/branchPullRequests.ts";
 import { databaseTimeZones } from "../usage/databaseTimeZones.ts";
 import { readUsage } from "../usage/readUsage.ts";
 import { readActivity } from "./activity/readActivity.ts";
@@ -38,6 +40,7 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const store = yield* ProjectStore;
     const sql = yield* SqlClient.SqlClient;
     const agents = yield* AgentSessions;
+    const feed = yield* FleetFeed;
     const timeZones = yield* databaseTimeZones;
     const knownTimeZone = (name: string) => Cache.get(timeZones, name).pipe(rpcStorage);
 
@@ -99,10 +102,18 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       StartedTotals: (input) => read((reader) => readStartedTotals(reader, input)),
       PromptSteps: (input) => read((reader) => readPromptSteps(reader, input)),
       Timeline: (input) => readSnapshot((reader) => readTimeline(reader, input)),
-      Usage: (input) =>
-        knownTimeZone(input.timeZone).pipe(
-          Effect.flatMap((timeZone) => read((reader) => readUsage(reader, { ...input, timeZone }))),
-        ),
+      Usage: Effect.fnUntraced(function* (input) {
+        const timeZone = yield* knownTimeZone(input.timeZone);
+        const report = yield* read((reader) => readUsage(reader, { ...input, timeZone }));
+
+        if (input.by !== "branch") {
+          return report;
+        }
+
+        const { role } = yield* CurrentCaller;
+
+        return withPullRequests(report, yield* feed.current(role).pipe(rpcStorage));
+      }),
       Activity: (input) =>
         knownTimeZone(input.timeZone).pipe(
           Effect.flatMap((timeZone) =>

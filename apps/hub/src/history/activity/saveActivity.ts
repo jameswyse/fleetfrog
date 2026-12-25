@@ -159,8 +159,11 @@ export const saveActivity = Effect.fnUntraced(function* (
       and source='log' and reader<${to.reader}`;
   }
 
+  const recordsBranch = rows.some((row) => row.kind === "settings" && row.branch !== undefined);
+
   yield* sql`update history_sessions set activity_reader=${to.reader},activity_events=${to.events},
       activity_rows=${to.rows},activity_chain=${to.chain}
+      ${recordsBranch ? sql`,counted_chain=null` : sql``}
     where owner=${owner} and session=${session}`;
 
   return Position.make({ position: to });

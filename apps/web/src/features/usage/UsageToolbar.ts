@@ -34,6 +34,7 @@ type FilterChoices = Record<FilterName, ReadonlyArray<string | null>>;
 const everyLabel = {
   project: "All projects",
   repository: "All repositories",
+  branch: "All branches",
   machine: "All machines",
   model: "All models",
   agent: "All providers",
@@ -214,7 +215,7 @@ export function UsageToolbar<M>(
               .attrs({ type: "button", "aria-pressed": grouping === by ? "true" : "false" })
               .on("click", onGroup(grouping))
               .class(
-                "inline-flex min-h-9 items-center gap-2 rounded-md border border-transparent px-3 text-sm font-medium whitespace-nowrap hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text",
+                "inline-flex min-h-9 items-center gap-2 rounded-md border border-transparent px-3 text-sm max-xl:px-2 font-medium whitespace-nowrap hover:bg-surface-raised aria-pressed:border-accent/50 aria-pressed:bg-accent-soft aria-pressed:text-accent-text",
               )
               .children(
                 Icon(h, groupingLabels[grouping].icon, "max-xl:hidden"),
