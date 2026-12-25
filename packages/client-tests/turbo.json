@@ -2,7 +2,8 @@
   "extends": ["//"],
   "tasks": {
     "test:unit": {
-      "dependsOn": ["$TURBO_EXTENDS$", "^build"]
+      "dependsOn": ["$TURBO_EXTENDS$", "^build"],
+      "inputs": ["$TURBO_EXTENDS$", "$TURBO_ROOT$/tools/database/**"]
     }
   }
 }

@@ -1,9 +1,13 @@
 import { Schema } from "effect";
 import { Html } from "effect/ui/html";
-import { HtmlPlay } from "effect/ui/html/testing";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { ToastProvider } from "effect/ui/kit";
+import { Locator } from "effect/ui/testing";
 
 import type { View } from "effect/ui";
+
+export const noticeSaying = (text: string) =>
+  Locator.text(text).pipe(Locator.inside(HtmlLocator.role("region", { name: "Notifications" })));
 
 export const besideToasts = <M, R>(h: Html.H<M>, content: View.Content<M, R>) =>
   ToastProvider(h, {
@@ -11,7 +15,9 @@ export const besideToasts = <M, R>(h: Html.H<M>, content: View.Content<M, R>) =>
       h.div.children(
         content,
         viewport(h.div).children(
-          toasts.map((toast) => title({ element: h.p.key(toast.id), toast }).children(toast.title)),
+          toasts
+            .filter(({ transitionStatus }) => transitionStatus !== "ending")
+            .map((toast) => title({ element: h.p.key(toast.id), toast }).children(toast.title)),
         ),
       ),
   });

@@ -9,9 +9,10 @@ export const gitEnvironment = {
   GIT_TERMINAL_PROMPT: "0",
 };
 
+const ownerProjects = ["clean-project", "dirty-project", "clone-project"] as const;
+
 const projectNames = [
-  "clean-project",
-  "dirty-project",
+  ...ownerProjects,
   "dirty-switch-project",
   "discard-switch-project",
   "archive-project",
@@ -25,7 +26,6 @@ const projectNames = [
   "remove-worktree-project",
   "failure-project",
   "fetch-project",
-  "clone-project",
   "bulk-project",
   "cancel-project",
   "delete-project",
@@ -34,8 +34,6 @@ const projectNames = [
   "archive-trash-project",
   "filter-project",
 ] as const;
-
-export const initialRepositoryCount = projectNames.length + 1;
 
 export function git(directory: string, ...arguments_: string[]): string {
   return execFileSync("git", ["-C", directory, ...arguments_], {
@@ -86,21 +84,37 @@ export function fixturePaths(directory: string) {
   };
 }
 
-export function createRepositories(directory: string): void {
+function addRemote(directory: string, checkout: string) {
+  const localRemote = path.join(directory, `${path.basename(checkout)}.git`);
+
+  git(directory, "clone", "--bare", checkout, localRemote);
+  git(checkout, "remote", "add", "origin", localRemote);
+  git(checkout, "fetch", "origin");
+  git(checkout, "branch", "--set-upstream-to=origin/main", "main");
+  git(checkout, "remote", "set-head", "origin", "main");
+}
+
+export function createRepositories(directory: string, access: "open" | "owner") {
   const fixtures = fixturePaths(directory);
 
   mkdirSync(fixtures.projects);
   mkdirSync(fixtures.archive);
   mkdirSync(fixtures.secondProjects);
 
-  for (const name of projectNames) {
-    const checkout = path.join(fixtures.projects, name);
+  const checkouts = (access === "owner" ? ownerProjects : projectNames).map((name) =>
+    path.join(fixtures.projects, name),
+  );
 
+  if (access === "open") {
+    checkouts.push(path.join(fixtures.secondProjects, "features-project"));
+  }
+
+  for (const checkout of checkouts) {
     mkdirSync(checkout);
     git(checkout, "init", "--initial-branch=main");
     git(checkout, "config", "user.name", "FleetFrog E2E");
     git(checkout, "config", "user.email", "e2e@example.test");
-    writeFileSync(path.join(checkout, "README.md"), `${name}\n`);
+    writeFileSync(path.join(checkout, "README.md"), `${path.basename(checkout)}\n`);
     writeFileSync(path.join(checkout, ".gitignore"), "ignored.txt\n");
     git(checkout, "add", ".");
     git(checkout, "commit", "-m", "Initial fixture");
@@ -108,6 +122,13 @@ export function createRepositories(directory: string): void {
   }
 
   writeFileSync(path.join(fixtures.dirty, "README.md"), "Uncommitted fixture changes\n");
+  addRemote(directory, fixtures.clone);
+  git(fixtures.clone, "remote", "set-url", "origin", "https://e2e.example.test/clone-project.git");
+
+  if (access === "owner") {
+    return checkouts.length;
+  }
+
   writeFileSync(path.join(fixtures.dirtySwitch, "README.md"), "Uncommitted fixture changes\n");
   writeFileSync(path.join(fixtures.discardSwitch, "README.md"), "Changes to discard\n");
   writeFileSync(path.join(fixtures.stash, "README.md"), "Tracked stash changes\n");
@@ -160,23 +181,10 @@ export function createRepositories(directory: string): void {
   git(author, "push", "origin", "main");
   git(fixtures.pull, "fetch", "origin");
 
-  for (const checkout of [
-    fixtures.fetch,
-    fixtures.clone,
-    fixtures.bulk,
-    fixtures.cancel,
-    fixtures.filter,
-  ]) {
-    const localRemote = path.join(directory, `${path.basename(checkout)}.git`);
-
-    git(directory, "clone", "--bare", checkout, localRemote);
-    git(checkout, "remote", "add", "origin", localRemote);
-    git(checkout, "fetch", "origin");
-    git(checkout, "branch", "--set-upstream-to=origin/main", "main");
-    git(checkout, "remote", "set-head", "origin", "main");
+  for (const checkout of [fixtures.fetch, fixtures.bulk, fixtures.cancel, fixtures.filter]) {
+    addRemote(directory, checkout);
   }
 
-  git(fixtures.clone, "remote", "set-url", "origin", "https://e2e.example.test/clone-project.git");
   const fetchAuthor = path.join(directory, "fetch-author");
 
   git(directory, "clone", path.join(directory, "fetch-project.git"), fetchAuthor);
@@ -195,4 +203,6 @@ export function createRepositories(directory: string): void {
   git(filterAuthor, "commit", "-m", "Filter remote update");
   git(filterAuthor, "push", "origin", "main");
   git(fixtures.filter, "fetch", "origin");
+
+  return checkouts.length + 1;
 }

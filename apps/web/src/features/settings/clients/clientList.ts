@@ -34,12 +34,12 @@ export function clientList<M>(
   {
     grants,
     data,
-    notice,
+    lastResult,
     onOpen,
   }: {
     readonly grants: ReadonlyArray<ClientGrant>;
     readonly data: ProjectSnapshot | null;
-    readonly notice: string;
+    readonly lastResult: string;
     readonly onOpen: (task: Redacted.Redacted<ClientTask>) => M;
   },
 ) {
@@ -51,7 +51,7 @@ export function clientList<M>(
           const { id, access, projects, historyRead, signedIn } = grant;
           const label = grant.label ?? "Unnamed client";
           const sharesName = grants.some((other) => other.id !== id && other.label === grant.label);
-          const showsId = sharesName || notice.includes(id);
+          const showsId = sharesName || lastResult.includes(id);
           const actionFor = h.span.class("sr-only").children(` access for ${label} · ${id}`);
 
           return h.li

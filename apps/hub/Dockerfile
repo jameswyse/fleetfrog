@@ -1,23 +1,26 @@
+# syntax=docker/dockerfile:1
 # Build from the repository root: docker build -f apps/hub/Dockerfile .
 # The image's pnpm switches to the version in devEngines.packageManager, and pnpm install
 # fetches the Node.js in devEngines.runtime, so only the pnpm major is pinned here.
-FROM ghcr.io/pnpm/pnpm:12 AS build
+FROM ghcr.io/pnpm/pnpm:12 AS dependencies
 WORKDIR /repo
 # Fetch the pinned pnpm in its own layer, so only changes to the root manifest repeat it.
 COPY package.json ./
 RUN pnpm --version
-COPY . .
-# The build context keeps its owner's file modes; a strict umask would leave the dashboard
-# unreadable by the unprivileged runtime user.
-RUN chmod -R u=rwX,go=rX .
+COPY --parents pnpm-workspace.yaml pnpm-lock.yaml scripts/installHooks.mjs apps/*/package.json packages/*/package.json ./
 # .dockerignore leaves out the projects the image doesn't build, and a frozen install of the whole
 # workspace fails on their missing directories, so install only the hub and its dashboard.
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter @fleetfrog/hub... --filter @fleetfrog/web... \
     && cp --remove-destination "$(readlink -f node_modules/.bin/node)" node_modules/.bin/node
-RUN pnpm --filter @fleetfrog/web build && pnpm --filter @fleetfrog/hub build
 RUN --mount=type=cache,id=pnpm,target=/pnpm/store \
     pnpm --filter @fleetfrog/hub deploy --prod --legacy /deploy
+
+FROM dependencies AS build
+# The build context keeps its owner's file modes; a strict umask would leave the dashboard
+# unreadable by the unprivileged runtime user.
+COPY --chmod=u=rwX,go=rX . .
+RUN pnpm --filter @fleetfrog/web build && pnpm --filter @fleetfrog/hub build
 
 FROM debian:13-slim
 WORKDIR /app
@@ -35,8 +38,8 @@ RUN groupadd --gid 1000 node \
     && chown node:node /data \
     && ln -s /app/dist/command.mjs /usr/local/bin/fleetfrog-hub
 # The runtime stage needs Node.js but not pnpm, so it takes the binary pnpm installed.
-COPY --from=build /repo/node_modules/.bin/node /usr/local/bin/node
-COPY --from=build /deploy/node_modules ./node_modules
+COPY --from=dependencies /repo/node_modules/.bin/node /usr/local/bin/node
+COPY --from=dependencies /deploy/node_modules ./node_modules
 COPY --from=build /repo/apps/hub/dist ./dist
 COPY --from=build /repo/apps/web/dist ./web
 ENV NODE_ENV=production \
