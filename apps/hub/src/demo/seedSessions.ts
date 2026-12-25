@@ -1,4 +1,4 @@
-import { Array as Arr, DateTime, Effect } from "effect";
+import { Array as Arr, DateTime, Effect, Schema } from "effect";
 
 import { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 
@@ -27,11 +27,32 @@ interface Upload {
   readonly tool: HistoryTool;
   readonly session: typeof NativeSessionId.Type;
   readonly subagent: typeof SubagentId.Type | null;
-  readonly origin: HistoryOrigin;
+  readonly origin: HistoryOrigin & { readonly folder: string };
   readonly events: ReadonlyArray<Event>;
 }
 
-function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity> {
+const Edit = Schema.fromJsonString(
+  Schema.Struct({
+    file_path: Schema.String,
+    old_string: Schema.optionalKey(Schema.String),
+    new_string: Schema.optionalKey(Schema.String),
+    content: Schema.optionalKey(Schema.String),
+  }),
+);
+
+const lines = (text = "") => (text === "" ? 0 : text.split("\n").length);
+
+function changedFile(body: string) {
+  const edit = Schema.decodeSync(Edit)(body);
+
+  return {
+    path: edit.file_path,
+    added: lines(edit.new_string ?? edit.content),
+    removed: lines(edit.old_string),
+  };
+}
+
+function activityOf(events: ReadonlyArray<Event>, folder: string): ReadonlyArray<SessionActivity> {
   const failures = new Map(
     events.flatMap((event) => {
       const failure = event.kind === "result" ? toolFailure(event.body) : null;
@@ -57,17 +78,33 @@ function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity
       ];
     }
 
-    const failure = event.kind === "call" ? failures.get(event.call) : undefined;
+    if (event.kind !== "call") {
+      return [];
+    }
 
-    return event.kind !== "call" || failure === undefined
+    const step = { kind: "tool", key: event.call, event: ordinal } as const;
+    const failure = failures.get(event.call);
+
+    if (failure !== undefined) {
+      return [
+        {
+          ...step,
+          outcome: failure.outcome,
+          ...(failure.exitCode !== null && { exitCode: failure.exitCode }),
+        },
+      ];
+    }
+
+    const file = event.name === "Edit" || event.name === "Write" ? changedFile(event.body) : null;
+
+    return file === null
       ? []
       : [
           {
-            kind: "tool",
-            key: event.call,
-            event: ordinal,
-            outcome: failure.outcome,
-            ...(failure.exitCode !== null && { exitCode: failure.exitCode }),
+            ...step,
+            ...(event.at !== null && { at: event.at }),
+            outcome: "ok",
+            files: [{ ...file, path: `${folder}/${file.path}` }],
           },
         ];
   });
@@ -96,7 +133,7 @@ const upload = Effect.fnUntraced(function* ({ machineId, events, origin, ...reco
     ({ position } = reply);
   }
 
-  const rows = activityOf(events);
+  const rows = activityOf(events, origin.folder);
   const read = { reader: 1, events: 0, rows: 0, chain: "" };
 
   const activity = yield* history.saveActivity(machineId, {

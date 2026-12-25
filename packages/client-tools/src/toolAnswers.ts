@@ -65,6 +65,7 @@ export const listedSession = [
   "events",
   "incomplete",
   "match",
+  "edit",
 ] as const;
 
 export const SessionsAnswer = Schema.Struct({

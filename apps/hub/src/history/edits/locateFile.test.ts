@@ -54,9 +54,16 @@ const cases = [
   },
 ];
 
-for (const { name, path, located, ...known } of cases) {
+type Roots = readonly { readonly path: string; readonly repository: string }[];
+
+const byPath = (roots: Roots) => new Map(roots.map(({ path, repository }) => [path, repository]));
+
+for (const { name, path, located, checkouts, started } of cases) {
   test(`finds where in a repository a file is: ${name}`, () => {
-    assert.deepEqual(locateFile(path, known), located);
+    assert.deepEqual(
+      locateFile(path, { checkouts: byPath(checkouts), started: byPath(started) }),
+      located,
+    );
   });
 }
 

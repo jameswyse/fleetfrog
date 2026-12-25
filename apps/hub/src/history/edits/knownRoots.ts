@@ -1,4 +1,4 @@
-import { Array, Effect, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { RepositoryIdentity, repositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -7,6 +7,7 @@ import { readableBy } from "../visibleHistory.ts";
 import { foldersAbove, locateFile } from "./locateFile.ts";
 
 import type { HistoryReader } from "../visibleHistory.ts";
+import type { KnownRoots } from "./locateFile.ts";
 
 const decodeCheckouts = Schema.decodeUnknownEffect(
   Schema.Array(
@@ -34,28 +35,38 @@ export const readKnownRoots = Effect.fnUntraced(function* (
     Effect.flatMap(decodeCheckouts),
   );
 
-  const started = yield* sql`select distinct s.machine,s.folder as path,s.repository
+  const started = yield* sql`select distinct on (s.machine,s.folder)
+      s.machine,s.folder as path,s.repository
     from retained_history_sessions s
     where ${readableBy(sql, reader, "s")} and s.repository is not null
-      and s.folder=any(${folders}::text[])`.pipe(Effect.flatMap(decodeStarted));
+      and s.folder=any(${folders}::text[])
+    order by s.machine,s.folder,s.started_at desc nulls last`.pipe(Effect.flatMap(decodeStarted));
 
-  const checkoutsOn = Array.groupBy(
-    checkouts.map(({ identity, ...root }) => ({ ...root, repository: repositoryKey(identity) })),
-    ({ machine }) => machine,
-  );
+  const known = new Map<string, Record<keyof KnownRoots, Map<string, string>>>();
 
-  const startedOn = Array.groupBy(started, ({ machine }) => machine);
+  const on = (machine: string) => {
+    const roots = known.get(machine) ?? { checkouts: new Map(), started: new Map() };
+    known.set(machine, roots);
 
-  const locate = (machine: string, path: string) =>
-    locateFile(path, {
-      checkouts: checkoutsOn[machine] ?? [],
-      started: startedOn[machine] ?? [],
-    });
+    return roots;
+  };
+
+  for (const { machine, path, identity } of checkouts) {
+    on(machine).checkouts.set(path, repositoryKey(identity));
+  }
+
+  for (const { machine, path, repository } of started) {
+    on(machine).started.set(path, repository);
+  }
+
+  const locate = (machine: string, path: string) => {
+    const roots = known.get(machine);
+
+    return roots === undefined ? null : locateFile(path, roots);
+  };
 
   const locateAnywhere = (path: string) =>
-    [...new Set([...Object.keys(checkoutsOn), ...Object.keys(startedOn)])].flatMap(
-      (machine) => locate(machine, path) ?? [],
-    );
+    [...known.values()].flatMap((roots) => locateFile(path, roots) ?? []);
 
   return { locate, locateAnywhere };
 });

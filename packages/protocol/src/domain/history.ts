@@ -163,7 +163,7 @@ export const FilePath = Schema.String.check(
   isStorableText,
 );
 
-const FolderPath = Schema.String.check(
+export const FolderPath = Schema.String.check(
   Schema.isMaxLength(4096),
   Schema.isPattern(/^\//u, { expected: "a path that starts with /" }),
   isStorableText,

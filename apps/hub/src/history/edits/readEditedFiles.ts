@@ -46,7 +46,7 @@ export const readEditedFiles = Effect.fnUntraced(function* (
     ), edits as (
       select f.path,s.machine,f.added,f.removed,a.session,s.numbering,a.at,a.event,a.call,
         row_number() over (partition by s.machine,f.path order by ${latestFirst(sql)}) as place
-      from ${recordedFiles(sql)}
+      from ${recordedFiles(sql, sql`history_activity`)}
       where ${readableBy(sql, reader, "s")} and a.session in (select session from family)
         and a.source='log' and ${madeEdits(sql)}
     )

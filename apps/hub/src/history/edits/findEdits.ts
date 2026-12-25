@@ -32,11 +32,15 @@ const lastEditsEndingWith = Effect.fnUntraced(function* (
   const sql = yield* SqlClient.SqlClient;
   const names = ends.map((end) => end.slice(end.lastIndexOf("/") + 1));
 
-  return yield* sql`select distinct on (a.session,f.path)
+  return yield* sql`with named as materialized (
+      select * from history_activity a
+      where a.owner=${reader.owner} and ${madeEdits(sql)}
+        and edited_file_names(a.details) && ${names}::text[]
+    )
+    select distinct on (a.session,f.path)
       a.session,s.machine,f.path,${isoTime(sql, sql`a.at`)} as at,a.event,a.call
-    from ${recordedFiles(sql)}
-    where ${madeEdits(sql)} and edited_file_names(a.details) && ${names}::text[]
-      and ${readableBy(sql, reader, "s")}
+    from ${recordedFiles(sql, sql`named`)}
+    where ${readableBy(sql, reader, "s")}
       and exists(select 1 from unnest(${ends}::text[]) wanted
         where right('/' || f.path,length(wanted)+1)='/' || wanted)
     order by a.session,f.path,${latestFirst(sql)}`.pipe(Effect.flatMap(decodeEdits));

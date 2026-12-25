@@ -14,7 +14,9 @@ import {
   orchard,
   pumpCopy,
   pumpSession,
+  studio,
   studioPicture,
+  valvePath,
   valveSession,
 } from "./testSessions.ts";
 
@@ -66,6 +68,70 @@ test(
 
       yield* follow(link(/All sessions/));
       assert.equal(HtmlLocator.value(play.root.get(searchBox)), "sent. order");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session's edited files lead to its edit and to every session that edited one, each opening at its edit",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow, address } = yield* openPage(reader());
+
+      const openFiles = play
+        .click(button("Session options"))
+        .pipe(Effect.andThen(play.click(button("Edited files…"))));
+
+      yield* openFiles;
+      yield* follow(link("src/valve.ts"));
+      assert.equal(address(), `/sessions/${pumpSession}?at=502`);
+      yield* play.click(link("src/valve.ts"));
+      yield* play.expect(link("src/valve.ts")).toBeAbsent();
+
+      yield* openFiles;
+      yield* follow(link("Find sessions that edited src/valve.ts"));
+      assert.equal(address(), `/sessions?edited=${encodeURIComponent(valvePath)}`);
+      assert.match(filtersAsked(hub.requests).at(-1), { edited: valvePath });
+
+      const counted = hub.requests.findLast(({ tag }) => tag === "SessionCounts");
+      assert.match(counted?.payload, { edited: valvePath });
+
+      yield* follow(link(/Which pump/));
+      assert.equal(address(), `/sessions/${pumpSession}?at=502`);
+      yield* follow(link(/All sessions/));
+      yield* play.click(button("Remove filter: Edited …/src/valve.ts"));
+      yield* play.expect(link(/Print a lid/)).toExist();
+      assert.equal(address(), "/sessions");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session's folder leads to the sessions in it on that machine",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, follow } = yield* openPage(reader());
+      yield* play.click(button("Session options"));
+      yield* follow(link("Sessions in this folder"));
+
+      assert.match(filtersAsked(hub.requests).at(-1), {
+        machines: [studio],
+        folder: "/srv/orchard",
+      });
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "typing a path in the filter menu shows the sessions that edited that file",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      yield* play.click(button(/^Filter/));
+      const field = HtmlLocator.role("textbox", { name: "Edited file" });
+      yield* play.change(field, { value: " src/valve.ts " });
+      yield* play.expect(link(/Print a lid/)).toBeAbsent();
+      assert.match(filtersAsked(hub.requests).at(-1), { edited: "src/valve.ts" });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

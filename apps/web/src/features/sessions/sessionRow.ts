@@ -109,17 +109,21 @@ export function nestingAt(depth: number) {
 export const startedCount = (sessions: number) => `+${plural(sessions, "session")}`;
 
 export function placeOf(
-  { match, numbering }: Pick<ListedSession, "match" | "numbering">,
+  { match, edit, numbering }: Pick<ListedSession, "match" | "edit" | "numbering">,
   text: typeof SearchText.Type,
 ) {
-  return match === undefined
-    ? {}
-    : {
-        at: match.ordinal,
-        ...numbered(numbering),
-        offset: match.offset,
-        length: lengthOf(text),
-      };
+  if (match !== undefined) {
+    return {
+      at: match.ordinal,
+      ...numbered(numbering),
+      offset: match.offset,
+      length: lengthOf(text),
+    };
+  }
+
+  const at = edit?.ordinal ?? null;
+
+  return at === null ? {} : { at, ...numbered(numbering) };
 }
 
 const excerptId = (session: string) => `match-${session}`;
@@ -164,9 +168,9 @@ function noteLine<M>(h: Html.H<M>, notes: ReadonlyArray<View.Content<M>>) {
 }
 
 function summary<M>(h: Html.H<M>, item: ListedSession, compact: boolean) {
-  const { reply, folder, incomplete } = item;
-  const said = reply?.trim() || null;
-  const text = said ?? folder;
+  const { reply, folder, incomplete, edit } = item;
+  const said = edit === undefined ? reply?.trim() || null : null;
+  const text = said ?? edit?.path ?? folder;
 
   const notes = [
     ...describeOrigin(h, item),

@@ -149,6 +149,43 @@ export function checkFacet<M, Value extends string | null>(
   );
 }
 
+export function textFacet<M>(
+  h: Html.H<M>,
+  options: {
+    readonly id: string;
+    readonly legend: string;
+    readonly example: string;
+    readonly value: string | undefined;
+    readonly onChange: (value: string) => M;
+  },
+) {
+  const { id, legend, example, value = "", onChange } = options;
+
+  return h.div
+    .key(id)
+    .class(menuDivider)
+    .children(
+      h.label
+        .attr("for", id)
+        .class("block " + menuLegend)
+        .children(legend),
+      h.div.class("px-3 pb-3").children(
+        h.input
+          .attrs({
+            id,
+            type: "text",
+            placeholder: example,
+            autocomplete: "off",
+            autocapitalize: "off",
+            spellcheck: "false",
+          })
+          .class(fieldInput)
+          .value(value)
+          .on("change", (event) => onChange(event.value.trim())),
+      ),
+    );
+}
+
 export function dateField<M>(
   h: Html.H<M>,
   options: {

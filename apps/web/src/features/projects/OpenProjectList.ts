@@ -39,7 +39,7 @@ export function projectLibrary({ search }: ProjectRoute) {
 }
 
 export function projectSessions({ search }: ProjectRoute) {
-  const { machines, agents, period, from, to } = search;
+  const { machines, agents, period, from, to, edited, folder } = search;
 
   return AppRoute.Sessions({
     search: {
@@ -48,6 +48,8 @@ export function projectSessions({ search }: ProjectRoute) {
       ...(period && { period }),
       ...(from && { from }),
       ...(to && { to }),
+      ...(edited && { edited }),
+      ...(folder && { folder }),
     },
   });
 }

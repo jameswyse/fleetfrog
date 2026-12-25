@@ -1,7 +1,7 @@
-import type { SqlClient } from "effect/sql";
+import type { SqlClient, Statement } from "effect/sql";
 
-export function recordedFiles(sql: SqlClient.SqlClient) {
-  return sql`history_activity a join retained_history_sessions s using(owner,session)
+export function recordedFiles(sql: SqlClient.SqlClient, activity: Statement.Fragment) {
+  return sql`${activity} a join retained_history_sessions s using(owner,session)
     cross join lateral (
       select case when starts_with(r.path,'/') or s.folder is null then r.path
           else s.folder || '/' || regexp_replace(r.path,'^[.]/+','') end as path,r.added,r.removed

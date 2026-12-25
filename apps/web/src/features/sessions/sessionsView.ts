@@ -102,7 +102,9 @@ function chosen<Item>(items: ReadonlyArray<Item> | undefined) {
   return items !== undefined && Array.isReadonlyArrayNonEmpty(items) ? items : undefined;
 }
 
-export function filterCount({ projects, machines, agents, period, from, to }: SessionSearch) {
+export function filterCount(search: SessionSearch) {
+  const { projects, machines, agents, period, from, to, edited, folder } = search;
+
   return [
     ...(projects ?? []),
     ...(machines ?? []),
@@ -110,15 +112,20 @@ export function filterCount({ projects, machines, agents, period, from, to }: Se
     period,
     period === undefined ? from : undefined,
     period === undefined ? to : undefined,
+    edited,
+    folder,
   ].filter((value) => value !== undefined).length;
 }
 
-export function activeOn(search: SessionSearch, day: Day) {
+export function worked(search: SessionSearch, day: Day) {
+  const { edited, folder } = search;
   const { from, to } = chosenDays(search, day);
 
   return {
     ...(from !== undefined && { activeFrom: from }),
     ...(to !== undefined && { activeTo: to }),
+    ...(edited !== undefined && { edited }),
+    ...(folder !== undefined && { folder }),
   };
 }
 
@@ -146,7 +153,7 @@ export function sessionFilter(
     ...(projects !== undefined && { projects }),
     ...(wantedMachines !== undefined && { machines: wantedMachines }),
     ...(tools !== undefined && { tools }),
-    ...activeOn(search, day),
+    ...worked(search, day),
   };
 }
 

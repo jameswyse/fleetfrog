@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { agentNames } from "#/ui/agentNames.ts";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
-import { HistoryTool, ProjectId } from "@fleetfrog/protocol/domain/history";
+import { FilePath, FolderPath, HistoryTool, ProjectId } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import {
@@ -11,6 +11,7 @@ import {
   dateFacets,
   listOrNothing,
   searchFacet,
+  textFacet,
 } from "../overview/facetFields.ts";
 import { FilterMenu, toggled } from "../overview/overviewMenus.ts";
 import { ChosenGroup } from "../overview/overviewSections.ts";
@@ -23,6 +24,16 @@ import type { Html } from "effect/ui/html";
 import type { ActiveFacet } from "../overview/overviewFeedback.ts";
 import type { SessionCounted, SessionPlaces, SessionSearch } from "./sessionsView.ts";
 
+const isFilePath = Schema.is(FilePath);
+
+const longestPath = 3;
+
+function endOf(path: string) {
+  const parts = path.split("/");
+
+  return parts.length > longestPath ? `…/${parts.slice(-2).join("/")}` : path;
+}
+
 type SessionFacets = Omit<SessionSearch, "group">;
 
 export const noFacets = {
@@ -32,6 +43,8 @@ export const noFacets = {
   period: undefined,
   from: undefined,
   to: undefined,
+  edited: undefined,
+  folder: undefined,
 } satisfies Record<keyof SessionFacets, undefined>;
 
 export const FacetPatch = Schema.Struct({
@@ -41,6 +54,8 @@ export const FacetPatch = Schema.Struct({
   period: Schema.optional(SessionPeriod),
   from: Schema.optional(CalendarDay),
   to: Schema.optional(CalendarDay),
+  edited: Schema.optional(FilePath),
+  folder: Schema.optional(FolderPath),
 });
 export type FacetPatch = typeof FacetPatch.Type;
 
@@ -92,6 +107,13 @@ export function sessionFilterMenu<M>(
         active: search.agents,
         onChange: (agents) => onChange({ agents }),
       }),
+      textFacet(h, {
+        id: "sessions-edited",
+        legend: "Edited file",
+        example: "src/index.ts",
+        value: search.edited,
+        onChange: (path) => onChange({ edited: isFilePath(path) ? path : undefined }),
+      }),
       dateFacet(h, { id: "sessions-period", legend: "Active", dates: search, onChange }),
     ],
   });
@@ -101,7 +123,7 @@ export function activeFacets(
   search: SessionSearch,
   places: SessionPlaces,
 ): ReadonlyArray<ActiveFacet<FacetPatch>> {
-  const { projects = [], machines = [], agents = [] } = search;
+  const { projects = [], machines = [], agents = [], edited, folder } = search;
 
   const facet = (id: string, label: string, patch: FacetPatch) => ({ id, label, patch });
 
@@ -119,6 +141,12 @@ export function activeFacets(
     ...agents.map((tool) =>
       facet(tool, agentNames[tool], { agents: listOrNothing(toggled(agents, tool, false)) }),
     ),
+    ...(edited === undefined
+      ? []
+      : [facet("edited", `Edited ${endOf(edited)}`, { edited: undefined })]),
+    ...(folder === undefined
+      ? []
+      : [facet("folder", `Folder ${endOf(folder)}`, { folder: undefined })]),
     ...dateFacets(search),
   ];
 }
