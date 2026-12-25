@@ -282,7 +282,8 @@ export const PaletteSearch = Html.component({
       const answered =
         failed || (AsyncResult.isSuccess(found) && trimmed(found.value.text) === typed);
 
-      const searching = owner !== null && lengthOf(text) >= shortestHubSearch && !answered;
+      const awaitsNames = owner !== null && lengthOf(text) >= shortestHubSearch && !answered;
+      const searching = awaitsNames || (typed !== "" && loading.repositories);
       const offersSaid = owner !== null && typed !== "";
       const keys = [...rows.map(({ key }) => key), ...(offersSaid ? [saidKey] : [])];
 

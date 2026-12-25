@@ -10,7 +10,7 @@ import { LiveFleet, type HubState } from "#/rpc/Hub.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { repository } from "../actions/testActionTargets.ts";
+import { repository as shop } from "../actions/testActionTargets.ts";
 import { fleet, live, machine, testPreferences } from "../fleet/testFleet.ts";
 import { lidSession, pumpSession, testSessionHub } from "../sessions/testSessions.ts";
 import { PaletteSearch } from "./PaletteSearch.ts";
@@ -18,6 +18,7 @@ import { placeKey } from "./placeKey.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
+const repository = { ...shop, name: "quince-press" };
 const orchardist = { ...machine, customName: "Orchard shed" };
 const input = HtmlLocator.role("combobox", { name: "Search everything" });
 const pump = "Which pump suits the orchard?";
@@ -231,7 +232,9 @@ test(
       const fresh = yield* openPalette();
       yield* fresh.connect();
       yield* fresh.type(repository.name);
+      yield* fresh.answered(fresh.names);
       assert(!fresh.texts().some((text) => text.startsWith(repository.name)));
+      assert(fresh.play.root.query(Locator.text("Searching…")));
       yield* fresh.describeRepositories;
       assert(fresh.texts().some((text) => text.startsWith(repository.name)));
     }).pipe(Effect.provide(TestHost.layer())),
