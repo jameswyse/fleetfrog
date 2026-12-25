@@ -362,7 +362,7 @@ export const LimitsStrip = Html.component({
                     ),
                   h.ul
                     .class(
-                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 @min-[24rem]/page:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4 @max-[16rem]:col-span-1 @max-[16rem]:grid-cols-[minmax(0,1fr)]",
+                      "col-span-2 grid min-w-0 grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-2 max-md:@min-[24rem]/page:grid-cols-2 sm:gap-x-6 md:grid-cols-3 lg:col-span-1 lg:col-start-2 lg:row-start-1 xl:grid-cols-4 @max-[16rem]:col-span-1 @max-[16rem]:grid-cols-[minmax(0,1fr)]",
                     )
                     .children(
                       windows.map((window, index) =>
