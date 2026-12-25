@@ -882,6 +882,8 @@ pub struct Configuration {
     pub limit_tools: Vec<HistoryTool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub decompressed_message_limit: Option<usize>,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub reads_t3_threads: bool,
 }
 
 fn first_limit_tools() -> Vec<HistoryTool> {
@@ -1288,6 +1290,31 @@ pub enum LimitsTurn {
     Wait { seconds: u64 },
 }
 
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug, PartialEq, Eq)]
+#[serde(tag = "_tag")]
+pub enum T3ThreadAnswer {
+    Read {
+        thread: String,
+        title: String,
+        link: Option<String>,
+    },
+    Missing {
+        thread: String,
+    },
+    Failed {
+        thread: String,
+    },
+}
+
+#[cfg_attr(test, derive(Serialize))]
+#[derive(Deserialize)]
+#[serde(tag = "_tag")]
+pub enum T3CodeTurn {
+    Read { thread: String },
+    Wait { seconds: u64 },
+}
+
 #[derive(Serialize)]
 #[cfg_attr(test, derive(Deserialize), serde(bound(deserialize = "'de: 'static")))]
 #[serde(tag = "tag", content = "payload", rename_all_fields = "camelCase")]
@@ -1330,6 +1357,11 @@ pub enum AgentRequest {
     },
     ReportLimits {
         homes: Vec<HomeLimits>,
+    },
+    ReportT3Code {
+        version: Option<String>,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        answer: Option<T3ThreadAnswer>,
     },
     HistoryPositions {
         version: u8,

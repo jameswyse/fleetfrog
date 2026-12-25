@@ -198,6 +198,7 @@ export function testBoat(key: string, sandboxes: Array<TestSandbox>) {
   };
 
   return {
+    key,
     fetch,
     requests,
     sandboxes,

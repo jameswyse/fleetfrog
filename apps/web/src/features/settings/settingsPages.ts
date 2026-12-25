@@ -149,6 +149,13 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "cloud sandboxes",
         settings: [{ name: "Key", synonyms: "api token connect" }],
       },
+      {
+        route: AppRoute.ExeDevSettings(),
+        name: "exe.dev",
+        icon: Cloud,
+        synonyms: "cloud sandboxes vms virtual machines",
+        settings: [{ name: "Token", synonyms: "api key connect" }],
+      },
     ],
   },
   {
