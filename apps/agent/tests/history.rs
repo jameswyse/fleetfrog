@@ -176,7 +176,7 @@ async fn finds_every_home_and_uploads_each_session_once_with_the_newest_first() 
 
 #[tokio::test]
 async fn sends_only_what_a_growing_file_gained_and_starts_again_when_its_past_changed() {
-    let mut world = World::new().await;
+    let mut world = World::with_a_dashboard_open().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
     let id = key("codex", ONE, None);
     world.write(&path, codex(ONE), 5);
@@ -335,6 +335,31 @@ async fn an_agent_that_starts_with_collection_off_withdraws_its_plan_limits() {
                 .is_some_and(|limits| limits["homes"] == json!([]))
         })
         .await;
+}
+
+#[tokio::test]
+async fn stopping_the_agent_saves_what_it_collected_since_the_last_save() {
+    let mut world = World::new().await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(ONE)),
+        codex(ONE),
+        5,
+    );
+    world.start();
+    world.until_collected(&[key("codex", ONE, None)]).await;
+    let record = saved_record(&world, ONE).await;
+    world.write(
+        &format!(".codex/sessions/{}", codex_name(TWO)),
+        codex(TWO),
+        0,
+    );
+    world.check_again();
+    world.until_collected(&[key("codex", TWO, None)]).await;
+    assert!(!fs::read_to_string(&record).unwrap().contains(TWO));
+
+    world.stop_as_a_service_does().await;
+
+    assert!(fs::read_to_string(&record).unwrap().contains(TWO));
 }
 
 #[tokio::test]
@@ -655,7 +680,7 @@ async fn a_session_the_hub_refused_is_tried_again() {
 
 #[tokio::test]
 async fn a_denied_tool_leaves_the_other_collecting_and_is_tried_again() {
-    let mut world = World::new().await;
+    let mut world = World::with_a_dashboard_open().await;
     world.write(
         &format!(".codex/sessions/{}", codex_name(ONE)),
         codex(ONE),
@@ -1017,7 +1042,7 @@ async fn live_sessions_arrive_while_activity_uploads_over_a_slow_connection() {
 
 #[tokio::test]
 async fn activity_the_hub_refuses_does_not_hold_up_the_session() {
-    let mut world = World::new().await;
+    let mut world = World::with_a_dashboard_open().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
     let id = key("codex", ONE, None);
     world.write(&path, codex(ONE), 5);
@@ -1086,7 +1111,7 @@ async fn a_hub_that_reads_compressed_messages_gets_the_same_session_in_far_fewer
 
 #[tokio::test]
 async fn a_session_that_no_longer_reads_as_its_record_says_is_read_again() {
-    let mut world = World::new().await;
+    let mut world = World::with_a_dashboard_open().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
     let id = key("codex", ONE, None);
     world.write(&path, codex(ONE), 60);
@@ -1106,7 +1131,7 @@ async fn a_session_that_no_longer_reads_as_its_record_says_is_read_again() {
 
 #[tokio::test]
 async fn a_file_that_becomes_readable_is_collected() {
-    let mut world = World::new().await;
+    let mut world = World::with_a_dashboard_open().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
     world.write(&path, codex(ONE), 1);
     world.write(
@@ -1125,7 +1150,7 @@ async fn a_file_that_becomes_readable_is_collected() {
 
 #[tokio::test]
 async fn an_edit_far_from_the_end_is_found_once_the_session_goes_quiet() {
-    let mut world = World::new().await;
+    let mut world = World::with_a_dashboard_open().await;
     let path = format!(".codex/sessions/{}", codex_name(ONE));
     let id = key("codex", ONE, None);
     let text = codex(ONE) + &codex_message(&"mango ".repeat(20_000));

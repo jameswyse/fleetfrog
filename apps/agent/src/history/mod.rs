@@ -45,11 +45,14 @@ use sources::{SessionFile, SessionKey};
 use transcript::{Checkpoint, EventForm, read};
 use upload::{BatchLimit, Ended, LARGEST_BATCH, LARGEST_PLAIN_BATCH, Upload};
 
-const POLL_INTERVAL: Duration = Duration::from_secs(15);
+const TURN: Duration = Duration::from_secs(15);
+const POLL_WHILE_UNWATCHED: Duration = Duration::from_secs(60);
 const SHORTEST_POLL_WHILE_WATCHED: Duration = Duration::from_secs(5);
+const LONGEST_POLL_WHILE_WATCHED: Duration = Duration::from_secs(15);
 const POLL_PER_PASS_TIME: u32 = 10;
 const REPORT_INTERVAL: Duration = Duration::from_secs(10);
-const SAVE_INTERVAL: Duration = Duration::from_secs(5 * 60);
+const SAVE_INTERVAL: Duration = Duration::from_secs(30 * 60);
+const SAVE_INTERVAL_WHILE_CATCHING_UP: Duration = Duration::from_secs(5 * 60);
 const REPLY_TIMEOUT: Duration = Duration::from_secs(45);
 const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
 const REREADING_PER_PASS: Duration = Duration::from_secs(3);
@@ -120,10 +123,25 @@ impl Progress {
             saved_at: None,
         }))
     }
+
+    pub async fn save(&mut self) {
+        if !self.unsaved {
+            return;
+        }
+
+        let encoded = self.record.encode();
+
+        self.saved_at = Some(Instant::now());
+
+        match in_background(move || Record::save(&encoded)).await {
+            Ok(()) => self.unsaved = false,
+            Err(error) => log::warning("Could not save which sessions were collected", error),
+        }
+    }
 }
 
 fn poll_while_watched(pass: Duration) -> Duration {
-    (pass * POLL_PER_PASS_TIME).clamp(SHORTEST_POLL_WHILE_WATCHED, POLL_INTERVAL)
+    (pass * POLL_PER_PASS_TIME).clamp(SHORTEST_POLL_WHILE_WATCHED, LONGEST_POLL_WHILE_WATCHED)
 }
 
 fn group_copies(files: Vec<SessionFile>) -> Vec<Session> {
@@ -247,7 +265,7 @@ impl Collector {
             let pause = if *dashboard_visible.borrow_and_update() {
                 poll_while_watched(pass)
             } else {
-                POLL_INTERVAL
+                POLL_WHILE_UNWATCHED
             };
 
             tokio::select! {
@@ -354,7 +372,7 @@ impl Collector {
             return Pass::Unfinished;
         };
 
-        self.turn_ends = Instant::now() + POLL_INTERVAL;
+        self.turn_ends = Instant::now() + TURN;
 
         let mut rereading = Duration::ZERO;
         let mut retrying = false;
@@ -1008,22 +1026,18 @@ impl Collector {
     }
 
     async fn save_when_due(&mut self) {
-        if !self.progress.unsaved
-            || self
-                .progress
-                .saved_at
-                .is_some_and(|at| at.elapsed() < SAVE_INTERVAL)
+        let interval = if self.caught_up {
+            SAVE_INTERVAL
+        } else {
+            SAVE_INTERVAL_WHILE_CATCHING_UP
+        };
+
+        if self
+            .progress
+            .saved_at
+            .is_none_or(|at| at.elapsed() >= interval)
         {
-            return;
-        }
-
-        let encoded = self.progress.record.encode();
-
-        self.progress.saved_at = Some(Instant::now());
-
-        match in_background(move || Record::save(&encoded)).await {
-            Ok(()) => self.progress.unsaved = false,
-            Err(error) => log::warning("Could not save which sessions were collected", error),
+            self.progress.save().await;
         }
     }
 }
