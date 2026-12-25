@@ -492,6 +492,43 @@ testOwner(
   },
 );
 
+const testZcode = createOwnerTest((directory) => {
+  const folder = path.join(directory, ".zcode/cli/db");
+  mkdirSync(folder, { recursive: true });
+  const db = new DatabaseSync(path.join(folder, "db.sqlite"));
+
+  try {
+    db.exec(readFileSync("apps/agent/tests/fixtures/activity/zcode.sql", "utf8"));
+  } finally {
+    db.close();
+  }
+});
+
+testZcode(
+  "[deterministic] ZCode sessions are searchable and collection can be switched off for one machine",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Fruit trees/ });
+    await waitUntilCollected(browser, session);
+    await screen.getByRole("searchbox", { name: "Search sessions" }).fill("Saved the count");
+    await expect(session).toContainText("Saved the count");
+    await session.click();
+    await expect(screen.getByText("Saved the count.", { exact: true })).toBeVisible();
+    await openSettings(screen, "Sessions");
+    const machine = screen.getByRole("row").filter({ hasText: "E2E machine" });
+    const zcode = machine.getByRole("checkbox", { name: /ZCode/ });
+    await expect(zcode).toBeChecked();
+    await zcode.uncheck();
+    await expect(screen.getByText("Saved")).toBeVisible();
+    await browser.reload();
+    await expect(zcode).not.toBeChecked();
+    await expect(
+      screen.getByRole("checkbox", { name: /ZCode sessions on E2E clone machine/ }),
+    ).toBeChecked();
+    await expect(machine.getByRole("checkbox", { name: /OpenCode/ })).toBeChecked();
+  },
+);
+
 testOwner(
   "[deterministic] Grok Build shows the recorded title and reconciled usage in the session reader",
   async ({ fleet, browser, screen }) => {

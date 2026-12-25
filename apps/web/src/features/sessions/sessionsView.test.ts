@@ -52,6 +52,7 @@ test("each filter counts what choosing it would show alongside the other filters
     OpenCode: 0,
     "Kimi Code": 0,
     Antigravity: 0,
+    ZCode: 0,
   });
 });
 

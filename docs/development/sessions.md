@@ -1,6 +1,6 @@
 # Sessions
 
-How the agent collects sessions and how the hub stores, matches and titles them. [Usage](usage.md) covers tokens and costs, and [Session formats](session-formats.md) covers what DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code and Antigravity write to disk.
+How the agent collects sessions and how the hub stores, matches and titles them. [Usage](usage.md) covers tokens and costs, and [Session formats](session-formats.md) covers what DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode write to disk.
 
 ## Collecting
 

@@ -122,6 +122,7 @@
   --kimi-2: light-dark(#55b4e8, #2f6f9f);
   --google-1: light-dark(#6a3fc4, #b9a0f5);
   --google-2: light-dark(#b79df0, #6f4fc0);
+  --zai-1: light-dark(#a42763, #ff8abc);
 
   --chart-1: light-dark(#048dc6, #3abefc);
   --chart-2: light-dark(#7a5101, #b27e03);
@@ -228,6 +229,7 @@
   --color-kimi-2: var(--kimi-2);
   --color-google-1: var(--google-1);
   --color-google-2: var(--google-2);
+  --color-zai-1: var(--zai-1);
   --color-chart-1: var(--chart-1);
   --color-chart-2: var(--chart-2);
   --color-chart-3: var(--chart-3);

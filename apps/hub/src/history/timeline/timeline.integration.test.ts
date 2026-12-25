@@ -436,6 +436,30 @@ test(
 );
 
 test(
+  "ZCode groups parallel tools with their reply and keeps a workflow launch as a prompt",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.zcode);
+      const totals = yield* client("PromptTotals", { session });
+
+      const steps = yield* Effect.forEach(totals, (prompt) =>
+        client("PromptSteps", { session, at: prompt.ordinal }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
+      );
+
+      assert.deepEqual(steps, [
+        ["reply", "Bash", "Agent", "reply", "compaction"],
+        ["reply", "Edit", "reply"],
+        ["reply"],
+      ]);
+    }),
+  ),
+);
+
+test(
   "each Antigravity prompt has its own replies and calls, and a compaction isn't a reply",
   liveEffect(() =>
     Effect.gen(function* () {
