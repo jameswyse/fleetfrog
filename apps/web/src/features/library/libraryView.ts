@@ -104,12 +104,18 @@ export function describeCounts(
   places: SessionPlaces,
   within: typeof ProjectId.Type | null,
 ): LibraryCounted {
-  const rows = within === null ? all : (all?.filter(({ project }) => project === within) ?? null);
-
   const { type } = search;
   const projects: ReadonlyArray<string | null> = search.projects ?? [];
   const folders = search.folders ?? [];
   const machines: ReadonlyArray<string | null> = search.machines ?? [];
+
+  const asChosen = (folder: string | null) =>
+    folders.find((chosen) => chosen?.toLowerCase() === folder?.toLowerCase()) ?? folder;
+
+  const rows =
+    all
+      ?.filter(({ project }) => within === null || project === within)
+      .map((row) => ({ ...row, folder: asChosen(row.folder) })) ?? null;
 
   const passes = {
     type: ({ kind }: Row) => type === undefined || kinds[kind].type === type,
