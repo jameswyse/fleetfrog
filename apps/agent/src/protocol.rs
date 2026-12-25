@@ -343,6 +343,7 @@ pub struct AgentCapabilities {
     /// Whether the hub may send `Update`. Only release builds can replace themselves.
     pub updates_itself: bool,
     pub refreshes_limits: bool,
+    pub reports_live_usage: bool,
 }
 
 // Checkouts.
@@ -818,15 +819,23 @@ pub struct NetworkSpeed {
 #[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Debug)]
 #[serde(rename_all = "camelCase")]
-pub struct SystemUsage {
+pub struct LiveUsage {
     pub cpu_used_share: Option<f64>,
-    pub disks: Vec<Disk>,
     pub memory_used_bytes: Option<u64>,
     pub load_average: [f64; 3],
     #[serde(skip_serializing_if = "Option::is_none")]
     pub network_speed: Option<NetworkSpeed>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub cpu_celsius: Option<f64>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct SystemUsage {
+    #[serde(flatten)]
+    pub live: LiveUsage,
+    pub disks: Vec<Disk>,
     pub sampled_at: Utc,
 }
 
@@ -853,6 +862,8 @@ pub struct AgentSchedule {
     pub status_seconds: u64,
     pub discovery_seconds: u64,
     pub github_seconds: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub live_usage_seconds: Option<u64>,
 }
 
 #[cfg_attr(test, derive(Serialize))]
@@ -1301,6 +1312,9 @@ pub enum AgentRequest {
     },
     ReportUsage {
         usage: SystemUsage,
+    },
+    ReportLiveUsage {
+        usage: LiveUsage,
     },
     ReportInspection {
         request_id: String,

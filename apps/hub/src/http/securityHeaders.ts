@@ -3,7 +3,9 @@ import { createHash } from "node:crypto";
 import { Effect, Option } from "effect";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 
-import { hostPattern, requestHost } from "./serveSocket.ts";
+import { savedPagesPath } from "@fleetfrog/protocol/library/savedPage";
+
+import { requestOrigin } from "./requestOrigin.ts";
 
 export function inlineScriptHashes(html: string): ReadonlyArray<string> {
   return [...html.matchAll(/<script(\s[^>]*)?>([\s\S]*?)<\/script(?:[\s/][^>]*)?>/giu)].flatMap(
@@ -14,11 +16,16 @@ export function inlineScriptHashes(html: string): ReadonlyArray<string> {
   );
 }
 
-function contentSecurityPolicy(host: Option.Option<string>, scriptHashes: ReadonlyArray<string>) {
-  const sockets = host.pipe(
-    Option.filter((value) => hostPattern.test(value)),
-    Option.map((value) => ` ws://${value} wss://${value}`),
+function contentSecurityPolicy(origin: Option.Option<string>, scriptHashes: ReadonlyArray<string>) {
+  const sockets = origin.pipe(
+    Option.map((value) => new URL(value).host),
+    Option.map((host) => ` ws://${host} wss://${host}`),
     Option.getOrElse(() => ""),
+  );
+
+  const pages = origin.pipe(
+    Option.map((value) => `${value}${savedPagesPath}/`),
+    Option.getOrElse(() => "'none'"),
   );
 
   return [
@@ -27,6 +34,7 @@ function contentSecurityPolicy(host: Option.Option<string>, scriptHashes: Readon
     "style-src 'self'",
     "img-src 'self' data: https: http:",
     `connect-src 'self'${sockets}`,
+    `frame-src ${pages}`,
     "object-src 'none'",
     "base-uri 'self'",
     "frame-ancestors 'none'",
@@ -43,10 +51,10 @@ export function securityHeaders(options: { readonly scriptHashes: ReadonlyArray<
         return HttpServerResponse.setHeaders(response, {
           "content-security-policy":
             response.headers["content-security-policy"] ??
-            contentSecurityPolicy(requestHost(request), options.scriptHashes),
+            contentSecurityPolicy(requestOrigin(request), options.scriptHashes),
           "x-content-type-options": "nosniff",
-          "x-frame-options": "DENY",
-          "referrer-policy": "same-origin",
+          "x-frame-options": response.headers["x-frame-options"] ?? "DENY",
+          "referrer-policy": response.headers["referrer-policy"] ?? "same-origin",
           "cross-origin-opener-policy": "same-origin",
         });
       }),

@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 
+import { savedPagesPath } from "@fleetfrog/protocol/library/savedPage";
 import { chatPath, chatViewerPath } from "@fleetfrog/protocol/library/shownItem";
 
 import { frogArt } from "./frog.ts";
@@ -74,7 +75,7 @@ export const itemPageHtml = (origin: string) => `<!doctype html>
     <meta name="color-scheme" content="light dark" />
     <meta
       http-equiv="Content-Security-Policy"
-      content="script-src ${scriptHash} ${origin}${chatPath}/ ${origin}/assets/"
+      content="script-src ${scriptHash} ${origin}${chatPath}/ ${origin}/assets/; frame-src ${origin}${savedPagesPath}/"
     />
     <title>FleetFrog</title>
     <style>${styles}</style>

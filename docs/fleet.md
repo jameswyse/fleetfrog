@@ -2,6 +2,8 @@
 
 Fleet lists your computers and shows whether they're online, how busy and full they are, how many repos they hold and what their coding agents cost. Only admins can open it.
 
+While you have Fleet or a machine's page open, CPU, memory, network speed and temperature update every two seconds. If a machine's figures stop arriving, they turn grey with a pause icon. Sorting by CPU or memory uses the last minute's figures, so rows don't jump around. Agents older than the hub may update once a minute.
+
 You can search, filter and sort the list, choose which columns to show, and organise machines into groups.
 
 ## Add a machine

@@ -61,6 +61,7 @@ test(
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,
+        libraryScripts: false,
       };
 
       assert.deepEqual<unknown>(yield* preferences.get(owner), expected);

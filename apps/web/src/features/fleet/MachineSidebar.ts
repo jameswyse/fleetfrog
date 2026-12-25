@@ -18,10 +18,8 @@ import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { ReadUsage } from "../usage/readUsage.ts";
 import { recentCosts, recentUsage } from "../usage/recentCosts.ts";
 import { describeFleet, fleetSections, isNearlyFull } from "./fleetView.ts";
-import { Gauge } from "./Gauge.ts";
 import { shownTab } from "./machineTabs.ts";
-import { readingIcons, readingLabels } from "./readingLabels.ts";
-import { readingMetrics } from "./readingSeries.ts";
+import { LiveSidebarReading, SidebarReading } from "./SidebarReading.ts";
 import { percent } from "./systemFormat.ts";
 
 import type { FleetMachine, FleetSection } from "./fleetView.ts";
@@ -33,6 +31,7 @@ const Message = UiSchema.TaggedEnum({
   ToggledGroup: { id: Schema.String },
   ToggledList: {},
   ChoseMachine: {},
+  ChangedWidth: { wide: Schema.Boolean },
   OpenedMachine: {},
 });
 type Message = typeof Message.Type;
@@ -40,38 +39,36 @@ type Message = typeof Message.Type;
 const MachineRoute = AppRoute.subset(["Machine"]);
 type MachineRoute = typeof MachineRoute.Type;
 
+const showsListBeside = "(min-width: 48rem)";
+
 const searchRef = Html.ref("Sidebar search", "input");
 
-function gauges(h: Html.H<Message>, machine: FleetMachine) {
-  return h.span.class("mt-2 grid grid-cols-3 gap-3").children(
-    readingMetrics.map((metric) => {
-      const share = machine[metric];
-      const problem = metric === "disk" && isNearlyFull(share);
-      const diskName = metric === "disk" ? machine.diskName : null;
+function gauges(
+  h: Html.H<Message>,
+  { machine, disk, diskName }: FleetMachine,
+  { live }: { live: boolean },
+) {
+  const spokenDisk = disk === null ? "–" : percent.format(disk);
 
-      return h.span
-        .key(metric)
-        .class("grid gap-1")
-        .attr("title", diskName ?? undefined)
-        .children(
-          h.span
-            .class(
-              "flex items-center gap-1.5 text-xs font-medium tabular-nums " +
-                (problem ? "text-danger" : ""),
-            )
-            .children(
-              Icon(h, readingIcons[metric], "size-3.25 " + (problem ? "" : "text-ink-muted")),
-              h.span.class("sr-only").children(readingLabels[metric] + " "),
-              share === null ? "–" : percent.format(share),
-              h.span.class("sr-only").children(diskName === null ? "," : ` on ${diskName},`),
-            ),
-          Gauge(h, { share: share ?? 0, problem, ticks: false }),
-        );
+  return h.span.class("mt-2 grid grid-cols-3 gap-3").children(
+    (["cpu", "memory"] as const).map((reading) =>
+      LiveSidebarReading(h, { key: `${reading}-${machine.id}`, props: { machine, reading, live } }),
+    ),
+    SidebarReading(h, {
+      reading: "disk",
+      share: disk,
+      spoken: diskName === null ? spokenDisk : `${spokenDisk} on ${diskName}`,
+      problem: isNearlyFull(disk),
+      title: diskName ?? undefined,
     }),
   );
 }
 
-function machineLink(h: Html.H<Message>, described: FleetMachine, open: MachineRoute | null) {
+function machineLink(
+  h: Html.H<Message>,
+  described: FleetMachine,
+  { open, live }: { readonly open: MachineRoute | null; readonly live: boolean },
+) {
   const { machine, name, online } = described;
   const diskNearlyFull = described.nearlyFullDisks.length > 0;
   const current = open?.params.machineId === machine.id;
@@ -124,7 +121,7 @@ function machineLink(h: Html.H<Message>, described: FleetMachine, open: MachineR
           .children(
             h.span.class("sr-only").children(online ? "Online, " : "Offline"),
             diskNearlyFull && h.span.class("sr-only").children("disk nearly full, "),
-            online && gauges(h, described),
+            online && gauges(h, described, { live }),
           ),
       ),
   );
@@ -141,6 +138,7 @@ export const MachineSidebar = Html.component({
     search: Schema.String,
     folded: Schema.Array(Schema.String),
     listed: Schema.Boolean,
+    wide: Schema.Boolean,
   }),
   message: Message,
   queries: {
@@ -158,7 +156,7 @@ export const MachineSidebar = Html.component({
   },
 })
   .make({
-    init: () => ({ search: "", folded: [], listed: false }),
+    init: () => ({ search: "", folded: [], listed: false, wide: false }),
     onPropsChange: ({ open }, previous) =>
       open?.params.machineId === previous.open?.params.machineId
         ? undefined
@@ -178,6 +176,7 @@ export const MachineSidebar = Html.component({
         }),
       ToggledList: ($) => $.evolve({ listed: !$.model.listed }),
       ChoseMachine: ($) => $.evolve({ listed: false }),
+      ChangedWidth: ($, { wide }) => $.evolve({ wide }),
       OpenedMachine: ($) => {
         const opened = currentFleet($.queries.fleet)?.machines.find(
           ({ id }) => id === $.props.open?.params.machineId,
@@ -190,8 +189,9 @@ export const MachineSidebar = Html.component({
     },
     subscriptions: () => [
       HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
+      HtmlSubscription.onMediaQuery(showsListBeside, (wide) => Message.ChangedWidth({ wide })),
     ],
-    view: (h, { search, folded, listed }) => {
+    view: (h, { search, folded, listed, wide }) => {
       const { open } = h.props;
       const { preferences } = h.queries;
       const fleet = currentFleet(h.queries.fleet);
@@ -210,7 +210,7 @@ export const MachineSidebar = Html.component({
             });
 
       const rows = (machines: FleetSection["items"]) =>
-        machines.map((described) => machineLink(h, described, open));
+        machines.map((described) => machineLink(h, described, { open, live: listed || wide }));
 
       const grouped = view.grouped && (fleet?.groups.length ?? 0) > 0;
 

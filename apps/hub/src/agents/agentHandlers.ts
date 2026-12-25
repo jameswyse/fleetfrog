@@ -10,6 +10,7 @@ import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
+import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
 import { AgentSessions } from "./agentSessions.ts";
@@ -31,6 +32,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
     const notices = yield* ChangeNotices;
+    const liveUsage = yield* LiveUsage;
 
     return {
       Connect: ({ info, capabilities }) =>
@@ -110,6 +112,8 @@ export const AgentHandlers = AgentRpcs.toLayer(
         CurrentMachine.use(({ id }) =>
           machines.recordUsage({ machineId: id, usage }).pipe(Effect.andThen(feed.invalidate)),
         ).pipe(rpcStorage),
+      ReportLiveUsage: ({ usage }) =>
+        CurrentMachine.use(({ id }) => liveUsage.record({ machineId: id, usage })),
       ReportAction: ({ runId, update }) =>
         CurrentMachine.use(({ id }) => dispatcher.receive({ machineId: id, runId, update })).pipe(
           rpcStorage,

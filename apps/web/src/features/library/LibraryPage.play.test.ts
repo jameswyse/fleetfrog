@@ -1,4 +1,4 @@
-import { Effect, Layer, Ref, Schema, SubscriptionRef } from "effect";
+import { Effect, Layer, Queue, Ref, Schema, SubscriptionRef } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
@@ -10,6 +10,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
+import { SavedPage, type PageScripts } from "@fleetfrog/protocol/library/savedPage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { testPreferences } from "../fleet/testFleet.ts";
@@ -17,6 +18,7 @@ import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { ProjectLibrary } from "../projects/tabs/ProjectLibrary.ts";
 import { orchard, workshop } from "../sessions/testSessions.ts";
 import { LibraryPage } from "./LibraryPage.ts";
+import { watchFrame } from "./preview/page/watchFrame.ts";
 import {
   addedItem,
   itemId,
@@ -60,12 +62,16 @@ const Page = Html.component({
     ]),
   );
 
+const savedPage = (scripts: PageScripts) => () =>
+  SavedPage.cases.Page.make({ address: "/library-pages/index.html", scripts });
+
 const openPage = Effect.fnUntraced(function* (
   route: PageRoute,
   options: {
     readonly items?: Parameters<typeof testLibraryHub>[0];
     readonly pageSize?: number;
     readonly text?: string;
+    readonly page?: (preferences: Preferences) => SavedPage;
     readonly held?: string;
     readonly unreadable?: boolean;
   } = {},
@@ -79,6 +85,14 @@ const openPage = Effect.fnUntraced(function* (
   }
 
   const files = HttpClient.make((request, url) => {
+    const { page } = options;
+
+    if (page !== undefined && url.searchParams.has("page")) {
+      return Effect.map(SubscriptionRef.get(preferences.state), (current) =>
+        HttpClientResponse.fromWeb(request, Response.json(page(current))),
+      );
+    }
+
     const lead = /\/(report\.md|index\.html)$/u.test(url.pathname);
     const text = lead && options.text !== undefined ? options.text : `Saved at ${url.pathname}`;
 
@@ -625,23 +639,93 @@ test(
   ),
 );
 
+const website = {
+  items: [
+    savedItem(1, {
+      title: "Brochure",
+      kind: "website",
+      files: [savedFile("index.html"), savedFile("prices.html")],
+    }),
+  ],
+  text: "<h2>Orchard</h2>",
+};
+
+const pageFrame = Locator.tag("iframe");
+
 test(
-  "an HTML file shows its source and never opens as a page",
+  "a web page opens in a frame without scripts, and its source is a button away",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(latest(1), { ...website, page: savedPage("none") });
+
+      const { attrs } = play.root.get(pageFrame);
+      assert.equal(attrs?.src, "/library-pages/index.html");
+      assert.equal(attrs?.sandbox, "");
+      assert.equal(play.root.all(button("Enable scripts")).length, 0);
+
+      yield* play.click(button("Show the source"));
+      yield* play.expect(Locator.text("<h2>Orchard</h2>")).toExist();
+      assert.equal(play.root.all(pageFrame).length, 0);
+
+      yield* play.click(button(/^prices\.html/u));
+      yield* TestHost.settle;
+      yield* play.expect(pageFrame).toExist();
+
+      yield* play.click(button("Show the source"));
+      yield* play.click(button("Show the page"));
+      yield* play.expect(pageFrame).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "enabling scripts saves the setting and opens the page again with them",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, preferences } = yield* openPage(latest(1), {
+        ...website,
+        page: ({ libraryScripts }) => savedPage(libraryScripts ? "on" : "off")(),
+      });
+
+      assert.equal(play.root.get(pageFrame).attrs?.sandbox, "");
+      yield* play.click(button("Enable scripts"));
+      yield* TestHost.settle;
+
+      assert.deepEqual(yield* Queue.take(preferences.saves), { libraryScripts: true });
+      assert.equal(play.root.get(pageFrame).attrs?.sandbox, "allow-scripts");
+      assert.equal(play.root.all(button("Enable scripts")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a page that tries to open another site is replaced until the person goes back to it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(latest(1), { ...website, page: savedPage("none") });
+      yield* play.fire(pageFrame, "load", {});
+      yield* play.mounted(watchFrame, undefined);
+      assert.equal(play.root.all(pageFrame).length, 0);
+
+      yield* play.click(button("Back to the page"));
+      yield* play.expect(pageFrame).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a page on a hub without HTTPS says why it can't open and still gives its source",
   testEffect(() =>
     Effect.gen(function* () {
       const { play } = yield* openPage(latest(1), {
-        text: "<h2>Orchard</h2>",
-        items: [
-          savedItem(1, { title: "Brochure", kind: "website", files: [savedFile("index.html")] }),
-        ],
+        ...website,
+        page: () => SavedPage.cases.NeedsHttps.make({}),
       });
 
+      yield* play.expect(Locator.text("https")).toExist();
+      assert.equal(play.root.all(pageFrame).length, 0);
+      yield* play.click(button("Show the source"));
       yield* play.expect(Locator.text("<h2>Orchard</h2>")).toExist();
-      assert.equal(play.root.all(Locator.tag("iframe")).length, 0);
-      assert.equal(
-        play.root.get(link("Download")).attrs?.href,
-        `/library-files/${itemId(1)}/1/index.html?download`,
-      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

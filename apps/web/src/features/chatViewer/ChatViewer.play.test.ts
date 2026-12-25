@@ -4,6 +4,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { SavedPage } from "@fleetfrog/protocol/library/savedPage";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { measureHeight } from "../library/preview/measureHeight.ts";
@@ -37,6 +38,11 @@ const executorResult = {
   structuredContent: visible,
 };
 
+const pageWithScripts = SavedPage.cases.Page.make({
+  address: "/library-pages/report.html",
+  scripts: "off",
+});
+
 const openedAgain = { structuredContent: filesAt(second) };
 
 const inline = (tool: string | null) =>
@@ -45,9 +51,11 @@ const inline = (tool: string | null) =>
 const openChat = Effect.fnUntraced(function* ({
   answers = {},
   readable = [first, second],
+  pagesOpen = true,
 }: {
   readonly answers?: Readonly<Record<string, typeof openedAgain>>;
   readonly readable?: ReadonlyArray<string>;
+  readonly pagesOpen?: boolean;
 }) {
   const updates = yield* Queue.unbounded<HostUpdate>();
   const calls = yield* Ref.make<ReadonlyArray<unknown>>([]);
@@ -71,6 +79,17 @@ const openChat = Effect.fnUntraced(function* ({
   });
 
   const files = HttpClient.make((request, url) => {
+    if (url.searchParams.has("page")) {
+      return Effect.succeed(
+        HttpClientResponse.fromWeb(
+          request,
+          pagesOpen
+            ? Response.json(pageWithScripts)
+            : new Response("No such file.", { status: 404 }),
+        ),
+      );
+    }
+
     const found = readable.some((address) => url.href.startsWith(`${address}/`));
 
     return Effect.succeed(
@@ -293,6 +312,62 @@ const oneFile = {
     },
   },
 };
+
+const webPage = { ...textFile("report.html"), mediaType: "text/html" };
+
+const webPageResult = {
+  ...directResult,
+  _meta: {
+    "fleetfrog.dev/library-files": {
+      address: first,
+      lead: webPage,
+      files: [webPage],
+      fileCount: 1,
+    },
+  },
+};
+
+test(
+  "a web page opens from the hub at the tallest height, with no way to turn its scripts on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send, heights } = yield* openChat({});
+      yield* send(inline("library-show"), gave(webPageResult));
+
+      const frame = Locator.tag("iframe");
+      const { attrs } = play.root.get(frame);
+      assert.equal(attrs?.src, "https://hub.example.test/library-pages/report.html");
+      assert.equal(attrs?.sandbox, "");
+      yield* play.fire(frame, "load", {});
+      assert.deepEqual(yield* heights, [480]);
+
+      yield* play.expect(Locator.text("Scripts don’t run in chats.")).toExist();
+      assert.equal(play.root.all(button("Enable scripts")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the source of a web page still opens when the page doesn't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, send } = yield* openChat({
+        answers: {
+          "library-show-files": {
+            structuredContent: { ...webPageResult._meta["fleetfrog.dev/library-files"] },
+          },
+        },
+        pagesOpen: false,
+      });
+
+      yield* send(inline("library-show"), gave(webPageResult));
+      yield* play.expect(button("Try again")).toExist();
+      yield* play.click(button("Show the source"));
+      yield* play.expect(Locator.text("Read from /library-downloads/first/report.html")).toExist();
+      assert.equal(play.root.all(button("Try again")).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
 
 test(
   "a document gets the height it needs, up to 480 pixels",
