@@ -29,7 +29,9 @@ async fn discovers_main_and_linked_checkouts_and_reads_their_git_state() {
     )
     .unwrap();
 
-    let found = crate::discovery::discover_checkouts(&[root], Some(&archive)).await;
+    let found = crate::discovery::discover_checkouts(&[root], Some(&archive))
+        .await
+        .locations;
     let prefix = home.path("");
     let mut paths: Vec<_> = found
         .iter()
@@ -525,7 +527,9 @@ async fn cleanup_requires_the_reviewed_branch_and_commit_and_keeps_its_work_reco
             .await
             .is_err()
     );
-    let refreshed = crate::discovery::repository_checkouts(&main.common_directory, None).await;
+    let refreshed = crate::discovery::repository_checkouts(&main.common_directory, None)
+        .await
+        .unwrap();
     assert_eq!(refreshed, std::slice::from_ref(&main));
     let status = read_git_status(&main).await.unwrap();
     git_actions::restore_branch(&main, &status.deleted_branches.items[0].r#ref, &context)
@@ -987,7 +991,11 @@ async fn recovery_uses_the_main_checkout_when_git_metadata_is_elsewhere() {
     git(&main, &["worktree", "add", "-b", "topic", &linked]).await;
     let roots = [home.path("")];
     let found = crate::discovery::discover_checkouts(&roots, None).await;
-    let known = found.iter().find(|location| location.path == main).unwrap();
+    let known = found
+        .locations
+        .iter()
+        .find(|location| location.path == main)
+        .unwrap();
     assert_eq!(
         crate::discovery::recovery_checkout(known, &linked, &roots, None)
             .await
@@ -1004,7 +1012,9 @@ async fn recovery_uses_the_main_checkout_when_git_metadata_is_elsewhere() {
     )
     .await;
     git(&main, &["branch", "-D", "topic"]).await;
-    let refreshed = crate::discovery::repository_checkouts(&main, None).await;
+    let refreshed = crate::discovery::repository_checkouts(&main, None)
+        .await
+        .unwrap();
     assert_eq!(refreshed.len(), 2);
     for checkout in refreshed {
         let clone = match &checkout.worktree {
@@ -1094,8 +1104,8 @@ async fn cleanup_needs_a_discoverable_survivor_even_when_the_main_checkout_is_ba
         matches!(refused, Err(crate::process::GitError::Failed(message)) if message.contains("no checkout"))
     );
     let found = discover_checkouts(&folders.roots, None).await;
-    assert_eq!(found.len(), 1);
-    let remaining = &found[0];
+    assert_eq!(found.locations.len(), 1);
+    let remaining = &found.locations[0];
     assert_eq!(remaining.path, last);
     assert_eq!(
         remaining.worktree,
@@ -2227,7 +2237,8 @@ async fn a_checkout_below_a_linked_projects_folder_archives_and_comes_back() {
     let discover = async || {
         let found =
             crate::discovery::discover_checkouts(&folders.roots, folders.archive_folder.as_deref())
-                .await;
+                .await
+                .locations;
         let at = |path: &str| found.iter().find(|location| location.path == path).cloned();
         (at(&app), at(&tree), found.clone())
     };
@@ -2449,7 +2460,7 @@ async fn a_worktree_linked_by_a_relative_path_is_already_known() {
         main.clone(),
         locate_checkout(&home.path("linked")).await.unwrap(),
     ];
-    let unknown = find_unknown_checkouts(&folders, &known);
+    let unknown = find_unknown_checkouts(&folders, &known).await;
 
     assert_eq!(
         unknown
@@ -2461,7 +2472,7 @@ async fn a_worktree_linked_by_a_relative_path_is_already_known() {
 
     let known = [&known[..], &[locate_checkout(&relative).await.unwrap()]].concat();
 
-    assert_eq!(find_unknown_checkouts(&folders, &known), []);
+    assert_eq!(find_unknown_checkouts(&folders, &known).await, []);
 }
 
 #[tokio::test]
@@ -2487,11 +2498,11 @@ async fn a_first_commit_shows_when_the_git_directory_is_elsewhere() {
     git(&main, &["config", "user.name", "Fixture"]).await;
     git(&main, &["config", "user.email", "fixture@example.com"]).await;
 
-    let before = find_unknown_checkouts(&folders, &[]);
+    let before = find_unknown_checkouts(&folders, &[]).await;
 
     git(&main, &["commit", "--allow-empty", "-m", "one"]).await;
 
-    let after = find_unknown_checkouts(&folders, &[]);
+    let after = find_unknown_checkouts(&folders, &[]).await;
 
     assert_eq!([before.len(), after.len()], [1, 1]);
     assert_ne!(before, after);

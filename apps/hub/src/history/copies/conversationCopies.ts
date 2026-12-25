@@ -3,7 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { containsText, inSessions } from "../searchText.ts";
+import { containsText, hasPhrase, inSessions } from "../searchText.ts";
 import { readableBy } from "../visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
@@ -61,7 +61,11 @@ export function inNoLaterCopy(sql: Sql, reader: HistoryReader) {
   )`;
 }
 
-export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string, said: Said) {
+export function noLaterCopyMatches(
+  sql: Sql,
+  reader: HistoryReader,
+  { text, said, latestListed }: { text: string; said: Said; latestListed: Statement.Fragment },
+) {
   const matches = sql`${containsText(sql, text, "f")} and ${said.events("f")}`;
 
   return sql`not exists(
@@ -72,7 +76,16 @@ export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string
     and not exists(
       select 1 from retained_history_sessions other cross join history_events f
       where ${isLaterCopy(sql, reader)} and ${matches}
-    )`;
+    )
+    ${
+      said.titles
+        ? sql`and not exists(
+            select 1 from retained_history_sessions latest
+            where latest.session=s.copy_of and ${latestListed}
+              and ${hasPhrase(sql, sql`latest.title`, text)}
+          )`
+        : sql``
+    }`;
 }
 
 export const readEarlierCopies = Effect.fnUntraced(function* (

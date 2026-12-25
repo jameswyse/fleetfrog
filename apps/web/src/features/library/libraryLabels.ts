@@ -1,5 +1,6 @@
-import { Archive, Check, Split, TriangleAlert } from "lucide";
+import { Archive, Check, Pin, Split, TriangleAlert } from "lucide";
 
+import { agentNames } from "#/ui/agentNames.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 
@@ -8,7 +9,7 @@ import { addedByHand, madeOn } from "./libraryView.ts";
 
 import type { Html } from "effect/ui/html";
 
-import type { LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
+import type { LibraryItem, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 
 import type { SessionPlaces } from "../sessions/sessionsView.ts";
 
@@ -34,6 +35,14 @@ export function makerName(
   { source, savedBy }: Pick<LibraryListing, "source" | "savedBy">,
 ) {
   return savedBy === null ? addedByHand : madeOn(places, source?.machine ?? null);
+}
+
+export function saverName({ savedBy, savedByLabel, source }: LibraryItem["versions"][number]) {
+  if (savedBy === null) {
+    return "you";
+  }
+
+  return source === null ? (savedByLabel ?? "an agent") : agentNames[source.tool];
 }
 
 type Result = LibraryListing["results"][number];
@@ -64,6 +73,16 @@ export function resultNote<M>(h: Html.H<M>, { title, confirmed }: Result) {
       h.span.attr("dir", "auto").class("truncate").children(title),
     );
 }
+
+export const pinnedMark = <M>(h: Html.H<M>) =>
+  h.span
+    .key("pinned")
+    .attr("title", "Pinned")
+    .class("text-ink-muted")
+    .children(
+      Icon(h, Pin, "me-1.5 inline size-3.5 align-[-0.125em]"),
+      h.span.class("sr-only").children("Pinned: "),
+    );
 
 export const latestDecision = ({ decisions, version }: LibraryListing) =>
   decisions.find((decision) => decision.version === version);

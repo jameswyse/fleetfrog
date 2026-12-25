@@ -13,6 +13,7 @@ use crate::git::{self, remote::remote_identity};
 use crate::paths;
 use crate::protocol::{HistoryOrigin, HistoryTool, RepositoryIdentity, Worktree};
 use crate::scanner::Scanner;
+use crate::silent_drives::{ask, ask_in_steps};
 
 const FOLDER_BYTES: usize = 4096;
 
@@ -75,6 +76,12 @@ pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
                 .map(|_| recording.session.clone()),
             forked_from: None,
         });
+    }
+    if file.key.tool == HistoryTool::Antigravity {
+        return super::antigravity::origin(file);
+    }
+    if file.key.tool == HistoryTool::KimiCode {
+        return Ok(super::kimi::origin(file));
     }
     let mut input = open(&file.path, 0)?;
     let mut buffer = Vec::new();
@@ -151,17 +158,22 @@ enum Siblings {
 }
 
 async fn identify_siblings(parent: &str) -> Siblings {
+    let folder = parent.to_string();
+    let checkouts: Vec<String> = ask_in_steps(parent, move |steps| {
+        let entries = Path::new(&folder).read_dir().into_iter().flatten();
+
+        entries
+            .flatten()
+            .inspect(|_| steps.advance())
+            .filter(|entry| entry.path().join(".git").exists())
+            .filter_map(|entry| entry.path().into_os_string().into_string().ok())
+            .collect()
+    })
+    .await
+    .unwrap_or_default();
     let mut found = Siblings::None;
 
-    for entry in Path::new(parent).read_dir().into_iter().flatten().flatten() {
-        let Some(path) = entry.path().to_str().map(String::from) else {
-            continue;
-        };
-
-        if !Path::new(&path).join(".git").exists() {
-            continue;
-        }
-
+    for path in checkouts {
         let Some(checkout) = git::locate_checkout(&path).await else {
             continue;
         };
@@ -214,16 +226,23 @@ impl Repositories {
     }
 
     async fn find(&mut self, folder: &str) -> Option<RepositoryIdentity> {
-        let existing = Path::new(folder).ancestors().find(|path| path.is_dir())?;
-        let inside = if is_in_repository(existing) {
-            git::locate_checkout(existing.to_str()?)
+        let wanted = folder.to_string();
+        let (existing, in_repository) = ask(folder, move || {
+            let existing = Path::new(&wanted).ancestors().find(|path| path.is_dir())?;
+
+            Some((existing.to_str()?.to_string(), is_in_repository(existing)))
+        })
+        .await
+        .ok()??;
+        let inside = if in_repository {
+            git::locate_checkout(&existing)
                 .await
                 .map(|checkout| checkout.identity)
         } else {
             None
         };
 
-        if inside.is_some() || existing == Path::new(folder) {
+        if inside.is_some() || existing == folder {
             return inside;
         }
 

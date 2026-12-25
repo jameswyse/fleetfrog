@@ -3,6 +3,7 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import { invalid, invalidArguments, Unavailable } from "@fleetfrog/client-tools/clientFailure";
 import {
+  describeFolders,
   describeSimilar,
   libraryLink,
   SaveInput,
@@ -30,6 +31,7 @@ export const librarySave = Command.make(
     ),
     title: optionalText("title", "Required for a new item. Renames an existing one."),
     project: optionalText("project", "The project ID a new item belongs to."),
+    folder: optionalText("folder", "The folder in that project. Use one it has when it fits."),
     item: optionalText("item", "Add a version to this item."),
     expectedVersion: Flag.Int("expected-version").pipe(
       Flag.withDefault(undefined),
@@ -88,7 +90,7 @@ export const librarySave = Command.make(
     }
 
     const { item, version } = saved;
-    const link = libraryLink(origin, item, version);
+    const link = libraryLink(origin, item);
 
     return yield* Console.log(
       JSON.stringify(
@@ -98,6 +100,7 @@ export const librarySave = Command.make(
           link,
           ...(leftOut.length > 0 && { leftOut }),
           ...describeSimilar(origin, started, saved._tag),
+          ...describeFolders(started),
         },
         null,
         2,

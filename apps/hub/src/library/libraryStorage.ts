@@ -56,6 +56,10 @@ export class LibraryStorage extends Context.Service<
       E | LibraryFull | LibraryUnavailable | LibraryUploadDamaged,
       R | Scope.Scope
     >;
+    readonly copy: (
+      file: StoredContent,
+      version: VersionFolder,
+    ) => Effect.Effect<boolean, LibraryFull | LibraryUnavailable>;
     readonly read: (
       file: StoredContent,
       range: FileRange,

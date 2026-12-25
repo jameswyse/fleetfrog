@@ -4,7 +4,7 @@ import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { sidebarList } from "#/ui/sidebarList.ts";
 import { defaultProjectsView } from "@fleetfrog/protocol/domain/preferences";
 
@@ -119,7 +119,13 @@ export const ProjectSidebar = Html.component({
   message: Message,
   events: Events,
   queries: {
-    fleet: fleetQuery,
+    fleet: {
+      ...repositoryQuery,
+      args: ({ queries: { preferences } }) =>
+        AsyncResult.isSuccess(preferences) && preferences.value.projects.sort?.by === "activity"
+          ? repositoryQuery.args()
+          : undefined,
+    },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     usage: {
       query: ReadUsage,

@@ -28,6 +28,30 @@ export function readAppPrompt(prompt: string) {
   return { text: prompt, sender: null };
 }
 
+export function readSender(prompt: string) {
+  for (const app of apps) {
+    const { name, wrapper, sentByAgent, sentByApp } = app;
+    const request = prompt.replace(wrapper.before, "");
+    const opensWith = (notes: readonly RegExp[]) => notes.some((note) => note.test(request));
+
+    if (opensWith(sentByApp)) {
+      return { kind: "app" as const, app: name };
+    }
+
+    if (opensWith(sentByAgent)) {
+      const thread = app.unwrap(prompt)?.thread ?? null;
+
+      return {
+        kind: "agent" as const,
+        app: name,
+        thread: thread === null ? null : threadKey(app, thread),
+      };
+    }
+  }
+
+  return null;
+}
+
 export function isAgentMessage(prompt: string) {
   return apps.some(({ wrapper, sentByAgent }) => {
     const request = prompt.replace(wrapper.before, "");

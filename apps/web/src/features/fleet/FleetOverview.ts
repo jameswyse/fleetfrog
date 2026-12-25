@@ -6,7 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 import { Layers, Plus } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -189,7 +189,7 @@ export const FleetOverview = Html.component({
     ],
     view: (h, { menu, folded, dialog }) => {
       const { sandboxes } = h.queries;
-      const fleet = currentFleet(h.queries.fleet);
+      const snapshot = currentSnapshot(h.queries.fleet);
       const readingSandboxes = h.props.owner !== null && AsyncResult.isInitial(sandboxes);
 
       const page = h.div.class(
@@ -210,13 +210,15 @@ export const FleetOverview = Html.component({
         .class("sr-only")
         .children(describeFailures(status));
 
-      if (fleet === null || readingSandboxes) {
+      if (snapshot === null || readingSandboxes) {
         return page.children(
           announcement,
           h.div.class("flex justify-end").children(addMachineLink(h)),
           waitingForHub(h, h.queries.fleet, "page"),
         );
       }
+
+      const { fleet } = snapshot;
 
       const active = status !== null && isActive(status) ? status : null;
       const view = savedView(h.queries.preferences);
@@ -254,7 +256,7 @@ export const FleetOverview = Html.component({
       }
 
       const { route } = h.props;
-      const machines = describeFleet(fleet);
+      const machines = describeFleet(snapshot);
       const searchable = machines.length > 1 || active !== null;
       const search = (searchable && route.search.q) || "";
       const filters = (searchable && route.search.filters) || [];

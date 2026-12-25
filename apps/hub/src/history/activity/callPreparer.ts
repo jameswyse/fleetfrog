@@ -78,7 +78,14 @@ function resultOf(events: readonly CallEvent[], call: CallEvent) {
 }
 
 function identityOf(agent: HistoryTool, call: string, at: string | null) {
-  const copiesKeepTheirTime = ["claude-code", "pi", "opencode"].includes(agent);
+  const copiesKeepTheirTime = [
+    "claude-code",
+    "pi",
+    "opencode",
+    "kimi-code",
+    "antigravity",
+  ].includes(agent);
+
   const canBeCopied = agent === "codex" || (copiesKeepTheirTime && at !== null);
 
   return canBeCopied

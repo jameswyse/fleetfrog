@@ -6,6 +6,7 @@ import {
   KeyRound,
   LibraryBig,
   MessagesSquare,
+  Network,
   Plug,
   RefreshCw,
   ScrollText,
@@ -106,7 +107,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         settings: [
           {
             name: "Collection",
-            synonyms: "machines agents providers codex claude code deepseek grok build pi opencode",
+            synonyms:
+              "machines agents providers codex claude code deepseek grok build pi opencode kimi antigravity gemini google",
           },
         ],
       },
@@ -161,6 +163,16 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         icon: Cloud,
         synonyms: "cloud sandboxes sprites flyctl",
         settings: [{ name: "Token", synonyms: "api key connect" }],
+      },
+      {
+        route: AppRoute.TailscaleSettings(),
+        name: "Tailscale",
+        icon: Network,
+        synonyms: "tailnet vpn devices",
+        settings: [
+          { name: "Client secret", synonyms: "oauth connect" },
+          { name: "Not in FleetFrog", synonyms: "unpaired ignored devices add machine" },
+        ],
       },
     ],
   },
@@ -218,8 +230,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           { name: "Folder" },
           { name: "Access key ID", synonyms: "credentials" },
           { name: "Secret access key", synonyms: "credentials" },
-          { name: "Schedule", synonyms: "every day at daily time hour" },
-          { name: "Backups to keep", synonyms: "retention" },
+          { name: "Schedule", synonyms: "every day at time hour frequency" },
+          { name: "Backups to keep", synonyms: "latest daily weekly monthly yearly retention" },
         ],
       },
       {

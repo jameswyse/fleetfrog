@@ -23,6 +23,7 @@ import {
 } from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
+import { readPromptSenders } from "./promptSenders.ts";
 import { isoTime, promptBody, sessionHeader, startedSessions } from "./sessionHeader.ts";
 import { isFromAgent, promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
@@ -257,12 +258,16 @@ export const readOutline = Effect.fnUntraced(function* (
 
   const isSubagent = about.startedBy?.kind === "subagent";
 
+  const senders = yield* readPromptSenders(reader, recorded);
+
   const prompts = recorded.flatMap(({ ordinal, at, body }) => {
     const text = promptExcerpt(body);
+    const fromAgent = isSubagent || isFromAgent(body);
+    const sender = senders.get(ordinal);
 
     return text === null
       ? []
-      : [{ ordinal, at: readTime(at), fromAgent: isSubagent || isFromAgent(body), text }];
+      : [{ ordinal, at: readTime(at), fromAgent, ...(sender && { sender }), text }];
   });
 
   const recordings = yield* recordingsOfConversation(reader, session);
