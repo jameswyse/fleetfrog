@@ -4,7 +4,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { playWithToasts } from "#/ui/testToasts.ts";
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { snapshot, testSessionHub } from "../../sessions/testSessions.ts";
@@ -131,7 +131,7 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
       yield* TestHost.settle;
 
-      const notice = Locator.and(Locator.tag("p"), Locator.text("didn’t confirm"));
+      const notice = noticeSaying("didn’t confirm");
       const [id] = /[\da-f-]{36}/.exec(Locator.textOf(play.root.get(notice))) ?? [];
       assert(id);
 
@@ -169,7 +169,7 @@ test(
       yield* TestHost.settle;
       assert.equal(play.root.query(HtmlLocator.role("heading", { level: 3 })), undefined);
 
-      assert(play.root.query(Locator.and(Locator.tag("p"), Locator.text("Access revoked."))));
+      assert(play.root.query(noticeSaying("Access revoked.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
