@@ -553,7 +553,12 @@ testOwner(
 testOwner(
   "[deterministic] an open text file keeps the reader's line when lines change around it",
   async ({ fleet, browser, screen }) => {
-    const lines = Array.from({ length: 200 }, (_, index) => `Reading ${index + 1}`);
+    const lines = Array.from({ length: 200 }, (_, index) =>
+      index === 99
+        ? `Reading 100 ${"is a long paragraph that wraps ".repeat(60)}`
+        : `Reading ${index + 1}`,
+    );
+
     const file = "readings.txt";
     await addItem({ fleet, browser, screen }, "Pump readings", { [file]: lines.join("\n") });
     const item = await itemIdFromAddress(browser);
@@ -563,7 +568,7 @@ testOwner(
       browser.evaluate<number>(`(() => {
         const walker = document.createTreeWalker(document.querySelector("[data-text-revision]"), NodeFilter.SHOW_TEXT);
         while (walker.nextNode()) {
-          const place = walker.currentNode.data.indexOf("Reading 100\\n");
+          const place = walker.currentNode.data.indexOf("Reading 100 ");
           if (place !== -1) {
             const range = document.createRange();
             range.setStart(walker.currentNode, place);
@@ -574,14 +579,14 @@ testOwner(
       })()`);
 
     await browser.evaluate(
-      `document.querySelector("[data-text-revision]").closest("[data-link-scroller]").scrollTop = 1900`,
+      `document.querySelector("[data-text-revision]").closest("[data-link-scroller]").scrollTop = 2200`,
     );
     const before = await placeOfLine();
 
     const text = [
       ...Array.from({ length: 30 }, () => "Before the first reading"),
-      ...lines.slice(0, 150),
-      ...lines.slice(180),
+      ...lines.slice(0, 100),
+      ...lines.slice(130),
       "After the last reading",
     ].join("\n");
 

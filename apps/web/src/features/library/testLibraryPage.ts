@@ -59,6 +59,7 @@ export const openPage = Effect.fnUntraced(function* (
     readonly page?: (preferences: Preferences) => SavedPage;
     readonly held?: string;
     readonly unreadable?: boolean;
+    readonly unanswered?: string;
   } = {},
 ) {
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -81,6 +82,10 @@ export const openPage = Effect.fnUntraced(function* (
       return Effect.map(SubscriptionRef.get(preferences.state), (current) =>
         HttpClientResponse.fromWeb(request, Response.json(page(current))),
       );
+    }
+
+    if (options.unanswered !== undefined && url.pathname.includes(options.unanswered)) {
+      return Effect.never;
     }
 
     const saved = hub.texts.get(url.pathname);
