@@ -45,6 +45,8 @@ import { PollingStore } from "./settings/pollingStore.ts";
 import { PreferencesStore } from "./settings/preferencesStore.ts";
 import { PriceStore } from "./settings/priceStore.ts";
 import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
+import { TailscaleReadings } from "./tailscale/tailscaleReadings.ts";
+import { TailscaleStore } from "./tailscale/tailscaleStore.ts";
 import { UsageCounter } from "./usage/usageCounter.ts";
 
 const Stores = Layer.mergeAll(
@@ -62,6 +64,7 @@ const Stores = Layer.mergeAll(
   GithubStore.layer,
   SandboxConnections.layer,
   SandboxesPlaceStore.layer,
+  TailscaleStore.layer,
 );
 
 const Auth = Layer.mergeAll(
@@ -76,7 +79,7 @@ const Pairing = PairingOffers.layer.pipe(Layer.provideMerge(AgentCertificate.lay
 const Fleet = Layer.merge(FleetFeed.layer, ActivityFeed.layer).pipe(
   Layer.provideMerge(AgentUpdates.layer),
   Layer.provide(ReleaseCheck.layer),
-  Layer.provideMerge(GithubReadings.layer),
+  Layer.provideMerge(Layer.merge(GithubReadings.layer, TailscaleReadings.layer)),
   Layer.provideMerge(AgentSessions.layer),
   Layer.provideMerge(Layer.merge(DashboardPresence.layer, LiveUsage.layer)),
 );

@@ -278,7 +278,7 @@ export class BucketBackups extends Context.Service<
 
         return yield* bucket.list(names.prefix).pipe(
           Effect.flatMap((keys) =>
-            Effect.forEach(names.expired(keys, key, settings.keep), bucket.remove, {
+            Effect.forEach(names.expired(keys, key, settings), bucket.remove, {
               discard: true,
             }),
           ),

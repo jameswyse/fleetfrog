@@ -60,6 +60,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     features: { repositories: true, sessions: true },
     sessionCollection: [],
     t3CodeVersion: null,
+    tailscale: null,
   } satisfies Machine;
 }
 
@@ -102,6 +103,7 @@ function fleetWith(checkouts: Repository["checkouts"]) {
     newerVersion: null,
     failedBackup: null,
     rejectedGithubOwners: [],
+    tailscaleFailure: null,
     groups: [],
     machines: [online, offline, locked],
     repositories: [

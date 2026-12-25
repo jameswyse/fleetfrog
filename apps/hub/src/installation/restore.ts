@@ -4,6 +4,7 @@ import { Console, Effect, FileSystem } from "effect";
 import { ChildProcess } from "effect/process";
 import { SqlClient } from "effect/sql";
 
+import { startNamingAfresh } from "../backups/backupNames.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { itemsFolder, markerFile } from "../library/folderStorage.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
@@ -176,9 +177,19 @@ export const restore = Effect.fn("Installation.restore")(function* ({
     });
   }
 
+  yield* startNamingAfresh.pipe(
+    Effect.mapError(
+      (cause) =>
+        new InstallationFailure({
+          cause,
+          message: "Nothing was restored, because the hub can't write to its data folder.",
+        }),
+    ),
+  );
+
   yield* Console.error("Restoring the database…");
   yield* restoreDatabase(directory);
   yield* putFilesInPlace(directory);
 
-  return yield* Console.log(yield* describeInstallation(details, { replaced: replace }));
+  return yield* Console.log(yield* describeInstallation(details));
 }, Effect.scoped);

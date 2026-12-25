@@ -19,13 +19,50 @@ test("only this installation's oldest backups in this folder expire", () => {
   const others = [
     `garden/fleetfrog-${randomUUID()}-20250101T000000000Z.tar`,
     `garden/fleetfrog-${installation}-notes.tar`,
+    `garden/fleetfrog-${installation}-20251332T000000000Z.tar`,
+    `garden/fleetfrog-${installation}-20260230T000000000Z.tar`,
+    `garden/fleetfrog-${installation}-20261131T000000000Z.tar`,
     `fleetfrog-${installation}-20250101T000000000Z.tar`,
     "garden/seeds.txt",
   ];
 
   const keys = [...others, second, third, first];
-  assert.deepEqual(names.expired(keys, third, 2), [first]);
-  assert.deepEqual(names.expired(keys, third, 1), [second, first]);
-  assert.deepEqual(names.expired(keys, third, 3), []);
-  assert.deepEqual(names.expired(keys, first, 1), [third, second]);
+
+  const expired = (newest: string, keep: number) =>
+    names.expired(keys, newest, {
+      keep,
+      keepDaily: 0,
+      keepWeekly: 0,
+      keepMonthly: 0,
+      keepYearly: 0,
+      timeZone: "Australia/Brisbane",
+    });
+
+  assert.deepEqual(expired(third, 2), [first]);
+  assert.deepEqual(expired(third, 1), [second, first]);
+  assert.deepEqual(expired(third, 3), []);
+  assert.deepEqual(expired(first, 1), [third, second]);
+});
+
+test("days begin at midnight in the schedule's time zone", () => {
+  const names = backupNames(null, randomUUID());
+
+  const [beforeMidnight, afterMidnight] = ["2026-12-20T13:30:00Z", "2026-12-20T14:30:00Z"].map(
+    (time) => names.startedAt(DateTime.makeUnsafe(time)),
+  );
+
+  assert(beforeMidnight && afterMidnight);
+
+  const expiredIn = (timeZone: string) =>
+    names.expired([beforeMidnight, afterMidnight], afterMidnight, {
+      keep: 1,
+      keepDaily: 2,
+      keepWeekly: 0,
+      keepMonthly: 0,
+      keepYearly: 0,
+      timeZone,
+    });
+
+  assert.deepEqual(expiredIn("Australia/Brisbane"), []);
+  assert.deepEqual(expiredIn("UTC"), [beforeMidnight]);
 });

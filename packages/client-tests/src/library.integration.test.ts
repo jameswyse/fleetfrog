@@ -20,7 +20,7 @@ const decodeSaved = Schema.decodeEffect(
       receipt: Schema.Struct({
         item: Schema.String,
         save: Schema.String,
-        status: Schema.Literal("SavingToLibrary"),
+        status: Schema.Literal("SavedToLibrary"),
       }),
       version: Schema.Int,
       link: Schema.String,
@@ -67,8 +67,10 @@ const decodeDownloads = Schema.decodeUnknownEffect(
   Schema.Struct({ files: Schema.Tuple([Address]) }),
 );
 
+const decodeLink = Schema.decodeUnknownEffect(Schema.Struct({ link: Schema.String }));
+
 const clients = Effect.gen(function* () {
-  const { signIn, grant, libraryDirectory, url } = yield* installation;
+  const { signIn, grant, libraryDirectory, url, sql } = yield* installation;
   const cookie = yield* signIn("owner");
   const owner = yield* makeClient({ url, headers: { cookie } });
   const { env, client } = yield* grant(cookie, "edit");
@@ -89,7 +91,7 @@ const clients = Effect.gen(function* () {
       { includeStderr: true },
     );
 
-  return { env, client, owner, cli, refusal, fs, folder, libraryDirectory };
+  return { env, client, owner, cli, refusal, fs, folder, libraryDirectory, sql };
 });
 
 const lidFolder = Effect.gen(function* () {
@@ -122,7 +124,7 @@ test(
       const { receipt, version, link } = yield* decodeSaved(saved);
       const { item } = receipt;
       assert.equal(version, 1);
-      assert.contains(link, `/library/${item}/versions/1`);
+      assert(link.endsWith(`/library/${item}`));
 
       for (const name of [".env", ".cache", "linked"]) {
         assert.contains(saved, path.join(lid, name));
@@ -248,6 +250,30 @@ test(
 );
 
 test(
+  "a download refuses an item that would leave a Git folder behind",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { refusal, fs, folder, saved, sql, env } = yield* lidFolder;
+      const { item } = (yield* saved).receipt;
+      const copy = path.join(folder, "copy");
+      yield* sql`update library_files set path='.git/config' where path='notes.md'`;
+
+      assert.contains(
+        yield* refusal("library-download", "--item", item, "--to", copy),
+        "LocalGitFolderRefused",
+      );
+      assert.equal(yield* fs.exists(copy), false);
+
+      const mcp = yield* connect(env);
+      const tool = (yield* mcp.listTools()).find(({ name }) => name === "library-download");
+      assert(tool);
+      const answer = yield* mcp.callTool({ tool, arguments: { item } });
+      assert.contains(JSON.stringify(answer), "LocalGitFolderRefused");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "reading a model gives an address for it, and still lists the files when the hub has lost it",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -332,6 +358,19 @@ test(
         });
         const image = read.content.find((part) => part.type === "image");
         assert.deepEqual(image?.data, png);
+
+        const { link } = yield* decodeLink(read.structuredContent);
+        assert(link.endsWith(`/library/${receipt.item}`));
+
+        const pinned = yield* call("library-read", { item: receipt.item, version: 1 });
+        assert.match(pinned.structuredContent, { link: `${link}/versions/1` });
+
+        const { path: imagePath } = yield* Schema.decodeUnknownEffect(
+          Schema.Struct({ file: Schema.Struct({ path: Schema.String }) }),
+        )(read.structuredContent).pipe(Effect.map(({ file }) => file));
+
+        const named = yield* call("library-read", { item: receipt.item, path: imagePath });
+        assert.match(named.structuredContent, { link });
 
         const downloads = yield* call("library-download", { item: receipt.item });
         const { files } = yield* decodeDownloads(downloads.structuredContent);

@@ -91,8 +91,18 @@ export const ProfileSection = Html.component({
       LeftName: ($) => {
         const displayName = $.model.draft?.trim();
 
-        if (!displayName || displayName === $.props.user.displayName) {
-          return $.evolve({ draft: null });
+        if (displayName === "") {
+          return $.evolve({
+            draft: null,
+            state: SaveState.Failed({ message: "Not saved. Enter a name." }),
+          });
+        }
+
+        if (displayName === undefined || displayName === $.props.user.displayName) {
+          return $.evolve({
+            draft: null,
+            state: displayName === undefined ? $.model.state : SaveState.Idle(),
+          });
         }
 
         return $.evolve({ state: SaveState.Saving(), draft: displayName }).run(

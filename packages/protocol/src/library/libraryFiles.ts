@@ -23,12 +23,20 @@ export const FilePath = Schema.String.check(
   ),
 );
 
+const ignoredByMacDisks = /[\u200c-\u200f\u202a-\u202e\u206a-\u206f\ufeff]/gu;
+const gitFolderName = /^(?:\.git|git~1)[ .]*(?::|$)/iu;
+
+export const isInGitFolder = (path: string) =>
+  path.split("/").some((name) => gitFolderName.test(name.replace(ignoredByMacDisks, "")));
+
 const Checksum = Schema.String.check(
   Schema.isPattern(/^[0-9a-f]{64}$/u, { expected: "a lowercase SHA-256 checksum" }),
 );
 
 const FileToSave = Schema.Struct({
-  path: FilePath,
+  path: FilePath.check(
+    Schema.makeFilter((path) => !isInGitFolder(path), { expected: "a path outside a .git folder" }),
+  ),
   size: Count,
   sha256: Schema.optionalKey(Checksum),
 });

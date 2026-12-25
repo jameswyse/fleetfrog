@@ -281,7 +281,7 @@ async fn follow(
                 reported_absent = true;
                 continue;
             }
-            (Ok(T3CodeTurn::Wait { seconds }), _) => Duration::from_secs(seconds.max(1)),
+            (Ok(T3CodeTurn::Wait { seconds }), _) => Duration::from_secs(seconds),
             (Ok(T3CodeTurn::Read { thread }), _) if !is_thread_id(&thread) => {
                 answer = Some(T3ThreadAnswer::Failed { thread });
                 FIRST_FAILURE_REST

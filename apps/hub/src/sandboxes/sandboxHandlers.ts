@@ -19,14 +19,16 @@ import { HubConfig } from "../hubConfig.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { checkBoatKey } from "./boat/readBoat.ts";
 import { checkExeDevToken } from "./exeDev/readExeDev.ts";
+import { checkFlyToken } from "./fly/readFly.ts";
 import { SandboxConnections, type SandboxConnection } from "./sandboxConnections.ts";
 import { SandboxesPlaceStore } from "./sandboxesPlaceStore.ts";
 
-const checks = { boat: checkBoatKey, exeDev: checkExeDevToken };
+const checks = { boat: checkBoatKey, exeDev: checkExeDevToken, fly: checkFlyToken };
 
 const audited = {
   boat: { connected: { _tag: "BoatConnected" }, disconnected: { _tag: "BoatDisconnected" } },
   exeDev: { connected: { _tag: "ExeDevConnected" }, disconnected: { _tag: "ExeDevDisconnected" } },
+  fly: { connected: { _tag: "FlyConnected" }, disconnected: { _tag: "FlyDisconnected" } },
 } as const;
 
 const watch = (provider: SandboxProvider, { store, readings }: SandboxConnection) =>
