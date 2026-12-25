@@ -97,13 +97,14 @@ test("a very long document changed at both ends keeps its middle", () => {
   ]);
 });
 
-test("a long log of repeated lines changed at both ends keeps its middle", () => {
-  const lines = Array.from({ length: 5_000 }, () => "0,0,0");
-  const later = lines.with(0, "1,0,0").with(4_999, "0,0,1");
-  const kinds = compareText(lines.join("\n"), later.join("\n")).map(({ kind }) => kind);
+test("a line added above a long repetitive log leaves the rest unchanged", () => {
+  const rows = Array.from({ length: 5_000 }, (_, index) => (index % 2 === 0 ? "0,0" : "1,1"));
+  const before = ["time,level", ...rows, "end"];
+  const after = ["time,depth", "new", ...rows, "stopped"];
+  const lines = compareText(before.join("\n"), after.join("\n"));
 
   assert.deepEqual(
-    kinds.filter((kind) => kind === "added" || kind === "removed"),
-    ["removed", "added", "removed", "added"],
+    lines.flatMap((line) => (line.kind === "removed" || line.kind === "added" ? [line.text] : [])),
+    ["time,level", "time,depth", "new", "end", "stopped"],
   );
 });

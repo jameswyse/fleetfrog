@@ -25,9 +25,9 @@ function describe(
   }
 
   if (change.kind === "unknown") {
-    return change.before.missing && change.after.missing
+    return change.missing === "both"
       ? "Missing from both versions"
-      : `Missing from version ${change.before.missing ? from : to}`;
+      : `Missing from version ${change.missing === "from" ? from : to}`;
   }
 
   if (change.before.path !== change.after.path) {
@@ -59,6 +59,10 @@ export function otherFiles<M>(
       changes.map((change) => {
         const file = "file" in change ? change.file : change.after;
         const label = labels[change.kind];
+
+        const isEarlier =
+          change.kind === "removed" || (change.kind === "unknown" && change.savedIn === "from");
+
         const renamed = change.kind === "changed" && change.before.sha256 === file.sha256;
 
         return h.li
@@ -68,7 +72,7 @@ export function otherFiles<M>(
             h.a
               .attrs({
                 href: AppRoute.LibraryVersion.href({
-                  params: { item, version: change.kind === "removed" ? from : to },
+                  params: { item, version: isEarlier ? from : to },
                   search: { ...search, file: file.path },
                 }),
                 dir: "auto",

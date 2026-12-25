@@ -34,8 +34,6 @@ const Message = UiSchema.TaggedEnum({
   Retried: {},
 });
 
-const openedAtFirst = 5;
-
 const canRead = (file: SavedFile) => hasLines(file) && file.size <= shownTextBytes;
 
 type Changed = Extract<FileChange, { readonly kind: "changed" }>;
@@ -259,7 +257,7 @@ export const LibraryComparePage = Html.component({
                     address: libraryFileAddress(item, to, current.path),
                     size: current.size,
                   },
-                  startsOpen: index < openedAtFirst,
+                  startsOpen: index === 0,
                 },
               }),
             ),

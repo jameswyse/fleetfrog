@@ -1,10 +1,11 @@
-import { Option, Schema } from "effect";
+import { Array as Arr, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ChevronDown } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
+import { focusNewRows } from "#/ui/focusNewRows.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
@@ -100,21 +101,24 @@ export const ChangedFile = Html.component({
         return lines.length === 0
           ? note("Only its line endings changed.")
           : [
-              h.pre
-                .key("lines")
-                .attrs({ dir: "auto" })
-                .class(
-                  "py-1 font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap",
-                )
-                .children(
-                  editedLines(
-                    h,
-                    shown.map((line) => ({ kind: line.kind, content: lineContent(h, line) })),
+              ...Arr.chunksOf(shown, linesAtOnce).map((batch, index) =>
+                h.pre
+                  .key(`lines:${index}`)
+                  .attrs({ dir: "auto", tabindex: "-1" })
+                  .class(
+                    "font-mono text-[0.8125rem] leading-relaxed wrap-anywhere whitespace-pre-wrap first:pt-1 last:pb-1",
+                  )
+                  .children(
+                    editedLines(
+                      h,
+                      batch.map((line) => ({ kind: line.kind, content: lineContent(h, line) })),
+                    ),
                   ),
-                ),
+              ),
               shown.length < lines.length &&
                 h.div
                   .key("more")
+                  .onMount(focusNewRows({ rows: ":scope > pre" }))
                   .class("border-t border-line px-4 py-2 text-center")
                   .children(
                     Button(h, { tone: "quiet", onPress: Message.ShowedMore() }).children(

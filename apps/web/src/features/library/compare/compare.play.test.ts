@@ -137,7 +137,7 @@ test(
 );
 
 test(
-  "missing and replaced files are listed without a guess about what changed",
+  "missing files are unknown, and a replaced image isn't a rename",
   testEffect(() =>
     Effect.gen(function* () {
       const kept = savedFile("notes.pdf", 40, "1");
@@ -145,7 +145,11 @@ test(
       const earlier = savedItem(1, {
         title: "Tank notes",
         kind: "document",
-        files: [kept, savedFile("tank.png", 40, "1")],
+        files: [
+          kept,
+          savedFile("tank.png", 40, "1"),
+          { ...savedFile("lost.txt", 40, "1"), missing: true },
+        ],
       });
 
       const later = withVersion(earlier, [
@@ -163,6 +167,7 @@ test(
         "notes.pdfMissing from version 2Unknown",
         "valve.png40 bytesAdded",
         "tank.png40 bytesRemoved",
+        "lost.txtMissing from version 1Unknown",
       ]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),

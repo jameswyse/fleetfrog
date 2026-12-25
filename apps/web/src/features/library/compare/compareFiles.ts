@@ -8,7 +8,12 @@ export type FileChange =
   | { readonly kind: "added"; readonly file: SavedFile }
   | { readonly kind: "removed"; readonly file: SavedFile }
   | { readonly kind: "changed"; readonly before: SavedFile; readonly after: SavedFile }
-  | { readonly kind: "unknown"; readonly before: SavedFile; readonly after: SavedFile };
+  | {
+      readonly kind: "unknown";
+      readonly file: SavedFile;
+      readonly savedIn: "from" | "to";
+      readonly missing: "from" | "to" | "both";
+    };
 
 type Files = ReadonlyArray<SavedFile>;
 
@@ -16,7 +21,9 @@ export const hasLines = ({ mediaType }: SavedFile) =>
   isText(mediaType) && !mediaType.startsWith("image/");
 
 const isRename = (before: SavedFile, after: SavedFile) =>
-  before.sha256 === after.sha256 || (hasLines(before) && hasLines(after));
+  !before.missing &&
+  !after.missing &&
+  (before.sha256 === after.sha256 || (hasLines(before) && hasLines(after)));
 
 export function compareFiles(before: Files, after: Files) {
   const old = new Map(before.map((file) => [file.path, file]));
@@ -37,11 +44,19 @@ export function compareFiles(before: Files, after: Files) {
     const earlier = old.get(file.path);
 
     if (earlier === undefined) {
-      return [{ kind: "added", file }];
+      return [
+        file.missing
+          ? { kind: "unknown", file, savedIn: "to", missing: "to" }
+          : { kind: "added", file },
+      ];
     }
 
-    if (earlier.missing || file.missing) {
-      return [{ kind: "unknown", before: earlier, after: file }];
+    if (earlier.missing) {
+      return [{ kind: "unknown", file, savedIn: "to", missing: file.missing ? "both" : "from" }];
+    }
+
+    if (file.missing) {
+      return [{ kind: "unknown", file: earlier, savedIn: "from", missing: "to" }];
     }
 
     return earlier.sha256 === file.sha256 && earlier.path === file.path
@@ -49,8 +64,14 @@ export function compareFiles(before: Files, after: Files) {
       : [{ kind: "changed", before: earlier, after: file }];
   });
 
+  const gone = removed.map((file): FileChange =>
+    file.missing
+      ? { kind: "unknown", file, savedIn: "from", missing: "from" }
+      : { kind: "removed", file },
+  );
+
   return {
-    changes: [...changes, ...removed.map((file) => ({ kind: "removed" as const, file }))],
+    changes: [...changes, ...gone],
     unchanged: after.length - changes.length,
   };
 }
