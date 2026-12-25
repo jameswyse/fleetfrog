@@ -50,7 +50,7 @@ export function testGithub(
     readonly asked: ReadonlyArray<string>;
   }> = [];
 
-  const tokenExpiries = new Map<string, string>();
+  const tokenExpiries = new Map<string, string | Promise<string>>();
   const expiryRequests: Array<string | undefined> = [];
 
   const allowance = { limit: 5000, remaining: 4999 };
@@ -66,7 +66,7 @@ export function testGithub(
 
     if (request.url === "https://api.github.com/rate_limit") {
       expiryRequests.push(tokenOwner);
-      const expiry = tokenExpiries.get(token);
+      const expiry = await tokenExpiries.get(token);
 
       return Response.json(
         {},
