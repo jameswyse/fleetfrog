@@ -1,61 +1,30 @@
-import { DateTime, Effect, Layer, Stream, SubscriptionRef } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { DateTime, Effect, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { DashboardPresence } from "../dashboard/dashboardPresence.ts";
-import { BoatReadings, type Readings } from "./boatReadings.ts";
-import { BoatStore, type BoatConnection } from "./boatStore.ts";
-import { keepReadingBoat } from "./keepReadingBoat.ts";
+import { testSandboxReadings } from "../testSandboxReadings.ts";
 import { testBoat } from "./testBoat.ts";
 
-const key = "boat_seed";
+import type { SandboxReadings } from "../sandboxConnections.ts";
+
 const measuredDisk = { share: 0.184, totalBytes: 50_000_000_000 };
 
 const setUp = Effect.fnUntraced(function* () {
-  const boat = testBoat(key, [
+  const boat = testBoat("boat_seed", [
     { name: "greenhouse", awakeSince: "2026-12-05T08:00:00Z", dollars: 1.5 },
     { name: "wilted", state: "error" },
     { name: "compost", stoppedAt: "2026-12-03T08:00:00Z", dollars: 9 },
     { name: "seedling", awakeSince: "2026-12-02T08:00:00Z", dollars: 4 },
   ]);
 
-  const connection = yield* SubscriptionRef.make<BoatConnection | null>({ key });
+  const {
+    boat: { store, until, current },
+    open,
+  } = yield* testSandboxReadings({ boat });
 
-  const context = yield* Layer.build(
-    Layer.mergeAll(
-      BoatReadings.layer,
-      DashboardPresence.layer,
-      Layer.mock(BoatStore, { connection }),
-    ),
-  );
-
-  return yield* Effect.gen(function* () {
-    const readings = yield* BoatReadings;
-    const presence = yield* DashboardPresence;
-
-    yield* keepReadingBoat.pipe(
-      Effect.provideService(FetchHttpClient.Fetch, boat.fetch),
-      Effect.forkScoped,
-    );
-
-    const until = (matches: (current: Readings) => boolean) =>
-      SubscriptionRef.changes(readings).pipe(
-        Stream.filter(matches),
-        Stream.runHead,
-        Effect.andThen(SubscriptionRef.get(readings)),
-      );
-
-    return {
-      ...boat,
-      connection,
-      until,
-      current: SubscriptionRef.get(readings),
-      open: Effect.forkScoped(Stream.runDrain(presence.watch)),
-    };
-  }).pipe(Effect.provideContext(context));
+  return { ...boat, connection: store.connection, until, current, open };
 });
 
 const names = (awake: ReadonlyArray<{ readonly name: string }> | undefined) =>
@@ -80,8 +49,10 @@ test(
           ["greenhouse", 1.5],
         ],
       );
-      assert.equal(reading?.dollarsThisMonth, 25.2);
-      assert.equal(reading && DateTime.formatIso(reading.monthStart), "2026-12-01T00:00:00.000Z");
+      assert.deepEqual(reading?.thisMonth, {
+        since: DateTime.makeUnsafe("2026-12-01T00:00:00Z"),
+        dollars: 25.2,
+      });
       assert(
         requests.every(
           ({ url, redirect }) => url.origin === "https://boat.dev" && redirect === "manual",
@@ -185,7 +156,7 @@ const nextReading = Effect.fnUntraced(function* ({
   return yield* until(({ reading }) => reading !== earlier);
 });
 
-const endings = ({ reading }: Readings) =>
+const endings = ({ reading }: SandboxReadings) =>
   reading?.ended.map(({ name, endedAt }) => [name, DateTime.formatIso(endedAt)]);
 
 test(
@@ -209,10 +180,10 @@ test(
       const { reading } = yield* boat.current;
 
       assert.match(reading?.awake, [
-        { name: "pergola", stopsAt: null, startedWith: null, usage: null },
+        { name: "pergola", stops: { _tag: "OnlyWhenAsked" }, startedWith: null, usage: null },
         {
           name: "trellis",
-          stopsAt: DateTime.makeUnsafe("2026-12-05T10:00:00Z"),
+          stops: { _tag: "At", time: DateTime.makeUnsafe("2026-12-05T10:00:00Z") },
           startedWith: "Nightly tests",
           vcpus: 8,
           memoryBytes: 17_179_869_184,

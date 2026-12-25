@@ -118,6 +118,7 @@ export function MachineFacts<M>(h: Html.H<M>, { machine }: { readonly machine: M
       ["Memory", system && formatMemory(system.memoryBytes)],
       [disks.length > 1 ? "Disks" : "Disk", disks.length > 0 && describeDisks(disks)],
       ["Operating system", system && `${system.os}, ${system.architecture}`],
+      ["T3 Code", machine.t3CodeVersion],
     ]),
     FactTable(h, "FleetFrog agent", [
       ["Version", info.agentVersion],
