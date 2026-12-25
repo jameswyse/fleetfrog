@@ -49,12 +49,17 @@ test(
         ["greenhouse"],
       );
 
+      yield* dashboard.ConnectSandboxes(connection, admin);
       yield* dashboard.DisconnectSandboxes({ provider: "boat" }, admin);
       const entries = yield* recordedEntries(sql, ["Settings"]);
 
       assert.deepEqual(
         entries.map(({ event }) => event),
-        [{ _tag: "BoatConnected" }, { _tag: "BoatDisconnected" }],
+        [
+          { _tag: "BoatConnected" },
+          { _tag: "BoatConnected", replaced: true },
+          { _tag: "BoatDisconnected" },
+        ],
       );
 
       const shown = JSON.stringify([status, entries]);

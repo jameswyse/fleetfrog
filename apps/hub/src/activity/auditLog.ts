@@ -9,6 +9,7 @@ import { diagnostic } from "../hubTracing.ts";
 import { JsonColumn } from "../persistence/database.ts";
 
 import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import type { Person } from "@fleetfrog/protocol/domain/activity";
 import type { OwnerEvent, SharedEvent } from "@fleetfrog/protocol/domain/hubEvent";
 import type { UserId } from "@fleetfrog/protocol/domain/user";
 
@@ -45,7 +46,7 @@ export class AuditLog extends Context.Service<
   AuditLog,
   {
     readonly changes: PubSub.PubSub<void>;
-    readonly person: (userId: UserId) => Effect.Effect<Actor, StorageError>;
+    readonly person: (userId: UserId) => Effect.Effect<Person | null, StorageError>;
     readonly record: (event: SharedEvent, by: Actor) => Effect.Effect<void, StorageError>;
     readonly recordForOwner: (entry: {
       readonly owner: UserId;

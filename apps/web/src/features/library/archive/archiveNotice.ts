@@ -67,7 +67,12 @@ export function archiveNotice<M>(
                 .attrs({
                   href: AppRoute.Session.href({
                     params: { session: source.session },
-                    search: { ...search, at: source.from, ...numbered(source.numbering) },
+                    search: {
+                      ...search,
+                      from: "library",
+                      at: source.from,
+                      ...numbered(source.numbering),
+                    },
                   }),
                   dir: "auto",
                 })

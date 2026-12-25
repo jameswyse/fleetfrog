@@ -10,10 +10,12 @@ import {
   RunId,
   RunsSnapshot,
 } from "../domain/activity.ts";
+import { AutomationPatch } from "../domain/automation.ts";
 import { BackupInput, BackupStatus } from "../domain/backup.ts";
 import { CleanupChange } from "../domain/cleanup.ts";
 import { Count } from "../domain/count.ts";
 import { DiskFigure } from "../domain/disk.ts";
+import { DiskUseState } from "../domain/diskUse.ts";
 import { DiscoveryRootChange, FolderOutcome } from "../domain/fleet.ts";
 import { FleetChange } from "../domain/fleetChange.ts";
 import {
@@ -311,6 +313,13 @@ export const FleetRpcs = RpcGroup.make(
     payload: { machineId: MachineId },
     success: Schema.Array(DiskReadings),
   }).annotate(Access, "user"),
+  Rpc.make("WatchDiskUse", {
+    payload: { machineId: MachineId },
+    success: DiskUseState,
+    stream: true,
+  }),
+  Rpc.make("MeasureDiskUse", { payload: { machineId: MachineId } }),
+  Rpc.make("StopMeasuringDiskUse", { payload: { machineId: MachineId } }),
   Rpc.make("SetDiscoveryRoots", {
     payload: { machineId: MachineId, ...DiscoveryRootChange.fields },
     error: MachineNotFound,
@@ -336,6 +345,7 @@ export const FleetRpcs = RpcGroup.make(
   }),
   Rpc.make("UpdatePolling", { payload: { patch: PollingPatch } }),
   Rpc.make("UpdateCleanup", { payload: { change: CleanupChange } }),
+  Rpc.make("UpdateAutomation", { payload: { patch: AutomationPatch } }),
   Rpc.make("UpdatePrice", { payload: { change: PriceChange } }).annotate(Access, "signedInAdmin"),
   Rpc.make("SetArchiveFolder", {
     payload: { machineId: MachineId, folder: Schema.NullOr(Schema.NonEmptyString) },

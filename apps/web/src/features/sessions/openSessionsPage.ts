@@ -9,6 +9,7 @@ import { TestHost } from "effect/ui/testing";
 import { AppRoute, routing } from "#/app/routes.ts";
 
 import { testPreferences } from "../fleet/testFleet.ts";
+import { OpenLibraryList } from "../library/OpenLibraryList.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { ProjectSessions } from "../projects/tabs/ProjectSessions.ts";
 import { SessionsPage } from "./SessionsPage.ts";
@@ -38,13 +39,17 @@ const Page = Html.component({
     view: (h, route) =>
       route._tag === "Project"
         ? ProjectSessions(h, { props: { owner: "tester", route } })
-        : SessionsPage(h, { props: { owner: "tester", route } }),
+        : SessionsPage(h, { props: { owner: "tester", route, asked: null } }),
   })
   .pipe(
     Component.provide([
       {
         provider: OpenProjectList,
         props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ owner: "tester", route }),
+      },
+      {
+        provider: OpenLibraryList,
+        props: (_: { readonly route: PageRoute }, route: PageRoute) => ({ route }),
       },
     ]),
   );

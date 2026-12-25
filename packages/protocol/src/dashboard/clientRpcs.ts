@@ -10,6 +10,7 @@ import {
 import { Count } from "../domain/count.ts";
 import {
   ConversationPage,
+  EditedFiles,
   EventBody,
   HistoryRead,
   PromptSteps,
@@ -25,6 +26,7 @@ import {
 } from "../domain/history.ts";
 import { AccountLimits, PlanLimits } from "../domain/limits.ts";
 import { RequestTrace } from "../domain/requestTrace.ts";
+import { SessionVersion } from "../domain/sessionVersion.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
 import {
@@ -69,7 +71,7 @@ import {
 } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
-  RecordInput,
+  DashboardRecordInput,
   RecordReceipt,
   RecordTarget,
 } from "../projects/projectRecord.ts";
@@ -83,6 +85,7 @@ import {
   ClientSignInApproval,
   ClientSignInReview,
 } from "./clientSignIn.ts";
+import { FoundNames, NamesRead } from "./foundNames.ts";
 import {
   HistoryChange,
   MachineCollection,
@@ -169,7 +172,7 @@ const grantError = Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable
 export const ProjectRpcs = RpcGroup.make(
   Rpc.make("Guide", { payload: {}, success: Schema.String }),
   Rpc.make("Record", {
-    payload: RecordInput.fields,
+    payload: DashboardRecordInput.fields,
     success: RecordReceipt,
     error: Schema.Union([Conflict, LibraryVersionMissing, ProjectsUnavailable]),
   }).annotate(Changes, ["saves"]),
@@ -214,7 +217,7 @@ export const ProjectRpcs = RpcGroup.make(
     error: ProjectsUnavailable,
   }),
   Rpc.make("ReadMachines", {
-    payload: {},
+    payload: { machine: Schema.optionalKey(VisibleMachine.fields.machineId) },
     success: Schema.Array(VisibleMachine),
     error: ProjectsUnavailable,
   }),
@@ -323,6 +326,10 @@ export const HistoryRpcs = RpcGroup.make(
     payload: HistoryRead.Outline,
     success: SessionOutline,
   }),
+  Rpc.make("EditedFiles", {
+    payload: HistoryRead.EditedFiles,
+    success: EditedFiles,
+  }),
   Rpc.make("Conversation", {
     payload: HistoryRead.Conversation,
     success: ConversationPage,
@@ -363,6 +370,10 @@ export const HistoryRpcs = RpcGroup.make(
   }),
   Rpc.make("Activity", { payload: ActivityRead, success: ActivityReport }),
   Rpc.make("FailedCalls", { payload: FailedCallsRead, success: FailedCalls }),
+  Rpc.make("SessionVersions", {
+    payload: { machine: Schema.optionalKey(SessionVersion.fields.machine) },
+    success: Schema.Array(SessionVersion),
+  }),
   Rpc.make("Session", { payload: HistoryRead.Session, success: SessionPage }),
   Rpc.make("Move", {
     payload: HistoryChange.Move,
@@ -474,4 +485,11 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("MissingLibraryFiles", { payload: {}, success: MissingLibraryFiles }),
 ).middleware(ClientAuthentication);
 
-export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs);
+export const NameRpcs = RpcGroup.make(
+  Rpc.make("FindNames", { payload: NamesRead.Find, success: FoundNames }),
+  Rpc.make("ReadNames", { payload: NamesRead.Known, success: FoundNames }),
+)
+  .annotateRpcs(RequestTrace, "history")
+  .middleware(ClientAuthentication);
+
+export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs, NameRpcs);

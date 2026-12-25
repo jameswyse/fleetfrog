@@ -42,11 +42,9 @@ function machineLink(
   described: FleetMachine,
   {
     open,
-    hubVersion,
     compact,
   }: {
     readonly open: MachineRoute | null;
-    readonly hubVersion: string;
     readonly compact: boolean;
   },
 ) {
@@ -74,7 +72,7 @@ function machineLink(
           sidebarList.row(current),
       )
       .children(
-        machineIdentity(h, described, { hubVersion, compact, marksStatus: true }),
+        machineIdentity(h, described, { compact, marksStatus: true }),
         diskNearlyFull &&
           h.span
             .attr("id", "sidebar-" + machine.id)
@@ -171,7 +169,6 @@ export const MachineSidebar = Html.component({
         machines.map((described) =>
           machineLink(h, described, {
             open,
-            hubVersion: fleet?.hubVersion ?? "",
             compact: view.compact,
           }),
         );

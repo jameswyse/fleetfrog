@@ -31,9 +31,12 @@ const decodeGrant = Schema.decodeUnknownEffect(
       role: Role,
       access: ClientGrant.fields.access,
       projects: ProjectSelection,
+      use_due: Schema.Boolean,
     }),
   ),
 );
+
+const usesRecordedEvery = "5 minutes";
 
 const denied = new Denied();
 export type Owner = Extract<CurrentCaller["Service"], { _tag: "Owner" }>;
@@ -129,11 +132,13 @@ export const authenticateClient = Effect.fn(
   const sql = yield* SqlClient.SqlClient;
   const digest = hashGrant(token);
 
+  const useDue = sql`(last_used_at is null or last_used_at < now() - ${usesRecordedEvery}::interval)`;
+
   const lookup = Effect.fnUntraced(function* (operation: "projects" | "history") {
     const permission = operation === "history" ? sql`and history_read ` : sql``;
 
     const [grant] = yield* sql`select project_grants.id,owner,role,access,
-      coalesce(to_json(project_ids),'"all"'::json) as projects from project_grants join users on users.id=project_grants.owner
+      coalesce(to_json(project_ids),'"all"'::json) as projects,${useDue} as use_due from project_grants join users on users.id=project_grants.owner
        where token_hash=${digest} and (resource is null or resource=${resource}) ${permission} for share of project_grants`.pipe(
       Effect.flatMap(decodeGrant),
     );
@@ -145,10 +150,19 @@ export const authenticateClient = Effect.fn(
     return grant;
   });
 
-  const { id, owner, role, access, projects } = yield* lookup("projects");
+  const { id, owner, role, access, projects, use_due: isUseDue } = yield* lookup("projects");
 
   if (access === "edit" && projects !== "all") {
     return yield* denied;
+  }
+
+  if (isUseDue) {
+    yield* sql`update project_grants set last_used_at=now() where (owner,id) in (
+      select owner,id from project_grants where owner=${owner} and id=${id} and ${useDue}
+      for no key update skip locked)`;
+
+    const notices = yield* ChangeNotices;
+    yield* sql.afterCommit(notices.publish(owner, ["clients"]));
   }
 
   const check = (operation: "projects" | "history") =>
@@ -194,7 +208,10 @@ const clientAuthentication = (
 ) =>
   Layer.effect(ClientAuthentication)(
     Effect.gen(function* () {
-      const context = yield* Effect.context<SqlClient.SqlClient | DashboardSessions | HubConfig>();
+      const context = yield* Effect.context<
+        SqlClient.SqlClient | DashboardSessions | HubConfig | ChangeNotices
+      >();
+
       const notices = yield* ChangeNotices;
 
       return (effect, { headers, rpc, remoteParentSpan }) => {

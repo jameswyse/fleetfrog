@@ -128,7 +128,7 @@ pub(super) fn digest(message: &Value) -> String {
     sha256_hex(message.to_string().as_bytes())
 }
 
-fn data_folders() -> impl Iterator<Item = PathBuf> {
+pub(super) fn data_folders() -> impl Iterator<Item = PathBuf> {
     let configured = std::env::var_os("XDG_DATA_HOME")
         .filter(|folder| !folder.is_empty())
         .map(PathBuf::from);

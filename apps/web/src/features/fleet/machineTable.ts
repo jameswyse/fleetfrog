@@ -112,13 +112,11 @@ export function machineRow<M>(
   h: Html.H<M>,
   machine: FleetMachine,
   {
-    hubVersion,
     compact,
     live,
     columns,
     costs,
   }: {
-    readonly hubVersion: string;
     readonly compact: boolean;
     readonly live: boolean;
     readonly columns: ReadonlyArray<MachineColumn>;
@@ -162,7 +160,7 @@ export function machineRow<M>(
     compact,
     identity: h.span
       .class(overviewCell + (marksStatus ? "col-span-6" : "col-span-4"))
-      .children(machineIdentity(h, machine, { hubVersion, compact, marksStatus })),
+      .children(machineIdentity(h, machine, { compact, marksStatus })),
     cells: columns.map((column) =>
       hasColumn(machine.machine, column)
         ? cells[column.column]()

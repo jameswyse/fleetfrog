@@ -1,15 +1,26 @@
-import { Effect, Schema } from "effect";
+import { Effect, Order, Schema, Struct } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { historyPageSize, SessionCounts, SessionList } from "@fleetfrog/protocol/domain/history";
+import {
+  historyPageSize,
+  SessionCounts,
+  SessionId,
+  SessionList,
+} from "@fleetfrog/protocol/domain/history";
 
 import {
   conversationSessions,
+  copyMatches,
   firstCopy,
+  hasLaterCopy,
   isEarlierCopy,
   latestCopy,
   noLaterCopyMatches,
+  sharesConversation,
 } from "./copies/conversationCopies.ts";
+import { findEdits } from "./edits/findEdits.ts";
+import { findSteps } from "./edits/findSteps.ts";
+import { endedBySlash, readLinkedWorktrees } from "./edits/linkedWorktrees.ts";
 import {
   countableMatches,
   findNewestMatches,
@@ -19,22 +30,40 @@ import {
 } from "./newestMatches.ts";
 import { openSession } from "./openSession.ts";
 import { saidBy, saidByAnyone } from "./saidBy.ts";
-import { matchedText, runSearch, withoutWorkers } from "./searchText.ts";
+import { matchedText, planForValues, runSearch, withoutWorkers } from "./searchText.ts";
 import { isoTime, sessionHeader, startedSessions } from "./sessionHeader.ts";
 import { isMainSession, readableBy, visibleHistory } from "./visibleHistory.ts";
 
 import type { Statement } from "effect/sql";
 
-import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
+import type { HistoryRead, ListedSession, ListOrder } from "@fleetfrog/protocol/domain/history";
 
+import type { FoundEdits } from "./edits/findEdits.ts";
+import type { LinkedWorktrees } from "./edits/linkedWorktrees.ts";
+import type { Said } from "./saidBy.ts";
 import type { HistoryReader } from "./visibleHistory.ts";
 
-type Sessions = HistoryRead["Sessions"];
-type Counts = HistoryRead["SessionCounts"];
+interface Narrowing {
+  readonly edits: FoundEdits | null;
+  readonly worktrees: LinkedWorktrees;
+}
+
+type Sessions = HistoryRead["Sessions"] & Narrowing;
+type Counts = HistoryRead["SessionCounts"] & Narrowing;
 
 const recentlyActive = 5;
 
 const decodeList = Schema.decodeUnknownEffect(SessionList.fields.sessions);
+
+const decodeSessions = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ session: SessionId })),
+);
+
+const byLastEdit = Order.make<{ readonly session: string; readonly at: string | null }>(
+  (left, right) =>
+    Order.String(right.at ?? "", left.at ?? "") || Order.String(left.session, right.session),
+);
+
 const decodeCounts = Schema.decodeUnknownEffect(SessionCounts);
 
 function during(
@@ -51,18 +80,80 @@ function during(
     ${activeTo ? sql`and ${startedAt}<${activeTo}::timestamptz` : sql``}`;
 }
 
+function doing(sql: SqlClient.SqlClient, { folder, worktrees, edits }: Counts, session: string) {
+  const startedIn = sql`${sql(session)}.folder`;
+  const top = folder === undefined ? undefined : endedBySlash(folder);
+
+  return sql`${
+    top
+      ? sql`and starts_with(${startedIn} || '/',${top})
+          and strpos(substr(${startedIn},${top.length}),'/worktrees/')=0
+          ${
+            worktrees.length === 0
+              ? sql``
+              : sql`and not exists(select 1 from unnest(${worktrees.map(({ machine }) => machine)}::text[],
+                  ${worktrees.map(({ path }) => path)}::text[]) linked(machine,path)
+                where linked.machine=${sql(session)}.machine
+                  and starts_with(${startedIn} || '/',linked.path || '/'))`
+          }`
+      : sql``
+  }
+    ${edits ? sql`and ${sql(session)}.session=any(${[...edits.keys()]}::uuid[])` : sql``}`;
+}
+
 const chosenSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  { projects, machines, tools, ...dates }: Sessions,
+  { projects, machines, tools, ...others }: Sessions,
   session: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   return sql`${yield* visibleHistory(reader, projects, session)}
-    ${during(sql, dates, session)}
+    ${during(sql, others, session)}
+    ${doing(sql, others, session)}
     ${machines ? sql`and ${sql(session)}.machine=any(${machines}::text[])` : sql``}
     ${tools ? sql`and ${sql(session)}.tool=any(${tools}::text[])` : sql``}`;
 });
+
+const narrowsCopies = ({ folder, edits }: Counts) => folder !== undefined || edits !== null;
+
+function hasNewerCopy(
+  sql: SqlClient.SqlClient,
+  reader: HistoryReader,
+  input: Counts,
+  session: string,
+  matches: (copy: string) => Statement.Fragment = () => sql``,
+) {
+  return narrowsCopies(input)
+    ? hasLaterCopy(
+        sql,
+        reader,
+        session,
+        (copy) => sql`true ${during(sql, input, copy)} ${doing(sql, input, copy)} ${matches(copy)}`,
+      )
+    : isEarlierCopy(sql, reader, session);
+}
+
+function searchedCopies(
+  sql: SqlClient.SqlClient,
+  reader: HistoryReader,
+  input: Counts,
+  { text, said, latestListed }: { text: string; said: Said; latestListed: Statement.Fragment },
+) {
+  return {
+    titles: said.titles,
+    isEarlierCopy: hasNewerCopy(
+      sql,
+      reader,
+      input,
+      "s",
+      (copy) => sql`and ${copyMatches(sql, copy, text, said)}`,
+    ),
+    shownFromEarlierCopy: narrowsCopies(input)
+      ? sql`false`
+      : noLaterCopyMatches(sql, reader, { text, said, latestListed }),
+  };
+}
 
 const beneath = Effect.fnUntraced(function* (
   reader: HistoryReader,
@@ -86,12 +177,12 @@ const beneath = Effect.fnUntraced(function* (
     )::uuid[])`;
   }
 
-  const listed = yield* chosenSessions(reader, input, "p");
+  const listed = sql`${yield* chosenSessions(reader, input, "p")}
+    and not ${hasNewerCopy(sql, reader, input, "p")}`;
 
-  return sql`and not exists(select 1 from retained_history_sessions p
-      where p.session=${starter} and ${listed} and not ${isEarlierCopy(sql, reader, "p")})
-    and not exists(select 1 from retained_history_sessions k
-      join retained_history_sessions p on p.session=k.copy_of
+  return sql`and not exists(select 1 from retained_history_sessions k
+      join retained_history_sessions p
+        on ${sharesConversation(sql, reader, { member: "p", session: "k" })}
       where k.session=${starter} and ${readableBy(sql, reader, "k")} and ${listed})`;
 });
 
@@ -109,6 +200,7 @@ const selectSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
   {
     columns,
+    sessions,
     from,
     order,
     most,
@@ -116,13 +208,14 @@ const selectSessions = Effect.fnUntraced(function* (
     match,
   }: Record<"columns" | "from" | "order" | "counted", Statement.Fragment> & {
     readonly most: number;
+    readonly sessions?: Statement.Fragment;
     readonly match?: Statement.Fragment;
   },
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* sql`with page as (
-      select ${columns} from retained_history_sessions s ${from} order by ${order} limit ${most}
+      select ${columns} from ${sessions ?? sql`retained_history_sessions`} s ${from} order by ${order} limit ${most}
     )
     select s.session,s.project,s.tool,s.machine,s.events,s.numbering,s.events<s.target as incomplete,
       s.prompts,s.worked::double precision as worked,${firstCopy(sql, reader, "s")} as conversation,
@@ -136,6 +229,38 @@ const selectSessions = Effect.fnUntraced(function* (
   );
 });
 
+const lastEdited = Effect.fnUntraced(function* (
+  visible: Statement.Fragment,
+  edits: FoundEdits | null,
+  before: string | undefined,
+  most: number,
+) {
+  const sql = yield* SqlClient.SqlClient;
+  const [last, session] = before?.split("/") ?? [];
+
+  const shown = yield* sql`select s.session from retained_history_sessions s
+    where ${visible}`.pipe(Effect.flatMap(decodeSessions));
+
+  return shown
+    .flatMap((listed) => edits?.get(listed.session) ?? [])
+    .filter((edit) => session === undefined || byLastEdit(edit, { at: last || null, session }) > 0)
+    .toSorted(byLastEdit)
+    .slice(0, most);
+});
+
+function withEditTimes(
+  sql: SqlClient.SqlClient,
+  edits: ReadonlyArray<{ readonly session: string; readonly at: string | null }>,
+) {
+  return sql`(select r.*,e.edited_at from retained_history_sessions r
+    join unnest(${edits.map(({ session }) => session)}::uuid[],
+      ${edits.map(({ at }) => at)}::timestamptz[]) e(session,edited_at) using(session))`;
+}
+
+function positionIn(order: ListOrder, { startedAt, activeAt, edit }: ListedSession) {
+  return { started: startedAt, active: activeAt, edited: edit?.at ?? null }[order];
+}
+
 const listSessions = Effect.fnUntraced(function* (
   reader: HistoryReader,
   {
@@ -143,10 +268,27 @@ const listSessions = Effect.fnUntraced(function* (
     counted,
     latestListed,
   }: Record<"visible" | "counted" | "latestListed", Statement.Fragment>,
-  { text, saidBy: speaker, before, order = "started" }: Sessions,
+  input: Sessions & { readonly order: ListOrder },
   most: number,
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const { text, saidBy: speaker, before, order, edits } = input;
+
+  if (order === "edited") {
+    const page = yield* lastEdited(visible, edits, before, most);
+
+    const found = yield* selectSessions(reader, {
+      columns: sql`s.*`,
+      sessions: withEditTimes(sql, page),
+      from: sql`where ${readableBy(sql, reader, "s")}`,
+      order: newestFirst(sql, order),
+      most,
+      counted,
+    });
+
+    return { found, stoppedAfter: null };
+  }
+
   const remaining = before ? listedAfter(sql, { before, order }, sql`false`) : sql`true`;
 
   const list = (columns: Statement.Fragment, matching: Statement.Fragment, match = sql``) =>
@@ -175,9 +317,7 @@ const listSessions = Effect.fnUntraced(function* (
     owner: reader.owner,
     visible: sql`${visible} and ${said.sessions}`,
     text,
-    titles: said.titles,
-    isEarlierCopy: isEarlierCopy(sql, reader, "s"),
-    shownFromEarlierCopy: noLaterCopyMatches(sql, reader, { text, said, latestListed }),
+    ...searchedCopies(sql, reader, input, { text, said, latestListed }),
     order,
     remaining: { sessions: remaining, events: said.events("e") },
     matchesPerSession: 1,
@@ -193,23 +333,73 @@ const listSessions = Effect.fnUntraced(function* (
   return { found, stoppedAfter };
 });
 
-export const readSessions = Effect.fnUntraced(function* (reader: HistoryReader, input: Sessions) {
+const withEdits = Effect.fnUntraced(function* (
+  { owner }: HistoryReader,
+  sessions: readonly ListedSession[],
+  edits: FoundEdits,
+) {
+  const shown = sessions.flatMap(({ session }) => edits.get(session) ?? []);
+  const stepOf = yield* findSteps(owner, shown);
+
+  return sessions.map((listed) => {
+    const edit = edits.get(listed.session);
+
+    return edit
+      ? {
+          ...listed,
+          edit: { ...Struct.pick(edit, ["path", "at"]), ordinal: stepOf(edit) },
+        }
+      : listed;
+  });
+});
+
+const narrowed = Effect.fnUntraced(function* <Asked extends HistoryRead["SessionCounts"]>(
+  reader: HistoryReader,
+  asked: Asked,
+) {
+  const { edited, folder } = asked;
+
+  if (edited !== undefined) {
+    yield* planForValues;
+  }
+
+  return {
+    ...asked,
+    edits: edited === undefined ? null : yield* findEdits(reader, edited),
+    worktrees: folder === undefined ? [] : yield* readLinkedWorktrees(reader, folder),
+  };
+});
+
+export const readSessions = Effect.fnUntraced(function* (
+  reader: HistoryReader,
+  asked: HistoryRead["Sessions"],
+) {
   const sql = yield* SqlClient.SqlClient;
-  const { limit = historyPageSize, order } = input;
+  const { limit = historyPageSize, text } = asked;
+  const narrowing = yield* narrowed(reader, asked);
+  const { edits } = narrowing;
+
+  const order: ListOrder =
+    asked.order === "edited" && (text || !edits) ? "started" : (asked.order ?? "started");
+
+  const input = { ...narrowing, order };
 
   const visible = sql`${yield* listedSessions(reader, input, "s")}
-    ${input.text ? sql`` : sql`and not ${isEarlierCopy(sql, reader, "s")}`}`;
+    ${text ? sql`` : sql`and not ${hasNewerCopy(sql, reader, input, "s")}`}`;
 
-  const counted = yield* chosenSessions(reader, input, "c");
+  const counted = sql`${yield* chosenSessions(reader, input, "c")}
+    and not ${hasNewerCopy(sql, reader, input, "c")}`;
+
   const latestListed = yield* listedSessions(reader, input, "latest");
   const list = listSessions(reader, { visible, counted, latestListed }, input, limit + 1);
-  const { found, stoppedAfter } = yield* input.text ? runSearch(list) : list;
-  const sessions = found.slice(0, limit);
+  const { found, stoppedAfter } = yield* text ? runSearch(list) : list;
+  const page = found.slice(0, limit);
+  const sessions = edits ? yield* withEdits(reader, page, edits) : page;
   const final = sessions.at(-1);
 
   const last =
     final && found.length > limit
-      ? { session: final.session, at: order === "active" ? final.activeAt : final.startedAt }
+      ? { session: final.session, at: positionIn(order, final) }
       : stoppedAfter;
 
   return {
@@ -224,7 +414,7 @@ export const readRecentSessions = Effect.fnUntraced(function* (
   { project }: HistoryRead["RecentSessions"],
 ) {
   const sql = yield* SqlClient.SqlClient;
-  const input: Sessions = { projects: [project] };
+  const input: Sessions = { projects: [project], edits: null, worktrees: [] };
   const visible = yield* chosenSessions(reader, input, "s");
 
   return yield* selectSessions(reader, {
@@ -233,7 +423,8 @@ export const readRecentSessions = Effect.fnUntraced(function* (
       and not ${isEarlierCopy(sql, reader, "s")}`,
     order: newestFirst(sql, "active"),
     most: recentlyActive,
-    counted: yield* chosenSessions(reader, input, "c"),
+    counted: sql`${yield* chosenSessions(reader, input, "c")}
+      and not ${isEarlierCopy(sql, reader, "c")}`,
   });
 });
 
@@ -253,6 +444,7 @@ const countSessions = Effect.fnUntraced(function* (
 const countMatches = Effect.fnUntraced(function* (
   reader: HistoryReader,
   { visible, latestListed }: Record<"visible" | "latestListed", Statement.Fragment>,
+  input: Counts,
   text: string,
 ) {
   const sql = yield* SqlClient.SqlClient;
@@ -262,9 +454,7 @@ const countMatches = Effect.fnUntraced(function* (
     owner: reader.owner,
     visible,
     text,
-    titles: true,
-    isEarlierCopy: isEarlierCopy(sql, reader, "s"),
-    shownFromEarlierCopy: noLaterCopyMatches(sql, reader, { text, said, latestListed }),
+    ...searchedCopies(sql, reader, input, { text, said, latestListed }),
   });
 
   return matches
@@ -277,13 +467,14 @@ const countMatches = Effect.fnUntraced(function* (
 
 export const readSessionCounts = Effect.fnUntraced(function* (
   reader: HistoryReader,
-  input: Counts,
+  asked: HistoryRead["SessionCounts"],
 ) {
   const sql = yield* SqlClient.SqlClient;
+  const input = yield* narrowed(reader, asked);
   const visible = yield* chosenSessions(reader, input, "s");
   const latestListed = yield* chosenSessions(reader, input, "latest");
 
   return yield* input.text
-    ? countMatches(reader, { visible, latestListed }, input.text)
-    : countSessions(visible, sql`and not ${isEarlierCopy(sql, reader, "s")}`);
+    ? countMatches(reader, { visible, latestListed }, input, input.text)
+    : countSessions(visible, sql`and not ${hasNewerCopy(sql, reader, input, "s")}`);
 });

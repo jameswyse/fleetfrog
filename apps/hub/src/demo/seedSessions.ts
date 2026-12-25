@@ -1,4 +1,4 @@
-import { Array as Arr, DateTime, Effect } from "effect";
+import { Array as Arr, DateTime, Effect, Schema } from "effect";
 
 import { HistoryTool, NativeSessionId, SubagentId } from "@fleetfrog/protocol/domain/history";
 
@@ -6,7 +6,7 @@ import { HistoryIngest } from "../history/historyIngest.ts";
 import { toolFailure } from "../history/toolFailure.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { demoPastedSession } from "./demoPastedSession.ts";
-import { demoAgents, demoSessions } from "./demoSessionData.ts";
+import { demoAgents, demoSessions, demoToolVersion } from "./demoSessionData.ts";
 import { demoSessionId, demoThreadId } from "./demoT3Code.ts";
 import { demoTranscript } from "./demoTranscript.ts";
 import { digest, uuidFrom } from "./demoWorld.ts";
@@ -27,12 +27,34 @@ interface Upload {
   readonly tool: HistoryTool;
   readonly session: typeof NativeSessionId.Type;
   readonly subagent: typeof SubagentId.Type | null;
-  readonly origin: HistoryOrigin;
+  readonly origin: HistoryOrigin & { readonly folder: string };
   readonly branch: string;
   readonly events: ReadonlyArray<Event>;
+  readonly version: string | undefined;
 }
 
-function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity> {
+const Edit = Schema.fromJsonString(
+  Schema.Struct({
+    file_path: Schema.String,
+    old_string: Schema.optionalKey(Schema.String),
+    new_string: Schema.optionalKey(Schema.String),
+    content: Schema.optionalKey(Schema.String),
+  }),
+);
+
+const lines = (text = "") => (text === "" ? 0 : text.split("\n").length);
+
+function changedFile(body: string) {
+  const edit = Schema.decodeSync(Edit)(body);
+
+  return {
+    path: edit.file_path,
+    added: lines(edit.new_string ?? edit.content),
+    removed: lines(edit.old_string),
+  };
+}
+
+function activityOf(events: ReadonlyArray<Event>, folder: string): ReadonlyArray<SessionActivity> {
   const failures = new Map(
     events.flatMap((event) => {
       const failure = event.kind === "result" ? toolFailure(event.body) : null;
@@ -58,17 +80,33 @@ function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity
       ];
     }
 
-    const failure = event.kind === "call" ? failures.get(event.call) : undefined;
+    if (event.kind !== "call") {
+      return [];
+    }
 
-    return event.kind !== "call" || failure === undefined
+    const step = { kind: "tool", key: event.call, event: ordinal } as const;
+    const failure = failures.get(event.call);
+
+    if (failure !== undefined) {
+      return [
+        {
+          ...step,
+          outcome: failure.outcome,
+          ...(failure.exitCode !== null && { exitCode: failure.exitCode }),
+        },
+      ];
+    }
+
+    const file = event.name === "Edit" || event.name === "Write" ? changedFile(event.body) : null;
+
+    return file === null
       ? []
       : [
           {
-            kind: "tool",
-            key: event.call,
-            event: ordinal,
-            outcome: failure.outcome,
-            ...(failure.exitCode !== null && { exitCode: failure.exitCode }),
+            ...step,
+            ...(event.at !== null && { at: event.at }),
+            outcome: "ok",
+            files: [{ ...file, path: `${folder}/${file.path}` }],
           },
         ];
   });
@@ -76,14 +114,22 @@ function activityOf(events: ReadonlyArray<Event>): ReadonlyArray<SessionActivity
 
 const branchTools: ReadonlySet<HistoryTool> = new Set(["claude-code", "codex"]);
 
-function settingsOf({ tool, branch, events }: Upload): ReadonlyArray<SessionActivity> {
+function settingsOf({ tool, branch, version, events }: Upload): ReadonlyArray<SessionActivity> {
   const at = events.find((event) => event.at !== null)?.at ?? null;
 
-  return at === null || !branchTools.has(tool) ? [] : [{ kind: "settings", key: at, at, branch }];
+  const settings = {
+    ...(branchTools.has(tool) && { branch }),
+    ...(version !== undefined && { version }),
+  };
+
+  return at === null || Object.keys(settings).length === 0
+    ? []
+    : [{ kind: "settings", key: at, at, ...settings }];
 }
 
 const upload = Effect.fnUntraced(function* (item: Upload) {
-  const { machineId, events, origin, branch: _, ...recording } = item;
+  const { machineId, events, origin, tool, session, subagent } = item;
+  const recording = { tool, session, subagent };
   const history = yield* HistoryIngest;
   const target = events.length;
   let position = { pieces: 0, chain: "" };
@@ -106,7 +152,7 @@ const upload = Effect.fnUntraced(function* (item: Upload) {
     ({ position } = reply);
   }
 
-  const rows = [...settingsOf(item), ...activityOf(events)];
+  const rows = [...settingsOf(item), ...activityOf(events, origin.folder)];
   const read = { reader: 1, events: 0, rows: 0, chain: "" };
 
   const activity = yield* history.saveActivity(machineId, {
@@ -187,7 +233,15 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
     });
 
     const { branch = "main" } = demo;
-    const recording = { machineId, tool, branch, session: NativeSessionId.make(id) };
+
+    const recording = {
+      machineId,
+      tool,
+      branch,
+      version: demoToolVersion(machine, tool),
+      session: NativeSessionId.make(id),
+    };
+
     const thread = demo.thread === undefined ? null : demoThreadId(demo);
     const copied = NativeSessionId.make(uuidFrom("copy", id));
 
@@ -247,6 +301,7 @@ export const seedSessions = Effect.fn("seedSessions")(function* ({
           machineId,
           branch,
           tool: demoAgents[handover.agent].tool,
+          version: demoToolVersion(machine, demoAgents[handover.agent].tool),
           session: NativeSessionId.make(handedOver),
           subagent: null,
           origin: { ...place, parent: null, forkedFrom: null },

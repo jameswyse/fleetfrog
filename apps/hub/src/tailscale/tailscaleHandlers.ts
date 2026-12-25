@@ -60,12 +60,15 @@ export const TailscaleHandlers = TailscaleRpcs.toLayer(
 
           return yield* store.save(
             (settings) => ({ clientSecret, ignored: settings?.ignored ?? [] }),
-            Effect.fnUntraced(function* () {
+            Effect.fnUntraced(function* (previous) {
               if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
                 return yield* new Forbidden();
               }
 
-              return yield* audit.record({ _tag: "TailscaleConnected" }, yield* dashboardActor);
+              return yield* audit.record(
+                { _tag: "TailscaleConnected", ...(previous !== null && { replaced: true }) },
+                yield* dashboardActor,
+              );
             }),
           );
         }).pipe(rpcStorage),

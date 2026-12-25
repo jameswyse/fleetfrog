@@ -63,16 +63,18 @@ const decodeRows = Schema.decodeUnknownEffect(
   ),
 );
 
+export const versionReceipt = (sql: SqlClient.SqlClient) => ({
+  owner: sql`i.owner`,
+  key: sql`'library:'||i.id||':'||v.save_id`,
+  written: writtenKey(sql, sql`v.save_id`),
+  at: sql`v.started_at`,
+});
+
 const versionSource = Effect.fnUntraced(function* () {
   const caller = yield* CurrentCaller;
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* receiptSource(caller, {
-    owner: sql`i.owner`,
-    key: sql`'library:'||i.id||':'||v.save_id`,
-    written: writtenKey(sql, sql`v.save_id`),
-    at: sql`v.started_at`,
-  });
+  return yield* receiptSource(caller, versionReceipt(sql));
 });
 
 const versionTotals = (sql: SqlClient.SqlClient) => sql`cross join lateral (
@@ -138,7 +140,8 @@ const decisionsAbout = (sql: SqlClient.SqlClient, reader: LibraryReader) =>
 
 const itemsMatching = Effect.fnUntraced(function* (reader: LibraryReader, filter: LibraryFilter) {
   const sql = yield* SqlClient.SqlClient;
-  const { text, from, to, projects, kinds, machines, folders, confirmed, archived } = filter;
+  const { text, from, to, projects, kinds, machines, folders, archived } = filter;
+  const { confirmed, sha256 } = filter;
 
   const version = sql.and([
     sql`true`,
@@ -149,19 +152,27 @@ const itemsMatching = Effect.fnUntraced(function* (reader: LibraryReader, filter
     ...(to ? [sql`v.saved_at<${to}::timestamptz`] : []),
     ...(kinds ? [sql`v.kind=any(${kinds}::text[])`] : []),
     ...(machines ? [oneOf(sql, sql`(${yield* versionSource()})::json->>'machine'`, machines)] : []),
+    ...(sha256 ? [inSomeFile(sql, sql`f.sha256=${sha256}`)] : []),
   ]);
 
-  const searched = confirmed
+  const everyVersion = sha256
+    ? sql`select array_agg(v.save_id),array[i.title] from library_versions v
+        where v.item_id=i.id and v.number is not null and v.trashed_at is null and ${version}`
+    : null;
+
+  const confirmedVersions = confirmed
     ? sql`select array_agg(v.save_id),array_agg(r.title)||i.title from (${aboutItem(sql, reader, "result")}) r
         join library_versions v using(save_id) where r.confirmed and ${version}`
-    : sql`select array[v.save_id],array[i.title]`;
+    : null;
+
+  const searched = confirmedVersions ?? everyVersion;
 
   return {
-    source: latestVersions(sql, reader, searched),
+    source: latestVersions(sql, reader, searched ?? sql`select array[v.save_id],array[i.title]`),
     matches: sql`${archived ? sql`` : sql`not`} ${isArchived(sql)}
       ${projects ? sql`and ${oneOf(sql, sql`i.project_id`, projects)}` : sql``}
       ${folders ? sql`and ${inFolder(sql, folders)}` : sql``}
-      and ${confirmed ? sql`searched.saves is not null` : version}`,
+      and ${searched ? sql`searched.saves is not null` : version}`,
   };
 });
 
@@ -247,7 +258,16 @@ function sectionOf(sql: SqlClient.SqlClient, sections: LibrarySections | undefin
   return sql`(case when i.pinned then '0' ${named} else '2' end) collate pg_c_utf8`;
 }
 
-function matchedFile(sql: SqlClient.SqlClient, text: string | undefined) {
+function matchedFile(
+  sql: SqlClient.SqlClient,
+  { text, sha256 }: Pick<LibraryFilter, "text" | "sha256">,
+) {
+  if (sha256 !== undefined) {
+    return sql`select json_build_object('version',m.number,'path',f.path,'term','','offset',null,'snippet',null) as match
+      from library_files f join library_versions m using(save_id)
+      where f.save_id=any(p.saves) and f.sha256=${sha256} order by m.number desc,f.position limit 1`;
+  }
+
   if (text === undefined || text.length < shortestTextSearch) {
     return sql`select null::json as match`;
   }
@@ -327,7 +347,7 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
       ${describeArchived(sql, reader)} as archived,m.match
     from page p join library_items i using(id) join library_versions v using(save_id)
     ${versionTotals(sql)} join library_files l on l.save_id=v.save_id and l.position=v.lead
-    left join lateral (${matchedFile(sql, text)}) m on true
+    left join lateral (${matchedFile(sql, input)}) m on true
     order by p.section,p.key ${direction},p.id ${direction}`.pipe(
     Effect.flatMap(decodeRows),
     (rows) => search(text, rows),

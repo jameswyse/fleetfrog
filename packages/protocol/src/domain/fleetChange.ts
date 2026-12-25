@@ -14,10 +14,12 @@ const {
   newerVersion,
   failedBackup,
   rejectedGithubOwners,
+  githubTokenExpiries,
   tailscaleFailure,
   groups,
   polling,
   cleanup,
+  automation,
   prices,
 } = Fleet.fields;
 
@@ -38,8 +40,10 @@ export const FleetChange = Schema.Struct({
   groups,
   polling,
   cleanup,
+  automation,
   prices,
   rejectedGithubOwners,
+  githubTokenExpiries,
   tailscaleFailure,
   changedPullRequests: Schema.Array(PullRequestReading),
   removedPullRequests: Schema.Array(RepositoryKey),

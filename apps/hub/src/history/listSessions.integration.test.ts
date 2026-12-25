@@ -4,7 +4,7 @@ import { Array, Clock, Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
-import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { historyPageSize, SessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { sentFromThread, wrappedForDeepSeek, wrappedForGrok } from "./apps/testT3Prompts.ts";
@@ -1234,6 +1234,38 @@ test(
       );
 
       assert.deepEqual(yield* reader.client("SessionMatches", { text: "gasket", session }), []);
+    }),
+  ),
+);
+
+test(
+  "sessions collected moments ago are listed promptly, before the database has counted them",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { rpc, owner, database, record } = yield* sessionLibrary;
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`alter table history_sessions set (autovacuum_enabled=false)`,
+      ).pipe(Effect.provide(database));
+
+      const [starter, started, ...others] = yield* record(
+        Array.makeBy(120, () => ({ at: "2026-09-01T00:00:00Z" })),
+      );
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set started_by=${starter} where session=${started}`,
+      ).pipe(Effect.provide(database));
+
+      const { value } = yield* rpc(owner, { _tag: "Sessions", startedBy: null }).pipe(
+        Effect.timeout("5 seconds"),
+      );
+
+      assert.match(value, {
+        sessions: [starter, ...others]
+          .toSorted()
+          .slice(0, historyPageSize)
+          .map((session) => ({ session })),
+      });
     }),
   ),
 );

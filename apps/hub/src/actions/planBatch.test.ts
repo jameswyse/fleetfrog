@@ -1,6 +1,7 @@
 import { DateTime, Effect } from "effect";
 import { assert, describe, test } from "ubqtest";
 
+import { defaultAutomationSettings } from "@fleetfrog/protocol/domain/automation";
 import { defaultCleanupSettings } from "@fleetfrog/protocol/domain/cleanup";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
@@ -103,6 +104,7 @@ function fleetWith(checkouts: Repository["checkouts"]) {
     newerVersion: null,
     failedBackup: null,
     rejectedGithubOwners: [],
+    githubTokenExpiries: [],
     tailscaleFailure: null,
     groups: [],
     machines: [online, offline, locked],
@@ -118,6 +120,7 @@ function fleetWith(checkouts: Repository["checkouts"]) {
     archive: [],
     polling: defaultPollingSettings,
     cleanup: defaultCleanupSettings,
+    automation: defaultAutomationSettings,
     prices: [],
   } satisfies Fleet;
 }

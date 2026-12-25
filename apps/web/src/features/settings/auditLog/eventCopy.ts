@@ -217,6 +217,15 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
     CleanupChanged: () => "Changed the ignored branches",
+    AutomationChanged: ({ patch: { updateAgents, emptyTrashDays } }) => {
+      if (updateAgents !== undefined) {
+        return `Turned ${updateAgents ? "on" : "off"} automatic agent updates`;
+      }
+
+      return emptyTrashDays
+        ? `Set the repos trash to empty after ${emptyTrashDays} days`
+        : "Stopped emptying the repos trash automatically";
+    },
     PriceChanged: ({ model, price }) =>
       price === null
         ? `Removed the price of ${model}`
@@ -252,21 +261,28 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     BackupKeyShown: () => "Viewed the backup key",
     BackupFinished: ({ bytes }) => `Saved a ${formatBytes(bytes)} backup to the bucket`,
     BackupFailed: ({ reason }) => `Couldn’t save a backup. ${reason}`,
-    GithubConnected: ({ login, owner }) =>
-      owner === undefined
-        ? `Connected GitHub as ${login}`
-        : `Connected GitHub for ${owner} as ${login}`,
+    GithubConnected: ({ login, owner, replaced }) => {
+      if (owner === undefined) {
+        return `Connected GitHub as ${login}`;
+      }
+
+      return replaced
+        ? `Replaced the GitHub token for ${owner}, connected as ${login}`
+        : `Connected GitHub for ${owner} as ${login}`;
+    },
     GithubDisconnected: ({ owner }) =>
       owner === undefined ? "Disconnected GitHub" : `Disconnected GitHub for ${owner}`,
     IgnoredGithubOwnersChanged: ({ owner, ignored }) =>
       ignored ? `Ignored ${owner} on GitHub` : `Stopped ignoring ${owner} on GitHub`,
-    BoatConnected: () => "Connected Boat",
+    BoatConnected: ({ replaced }) => (replaced ? "Replaced the Boat key" : "Connected Boat"),
     BoatDisconnected: () => "Disconnected Boat",
-    ExeDevConnected: () => "Connected exe.dev",
+    ExeDevConnected: ({ replaced }) =>
+      replaced ? "Replaced the exe.dev token" : "Connected exe.dev",
     ExeDevDisconnected: () => "Disconnected exe.dev",
-    FlyConnected: () => "Connected Fly.io",
+    FlyConnected: ({ replaced }) => (replaced ? "Replaced the Fly.io token" : "Connected Fly.io"),
     FlyDisconnected: () => "Disconnected Fly.io",
-    TailscaleConnected: () => "Connected Tailscale",
+    TailscaleConnected: ({ replaced }) =>
+      replaced ? "Replaced the Tailscale client secret" : "Connected Tailscale",
     TailscaleDisconnected: () => "Disconnected Tailscale",
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
@@ -320,7 +336,7 @@ export function describeActor({ by, detail }: Pick<EventEntry, "by" | "detail">)
     return null;
   }
 
-  return by.viaClient ? `${detail?.viaClient ?? "a client"} for ${by.name}` : by.name;
+  return "viaClient" in by ? `${detail?.viaClient ?? "a client"} for ${by.name}` : by.name;
 }
 
 export function eventMachine(event: HubEvent): string {

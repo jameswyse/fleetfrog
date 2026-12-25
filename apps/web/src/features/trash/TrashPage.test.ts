@@ -127,6 +127,58 @@ test(
 );
 
 test(
+  "a checkout shows when FleetFrog will delete it, and why it couldn't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const emptied: Fleet = {
+        ...withRefs,
+        automation: { ...fleet.automation, emptyTrashDays: 30 },
+        machines: [{ ...machine, trash: [trashed] }],
+      };
+
+      const failed: ActionRun = {
+        id: RunId.make("aaaaaaaa-0000-4000-8000-000000000021"),
+        batchId,
+        machineId: machine.id,
+        machineName: "Studio",
+        repositoryKey: null,
+        repositoryName: "shop",
+        path: trashed.originalPath,
+        request: { _tag: "Purge", target: { _tag: "Checkout", id: trashed.id } },
+        state: {
+          _tag: "Finished",
+          startedAt: at,
+          finishedAt: at,
+          outcome: { _tag: "Failed", message: "A worktree still uses this checkout." },
+        },
+      };
+
+      const pageWith = Effect.fnUntraced(function* (latest: ReadonlyArray<ActionRun>) {
+        const { hub } = yield* testDashboard;
+
+        const context = yield* Layer.build(
+          Layer.mergeAll(
+            Layer.mock(Hub, hub),
+            TestHost.layer(),
+            LiveFleet.toLayer(() => Stream.make(live(emptied))),
+            LiveRuns.toLayer(() => Stream.make({ ...noRuns, latest })),
+          ),
+        );
+
+        return yield* openTrash(context);
+      });
+
+      const waiting = yield* pageWith([]);
+      assert(waiting.root.query(Locator.text("kept until")));
+
+      const stuck = yield* pageWith([failed]);
+      assert(stuck.root.query(Locator.text("A worktree still uses this checkout.")));
+      assert.equal(stuck.root.query(Locator.text("kept until")), undefined);
+    }),
+  ),
+);
+
+test(
   "Trash submits the saved checkout id for restore",
   testEffect(() =>
     Effect.gen(function* () {

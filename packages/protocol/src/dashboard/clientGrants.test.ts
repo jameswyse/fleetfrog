@@ -12,6 +12,7 @@ test("a client's first revision and longest name can be listed without accepting
     label: "A".repeat(100),
     historyRead: false,
     signedIn: null,
+    lastUsedAt: null,
   } as const;
 
   const decode = Schema.decodeUnknownOption(ClientGrant);

@@ -9,6 +9,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentSnapshot, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
 import { clearsAppHeader } from "#/ui/clearsAppHeader.ts";
+import { forwardLink } from "#/ui/forwardLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -46,6 +47,7 @@ import {
   sandboxesIndex,
   describeFailures,
 } from "./sandboxGroup.ts";
+import { comparableMachines } from "./versionGroups.ts";
 
 import type { View } from "effect/ui";
 
@@ -399,7 +401,6 @@ export const FleetOverview = Html.component({
                   defaultSort: defaultFleetView.sort,
                   row: (machine) =>
                     machineRow(h, machine, {
-                      hubVersion: fleet.hubVersion,
                       compact: view.compact,
                       live: h.props.shown,
                       columns,
@@ -429,6 +430,10 @@ export const FleetOverview = Html.component({
                 ),
           ),
         ),
+        comparableMachines(fleet.machines).length > 1 &&
+          h.div
+            .class("flex text-sm")
+            .children(forwardLink(h, AppRoute.Versions.href({}), "Compare coding agent versions")),
         GroupDialogs(h, {
           dialog,
           kind: "machine",
