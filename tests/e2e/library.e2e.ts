@@ -559,7 +559,7 @@ testOwner(
 
     await browser.goto(`${fleet.url}/library/${item}`);
     await browser.evaluate(
-      `Storage.prototype.setItem = () => { throw new DOMException("Full", "QuotaExceededError") }`,
+      `void (Storage.prototype.setItem = () => { throw new DOMException("Full", "QuotaExceededError") })`,
     );
     await button(screen, "Edit").click();
     await editor.fill("Not kept by this browser.");
