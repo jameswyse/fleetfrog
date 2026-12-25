@@ -40,6 +40,8 @@ const summaries: Record<CommandName, readonly [Group, string]> = {
   "library-search": ["Library", "Find saved files"],
   "library-read": ["Library", "Read a saved item"],
   "library-save": ["Library", "Save files or a folder"],
+  "library-archive": ["Library", "Archive an item that's out of date"],
+  "library-restore": ["Library", "Bring an archived item back"],
   "library-download": ["Library", "Download a saved item's files"],
   guide: ["Agents", "Read how agents should use FleetFrog"],
   mcp: ["Agents", "Start the MCP server on standard input and output"],

@@ -74,7 +74,9 @@ function describeRefusal(refusal: Refusal) {
   }
 
   if (refusal._tag === "LibraryItemMissing") {
-    return "This item has been deleted. If it’s in the trash, restore it, then try again.";
+    return refusal.archived
+      ? "This item has been archived. Restore it, then try again."
+      : "This item has been deleted. If it’s in the trash, restore it, then try again.";
   }
 
   return refusal._tag === "LibraryUploadClosed"

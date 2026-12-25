@@ -1,7 +1,7 @@
 import { Effect, Option, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
-import { LibrarySaveReceipt } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryArchiveReceipt, LibrarySaveReceipt } from "@fleetfrog/protocol/library/libraryItem";
 import { RecordReceipt } from "@fleetfrog/protocol/projects";
 
 import { readableBy } from "./visibleHistory.ts";
@@ -12,12 +12,15 @@ import type { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import type { Event } from "@fleetfrog/protocol/domain/history";
 
 const decodeReceipt = Schema.decodeUnknownOption(
-  Schema.fromJsonString(Schema.Union([RecordReceipt, LibrarySaveReceipt])),
+  Schema.fromJsonString(Schema.Union([RecordReceipt, LibrarySaveReceipt, LibraryArchiveReceipt])),
   { onExcessProperty: "error" },
 );
 
 export function receiptKeys(event: Event) {
-  if (event.kind !== "result" || !/"(?:Recorded|SavingToLibrary)"/u.test(event.body)) {
+  if (
+    event.kind !== "result" ||
+    !/"(?:Recorded|SavingToLibrary|ArchivedInLibrary)"/u.test(event.body)
+  ) {
     return null;
   }
 
@@ -32,6 +35,8 @@ export function receiptKeys(event: Event) {
 
     if (receipt.value.status === "SavingToLibrary") {
       keys.push(`library:${receipt.value.item}:${receipt.value.save}`);
+    } else if (receipt.value.status === "ArchivedInLibrary") {
+      keys.push(`archive:${receipt.value.item}:${receipt.value.archive}`);
     } else if (receipt.value.status === "Recorded") {
       const { projectId, commandId, recordId } = receipt.value;
       keys.push(`${projectId}:${commandId}:${recordId}`);

@@ -113,6 +113,7 @@ const searchForWriter = Effect.fnUntraced(function* ({ owner, id, text }: typeof
 
   yield* sql`update project_records set writer_searched=true where record_id=${id}`;
   yield* sql`update library_versions set writer_searched=true where save_id=${id}`;
+  yield* sql`update library_archives set writer_searched=true where id=${id}`;
 
   return foundWriter;
 });

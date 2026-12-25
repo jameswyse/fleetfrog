@@ -27,7 +27,9 @@ When you link a repo, sessions that ran in any copy of it join the project. Sess
 A record is something worth remembering, so the next person or agent doesn't have to work it out again.
 
 - A **decision** says what you chose and why, such as "Stop retrying webhooks after 24 hours".
-- A **result** says what happened, such as "Lid revision 7 fits the plug". It can link to a version in the [Library](library.md).
+- A **result** says what happened, such as "Lid revision 7 fits the plug".
+
+Either can link to a version in the [Library](library.md), which shows it on that item.
 
 You can add records yourself, and agents can add them as they work. An agent's result is shown as **claimed** until you choose **Confirm**. Agents can't confirm results.
 

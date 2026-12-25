@@ -6,6 +6,9 @@ import { openedFrom } from "../projects/openedFrom.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
 import {
+  archivedNote,
+  decisionNote,
+  latestDecision,
   latestResults,
   showsFileCount,
   missingNote,
@@ -38,6 +41,7 @@ export function libraryCard<M>(
   },
 ) {
   const [newestResult] = latestResults(item);
+  const decision = latestDecision(item);
   const saved = instant(item.savedAt);
   const detailsId = "card-" + item.item;
 
@@ -98,6 +102,8 @@ export function libraryCard<M>(
                 ),
               item.filesMissing && missingNote(h),
               newestResult && resultNote(h, newestResult),
+              decision && decisionNote(h, decision),
+              item.archived && archivedNote(h, item.archived),
             ),
         ),
       ),

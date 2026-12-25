@@ -89,6 +89,22 @@ const seedItem = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
   yield* Effect.forEach(versions, (version, index) => seedVersion(demo, version, index + 1));
 });
 
+const seedArchive = Effect.fnUntraced(function* (demo: DemoLibraryItem) {
+  const sql = yield* SqlClient.SqlClient;
+  const { archived } = demo;
+
+  if (archived !== undefined) {
+    yield* sql`insert into library_archives ${sql.insert({
+      item_id: libraryItemId(demo),
+      archived_at: yield* ago(archived.hoursAgo),
+      archived_by: demoClientId,
+      reason: archived.reason,
+      replaced_by: libraryItemId(archived.replacement),
+    })}`;
+  }
+});
+
 export const seedLibrary = claimLibrary.pipe(
   Effect.andThen(Effect.forEach(demoLibraryItems, seedItem, { concurrency: 6, discard: true })),
+  Effect.andThen(Effect.forEach(demoLibraryItems, seedArchive, { discard: true })),
 );

@@ -29,6 +29,7 @@ export const FacetPatch = Schema.Struct({
   period: Schema.optional(SessionPeriod),
   from: Schema.optional(CalendarDay),
   to: Schema.optional(CalendarDay),
+  archived: Schema.optional(Schema.Literal(true)),
 });
 export type FacetPatch = typeof FacetPatch.Type;
 
@@ -43,6 +44,7 @@ export const noFacets = {
   period: undefined,
   from: undefined,
   to: undefined,
+  archived: undefined,
 } satisfies Record<keyof FacetPatch, undefined>;
 
 export const addedByHand = "Saved manually";
@@ -60,7 +62,7 @@ const hasItems = <Item>(
 ): items is readonly [Item, ...Item[]] => items !== undefined && items.length > 0;
 
 export function libraryFilter(search: LibrarySearch, day: Day): LibraryFilter {
-  const { type, projects, machines } = search;
+  const { type, projects, machines, archived } = search;
   const wanted = type === undefined ? undefined : kindsOf(type);
 
   return {
@@ -68,6 +70,7 @@ export function libraryFilter(search: LibrarySearch, day: Day): LibraryFilter {
     ...(hasItems(projects) && { projects }),
     ...(hasItems(machines) && { machines }),
     ...chosenDays(search, day),
+    ...(archived && { archived }),
   };
 }
 
@@ -158,5 +161,6 @@ export function activeFacets(
       }),
     ),
     ...dateFacets(search),
+    ...(search.archived ? [facet("archived", "Archived", { archived: undefined })] : []),
   ];
 }

@@ -354,3 +354,84 @@ test(
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );
+
+test(
+  "an agent told about a similar item archives it, and whoever opens the old one is sent to the new one",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { env, client, cli, refusal, fs, folder } = yield* clients;
+      const projectId = crypto.randomUUID();
+      yield* client("Create", { projectId, commandId: crypto.randomUUID(), name: "Orchard" });
+
+      const save = Effect.fnUntraced(function* (title: string, content: string) {
+        const file = path.join(folder, "plan.md");
+        yield* fs.writeFileString(file, content);
+
+        return yield* cli("library-save", file, "--title", title, "--project", projectId);
+      });
+
+      const old = (yield* decodeSaved(yield* save("Watering plan", "Water every day."))).receipt;
+      const answer = yield* save("Watering plan for summer", "Water twice a day.");
+      const current = (yield* decodeSaved(answer)).receipt;
+
+      assert.match(JSON.parse(answer), {
+        similar: { items: [{ item: old.item, title: "Watering plan" }] },
+      });
+
+      const mcp = yield* connect(env);
+      const tools = yield* mcp.listTools();
+
+      const call = (name: string, args: Schema.JsonObject) => {
+        const tool = tools.find((candidate) => candidate.name === name);
+        assert(tool);
+
+        return mcp.callTool({ tool, arguments: args });
+      };
+
+      for (const name of ["library-archive", "library-restore"]) {
+        assert.match(tools.find((tool) => tool.name === name)?.annotations, {
+          readOnlyHint: false,
+          destructiveHint: false,
+        });
+      }
+
+      yield* call("library-archive", {
+        item: old.item,
+        reason: "Summer needs more water.",
+        replacement: current.item,
+      });
+
+      const standing = {
+        archived: { reason: "Summer needs more water.", replacement: { item: current.item } },
+      };
+
+      const [search, archivedOnly, read, downloads] = yield* Effect.all(
+        [
+          call("library-search", { text: "every day" }),
+          call("library-search", { text: "every day", archived: true }),
+          call("library-read", { item: old.item }),
+          call("library-download", { item: old.item }),
+        ],
+        { concurrency: 4 },
+      );
+
+      assert.match(search.structuredContent, { items: [], archivedMatches: 1 });
+      assert.match(archivedOnly.structuredContent, { items: [{ item: old.item, ...standing }] });
+      assert.match(read.structuredContent, { ...standing, content: { text: "Water every day." } });
+      assert.match(downloads.structuredContent, standing);
+
+      const keys = Object.keys(read.structuredContent ?? {});
+      assert(keys.indexOf("archived") < keys.indexOf("content"));
+
+      const file = path.join(folder, "plan.md");
+      assert.contains(
+        yield* refusal("library-save", file, "--item", old.item, "--expected-version", "1"),
+        "archived",
+      );
+
+      yield* cli("library-restore", "--item", old.item);
+      const restored = yield* call("library-search", { text: "every day" });
+      assert.match(restored.structuredContent, { items: [{ item: old.item }] });
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
