@@ -3,7 +3,7 @@ import { Mount } from "effect/ui";
 
 import { maximumFiles } from "@fleetfrog/protocol/library/libraryFiles";
 
-import { isHidden, type Choice, type ChosenFile } from "./chosenFiles.ts";
+import { inOrder, isHidden, type Choice, type ChosenFile } from "./chosenFiles.ts";
 
 const isFolder = (entry: FileSystemEntry): entry is FileSystemDirectoryEntry => entry.isDirectory;
 const isFile = (entry: FileSystemEntry): entry is FileSystemFileEntry => entry.isFile;
@@ -49,7 +49,7 @@ export async function filesIn(dropped: readonly FileSystemEntry[]): Promise<Choi
     }
   }
 
-  return { files, leftOut };
+  return { files: inOrder(files), leftOut };
 }
 
 export const droppedFiles = Mount.makeStream("DroppedFiles", {}, (target: HTMLElement) =>
@@ -75,5 +75,11 @@ export const droppedFiles = Mount.makeStream("DroppedFiles", {}, (target: HTMLEl
       }),
       (listener) => Effect.sync(() => listener.abort()),
     ).pipe(Effect.andThen(Effect.never)),
-  ).pipe(Stream.mapEffect((entries) => Effect.promise(() => filesIn(entries).catch(() => null)))),
+  ).pipe(
+    Stream.mapEffect((entries) =>
+      Effect.tryPromise({ try: () => filesIn(entries), catch: () => "Unreadable" as const }).pipe(
+        Effect.orElseSucceed(() => null),
+      ),
+    ),
+  ),
 );

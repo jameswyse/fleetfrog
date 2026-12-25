@@ -27,6 +27,20 @@ const foldersAround = (path: string) => {
   return names.slice(1).map((_, index) => names.slice(0, index + 1).join("/"));
 };
 
+const folderOf = ({ path }: ChosenFile) => path.slice(0, Math.max(path.lastIndexOf("/"), 0));
+
+const byName = (left: string, right: string) =>
+  left.localeCompare(right, undefined, { numeric: true });
+
+export const inOrder = (files: readonly ChosenFile[]): readonly ChosenFile[] => [
+  ...files.filter((file) => folderOf(file) === ""),
+  ...files
+    .filter((file) => folderOf(file) !== "")
+    .toSorted(
+      (left, right) => byName(folderOf(left), folderOf(right)) || byName(left.path, right.path),
+    ),
+];
+
 export function filesFromInput(chosen: readonly File[]): Choice {
   const files = chosen.flatMap((file) => {
     const path = file.webkitRelativePath || file.name;
@@ -34,7 +48,7 @@ export function filesFromInput(chosen: readonly File[]): Choice {
     return path.split("/").slice(1).some(isHidden) ? [] : [{ path, file }];
   });
 
-  return { files, leftOut: files.length < chosen.length };
+  return { files: inOrder(files), leftOut: files.length < chosen.length };
 }
 
 function sharedFolder(files: readonly ChosenFile[]) {
