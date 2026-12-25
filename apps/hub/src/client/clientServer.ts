@@ -16,9 +16,9 @@ import { diagnostic } from "../hubTracing.ts";
 import { LibraryHandlers } from "../library/libraryHandlers.ts";
 import { LibraryRoutes } from "../library/libraryRoutes.ts";
 import { ClientAuthenticationLive } from "./clientAuthenticationLive.ts";
+import { HttpProjectHandlers } from "./httpProjectHandlers.ts";
 import { HubMcpServer } from "./mcpServer.ts";
 import { OAuthRoutes } from "./oauth/oauthRoutes.ts";
-import { ProjectHandlers } from "./projectHandlers.ts";
 
 const maximumBodySize = ByteSize.mebibytes(2);
 
@@ -60,7 +60,7 @@ const ClientApi = Layer.effectDiscard(
 ).pipe(
   Layer.merge(LibraryRoutes),
   Layer.provide([
-    ProjectHandlers,
+    HttpProjectHandlers,
     HistoryHandlers,
     LibraryHandlers,
     ClientAuthenticationLive,
