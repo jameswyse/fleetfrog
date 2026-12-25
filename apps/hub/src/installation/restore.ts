@@ -4,6 +4,7 @@ import { Console, Effect, FileSystem } from "effect";
 import { ChildProcess } from "effect/process";
 import { SqlClient } from "effect/sql";
 
+import { startNamingAfresh } from "../backups/backupNames.ts";
 import { HubConfig } from "../hubConfig.ts";
 import { itemsFolder, markerFile } from "../library/folderStorage.ts";
 import { LibraryStorage } from "../library/libraryStorage.ts";
@@ -122,6 +123,7 @@ const putFilesInPlace = Effect.fnUntraced(
     const installation = (yield* fs.readFileString(path.join(restoring, markerFile))).trim();
 
     yield* discardCopy;
+    yield* startNamingAfresh;
     yield* fs.remove(marker, { force: true });
     yield* fs.remove(items, { recursive: true, force: true });
 
@@ -180,5 +182,5 @@ export const restore = Effect.fn("Installation.restore")(function* ({
   yield* restoreDatabase(directory);
   yield* putFilesInPlace(directory);
 
-  return yield* Console.log(yield* describeInstallation(details, { replaced: replace }));
+  return yield* Console.log(yield* describeInstallation(details));
 }, Effect.scoped);

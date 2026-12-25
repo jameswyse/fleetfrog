@@ -44,9 +44,14 @@ const backupFields = {
   folder: "folder",
   accessKeyId: "access key ID",
   secretAccessKey: "secret access key",
+  every: "frequency",
   hour: "time",
   timeZone: "time zone",
   keep: "number to keep",
+  keepDaily: "number to keep",
+  keepWeekly: "number to keep",
+  keepMonthly: "number to keep",
+  keepYearly: "number to keep",
 } satisfies Record<BackupField, string>;
 
 const signInMethods = {
@@ -208,7 +213,7 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     LibrarySettingsChanged: ({ maximumFileBytes }) =>
       `Set the maximum upload size to ${formatBytes(maximumFileBytes)}`,
     BackupSettingsChanged: ({ fields }) =>
-      `Changed the backup ${list.format(fields.map((field) => backupFields[field]))}`,
+      `Changed the backup ${list.format(new Set(fields.map((field) => backupFields[field])))}`,
     BackupsTurnedOff: () => "Turned off backups to a bucket",
     BackupFinished: ({ bytes }) => `Saved a ${formatBytes(bytes)} backup to the bucket`,
     BackupFailed: ({ reason }) => `Couldn’t save a backup. ${reason}`,

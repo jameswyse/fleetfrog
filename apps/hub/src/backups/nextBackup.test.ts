@@ -3,8 +3,10 @@ import { assert, test } from "ubqtest";
 
 import { nextBackup } from "./nextBackup.ts";
 
+import type { BackupSchedule } from "@fleetfrog/protocol/domain/backup";
+
 const at = (time: string) => DateTime.makeUnsafe(time);
-const schedule = { hour: 3, timeZone: "Australia/Brisbane" };
+const schedule: BackupSchedule = { every: "day", hour: 3, timeZone: "Australia/Brisbane" };
 
 const run = (startedAt: string, outcome: "finished" | "failed", endedAt = startedAt) => ({
   key: startedAt,
@@ -23,7 +25,11 @@ const isDue = (now: string, ...runs: ReadonlyArray<ReturnType<typeof run>>) =>
 
 const inSydney = (now: string, startedAt: string) =>
   DateTime.formatIso(
-    nextBackup({ hour: 2, timeZone: "Australia/Sydney" }, [run(startedAt, "finished")], at(now)),
+    nextBackup(
+      { every: "day", hour: 2, timeZone: "Australia/Sydney" },
+      [run(startedAt, "finished")],
+      at(now),
+    ),
   );
 
 const yesterday = run("2026-12-22T17:00:00Z", "finished");
@@ -79,4 +85,41 @@ test("an hour that happens twice as the clocks go back has one backup", () => {
   for (const now of ["2026-04-04T15:30:00Z", "2026-04-04T16:30:00Z", "2026-04-05T03:00:00Z"]) {
     assert.equal(inSydney(now, startedAt), "2026-04-05T16:00:00.000Z");
   }
+});
+
+const runTimes = (every: BackupSchedule["every"], from: string, count: number) => {
+  const times: string[] = [];
+  let latest = from;
+
+  while (times.length < count) {
+    const finished = run(latest, "finished");
+    latest = DateTime.formatIso(nextBackup({ ...schedule, every }, [finished], at(latest)));
+    times.push(latest);
+  }
+
+  return times;
+};
+
+test("backups several times a day are evenly spaced around the chosen hour", () => {
+  assert.deepEqual(runTimes("6 hours", "2026-12-23T17:00:00Z", 5), [
+    "2026-12-23T23:00:00.000Z",
+    "2026-12-24T05:00:00.000Z",
+    "2026-12-24T11:00:00.000Z",
+    "2026-12-24T17:00:00.000Z",
+    "2026-12-24T23:00:00.000Z",
+  ]);
+
+  assert.deepEqual(runTimes("12 hours", "2026-12-23T17:00:00Z", 2), [
+    "2026-12-24T05:00:00.000Z",
+    "2026-12-24T17:00:00.000Z",
+  ]);
+});
+
+test("a weekly backup runs on its day in the chosen time zone", () => {
+  assert.deepEqual(runTimes("Sunday", "2026-12-23T17:00:00Z", 2), [
+    "2026-12-26T17:00:00.000Z",
+    "2027-01-02T17:00:00.000Z",
+  ]);
+
+  assert.deepEqual(runTimes("Thursday", "2026-12-23T17:00:00Z", 1), ["2026-12-30T17:00:00.000Z"]);
 });

@@ -151,6 +151,10 @@
       ]
     },
     {
+      "_tag": "BackupSettingsChanged",
+      "fields": ["every", "keepDaily", "keepWeekly", "keepMonthly", "keepYearly"]
+    },
+    {
       "_tag": "BackupsTurnedOff"
     },
     {

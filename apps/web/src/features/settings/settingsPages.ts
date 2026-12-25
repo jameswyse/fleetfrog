@@ -204,8 +204,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           { name: "Folder" },
           { name: "Access key ID", synonyms: "credentials" },
           { name: "Secret access key", synonyms: "credentials" },
-          { name: "Schedule", synonyms: "every day at daily time hour" },
-          { name: "Backups to keep", synonyms: "retention" },
+          { name: "Schedule", synonyms: "every day at time hour frequency" },
+          { name: "Backups to keep", synonyms: "latest daily weekly monthly yearly retention" },
         ],
       },
       {

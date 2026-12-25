@@ -174,7 +174,10 @@ await step("A restore replaced nothing until it was told to", async () => {
   assert.match(refusal(), /already holds a Library/);
 
   const replacing = ["run", "--rm", "-T", "hub", ...restore, "--replace"];
-  assert.match(restored.compose(replacing, fromBucket).toString(), /keeps only the last 1 backup /);
+  assert.match(
+    restored.compose(replacing, fromBucket).toString(),
+    /never deletes the backups that are already there/,
+  );
   await restored.start();
   await checkOrchard(restored, { ...orchard, cookie: await recoverOwner(restored) }, 3);
 });
