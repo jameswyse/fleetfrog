@@ -255,7 +255,7 @@ export const PriceSettingsView = Html.component({
                         disabled: busy,
                         onPress: Message.Chose({ draft: draftOf(price) }),
                       })
-                        .attr("aria-label", `Edit the price of ${model}`)
+                        .attr("aria-label", `Edit price of ${model}`)
                         .children("Edit"),
                       Button(h, {
                         size: "compact",
@@ -265,7 +265,7 @@ export const PriceSettingsView = Html.component({
                         .attr(
                           "aria-label",
                           listed === undefined
-                            ? `Remove the price of ${model}`
+                            ? `Remove price of ${model}`
                             : `Use FleetFrog’s price for ${model}`,
                         )
                         .children(listed === undefined ? "Remove" : "Use FleetFrog’s"),
@@ -318,7 +318,7 @@ export const PriceSettingsView = Html.component({
                               size: "compact",
                               onPress: Message.Chose({ draft: { ...blank, model } }),
                             })
-                              .attr("aria-label", `Set the price of ${model}`)
+                              .attr("aria-label", `Set price of ${model}`)
                               .children("Set price"),
                           }),
                         ),

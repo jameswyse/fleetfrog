@@ -75,9 +75,9 @@ test(
       yield* play
         .expect(Locator.text("2K tokens in the last 90 days aren’t in your costs."))
         .toExist();
-      yield* play.expect(button("Set the price of claude-opus-4-8")).toBeAbsent();
+      yield* play.expect(button("Set price of claude-opus-4-8")).toBeAbsent();
 
-      yield* play.click(button("Set the price of acme/large"));
+      yield* play.click(button("Set price of acme/large"));
       yield* play.expect(amount("Input")).toBeFocused();
       yield* play.type(amount("Input"), "1.5");
       yield* play.type(amount("Output"), "6");
@@ -89,7 +89,7 @@ test(
       });
 
       yield* play.expect(Locator.text("$1.50 for input and $6.00 for output")).toExist();
-      yield* play.click(button("Edit the price of acme/large"));
+      yield* play.click(button("Edit price of acme/large"));
       yield* play.type(amount("Cache read"), "0.25");
       yield* play.submit(Locator.tag("form"));
 
@@ -98,9 +98,9 @@ test(
         change: { model: "acme/large", price: edited },
       });
 
-      yield* play.click(button("Remove the price of acme/large"));
+      yield* play.click(button("Remove price of acme/large"));
       assert.deepEqual(yield* saveWith([]), { change: { model: "acme/large", price: null } });
-      yield* play.expect(button("Edit the price of acme/large")).toBeAbsent();
+      yield* play.expect(button("Edit price of acme/large")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
