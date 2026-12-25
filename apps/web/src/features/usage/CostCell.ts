@@ -74,7 +74,10 @@ export function CostCell<M>(
   }
 
   if (costs === null) {
-    return h.span.key("cost").class(overviewCell + "@max-machines:sr-only");
+    return h.span
+      .key("cost")
+      .class(overviewCell + "col-span-6 invisible")
+      .children(label, "–");
   }
 
   const cost = costs.groups.get(id);
@@ -98,11 +101,7 @@ export function CostCell<M>(
     return h.span
       .key("cost")
       .attr("title", doubts)
-      .class(
-        overviewCell +
-          "text-ink-muted " +
-          (costs.outdated ? "col-span-6" : "@max-machines:sr-only"),
-      )
+      .class(overviewCell + "col-span-6 text-ink-muted")
       .children(
         label,
         h.span.attr("aria-hidden", "true").children("–"),

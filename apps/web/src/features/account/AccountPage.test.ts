@@ -95,6 +95,13 @@ test(
   ),
 );
 
+test("a blank name is refused with a reason and the saved name returns", () => {
+  const name = HtmlLocator.role("textbox", { name: "Name" });
+  const scene = HtmlScene.start(ProfileSection, { user: admin }).type(name, " ").blur(name);
+  assert(scene.query(Locator.text("Not saved. Enter a name.")));
+  assert.equal(HtmlLocator.value(scene.get(name)), admin.displayName);
+});
+
 test("a pending name save keeps the field focusable but prevents a lost correction", () => {
   const name = HtmlLocator.role("textbox", { name: "Name" });
   const scene = HtmlScene.start(ProfileSection, { user: admin }).type(name, "Beth").blur(name);

@@ -137,7 +137,7 @@ export const Intervals = Html.component({
           ...(invalid && {
             children: [
               h.p
-                .attr("id", name + "-error")
+                .attrs({ id: name + "-error", role: "alert" })
                 .class("text-sm text-danger")
                 .children("Enter an interval of at least 5 seconds."),
             ],
