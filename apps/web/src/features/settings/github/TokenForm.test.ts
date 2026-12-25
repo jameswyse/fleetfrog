@@ -21,9 +21,11 @@ test(
           ),
       });
 
-      const play = yield* HtmlPlay.make(TokenForm, { connected: false, account: null }).pipe(
-        Effect.provide(hub),
-      );
+      const play = yield* HtmlPlay.make(TokenForm, {
+        connected: false,
+        account: null,
+        dialog: null,
+      }).pipe(Effect.provide(hub));
 
       const submit = (token: string) =>
         play.fire(Locator.attr("novalidate"), "submit", {
@@ -44,7 +46,7 @@ test(
 );
 
 test("disconnecting GitHub leaves a token that is still being checked in progress", () => {
-  const scene = HtmlScene.start(TokenForm, { connected: true, account: null });
+  const scene = HtmlScene.start(TokenForm, { connected: true, account: null, dialog: null });
 
   scene
     .fire(Locator.attr("novalidate"), "submit", {
@@ -52,7 +54,7 @@ test("disconnecting GitHub leaves a token that is still being checked in progres
       entries: [["token", "github_pat_seed"]],
     })
     .keepPending(ConnectGithub)
-    .props({ connected: false, account: null });
+    .props({ connected: false, account: null, dialog: null });
 
   assert(scene.query(HtmlLocator.role("button", { name: "Checking the token…" })));
 });

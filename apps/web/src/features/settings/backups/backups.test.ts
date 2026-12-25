@@ -158,6 +158,7 @@ test(
       });
 
       yield* play.expect(dialog).toExist();
+      yield* play.expect(button("Close")).toBeAbsent();
       yield* write({ _tag: "Exit", clientId: 0, requestId, exit: Exit.void });
       yield* play.expect(dialog).toBeAbsent();
       yield* play.expect(button("Change bucket")).toBeFocused();

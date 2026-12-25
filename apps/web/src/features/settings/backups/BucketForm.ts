@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { timeOfDay } from "#/ui/dateFormats.ts";
+import { Dialog } from "#/ui/Dialog.ts";
 import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Select } from "#/ui/Select.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
@@ -42,7 +43,7 @@ const Settings = Schema.Struct({
   secretAccessKey: Schema.NullOr(Schema.Redacted(BackupInput.fields.secretAccessKey.members[0])),
 });
 
-const Events = UiSchema.TaggedEnum({ Saved: {} });
+const Events = UiSchema.TaggedEnum({ Done: {} });
 
 const Message = UiSchema.TaggedEnum({
   Typed: { field: Typed, value: Schema.String },
@@ -50,6 +51,7 @@ const Message = UiSchema.TaggedEnum({
   Submitted: { settings: Settings },
   Finished: { state: SaveState },
   SetUp: {},
+  Closed: {},
 });
 
 const hours = Array.makeBy(24, (hour) => ({
@@ -163,6 +165,7 @@ export const BucketForm = Html.component({
     onPropsChange: ({ saved }, previous) =>
       previous.saved === null && saved !== null ? Message.SetUp() : undefined,
     update: {
+      Closed: ($) => $.emit(Events.Done()),
       SetUp: ($) => $.run(HtmlCommand.focus(saveButton, () => Component.noop)),
       Typed: ($, { field, value }) => $.evolve({ draft: { ...$.model.draft, [field]: value } }),
       Refused: ($, { fields }) =>
@@ -179,7 +182,7 @@ export const BucketForm = Html.component({
             ),
       Finished: ($, { state }) =>
         state._tag === "Saved"
-          ? $.evolve({ state, draft: {}, saves: $.model.saves + 1 }).emit(Events.Saved())
+          ? $.evolve({ state, draft: {}, saves: $.model.saves + 1 }).emit(Events.Done())
           : $.evolve({ state }),
     },
     view: (h, { draft, refused, state, saves }) => {
@@ -254,7 +257,7 @@ export const BucketForm = Html.component({
         ),
       );
 
-      return h.form
+      const form = h.form
         .attrs({ novalidate: "", method: "post" })
         .class("space-y-8")
         .on("submit", (payload) => submit(payload, saved))
@@ -326,6 +329,17 @@ export const BucketForm = Html.component({
               ),
           ),
         );
+
+      return part === "Bucket"
+        ? Dialog(h, {
+            key: "dialog",
+            title: "Change the bucket",
+            open: true,
+            onClose: Message.Closed(),
+            dismissible: !saving,
+            content: [form],
+          })
+        : form;
     },
   })
   .pipe(Component.provide(SaveBucket.layer));

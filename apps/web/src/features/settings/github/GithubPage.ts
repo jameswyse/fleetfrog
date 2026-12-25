@@ -5,7 +5,6 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
-import { Dialog } from "#/ui/Dialog.ts";
 import { save, SaveState } from "#/ui/SaveState.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
@@ -140,31 +139,24 @@ export const GithubPage = Html.component({
                   h.div.class("px-5 py-4").children(
                     TokenForm(h, {
                       key: "first",
-                      props: { connected: status !== null, account: null },
-                      onEmit: { Saved: () => Message.Connected() },
+                      props: { connected: status !== null, account: null, dialog: null },
+                      onEmit: { Done: () => Message.Connected() },
                     }),
                   ),
                 ],
               }),
             ),
           dialog?._tag === "Token" &&
-            Dialog(h, {
-              key: "token",
-              title: replacing
-                ? `Replace the token for ${dialog.owner}`
-                : `Connect ${dialog.owner}`,
-              open: true,
-              onClose: Message.ClosedToken({ owner: dialog.owner }),
-              content: [
-                TokenForm(h, {
-                  key: dialog.owner,
-                  props: {
-                    connected: replacing,
-                    account: dialog.owner,
-                  },
-                  onEmit: { Saved: () => Message.ClosedToken({ owner: dialog.owner }) },
-                }),
-              ],
+            TokenForm(h, {
+              key: `token ${dialog.owner}`,
+              props: {
+                connected: replacing,
+                account: dialog.owner,
+                dialog: replacing
+                  ? `Replace the token for ${dialog.owner}`
+                  : `Connect ${dialog.owner}`,
+              },
+              onEmit: { Done: () => Message.ClosedToken({ owner: dialog.owner }) },
             }),
           dialog?._tag === "Disconnect" &&
             DisconnectOwner(h, {
