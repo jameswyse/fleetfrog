@@ -8,6 +8,7 @@ import { Search, X } from "lucide";
 import { AppRoute } from "#/app/routes.ts";
 import { DialogFrame } from "#/ui/DialogFrame.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
 import { onApple } from "#/ui/onApple.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -197,7 +198,7 @@ export const CommandPalette = Html.component({
                         .children(
                           "Unable to load search. Check your connection and reload the page.",
                         )
-                    : null,
+                    : PanelLoading(h, "Loading search…", "py-6"),
               }),
             dialog
               .close(
