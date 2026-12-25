@@ -9,11 +9,13 @@ import {
   LocalFileExists,
   LocalFileUnwritable,
   LocalFolderLinked,
-  LocalGitFolderRefused,
 } from "@fleetfrog/client-tools/clientFailure";
-import { describeStanding, libraryLink } from "@fleetfrog/client-tools/libraryOperations";
+import {
+  describeStanding,
+  libraryLink,
+  refuseGitFolders,
+} from "@fleetfrog/client-tools/libraryOperations";
 import { readFrom, requestResult } from "@fleetfrog/client-tools/operation";
-import { isInGitFolder } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   libraryFileAddress,
   LibraryRead,
@@ -76,14 +78,6 @@ const refuseLinkedFolders = Effect.fnUntraced(function* (
     { concurrency: transfersAtOnce, discard: true },
   );
 });
-
-const refuseGitFolders = (files: LibraryItem["shown"]["files"]) =>
-  Effect.forEach(
-    files,
-    ({ path: name }) =>
-      isInGitFolder(name) ? Effect.fail(new LocalGitFolderRefused({ path: name })) : Effect.void,
-    { discard: true },
-  );
 
 export const libraryDownload = Command.make(
   "library-download",

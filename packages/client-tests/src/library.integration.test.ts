@@ -248,10 +248,10 @@ test(
 );
 
 test(
-  "a CLI download refuses an item that would leave a Git folder behind",
+  "a download refuses an item that would leave a Git folder behind",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { refusal, fs, folder, saved, sql } = yield* lidFolder;
+      const { refusal, fs, folder, saved, sql, env } = yield* lidFolder;
       const { item } = (yield* saved).receipt;
       const copy = path.join(folder, "copy");
       yield* sql`update library_files set path='.git/config' where path='notes.md'`;
@@ -261,6 +261,12 @@ test(
         "LocalGitFolderRefused",
       );
       assert.equal(yield* fs.exists(copy), false);
+
+      const mcp = yield* connect(env);
+      const tool = (yield* mcp.listTools()).find(({ name }) => name === "library-download");
+      assert(tool);
+      const answer = yield* mcp.callTool({ tool, arguments: { item } });
+      assert.contains(JSON.stringify(answer), "LocalGitFolderRefused");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

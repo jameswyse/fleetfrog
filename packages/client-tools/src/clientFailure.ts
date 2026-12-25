@@ -174,7 +174,7 @@ const messages = {
   LocalFolderLinked:
     "That folder is a link, so files would land somewhere else. Nothing was downloaded. Choose another folder.",
   LocalGitFolderRefused:
-    "This item has files for a .git folder, and Git runs commands its settings name. Nothing was downloaded.",
+    "Some of this item's files belong in a .git folder, so it can't be downloaded as a folder. Nothing was downloaded. Its files still open in the dashboard.",
   SaveIdReused:
     "This save ID already belongs to a save with different files or details. Use a new ID.",
   NothingToSave: "There are no files to save there. Hidden files and links are left out.",
