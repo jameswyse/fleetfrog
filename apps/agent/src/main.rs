@@ -536,14 +536,18 @@ fn update_command(arguments: &[String]) -> ExitCode {
         }
         std::cmp::Ordering::Greater => {
             println!(
-                "The agent runs {current}, which is newer than the hub's {target}. Update the hub to match."
+                "The agent runs {}, which is newer than the hub's {target}. Update the hub to match.",
+                machine::agent_build()
             );
             return ExitCode::SUCCESS;
         }
         std::cmp::Ordering::Less => {}
     }
 
-    println!("The hub runs {target}, and this agent runs {current}.\n");
+    println!(
+        "The hub runs {target}, and this agent runs {}.\n",
+        machine::agent_build()
+    );
     print_changes(&runtime, current, &target);
 
     if !yes {

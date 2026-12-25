@@ -95,7 +95,7 @@ Describe each change that people will notice in a [changeset](releasing.md#versi
 
 ```sh
 pnpm install
-pnpm build --filter=@fleetfrog/agent
+pnpm --filter @fleetfrog/agent build
 apps/agent/dist/fleetfrog --version
 ```
 
@@ -106,5 +106,5 @@ An agent you build yourself never updates itself. Pull and build again to update
 Docker can't see the commit, so pass it when you build the hub's image:
 
 ```sh
-docker build -f apps/hub/Dockerfile --build-arg FLEETFROG_COMMIT=$(git rev-parse --short=9 HEAD) .
+docker build -f apps/hub/Dockerfile --build-arg FLEETFROG_COMMIT=$(git describe --always --exclude='*' --abbrev=9 --dirty) .
 ```
