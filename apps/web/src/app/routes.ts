@@ -196,6 +196,7 @@ export const AppRoute = Route.union({
       from: Schema.optionalKey(UsageDay),
       to: Schema.optionalKey(UsageDay),
       project: Schema.optionalKey(orNone(ProjectId)),
+      repository: Schema.optionalKey(orNone(RepositoryKey)),
       machine: Schema.optionalKey(MachineId),
       model: Schema.optionalKey(orNone(Schema.String)),
       agent: Schema.optionalKey(HistoryTool),

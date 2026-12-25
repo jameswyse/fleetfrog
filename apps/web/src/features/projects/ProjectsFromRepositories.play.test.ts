@@ -79,7 +79,6 @@ const openPage = Effect.fnUntraced(function* (
 
   const connection: OwnerConnection = {
     request,
-    watch: () => assert.fail("Unexpected watch"),
     arrange: (change) =>
       Effect.sync(() => {
         grouped.push(change);

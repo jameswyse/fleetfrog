@@ -9,6 +9,7 @@ import {
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 
+import { SocketAuthenticationLive } from "../client/clientAuthenticationLive.ts";
 import { traceRequest } from "../hubTracing.ts";
 import { rpcStorage } from "../persistence/storageFailure.ts";
 import { DashboardSessions } from "./dashboardSessions.ts";
@@ -24,7 +25,7 @@ function mayUse(viewer: Viewer, access: Role | "signedInAdmin") {
   );
 }
 
-export const DashboardAuthenticationLive = Layer.effect(DashboardAuthentication)(
+const ViewerAuthenticationLive = Layer.effect(DashboardAuthentication)(
   Effect.gen(function* () {
     const sessions = yield* DashboardSessions;
 
@@ -43,4 +44,9 @@ export const DashboardAuthenticationLive = Layer.effect(DashboardAuthentication)
         traceRequest(rpc, remoteParentSpan),
       );
   }),
+);
+
+export const DashboardAuthenticationLive = Layer.merge(
+  ViewerAuthenticationLive,
+  SocketAuthenticationLive,
 );
