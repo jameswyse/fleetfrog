@@ -1,6 +1,6 @@
 import type { Speed } from "@fleetfrog/protocol/domain/history";
 
-const promptSteps = [272_000, 100_000] as const;
+const promptSteps = [272_000, 200_000, 100_000] as const;
 
 type PromptStep = (typeof promptSteps)[number];
 
@@ -33,6 +33,27 @@ const modelPrices = {
   "kimi-code/k3.1-pro": { input: 2, cacheRead: 0.2, output: 10, cacheWriteFactor: 1 },
   "kimi-code/k3.1-pro-highspeed": { input: 4, cacheRead: 0.2, output: 20, cacheWriteFactor: 1 },
   "kimi-code/k3.2-flash": { input: 0.3, cacheRead: 0.006, output: 1.2, cacheWriteFactor: 1 },
+  "gemini-4-carbon": { input: 4, cacheRead: 0.2, output: 20, cacheWriteFactor: 1 },
+  "gemini-4-neon": { input: 3, cacheRead: 0.15, output: 15, cacheWriteFactor: 1 },
+  "gemini-4-hydrogen": { input: 1.5, cacheRead: 0.075, output: 7.5, cacheWriteFactor: 1 },
+  "gemini-helium": { input: 1.5, cacheRead: 0.075, output: 7.5, cacheWriteFactor: 1 },
+  "gemini-3.8-flash": { input: 1.5, cacheRead: 0.15, output: 7.5, cacheWriteFactor: 1 },
+  "gemini-3.6-flash": { input: 1.5, cacheRead: 0.15, output: 7.5, cacheWriteFactor: 1 },
+  "gemini-3.5-flash-lite": { input: 0.3, cacheRead: 0.03, output: 2.5, cacheWriteFactor: 1 },
+  "gemini-3.1-pro": {
+    input: 2,
+    cacheRead: 0.2,
+    output: 12,
+    long: { over: 200_000, input: 2, output: 1.5 },
+    cacheWriteFactor: 1,
+  },
+  "gemini-3.1-flash-lite": {
+    input: 0.25,
+    cacheRead: 0.025,
+    output: 1.5,
+    cacheWriteFactor: 1,
+  },
+  "gemini-3-flash": { input: 0.5, cacheRead: 0.05, output: 3, cacheWriteFactor: 1 },
   "claude-fable-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
   "claude-mythos-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
   "claude-fable-5-1": { input: 10, cacheRead: 0.25, output: 50 },

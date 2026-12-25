@@ -1,4 +1,6 @@
 mod activity;
+mod antigravity;
+mod antigravity_results;
 mod claude;
 mod codex;
 mod content;
@@ -14,6 +16,7 @@ mod opencode_database;
 mod origin;
 mod pace;
 mod pi;
+mod protobuf;
 mod record;
 pub mod sources;
 mod sqlite;

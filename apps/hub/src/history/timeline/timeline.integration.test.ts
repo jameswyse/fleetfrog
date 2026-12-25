@@ -434,6 +434,47 @@ test(
 );
 
 test(
+  "each Antigravity prompt has its own replies and calls, and a compaction isn't a reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.antigravity);
+      const totals = yield* client("PromptTotals", { session });
+
+      const steps = yield* Effect.forEach(totals, (prompt) =>
+        client("PromptSteps", { session, at: prompt.ordinal }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
+      );
+
+      const [first, second, third] = steps;
+
+      assert.deepEqual(first, [
+        "reply",
+        "run_command",
+        "reply",
+        "view_file",
+        "list_dir",
+        "reply",
+        "write_to_file",
+        "reply",
+        "replace_file_content",
+        "reply",
+        "run_command",
+        "reply",
+        "run_command",
+        "reply",
+        "invoke_subagent",
+        "reply",
+      ]);
+      assert.deepEqual(second, ["compaction", "reply", "grep_search", "reply"]);
+      assert.deepEqual(third, []);
+    }),
+  ),
+);
+
+test(
   "a prompt whose report has no time costs the same opened as it does in the list",
   liveEffect(() =>
     Effect.gen(function* () {

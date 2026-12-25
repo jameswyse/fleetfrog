@@ -1226,6 +1226,55 @@ test(
 );
 
 test(
+  "Antigravity's Gemini replies cost Google's list prices, and Gemini 3.1 Pro costs more past 200,000 tokens",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const report = (model: string, message: string, uncached: number) =>
+        line({
+          kind: "usage",
+          at: "2026-06-03T09:00:00.000Z",
+          model,
+          turn: null,
+          request: null,
+          last: null,
+          total: null,
+          response: {
+            message,
+            uncached,
+            cached: 100_000,
+            cacheWrite: 0,
+            output: 1_000,
+            reasoning: 0,
+          },
+        });
+
+      const reports = [
+        report("gemini-3.8-flash", "flash", 200_000),
+        report("gemini-3.1-pro", "short", 100_000),
+        report("gemini-3.1-pro", "long", 100_001),
+      ];
+
+      yield* hub.history.append(hub.machineId, {
+        ...hub.key,
+        tool: "antigravity",
+        position: hub.position,
+        target: reports.length + 1,
+        pieces: [header, ...reports],
+      });
+      yield* hub.usageCounter.countStale;
+      const { groups } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "gemini-3.1-pro": 0.690004,
+        "gemini-3.8-flash": 0.3225,
+      });
+    }),
+  ),
+);
+
+test(
   "a priced model reached through another provider has tokens and no cost",
   liveEffect(() =>
     Effect.gen(function* () {

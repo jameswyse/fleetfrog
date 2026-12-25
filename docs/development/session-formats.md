@@ -1,6 +1,6 @@
 # Session formats
 
-What DeepSeek Harness, Grok Build, Pi, OpenCode and Kimi Code write to disk, and how FleetFrog reads it. All five record conversations and token usage locally. DeepSeek, Pi and Kimi Code keep them in the same log, and OpenCode keeps every session in one database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
+What DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code and Antigravity write to disk, and how FleetFrog reads it. All six record conversations and token usage locally. DeepSeek, Pi and Kimi Code keep them in the same log, and OpenCode keeps every session in one database. Antigravity keeps the conversation in a log and its tokens in a database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
 
 ## DeepSeek Harness
 
@@ -150,3 +150,30 @@ A model that someone set up with their own key has the provider in front of its 
 ### Kimi Code's activity
 
 A command can run in the background, so its call has a result before the command ends. The agent then takes the outcome from the `task.terminated` row with the same task ID. Replacing a whole file with `Write` reports no removed lines, because the log doesn't have the earlier text.
+
+## Antigravity
+
+FleetFrog reads the sessions of Antigravity's command line, `agy`, and not those of its editor. Google doesn't publish the format, and FleetFrog's reader hasn't been tried against a real session. It follows [SpecStory's description](https://github.com/specstoryai/getspecstory/blob/main/specstory-cli/pkg/providers/antigravitycli/ANTIGRAVITY-FORMAT.md) of the log and the message definitions that [agy-reader](https://github.com/mjacobs/agy-reader) extracted from the program. [ccusage](https://github.com/ccusage/ccusage) and [tokscale](https://github.com/junhoyeo/tokscale) read the tokens from the same fields. The [sample log](../../apps/agent/tests/fixtures/activity/antigravity.jsonl) and [sample database](../../apps/agent/tests/fixtures/activity/antigravity.sql) are written by hand from those descriptions.
+
+Everything is under `~/.gemini/antigravity-cli`. The agent opens two files for each session:
+
+- `brain/<session>/.system_generated/logs/transcript_full.jsonl` has the conversation, one step to a row.
+- `conversations/<session>.db` has the tokens, the model, the working folder, and the session that started this one or that it was forked from. The values are protocol buffers, and the agent decodes only those fields.
+
+It never opens the sign-ins in `~/.gemini`. Older versions encrypted the database, as `conversations/<session>.pb`. A session with one of those, or with a database FleetFrog can't read, has its conversation but no tokens or folder.
+
+FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. A prompt is the text inside `<USER_REQUEST>`. System messages appear as setup text. Reasoning and the time and settings that Antigravity adds to a prompt are left out.
+
+### Matching calls with results
+
+A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, and calls that run together can finish in another order. So the agent matches a result by the kind of tool first, and then by its number. A `GENERIC` result belongs to a tool that has no kind of its own. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number is past its reply's calls, the agent waits for the next prompt or reply before it matches it.
+
+A command that runs in the background has only its first output. FleetFrog doesn't read the rest, which Antigravity writes to a file of its own.
+
+### Antigravity's tokens and models
+
+Each row of `gen_metadata` is one response, with the steps it produced. Input, cache reads and cache writes are separate, and reasoning is part of output. Some tokens are only in the metadata of the reply's row in `steps`. When both have them, the agent keeps the larger counts. A retry has its own usage, marked as `background`, but the response's own usage can be the sum of its retries. The agent then sends the retries and leaves the sum out, so each prompt keeps the price for its own size. The database can be saved after the log, so the agent reads a session once more after both files have been quiet for 10 minutes, to put late tokens in their place.
+
+A response without an ID gets a key from its reply's time, step and output, which are the same in a fork, so the hub counts it once.
+
+The model is the name people see, such as Gemini 3.8 Flash, without its effort. When that is missing, FleetFrog uses the internal name, also without the effort of a Gemini model.

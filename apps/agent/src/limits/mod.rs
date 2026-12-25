@@ -89,7 +89,8 @@ async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
             HistoryTool::Deepseek
             | HistoryTool::Pi
             | HistoryTool::Opencode
-            | HistoryTool::KimiCode => Ok(None),
+            | HistoryTool::KimiCode
+            | HistoryTool::Antigravity => Ok(None),
             HistoryTool::ClaudeCode => claude::read(&selected).await,
             HistoryTool::Codex => codex::read(&selected).await,
             HistoryTool::GrokBuild => grok::read(&selected).await,

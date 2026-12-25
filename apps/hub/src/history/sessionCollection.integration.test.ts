@@ -109,6 +109,7 @@ test(
         { tool: "pi", enabled: true },
         { tool: "opencode", enabled: true },
         { tool: "kimi-code", enabled: true },
+        { tool: "antigravity", enabled: true },
       ]);
 
       yield* machines.setSessionCollection({ ...codex, enabled: true });

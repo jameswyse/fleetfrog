@@ -10,7 +10,7 @@ use serde_json::{Value, json};
 use super::activity::{self, Emitted};
 use super::long_rows::LongRow;
 use super::sources::SessionFile;
-use super::{claude, codex, deepseek, grok, kimi, opencode, opencode_database, pi};
+use super::{antigravity, claude, codex, deepseek, grok, kimi, opencode, opencode_database, pi};
 use crate::protocol::{ActivityPosition, HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
@@ -108,6 +108,7 @@ enum Transcript {
     Pi(pi::Transcript),
     Opencode(opencode::Transcript),
     KimiCode(kimi::Transcript),
+    Antigravity(antigravity::Transcript),
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -165,6 +166,7 @@ impl Checkpoint {
                 HistoryTool::Pi => Transcript::Pi(Default::default()),
                 HistoryTool::Opencode => Transcript::Opencode(Default::default()),
                 HistoryTool::KimiCode => Transcript::KimiCode(Default::default()),
+                HistoryTool::Antigravity => Transcript::Antigravity(Default::default()),
                 HistoryTool::Codex => Transcript::Codex(Default::default()),
                 HistoryTool::ClaudeCode => Transcript::ClaudeCode(Default::default()),
             },
@@ -415,6 +417,13 @@ pub fn read(
         None => None,
     };
 
+    let mut conversation = match &from.transcript {
+        Transcript::Antigravity(transcript) => {
+            antigravity::Conversation::read(&file.path, transcript)?
+        }
+        _ => Default::default(),
+    };
+
     end.activity = end.activity.filter(activity::Progress::is_current);
 
     while until.is_none_or(|until| end.offset < until) {
@@ -451,6 +460,9 @@ pub fn read(
                 }
             }
             Transcript::KimiCode(transcript) => transcript.visit(row, &mut emit)?,
+            Transcript::Antigravity(transcript) => {
+                transcript.visit(row, &mut conversation, &mut emit)?
+            }
             Transcript::Codex(transcript) => transcript.visit(row, &mut emit)?,
             Transcript::ClaudeCode(transcript) => transcript.visit(row, main, &mut emit)?,
         }

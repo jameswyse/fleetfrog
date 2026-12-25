@@ -1881,5 +1881,436 @@
       "total": null,
       "turn": null
     }
+  ],
+  "antigravity": [
+    {
+      "at": "2026-12-18T09:00:00.000Z",
+      "body": "/orchard one",
+      "kind": "session",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:00.000Z",
+      "body": "Count the mangoes.",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:04.000Z",
+      "background": true,
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "antigravity:response-1-retry",
+        "output": 5,
+        "reasoning": 0,
+        "uncached": 1100
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:04.000Z",
+      "body": "I'll count them.",
+      "kind": "assistant",
+      "model": "gemini-3.8-flash",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:04.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "antigravity:response-1",
+        "output": 90,
+        "reasoning": 30,
+        "uncached": 1200
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:04.000Z",
+      "body": "{\"CommandLine\":\"wc -l mangoes.txt\",\"Cwd\":\"/orchard\",\"WaitMsBeforeAsync\":5000,\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:2:0:b6463a252861",
+      "kind": "call",
+      "model": "gemini-3.8-flash",
+      "name": "run_command",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:05.000Z",
+      "body": "Created At: 2026-12-18T09:00:00Z\nCompleted At: 2026-12-18T09:00:01Z\n\n\t\t\t\tThe command completed successfully.\n\t\t\t\tOutput:\n\t\t\t\t42 mangoes.txt",
+      "call": "antigravity:2:0:b6463a252861",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:09.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 1200,
+        "message": "antigravity:response-2",
+        "output": 40,
+        "reasoning": 0,
+        "uncached": 300
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:09.000Z",
+      "body": "{\"AbsolutePath\":\"/orchard/mangoes.txt\",\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:5:0:b7b8a3181387",
+      "kind": "call",
+      "model": "gemini-3.8-flash",
+      "name": "view_file",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:09.000Z",
+      "body": "{\"DirectoryPath\":\"/orchard/figs\",\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:5:1:634255aac945",
+      "kind": "call",
+      "model": "gemini-3.8-flash",
+      "name": "list_dir",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:10.000Z",
+      "body": "File Path: `file:///orchard/mangoes.txt`\nTotal Lines: 1\n1: 42",
+      "call": "antigravity:5:0:b7b8a3181387",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:10.000Z",
+      "body": "Encountered error in step execution: directory /orchard/figs does not exist",
+      "call": "antigravity:5:1:634255aac945",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:14.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 100,
+        "cached": 1500,
+        "message": "antigravity:response-3",
+        "output": 60,
+        "reasoning": 10,
+        "uncached": 200
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:14.000Z",
+      "body": "{\"CodeContent\":\"mangoes\\n42\\n\",\"IsArtifact\":false,\"Overwrite\":true,\"TargetFile\":\"/orchard/count.txt\",\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:8:0:318ecdd9f95d",
+      "kind": "call",
+      "model": "gemini-3.8-flash",
+      "name": "write_to_file",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:15.000Z",
+      "body": "Created file file:///orchard/count.txt with requested content.",
+      "call": "antigravity:8:0:318ecdd9f95d",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:19.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 1700,
+        "message": "antigravity:response-4",
+        "output": 55,
+        "reasoning": 0,
+        "uncached": 150
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:19.000Z",
+      "body": "{\"EndLine\":2,\"ReplacementContent\":\"ripe mangoes\\n40\\n2 spares\",\"StartLine\":1,\"TargetContent\":\"mangoes\\n42\",\"TargetFile\":\"/orchard/count.txt\",\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:10:0:e9ef8520d077",
+      "kind": "call",
+      "model": "gemini-3.8-flash",
+      "name": "replace_file_content",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:20.000Z",
+      "body": "The following changes were made by the replace_file_content tool to: /orchard/count.txt.\n[diff_block_start]\n@@ -1,2 +1,3 @@\n-mangoes\n-42\n+ripe mangoes\n+40\n+2 spares\n[diff_block_end]",
+      "call": "antigravity:10:0:e9ef8520d077",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:24.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "claude-opus-5-5",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 1800,
+        "message": "antigravity:response-5",
+        "output": 20,
+        "reasoning": 0,
+        "uncached": 100
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:24.000Z",
+      "body": "{\"CommandLine\":\"test -f figs.txt\",\"Cwd\":\"/orchard\",\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:12:0:2e843cf0290f",
+      "kind": "call",
+      "model": "claude-opus-5-5",
+      "name": "run_command",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:25.000Z",
+      "body": "Created At: 2026-12-18T09:00:00Z\nCompleted At: 2026-12-18T09:00:01Z\n\n\t\t\t\tThe command failed with exit code: 1\n\t\t\t\tOutput:",
+      "call": "antigravity:12:0:2e843cf0290f",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:29.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.1-pro",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 1900,
+        "message": "antigravity:bot-6",
+        "output": 25,
+        "reasoning": 0,
+        "uncached": 100
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:29.000Z",
+      "body": "{\"CommandLine\":\"water --all\",\"Cwd\":\"/orchard\",\"WaitMsBeforeAsync\":100,\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:14:0:90fc1f6f0b97",
+      "kind": "call",
+      "model": "gemini-3.1-pro",
+      "name": "run_command",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:30.000Z",
+      "body": "Command is running in the background as task-15.",
+      "call": "antigravity:14:0:90fc1f6f0b97",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:34.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 2000,
+        "message": "antigravity:response-7",
+        "output": 30,
+        "reasoning": 0,
+        "uncached": 100
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:34.000Z",
+      "body": "{\"Prompt\":\"Count the limes.\",\"TypeName\":\"picker\",\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:16:0:898cf1dc8b14",
+      "kind": "call",
+      "model": "gemini-3.8-flash",
+      "name": "invoke_subagent",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:35.000Z",
+      "body": "Created the following subagents:\n{\n  \"conversationId\":  \"7c9e6679-7425-40de-944b-e07fc1f90ae7\",\n  \"workspaceUris\":  [\"file:///orchard\"]\n}",
+      "call": "antigravity:16:0:898cf1dc8b14",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:40.000Z",
+      "body": "There are 42 mangoes.",
+      "kind": "assistant",
+      "model": "gemini-3.8-flash",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:00:40.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 2100,
+        "message": "antigravity:response-8",
+        "output": 15,
+        "reasoning": 0,
+        "uncached": 120
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:00.000Z",
+      "body": "And the limes?",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:01.000Z",
+      "background": true,
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "antigravity:response-9",
+        "output": 80,
+        "reasoning": 0,
+        "uncached": 2500
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:01.000Z",
+      "body": "{{ CHECKPOINT 0 }}\nThe earlier parts of this conversation have been truncated. The mangoes were counted.",
+      "kind": "compaction",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:02.000Z",
+      "body": "The following is a <SYSTEM_MESSAGE> not actually sent by the user.\n<SYSTEM_MESSAGE>\nThe picker found 7 limes.\n</SYSTEM_MESSAGE>",
+      "kind": "developer",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:05.000Z",
+      "body": "Checking the limes.",
+      "kind": "assistant",
+      "model": "gemini-3.8-flash",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:05.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "antigravity:response-10",
+        "output": 35,
+        "reasoning": 0,
+        "uncached": 400
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:05.000Z",
+      "body": "{\"Query\":\"limes\",\"SearchPath\":\"/orchard\",\"toolAction\":\"Working\",\"toolSummary\":\"Orchard work\"}",
+      "call": "antigravity:22:0:011c8f626cb2",
+      "kind": "call",
+      "model": "gemini-3.8-flash",
+      "name": "grep_search",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:06.000Z",
+      "body": "{\"File\":\"/orchard/limes.txt\",\"LineNumber\":1,\"LineContent\":\"7 limes\"}",
+      "call": "antigravity:22:0:011c8f626cb2",
+      "kind": "result",
+      "model": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:10.000Z",
+      "body": "There are 7 limes.",
+      "kind": "assistant",
+      "model": "gemini-3.8-flash",
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:10.000Z",
+      "kind": "usage",
+      "last": null,
+      "model": "gemini-3.8-flash",
+      "request": null,
+      "response": {
+        "cacheWrite": 0,
+        "cached": 0,
+        "message": "antigravity:1797584470000:24:0:12",
+        "output": 12,
+        "reasoning": 0,
+        "uncached": 450
+      },
+      "total": null,
+      "turn": null
+    },
+    {
+      "at": "2026-12-18T09:01:30.000Z",
+      "body": "And the figs?",
+      "kind": "user",
+      "model": null,
+      "turn": null
+    }
   ]
 }

@@ -112,6 +112,7 @@ const historyTools = [
   "pi",
   "opencode",
   "kimi-code",
+  "antigravity",
 ];
 
 const capabilities = {
@@ -467,6 +468,7 @@ const keys: readonly ({ tool: HistoryTool } & WireFields)[] = [
   { version: 4, tool: "pi", session, subagent: null },
   { version: 4, tool: "opencode", session, subagent: null },
   { version: 4, tool: "kimi-code", session, subagent: null },
+  { version: 4, tool: "antigravity", session, subagent: null },
   { version: 4, tool: "codex", session, subagent: null },
   { version: 4, tool: "claude-code", session, subagent: "a1b2c3" },
 ];
@@ -580,6 +582,7 @@ export const wireMessages = {
         { tool: "pi", found: 1, collected: 1 },
         { tool: "opencode", found: 1, collected: 1 },
         { tool: "kimi-code", found: 1, collected: 1 },
+        { tool: "antigravity", found: 1, collected: 1 },
         { tool: "codex", found: 3, collected: 2 },
         { tool: "claude-code", found: 0, collected: 0 },
       ],
@@ -666,6 +669,7 @@ export const wireMessages = {
       { version: 4, tool: "pi", sessions: [{ session, subagent: null }] },
       { version: 4, tool: "opencode", sessions: [{ session, subagent: null }] },
       { version: 4, tool: "kimi-code", sessions: [{ session, subagent: null }] },
+      { version: 4, tool: "antigravity", sessions: [{ session, subagent: null }] },
       { version: 4, tool: "codex", sessions: [{ session, subagent: null }] },
       {
         version: 4,

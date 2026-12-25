@@ -1,10 +1,11 @@
 use std::collections::{BTreeSet, HashSet};
+use std::fs::Metadata;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{grok, kimi, opencode_database};
+use super::{antigravity, grok, kimi, opencode_database};
 use crate::config::is_uuid;
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
@@ -96,6 +97,11 @@ fn layout(tool: HistoryTool) -> Layout {
             variable: Some("KIMI_CODE_HOME"),
             home: ".kimi-code",
             folders: &["sessions"],
+        },
+        HistoryTool::Antigravity => Layout {
+            variable: None,
+            home: ".gemini/antigravity-cli",
+            folders: &["brain"],
         },
         HistoryTool::ClaudeCode => Layout {
             variable: Some("CLAUDE_CONFIG_DIR"),
@@ -231,6 +237,26 @@ fn claude_recording(relative: &Path) -> Option<Recording> {
     })
 }
 
+fn modified(metadata: &Metadata) -> i64 {
+    metadata.mtime() * 1_000_000_000 + metadata.mtime_nsec()
+}
+
+fn is_active(metadata: &Metadata) -> bool {
+    metadata
+        .modified()
+        .is_ok_and(|modified| modified.elapsed().map_or(true, |quiet| quiet < ACTIVE_FOR))
+}
+
+impl SessionFile {
+    pub(super) fn changed_with(self, companion: Metadata) -> Self {
+        Self {
+            modified: self.modified.max(modified(&companion)),
+            active: self.active || is_active(&companion),
+            ..self
+        }
+    }
+}
+
 pub(super) fn session_file(
     path: PathBuf,
     tool: HistoryTool,
@@ -242,18 +268,14 @@ pub(super) fn session_file(
         return None;
     }
 
-    let active = metadata
-        .modified()
-        .is_ok_and(|modified| modified.elapsed().map_or(true, |quiet| quiet < ACTIVE_FOR));
-
     Some(SessionFile {
         path: path.into_os_string().into_string().ok()?,
         key: SessionKey { tool, recording },
         size: metadata.size(),
-        modified: metadata.mtime() * 1_000_000_000 + metadata.mtime_nsec(),
+        modified: modified(&metadata),
         changed: metadata.ctime() * 1_000_000_000 + metadata.ctime_nsec(),
         inode: metadata.ino(),
-        active,
+        active: is_active(&metadata),
         source,
     })
 }
@@ -266,6 +288,7 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
         HistoryTool::Pi => super::pi::recording,
         HistoryTool::GrokBuild => return grok::list(root),
         HistoryTool::KimiCode => return kimi::list(root),
+        HistoryTool::Antigravity => return antigravity::list(root),
         HistoryTool::Opencode => return Vec::new(),
     };
     let mut files = Vec::new();
