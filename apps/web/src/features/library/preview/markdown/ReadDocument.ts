@@ -2,13 +2,11 @@ import { Effect, Record, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { Query } from "effect/ui";
 
-import { addressUnder } from "@fleetfrog/protocol/library/libraryItem";
-import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
-
 import { documentHeadings, DocumentHeading } from "../../../markdown/documentHeadings.ts";
 import { readEmojiCodes } from "../../../markdown/emojiCodes.ts";
 import { readMarkdown } from "../../../markdown/readMarkdown.ts";
 import { walkMarkdown } from "../../../markdown/walkMarkdown.ts";
+import { PreviewFile } from "../previewFile.ts";
 import { FileUnread, readShownText } from "../ReadText.ts";
 import { measurePictures, PictureSize } from "./measurePictures.ts";
 import { pictureBeside } from "./pictureBeside.ts";
@@ -20,16 +18,12 @@ export const SavedDocument = Schema.Struct({
   emoji: Schema.Record(Schema.String, Schema.String),
   headings: Schema.Array(DocumentHeading),
   pictures: Schema.Record(Schema.String, PictureSize),
+  files: Schema.Array(PreviewFile),
 });
 export type SavedDocument = typeof SavedDocument.Type;
 
 export class ReadDocument extends Query.Service<ReadDocument>()("Library/document", {
-  args: {
-    folder: Schema.String,
-    path: Schema.String,
-    size: Schema.Int,
-    files: Schema.Array(ShownFile),
-  },
+  args: { file: PreviewFile, files: Schema.Array(PreviewFile) },
   success: SavedDocument,
   error: FileUnread,
   staleTime: "Infinity",
@@ -37,16 +31,16 @@ export class ReadDocument extends Query.Service<ReadDocument>()("Library/documen
 }) {
   static readonly layer = this.toLayer(
     Effect.map(HttpClient.HttpClient, (http) =>
-      Effect.fnUntraced(function* ({ folder, path, size, files }) {
-        const text = yield* readShownText(http, addressUnder(folder, path), size);
+      Effect.fnUntraced(function* ({ file, files }) {
+        const text = yield* readShownText(http, file.address, file.size);
         const { document } = readMarkdown(text);
         const addresses = new Set<string>();
 
         for (const node of walkMarkdown(document.blocks)) {
-          const picture = node._tag === "Image" && pictureBeside(files, path, node.url);
+          const picture = node._tag === "Image" && pictureBeside(files, file.path, node.url);
 
           if (picture && addresses.size < measuredPictures) {
-            addresses.add(addressUnder(folder, picture.path));
+            addresses.add(picture.address);
           }
         }
 
@@ -59,7 +53,7 @@ export class ReadDocument extends Query.Service<ReadDocument>()("Library/documen
           ? document
           : readMarkdown(text, emoji).document;
 
-        return { text, emoji, headings: documentHeadings(shown), pictures };
+        return { text, emoji, headings: documentHeadings(shown), pictures, files };
       }),
     ),
   );

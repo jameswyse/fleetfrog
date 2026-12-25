@@ -1,15 +1,17 @@
 //! Running Git and the other tools the agent reads from.
 
 use std::path::{Path, PathBuf};
-use std::process::Stdio;
+use std::process::{Output, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use tokio::io::{AsyncRead, AsyncReadExt, AsyncWriteExt};
-use tokio::process::Command;
+use tokio::process::{Child, Command};
 use tokio::sync::watch;
 
 use crate::output::{ActionOutput, redact_credentials};
+use crate::paths;
+use crate::silent_drives::{NOT_ANSWERING, Silent};
 
 /// Settings every Git command runs with, so that reading a repository runs none of its hooks, its
 /// file system monitor or its signature checker. Actions add `core.askPass=` for the remotes they
@@ -32,6 +34,14 @@ const GIT_PROTOCOLS: &str = "file:git:http:https:ssh";
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommandFailed {
     pub message: String,
+}
+
+impl From<Silent> for CommandFailed {
+    fn from(Silent: Silent) -> Self {
+        CommandFailed {
+            message: NOT_ANSWERING.into(),
+        }
+    }
 }
 
 impl std::fmt::Display for CommandFailed {
@@ -155,7 +165,6 @@ fn tool_command(tool: &str, cwd: &str) -> Command {
     let mut command = Command::new(program);
 
     command
-        .current_dir(cwd)
         .env("GIT_OPTIONAL_LOCKS", "0")
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ALLOW_PROTOCOL", GIT_PROTOCOLS)
@@ -165,7 +174,12 @@ fn tool_command(tool: &str, cwd: &str) -> Command {
         .kill_on_drop(true);
 
     if tool == "git" {
-        command.args(GIT_CONFIG_ARGS);
+        command
+            .current_dir("/")
+            .args(["-C", cwd])
+            .args(GIT_CONFIG_ARGS);
+    } else {
+        command.current_dir(cwd);
     }
 
     command
@@ -179,6 +193,82 @@ fn spawn_error(tool: &str, error: &std::io::Error) -> String {
 }
 
 const TOOL_TIMEOUT: Duration = Duration::from_secs(60);
+const LARGEST_OUTPUT: u64 = 128 * 1024 * 1024;
+const LARGEST_ERROR_OUTPUT: u64 = 64 * 1024;
+
+fn drop_unfinished_line(text: &mut Vec<u8>) {
+    let finished = text
+        .iter()
+        .rposition(|byte| *byte == b'\n')
+        .map_or(0, |end| end + 1);
+
+    text.truncate(finished);
+}
+
+struct ToolProcesses(Child);
+
+impl ToolProcesses {
+    fn start(command: &mut Command) -> std::io::Result<ToolProcesses> {
+        command
+            .process_group(0)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .map(ToolProcesses)
+    }
+
+    async fn finish(mut self) -> std::io::Result<Output> {
+        let (mut stdout, mut stderr) = (Vec::new(), Vec::new());
+        let output = self.0.stdout.take();
+        let errors = self.0.stderr.take();
+
+        tokio::try_join!(
+            async {
+                if let Some(pipe) = output {
+                    pipe.take(LARGEST_OUTPUT + 1)
+                        .read_to_end(&mut stdout)
+                        .await?;
+                }
+
+                if stdout.len() as u64 > LARGEST_OUTPUT {
+                    return Err(std::io::Error::other("It printed more than 128 MB."));
+                }
+
+                Ok(())
+            },
+            async {
+                if let Some(mut pipe) = errors {
+                    (&mut pipe)
+                        .take(LARGEST_ERROR_OUTPUT)
+                        .read_to_end(&mut stderr)
+                        .await?;
+
+                    if tokio::io::copy(&mut pipe, &mut tokio::io::sink()).await? > 0 {
+                        drop_unfinished_line(&mut stderr);
+                    }
+                }
+
+                Ok(())
+            },
+        )?;
+
+        Ok(Output {
+            status: self.0.wait().await?,
+            stdout,
+            stderr,
+        })
+    }
+}
+
+impl Drop for ToolProcesses {
+    fn drop(&mut self) {
+        if let Some(group) = self.0.id() {
+            unsafe {
+                libc::kill(-(group as i32), libc::SIGKILL);
+            }
+        }
+    }
+}
 
 /// Runs a tool and returns its standard output, failing with its standard error.
 pub async fn run_tool(tool: &str, cwd: &str, args: &[&str]) -> Result<String, CommandFailed> {
@@ -201,7 +291,10 @@ pub async fn run_tool_bytes(
 
     command.args(args);
 
-    let output = match tokio::time::timeout(TOOL_TIMEOUT, command.output()).await {
+    let processes = ToolProcesses::start(&mut command).map_err(|error| CommandFailed {
+        message: spawn_error(tool, &error),
+    })?;
+    let output = match tokio::time::timeout(TOOL_TIMEOUT, processes.finish()).await {
         Err(_) => {
             return Err(CommandFailed {
                 message: format!("Command failed: {}", command_line()),
@@ -209,7 +302,7 @@ pub async fn run_tool_bytes(
         }
         Ok(Err(error)) => {
             return Err(CommandFailed {
-                message: spawn_error(tool, &error),
+                message: format!("Command failed: {}. {error}", command_line()),
             });
         }
         Ok(Ok(output)) => output,
@@ -480,9 +573,12 @@ pub async fn disk_usage(cwd: &str, paths: &[String]) -> Vec<u64> {
     let mut sizes = std::collections::HashMap::new();
 
     for batch in paths.chunks(DU_BATCH) {
-        let mut command = tool_command("du", cwd);
+        let mut command = tool_command("du", "/");
 
-        command.arg("-sk").arg("--").args(batch);
+        command
+            .arg("-sk")
+            .arg("--")
+            .args(batch.iter().map(|path| paths::resolve(cwd, path)));
 
         // `du` still prints what it could measure when some path vanished, so its exit code is
         // ignored.
@@ -501,6 +597,54 @@ pub async fn disk_usage(cwd: &str, paths: &[String]) -> Vec<u64> {
 
     paths
         .iter()
-        .map(|path| sizes.get(path).copied().unwrap_or(0))
+        .map(|path| sizes.get(&paths::resolve(cwd, path)).copied().unwrap_or(0))
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::test_support::Sandbox;
+
+    #[tokio::test]
+    async fn stopping_a_tool_stops_what_it_started() {
+        let home = Sandbox::new();
+        let folder = home.path("");
+        let running = tokio::spawn(async move {
+            let script = "(touch started; sleep 1; touch survived) & wait";
+
+            run_tool("sh", &folder, &["-c", script]).await
+        });
+
+        tokio::time::timeout(Duration::from_secs(10), async {
+            while !Path::new(&home.path("started")).exists() {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the tool starts");
+        running.abort();
+        tokio::time::sleep(Duration::from_millis(1500)).await;
+
+        assert!(!Path::new(&home.path("survived")).exists());
+    }
+
+    #[tokio::test]
+    async fn an_error_cut_short_never_shows_part_of_a_credential() {
+        let script = "echo 'fatal: no harvest' >&2
+            printf 'https://gardener:' >&2
+            head -c 100000 /dev/zero | tr '\\0' s >&2
+            printf '@orchard.test' >&2
+            exit 1";
+        let failed = run_tool("sh", "/", &["-c", script]).await.unwrap_err();
+
+        assert_eq!(failed.message, "fatal: no harvest");
+    }
+
+    #[tokio::test]
+    async fn a_tool_that_never_stops_printing_fails_instead_of_filling_memory() {
+        let failed = run_tool_bytes("yes", "/", &["mango"]).await.unwrap_err();
+
+        assert!(failed.message.contains("128 MB"), "{failed}");
+    }
 }

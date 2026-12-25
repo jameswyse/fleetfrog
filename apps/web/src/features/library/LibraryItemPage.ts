@@ -41,7 +41,7 @@ import {
   type ItemVersion,
 } from "./itemDetails.ts";
 import { describeFailure } from "./libraryFailure.ts";
-import { kindLabel } from "./libraryLabels.ts";
+import { kindLabel, saverName } from "./libraryLabels.ts";
 import { listArgs } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
 import { FilePreview, loadingFrame } from "./preview/FilePreview.ts";
@@ -72,7 +72,9 @@ const Message = UiSchema.TaggedEnum({
   Unarchived: { outcome: ArchiveOutcome },
   OpenedAdd: { saving: Saving.cases.Version },
   ClosedAdd: {},
+  LeftItem: {},
   Added: {},
+  ToggledFold: { version: Schema.Int },
 });
 type Message = typeof Message.Type;
 
@@ -125,9 +127,9 @@ function versionLine(
           h.a
             .attr("href", AppRoute.LibraryItem.href({ params: { item }, search }))
             .class(
-              "relative font-medium text-accent-text after:absolute after:inset-x-0 after:-inset-y-2.5 hover:underline",
+              "relative -my-1 inline-block rounded-md bg-accent-soft px-2 py-1 font-medium text-accent-text after:absolute after:inset-x-0 after:-inset-y-2 hover:underline",
             )
-            .children("Open the latest"),
+            .children("Follow the latest"),
         ),
   ];
 }
@@ -204,6 +206,7 @@ export const LibraryItemPage = Html.component({
     deleted: Schema.NullOr(LibraryTarget),
     problem: Schema.NullOr(Schema.String),
     adding: Schema.NullOr(Saving.cases.Version),
+    unfolded: Schema.Array(Schema.Int),
   }),
   message: Message,
   queries: {
@@ -232,9 +235,9 @@ export const LibraryItemPage = Html.component({
   },
 })
   .make({
-    init: () => ({ opened: false, deleted: null, problem: null, adding: null }),
+    init: () => ({ opened: false, deleted: null, problem: null, adding: null, unfolded: [] }),
     onPropsChange: ({ route }, previous) =>
-      route.params.item === previous.route.params.item ? undefined : Message.ClosedAdd(),
+      route.params.item === previous.route.params.item ? undefined : Message.LeftItem(),
     update: {
       Opened: ($) => $.evolve({ opened: true }),
       ChoseFile: ($, { path }) =>
@@ -286,8 +289,14 @@ export const LibraryItemPage = Html.component({
           Changed: () => $.run(focusHeading),
           Refused: ({ message }) => $.evolve({ problem: message }),
         }),
+      ToggledFold: ($, { version }) =>
+        $.evolve({
+          unfolded: (open) =>
+            open.includes(version) ? open.filter((other) => other !== version) : [...open, version],
+        }),
       OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
       ClosedAdd: ($) => $.evolve({ adding: null }),
+      LeftItem: ($) => $.evolve({ adding: null, unfolded: [] }),
       Added: ($) => {
         const { route } = $.props;
         const added = $.evolve({ adding: null }).run(focusHeading);
@@ -302,7 +311,7 @@ export const LibraryItemPage = Html.component({
 
       return item === null ? [] : [Head.title(item.title + " · FleetFrog")];
     },
-    view: (h, { opened, deleted, problem, adding }) => {
+    view: (h, { opened, deleted, problem, adding, unfolded }) => {
       const { owner, route, overview } = h.props;
       const { project } = route.search;
       const search = openedFrom(project);
@@ -534,12 +543,15 @@ export const LibraryItemPage = Html.component({
                   item.decisions.length > 0 && itemDecisions(h, item),
                 ),
             FilePreview(h, {
-              key: `${item.item}-${item.shown.version}`,
+              key: AppRoute.printPath(route),
               props: {
                 item: item.item,
                 title: item.title,
                 kind: shown.kind,
                 version: item.shown.version,
+                versions: item.versions.map(({ version }) => version),
+                savedBy: saverName(shown),
+                savedAt: instant(shown.savedAt),
                 path,
                 files: item.shown.files,
                 available,
@@ -570,6 +582,8 @@ export const LibraryItemPage = Html.component({
                 itemVersions(h, {
                   item,
                   search,
+                  unfolded,
+                  onUnfold: (version) => Message.ToggledFold({ version }),
                   action:
                     current &&
                     Button(h, {
