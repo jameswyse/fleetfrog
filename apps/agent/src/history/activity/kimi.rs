@@ -72,6 +72,7 @@ struct Call {
     at: Option<Utc>,
     files: Option<Vec<Value>>,
     background_task: Option<String>,
+    ended_early: Option<Value>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -377,6 +378,7 @@ impl Reader {
                 at,
                 files,
                 background_task: None,
+                ended_early: None,
             },
         );
     }
@@ -422,6 +424,9 @@ impl Reader {
             self.background.insert(task, fact.clone());
         }
         facts.push(fact);
+        if let Some(task) = call.ended_early {
+            self.finish_task(&task, at, facts);
+        }
     }
 
     fn finish_task(&mut self, task: &Value, at: Option<Utc>, facts: &mut Vec<Value>) {
@@ -429,8 +434,20 @@ impl Reader {
             return;
         };
         let Some(mut fact) = self.background.remove(id) else {
-            for call in self.calls.values_mut() {
-                call.background_task.take_if(|task| task == id);
+            let running = self
+                .calls
+                .values_mut()
+                .find(|call| call.background_task.as_deref() == Some(id));
+
+            if let Some(call) = running {
+                if task["detached"] == false {
+                    call.background_task = None;
+                } else {
+                    call.ended_early = Some(json!({
+                        "taskId":id,"status":task["status"],"exitCode":task["exitCode"],
+                        "endedAt":task["endedAt"]
+                    }));
+                }
             }
             return;
         };
