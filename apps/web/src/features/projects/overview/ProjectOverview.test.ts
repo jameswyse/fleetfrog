@@ -345,7 +345,7 @@ test(
         const { hub, play } = yield* open({ project: { ...empty, projectId: orchard }, records });
         yield* hub.purge(pumpSession);
         yield* hub.purge(valveSession);
-        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust("5 minutes");
         yield* TestHost.settle;
         assert(play.root.query(button("Link repos")));
         assert.equal(play.root.query(panel("Problems")) === undefined, records.length === 0);
@@ -376,7 +376,7 @@ for (const { reason, change, message, kept } of [
         const rows = within("Recent sessions", HtmlLocator.role("listitem"));
         assert.equal(play.root.all(rows).length, 2);
         yield* hub[change];
-        yield* TestClock.adjust("1 minute");
+        yield* TestClock.adjust("5 minutes");
         yield* TestHost.settle;
         assert(play.root.query(Locator.text(message)));
         assert.equal(play.root.all(rows).length, kept);

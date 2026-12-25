@@ -1,4 +1,5 @@
 import { DateTime, Effect, Layer, Stream } from "effect";
+import { Reactivity } from "effect/reactivity";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -41,6 +42,7 @@ const showing = (
       RefreshLimits.toLayer(() => refresh),
       LiveProjects.toLayer(() => Stream.make(snapshot).pipe(Stream.concat(Stream.never))),
       LiveFleet.toLayer(() => Stream.never),
+      Reactivity.layer,
     ),
   );
 

@@ -7,6 +7,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { AgentIcon } from "#/ui/BrandIcon.ts";
@@ -27,8 +28,8 @@ class CountCollection extends Query.Service<CountCollection>()("SessionSettings/
   args: { owner: Schema.String },
   success: CollectedSessions,
   error: ClientError,
-  staleTime: "10 seconds",
-  refetchInterval: "10 seconds",
+  ...pushed,
+  reactivityKeys: () => ["sessions"],
   idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(

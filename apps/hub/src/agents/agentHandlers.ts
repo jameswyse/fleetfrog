@@ -7,6 +7,7 @@ import { ActionDispatcher } from "../actions/actionDispatcher.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
 import { CheckoutStore } from "../catalogue/checkoutStore.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { HistoryIngest } from "../history/historyIngest.ts";
 import { recordLimits } from "../limits/machineLimits.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
@@ -30,6 +31,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
     const updates = yield* AgentUpdates;
+    const notices = yield* ChangeNotices;
     const liveUsage = yield* LiveUsage;
 
     return {
@@ -80,7 +82,13 @@ export const AgentHandlers = AgentRpcs.toLayer(
         }).pipe(rpcStorage),
       ReportSessions: ({ counts }) =>
         CurrentMachine.use(({ id }) =>
-          machines.recordCollectionCounts({ machineId: id, counts }),
+          machines
+            .recordCollectionCounts({ machineId: id, counts })
+            .pipe(
+              Effect.flatMap(({ changedFor }) =>
+                changedFor ? notices.publish(changedFor, ["sessions"]) : Effect.void,
+              ),
+            ),
         ).pipe(rpcStorage),
       ReportLimits: ({ homes }) =>
         Effect.gen(function* () {
@@ -88,6 +96,7 @@ export const AgentHandlers = AgentRpcs.toLayer(
 
           return yield* recordLimits({ machine: id, homes, online: yield* sessions.online });
         }).pipe(
+          Effect.provideService(ChangeNotices, notices),
           Effect.provideService(SqlClient.SqlClient, sql),
           Effect.provideService(AuthSettingsStore, auth),
           rpcStorage,
