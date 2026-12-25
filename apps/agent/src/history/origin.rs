@@ -76,6 +76,9 @@ pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
             forked_from: None,
         });
     }
+    if file.key.tool == HistoryTool::Antigravity {
+        return super::antigravity::origin(file);
+    }
     if file.key.tool == HistoryTool::KimiCode {
         return Ok(super::kimi::origin(file));
     }

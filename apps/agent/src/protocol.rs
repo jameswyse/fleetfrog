@@ -1087,6 +1087,7 @@ pub enum HistoryTool {
     Pi,
     Opencode,
     KimiCode,
+    Antigravity,
 }
 
 impl HistoryTool {
@@ -1098,6 +1099,7 @@ impl HistoryTool {
         Self::Pi,
         Self::Opencode,
         Self::KimiCode,
+        Self::Antigravity,
     ];
 }
 
@@ -1172,7 +1174,7 @@ pub enum HistoryPositions {
 }
 
 #[cfg_attr(test, derive(Deserialize))]
-#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq, Default)]
 #[serde(rename_all = "camelCase")]
 pub struct HistoryOrigin {
     pub folder: Option<String>,

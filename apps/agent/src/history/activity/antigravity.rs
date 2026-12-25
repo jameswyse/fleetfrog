@@ -1,0 +1,256 @@
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::LazyLock;
+
+use regex::Regex;
+use serde::{Deserialize, Serialize};
+use serde_json::Value;
+
+use super::super::antigravity::{CHECKPOINT, ERROR, REPLY, USER_INPUT, is_result, recorded_at};
+use super::{Emitted, Fact, Files, Outcome, Turn, Unread, changed_lines, line_count, shortened};
+use crate::config::is_uuid;
+use crate::time::Utc;
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Call {
+    event: u64,
+    at: Option<Utc>,
+    file: Option<ChangedFile>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct ChangedFile {
+    path: String,
+    written: u64,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+struct Ended {
+    step: u64,
+    at: Option<Utc>,
+    outcome: Option<Outcome>,
+    code: Option<i64>,
+    diff: Option<(u64, u64)>,
+    subagents: Vec<String>,
+}
+
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub(in super::super) struct Reader {
+    unread: Unread,
+    turn: Option<Turn>,
+    working: bool,
+    calls: BTreeMap<String, Call>,
+    early: Vec<Ended>,
+}
+
+fn failure_code(row: &Value) -> Option<i64> {
+    let status = row["content"]
+        .as_str()
+        .filter(|_| row["type"] == "RUN_COMMAND")?
+        .lines()
+        .map(str::trim)
+        .find(|line| line.starts_with("The command "))?;
+
+    status
+        .strip_prefix("The command failed with exit code: ")?
+        .trim_end_matches('.')
+        .parse()
+        .ok()
+}
+
+fn diff(content: &str) -> Option<(u64, u64)> {
+    let mut blocks = content.split("[diff_block_start]").skip(1).peekable();
+
+    blocks.peek()?;
+    Some(blocks.fold((0, 0), |(added, removed), block| {
+        let block = block.split("[diff_block_end]").next().unwrap_or_default();
+        let (more, fewer) = changed_lines(block.lines());
+
+        (added + more, removed + fewer)
+    }))
+}
+
+fn started_conversations(content: &str) -> Vec<String> {
+    static CONVERSATION: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r#""conversationId"\s*:\s*"([0-9A-Fa-f-]{36})""#).unwrap());
+    let found: BTreeSet<String> = CONVERSATION
+        .captures_iter(content)
+        .map(|found| found[1].to_ascii_lowercase())
+        .filter(|id| is_uuid(id))
+        .collect();
+
+    found.into_iter().collect()
+}
+
+impl Ended {
+    fn read(row: &Value, step: u64) -> Self {
+        let content = row["content"].as_str().unwrap_or_default();
+        let code = failure_code(row);
+        let outcome = match row["status"].as_str() {
+            Some("RUNNING") => None,
+            Some("CANCELED" | "INTERRUPTED") => Some(Outcome::Cancelled),
+            Some("ERROR" | "INVALID") => Some(Outcome::Failed),
+            _ if code.is_some() => Some(Outcome::Failed),
+            _ => Some(Outcome::Ok),
+        };
+
+        Self {
+            step,
+            at: recorded_at(row),
+            outcome,
+            code,
+            diff: diff(content),
+            subagents: if row["type"] == "INVOKE_SUBAGENT" {
+                started_conversations(content)
+            } else {
+                Vec::new()
+            },
+        }
+    }
+}
+
+impl Reader {
+    pub(super) fn visit(&mut self, row: &Value, emitted: &Emitted, facts: &mut Vec<Value>) {
+        let at = recorded_at(row);
+        let (Some(step), Some(kind)) = (row["step_index"].as_u64(), row["type"].as_str()) else {
+            self.unread.notice(&[&row["type"]], None, at, facts);
+            return;
+        };
+
+        match kind {
+            USER_INPUT => {
+                if self.working
+                    && let Some(unfinished) = &self.turn
+                {
+                    facts.push(unfinished.fact().into_value());
+                }
+                self.turn = Some(Turn {
+                    id: step.to_string(),
+                    event: emitted.user,
+                    at,
+                });
+                self.working = true;
+                self.calls.clear();
+            }
+            REPLY => self.reply(row, step, at, emitted, facts),
+            CHECKPOINT => facts.push(
+                Fact::new("compaction", &step.to_string(), at)
+                    .with("event", emitted.user)
+                    .with("turn", self.turn_id())
+                    .into_value(),
+            ),
+            ERROR => self.end_turn("failed", at, row["error"].as_str(), facts),
+            _ if is_result(row) => {
+                let ended = Ended::read(row, step);
+
+                match emitted.results.first() {
+                    Some(call) => self.finish_call(call, ended, facts),
+                    None => self.early.push(ended),
+                }
+            }
+            _ => (),
+        }
+    }
+
+    fn turn_id(&self) -> Option<&str> {
+        self.turn.as_ref().map(|turn| turn.id.as_str())
+    }
+
+    fn end_turn(
+        &mut self,
+        outcome: &str,
+        at: Option<Utc>,
+        error: Option<&str>,
+        facts: &mut Vec<Value>,
+    ) {
+        self.working = false;
+        if let Some(turn) = &self.turn {
+            facts.push(
+                turn.fact()
+                    .time("until", at)
+                    .with("outcome", outcome)
+                    .with("error", error.map(shortened))
+                    .into_value(),
+            );
+        }
+    }
+
+    fn reply(
+        &mut self,
+        row: &Value,
+        step: u64,
+        at: Option<Utc>,
+        emitted: &Emitted,
+        facts: &mut Vec<Value>,
+    ) {
+        let made = row["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
+
+        for call in &emitted.calls {
+            let arguments = call
+                .id
+                .rsplit_once(':')
+                .and_then(|(_, place)| made.get(place.parse::<usize>().ok()?))
+                .map_or(&Value::Null, |call| &call["args"]);
+            let written = arguments["CodeContent"].as_str().map_or(0, line_count);
+            let file = arguments["TargetFile"].as_str().map(|path| ChangedFile {
+                path: path.to_owned(),
+                written,
+            });
+
+            self.calls.insert(
+                call.id.clone(),
+                Call {
+                    event: call.event,
+                    at,
+                    file,
+                },
+            );
+        }
+
+        self.early.retain(|ended| ended.step > step);
+        self.early.sort_by_key(|ended| ended.step);
+        for (call, ended) in emitted.results.iter().zip(std::mem::take(&mut self.early)) {
+            self.finish_call(call, ended, facts);
+        }
+
+        match row["status"].as_str() {
+            Some("ERROR") => self.end_turn("failed", at, row["error"].as_str(), facts),
+            Some("CANCELED" | "INTERRUPTED") => self.end_turn("interrupted", at, None, facts),
+            _ if made.is_empty() => self.end_turn("finished", at, None, facts),
+            _ => self.working = true,
+        }
+    }
+
+    fn finish_call(&mut self, id: &str, ended: Ended, facts: &mut Vec<Value>) {
+        let Some(call) = self.calls.remove(id) else {
+            return;
+        };
+        let mut files = Files::default();
+
+        if let Some(file) = call.file.filter(|_| ended.outcome == Some(Outcome::Ok)) {
+            let (added, removed) = ended.diff.unwrap_or((file.written, 0));
+
+            files.add(&file.path, added, removed);
+        }
+
+        for subagent in &ended.subagents {
+            facts.push(
+                Fact::new("subagent", subagent, ended.at)
+                    .with("event", call.event)
+                    .with("turn", self.turn_id())
+                    .with("call", id)
+                    .into_value(),
+            );
+        }
+        facts.push(
+            Fact::new("tool", id, call.at)
+                .with("event", call.event)
+                .time("until", ended.outcome.and(ended.at))
+                .with("turn", self.turn_id())
+                .with("outcome", ended.outcome.map(Outcome::name))
+                .exit_code(ended.code)
+                .flag("background", ended.outcome.is_none())
+                .with("files", files.into_option())
+                .into_value(),
+        );
+    }
+}
