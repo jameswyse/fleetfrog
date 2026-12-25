@@ -325,7 +325,8 @@ test(
   "what only an earlier copy holds is found once and named in the latest",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, database, newer, older, latest } = yield* interrupted;
+      const hub = yield* interrupted;
+      const { reader, database, project, otherProject, newer, older, latest } = hub;
       const { client } = reader;
       const search = { text: "heron nest" };
       const only = { session: newer.id, ordinal: 9 };
@@ -360,6 +361,18 @@ test(
       assert.match(yield* client("SessionCounts", search), [{ sessions: 1 }]);
       assert.match((yield* client("Sessions", { ...search, saidBy: "person" })).sessions, [
         { session: newer.id, match: { ordinal: 9 } },
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set assigned_project=${otherProject} where session=${latest.id}`,
+      ).pipe(Effect.provide(database));
+
+      assert.match((yield* client("Sessions", { ...search, projects: [project] })).sessions, [
+        { session: newer.id, match: { ordinal: 9 } },
+      ]);
+      assert.match((yield* client("Sessions", { ...search, projects: [otherProject] })).sessions, [
+        { session: latest.id },
       ]);
     }),
   ),

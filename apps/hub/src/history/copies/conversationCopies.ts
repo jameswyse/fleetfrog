@@ -61,7 +61,11 @@ export function inNoLaterCopy(sql: Sql, reader: HistoryReader) {
   )`;
 }
 
-export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string, said: Said) {
+export function noLaterCopyMatches(
+  sql: Sql,
+  reader: HistoryReader,
+  { text, said, latestListed }: { text: string; said: Said; latestListed: Statement.Fragment },
+) {
   const matches = sql`${containsText(sql, text, "f")} and ${said.events("f")}`;
 
   return sql`not exists(
@@ -77,7 +81,7 @@ export function noLaterCopyMatches(sql: Sql, reader: HistoryReader, text: string
       said.titles
         ? sql`and not exists(
             select 1 from retained_history_sessions latest
-            where latest.owner=s.owner and latest.session=s.copy_of
+            where latest.session=s.copy_of and ${latestListed}
               and ${hasPhrase(sql, sql`latest.title`, text)}
           )`
         : sql``
