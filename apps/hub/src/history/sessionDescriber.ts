@@ -190,7 +190,7 @@ const describeSome = Effect.fnUntraced(function* (owner: UserId) {
                 {
                   thread,
                   calls: naming.map(({ call }) => call),
-                  named: Math.max(...naming.map(({ ordinal }) => ordinal)),
+                  named: naming.reduce((latest, { ordinal }) => Math.max(latest, ordinal), 0),
                   retitled: read > 0 && naming.some((fact) => fact.title !== null),
                 },
               ],
