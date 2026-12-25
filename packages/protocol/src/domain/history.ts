@@ -401,6 +401,16 @@ export const EventMoves = Schema.Array(
 );
 export type EventMoves = typeof EventMoves.Type;
 
+export const PromptSender = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("agent"),
+    app: Schema.String,
+    session: Schema.NullOr(Schema.Struct({ session: SessionId, title, tool: HistoryTool })),
+  }),
+  Schema.Struct({ kind: Schema.Literal("app"), app: Schema.String }),
+]);
+export type PromptSender = typeof PromptSender.Type;
+
 export const SessionOutline = Schema.Struct({
   session: Schema.Struct({
     ...SessionPage.fields.session.fields,
@@ -412,7 +422,13 @@ export const SessionOutline = Schema.Struct({
   tokens: Schema.NullOr(Schema.Struct({ known: Count, complete: Schema.Boolean })),
   cost: Schema.NullOr(SessionCost),
   prompts: Schema.Array(
-    Schema.Struct({ ordinal, at: common.at, fromAgent: Schema.Boolean, text: Schema.String }),
+    Schema.Struct({
+      ordinal,
+      at: common.at,
+      fromAgent: Schema.Boolean,
+      sender: Schema.optionalKey(PromptSender),
+      text: Schema.String,
+    }),
   ),
   started: Schema.Array(
     Schema.Struct({

@@ -15,6 +15,7 @@ import { Count } from "@fleetfrog/protocol/domain/count";
 import { toggled } from "../../overview/overviewMenus.ts";
 import { revealCurrent } from "../../overview/OverviewSidebar.ts";
 import { openedFrom } from "../../projects/openedFrom.ts";
+import { senderName } from "../promptSender.ts";
 import { dayName } from "../sessionDates.ts";
 import { ReadOutline, ReadPromptTotals, Today } from "../sessionQueries.ts";
 import { instant } from "../sessionsView.ts";
@@ -274,7 +275,9 @@ export const PromptsSidebar = Html.component({
                 )
                 .children(number === null ? "" : whole.format(number)),
               h.span.class("min-w-0 flex-1").children(
-                fromAgent && h.span.class("sr-only").children("From an agent: "),
+                fromAgent &&
+                  outline !== null &&
+                  h.span.class("sr-only").children(`${senderName(prompt, outline.session.tool)}: `),
                 h.span
                   .attr("dir", "auto")
                   .class("line-clamp-2" + (fromAgent ? " text-ink-muted" : ""))

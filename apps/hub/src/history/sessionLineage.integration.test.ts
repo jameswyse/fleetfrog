@@ -162,6 +162,46 @@ test(
 );
 
 test(
+  "a prompt sent from a thread names the session that ran there at the time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [earlier, later] = yield* record([
+        inThread("orchard", 0, 10),
+        inThread("orchard", 20, 40),
+      ]);
+
+      const [told] = yield* record([
+        {
+          at: time(5),
+          events: [15, 30].map((minute) => ({
+            ...prompt(sentFromThread("orchard", "Drain the pond")),
+            at: time(minute),
+          })),
+        },
+      ]);
+
+      const { prompts } = yield* client("Outline", { session: told });
+
+      assert(earlier && later);
+
+      assert.match(
+        prompts,
+        [earlier, later].map((session) => ({
+          sender: {
+            kind: "agent" as const,
+            app: "T3 Code",
+            session: { session, title: "Plan the orchard", tool: "codex" as const },
+          },
+        })),
+      );
+    }),
+  ),
+);
+
+test(
   "an outline places each session beneath the prompt that started it, and says which prompts agents sent",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -197,10 +237,23 @@ test(
 
       assert.match(outline.prompts, [
         { ordinal: 1, at: time(0), fromAgent: false, text: "Plan the orchard" },
-        { ordinal: 5, at: time(15), fromAgent: true, text: "The pond is drained" },
-        { ordinal: 6, at: time(16), fromAgent: true },
-        { ordinal: 7, at: time(30), fromAgent: false, text: "Check the gate" },
+        {
+          ordinal: 5,
+          at: time(15),
+          fromAgent: true,
+          sender: { kind: "agent", app: "T3 Code", session: null },
+          text: "The pond is drained",
+        },
+        { ordinal: 6, at: time(16), fromAgent: true, sender: { kind: "app", app: "T3 Code" } },
+        {
+          ordinal: 7,
+          at: time(30),
+          fromAgent: false,
+          sender: { kind: "app", app: "T3 Code" },
+          text: "Check the gate",
+        },
       ]);
+      assert.equal(outline.prompts[0]?.sender, undefined);
 
       assert.match(outline.started, [
         { session: first, title: "Drain the pond", prompt: 1 },

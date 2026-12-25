@@ -14,12 +14,14 @@ import {
   orchard,
   pumpCopy,
   pumpSession,
+  stockSession,
   studioPicture,
   valveSession,
 } from "./testSessions.ts";
 
 const link = (name: string | RegExp) => HtmlLocator.role("link", { name });
 const button = (name: string | RegExp) => HtmlLocator.role("button", { name });
+const heading = (name: string) => HtmlLocator.role("heading", { name });
 const searchBox = HtmlLocator.role("searchbox", { name: "Search messages and tools" });
 const readerSearch = HtmlLocator.role("searchbox", { name: "Search this session" });
 const list = AppRoute.Sessions();
@@ -1347,6 +1349,50 @@ test(
       yield* play
         .expect(Locator.text("Started by another agent. FleetFrog can’t tell which session."))
         .toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a prompt another session sent names its agent and links to that session",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(reader(500), (hub) => hub.sendFrom(stockSession));
+      yield* play.expect(heading("From Claude Code")).toExist();
+
+      assert.equal(
+        play.root.get(link(/^Check the stock$/)).attrs?.href,
+        `/sessions/${stockSession}`,
+      );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a prompt from the session that started this one is named without a second link to it",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(
+        AppRoute.Session({ params: { session: valveSession }, search: { at: 500 } }),
+        (hub) => hub.sendFrom(pumpSession),
+      );
+
+      yield* play.expect(heading("From Codex")).toExist();
+      yield* play.expect(link(/^Started by Which pump suits the orchard\?$/)).toExist();
+      assert.equal(play.root.all(link(/^Which pump suits the orchard\?$/)).length, 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a note an agent wrote between its steps can be copied, as its last reply can",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(reader(4));
+      yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
+      yield* play.expect(Locator.text("It lifts 40 m.")).toExist();
+      assert.equal(play.root.all(button("Copy note")).length, 1);
+      assert.equal(play.root.all(button("Copy reply")).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

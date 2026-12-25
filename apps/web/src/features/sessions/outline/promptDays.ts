@@ -6,13 +6,14 @@ import type { DateTime } from "effect";
 
 import type { PromptTotals, SessionOutline } from "@fleetfrog/protocol/domain/history";
 
+import type { SentPrompt } from "../promptSender.ts";
+
 export type StartedSession = SessionOutline["started"][number];
 
-export interface ListedPrompt {
+export interface ListedPrompt extends SentPrompt {
   readonly ordinal: number;
   readonly number: number | null;
   readonly at: string | null;
-  readonly fromAgent: boolean;
   readonly text: string;
   readonly started: ReadonlyArray<StartedSession>;
 }
