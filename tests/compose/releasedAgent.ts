@@ -1,43 +1,38 @@
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import path from "node:path";
+import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
-import { compareVersions } from "../../packages/protocol/src/domain/agentUpdate.ts";
+const changelog = new URL("../../apps/agent/CHANGELOG.md", import.meta.url);
+const installer = fileURLToPath(new URL("../../scripts/release/install.sh", import.meta.url));
 
-const operatingSystem = process.platform === "darwin" ? "macos" : "linux";
-const processor = process.arch === "arm64" ? "aarch64" : "x86_64";
-
-const releaseFile = (version: string, name: string) =>
-  `https://github.com/jameswyse/fleetfrog/releases/download/v${version}/${name}`;
-
-export function releaseBefore(version: string) {
-  const changelog = readFileSync(new URL("../../apps/agent/CHANGELOG.md", import.meta.url), "utf8");
-
-  const releases = Array.from(
-    changelog.matchAll(/^## (\d+\.\d+\.\d+)$/gmu),
-    ([, release = ""]) => release,
+async function isReleased(version: string) {
+  const { status } = await fetch(
+    `https://github.com/jameswyse/fleetfrog/releases/download/v${version}/SHA256SUMS`,
+    { method: "HEAD" },
   );
 
-  const earlier = releases.find((release) => compareVersions(release, version) < 0);
-
-  assert(earlier !== undefined, `The agent's changelog lists nothing before ${version}`);
-
-  return earlier;
-}
-
-export async function isReleased(version: string) {
-  const { status } = await fetch(releaseFile(version, "SHA256SUMS"), { method: "HEAD" });
   assert(status === 200 || status === 404, `GitHub answered ${status} for FleetFrog ${version}`);
 
   return status === 200;
 }
 
-export async function installReleasedAgent(version: string, executable: string) {
-  const response = await fetch(releaseFile(version, `fleetfrog-${operatingSystem}-${processor}`));
-  assert(response.ok, `GitHub answered ${response.status} for the ${version} agent`);
+export async function lastTwoReleases() {
+  const versions = Array.from(
+    readFileSync(changelog, "utf8").matchAll(/^## (\d+\.\d+\.\d+)$/gmu),
+    ([, version = ""]) => version,
+  );
 
-  const binary = await response.bytes();
-  mkdirSync(path.dirname(executable), { recursive: true });
-  rmSync(executable, { force: true });
-  writeFileSync(executable, binary, { mode: 0o755 });
+  const [newest = ""] = versions;
+  const [latest, previous] = (await isReleased(newest)) ? versions : versions.slice(1);
+  assert(latest !== undefined && previous !== undefined, "The changelog needs two releases");
+
+  return { latest, previous };
+}
+
+export function installReleasedAgent(version: string, directory: string) {
+  execFileSync("sh", [installer], {
+    env: { ...process.env, FLEETFROG_VERSION: version, FLEETFROG_INSTALL_DIR: directory },
+    stdio: ["ignore", "ignore", "inherit"],
+  });
 }

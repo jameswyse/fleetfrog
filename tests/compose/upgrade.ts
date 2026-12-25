@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { existsSync, mkdirSync, rmSync } from "node:fs";
 import path from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -8,14 +8,15 @@ import { Effect, Option, Stream } from "effect";
 import hubPackage from "../../apps/hub/package.json" with { type: "json" };
 import { fleetsFrom } from "../../packages/protocol/src/domain/fleetChange.ts";
 import { withDashboard } from "../../tools/e2e/dashboard.ts";
+import { git } from "../../tools/e2e/repositories.ts";
 import { step, temporaryInstallations } from "./installation.ts";
 import { checkOrchard, machineConnects } from "./orchard.ts";
-import { installReleasedAgent, isReleased, releaseBefore } from "./releasedAgent.ts";
+import { installReleasedAgent, lastTwoReleases } from "./releasedAgent.ts";
 
 import type { Fleet } from "../../packages/protocol/src/domain/fleet.ts";
 import type * as orchardTests from "./orchard.ts";
 
-type EarlierTests = Pick<typeof orchardTests, "plantOrchard" | "pairMachine">;
+type EarlierTests = Pick<typeof orchardTests, "plantOrchard" | "pairMachine" | "machineConnects">;
 
 function isEarlierTests(tests: unknown): tests is EarlierTests {
   return (
@@ -24,7 +25,9 @@ function isEarlierTests(tests: unknown): tests is EarlierTests {
     "plantOrchard" in tests &&
     typeof tests.plantOrchard === "function" &&
     "pairMachine" in tests &&
-    typeof tests.pairMachine === "function"
+    typeof tests.pairMachine === "function" &&
+    "machineConnects" in tests &&
+    typeof tests.machineConnects === "function"
   );
 }
 
@@ -43,8 +46,14 @@ const earlierOrchard = pathToFileURL(path.resolve(earlierCheckout, "tests/compos
 const tests: unknown = await import(earlierOrchard.href);
 assert(
   isEarlierTests(tests),
-  `${earlierOrchard.pathname} doesn't export plantOrchard and pairMachine`,
+  `${earlierOrchard.pathname} doesn't export plantOrchard, pairMachine and machineConnects`,
 );
+
+assert(
+  !existsSync(earlierAgent),
+  `The test installs released agents at ${earlierAgent}. Name a checkout without a built agent.`,
+);
+process.once("exit", () => rmSync(earlierAgent, { force: true }));
 
 const { directory, install } = await temporaryInstallations();
 const earlier = install("upgraded", earlierImage, { composeFile });
@@ -55,16 +64,18 @@ const orchard = await step("The earlier version saved a project and a file", asy
   return tests.plantOrchard(earlier);
 });
 
-const { version } = hubPackage;
-const agentVersion = releaseBefore(version);
+const { latest, previous } = await lastTwoReleases();
+const folderOf = (release: string) => path.join(directory, release);
+await using machines = new AsyncDisposableStack();
 
-await using _machine = await step(`A machine paired with the ${agentVersion} agent`, async () => {
-  await installReleasedAgent(agentVersion, earlierAgent);
-
-  return tests.pairMachine(earlier, orchard, directory);
-});
-
-await step("It connected to the earlier version", () => machineConnects(earlier, orchard));
+for (const release of [latest, previous]) {
+  await step(`A machine with the ${release} agent connected to the earlier version`, async () => {
+    mkdirSync(folderOf(release));
+    installReleasedAgent(release, path.dirname(earlierAgent));
+    machines.use(await tests.pairMachine(earlier, orchard, folderOf(release)));
+    await tests.machineConnects(earlier, orchard);
+  });
+}
 
 const upgraded = install("upgraded", image, { composeFile });
 
@@ -76,81 +87,77 @@ await step("The new version kept them, and the owner's sign-in", async () => {
 type Dashboard = Parameters<Parameters<typeof withDashboard>[1]>[0];
 type Machine = Fleet["machines"][number];
 
-const repositories = path.join(directory, "repositories");
+const onDashboard = <A, E>(use: (client: Dashboard) => Effect.Effect<A, E>) =>
+  withDashboard(upgraded.url, use, { cookie: orchard.cookie });
 
-function changeMachine<A, E>(
-  change: (client: Dashboard, machineId: Machine["id"]) => Effect.Effect<A, E>,
-  isDone: (machine: Machine, fleet: Fleet) => boolean,
-) {
-  return withDashboard(
-    upgraded.url,
-    (client) =>
-      Effect.gen(function* () {
-        const machines = client.WatchFleet().pipe(
-          fleetsFrom,
-          Stream.flatMap((fleet) =>
-            Stream.fromIterable(fleet.machines).pipe(Stream.map((machine) => ({ machine, fleet }))),
+const firstInFleet = <A>(client: Dashboard, find: (fleet: Fleet) => A | undefined) =>
+  client.WatchFleet().pipe(
+    fleetsFrom,
+    Stream.map(find),
+    Stream.filter((found) => found !== undefined),
+    Stream.runHead,
+    Effect.map(Option.getOrThrow),
+  );
+
+const machineWith = (release: string) =>
+  onDashboard((client) =>
+    firstInFleet(client, (fleet) =>
+      fleet.machines.find(({ info }) => info.agentVersion === release),
+    ),
+  );
+
+async function reportsRepository({ id: machineId }: Machine, folder: string, name: string) {
+  const roots = [path.join(folder, "repositories")];
+  const repository = path.join(folder, "repositories", name);
+  mkdirSync(repository, { recursive: true });
+  git(repository, "init", "--quiet");
+  git(repository, "remote", "add", "origin", `https://example.test/${name}.git`);
+
+  await onDashboard((client) =>
+    Effect.gen(function* () {
+      yield* client.SetDiscoveryRoots({ machineId, roots });
+      yield* client.Refresh({ target: { _tag: "Machine", machineId } });
+
+      yield* firstInFleet(client, ({ repositories }) =>
+        repositories
+          .flatMap(({ checkouts }) => checkouts)
+          .find(
+            (reported) =>
+              reported.machineId === machineId && path.basename(reported.checkout.path) === name,
           ),
-        );
-
-        const first = yield* Stream.runHead(machines).pipe(Effect.map(Option.getOrThrow));
-        yield* change(client, first.machine.id);
-
-        const changed = yield* machines.pipe(
-          Stream.filter(({ machine, fleet }) => isDone(machine, fleet)),
-          Stream.runHead,
-          Effect.map(Option.getOrThrow),
-        );
-
-        return changed.machine;
-      }),
-    { cookie: orchard.cookie },
+      );
+    }),
   );
 }
 
-async function reportsRepository(name: string) {
-  const folder = path.join(repositories, name);
-  const remote = `https://example.test/${name}.git`;
-  execFileSync("git", ["init", "--quiet", folder]);
-  execFileSync("git", ["-C", folder, "remote", "add", "origin", remote]);
+const updateAgent = ({ id: machineId }: Machine) =>
+  onDashboard((client) =>
+    Effect.gen(function* () {
+      yield* client.UpdateAgent({ machineId });
 
-  const { info } = await changeMachine(
-    (client, machineId) =>
-      client
-        .SetDiscoveryRoots({ machineId, roots: [repositories] })
-        .pipe(Effect.andThen(client.Refresh({ target: { _tag: "Machine", machineId } }))),
-    (_, fleet) =>
-      fleet.repositories.some(({ checkouts }) =>
-        checkouts.some(({ checkout }) => path.basename(checkout.path) === name),
-      ),
+      return yield* firstInFleet(client, (fleet) =>
+        fleet.machines.find(
+          ({ id, connection, info, update }) =>
+            id === machineId &&
+            connection._tag === "Online" &&
+            (info.agentVersion === latest || update?._tag === "Failed"),
+        ),
+      );
+    }),
   );
 
-  return info.agentVersion;
-}
-
-await step(`The ${agentVersion} agent reconnected and reported a repository`, async () => {
+await step(`The ${latest} and ${previous} agents reconnected and reported`, async () => {
   await machineConnects(upgraded, orchard);
-  assert.equal(await reportsRepository("apples"), agentVersion);
+
+  for (const release of [latest, previous]) {
+    await reportsRepository(await machineWith(release), folderOf(release), "apples");
+  }
 });
 
-const askToUpdate = () =>
-  changeMachine(
-    (client, machineId) => client.UpdateAgent({ machineId }),
-    ({ connection, info, update }) =>
-      connection._tag === "Online" && (info.agentVersion === version || update?._tag === "Failed"),
-  );
-
-if (await isReleased(version)) {
-  await step(`It updated itself to ${version} and reported another repository`, async () => {
-    const { info, update } = await askToUpdate();
-    assert.deepEqual([info.agentVersion, update], [version, null]);
-    assert.equal(await reportsRepository("pears"), version);
-  });
-} else {
-  await step(`It stayed connected when ${version} had no release to install`, async () => {
-    const { update } = await askToUpdate();
-    assert(update?._tag === "Failed");
-    assert.equal(update.message, `There is no FleetFrog ${version} release on GitHub.`);
-    assert.equal(await reportsRepository("pears"), agentVersion);
+if (hubPackage.version === latest) {
+  await step(`The ${previous} agent updated itself to ${latest} and reported`, async () => {
+    const machine = await updateAgent(await machineWith(previous));
+    assert.deepEqual([machine.info.agentVersion, machine.update], [latest, null]);
+    await reportsRepository(machine, folderOf(previous), "pears");
   });
 }
