@@ -84,7 +84,7 @@ export class WriteRejected<const Reason> extends Data.TaggedError("WriteRejected
   }
 }
 
-type WriteError = DashboardError | WriteRejected<unknown>;
+type WriteError = DashboardError | HubRequestFailed | WriteRejected<unknown>;
 
 export function requestError<E extends WriteError>(cause: Cause.Cause<E>) {
   const error = Cause.findError(cause);
@@ -95,7 +95,7 @@ export function requestError<E extends WriteError>(cause: Cause.Cause<E>) {
 
   const failure = error.success;
 
-  if (Predicate.isTagged(failure, "WriteRejected")) {
+  if (Predicate.isTagged(failure, "WriteRejected") || failure instanceof HubRequestFailed) {
     return failure;
   }
 
@@ -104,7 +104,7 @@ export function requestError<E extends WriteError>(cause: Cause.Cause<E>) {
     : new HubRequestFailed({ message: describeCause(Cause.fail<DashboardError>(failure)) });
 }
 
-function describeProblem(
+export function writeProblem(
   error: HubRequestError | { readonly _tag: "WriteRejected" },
 ): WriteProblem {
   switch (error._tag) {
@@ -151,7 +151,7 @@ export const makeHubClient = Effect.fnUntraced(function* (
   ) {
     const client = yield* connected;
 
-    return yield* runWrite(scope, run(client, call), describeProblem, options);
+    return yield* runWrite(scope, run(client, call), writeProblem, options);
   });
 
   const intervalLocks = yield* Effect.all(

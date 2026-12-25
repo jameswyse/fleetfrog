@@ -488,7 +488,10 @@ test(
   ),
 );
 
-for (const action of ["Fetch 1 repository", "Move up"]) {
+for (const [action, title] of [
+  ["Fetch 1 repository", "Couldn't fetch"],
+  ["Move up", "Couldn't move Tools"],
+] as const) {
   test(
     `"${action}" failing is reported to someone who has closed the menu`,
     testEffect(() =>
@@ -505,8 +508,8 @@ for (const action of ["Fetch 1 repository", "Move up"]) {
         yield* play.click(HtmlLocator.role("button", { name: action }));
         yield* play.click(trigger);
         yield* Deferred.fail(decision, new HubRequestFailed({ message: "Check your connection" }));
-        yield* play.expect(noticeSaying("Check your connection")).toExist();
-        assert(play.root.query(noticeSaying("Check your connection")));
+        yield* play.expect(noticeSaying(title)).toExist();
+        assert(play.root.query(noticeSaying(title)));
       }),
     ),
   );

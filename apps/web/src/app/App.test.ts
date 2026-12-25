@@ -14,6 +14,7 @@ import {
   machine,
   repository,
 } from "#/features/actions/testActionTargets.ts";
+import { saveFolder } from "#/features/fleet/CreateFolder.ts";
 import { FileUpload } from "#/features/library/adding/FileUpload.ts";
 import { SaveText } from "#/features/library/editing/SaveText.ts";
 import { TaskTicks } from "#/features/library/editing/TaskTicks.ts";
@@ -49,6 +50,8 @@ import { App } from "./App.ts";
 import { AppRoute, routing } from "./routes.ts";
 
 import type { RpcMessage } from "effect/rpc";
+
+import type { FolderOutcome } from "@fleetfrog/protocol/domain/fleet";
 
 const open = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
@@ -495,16 +498,19 @@ for (const { who, actions, on, reported } of [
   );
 }
 
-const lateRequest = Effect.fnUntraced(function* (
-  exit: Exit.Exit<never, NothingToRun | StorageUnavailable>,
+type Writer = Pick<Hub["Service"], "startBatch" | "write">;
+
+const fetchAll = (hub: Writer) =>
+  hub.startBatch({ _tag: "Fetch", scope: { _tag: "All" } }, "fetch");
+
+const lateRequest = Effect.fnUntraced(function* <A, E>(
+  exit: Exit.Exit<FolderOutcome, NothingToRun | StorageUnavailable>,
+  request: (hub: Writer) => Effect.Effect<A, E>,
 ) {
   const app = yield* slowFetch({}, { batches: [] });
   yield* Queue.clear(app.requests);
 
-  const starting = yield* app.hub
-    .startBatch({ _tag: "Fetch", scope: { _tag: "All" } }, "fetch")
-    .pipe(Effect.forkChild);
-
+  const starting = yield* request(app.hub).pipe(Effect.forkChild);
   const { id } = yield* Queue.take(app.requests);
   yield* Fiber.interrupt(starting);
 
@@ -522,7 +528,11 @@ test(
   "a refusal that arrives after its page closes says what failed, why, and where",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, router, settle, answer } = yield* lateRequest(Exit.fail(new NothingToRun()));
+      const { play, router, settle, answer } = yield* lateRequest(
+        Exit.fail(new NothingToRun()),
+        fetchAll,
+      );
+
       const link = HtmlLocator.role("link", { name: "Open Repos" });
       yield* answer;
       yield* play.expect(refusedFetch).toHaveCount(1);
@@ -546,7 +556,7 @@ test(
   "a request that loses its answer after its page closes isn't reported as refused",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, answer } = yield* lateRequest(Exit.fail(new StorageUnavailable()));
+      const { play, answer } = yield* lateRequest(Exit.fail(new StorageUnavailable()), fetchAll);
       yield* answer;
       yield* play.expect(Locator.text("Couldn't confirm the request to fetch")).toExist();
       assert.equal(play.root.query(refusedFetch), undefined);
@@ -555,10 +565,33 @@ test(
 );
 
 test(
+  "a folder that the machine can't create after its page closes is reported with the reason",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, answer } = yield* lateRequest(
+        Exit.succeed({ _tag: "Failed", message: "The disk is read-only." }),
+        (hub) =>
+          saveFolder(hub, machine.id, () => Effect.void, { path: "~/Archive", attempt: 1 }).pipe(
+            Stream.runDrain,
+          ),
+      );
+
+      yield* answer;
+      yield* play.expect(Locator.text("Couldn't set up the folder")).toExist();
+      yield* play.expect(Locator.text("The disk is read-only.")).toExist();
+      assert(play.root.query(Locator.text("The disk is read-only.")));
+    }),
+  ),
+);
+
+test(
   "a late refusal isn't shown to the next person who signs in",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, session, settle, answer } = yield* lateRequest(Exit.fail(new NothingToRun()));
+      const { play, session, settle, answer } = yield* lateRequest(
+        Exit.fail(new NothingToRun()),
+        fetchAll,
+      );
 
       yield* SubscriptionRef.set(session, signedIn("admin", UserId.make(crypto.randomUUID())));
 

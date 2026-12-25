@@ -5,13 +5,14 @@ import { ToastProvider } from "effect/ui/kit";
 import { Settings2, ArrowUpRight, ChevronDown, UserRound, LogOut, Trash2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
+import { WriteProblem } from "#/rpc/lateFailures.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
 import { Avatar } from "#/ui/Avatar.ts";
 import { releaseNotes } from "#/ui/guideLink.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { notice } from "#/ui/notice.ts";
-import { saveFailure } from "#/ui/SaveState.ts";
+import { saveFailure, saveProblem } from "#/ui/SaveState.ts";
 import { ColorScheme } from "@fleetfrog/protocol/domain/preferences";
 import { User } from "@fleetfrog/protocol/domain/user";
 
@@ -24,7 +25,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedSignOut: {},
   FailedSignOut: {},
   SavedTheme: {},
-  FailedTheme: { error: Schema.String },
+  FailedTheme: { error: Schema.String, problem: WriteProblem },
 });
 
 const theme = notice("theme");
@@ -39,7 +40,11 @@ class SaveTheme extends Command.Service<SaveTheme>()("web/SaveTheme", {
       (s) => (change) =>
         s.change(change).pipe(
           Effect.match({
-            onFailure: (error) => Message.FailedTheme({ error: saveFailure(error).message }),
+            onFailure: (error) =>
+              Message.FailedTheme({
+                error: saveFailure(error).message,
+                problem: saveProblem(error),
+              }),
             onSuccess: () => Message.SavedTheme(),
           }),
         ),
@@ -83,14 +88,18 @@ export const UserMenu = Html.component({
     update: {
       ChangedMenu: ($, { open }) => $.evolve({ open }),
       SelectedTheme: ($, { colorScheme }) =>
-        $.evolve({ error: "" }).run(SaveTheme.make({ colorScheme })),
+        $.evolve({ error: "" })
+          .send(ToastProvider, theme.cleared)
+          .run(SaveTheme.make({ colorScheme })),
       RequestedSignOut: ($) =>
         $.model.signOut === "Pending"
           ? $.model
           : $.evolve({ signOut: "Pending" }).run(SignOut.make({})),
       FailedSignOut: ($) => $.evolve({ signOut: "Failed" }),
-      FailedTheme: ($, { error }) =>
-        $.model.open ? $.evolve({ error }) : $.send(ToastProvider, theme.failed(error)),
+      FailedTheme: ($, { error, problem }) =>
+        $.model.open
+          ? $.evolve({ error })
+          : $.send(ToastProvider, theme.unfinished("save your theme", problem)),
       SavedTheme: ($) => $.model,
     },
     view: (h, model) => {

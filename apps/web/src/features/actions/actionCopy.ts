@@ -65,12 +65,6 @@ export function describeBatch({ kind, scope }: Pick<ActionBatch, "kind" | "scope
   });
 }
 
-export function describeTask(request: BatchRequest) {
-  const { several } = batchPhrases[batchKind(request)];
-
-  return `${several.charAt(0).toLowerCase()}${several.slice(1)}`;
-}
-
 const tierNames = {
   git: "Git",
   cleanup: "cleanup",
@@ -317,6 +311,8 @@ const waitingVerbs = {
   Restore: "restore",
   Purge: "delete permanently",
 } satisfies Record<ActionKind, string>;
+
+export const describeTask = (request: BatchRequest) => waitingVerbs[batchKind(request)];
 
 export function describeActiveRunBriefly(run: ActionRun): string {
   const kind = run.request._tag;

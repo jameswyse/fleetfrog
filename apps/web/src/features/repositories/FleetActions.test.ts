@@ -527,7 +527,7 @@ for (const [action, item, exit] of [
     testEffect(() =>
       Effect.gen(function* () {
         const { hub, requests, write } = yield* testDashboard;
-        const refusal = noticeSaying(`Couldn't ${action}. `);
+        const refusal = noticeSaying(`Couldn't ${action}`);
 
         const play = yield* playWithToasts((h) =>
           FleetActions(h, { props: { fleet, machine, live: true } }),
@@ -540,7 +540,11 @@ for (const [action, item, exit] of [
         yield* play.expect(refusal).toBeAbsent();
         yield* write({ _tag: "Exit", clientId: 0, requestId, exit });
         yield* play.expect(refusal).toExist();
-        assert(play.root.query(refusal));
+
+        yield* play.click(onlineMachineTrigger);
+        yield* play.click(item);
+        yield* play.expect(refusal).toBeAbsent();
+        assert.equal(play.root.query(refusal), undefined);
       }),
     ),
   );

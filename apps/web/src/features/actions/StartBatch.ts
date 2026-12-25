@@ -41,11 +41,6 @@ export const batchResults = {
 
 export const actionStart = notice("action-start");
 
-export const failedToStart = (task: string, error: typeof BatchError.Type) =>
-  actionStart.failed(
-    error._tag === "HubRequestUnconfirmed" ? error.message : `Couldn't ${task}. ${error.message}`,
-  );
-
 const Result = UiSchema.TaggedEnum(batchResults);
 
 export function startBatch(request: BatchRequest) {

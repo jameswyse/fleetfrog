@@ -292,7 +292,11 @@ test(
   ),
 );
 
-for (const action of ["Fetch on every machine", "Tools"]) {
+for (const [action, title] of [
+  ["Fetch on every machine", "Couldn't confirm the request to fetch"],
+  ["Pin to top", "Couldn't confirm the request to pin shop"],
+  ["Tools", "Couldn't confirm the request to move shop"],
+] as const) {
   test(
     `"${action}" failing is reported to someone who has closed the menu`,
     testEffect(() =>
@@ -315,8 +319,8 @@ for (const action of ["Fetch on every machine", "Tools"]) {
         yield* play.click(HtmlLocator.role("button", { name: action }));
         yield* play.click(trigger);
         yield* Deferred.fail(decision, error);
-        yield* play.expect(noticeSaying(error.message)).toExist();
-        assert(play.root.query(noticeSaying(error.message)));
+        yield* play.expect(noticeSaying(title)).toExist();
+        assert(play.root.query(noticeSaying(title)));
       }),
     ),
   );

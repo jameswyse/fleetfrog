@@ -170,8 +170,8 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "Dark" }));
       yield* play.click(menu);
       yield* Deferred.fail(decision, new HubRequestFailed({ message: "Check your connection" }));
-      yield* play.expect(noticeSaying("Not saved. Check your connection")).toExist();
-      assert(play.root.query(noticeSaying("Not saved. Check your connection")));
+      yield* play.expect(noticeSaying("Couldn't save your theme")).toExist();
+      assert(play.root.query(noticeSaying("Couldn't save your theme")));
     }),
   ),
 );

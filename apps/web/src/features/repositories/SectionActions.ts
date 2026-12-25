@@ -13,6 +13,7 @@ import {
   Trash2,
 } from "lucide";
 
+import { writeProblem } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
@@ -24,8 +25,8 @@ import { RepositoryGroup, RepositoryLayout } from "@fleetfrog/protocol/domain/re
 
 import { canFetch, canPull } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
-import { batchResults, failedToStart, StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { EditGrid, layoutFailure } from "./gridLayout.ts";
+import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { EditGrid, LayoutError, layoutFailure, layoutProblem } from "./gridLayout.ts";
 import { GroupAction } from "./gridMessages.ts";
 import { batchDialog, BatchDialog, canCloneAny, repositoriesScope } from "./repositoryBatch.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
@@ -56,7 +57,7 @@ const Message = UiSchema.TaggedEnum({
   OpenedGroup: { dialog: GroupAction },
   ChoseMove: { side: MoveSide },
   MovedGroup: {},
-  FailedMove: { error: Schema.String },
+  FailedMove: { error: LayoutError },
 });
 
 const Model = Schema.Struct({
@@ -103,16 +104,19 @@ export const SectionActions = Html.component({
 
         return scope === null
           ? $.model
-          : $.evolve({ pending: true, error: null, moveError: null }).run(
-              startBatch({ _tag: "Fetch", scope }),
-            );
+          : $.evolve({ pending: true, error: null, moveError: null })
+              .send(ToastProvider, actionStart.cleared)
+              .run(startBatch({ _tag: "Fetch", scope }));
       },
       Started: ($) =>
         $.model.open ? $.evolve({ ...ready, open: false }).run(focusTrigger) : $.evolve(ready),
       FailedToConfirm: ($, { error }) =>
         $.model.open
           ? $.evolve({ pending: false, error })
-          : $.evolve({ pending: false }).send(ToastProvider, failedToStart("fetch", error)),
+          : $.evolve({ pending: false }).send(
+              ToastProvider,
+              actionStart.unfinished("fetch", writeProblem(error)),
+            ),
       ChoseMove: ($, { side }) => {
         const { group, layout } = $.props;
 
@@ -127,22 +131,27 @@ export const SectionActions = Html.component({
           return $.model;
         }
 
-        return $.evolve({ moveError: null, error: null }).run(
-          EditGrid.make({
-            edit: { _tag: "Place", groupId: group.id, side, targetId: target.id },
-          }).pipe(
-            Command.match({
-              onFailure: (error) => Message.FailedMove({ error: layoutFailure(error) }),
-              onSuccess: () => Message.MovedGroup(),
-            }),
-          ),
-        );
+        return $.evolve({ moveError: null, error: null })
+          .send(ToastProvider, groupMove.cleared)
+          .run(
+            EditGrid.make({
+              edit: { _tag: "Place", groupId: group.id, side, targetId: target.id },
+            }).pipe(
+              Command.match({
+                onFailure: (error) => Message.FailedMove({ error }),
+                onSuccess: () => Message.MovedGroup(),
+              }),
+            ),
+          );
       },
       MovedGroup: ($) => ($.model.open ? $.run(focusTrigger) : $.model),
       FailedMove: ($, { error }) =>
         $.model.open
-          ? $.evolve({ moveError: error })
-          : $.send(ToastProvider, groupMove.failed(error)),
+          ? $.evolve({ moveError: layoutFailure(error) })
+          : $.send(
+              ToastProvider,
+              groupMove.unfinished(`move ${$.props.title}`, layoutProblem(error)),
+            ),
     },
     view: (h, { open, dialog, chosen, pending, error, moveError }) => {
       const { fleet, group, title, repositories, live, layout } = h.props;

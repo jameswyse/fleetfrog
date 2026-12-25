@@ -1,13 +1,13 @@
 import { Effect, Schema, Ref, Result, Queue, Stream } from "effect";
 import { Command, UiSchema } from "effect/ui";
 
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
 import { save, saveFailure, SaveState } from "#/ui/SaveState.ts";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 import type { DashboardClient, DashboardError } from "#/rpc/dashboardClient.ts";
 import type { HubRequestError } from "#/rpc/Hub.ts";
-import type { FolderOutcome, Machine } from "@fleetfrog/protocol/domain/fleet";
+import type { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 export function canCreate(machine: Machine, tier: "git" | "cleanup") {
   const { connection } = machine;
@@ -24,7 +24,7 @@ export const Creation = UiSchema.TaggedEnum({
 export const FolderAttempt = Schema.Struct({ path: Schema.String, attempt: Schema.Int });
 export const FolderCreation = Schema.Struct({ ...FolderAttempt.fields, creation: Creation });
 
-function creationResult(result: Result.Result<FolderOutcome, HubRequestError>) {
+function creationResult(result: Result.Result<void, HubRequestError>) {
   if (Result.isFailure(result)) {
     const error = result.failure;
 
@@ -34,10 +34,19 @@ function creationResult(result: Result.Result<FolderOutcome, HubRequestError>) {
     });
   }
 
-  return result.success._tag === "Failed"
-    ? Creation.Failed({ message: "Couldn't create it. " + result.success.message })
-    : Creation.Created();
+  return Creation.Created();
 }
+
+const createFolder = (client: DashboardClient, machineId: MachineId, path: string) =>
+  client
+    .CreateRepositoryFolder({ machineId, path })
+    .pipe(
+      Effect.flatMap((outcome) =>
+        outcome._tag === "Failed"
+          ? Effect.fail(new HubRequestFailed({ message: outcome.message }))
+          : Effect.void,
+      ),
+    );
 
 const FolderProgress = UiSchema.TaggedEnum({
   FinishedSaving: { state: SaveState, creating: Schema.NullOr(FolderAttempt) },
@@ -45,7 +54,7 @@ const FolderProgress = UiSchema.TaggedEnum({
 });
 
 export function saveFolder(
-  hub: Hub["Service"],
+  hub: Pick<Hub["Service"], "write">,
   machineId: MachineId,
   request: (client: DashboardClient) => Effect.Effect<void, DashboardError>,
   create: typeof FolderAttempt.Type | null,
@@ -61,17 +70,19 @@ export function saveFolder(
       const creating = yield* Ref.make(false);
 
       const result = yield* hub
-        .write((client) =>
-          Effect.gen(function* () {
-            yield* request(client);
-            yield* Ref.set(creating, true);
-            yield* Queue.offer(
-              queue,
-              FolderProgress.FinishedSaving({ state: SaveState.Saved(), creating: create }),
-            );
+        .write(
+          (client) =>
+            Effect.gen(function* () {
+              yield* request(client);
+              yield* Ref.set(creating, true);
+              yield* Queue.offer(
+                queue,
+                FolderProgress.FinishedSaving({ state: SaveState.Saved(), creating: create }),
+              );
 
-            return yield* client.CreateRepositoryFolder({ machineId, path: create.path });
-          }),
+              yield* createFolder(client, machineId, create.path);
+            }),
+          { task: "set up the folder" },
         )
         .pipe(Effect.result);
 
@@ -100,7 +111,7 @@ export class CreateFolder extends Command.Service<CreateFolder>()("web/CreateFol
       (hub) =>
         ({ machineId, path, attempt }) =>
           hub
-            .write((client) => client.CreateRepositoryFolder({ machineId, path }))
+            .write((client) => createFolder(client, machineId, path), { task: "create the folder" })
             .pipe(
               Effect.result,
               Effect.map((result) => ({ path, attempt, creation: creationResult(result) })),

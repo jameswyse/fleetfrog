@@ -1,16 +1,18 @@
 import { Context, Effect, MutableRef, Queue, Schema, Stream } from "effect";
 import { Router } from "effect/ui";
 
+export const WriteProblem = Schema.Union([
+  Schema.TaggedStruct("Refused", { reason: Schema.NullOr(Schema.String) }),
+  Schema.TaggedStruct("Unconfirmed", {}),
+]);
+export type WriteProblem = typeof WriteProblem.Type;
+
 export const LateFailure = Schema.Struct({
   task: Schema.NullOr(Schema.String),
   page: Schema.String,
-  problem: Schema.Union([
-    Schema.TaggedStruct("Refused", { reason: Schema.NullOr(Schema.String) }),
-    Schema.TaggedStruct("Unconfirmed", {}),
-  ]),
+  problem: WriteProblem,
 });
 export type LateFailure = typeof LateFailure.Type;
-export type WriteProblem = LateFailure["problem"];
 
 interface Listener {
   readonly page: () => string;
