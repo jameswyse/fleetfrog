@@ -437,6 +437,7 @@ testLongReply(
 
     await link(screen, "All sessions").click();
     await screen.getByRole("searchbox", { name: "Search messages and tools" }).fill("caution");
+    await expect(session).toContainText(/caution/i);
     await session.click();
     await expect
       .poll(() =>
