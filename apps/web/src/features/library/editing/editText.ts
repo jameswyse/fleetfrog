@@ -51,24 +51,21 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
               ),
             );
 
-            const newKey = newDraftKey(place);
+            const draftKey = newDraftKey(place);
             const found = leaving === null ? findDraft(place) : null;
 
             if (found !== null && found.text !== saved?.text) {
               const { key, text, form, sha256: startedFrom } = found;
 
-              const moved = keepDraft(newKey, { text, form, sha256: startedFrom });
-
-              if (moved) {
-                dropDraft(key);
-              }
+              dropDraft(key);
+              keepDraft(draftKey, { text, form, sha256: startedFrom });
 
               return Opening.Opened({
                 base: {
                   text: saved !== null && startedFrom === sha256 ? saved.text : null,
                   form,
                   sha256: startedFrom,
-                  draftKey: moved ? newKey : key,
+                  draftKey,
                 },
                 text,
               });
@@ -85,7 +82,7 @@ export class OpenText extends Command.Service<OpenText>()("Library/openText", {
             }
 
             return Opening.Opened({
-              base: { ...saved, sha256, draftKey: newKey },
+              base: { ...saved, sha256, draftKey },
               text: saved.text,
             });
           }).pipe(

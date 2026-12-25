@@ -18,23 +18,20 @@ export const keepTyped = Mount.makeStream(
           let waiting: ReturnType<typeof setTimeout> | undefined;
           let typed = false;
 
-          const keep = () => {
-            if (!typed || !(element instanceof HTMLTextAreaElement)) {
-              return;
-            }
-
-            if (element.readOnly) {
-              return;
-            }
-
-            typed = false;
-
-            if (element.value === saved) {
+          const store = ({ value }: HTMLTextAreaElement) => {
+            if (value === saved) {
               dropDraft(draftKey);
               Queue.offerUnsafe(queue, { kept: true });
             } else {
-              const kept = keepDraft(draftKey, { text: element.value, form, sha256 });
+              const kept = keepDraft(draftKey, { text: value, form, sha256 });
               Queue.offerUnsafe(queue, { kept });
+            }
+          };
+
+          const keep = () => {
+            if (typed && element instanceof HTMLTextAreaElement && !element.readOnly) {
+              typed = false;
+              store(element);
             }
           };
 
@@ -57,9 +54,8 @@ export const keepTyped = Mount.makeStream(
           window.addEventListener(
             "storage",
             ({ key, newValue }) => {
-              if (key === draftKey && newValue === null) {
-                typed = true;
-                keep();
+              if (key === draftKey && newValue === null && element instanceof HTMLTextAreaElement) {
+                store(element);
               }
             },
             { signal },

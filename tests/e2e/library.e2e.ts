@@ -550,10 +550,12 @@ testOwner(
       );
 
     await browser.evaluate(`(() => {
+      document.querySelector("textarea").readOnly = true;
       const otherTab = document.body.appendChild(document.createElement("iframe")).contentWindow.localStorage;
       Object.keys(otherTab).filter((key) => key.startsWith("fleetfrog.draft.")).forEach((key) => otherTab.removeItem(key));
     })()`);
     await expect.poll(drafts).toBe(1);
+    await browser.evaluate(`void (document.querySelector("textarea").readOnly = false)`);
 
     await browser.setViewport({ width: 390, height: 800 });
     await button(screen, "Preview").click();
