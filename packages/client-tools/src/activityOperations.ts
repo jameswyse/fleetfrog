@@ -18,7 +18,7 @@ import {
   readNames,
   requestResult,
 } from "./operation.ts";
-import { eventLink } from "./sessionLinks.ts";
+import { eventLink, sessionLink } from "./sessionLinks.ts";
 
 import type { ActivityExample } from "@fleetfrog/protocol/domain/activityReport";
 
@@ -36,7 +36,10 @@ const decodeRead = Schema.decodeUnknownEffect(ActivityRead, {
 const linkExample = (origin: string, { session, from, numbering }: ActivityExample) => ({
   session,
   from,
-  link: eventLink(origin, session, { ordinal: from, numbering, offset: 0 }),
+  link:
+    numbering === undefined
+      ? sessionLink(origin, session)
+      : eventLink(origin, session, { ordinal: from, numbering, offset: 0 }),
 });
 
 const countActivity = operation(
