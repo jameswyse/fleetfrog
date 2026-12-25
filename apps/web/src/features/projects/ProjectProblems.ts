@@ -410,7 +410,7 @@ export const ProjectProblems = Html.component({
 
       return h.section
         .attr("aria-busy", loading ? "true" : "false")
-        .class("@container space-y-2 text-sm [&_button]:scroll-mt-20")
+        .class("@container space-y-2 text-sm")
         .children(
           h.h3
             .ref(heading)

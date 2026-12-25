@@ -7,6 +7,7 @@ import { HardDrive, TriangleAlert } from "lucide";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { diskShare } from "@fleetfrog/protocol/domain/disk";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
@@ -15,7 +16,6 @@ import { describeDiskPlace } from "./diskNames.ts";
 import { diskTrend } from "./diskTrend.ts";
 import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
-import { sectionTitle } from "./MachineFacts.ts";
 import {
   describeDiskAmount,
   describeDiskChange,
@@ -141,38 +141,35 @@ export const MachineDisks = Html.component({
         return h.text("");
       }
 
-      return h.section
-        .attr("aria-labelledby", "disks-title")
-        .class("space-y-2")
-        .children(
-          h.div.class("flex items-baseline gap-2.5").children(
-            h.h3
-              .attr("id", "disks-title")
-              .class(sectionTitle)
-              .children(disks.length === 1 ? "Disk" : "Disks"),
-            disks.length > 1 &&
-              h.span
-                .class("text-[0.8125rem] text-ink-muted tabular-nums")
-                .children(`${describeReadingAmount(machine, "disk")} used`),
+      return h.section.attr("aria-labelledby", "disks-title").children(
+        h.div.class(titleHeading).children(
+          h.h3
+            .attr("id", "disks-title")
+            .class("text-base font-semibold")
+            .children(disks.length === 1 ? "Disk" : "Disks"),
+          disks.length > 1 &&
+            h.span
+              .class("text-[0.8125rem] text-ink-muted tabular-nums")
+              .children(`${describeReadingAmount(machine, "disk")} used`),
+        ),
+        h.ul.class(`${unclippedBody} divide-y divide-line`).children(
+          disks.map((disk) =>
+            diskRow(h, disk, {
+              trend: diskTrend(disk, history),
+              problem: nearlyFullDisks.includes(disk),
+            }),
           ),
-          h.ul.class("divide-y divide-line rounded-xl border border-line bg-surface").children(
-            disks.map((disk) =>
-              diskRow(h, disk, {
-                trend: diskTrend(disk, history),
-                problem: nearlyFullDisks.includes(disk),
-              }),
+        ),
+        AsyncResult.isFailure(result) &&
+          !result.waiting &&
+          h.div
+            .attr("role", "alert")
+            .class("mt-2 flex items-center gap-3 text-[0.8125rem] text-ink-muted")
+            .children(
+              "Unable to load how much disk use has changed.",
+              Button(h, { size: "compact", onPress: Message.Retried() }).children("Try again"),
             ),
-          ),
-          AsyncResult.isFailure(result) &&
-            !result.waiting &&
-            h.div
-              .attr("role", "alert")
-              .class("flex items-center gap-3 text-[0.8125rem] text-ink-muted")
-              .children(
-                "Unable to load how much disk use has changed.",
-                Button(h, { size: "compact", onPress: Message.Retried() }).children("Try again"),
-              ),
-        );
+      );
     },
   })
   .pipe(Component.provide(ReadDiskHistory.layer));

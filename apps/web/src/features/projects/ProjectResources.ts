@@ -3,6 +3,7 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { CopyIconButton } from "#/ui/CopyIconButton.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 
 import { serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
@@ -153,17 +154,17 @@ function directory(
     page: Page,
   ) =>
     h.section
-      .class("@container space-y-2")
+      .class("@container")
       .children(
         h.div
-          .class("flex min-h-9 flex-wrap items-center justify-between gap-x-2")
+          .class(`${titleHeading} flex-wrap justify-between pe-1.5`)
           .children(
             h.h3
-              .class("flex items-baseline gap-2 font-semibold")
+              .class("flex items-baseline gap-2 text-base font-semibold")
               .children(
                 name,
                 h.span
-                  .class("text-xs font-normal text-ink-muted tabular-nums")
+                  .class("text-sm font-normal text-ink-muted tabular-nums")
                   .children(String(rows.length)),
               ),
             h.button
@@ -173,11 +174,9 @@ function directory(
               .children(icon(h, "plus"), add),
           ),
         rows.length
-          ? h.ul
-              .class("divide-y divide-line rounded-xl border border-line bg-surface")
-              .children(rows)
+          ? h.ul.class(`${unclippedBody} divide-y divide-line`).children(rows)
           : h.p
-              .class("rounded-xl border border-dashed border-line px-5 py-4 text-ink-muted")
+              .class(`${unclippedBody} px-4 py-4 text-ink-muted`)
               .children("No " + name.toLowerCase() + " added yet."),
       );
 

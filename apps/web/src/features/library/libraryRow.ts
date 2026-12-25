@@ -2,6 +2,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
+import { sectionHeading } from "#/ui/sectionBand.ts";
 import { libraryColumns } from "@fleetfrog/protocol/domain/preferences";
 
 import {
@@ -75,7 +76,7 @@ export function libraryHeader<M>(
 ) {
   const { found, view, heading, defaultSort, onSort } = options;
 
-  return h.div.class(overviewGrids.wideName + " items-center border-x border-transparent").children(
+  return h.div.class(`${overviewGrids.wideName} ${sectionHeading}`).children(
     h[heading]
       .attr("id", "library-items")
       .class(

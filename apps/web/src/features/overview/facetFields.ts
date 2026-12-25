@@ -121,7 +121,7 @@ export function searchFacet<M, Value extends string | null>(
               .on("input", ({ value }) => onFind(value)),
           ),
         h.div
-          .class("max-h-54 overflow-y-auto overscroll-contain")
+          .class("clear-both max-h-54 overflow-y-auto overscroll-contain")
           .children(
             facetChecks(h, { ...facet, options: shown }),
             shown.length === 0 &&

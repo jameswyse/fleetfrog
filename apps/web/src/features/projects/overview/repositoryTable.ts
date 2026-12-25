@@ -2,6 +2,7 @@ import { ChevronRight, CircleDashed } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { sectionBody } from "#/ui/sectionBand.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { CellState } from "../../repositories/CellContent.ts";
@@ -28,10 +29,7 @@ export function repositoryTable<M>(
   const rows = attentionFirst(repositories).slice(0, mostRows);
 
   return h.div
-    .class(
-      "@container flex flex-col overflow-hidden rounded-xl border border-line bg-surface " +
-        (rows.length < mostRows ? "" : "flex-1"),
-    )
+    .class(`@container ${sectionBody} flex flex-col ${rows.length < mostRows ? "" : "flex-1"}`)
     .children(
       h.div.class("relative flex grow flex-col overflow-x-auto").children(
         h.table

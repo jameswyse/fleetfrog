@@ -252,7 +252,7 @@ export const RepositoryGrid = Html.component({
                         h.th
                           .attr("scope", "col")
                           .class(
-                            "sticky start-0 top-0 z-[4] w-sm border-e border-b border-line bg-surface px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold",
+                            `sticky start-0 top-0 z-[4] w-sm border-e border-b border-line px-4 py-0 max-sm:px-1.5 text-start align-middle font-semibold ${arrangement.headed ? "bg-surface" : "section-heading"}`,
                           )
                           .children("Repository"),
                         machines.map((machine) =>
@@ -261,7 +261,9 @@ export const RepositoryGrid = Html.component({
                             .attr("scope", "col")
                             .class(
                               "sticky top-0 z-[3] border-b border-line p-0 text-center align-middle font-normal " +
-                                columnBackground(machine),
+                                (arrangement.headed
+                                  ? columnBackground(machine)
+                                  : "section-heading"),
                             )
                             .children(
                               FleetActions(h, { key: machine.id, props: { fleet, machine, live } }),

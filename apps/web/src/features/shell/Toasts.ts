@@ -59,20 +59,21 @@ export function Toasts<M>(
         })
         .children(
           toastIcon(h, toast.type),
-          h.div
-            .class("flex min-w-0 flex-1 flex-col items-start gap-1.5")
-            .children(
-              h.div.children(
+          h.div.class("flex min-w-0 flex-1 flex-col items-start gap-1.5").children(
+            h.div.children(
+              toasts
+                .title({ element: h.p.class("font-medium wrap-anywhere"), toast })
+                .children(toast.title),
+              toast.description !== undefined &&
                 toasts
-                  .title({ element: h.p.class("font-medium wrap-anywhere"), toast })
-                  .children(toast.title),
-                toast.description !== undefined &&
-                  toasts
-                    .description({ element: h.p.class("text-ink-muted wrap-anywhere"), toast })
-                    .children(toast.description),
-              ),
-              h.div.class("empty:hidden").children(toastAction(h, toast, onReload)),
+                  .description({
+                    element: h.p.class("line-clamp-4 text-ink-muted wrap-anywhere"),
+                    toast,
+                  })
+                  .children(toast.description),
             ),
+            h.div.class("empty:hidden").children(toastAction(h, toast, onReload)),
+          ),
           toasts
             .close({
               element: h.button
