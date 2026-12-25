@@ -3,7 +3,7 @@ import { Effect, Schema, Struct } from "effect";
 import { ProblemClosing, ProblemReport, type ProjectProblem } from "@fleetfrog/protocol/projects";
 
 import { ProblemConflict } from "./clientFailure.ts";
-import { operation, requestResult } from "./operation.ts";
+import { additiveOperation, operation, requestResult } from "./operation.ts";
 import { locatedProblem } from "./toolAnswers.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -35,7 +35,7 @@ export const locateProblems = (client: Client, projectId: string) =>
   );
 
 export const problemOperations = [
-  operation(
+  additiveOperation(
     "report-problem",
     ["commandId"],
     "Report something broken in the project that the next agent would hit too, such as a failing script, a misleading guide, a flaky test or a missing step. Skip your own mistakes and faults outside the project. Never include secrets or private data. First look for it in the problems from locate, and call problems if moreProblems isn't 0. If it's there, set problem to its problemId and leave out title, so it counts again. Add workaround only if yours is better. For a new one, say what goes wrong in title, in one short line without the cause. If you got past it, always give a workaround: start with the command or step that worked, then add the cause if you know it. Leave workaround out only if you found no way past. cost says in a few words what it cost you, such as two failed builds, never an amount of time. If you report from a script, print the whole answer, because it links the report to your session.",
@@ -66,7 +66,7 @@ export const problemOperations = [
         })),
       ),
   ),
-  operation(
+  additiveOperation(
     "fix-problem",
     ["commandId"],
     "Mark an open problem as fixed, once other agents will get the fix, such as after it merges. Say in note what fixed it. If it's reported again, it reopens. Only the owner can choose not to fix a problem, in the dashboard.",

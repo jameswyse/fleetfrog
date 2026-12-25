@@ -18,8 +18,8 @@ import {
 
 import { invalid, SaveIdReused } from "./clientFailure.ts";
 import {
+  additiveOperation,
   answeringOperation,
-  changeWithoutIds,
   dayFields,
   defaultLimit,
   machineFilter,
@@ -353,14 +353,16 @@ export const libraryOperations = [
       };
     }),
   ),
-  changeWithoutIds(
+  additiveOperation(
     "library-archive",
+    [],
     "Archive a saved item that is wrong or replaced, so searches and lists leave it out. Nothing is deleted, its link still works, and library-restore brings it back. Set replacement to the item to use instead, if there is one, and say why in reason if that isn't obvious. An old item can still be right, so don't archive one for its age, or because newer work covers only part of it. If you archive from a script, print the whole answer, because it links the change to your session.",
     LibraryArchiving,
     (client, input) => client("ArchiveLibraryItem", input).pipe(requestResult),
   ),
-  changeWithoutIds(
+  additiveOperation(
     "library-restore",
+    [],
     "Bring an archived item back, so searches and lists show it again.",
     Schema.Struct({ item: LibraryArchiving.fields.item }),
     (client, { item }, origin) =>
@@ -372,7 +374,7 @@ export const libraryOperations = [
 ];
 
 export const fileOperations = [
-  operation(
+  additiveOperation(
     "library-save",
     ["save"],
     `Save files to the Library so people and other agents can open them from anywhere, even after this folder is gone. Save finished work worth keeping, such as a report, drawing, photo, recording, printable part or small website, and files the person asks you to keep. Don't save source code that belongs in a repository, or anything containing secrets. A web page can only load files saved in the same item, so include its styles, images and scripts and link them with relative paths, or put them in the page. Its scripts may be off, so don't rely on one to show the main content. For a new item, give a title that says what it is, and the project ID from locate as project if it belongs to one. To add a version, give item and expectedVersion, the version you started from, and leave out project. If someone has saved a newer version, yours is refused. kind is worked out from the files unless you set it. List up to ${maximumFiles} files, each with its path inside the item, its size in bytes and its lowercase SHA-256 checksum. This call doesn't send them. Send each file's bytes to its address in uploads with an HTTP PUT, such as curl --fail-with-body --upload-file lid.stl '<address>'. The version appears once every file has arrived, and the reply to the last upload says Saved with its version number. Addresses are private, work without a token and stop working at expiresAt. If you lose them or one stops working, repeat this call. It keeps the files that have arrived, and only the newest addresses work. If you save from a script, print the receipt, because it links the version to your session. Call library-show to show the item in the chat. With fleetfrog-cli installed, fleetfrog-cli library-save does all of this from a list of paths.`,

@@ -148,6 +148,8 @@ export const readNames = (client: Client, chosen?: string | null) =>
 
 type NewId = "projectId" | "commandId" | "linkId" | "save";
 
+type Impact = "read" | "additive" | "destructive";
+
 interface Answer {
   readonly value: unknown;
   readonly image: UploadedImage | null;
@@ -160,7 +162,7 @@ export function answeringOperation<const Name extends string, A>(
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
   handle: (client: Client, input: A, origin: string) => Effect.Effect<Answer, ClientFailure>,
-  readOnly = newIds.length === 0,
+  impact: Impact = newIds.length === 0 ? "read" : "destructive",
 ) {
   const run = Effect.fnUntraced(function* <E, R>(
     args: unknown,
@@ -175,10 +177,10 @@ export function answeringOperation<const Name extends string, A>(
 
     const answer = handle(client, input, origin);
 
-    return yield* readOnly ? answer.pipe(readFrom(origin)) : answer;
+    return yield* impact === "read" ? answer.pipe(readFrom(origin)) : answer;
   }, Effect.scoped);
 
-  return { name, newIds, readOnly, description, schema, run };
+  return { name, newIds, impact, description, schema, run };
 }
 
 export const operation = <const Name extends string, A>(
@@ -187,7 +189,7 @@ export const operation = <const Name extends string, A>(
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
   handle: (client: Client, input: A, origin: string) => Effect.Effect<unknown, ClientFailure>,
-  readOnly = newIds.length === 0,
+  impact: Impact = newIds.length === 0 ? "read" : "destructive",
 ) =>
   answeringOperation(
     name,
@@ -196,19 +198,19 @@ export const operation = <const Name extends string, A>(
     schema,
     (client, input, origin) =>
       handle(client, input, origin).pipe(Effect.map((value) => ({ value, image: null }))),
-    readOnly,
+    impact,
   );
 
-export const changeWithoutIds = <const Name extends string, A>(
+export const additiveOperation = <const Name extends string, A>(
   name: Name,
+  newIds: ReadonlyArray<keyof A & NewId>,
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
   handle: (client: Client, input: A, origin: string) => Effect.Effect<unknown, ClientFailure>,
-) => operation(name, [], description, schema, handle, false);
+) => operation(name, newIds, description, schema, handle, "additive");
 
 export const typedOperation = <const Name extends string, A, Answered>(
   name: Name,
-  newIds: ReadonlyArray<keyof A & NewId>,
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
   output: Schema.Codec<unknown, Answered> & { readonly fields: Schema.Struct.Fields },
@@ -217,4 +219,4 @@ export const typedOperation = <const Name extends string, A, Answered>(
     input: A,
     origin: string,
   ) => Effect.Effect<NoInfer<Answered>, ClientFailure>,
-) => ({ ...operation(name, newIds, description, schema, handle), output });
+) => ({ ...operation(name, [], description, schema, handle), output });

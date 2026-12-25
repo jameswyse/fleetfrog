@@ -77,7 +77,6 @@ export const showOperations = [
   {
     ...typedOperation(
       showFilesTool,
-      [],
       "Only the page that library-show opens needs this. It returns a private address for the files the page shows. To get files yourself, call library-download.",
       LibraryRead.Item,
       ShownFiles,
