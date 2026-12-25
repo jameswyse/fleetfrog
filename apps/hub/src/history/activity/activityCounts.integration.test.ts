@@ -4,6 +4,7 @@ import { Effect } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
+import { operations } from "@fleetfrog/client-tools/operations";
 import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
@@ -170,7 +171,7 @@ test(
         unknown: 1,
         repeated: 2,
         failureRate: 0.6667,
-        example: { session, from: 4 },
+        example: { session, from: 4, numbering: 0 },
       });
       assert.deepEqual(
         new Set(report.groups.map(({ id }) => id)),
@@ -915,6 +916,49 @@ test(
       assert.match(yield* countTurns(reader.client, { from: "2026-06-13" }), {
         total: { turns: 0 },
       });
+    }),
+  ),
+);
+
+test(
+  "an example's link still opens its call after the session's steps were renumbered",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, database } = yield* countedHub;
+
+      const { session } = yield* upload({
+        events: ran("one", "git push", minute(1)),
+        rows: [failed("one", 1), { kind: "turn", key: "first", event: 1, outcome: "failed" }],
+      });
+
+      yield* prepare;
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set moves='[[{"from":1,"by":1}]]' where session=${session}`,
+      ).pipe(Effect.provide(database));
+
+      const activity = operations.find(({ name }) => name === "history-activity");
+      assert(activity);
+
+      const answer = (input: Partial<Pick<CallsRead, "by" | "split"> | Pick<TurnsRead, "count">>) =>
+        activity
+          .run(
+            { from: month.from, to: month.to, timeZone: month.timeZone, ...input },
+            Effect.succeed({ client: reader.client, origin: "https://hub.test" }),
+          )
+          .pipe(Effect.map(({ value }) => value));
+
+      const example = {
+        session,
+        from: 1,
+        link: `https://hub.test/sessions/${session}?at=1&numbering=1&offset=0`,
+      };
+
+      assert.match(yield* answer({ by: "program", split: "agent" }), {
+        groups: [{ id: "git push", example, parts: [{ id: "claude-code", example }] }],
+      });
+      assert.match(yield* answer({ count: "turns" }), { groups: [{ failed: 1, example }] });
     }),
   ),
 );
