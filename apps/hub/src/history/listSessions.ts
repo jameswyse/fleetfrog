@@ -114,6 +114,9 @@ const selectSessions = Effect.fnUntraced(function* (
       ${latestCopy(sql, reader, "s")} as latest,
       ${sessionHeader(sql, reader)},started_sessions.* ${match ?? sql``}
     from page s cross join ${startedSessions(sql, reader, counted)} order by ${order}`.pipe(
+    Effect.map((rows) =>
+      rows.map(({ match: found, ...row }) => (found ? { ...row, match: found } : row)),
+    ),
     Effect.flatMap(decodeList),
   );
 });
@@ -153,6 +156,7 @@ const listSessions = Effect.fnUntraced(function* (
     owner: reader.owner,
     visible: sql`${visible} and ${said.sessions}`,
     text,
+    titles: said.titles,
     isEarlierCopy: isEarlierCopy(sql, reader, "s"),
     shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text, said),
     order,
@@ -237,6 +241,7 @@ const countMatches = Effect.fnUntraced(function* (
     owner: reader.owner,
     visible,
     text,
+    titles: sql`true`,
     isEarlierCopy: isEarlierCopy(sql, reader, "s"),
     shownFromEarlierCopy: noLaterCopyMatches(sql, reader, text, saidByAnyone(sql)),
   });

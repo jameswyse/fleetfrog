@@ -214,7 +214,7 @@ function identity<M>(
             "min-w-0 leading-snug text-ink max-xs:wrap-break-word group-hover:text-accent-text " +
               size,
           )
-          .children(sessionTitle(item)),
+          .children(highlighted(h, sessionTitle(item), Redacted.value(text).trim())),
         match === undefined &&
           started > 0 &&
           h.span
