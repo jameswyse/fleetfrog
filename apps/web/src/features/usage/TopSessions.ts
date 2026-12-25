@@ -112,7 +112,7 @@ export function TopSessions<M>(
                   h.span
                     .attr("dir", "auto")
                     .class(
-                      "line-clamp-2 font-semibold wrap-anywhere max-xs:line-clamp-4 max-xs:wrap-break-word group-hover:text-accent-text sm:line-clamp-1",
+                      "line-clamp-2 font-semibold wrap-anywhere max-xs:line-clamp-4 max-xs:wrap-break-word group-hover:text-accent-text sm:block sm:truncate",
                     )
                     .children(sessionTitle(item)),
                   h.span.class("truncate text-[0.8125rem] text-ink-muted").children(

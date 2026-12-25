@@ -643,6 +643,43 @@ test(
 );
 
 test(
+  "a filter hides the sessions it leaves out before the hub answers",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      const { release } = yield* hub.hold("Sessions");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Orchard/ }));
+      assert(play.root.query(link(/Which pump/)));
+      assert.equal(play.root.query(link(/Print a lid/)), undefined);
+
+      yield* release;
+      yield* TestHost.settle;
+      assert(play.root.query(link(/Which pump/)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a filter that leaves out every session on screen says they're loading, not that none match",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(list);
+      const { release } = yield* hub.hold("Sessions");
+      yield* play.click(button(/Filter/));
+      yield* play.click(HtmlLocator.role("checkbox", { name: /Claude Code/ }));
+      assert.equal(play.root.query(link(/Which pump|Print a lid/)), undefined);
+      assert(play.root.query(Locator.text("Loading sessions…")));
+      assert.equal(play.root.query(Locator.text("No sessions match.")), undefined);
+
+      yield* release;
+      yield* TestHost.settle;
+      assert.equal(play.root.query(Locator.text("Loading sessions…")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a list with older sessions still offers them after a failed refresh",
   testEffect(() =>
     Effect.gen(function* () {

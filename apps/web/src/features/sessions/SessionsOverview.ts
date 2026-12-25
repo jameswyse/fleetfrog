@@ -69,7 +69,7 @@ import {
   TypedText,
 } from "./sessionQueries.ts";
 import { sessionTableColumns } from "./sessionRow.ts";
-import { arrangeRows, HeldRows, holdRows } from "./sessionRows.ts";
+import { arrangeRows, HeldRows, holdRows, narrowSections } from "./sessionRows.ts";
 import { describeCounts, describeSearched, sessionFilter, shownGroup } from "./sessionsView.ts";
 import { OpenedSessions, toggleOpened } from "./SessionTree.ts";
 
@@ -330,7 +330,6 @@ export const SessionsOverview = Html.component({
       const nothing = day !== null && places !== null && filter === null;
 
       const list = AsyncResult.isSuccess(sessions) && !nothing ? sessions.value : null;
-      const more = list?.more ?? { _tag: "End" as const };
       const searching = searchable && (h.queries.typed.waiting || sessions.waiting);
 
       const requested = listing(h);
@@ -360,10 +359,20 @@ export const SessionsOverview = Html.component({
       const unmatched =
         paused === null ? `No sessions match "${typed}".` : `No matches for "${typed}" yet.`;
 
-      const { sections, outdated } =
+      const { sections: loaded, outdated } =
         list === null || day === null
           ? { sections: [], outdated: false }
           : arrangeRows(held, list, held?.listing.order ?? view.order, day);
+
+      const sections =
+        answersEarlierRequest && requested !== undefined
+          ? narrowSections(loaded, requested.filter)
+          : loaded;
+
+      const awaitsRows =
+        list === null || (answersEarlierRequest && !searchable && sections.length === 0);
+
+      const more = list === null || awaitsRows ? { _tag: "End" as const } : list.more;
 
       return page.children(
         OverviewToolbar(h, {
@@ -451,7 +460,8 @@ export const SessionsOverview = Html.component({
               Button(h, { onPress: Message.Retried() }).children("Try again"),
             ),
         failure === undefined &&
-          list === null &&
+          awaitsRows &&
+          (list === null || sessions.waiting) &&
           !nothing &&
           (refined
             ? !searching && PanelLoading(h, "Loading sessions…")
@@ -489,7 +499,7 @@ export const SessionsOverview = Html.component({
                 }),
               ),
             ),
-        (nothing || (list !== null && list.items.length === 0)) &&
+        (nothing || (!awaitsRows && list.items.length === 0)) &&
           (narrowed || group !== null
             ? h.div
                 .key("none")
