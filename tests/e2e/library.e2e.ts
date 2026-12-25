@@ -80,7 +80,8 @@ testOwner(
     await link(screen, "trash").click();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
-    await openPage(screen, "Library");
+
+    await browser.goto(`${fleet.url}/library`);
     const lid = screen.getByRole("link", { name: /^Pump lid/ });
     await expect(lid).toBeVisible();
 

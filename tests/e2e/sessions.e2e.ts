@@ -436,7 +436,7 @@ testOwner(
 );
 
 testOwner(
-  "[deterministic] Sessions fits a 320 px screen with text at twice its size",
+  "[deterministic] Sessions and Usage fit a 320 px screen with text at twice its size",
   async ({ fleet, browser, screen }) => {
     const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
     recordCodexSession(fleet.directory, {
@@ -458,6 +458,11 @@ testOwner(
       .getByRole("searchbox", { name: "Search messages and tools" })
       .fill("ERR_MODULE_NOT_FOUND");
     await expect(screen.getByText(`No sessions match "ERR_MODULE_NOT_FOUND".`)).toBeVisible();
+    await expect.poll(width).toBe(320);
+
+    await browser.goto(`${fleet.url}/usage`);
+    await expect(screen.getByRole("region", { name: "Usage overview" })).toBeVisible();
+    await browser.evaluate(`document.documentElement.style.fontSize = "200%"`);
     await expect.poll(width).toBe(320);
   },
 );
