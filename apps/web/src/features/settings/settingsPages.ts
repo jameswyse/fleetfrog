@@ -94,7 +94,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         settings: [
           { name: "Git status when no dashboard is on screen" },
           { name: "Git status when a dashboard is on screen" },
-          { name: "Search for new repositories", synonyms: "repos discover" },
+          { name: "New repositories", synonyms: "repos search discover" },
           { name: "GitHub default branches and pull requests", synonyms: "prs" },
         ],
       },
@@ -105,8 +105,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         synonyms: "history",
         settings: [
           {
-            name: "Machines and agents",
-            synonyms: "collection providers codex claude code deepseek grok build pi opencode",
+            name: "Collection",
+            synonyms: "machines agents providers codex claude code deepseek grok build pi opencode",
           },
         ],
       },

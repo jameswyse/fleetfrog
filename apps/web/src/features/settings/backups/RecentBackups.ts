@@ -78,9 +78,9 @@ export const RecentBackups = Html.component({
             failed !== null &&
               h.div
                 .key("failed")
-                .class("flex gap-3 px-5 py-4 text-sm")
+                .class("flex gap-3 bg-danger-soft px-5 py-4 text-sm")
                 .children(
-                  Icon(h, TriangleAlert, "mt-0.5 text-danger"),
+                  Icon(h, TriangleAlert, "mt-0.5 shrink-0 text-danger"),
                   h.div
                     .class("min-w-0 wrap-anywhere")
                     .children(
@@ -90,11 +90,11 @@ export const RecentBackups = Html.component({
                           "The last attempt failed ",
                           RelativeTime(h, { key: "failed", props: { at: failed.at } }),
                         ),
-                      h.p.class("mt-0.5 text-ink-muted").children(failed.reason),
+                      h.p.class("mt-0.5").children(failed.reason),
                     ),
                 ),
             SettingsRow(h, {
-              title: "Last backup",
+              title: failed === null ? "Last backup" : "Last successful backup",
               description:
                 finished === null
                   ? "None yet"
@@ -122,7 +122,7 @@ export const RecentBackups = Html.component({
         }),
         h.p
           .class("mt-3 px-1")
-          .children(guideLink(h, "Restore guide on GitHub", "backups.md#restore-from-a-bucket")),
+          .children(guideLink(h, "Restore guide", "backups.md#restore-from-a-bucket")),
         turningOff &&
           TurnOffBackups(h, {
             key: "turn-off",

@@ -154,7 +154,9 @@ test(
 
         yield* turnedOn({ [method]: true });
         yield* play.expect(toggle).toBeDisabled();
-        yield* play.expect(Locator.text("The only way to sign in, so it stays on")).toHaveCount(1);
+        yield* play
+          .expect(Locator.text("The only way to sign in. To turn it off, turn on another first."))
+          .toHaveCount(1);
 
         yield* turnedOn({ [method]: true, [other]: true });
         yield* play.expect(toggle).toBeDisabled(false);

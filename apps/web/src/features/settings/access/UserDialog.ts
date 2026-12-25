@@ -228,15 +228,32 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
 
   if (action._tag === "Delete") {
     return [
-      h.p
+      h.div
         .attr("id", "delete-warning")
-        .class("text-sm")
+        .class("space-y-3 text-sm")
         .children(
-          "This permanently deletes their projects and imported history from the hub and signs them out. Machines that collect sessions for this account stay in Fleet but stop collecting until you remove them and pair them again. The audit log keeps their name, Git actions and changes to accounts and shared settings for up to a year. Older backups keep their records. New backups can include project data until erasure finishes. To exclude it, have the user delete each project and confirm erasure before you delete the account.",
+          h.p
+            .class("font-medium")
+            .children(
+              "This signs them out and permanently deletes their projects and imported history.",
+            ),
+          h.p(
+            "Machines that collect sessions for them stay in Fleet, but stop collecting until you remove them and pair them again.",
+          ),
+          h.p(
+            "The audit log keeps their name, Git actions and changes to accounts and shared settings for up to a year.",
+          ),
+          h.p(
+            "Older backups keep their records, and new ones can include project data until erasure finishes. To exclude it, have them delete each project and confirm erasure first.",
+          ),
           action.user.linkedToProvider &&
-            " If they can still sign in through the provider, that creates a new account for them.",
+            h.p(
+              "If they can still sign in through the provider, that creates a new account for them.",
+            ),
           action.user.linkedToTailscale &&
-            " If they can still sign in through Tailscale, that creates a new account for them.",
+            h.p(
+              "If they can still sign in through Tailscale, that creates a new account for them.",
+            ),
         ),
     ];
   }
@@ -246,7 +263,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
       h.p
         .class("text-sm")
         .children(
-          "They're signed out everywhere and sign in again with the new password. Share it with them, and they can change it from their profile.",
+          "This signs them out everywhere. Share the new password with them, and they can change it from their profile.",
         ),
       secret("New password", minimum),
     ];
@@ -261,9 +278,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
     setup &&
       h.p
         .class("text-sm")
-        .children(
-          "People can also sign in with an email address and password. Set yours now, and add accounts for others under Users.",
-        ),
+        .children("Set your own now. You can add accounts for others under Users."),
     TextField(h, {
       label: setup ? "Your name" : "Name",
       name: "displayName",
@@ -280,7 +295,7 @@ function controls(h: Html.H<typeof Message.Type>, action: Action, model: typeof 
       name: "email",
       error: error("email"),
       hint: setup
-        ? "If a user already has this email, that account becomes yours and an admin."
+        ? "If a user already has this email, their account becomes yours and an admin."
         : undefined,
       element: h.input.ref(refs.email).attrs({
         value: user?.email,

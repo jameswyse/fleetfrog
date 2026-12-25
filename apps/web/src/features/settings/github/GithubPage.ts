@@ -27,7 +27,7 @@ class LiveGithub extends Query.StreamService<LiveGithub>()("web/LiveGithub", {
 const DisconnectOwner = disconnectDialog({
   service: "GitHub",
   consequence:
-    "The hub forgets this token and the pull requests it read. Machines can still find pull requests for their branches. To stop the token working everywhere, delete it on GitHub too.",
+    "The hub forgets this token and the pull requests it read. Machines still find pull requests for their branches. To stop the token working everywhere, delete it on GitHub too.",
   disconnect: (client, owner) => client.DisconnectGithub({ owner: GithubOwner.make(owner) }),
 });
 

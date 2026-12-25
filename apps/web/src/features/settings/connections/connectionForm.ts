@@ -4,6 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { caution } from "#/ui/caution.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { TextField } from "#/ui/TextField.ts";
@@ -24,6 +25,7 @@ export function connectionForm({
   placeholder,
   invalid,
   explain,
+  risk,
   create,
   connect,
 }: {
@@ -33,6 +35,7 @@ export function connectionForm({
   readonly placeholder: string;
   readonly invalid: string;
   readonly explain: (props: typeof Props.Type) => ReadonlyArray<string>;
+  readonly risk?: string;
   readonly create: (account: string | null) => { readonly text: string; readonly href: string };
   readonly connect: (
     client: DashboardClient,
@@ -120,6 +123,7 @@ export function connectionForm({
             h.div
               .class("space-y-2 text-sm text-ink-muted")
               .children(explain(h.props).map((paragraph) => h.p(paragraph))),
+            risk !== undefined && account === null && caution(h, risk),
             externalLink(h, text, href),
             h.div.key(String(saves)).children(
               TextField(h, {

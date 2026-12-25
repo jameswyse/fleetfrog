@@ -24,7 +24,7 @@ const countRepositories = (count: number) => plural(count, "repository", "reposi
 
 function describeOwner<M>(h: Html.H<M>, { token, read, unreadable }: GithubOwnerStatus) {
   if (token === null) {
-    return `The hub needs a token to read ${countRepositories(unreadable.length)} here.`;
+    return `Needs a token to read ${countRepositories(unreadable.length)}`;
   }
 
   if (token.rejected) {
@@ -68,7 +68,7 @@ function ownerRow<M>(
             h.p
               .class("mb-2 text-sm text-ink-muted")
               .children(
-                `This token can't read ${countRepositories(unreadable.length)}. On GitHub, check that it includes them and isn't waiting for approval.`,
+                `This token can't read ${countRepositories(unreadable.length)}. On GitHub, check its repository access, and that it isn't waiting for approval.`,
               ),
           ShortList(h, {
             key: owner,
@@ -147,7 +147,7 @@ export function GithubOwners<M>(
         h.p
           .class("px-5 py-4 text-sm text-ink-muted")
           .children(
-            `For ${plural(onlyOwn, "public repository", "public repositories")} that the token's account can only read, the hub adds only the pull requests that account opened.`,
+            `For ${plural(onlyOwn, "public repository", "public repositories")} the token's account can't change, the hub adds only the pull requests that account opened.`,
           ),
       checkedAt !== null && repositories !== null && openPullRequests(h, repositories),
     ],

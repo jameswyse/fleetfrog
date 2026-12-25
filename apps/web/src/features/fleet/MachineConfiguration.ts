@@ -129,13 +129,11 @@ export const MachineConfiguration = Html.component({
         children: [
           SettingsRow(h, {
             title: "Display name",
-            description: `Leave blank to use ${computerName}.`,
             htmlFor: nameId,
             control: h.input
               .ref(input)
               .attrs({
                 id: nameId,
-                "aria-describedby": nameId + "-description",
                 placeholder: computerName,
                 autocomplete: "off",
               })
@@ -179,8 +177,7 @@ export const MachineConfiguration = Html.component({
           }),
           SettingsRow(h, {
             title: "Links",
-            description:
-              "Other pages about this machine, such as its monitoring or a runbook. Everyone signed in can see them.",
+            description: "Such as its monitoring or a runbook. Everyone signed in can see them.",
             children: [
               MachineLinksField(h, {
                 key: "links",
@@ -192,7 +189,6 @@ export const MachineConfiguration = Html.component({
           disks.length > 1 &&
             SettingsRow(h, {
               title: "Disk use",
-              description: "The disk figure shown for this machine.",
               htmlFor: diskId,
               control: MachineDiskField(h, {
                 key: "disk",

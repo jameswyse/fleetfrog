@@ -60,7 +60,7 @@ function confirmation({ method, settings, tailscaleLogin }: typeof Props.Type, p
     return {
       title: `Sign in with ${providerName}?`,
       label: `Sign in with ${providerName}`,
-      body: `Sign in with your admin account through ${providerName} to turn on OpenID Connect. If you haven't linked an account yet, use the same email address.`,
+      body: `To turn on OpenID Connect, sign in with your admin account. If you haven't linked it to ${providerName} yet, use the same email address there.`,
     };
   }
 
@@ -69,7 +69,7 @@ function confirmation({ method, settings, tailscaleLogin }: typeof Props.Type, p
       title: "Turn on Tailscale sign-in?",
       label: pending ? "Turning on…" : "Turn on",
       body:
-        "People on your tailnet can sign in with their Tailscale account. New people become FleetFrog users the first time." +
+        "Anyone on your tailnet can then sign in, and becomes a FleetFrog user the first time." +
         (tailscaleLogin === null
           ? ""
           : ` The Tailscale login ${tailscaleLogin} will be linked to your FleetFrog account, so check that it's yours.`),
@@ -95,9 +95,7 @@ function confirmation({ method, settings, tailscaleLogin }: typeof Props.Type, p
     label: "Turn off " + name,
     body:
       `People can sign in only ${remaining}.` +
-      (method === "DisablePasswords"
-        ? " Passwords stay, ready for when you turn them back on."
-        : "") +
+      (method === "DisablePasswords" ? " Passwords are kept in case you turn them back on." : "") +
       " Everyone else is signed out.",
   };
 }

@@ -4,6 +4,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { caution } from "#/ui/caution.ts";
 import { timeOfDay } from "#/ui/dateFormats.ts";
 import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { Select } from "#/ui/Select.ts";
@@ -192,16 +193,11 @@ export const BucketForm = Html.component({
             title: "Bucket",
             children: [
               h.div.class("space-y-4 px-5 py-4").children(
-                h.div
-                  .class("space-y-2 text-sm text-ink-muted")
-                  .children(
-                    h.p(
-                      "The hub saves a full backup to this bucket every day. Any S3-compatible storage works.",
-                    ),
-                    h.p(
-                      "Whoever can read the bucket can read everything in FleetFrog, including everyone's sign-ins, sessions and files.",
-                    ),
-                  ),
+                h.p.class("text-sm text-ink-muted").children("Any S3-compatible storage works."),
+                caution(
+                  h,
+                  "Anyone who can read the bucket can read everything in FleetFrog, including everyone's sign-ins, sessions and files.",
+                ),
                 h.div.class("grid gap-4 sm:grid-cols-2").children(
                   TextField(h, {
                     ...text("endpoint"),
@@ -287,7 +283,7 @@ export const BucketForm = Html.component({
                     min: String(backupsKept.fewest),
                     max: String(backupsKept.most),
                   }),
-                  hint: "After each new backup, the hub deletes its oldest ones above this number.",
+                  hint: "Each new backup deletes the oldest ones above this number.",
                 }),
               ),
             ],

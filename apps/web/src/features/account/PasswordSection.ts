@@ -172,6 +172,10 @@ export const PasswordSection = Html.component({
                         .class(model.invalid === null ? "text-clean" : "text-danger")
                         .children(model.result),
                   ),
+                model.result === "" &&
+                  h.p
+                    .class("text-sm text-ink-muted")
+                    .children("This signs you out everywhere else."),
                 Button(h, {
                   tone: "primary",
                   type: "submit",

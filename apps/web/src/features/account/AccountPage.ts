@@ -40,10 +40,7 @@ export const AccountPage = Html.component({
           PreferenceSettings(h, {
             key: "preferences",
             props: {
-              title:
-                session.value._tag === "Open"
-                  ? "For everyone, while sign-in is off"
-                  : "Preferences",
+              title: session.value._tag === "Open" ? "Shared while sign-in is off" : "Preferences",
               hasLibrary: signedIn !== null,
             },
           }),

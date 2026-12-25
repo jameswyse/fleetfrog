@@ -25,7 +25,7 @@ export function agentInstructions<M>(h: Html.H<M>) {
   return SettingsRow(h, {
     title: "Agent instructions",
     description: h.span.children(
-      "Tell your agents when to use FleetFrog. Paste these into your global instructions, such as ",
+      "Paste these into your agents’ global instructions, such as ",
       path("~/.claude/CLAUDE.md"),
       " or ",
       path("~/.codex/AGENTS.md"),

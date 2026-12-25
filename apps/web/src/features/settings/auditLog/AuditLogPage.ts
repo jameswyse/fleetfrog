@@ -325,7 +325,7 @@ export const AuditLogPage = Html.component({
                             "Audit log, newest first. Open a Git action to see each of its runs.",
                           ),
                         h.thead
-                          .class("border-b border-line text-xs text-ink-muted")
+                          .class("section-heading border-b border-line text-xs")
                           .children(
                             h.tr.children(
                               heading("When", "text-start @4xl:w-40"),

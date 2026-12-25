@@ -25,9 +25,9 @@ const { Form: KeyForm } = connectionForm({
     ...(connected
       ? []
       : [
-          "Fleet can show which of your Boat.dev sandboxes are awake, and what Boat says they cost this month. Only admins see them.",
+          "Fleet can then show admins which Boat.dev sandboxes are awake, and what they cost this month.",
         ]),
-    "Create a key with only the sandbox.read action, so FleetFrog can look but never change anything. To see an organisation's sandboxes, select it on Boat first. Keys expire, so choose how long this one lasts.",
+    "Give the key only the sandbox.read action, so FleetFrog can't change anything. For an organisation's sandboxes, select it on Boat first.",
   ],
   create: () => ({
     text: "Create a key on Boat",
