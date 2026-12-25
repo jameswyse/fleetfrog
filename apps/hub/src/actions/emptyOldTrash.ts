@@ -62,7 +62,7 @@ const stopEmptying = Effect.gen(function* () {
   const activity = yield* ActivityStore;
   const dispatcher = yield* ActionDispatcher;
 
-  const started = (yield* activity.activeBatches).filter(
+  const started = (yield* activity.activeBatches({ role: "admin" })).filter(
     ({ kind, requestedBy }) => kind === "Purge" && Equal.equals(requestedBy, fleetFrog),
   );
 
