@@ -99,4 +99,12 @@ pnpm build --filter=@fleetfrog/agent
 apps/agent/dist/fleetfrog --version
 ```
 
+The version ends with the commit you built, such as `1.2.0 (62ffe9baa)`, with `-dirty` added if you had uncommitted changes. A build outside a Git checkout shows only the version.
+
 An agent you build yourself never updates itself. Pull and build again to update it. `pnpm build --filter=@fleetfrog/cli` builds the command line at `apps/cli/dist/fleetfrog-cli.mjs`.
+
+Docker can't see the commit, so pass it when you build the hub's image:
+
+```sh
+docker build -f apps/hub/Dockerfile --build-arg FLEETFROG_COMMIT=$(git rev-parse --short=9 HEAD) .
+```

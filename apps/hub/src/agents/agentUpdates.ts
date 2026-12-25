@@ -9,7 +9,7 @@ import {
 } from "@fleetfrog/protocol/domain/agentUpdate";
 import { Connection } from "@fleetfrog/protocol/domain/fleet";
 
-import packageJson from "../../package.json" with { type: "json" };
+import { hubVersion } from "../hubBuild.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { AgentSessions } from "./agentSessions.ts";
 
@@ -53,7 +53,7 @@ export class AgentUpdates extends Context.Service<
     Effect.gen(function* () {
       const sessions = yield* AgentSessions;
       const machines = yield* MachineStore;
-      const targetVersion = packageJson.version;
+      const targetVersion = hubVersion;
       const hubStartedAt = yield* DateTime.now;
 
       const failedAnotherVersion = ({ update }: Pick<MachineRecord, "update">) =>

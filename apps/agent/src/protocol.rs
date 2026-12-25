@@ -910,6 +910,8 @@ pub struct MachineInfo {
     pub platform: &'static str,
     pub home_directory: String,
     pub agent_version: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent_commit: Option<&'static str>,
     pub agent_runtime: &'static str,
     pub github_cli: GithubCli,
     pub system: SystemInfo,

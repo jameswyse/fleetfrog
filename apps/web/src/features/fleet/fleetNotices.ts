@@ -4,6 +4,7 @@ import { CloudOff, DatabaseBackup, Download, RefreshCw, TriangleAlert } from "lu
 import { AppRoute } from "#/app/routes.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { plural } from "#/ui/plural.ts";
+import { buildName } from "@fleetfrog/protocol/domain/buildName";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { agentsToUpdate, describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
@@ -87,6 +88,7 @@ function offlineForAWhile(machine: Machine, now: number) {
 export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNotice> {
   const {
     hubVersion,
+    hubCommit,
     newerVersion,
     failedBackup,
     rejectedGithubOwners,
@@ -334,7 +336,7 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
             icon: Download,
             label: "Update available",
             title: `FleetFrog ${newerVersion} is available`,
-            detail: `This hub runs ${hubVersion}.`,
+            detail: `This hub runs ${buildName(hubVersion, hubCommit)}.`,
             version: newerVersion,
           },
         ]),

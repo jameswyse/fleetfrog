@@ -277,6 +277,9 @@ test(
           sampledAt: now,
         },
       });
+
+      const { info } = yield* machines.find(machineId);
+      yield* machines.recordConnection({ machineId, info: { ...info, agentCommit: "0a1b2c3d4" } });
       yield* feed.invalidate;
 
       const mcp = yield* connect(env);
@@ -290,7 +293,15 @@ test(
 
       assert.deepEqual(yield* read({ machineId: crypto.randomUUID() }), { machines: [] });
       assert.match(yield* read({ machineId }), {
-        machines: [{ machineId, hostname: /./, usage: { disks, loadAverage: [1, 1, 1] } }],
+        machines: [
+          {
+            machineId,
+            hostname: /./,
+            agentVersion: "1.0.0",
+            agentCommit: "0a1b2c3d4",
+            usage: { disks, loadAverage: [1, 1, 1] },
+          },
+        ],
       });
 
       const compared = yield* read({});
