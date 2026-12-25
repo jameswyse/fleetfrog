@@ -203,7 +203,7 @@ async function saveVersion(
         payload: {
           save: crypto.randomUUID(),
           to: { _tag: "Version", item: version.item, expectedVersion: version.after },
-          files: [{ path: version.file, size: body.size, mediaType: "text/markdown" }],
+          files: [{ path: version.file, size: body.size }],
         },
         headers: [],
       });
