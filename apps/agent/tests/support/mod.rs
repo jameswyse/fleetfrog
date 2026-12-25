@@ -446,6 +446,13 @@ impl World {
         self.agent = Some(command.spawn().unwrap());
     }
 
+    pub async fn with_a_dashboard_open() -> Self {
+        let world = World::new().await;
+
+        world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+        world
+    }
+
     pub async fn stop(&mut self) {
         let mut agent = self.agent.take().unwrap();
         agent.kill().await.unwrap();
@@ -503,6 +510,7 @@ impl World {
 
     pub fn git_never_answers_in_documents(&self) {
         let script = r#"#!/bin/sh
+[ "$1" = -C ] && cd "$2"
 case "$(pwd)" in */Documents/*) exec sleep 40 ;; esac
 PATH="${PATH#*:}" exec git "$@"
 "#;

@@ -7,35 +7,8 @@ import { assert, test } from "ubqtest";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { CopyButton } from "./CopyButton.ts";
+import { clipboard } from "./testClipboard.ts";
 import { playWithToasts } from "./testToasts.ts";
-
-const clipboard = Effect.acquireRelease(
-  Effect.sync(() => {
-    const written: string[] = [];
-    const access = { allowed: true };
-
-    const writeText = (text: string) =>
-      access.allowed
-        ? Promise.resolve(void written.push(text))
-        : Promise.reject(new Error("NotAllowedError"));
-
-    const before = Object.getOwnPropertyDescriptor(globalThis, "navigator");
-    Object.defineProperty(globalThis, "navigator", {
-      value: { clipboard: { writeText } },
-      configurable: true,
-    });
-
-    return { written, access, before };
-  }),
-  ({ before }) =>
-    Effect.sync(() => {
-      Reflect.deleteProperty(globalThis, "navigator");
-
-      if (before) {
-        Object.defineProperty(globalThis, "navigator", before);
-      }
-    }),
-);
 
 test(
   "says when the text was copied, and what to do when the browser refuses",
