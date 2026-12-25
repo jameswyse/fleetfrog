@@ -77,6 +77,14 @@ pub fn drive_failed(error: &std::io::Error) -> bool {
     )
 }
 
+pub fn answered<Read>(read: std::io::Result<Read>) -> Result<Option<Read>, Silent> {
+    match read {
+        Ok(read) => Ok(Some(read)),
+        Err(error) if drive_failed(&error) => Err(Silent),
+        Err(_) => Ok(None),
+    }
+}
+
 pub fn is_silent(place: &str) -> bool {
     OVERDUE.borrow().contains_key(place)
 }

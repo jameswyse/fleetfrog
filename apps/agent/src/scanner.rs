@@ -27,7 +27,8 @@ use crate::protocol::{
 };
 use crate::scan_pace::{Finished, child_processor_time};
 use crate::silent_drives::{
-    NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, ask, ask_in_steps, drive_failed, is_silent,
+    NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, answered, ask, ask_in_steps, drive_failed,
+    is_silent,
 };
 use crate::store;
 use crate::time::Utc;
@@ -269,9 +270,10 @@ impl Scanner {
             .map(|directory| async move {
                 let common_directory = directory.clone();
                 let fingerprint = ask_in_steps(&directory, move |steps| {
-                    fingerprint_repository(&common_directory, steps)
+                    answered(fingerprint_repository(&common_directory, steps))
                 })
-                .await;
+                .await
+                .flatten();
 
                 Some((directory, fingerprint.ok()?))
             })

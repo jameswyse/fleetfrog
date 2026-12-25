@@ -16,7 +16,7 @@ use crate::protocol::{
     BranchTip, Capped, Commit, Count, GitStatus, Head, LinkedWorktree, LocalBranch, Operation,
     Placement, RepositoryIdentity, Stash, Worktree, WorktreeState,
 };
-use crate::silent_drives;
+use crate::silent_drives::{self, Silent, answered};
 use crate::time::Utc;
 
 use parse::{LIST_LIMIT, ParsedBranch, ParsedRefs, REF_FORMAT, REF_PATTERNS, WorktreeRecord};
@@ -424,10 +424,13 @@ async fn check_links(
 ) -> Result<Vec<LinkedWorktree>, CommandFailed> {
     let common = common_directory.to_string();
 
-    Ok(silent_drives::ask(common_directory, move || read_links(records, &common)).await?)
+    Ok(silent_drives::ask(common_directory, move || read_links(records, &common)).await??)
 }
 
-fn read_links(records: Vec<WorktreeRecord>, common_directory: &str) -> Vec<LinkedWorktree> {
+fn read_links(
+    records: Vec<WorktreeRecord>,
+    common_directory: &str,
+) -> Result<Vec<LinkedWorktree>, Silent> {
     records
         .into_iter()
         .skip(1)
@@ -437,14 +440,15 @@ fn read_links(records: Vec<WorktreeRecord>, common_directory: &str) -> Vec<Linke
             } else if links_back(&record.path, common_directory) {
                 WorktreeState::Present
             } else {
+                answered(std::fs::read_to_string(paths::join(&record.path, ".git")))?;
                 WorktreeState::Broken
             };
 
-            LinkedWorktree {
+            Ok(LinkedWorktree {
                 path: record.path,
                 branch: record.branch,
                 state,
-            }
+            })
         })
         .collect()
 }

@@ -10,6 +10,7 @@ use tokio::process::Command;
 use tokio::sync::watch;
 
 use crate::output::{ActionOutput, redact_credentials};
+use crate::paths;
 use crate::silent_drives::{NOT_ANSWERING, Silent};
 
 /// Settings every Git command runs with, so that reading a repository runs none of its hooks, its
@@ -492,9 +493,12 @@ pub async fn disk_usage(cwd: &str, paths: &[String]) -> Vec<u64> {
     let mut sizes = std::collections::HashMap::new();
 
     for batch in paths.chunks(DU_BATCH) {
-        let mut command = tool_command("du", cwd);
+        let mut command = tool_command("du", "/");
 
-        command.arg("-sk").arg("--").args(batch);
+        command
+            .arg("-sk")
+            .arg("--")
+            .args(batch.iter().map(|path| paths::resolve(cwd, path)));
 
         // `du` still prints what it could measure when some path vanished, so its exit code is
         // ignored.
@@ -513,6 +517,6 @@ pub async fn disk_usage(cwd: &str, paths: &[String]) -> Vec<u64> {
 
     paths
         .iter()
-        .map(|path| sizes.get(path).copied().unwrap_or(0))
+        .map(|path| sizes.get(&paths::resolve(cwd, path)).copied().unwrap_or(0))
         .collect()
 }

@@ -21,7 +21,7 @@ impl Fingerprint {
     }
 }
 
-pub fn fingerprint_repository(common_directory: &str, steps: &Steps) -> Option<Fingerprint> {
+pub fn fingerprint_repository(common_directory: &str, steps: &Steps) -> Result<Fingerprint> {
     let taken_at = SystemTime::now();
     let common = Path::new(common_directory);
     let mut reading = Reading {
@@ -37,15 +37,15 @@ pub fn fingerprint_repository(common_directory: &str, steps: &Steps) -> Option<F
         "shallow",
         "reftable/tables.list",
     ] {
-        reading.add_file(&common.join(name)).ok()?;
+        reading.add_file(&common.join(name))?;
     }
 
-    reading.add_tree(&common.join("refs")).ok()?;
-    reading.add_worktrees(&common.join("worktrees")).ok()?;
+    reading.add_tree(&common.join("refs"))?;
+    reading.add_worktrees(&common.join("worktrees"))?;
 
     let newest = UNIX_EPOCH + Duration::from_secs(reading.newest_seconds);
 
-    Some(Fingerprint {
+    Ok(Fingerprint {
         digest: reading.hasher.finish(),
         settled: newest + TIMESTAMP_GRANULARITY < taken_at,
     })
@@ -272,6 +272,6 @@ mod tests {
         fs::rename(home.path("main/.git/refs"), home.path("refs")).unwrap();
         std::os::unix::fs::symlink(home.path("refs"), home.path("main/.git/refs")).unwrap();
 
-        assert!(fingerprint_repository(&home.path("main/.git"), &Steps::default()).is_none());
+        assert!(fingerprint_repository(&home.path("main/.git"), &Steps::default()).is_err());
     }
 }

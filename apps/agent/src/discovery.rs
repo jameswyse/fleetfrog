@@ -6,12 +6,13 @@ use futures_util::StreamExt;
 use futures_util::future::join_all;
 use futures_util::stream;
 
+use crate::git::fingerprint::fingerprint_repository;
 use crate::git::{self, CheckoutLocation};
 use crate::paths;
 use crate::process::CommandFailed;
 use crate::protocol::{Placement, Worktree};
 use crate::silent_drives::{
-    NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, Steps, ask, ask_in_steps, drive_failed,
+    NOT_ANSWERING, PLACES_ASKED_AT_ONCE, Silent, Steps, answered, ask, ask_in_steps,
 };
 use crate::store;
 
@@ -22,14 +23,6 @@ const GIT_CONCURRENCY: usize = 8;
 /// A discovery folder as a path on this machine.
 pub fn root_path(root: &str) -> String {
     paths::expand_home(root, &paths::home())
-}
-
-fn answered<Read>(read: std::io::Result<Read>) -> Result<Option<Read>, Silent> {
-    match read {
-        Ok(read) => Ok(Some(read)),
-        Err(error) if drive_failed(&error) => Err(Silent),
-        Err(_) => Ok(None),
-    }
 }
 
 /// Directories under `root` that contain a `.git` entry, without descending into repositories or
@@ -392,23 +385,18 @@ pub async fn repository_checkouts(
 
 pub async fn ask_checkout(directory: &str) -> Result<(), Silent> {
     let checkout = directory.to_string();
+    let dot_git = paths::join(directory, ".git");
 
-    ask_in_steps(&paths::join(directory, ".git"), move |steps| {
+    ask_in_steps(&dot_git.clone(), move |steps| {
+        answered(std::fs::read_to_string(&dot_git))?;
+
         let git_directory = git::git_file_target(&checkout)
             .and_then(|target| target.into_os_string().into_string().ok())
-            .unwrap_or_else(|| paths::join(&checkout, ".git"));
-        let linked = git::git_directories(&git_directory).into_iter().skip(1);
+            .unwrap_or(dot_git);
 
-        std::iter::once(std::fs::metadata(&git_directory))
-            .chain(linked.map(|linked| {
-                steps.advance();
-                git::linked_git_file(Path::new(&linked)).and_then(std::fs::metadata)
-            }))
-            .all(|read| !read.is_err_and(|error| drive_failed(&error)))
+        answered(fingerprint_repository(&git_directory, steps)).map(|_| ())
     })
     .await?
-    .then_some(())
-    .ok_or(Silent)
 }
 
 pub async fn discover_checkouts(roots: &[String], archive_folder: Option<&str>) -> Discovery {
