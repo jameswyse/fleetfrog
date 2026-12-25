@@ -1,5 +1,8 @@
 import { Schema } from "effect";
 
+import { Count } from "./count.ts";
+
+import type { AutomationSettings } from "./automation.ts";
 import type { Connection } from "./fleet.ts";
 import type { MachineInfo } from "./machine.ts";
 
@@ -10,8 +13,14 @@ interface UpdatableMachine {
 }
 
 export const AgentUpdate = Schema.TaggedUnion({
-  Updating: { version: Schema.String, since: Schema.DateTimeUtc },
-  Failed: { version: Schema.String, message: Schema.String },
+  Updating: { version: Schema.String, failures: Count, since: Schema.DateTimeUtc },
+  Missing: { version: Schema.String, failures: Count },
+  Failed: {
+    version: Schema.String,
+    failures: Count,
+    message: Schema.String,
+    at: Schema.DateTimeUtc,
+  },
 });
 export type AgentUpdate = typeof AgentUpdate.Type;
 
@@ -44,4 +53,13 @@ export function canUpdateAgent(machine: UpdatableMachine, hubVersion: string): b
     machine.connection.capabilities.allowedTiers.includes("update") &&
     machine.update?._tag !== "Updating"
   );
+}
+
+const automaticAttempts = 3;
+
+export function willRetryUpdate(
+  update: AgentUpdate | null,
+  { updateAgents }: AutomationSettings,
+): boolean {
+  return updateAgents && update?._tag === "Failed" && update.failures < automaticAttempts;
 }

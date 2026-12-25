@@ -217,6 +217,15 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
     CleanupChanged: () => "Changed the ignored branches",
+    AutomationChanged: ({ patch: { updateAgents, emptyTrashDays } }) => {
+      if (updateAgents !== undefined) {
+        return `Turned ${updateAgents ? "on" : "off"} automatic agent updates`;
+      }
+
+      return emptyTrashDays
+        ? `Set the repos trash to empty after ${emptyTrashDays} days`
+        : "Stopped emptying the repos trash automatically";
+    },
     PriceChanged: ({ model, price }) =>
       price === null
         ? `Removed the price of ${model}`
@@ -320,7 +329,7 @@ export function describeActor({ by, detail }: Pick<EventEntry, "by" | "detail">)
     return null;
   }
 
-  return by.viaClient ? `${detail?.viaClient ?? "a client"} for ${by.name}` : by.name;
+  return "viaClient" in by ? `${detail?.viaClient ?? "a client"} for ${by.name}` : by.name;
 }
 
 export function eventMachine(event: HubEvent): string {

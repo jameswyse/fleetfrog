@@ -18,6 +18,7 @@ const {
   groups,
   polling,
   cleanup,
+  automation,
   prices,
 } = Fleet.fields;
 
@@ -38,6 +39,7 @@ export const FleetChange = Schema.Struct({
   groups,
   polling,
   cleanup,
+  automation,
   prices,
   rejectedGithubOwners,
   tailscaleFailure,

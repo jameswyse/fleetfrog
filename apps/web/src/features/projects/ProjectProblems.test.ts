@@ -204,6 +204,7 @@ test(
         projects: "all",
         historyRead: false,
         signedIn: null,
+        lastUsedAt: null,
       };
 
       const { hub, play } = yield* open(

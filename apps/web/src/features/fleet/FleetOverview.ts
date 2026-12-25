@@ -401,7 +401,6 @@ export const FleetOverview = Html.component({
                   defaultSort: defaultFleetView.sort,
                   row: (machine) =>
                     machineRow(h, machine, {
-                      hubVersion: fleet.hubVersion,
                       compact: view.compact,
                       live: h.props.shown,
                       columns,

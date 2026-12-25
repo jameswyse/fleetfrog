@@ -21,12 +21,14 @@ import { FolderRequests } from "../agents/folderRequests.ts";
 import { InspectionRequests } from "../agents/inspectionRequests.ts";
 import { FleetFeed } from "../catalogue/fleetFeed.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
+import { DiskUseMeasurements } from "../machines/diskUseMeasurements.ts";
 import { LiveUsage } from "../machines/liveUsage.ts";
 import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { searchedFolders } from "../machines/searchedFolders.ts";
 import { PairingOffers } from "../pairing/pairingOffers.ts";
 import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/storageFailure.ts";
+import { AutomationStore } from "../settings/automationStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
 import { PriceStore } from "../settings/priceStore.ts";
@@ -48,11 +50,13 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const groups = yield* MachineGroupStore;
     const polling = yield* PollingStore;
     const cleanup = yield* CleanupStore;
+    const automation = yield* AutomationStore;
     const prices = yield* PriceStore;
     const offers = yield* PairingOffers;
     const audit = yield* AuditLog;
     const folders = yield* FolderRequests;
     const inspections = yield* InspectionRequests;
+    const diskUse = yield* DiskUseMeasurements;
     const updates = yield* AgentUpdates;
     const liveUsage = yield* LiveUsage;
 
@@ -194,6 +198,9 @@ export const FleetHandlers = FleetRpcs.toLayer(
       WatchLiveReadings: () => liveUsage.watch,
       ReadMachineReadings: (query) => machines.readings(query).pipe(rpcStorage),
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
+      WatchDiskUse: ({ machineId }) => diskUse.watch(machineId).pipe(streamStorage),
+      MeasureDiskUse: ({ machineId }) => diskUse.measure(machineId),
+      StopMeasuringDiskUse: ({ machineId }) => diskUse.stop(machineId),
       DeleteMachineGroup: ({ groupId }) =>
         groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
       SetDiscoveryRoots: ({ machineId, ...change }) =>
@@ -278,7 +285,8 @@ export const FleetHandlers = FleetRpcs.toLayer(
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);
 
-          yield* updates.start(machineId);
+          yield* updates.start({ machineId, automatic: false });
+          yield* feed.invalidate;
           yield* recordCompleted(
             {
               _tag: "AgentUpdateStarted",
@@ -296,6 +304,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
       UpdateCleanup: ({ change }) =>
         cleanup
           .update(change, (applied) => recordChange({ _tag: "CleanupChanged", change: applied }))
+          .pipe(rpcStorage),
+      UpdateAutomation: ({ patch }) =>
+        automation
+          .update(patch, (applied) => recordChange({ _tag: "AutomationChanged", patch: applied }))
           .pipe(rpcStorage),
       UpdatePrice: ({ change }) =>
         prices

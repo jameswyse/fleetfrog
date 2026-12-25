@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 
-import { Actor } from "@fleetfrog/protocol/domain/activity";
+import { Person } from "@fleetfrog/protocol/domain/activity";
 import {
   ActivityKind,
   eventsOfKinds,
@@ -16,7 +16,7 @@ const decodeEntries = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
       event: JsonColumn(HubEvent),
-      by: Schema.NullOr(JsonColumn(Actor)),
+      by: Schema.NullOr(JsonColumn(Person)),
       detail: Schema.NullOr(JsonColumn(OwnerDetail)),
     }),
   ),

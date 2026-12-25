@@ -65,6 +65,12 @@ const RunningPage = Component.lazy("RunningPage", () =>
   import("#/features/settings/auditLog/RunningPage.ts").then((module) => module.RunningPage),
 );
 
+const AutomationSettings = Component.lazy("AutomationSettings", () =>
+  import("#/features/settings/automation/AutomationSettings.ts").then(
+    (module) => module.AutomationSettings,
+  ),
+);
+
 const BackupsPage = Component.lazy("BackupsPage", () =>
   import("#/features/settings/backups/BackupsPage.ts").then((module) => module.BackupsPage),
 );
@@ -160,6 +166,7 @@ export function page<M>(
     Trash: () => TrashPage(h, { fallback, key, props: { owner, admin: user?.role !== "user" } }),
     Scanning: (route) => ScanningSettings(h, { fallback, key, props: { route } }),
     CleanupSettings: (route) => CleanupSettings(h, { fallback, key, props: { route } }),
+    AutomationSettings: (route) => AutomationSettings(h, { fallback, key, props: { route } }),
     SessionSettings: () => owner && h.div.key(key).children(SessionSettings(h, { owner })),
     PriceSettings: () => owner && PriceSettings(h, { fallback, key, props: { owner } }),
     LibrarySettings: () => owner && LibrarySettings(h, { fallback, key, props: { owner } }),

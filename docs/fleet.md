@@ -25,6 +25,7 @@ On a Mac, `No route to host` in the log means macOS is blocking the agent from y
 
 - **Overview** has charts of CPU and memory use, network speed and CPU temperature, how full each disk is, and the machine's projects and usage. Many virtual machines have no temperature sensor, so theirs isn't shown.
 - **Repos** lists the repos on the machine.
+- **Disk** shows what fills the machine's main disk, and its largest working copies. Choose **Measure disk** to have the agent add it up. FleetFrog never measures by itself. Files shared with a package cache count there, not in each copy.
 - **Settings** has its name, group, icon, purpose, links, features, folders and which disk to show. Links you add there, such as the machine's page in your monitoring or a runbook, show at the top of its page.
 
 ### Compare coding agent versions
@@ -94,6 +95,8 @@ The hub can never send its own commands. It can only ask for the actions above, 
 ## Update an agent
 
 Each agent should run the same version as the hub. When some are behind, update them all from the status menu in the header or the button at the top of Fleet. To update one, use its settings or run `fleetfrog update` on the computer.
+
+To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
 
 Before it replaces the current agent, the new one reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines that failed on this version. To retry, open the machine's settings.
 

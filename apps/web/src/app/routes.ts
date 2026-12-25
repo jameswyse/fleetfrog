@@ -103,7 +103,7 @@ const shownRepository = {
   path: Schema.optionalKey(Schema.String),
 };
 
-export const MachineTab = Schema.Literals(["repos", "settings"]);
+export const MachineTab = Schema.Literals(["repos", "disk", "settings"]);
 export type MachineTab = typeof MachineTab.Type;
 
 export const SessionOrigin = Schema.Struct({
@@ -248,6 +248,7 @@ export const AppRoute = Route.union({
   FlySettings: Route.make("/settings/fly"),
   TailscaleSettings: Route.make("/settings/tailscale"),
   CleanupSettings: Route.make("/settings/cleanup"),
+  AutomationSettings: Route.make("/settings/automation"),
   PriceSettings: Route.make("/settings/prices"),
   AuditLog: Route.make("/settings/audit-log", { search: auditLog }),
   Running: Route.make("/settings/audit-log/running", { search: auditLog }),
@@ -298,6 +299,7 @@ export const titles = {
   FlySettings: "Fly.io",
   TailscaleSettings: "Tailscale",
   CleanupSettings: "Cleanup",
+  AutomationSettings: "Automation",
   PriceSettings: "Prices",
   SessionSettings: "Sessions",
   LibrarySettings: "Library",

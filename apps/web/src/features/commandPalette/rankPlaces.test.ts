@@ -27,6 +27,7 @@ const known: Known = {
       named("4", "Pump house"),
     ],
   },
+  repositories: [],
   projects: null,
   names: { sessions: [], items: [], problems: [] },
   dark: false,
@@ -94,7 +95,7 @@ test("recent places keep the order they were opened in and leave out what is gon
   );
 
   const visits = [AppRoute.Running.href(), removed, greenhouse];
-  const loaded = { fleet: false, projects: false, names: false };
+  const loaded = { fleet: false, repositories: false, projects: false, names: false };
 
   assert.deepEqual(
     recentPlaces(knownPlaces(known), visits, loaded)
