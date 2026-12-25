@@ -68,7 +68,8 @@ export class HubRequestUnconfirmed extends Schema.TaggedError<
   }
 }
 
-export type HubRequestError = HubRequestFailed | HubRequestUnconfirmed;
+export const HubRequestError = Schema.Union([HubRequestFailed, HubRequestUnconfirmed]);
+export type HubRequestError = typeof HubRequestError.Type;
 
 export class WriteRejected<const Reason> extends Data.TaggedError("WriteRejected")<{
   readonly reason: Reason;
