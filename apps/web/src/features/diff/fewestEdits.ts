@@ -1,7 +1,7 @@
 type Lines = ReadonlyArray<string>;
 type Match = readonly [before: number, after: number];
 
-const mostEdits = 1_000;
+const mostEdits = 3_000;
 
 export function fewestEdits(before: Lines, after: Lines) {
   const middle = mostEdits + 1;

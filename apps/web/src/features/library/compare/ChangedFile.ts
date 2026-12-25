@@ -7,7 +7,7 @@ import { ChevronDown } from "lucide";
 import { Button } from "#/ui/Button.ts";
 import { focusNewRows } from "#/ui/focusNewRows.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { paneLoadingMark } from "#/ui/Loading.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { sectionBody, titleHeading } from "#/ui/sectionBand.ts";
 
@@ -95,7 +95,7 @@ export const ChangedFile = Html.component({
         }
 
         if (!lines || !shown) {
-          return paneLoadingMark(h, "min-h-svh");
+          return h.div.key("loading").class("min-h-svh").children(PanelLoading(h, "Comparing…"));
         }
 
         return lines.length === 0

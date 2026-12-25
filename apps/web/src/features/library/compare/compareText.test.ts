@@ -108,3 +108,14 @@ test("a line added above a long repetitive log leaves the rest unchanged", () =>
     ["time,level", "time,depth", "new", "end", "stopped"],
   );
 });
+
+test("a log with many new readings keeps its long steady stretch", () => {
+  const steady = Array.from({ length: 6_000 }, () => "ok");
+  const readings = (word: string) => Array.from({ length: 520 }, (_, index) => `${word} ${index}`);
+  const before = ["cold", ...steady, ...readings("low")];
+  const after = ["warm", ...steady, ...readings("high")];
+  const lines = compareText(before.join("\n"), after.join("\n"));
+
+  assert.equal(lines.filter(({ kind }) => kind === "removed").length, 521);
+  assert.equal(lines.filter(({ kind }) => kind === "added").length, 521);
+});
