@@ -43,9 +43,13 @@ To archive repos you're finished with, set an **Archive folder** there too.
 
 ## See cloud sandboxes
 
-Fleet can show your sandboxes from [Boat](https://boat.dev) and your VMs from [exe.dev](https://exe.dev) in a **Cloud sandboxes** group, with how busy each one is. Connect them in **Settings › Boat**, with a key that has only the `sandbox.read` action, and **Settings › exe.dev**, with a token made by the command on that page. The token can only list your VMs and read their usage.
+Fleet can show your sandboxes from [Boat](https://boat.dev), your VMs from [exe.dev](https://exe.dev) and your [Fly.io Sprites](https://docs.fly.io/sprites) in a **Cloud sandboxes** group. Connect Boat in **Settings › Boat**, with a key that has only the `sandbox.read` action. Connect the others in **Settings › exe.dev** and **Settings › Fly.io**, each with a read-only token made by the command on that page.
 
-Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes. Move the group among your own in **Manage groups**.
+Boat's sandboxes also show when they stop and what they have cost this month, and stay for 24 hours after they end. exe.dev doesn't report those, and updates its CPU, memory and disk readings about every 10 minutes.
+
+A Sprite sleeps when nothing is using it and wakes when it's needed, so most show as **Asleep**. Reading them never wakes one. Fly.io doesn't let a token that reads Sprites also read their usage or cost, so those stay empty.
+
+Move the group among your own in **Manage groups**.
 
 FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins see them, and the cost is Boat's own figure for machine time at list price, before anything your plan includes.
 

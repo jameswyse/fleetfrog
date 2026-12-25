@@ -90,7 +90,7 @@ test(
       });
 
       const [row] = rows();
-      contains(row, ["8 vCPUs, 16 GB", "not reported yet", "No auto-stop"]);
+      contains(row, ["8 vCPUs, 16 GB", "not reported", "No auto-stop"]);
       assert.notContains(row ?? "", "%");
     }),
   ),
@@ -236,7 +236,7 @@ test(
         },
       ]);
 
-      contains(rows()[0], ["trellis", "Running", "not reported yet"]);
+      contains(rows()[0], ["trellis", "Running", "not reported"]);
       contains(rows()[1], ["vine", "Shutting down"]);
       assert.equal(/vCPU|GB|null/.test(rows().join()), false);
     }),
