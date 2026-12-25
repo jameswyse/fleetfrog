@@ -28,8 +28,10 @@ const findNames = Effect.fn("Names.find")(function* (text: string) {
   yield* limitReads(longestLook);
 
   const closest = <A, E, R>(find: (match: TitleMatch) => Effect.Effect<ReadonlyArray<A>, E, R>) =>
-    find(exactMatch(sql, words)).pipe(
-      Effect.filterOrElse(Array.isReadonlyArrayNonEmpty, () => find(nearMatch(sql, words))),
+    find(exactMatch(sql, { text, words })).pipe(
+      Effect.filterOrElse(Array.isReadonlyArrayNonEmpty, () =>
+        find(nearMatch(sql, { text, words })),
+      ),
     );
 
   return {

@@ -3,7 +3,6 @@ import { SqlClient } from "effect/sql";
 
 import { mostNamesRead, NamedItem } from "@fleetfrog/protocol/dashboard/foundNames";
 
-import { isoTime } from "../history/sessionHeader.ts";
 import { isArchived } from "./archivedItems.ts";
 import { openItems } from "./libraryAccess.ts";
 
@@ -21,8 +20,7 @@ const selectItems = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select i.id as item,i.title,i.project_id as project,v.kind,
-      ${isoTime(sql, sql`v.saved_at`)} as "savedAt"
+  return yield* sql`select i.id as item,i.title,i.project_id as project,v.kind
     from library_items i cross join lateral (
       select kind,saved_at from library_versions
       where item_id=i.id and number is not null and trashed_at is null order by number desc limit 1
@@ -33,13 +31,13 @@ const selectItems = Effect.fnUntraced(function* (
 
 export const findItems = Effect.fnUntraced(function* (
   owner: UserId,
-  { matches, begins }: TitleMatch,
+  { matches, closestFirst }: TitleMatch,
 ) {
   const sql = yield* SqlClient.SqlClient;
 
   return yield* selectItems(owner, {
     chosen: sql`not ${isArchived(sql)} and ${matches(sql`i.title`)}`,
-    order: sql`${begins(sql`i.title`)} desc,v.saved_at desc`,
+    order: sql`${closestFirst(sql`i.title`)},v.saved_at desc`,
   });
 });
 

@@ -95,7 +95,7 @@ export const countOpenProblems = Effect.fn("Problems.countOpen")(function* () {
 
 export const findOpenProblems = Effect.fnUntraced(function* (
   owner: UserId,
-  { matches, begins }: TitleMatch,
+  { matches, closestFirst }: TitleMatch,
 ) {
   yield* ProjectStore.use((store) => store.requireReady);
   const sql = yield* SqlClient.SqlClient;
@@ -103,7 +103,7 @@ export const findOpenProblems = Effect.fnUntraced(function* (
   return yield* sql`with ${problemsIn(sql, { owner })}
     select p.problem,p.title,p.project_id as project from problems p
     where p.status='open' and ${matches(sql`p.title`)}
-    order by ${begins(sql`p.title`)} desc,p.reported desc limit ${mostNamesRead}`.pipe(
+    order by ${closestFirst(sql`p.title`)},p.reported desc limit ${mostNamesRead}`.pipe(
     Effect.flatMap(Schema.decodeUnknownEffect(Schema.Array(NamedProblem))),
   );
 });

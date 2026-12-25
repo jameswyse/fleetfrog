@@ -61,6 +61,8 @@ const remember = Command.make(
   ({ viewer: owner, place }) => Effect.sync(() => saveVisit(owner, place)),
 );
 
+const isSamePage = (a: AppRoute, b: AppRoute) => AppRoute.print(a) === AppRoute.print(b);
+
 const saved = notice("command-palette");
 const shortcut = onApple ? "⌘K" : "Ctrl K";
 const modifier = onApple ? { meta: true } : { ctrl: true };
@@ -115,7 +117,7 @@ export const CommandPalette = Html.component({
             .pipe(Command.asNoop),
         ),
       Went: ($, { route }) =>
-        $.set({ opening: null, returnsFocus: false }).run(
+        $.set({ opening: null, returnsFocus: isSamePage(route, $.props.route) }).run(
           Router.push(AppRoute, route).pipe(Command.asNoop),
         ),
       Changed: ($, { patch }) =>
@@ -127,7 +129,10 @@ export const CommandPalette = Html.component({
       FinishedSave: ($, { state }) =>
         state._tag === "Failed" ? $.send(ToastProvider, saved.failed(state.message)) : $.model,
       AskedSessions: ($, { text }) =>
-        $.set({ opening: null, returnsFocus: false }).emit(Events.AskedSessions({ text })),
+        $.set({
+          opening: null,
+          returnsFocus: isSamePage(AppRoute.Sessions(), $.props.route),
+        }).emit(Events.AskedSessions({ text })),
     },
     subscriptions: ({ model }) => [
       HtmlSubscription.shortcuts(

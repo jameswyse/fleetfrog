@@ -156,7 +156,7 @@ export const PaletteSearch = Html.component({
   message: Message,
   events: Events,
   queries: {
-    hub: fleetQuery,
+    hub: { ...fleetQuery, onChange: () => Message.Learned({ names: noNames }) },
     preferences: { query: CurrentPreferences, args: () => ({}) },
     projects: {
       query: LiveProjects,

@@ -28,7 +28,6 @@ export const NamedSession = Schema.Struct({
   title: Schema.NullOr(Schema.String),
   project,
   tool: HistoryTool,
-  activeAt: Schema.NullOr(Schema.String),
 });
 export type NamedSession = typeof NamedSession.Type;
 
@@ -37,7 +36,6 @@ export const NamedItem = Schema.Struct({
   title: Schema.String,
   project,
   kind: LibraryKind,
-  savedAt: Schema.String,
 });
 export type NamedItem = typeof NamedItem.Type;
 

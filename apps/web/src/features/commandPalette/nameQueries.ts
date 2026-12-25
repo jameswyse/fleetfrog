@@ -13,7 +13,7 @@ export class FindNames extends Query.Service<FindNames>()("CommandPalette/find",
   success: AnsweredNames,
   error: ClientError,
   staleTime: "30 seconds",
-  idleTimeToLive: "1 minute",
+  idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(
@@ -32,7 +32,7 @@ export class ReadNames extends Query.Service<ReadNames>()("CommandPalette/read",
   success: FoundNames,
   error: ClientError,
   staleTime: 0,
-  idleTimeToLive: "10 minutes",
+  idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(
     Effect.map(

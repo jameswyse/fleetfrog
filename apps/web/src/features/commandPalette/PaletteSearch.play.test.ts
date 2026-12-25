@@ -1,4 +1,4 @@
-import { Effect, Layer, Redacted, Stream } from "effect";
+import { Deferred, Effect, Layer, Redacted, Stream } from "effect";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
@@ -26,13 +26,16 @@ const openPalette = Effect.fnUntraced(function* (visits: ReadonlyArray<string> =
   const names = yield* hub.hold("FindNames");
   const visited = yield* hub.hold("ReadNames");
   const preferences = yield* testPreferences;
+  const connected = yield* Deferred.make<void>();
 
   const context = yield* Layer.build(
     Layer.mergeAll(
       hub.layer,
       preferences.layer,
       LiveFleet.toLayer(() =>
-        Stream.concat(Stream.make(live({ ...fleet, machines: [orchardist] })), Stream.never),
+        Stream.fromEffect(
+          Effect.as(Deferred.await(connected), live({ ...fleet, machines: [orchardist] })),
+        ).pipe(Stream.concat(Stream.never)),
       ),
       Router.memory(routing),
     ),
@@ -67,7 +70,9 @@ const openPalette = Effect.fnUntraced(function* (visits: ReadonlyArray<string> =
 
   const answered = (held: typeof names) => Effect.andThen(held.release, TestHost.settle);
 
-  return { play, texts, active, type, names, visited, answered };
+  const connect = Effect.andThen(Deferred.succeed(connected, undefined), TestHost.settle);
+
+  return { play, texts, active, type, names, visited, answered, connect };
 });
 
 test(
@@ -75,6 +80,7 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const palette = yield* openPalette();
+      yield* palette.connect;
       yield* palette.type("orchard");
       const before = palette.texts();
       assert(before.some((text) => text.startsWith("Orchard shed")));
@@ -133,6 +139,19 @@ test(
       assert.deepEqual(palette.play.root.emitted, [
         { _tag: "Went", route: AppRoute.Session({ params: { session: pumpSession } }) },
       ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "machines join the results when the fleet arrives after typing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const palette = yield* openPalette();
+      yield* palette.type("shed");
+      assert(!palette.texts().some((text) => text.startsWith("Orchard shed")));
+      yield* palette.connect;
+      assert(palette.texts().some((text) => text.startsWith("Orchard shed")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -108,7 +108,7 @@ const settingsPlaces = (access: Known["access"]) =>
           words: synonyms,
           mark: icon(page.icon),
         }),
-        key: `${placeKey(route)}#${name}`,
+        key: route === page.route ? `${placeKey(route)}#${name}` : placeKey(route),
       })),
     ]),
   );

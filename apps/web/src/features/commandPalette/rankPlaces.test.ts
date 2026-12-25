@@ -92,14 +92,14 @@ test("recent places keep the order they were opened in and leave out what is gon
     AppRoute.Machine({ params: { machineId: named("1", "Greenhouse").id } }),
   );
 
-  const visits = [AppRoute.Trash.href(), removed, greenhouse];
+  const visits = [AppRoute.Running.href(), removed, greenhouse];
   const loaded = { fleet: false, projects: false, names: false };
 
   assert.deepEqual(
     recentPlaces(knownPlaces(known), visits, loaded)
       .slice(0, 3)
       .map(({ name }) => name),
-    ["Trash", "Greenhouse", "Fleet"],
+    ["Running", "Greenhouse", "Fleet"],
   );
 
   assert.deepEqual(

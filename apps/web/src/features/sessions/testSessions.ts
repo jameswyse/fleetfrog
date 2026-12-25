@@ -142,10 +142,10 @@ const named = (
   isWanted: (session: (typeof sessions)[number] & { readonly title: string }) => boolean,
 ) => ({
   sessions: sessions.flatMap((listing) => {
-    const { session, title, project, tool, activeAt } = listing;
+    const { session, title, project, tool } = listing;
 
     return title !== null && isWanted({ ...listing, title })
-      ? [{ session, title, project, tool, activeAt }]
+      ? [{ session, title, project, tool }]
       : [];
   }),
   items: [],

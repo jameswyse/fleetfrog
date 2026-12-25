@@ -93,18 +93,19 @@ test(
 );
 
 test(
-  "a title that begins with the text comes first, then the most recent",
+  "the exact title comes first however old it is, then titles that begin with it, then the most recent",
   liveEffect(() =>
     Effect.gen(function* () {
       const { dashboard, session } = yield* namesSetup;
       const begins = yield* session("Orchard notes", { activeAt: "2026-05-01T00:00:00Z" });
       const earlier = yield* session("Prune the orchard", { activeAt: older });
       const latest = yield* session("Water the orchard");
+      const exact = yield* session("Orchard", { activeAt: "2020-01-01T00:00:00Z" });
       const { sessions } = yield* dashboard("FindNames", { text: "orchard" });
 
       assert.deepEqual(
         sessions.map((found) => found.session),
-        [begins, latest, earlier],
+        [exact, begins, latest, earlier],
       );
     }),
   ),

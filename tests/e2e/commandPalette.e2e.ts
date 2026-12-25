@@ -11,7 +11,7 @@ testOwner(
     await browser.goto(`${fleet.url}/sessions`);
     const sessions = screen.getByRole("searchbox", { name: /^Search/ });
     await sessions.fill("zinc");
-    await sessions.press("Control+k");
+    await sessions.press("ControlOrMeta+k");
 
     const palette = screen.getByRole("dialog", { name: "Search everything" });
     const input = palette.getByRole("combobox", { name: "Search everything" });
@@ -21,7 +21,7 @@ testOwner(
     await expect(sessions).toBeFocused();
     await expect(sessions).toHaveValue("zinc");
 
-    await sessions.press("Control+k");
+    await sessions.press("ControlOrMeta+k");
     await input.fill("orhcard");
     await expect(palette.getByRole("option", { name: /^Orchard/ })).toBeVisible();
     await input.press("Enter");
@@ -34,6 +34,12 @@ testOwner(
     await palette.getByRole("option", { name: /^Search what was said/ }).click();
     await expect(sessions).toHaveValue("hinge");
     expect(await browser.url()).not.toContain("hinge");
+
+    await sessions.press("ControlOrMeta+k");
+    await input.fill("latch");
+    await palette.getByRole("option", { name: /^Search what was said/ }).click();
+    await expect(sessions).toHaveValue("latch");
+    await expect(sessions).toBeFocused();
 
     await button(screen, "Search everything").click();
     await palette.getByRole("option", { name: /^Orchard/ }).click();
