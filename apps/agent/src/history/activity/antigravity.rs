@@ -5,7 +5,10 @@ use regex::Regex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::super::antigravity::{CHECKPOINT, ERROR, REPLY, USER_INPUT, is_result, recorded_at};
+use super::super::antigravity::{
+    CHECKPOINT, ERROR, REPLY, USER_INPUT, is_result, recorded_at, step_of,
+};
+use super::super::antigravity_results::{Made, Results};
 use super::{Emitted, Fact, Files, Outcome, Turn, Unread, changed_lines, line_count, shortened};
 use crate::config::is_uuid;
 use crate::time::Utc;
@@ -25,7 +28,6 @@ struct ChangedFile {
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 struct Ended {
-    step: u64,
     at: Option<Utc>,
     outcome: Option<Outcome>,
     code: Option<i64>,
@@ -39,7 +41,7 @@ pub(in super::super) struct Reader {
     turn: Option<Turn>,
     working: bool,
     calls: BTreeMap<String, Call>,
-    ended: Vec<Ended>,
+    results: Results<Ended>,
 }
 
 fn failure_code(row: &Value) -> Option<i64> {
@@ -69,10 +71,8 @@ fn diff(content: &str) -> Option<(u64, u64)> {
     }))
 }
 
-fn call_place(id: &str) -> Option<(u64, u64)> {
-    let mut parts = id.split(':').skip(1).map(str::parse);
-
-    Some((parts.next()?.ok()?, parts.next()?.ok()?))
+fn call_place(id: &str) -> Option<usize> {
+    id.split(':').nth(2)?.parse().ok()
 }
 
 fn started_conversations(content: &str) -> Vec<String> {
@@ -88,7 +88,7 @@ fn started_conversations(content: &str) -> Vec<String> {
 }
 
 impl Ended {
-    fn read(row: &Value, step: u64) -> Self {
+    fn read(row: &Value) -> Self {
         let content = row["content"].as_str().unwrap_or_default();
         let code = failure_code(row);
         let outcome = match row["status"].as_str() {
@@ -100,7 +100,6 @@ impl Ended {
         };
 
         Self {
-            step,
             at: recorded_at(row),
             outcome,
             code,
@@ -117,14 +116,16 @@ impl Ended {
 impl Reader {
     pub(super) fn visit(&mut self, row: &Value, emitted: &Emitted, facts: &mut Vec<Value>) {
         let at = recorded_at(row);
-        let (Some(step), Some(kind)) = (row["step_index"].as_u64(), row["type"].as_str()) else {
+        let (Some(step), Some(kind)) = (step_of(row), row["type"].as_str()) else {
             self.unread.notice(&[&row["type"]], None, at, facts);
             return;
         };
 
         match kind {
             USER_INPUT => {
-                self.finish_calls(&emitted.results, facts);
+                let settled = self.results.settle_before(step);
+
+                self.finish_calls(settled, facts);
                 if self.working
                     && let Some(unfinished) = &self.turn
                 {
@@ -147,10 +148,9 @@ impl Reader {
             ),
             ERROR => self.end_turn("failed", at, row["error"].as_str(), facts),
             _ if is_result(row) => {
-                let ended = Ended::read(row, step);
+                let ended = self.results.receive(step, kind, Ended::read(row));
 
-                self.ended.push(ended);
-                self.finish_calls(&emitted.results, facts);
+                self.finish_calls(ended, facts);
             }
             _ => (),
         }
@@ -187,12 +187,16 @@ impl Reader {
         emitted: &Emitted,
         facts: &mut Vec<Value>,
     ) {
-        let made = row["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
+        let requested = row["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
+        let settled = self.results.settle_before(step);
+        let mut made = Vec::new();
 
+        self.finish_calls(settled, facts);
         for call in &emitted.calls {
-            let request = call_place(&call.id)
-                .and_then(|(_, place)| made.get(usize::try_from(place).ok()?))
-                .unwrap_or(&Value::Null);
+            let Some(place) = call_place(&call.id) else {
+                continue;
+            };
+            let request = &requested[place];
             let arguments = &request["args"];
             let is_edit = arguments["TargetFile"].is_string()
                 || matches!(request["name"].as_str(), Some("write_file" | "edit_file"));
@@ -206,6 +210,11 @@ impl Reader {
                     written,
                 });
 
+            made.push(Made {
+                id: call.id.clone(),
+                name: request["name"].as_str().unwrap_or_default().to_owned(),
+                place: place as u64,
+            });
             self.calls.insert(
                 call.id.clone(),
                 Call {
@@ -216,34 +225,26 @@ impl Reader {
             );
         }
 
-        self.finish_calls(&emitted.results, facts);
-        self.ended.retain(|ended| ended.step > step);
+        let settled = self.results.reply(step, requested.len(), made);
+
+        self.finish_calls(settled, facts);
 
         match row["status"].as_str() {
             Some("ERROR") => self.end_turn("failed", at, row["error"].as_str(), facts),
             Some("CANCELED" | "INTERRUPTED") => self.end_turn("interrupted", at, None, facts),
-            _ if made.is_empty() => self.end_turn("finished", at, None, facts),
+            _ if requested.is_empty() => self.end_turn("finished", at, None, facts),
             _ => self.working = true,
         }
     }
 
-    fn finish_calls(&mut self, calls: &[String], facts: &mut Vec<Value>) {
-        self.ended.sort_by_key(|ended| ended.step);
-        for call in calls {
-            let Some((reply, place)) = call_place(call) else {
-                continue;
-            };
-            let expected = reply + 1 + place;
-            let ended = self
-                .ended
-                .iter()
-                .position(|ended| ended.step == expected)
-                .or_else(|| self.ended.iter().position(|ended| ended.step > expected));
-
-            if let Some(ended) = ended {
-                let ended = self.ended.remove(ended);
-
-                self.finish_call(call, ended, facts);
+    fn finish_calls(
+        &mut self,
+        ended: impl IntoIterator<Item = (Option<String>, Ended)>,
+        facts: &mut Vec<Value>,
+    ) {
+        for (call, ended) in ended {
+            if let Some(call) = call {
+                self.finish_call(&call, ended, facts);
             }
         }
     }

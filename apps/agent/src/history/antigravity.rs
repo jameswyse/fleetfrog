@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::BTreeMap;
 use std::io;
 use std::path::{Path, PathBuf};
 
@@ -6,7 +6,8 @@ use rusqlite::{Connection, ErrorCode};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
-use super::content::{clean, identifier, is_token_count};
+use super::antigravity_results::{Made, Results};
+use super::content::{clean, identifier, is_token_count, tokens};
 use super::origin;
 use super::protobuf::Message;
 use super::sources::{SessionFile, Source, session_file};
@@ -20,6 +21,7 @@ const LOG: &str = ".system_generated/logs/transcript_full.jsonl";
 const LOG_DEPTH: usize = 4;
 const FORK: u64 = 2;
 const DIGEST_LENGTH: usize = 12;
+const LATE_REPLIES: usize = 8;
 const EFFORTS: [&str; 3] = ["-high", "-medium", "-low"];
 
 pub(super) const USER_INPUT: &str = "USER_INPUT";
@@ -69,6 +71,7 @@ fn changed_with_database(file: SessionFile) -> SessionFile {
     [path.with_extension("db-wal"), path]
         .iter()
         .filter_map(|path| path.symlink_metadata().ok())
+        .filter(|metadata| metadata.len() > 0)
         .fold(file, SessionFile::changed_with)
 }
 
@@ -175,34 +178,47 @@ pub(super) fn origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
     })
 }
 
-fn model(chat: &Message) -> Option<String> {
-    let shown = chat.text(21).and_then(|name| {
-        let name = name.split('(').next()?.trim().to_ascii_lowercase();
-        let name = name.replace(' ', "-");
-        let name = if name.starts_with("claude-") {
-            name.replace('.', "-")
-        } else {
-            name
-        };
+fn internal_model(name: &str) -> Option<String> {
+    let name = json!(name);
+    let name = identifier(&name)?;
+    let without_effort = EFFORTS
+        .iter()
+        .find_map(|effort| name.strip_suffix(effort))
+        .filter(|_| name.starts_with("gemini-"));
 
-        identifier(&json!(name)).map(str::to_owned)
-    });
+    Some(without_effort.unwrap_or(name).to_owned())
+}
 
-    shown.or_else(|| {
-        let name = json!(chat.text(19)?);
-        let name = identifier(&name)?;
-        let effort = EFFORTS
-            .iter()
-            .find_map(|effort| name.strip_suffix(effort))
-            .filter(|_| name.starts_with("gemini-"));
+fn shown_model(name: &str) -> Option<String> {
+    let name = name.split('(').next()?.trim().to_ascii_lowercase();
+    let name = name.replace(' ', "-");
+    let name = if name.starts_with("claude-") {
+        name.replace('.', "-")
+    } else {
+        name
+    };
 
-        Some(effort.unwrap_or(name).to_owned())
-    })
+    identifier(&json!(name)).map(str::to_owned)
+}
+
+fn generation_model(chat: &Message) -> Option<String> {
+    chat.text(21)
+        .and_then(shown_model)
+        .or_else(|| chat.text(19).and_then(internal_model))
+}
+
+fn step_model(metadata: &Message) -> Option<String> {
+    let model = metadata.message(24)?;
+
+    [12, 8]
+        .into_iter()
+        .find_map(|field| model.text(field).and_then(internal_model))
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 struct Usage {
     id: Option<String>,
+    model: Option<u64>,
     counts: [u64; 4],
     reasoning: u64,
 }
@@ -219,6 +235,7 @@ impl Usage {
 
         (total > 0 && is_token_count(total)).then(|| Self {
             id,
+            model: stats.number(1),
             counts,
             reasoning: count(9),
         })
@@ -227,75 +244,100 @@ impl Usage {
     fn repeats(&self, other: &Self) -> bool {
         match (&self.id, &other.id) {
             (Some(id), Some(other)) => id == other,
-            _ => self.counts == other.counts,
+            _ => (self.model, self.counts) == (other.model, other.counts),
         }
     }
 
-    fn attempts(primary: Option<&Message>, retries: &[Message]) -> Vec<Self> {
-        let retries: Vec<Self> = retries
-            .iter()
-            .filter_map(|retry| Self::read(&retry.message(2)?))
-            .collect();
-        let Some(primary) = primary.and_then(Self::read) else {
-            return retries;
+    fn merge(&mut self, other: Self) {
+        self.id = self.id.take().or(other.id);
+        self.model = self.model.or(other.model);
+        self.counts = std::array::from_fn(|kind| self.counts[kind].max(other.counts[kind]));
+        self.reasoning = self.reasoning.max(other.reasoning);
+    }
+}
+
+#[derive(Debug, Default)]
+struct Response {
+    next_generation: i64,
+    model: Option<String>,
+    primary: Option<Usage>,
+    retries: Vec<Usage>,
+}
+
+impl Response {
+    fn read(model: Option<String>, usage: Option<Message>, retries: &[Message]) -> Self {
+        Self {
+            next_generation: 0,
+            model,
+            primary: usage.as_ref().and_then(Usage::read),
+            retries: retries
+                .iter()
+                .filter_map(|retry| Usage::read(&retry.message(2)?))
+                .collect(),
+        }
+    }
+
+    fn merge(&mut self, other: Self) {
+        let mut unmatched: Vec<usize> = (0..self.retries.len()).collect();
+        let mut retries = other.retries;
+
+        self.next_generation = self.next_generation.max(other.next_generation);
+        self.model = self.model.take().or(other.model);
+        match (&mut self.primary, other.primary) {
+            (Some(primary), Some(usage)) if usage.repeats(primary) => primary.merge(usage),
+            (Some(_), Some(usage)) => retries.push(usage),
+            (primary, usage) => *primary = primary.take().or(usage),
+        }
+        for retry in retries {
+            let same = unmatched
+                .iter()
+                .position(|place| retry.repeats(&self.retries[*place]));
+
+            match same {
+                Some(same) => self.retries[unmatched.remove(same)].merge(retry),
+                None => self.retries.push(retry),
+            }
+        }
+    }
+
+    fn attempts(&self) -> Vec<&Usage> {
+        let Some(primary) = &self.primary else {
+            return self.retries.iter().collect();
         };
-        let sum = retries.iter().fold([0; 4], |sum: [u64; 4], retry| {
+        let sum = self.retries.iter().fold([0; 4], |sum: [u64; 4], retry| {
             std::array::from_fn(|kind| sum[kind] + retry.counts[kind])
         });
 
-        if retries.len() > 1 && sum == primary.counts {
+        if self.retries.len() > 1 && sum == primary.counts {
             return vec![primary];
         }
 
         let mut has_primary = false;
-        let distinct = retries.into_iter().filter(|retry| {
-            let repeats = retry.repeats(&primary) && !(has_primary && retry.id.is_none());
+        let distinct = self.retries.iter().filter(|retry| {
+            let repeats = retry.repeats(primary) && !(has_primary && retry.id.is_none());
 
             has_primary |= repeats;
             !repeats
         });
-        let distinct: Vec<Self> = distinct.collect();
 
         std::iter::once(primary).chain(distinct).collect()
     }
-}
 
-#[derive(Debug)]
-struct Generation {
-    index: i64,
-    step: u64,
-    model: Option<String>,
-    usage: Vec<Usage>,
-}
+    fn model_of(&self, usage: &Usage) -> Option<&str> {
+        let answered_by = self.primary.as_ref().and_then(|primary| primary.model);
+        let is_other_model = usage
+            .model
+            .zip(answered_by)
+            .is_some_and(|(model, answered_by)| model != answered_by);
 
-impl Generation {
-    fn read(index: i64, stored: &[u8]) -> Self {
-        let generation = Message::parse(stored).unwrap_or_default();
-        let chat = generation.message(1).unwrap_or_default();
-
-        Self {
-            index,
-            step: generation.numbers(2).into_iter().min().unwrap_or_default(),
-            model: model(&chat),
-            usage: Usage::attempts(chat.message(4).as_ref(), &chat.messages(17)),
-        }
-    }
-
-    fn add_from_step(&mut self, step: Vec<Usage>) {
-        let unknown: Vec<Usage> = step
-            .into_iter()
-            .filter(|usage| !self.usage.iter().any(|known| usage.repeats(known)))
-            .collect();
-
-        self.usage.extend(unknown);
+        self.model.as_deref().filter(|_| !is_other_model)
     }
 }
 
 #[derive(Debug, Default)]
 pub(super) struct Conversation {
     folder: Option<String>,
-    generations: VecDeque<Generation>,
-    steps: BTreeMap<u64, Vec<Usage>>,
+    responses: BTreeMap<u64, Response>,
 }
 
 impl Conversation {
@@ -307,42 +349,56 @@ impl Conversation {
                 "select idx,data from gen_metadata where idx>=?1 order by idx",
                 transcript.next_generation,
             )?;
-            let next_step = transcript.replied.map_or(0, |replied| replied + 1);
             let steps = blobs(
                 db,
                 "select idx,metadata from steps where idx>=?1 and metadata is not null",
-                next_step.try_into().unwrap_or(i64::MAX),
+                transcript.first_open_step().try_into().unwrap_or(i64::MAX),
             )?;
+            let mut responses: BTreeMap<u64, Response> = BTreeMap::new();
+
+            for (index, stored) in generations {
+                let generation = Message::parse(&stored).unwrap_or_default();
+                let chat = generation.message(1).unwrap_or_default();
+                let step = generation.numbers(2).into_iter().min().unwrap_or_default();
+                let response =
+                    Response::read(generation_model(&chat), chat.message(4), &chat.messages(17));
+
+                responses.entry(step).or_default().merge(Response {
+                    next_generation: index + 1,
+                    ..response
+                });
+            }
+            for (step, stored) in steps {
+                let (Ok(step), Some(metadata)) = (step.try_into(), Message::parse(&stored)) else {
+                    continue;
+                };
+                let response = Response::read(
+                    step_model(&metadata),
+                    metadata.message(9),
+                    &metadata.messages(28),
+                );
+
+                if !response.attempts().is_empty() {
+                    responses.entry(step).or_default().merge(response);
+                }
+            }
 
             Ok(Self {
                 folder: Message::parse(&metadata).as_ref().and_then(metadata_folder),
-                generations: generations
-                    .iter()
-                    .map(|(index, stored)| Generation::read(*index, stored))
-                    .collect(),
-                steps: steps
-                    .iter()
-                    .filter_map(|(step, stored)| {
-                        let metadata = Message::parse(stored)?;
-                        let usage =
-                            Usage::attempts(metadata.message(9).as_ref(), &metadata.messages(28));
-
-                        (!usage.is_empty()).then_some(((*step).try_into().ok()?, usage))
-                    })
-                    .collect(),
+                responses,
             })
         })
     }
 
-    fn generated_by(&mut self, step: u64) -> impl Iterator<Item = Generation> + '_ {
-        std::iter::from_fn(move || {
-            self.generations
-                .front()
-                .is_some_and(|generation| generation.step <= step)
-                .then(|| self.generations.pop_front())
-                .flatten()
-        })
+    fn take_until(&mut self, step: u64) -> BTreeMap<u64, Response> {
+        let later = self.responses.split_off(&(step + 1));
+
+        std::mem::replace(&mut self.responses, later)
     }
+}
+
+pub(super) fn step_of(row: &Value) -> Option<u64> {
+    tokens(row, "step_index")
 }
 
 pub(super) fn recorded_at(row: &Value) -> Option<Utc> {
@@ -373,17 +429,16 @@ fn prompt(content: &str) -> &str {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct OpenCall {
-    id: String,
-    reply: u64,
-    result_step: u64,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-struct Result {
-    step: u64,
+struct Output {
     at: Option<Utc>,
     body: String,
+}
+
+fn result_event((call, output): (Option<String>, Output)) -> Value {
+    match call {
+        Some(call) => json!({"kind":"result","call":call,"body":output.body,"at":output.at}),
+        None => json!({"kind":"gap","at":output.at}),
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -391,10 +446,10 @@ pub(super) struct Transcript {
     started: bool,
     at: Option<Utc>,
     model: Option<String>,
-    replied: Option<u64>,
+    next_step: u64,
     next_generation: i64,
-    calls: Vec<OpenCall>,
-    early: Vec<Result>,
+    uncounted: BTreeMap<u64, Option<Utc>>,
+    results: Results<Output>,
 }
 
 impl Transcript {
@@ -416,62 +471,14 @@ impl Transcript {
             self.started = true;
         }
 
-        let (Some(step), Some(kind)) = (row["step_index"].as_u64(), row["type"].as_str()) else {
+        let (Some(step), Some(kind)) = (step_of(row), row["type"].as_str()) else {
             return emit(json!({"kind":"gap","at":self.at,"model":null,"turn":null}));
         };
-        let mut reply_usage = Vec::new();
-        let mut generations: Vec<Generation> = if is_result(row) {
+        let reply_usage = if is_result(row) {
             Vec::new()
         } else {
-            conversation.generated_by(step).collect()
+            self.count(step, kind == REPLY, conversation, &mut emit)?
         };
-
-        if kind == REPLY
-            && let Some(usage) = conversation.steps.remove(&step)
-        {
-            match generations.iter_mut().find(|made| made.step == step) {
-                Some(generation) => generation.add_from_step(usage),
-                None => generations.push(Generation {
-                    index: self.next_generation - 1,
-                    step,
-                    model: self.model.clone(),
-                    usage,
-                }),
-            }
-        }
-
-        for generation in generations {
-            let is_reply = kind == REPLY && generation.step == step;
-
-            self.next_generation = generation.index + 1;
-            if is_reply {
-                self.model.clone_from(&generation.model);
-            }
-            for (place, usage) in generation.usage.iter().enumerate() {
-                let [uncached, cached, write, output] = usage.counts;
-                let at = self.at.map(Utc::millis).unwrap_or_default();
-                let key = usage
-                    .id
-                    .clone()
-                    .unwrap_or_else(|| format!("{at}:{}:{place}:{output}", generation.step));
-                let mut event = json!({
-                    "kind":"usage","at":self.at,"model":generation.model,"turn":null,
-                    "request":null,"last":null,"total":null,
-                    "response":{
-                        "message":format!("antigravity:{key}"),
-                        "uncached":uncached,"cached":cached,"cacheWrite":write,
-                        "output":output,"reasoning":usage.reasoning
-                    }
-                });
-
-                if is_reply && place == 0 {
-                    reply_usage.push(event);
-                } else {
-                    event["background"] = json!(true);
-                    emit(event)?;
-                }
-            }
-        }
 
         self.events(row, step, kind, reply_usage)
             .into_iter()
@@ -489,6 +496,75 @@ impl Transcript {
             })
     }
 
+    fn first_open_step(&self) -> u64 {
+        self.uncounted
+            .first_key_value()
+            .map_or(self.next_step, |(step, _)| *step.min(&self.next_step))
+    }
+
+    fn count(
+        &mut self,
+        step: u64,
+        is_reply: bool,
+        conversation: &mut Conversation,
+        emit: &mut impl FnMut(Value) -> io::Result<()>,
+    ) -> io::Result<Vec<Value>> {
+        let mut reply_usage = Vec::new();
+
+        if is_reply {
+            self.uncounted.insert(step, self.at);
+        }
+        for (answered, response) in conversation.take_until(step) {
+            let attempts = response.attempts();
+            let is_new = answered >= self.next_step;
+            let waited = if attempts.is_empty() {
+                None
+            } else {
+                self.uncounted.remove(&answered)
+            };
+
+            self.next_generation = self.next_generation.max(response.next_generation);
+            if is_reply && answered == step {
+                self.model.clone_from(&response.model);
+            }
+            if waited.is_none() && !is_new {
+                continue;
+            }
+
+            let at = waited.unwrap_or(self.at);
+
+            for (place, usage) in attempts.into_iter().enumerate() {
+                let [uncached, cached, write, output] = usage.counts;
+                let key = usage.id.clone().unwrap_or_else(|| {
+                    let at = at.map(Utc::millis).unwrap_or_default();
+
+                    format!("{at}:{answered}:{place}:{output}")
+                });
+                let mut event = json!({
+                    "kind":"usage","at":at,"model":response.model_of(usage),"turn":null,
+                    "request":null,"last":null,"total":null,
+                    "response":{
+                        "message":format!("antigravity:{key}"),
+                        "uncached":uncached,"cached":cached,"cacheWrite":write,
+                        "output":output,"reasoning":usage.reasoning
+                    }
+                });
+
+                if is_reply && answered == step && place == 0 {
+                    reply_usage.push(event);
+                } else {
+                    event["background"] = json!(true);
+                    emit(event)?;
+                }
+            }
+        }
+        while self.uncounted.len() > LATE_REPLIES {
+            self.uncounted.pop_first();
+        }
+        self.next_step = self.next_step.max(step + 1);
+        Ok(reply_usage)
+    }
+
     fn events(&mut self, row: &Value, step: u64, kind: &str, usage: Vec<Value>) -> Vec<Value> {
         let content = row["content"].as_str().map(str::trim).unwrap_or_default();
         let message = |kind: &str, body: &str| {
@@ -497,57 +573,49 @@ impl Transcript {
 
         match kind {
             USER_INPUT => self
-                .results_before(step)
+                .settle_before(step)
                 .into_iter()
                 .chain(message("user", prompt(content)))
                 .collect(),
             SYSTEM_MESSAGE => message("developer", content).into_iter().collect(),
             CHECKPOINT => message("compaction", content).into_iter().collect(),
             REPLY => self
-                .results_before(step)
+                .settle_before(step)
                 .into_iter()
                 .chain(message("assistant", content))
                 .chain(usage)
                 .chain(self.reply(row, step))
                 .collect(),
             _ if is_result(row) => {
-                let result = Result {
-                    step,
+                let output = Output {
                     at: self.at,
                     body: clean(content),
                 };
 
-                let is_expected = self.calls.iter().any(|call| call.result_step == step);
-
-                if !is_expected && self.replied.is_none_or(|replied| replied < step) {
-                    self.early.push(result);
-                    Vec::new()
-                } else {
-                    vec![self.result(result)]
-                }
+                self.results
+                    .receive(step, kind, output)
+                    .map(result_event)
+                    .into_iter()
+                    .collect()
             }
             _ => Vec::new(),
         }
     }
 
-    fn results_before(&mut self, step: u64) -> Vec<Value> {
-        self.early.sort_by_key(|result| result.step);
-
-        let later = self.early.partition_point(|result| result.step < step);
-        let earlier: Vec<Result> = self.early.drain(..later).collect();
-
-        earlier
+    fn settle_before(&mut self, step: u64) -> Vec<Value> {
+        self.results
+            .settle_before(step)
             .into_iter()
-            .map(|result| self.result(result))
+            .map(result_event)
             .collect()
     }
 
     fn reply(&mut self, row: &Value, step: u64) -> Vec<Value> {
-        let made = row["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
+        let requested = row["tool_calls"].as_array().map_or(&[][..], Vec::as_slice);
         let mut events = Vec::new();
+        let mut made = Vec::new();
 
-        self.replied = Some(step);
-        for (place, call) in made.iter().enumerate() {
+        for (place, call) in (0..).zip(requested) {
             let Some(name) = identifier(&call["name"]) else {
                 events.push(json!({"kind":"gap"}));
                 continue;
@@ -556,39 +624,18 @@ impl Transcript {
             let digest = &sha256_hex(arguments.as_bytes())[..DIGEST_LENGTH];
             let id = format!("antigravity:{step}:{place}:{digest}");
 
-            events.push(json!({
-                "kind":"call","call":id,"name":name,"body":arguments
-            }));
-            self.calls.push(OpenCall {
+            events.push(json!({"kind":"call","call":id,"name":name,"body":arguments}));
+            made.push(Made {
                 id,
-                reply: step,
-                result_step: step + 1 + place as u64,
+                name: name.to_owned(),
+                place,
             });
         }
 
-        events.extend(self.results_before(u64::MAX));
+        let settled = self.results.reply(step, requested.len(), made);
+
+        events.extend(settled.into_iter().map(result_event));
         events
-    }
-
-    fn result(&mut self, result: Result) -> Value {
-        let place = self
-            .calls
-            .iter()
-            .position(|call| call.result_step == result.step)
-            .or_else(|| {
-                self.calls.iter().position(|call| {
-                    Some(call.reply) == self.replied && call.result_step < result.step
-                })
-            });
-
-        place.map_or_else(
-            || json!({"kind":"gap","at":result.at}),
-            |place| {
-                let call = self.calls.remove(place);
-
-                json!({"kind":"result","call":call.id,"body":result.body,"at":result.at})
-            },
-        )
     }
 }
 

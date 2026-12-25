@@ -2515,8 +2515,17 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
             &antigravity_usage("part", &[20]),
         ],
     );
+    let counted_in_sum = protobuf_text(28, &antigravity_retry(&antigravity_usage("part", &[20])));
+    let fuller = protobuf_text(9, &antigravity_usage("last", &[8]));
+    let other_model = |model: u8, response: &str| {
+        [vec![1 << 3, model], antigravity_usage(response, &[3])].concat()
+    };
+    let switched = retried(&other_model(1, "answer"), &[&other_model(2, "earlier")]);
+    let named = [protobuf_text(21, b"Gemini 3.8 Flash (High)"), switched].concat();
+    let step_model = protobuf_text(24, &protobuf_text(12, b"gemini-3.1-pro-low"));
     let mirrored = retried(&unnamed(7), &[&unnamed(7), &unnamed(7)]);
     let step = [
+        step_model,
         protobuf_text(9, &antigravity_usage("step", &[9])),
         protobuf_text(28, &antigravity_retry(&antigravity_usage("retry", &[4]))),
     ]
@@ -2536,8 +2545,13 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         [folder],
     )
     .unwrap();
-    db.execute("insert into steps values(5,?1)", [step])
+    for (index, metadata) in [(1, counted_in_sum), (5, step), (9, fuller)] {
+        db.execute(
+            "insert into steps values(?1,?2)",
+            rusqlite::params![index, metadata],
+        )
         .unwrap();
+    }
     for (index, generation) in [
         (0, antigravity_generation_of(1, &sum)),
         (1, antigravity_generation_of(3, &mirrored)),
@@ -2550,6 +2564,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
             ),
         ),
         (6, antigravity_generation(9, "last", 6)),
+        (7, antigravity_generation_of(11, &named)),
     ] {
         db.execute(
             "insert into gen_metadata values(?1,?2,0)",
@@ -2557,7 +2572,7 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
         )
         .unwrap();
     }
-    let log: String = (0..5)
+    let log: String = (0..6)
         .flat_map(|turn| {
             [
                 antigravity_prompt(turn * 2, "Count."),
@@ -2577,13 +2592,22 @@ async fn antigravity_counts_each_attempt_once_and_reads_a_database_with_damaged_
     let usage = usage_counted(&session);
     let counted: Vec<_> = usage.iter().map(|(_, output)| *output).collect();
 
-    assert_eq!(counted, [30, 7, 7, 4, 9, 6]);
+    let models: Vec<_> = session
+        .events()
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .map(|event| event["model"].clone())
+        .collect();
+
+    assert_eq!(counted, [30, 7, 7, 4, 9, 8, 3, 3]);
+    assert_eq!(models[4], "gemini-3.1-pro");
+    assert_eq!(models[6..], [Value::Null, json!("gemini-3.8-flash")]);
     assert_ne!(usage[1].0, usage[2].0);
     assert_eq!(session.origin["folder"], "/orchard");
 }
 
 #[tokio::test]
-async fn antigravity_matches_results_that_arrive_early_or_after_a_damaged_one() {
+async fn antigravity_matches_results_that_arrive_early_out_of_order_or_after_a_damaged_one() {
     let mut world = World::new().await;
     world.collect(&["antigravity"]);
     world.state().takes_activity = true;
@@ -2611,7 +2635,18 @@ async fn antigravity_matches_results_that_arrive_early_or_after_a_damaged_one() 
             4,
             json!([{"name":5,"args":{}},{"name":"grep_search","args":{"Query":"limes"}}]),
         ),
-        antigravity_reply(7, "There are none."),
+        antigravity_step(9, "MODEL", "GREP_SEARCH", "7 lemons").replace("DONE", "ERROR"),
+        reply(
+            8,
+            json!([
+                {"name":"view_file","args":{"AbsolutePath":"/orchard/lemons.txt"}},
+                {"name":"search_web","args":{"query":"lemons"}},
+                {"name":"grep_search","args":{"Query":"lemons"}}
+            ]),
+        ),
+        antigravity_step(10, "MODEL", "SEARCH_WEB", "Lemons"),
+        antigravity_step(11, "MODEL", "VIEW_FILE", "1: 7 lemons"),
+        antigravity_reply(12, "There are none."),
     ]
     .concat();
 
@@ -2643,25 +2678,85 @@ async fn antigravity_matches_results_that_arrive_early_or_after_a_damaged_one() 
         .map(|event| (event["call"].clone(), event["body"].as_str().unwrap()))
         .collect();
     let (written, searched) = (call_named("write_file"), call_named("grep_search"));
+    let viewed = call_named("view_file");
+    let lemons = events
+        .iter()
+        .rfind(|event| event["name"] == "grep_search")
+        .unwrap()["call"]
+        .clone();
     let last = |call: &Value| {
         let rows = &session.activity.rows;
 
         rows.iter()
             .rev()
             .find(|row| row["key"] == *call)
-            .unwrap()
+            .unwrap_or_else(|| panic!("{call} has no activity in {rows:#?}"))
             .clone()
     };
 
     assert_eq!(
         results,
-        [(written.clone(), "Created"), (searched.clone(), "No limes")]
+        [
+            (written.clone(), "Created"),
+            (searched.clone(), "No limes"),
+            (lemons.clone(), "7 lemons"),
+            (call_named("search_web"), "Lemons"),
+            (viewed.clone(), "1: 7 lemons"),
+        ]
     );
     assert_eq!(
         last(&written)["files"],
         json!([{"path":"/orchard/limes.txt","added":2,"removed":0}])
     );
     assert_eq!(last(&searched)["outcome"], "failed");
+    assert_eq!(last(&lemons)["outcome"], "failed");
+    assert!(session.activity.rows.iter().all(|row| row["key"] != viewed));
+}
+
+#[tokio::test]
+async fn antigravity_counts_an_unnamed_response_once_when_its_generation_is_saved_later() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let path = antigravity_log(FIXTURE_ID);
+    let db = antigravity_database(
+        &world,
+        FIXTURE_ID,
+        "create table steps(idx integer primary key,metadata blob);
+         create table gen_metadata(idx integer primary key,data blob,size integer);",
+    );
+    let usage = [2 << 3, 5, 3 << 3, 7];
+
+    db.execute("insert into steps values(1,?1)", [protobuf_text(9, &usage)])
+        .unwrap();
+    world.write(
+        &path,
+        antigravity_prompt(0, "Count.") + &antigravity_reply(1, "One."),
+        0,
+    );
+    world.start();
+
+    let id = key("antigravity", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let first = usage_counted(&world.stored(&id));
+
+    assert_eq!(first.len(), 1);
+    db.execute(
+        "insert into gen_metadata values(0,?1,0)",
+        [antigravity_generation_of(1, &protobuf_text(4, &usage))],
+    )
+    .unwrap();
+    append(&world, &path, &antigravity_prompt(2, "And again."));
+    world.check_again();
+    world
+        .until("the next prompt is stored", |state| {
+            let stored = &state.stored[&id];
+
+            stored.is_complete() && bodies(&stored.events()).contains(&"And again.")
+        })
+        .await;
+    assert_eq!(usage_counted(&world.stored(&id)), first);
 }
 
 #[tokio::test]

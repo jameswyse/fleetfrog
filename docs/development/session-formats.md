@@ -166,7 +166,7 @@ FleetFrog keeps prompts, replies, tool calls and results, and compaction summari
 
 ### Matching calls with results
 
-A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, in the order of the calls, so the agent matches them by number and then by order. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number doesn't match a call, the agent waits for the next prompt or reply before it gives the result to a call of the reply before it.
+A result doesn't name its call. Results have the step numbers that follow the reply that made the calls, and calls that run together can finish in another order. So the agent matches a result by the kind of tool first, and then by its number. A result can reach the log before its reply. The agent holds it until the reply arrives. If a result's number is past its reply's calls, the agent waits for the next prompt or reply before it matches it.
 
 A command that runs in the background has only its first output. FleetFrog doesn't read the rest, which Antigravity writes to a file of its own.
 
