@@ -46,12 +46,12 @@ const openOptions = Effect.fnUntraced(function* ({
   lostAnswers = 0,
   delay = 0,
   startedBy = null,
-  recorded = {},
+  recorded,
 }: {
   readonly lostAnswers?: number;
   readonly delay?: Duration.Input;
   readonly startedBy?: StartedBy | null;
-  readonly recorded?: Partial<Pick<SessionOutline["session"], "tool" | "nativeSession">>;
+  readonly recorded?: Pick<SessionOutline["session"], "tool" | "nativeSession">;
 }) {
   const commands: Array<ProjectCommand> = [];
   const hub = yield* testSessionHub;
@@ -128,18 +128,32 @@ test(
   "session options show an agent's own session ID, and leave it out when FleetFrog only has a key it made",
   testEffect(() =>
     Effect.gen(function* () {
-      const own = NativeSessionId.make("0198f2c4-6a1b-7c3d-9e4f-5a6b7c8d9e0f");
-      const made = NativeSessionId.make("5d41402a-bc4b-8a76-b971-9d911017c592");
+      const uuid = "0198f2c4-6a1b-4c3d-9e4f-5a6b7c8d9e0f";
+      const hash = "5d41402a-bc4b-8a76-b971-9d911017c592";
 
-      const kimi = yield* openOptions({ recorded: { tool: "kimi-code", nativeSession: own } });
-      yield* kimi.play.expect(Locator.text("Kimi Code session ID")).toExist();
-      yield* kimi.play.expect(Locator.text(own)).toExist();
+      const cases = [
+        ["claude-code", uuid, uuid],
+        ["antigravity", uuid, uuid],
+        ["grok-build", uuid, `agent-${uuid}`],
+        ["deepseek", uuid, uuid],
+        ["deepseek", hash, null],
+        ["kimi-code", uuid, null],
+        ["zcode", hash, null],
+      ] as const;
 
-      for (const tool of ["zcode", "kimi-code"] as const) {
-        const { play } = yield* openOptions({ recorded: { tool, nativeSession: made } });
+      for (const [tool, key, shown] of cases) {
+        const nativeSession = NativeSessionId.make(key);
+        const { play } = yield* openOptions({ recorded: { tool, nativeSession } });
+        const label = Locator.text(`${agentNames[tool]} session ID`);
         yield* play.expect(Locator.text("FleetFrog session ID")).toExist();
-        assert.equal(play.root.query(Locator.text(made)), undefined);
-        assert.equal(play.root.query(Locator.text(`${agentNames[tool]} session ID`)), undefined);
+
+        if (shown === null) {
+          assert.equal(play.root.query(label), undefined, tool);
+          assert.equal(play.root.query(Locator.text(key)), undefined, tool);
+        } else {
+          yield* play.expect(label).toExist();
+          yield* play.expect(Locator.text(shown)).toExist();
+        }
       }
     }).pipe(Effect.provide(TestHost.layer())),
   ),

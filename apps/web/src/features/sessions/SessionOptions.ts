@@ -23,12 +23,9 @@ import { linkedFolders, ProjectCommand, ProjectSnapshot } from "@fleetfrog/proto
 import { menuDivider, toolClass } from "../overview/overviewMenus.ts";
 import { projectTitleById } from "../projects/projectLabels.ts";
 import { repositoriesWithoutProject } from "../projects/repositoriesWithoutProject.ts";
+import { ownSessionId } from "./ownSessionId.ts";
 
 const Session = SessionOutline.fields.session;
-
-const versionOf = (uuid: string) => uuid.charAt(14);
-const isMadeByFleetFrog = (nativeSession: string) => versionOf(nativeSession) === "8";
-
 const Change = Schema.Literals(["Move", "Delete"]);
 
 const Message = UiSchema.TaggedEnum({
@@ -266,6 +263,8 @@ export const SessionOptions = Html.component({
       const repository = repositoryToLink(h.props);
       const { folder, matchedProject, requiredProjects, nativeSession, tool } = session;
 
+      const ownId = ownSessionId(tool, nativeSession);
+
       const name = (projectId: string | null) =>
         projectId === null ? "No project" : projectTitleById(snapshot, projectId);
 
@@ -277,14 +276,9 @@ export const SessionOptions = Html.component({
       const facts = [
         ...(folder === null ? [] : [{ label: "Folder", value: folder }]),
         { label: "FleetFrog session ID", value: id },
-        ...(nativeSession === String(id) || isMadeByFleetFrog(nativeSession)
+        ...(ownId === null || ownId === String(id)
           ? []
-          : [
-              {
-                label: `${agentNames[tool]} session ID`,
-                value: tool === "grok-build" ? `agent-${nativeSession}` : nativeSession,
-              },
-            ]),
+          : [{ label: `${agentNames[tool]} session ID`, value: ownId }]),
       ];
 
       const dialog = (

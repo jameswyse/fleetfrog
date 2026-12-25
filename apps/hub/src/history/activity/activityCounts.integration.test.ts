@@ -1011,6 +1011,38 @@ test(
 );
 
 test(
+  "a copied call matches the original that an earlier version of the hub prepared",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, inDatabase } = yield* countedHub;
+
+      const storedEarlier = {
+        codex: "b2222213-255f-b537-4d2e-d795b1b47963",
+        "claude-code": "6e72a75d-6803-e98b-aa66-e7a4a6485b39",
+      } as const;
+
+      for (const tool of ["codex", "claude-code"] as const) {
+        const events = ran("one", "ls", minute(1));
+        const { session } = yield* upload({ tool, events });
+        yield* prepare;
+
+        yield* inDatabase(
+          SqlClient.SqlClient.use(
+            (sql) => sql`update history_tool_calls set identity=${storedEarlier[tool]}::uuid
+            where session=${session}`,
+          ),
+        );
+
+        yield* upload({ tool, events });
+        yield* prepare;
+
+        assert.match(yield* countCalls(reader.client, { agent: tool }), { total: { calls: 1 } });
+      }
+    }),
+  ),
+);
+
+test(
   "a client learns how a compaction carried on only from copies it can read",
   liveEffect(() =>
     Effect.gen(function* () {

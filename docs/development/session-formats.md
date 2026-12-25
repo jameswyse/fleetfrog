@@ -6,7 +6,7 @@ What DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCod
 
 The [sample session](../../apps/agent/tests/fixtures/deepseek.jsonl) came from the JSONL writer in dsh 0.3.0-rc.4, with invented events. That version uses version 4 of the [JSONL session store](https://github.com/deepseek-ai/deepseek-harness). Under `$DSH_HOME`, normally `~/.dsh`, the files are `sessions/<folder>/<encoded-id>/session.v4.jsonl.zstd`. The writer appends checksummed Zstandard frames. With compression disabled it writes `session.v4.jsonl`. A format upgrade can leave earlier generations alongside the current one. Read only the supported generation. The separate SQLite backend has a different format.
 
-The recording key keeps a bare lowercase UUID. Other IDs retain their case when hashed. Headless sessions, browser sessions and forks can instead have a `session-<uuid>` ID. The SDK accepts other strings. To fit the wire format without disclosing a custom name, the agent hashes `fleetfrog:dsh:` and the writer's encoded directory name with SHA-256. It uses the first 16 bytes with UUID version 8 and variant bits `10`. The same mapping applies to parent links. The app shows an agent's session ID only when the recording key isn't version 8, because a hash can't be used to resume a session.
+The recording key keeps a bare lowercase UUID. Other IDs retain their case when hashed. Headless sessions, browser sessions and forks can instead have a `session-<uuid>` ID. The SDK accepts other strings. To fit the wire format without disclosing a custom name, the agent hashes `fleetfrog:dsh:` and the writer's encoded directory name with SHA-256. It uses the first 16 bytes with UUID version 8 and variant bits `10`. The same mapping applies to parent links. The app shows DeepSeek's session ID only when the recording key isn't version 8.
 
 If a crash leaves the last compressed frame incomplete, FleetFrog waits for the file to change before trying again. Earlier frames in that file can stay uncollected until dsh repairs it on resume.
 
@@ -129,7 +129,7 @@ Each session is a folder, `sessions/<workspace>/<session>` under `$KIMI_CODE_HOM
 
 `~/.kimi-code/credentials` holds sign-ins, and a session's `tasks` folder holds the output of its background commands. The agent opens neither.
 
-A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the recording key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID, and the app doesn't show an ID.
+A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the recording key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID. Neither is the whole ID, so the app doesn't show one.
 
 The first row of a log has the format's version, and every other row has a type and usually a time. FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. Text that Kimi Code added, such as a reminder, a finished background task or a skill's instructions, appears as setup text. So does the text of a skill or plugin command, after a prompt with the command as the person typed it. Reasoning, images, system prompts and the notes that Kimi Code adds to a tool's result for the model are left out.
 
