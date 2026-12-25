@@ -2,7 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
-import { TriangleAlert } from "lucide";
+import { HardDrive, TriangleAlert } from "lucide";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
@@ -11,6 +11,7 @@ import { diskShare } from "@fleetfrog/protocol/domain/disk";
 import { Machine } from "@fleetfrog/protocol/domain/fleet";
 
 import { ReadDiskHistory, refreshDiskHistory } from "./diskHistory.ts";
+import { describeDiskPlace } from "./diskNames.ts";
 import { diskTrend } from "./diskTrend.ts";
 import { currentReadings } from "./fleetView.ts";
 import { Gauge } from "./Gauge.ts";
@@ -56,6 +57,7 @@ function diskRow(
   disk: Disk,
   { trend, problem }: { readonly trend: DiskTrend | null; readonly problem: boolean },
 ) {
+  const { label, mountedAt } = describeDiskPlace(disk);
   const share = diskShare(disk) ?? 0;
   const { free, purgeable } = freeSpace(disk);
   const addedShare = Math.min(share, Math.max(0, trend?.addedBytes ?? 0) / disk.totalBytes);
@@ -66,7 +68,21 @@ function diskRow(
       "grid grid-cols-[minmax(0,1fr)_auto_3.5rem] items-center gap-x-4 gap-y-1.5 px-4 py-3 @min-[40rem]:grid-cols-[minmax(0,14rem)_minmax(0,1fr)_9rem_3.5rem]",
     )
     .children(
-      h.span.attr("title", disk.name).class("truncate font-medium").children(disk.name),
+      h.div
+        .class("flex min-w-0 items-center gap-3 @min-[40rem]:row-span-2")
+        .children(
+          Icon(h, HardDrive, "size-5 text-ink-muted"),
+          h.div
+            .class("min-w-0")
+            .children(
+              h.p.attr("title", label).class("truncate font-medium").children(label),
+              mountedAt !== null &&
+                h.p
+                  .attrs({ title: mountedAt, dir: "ltr" })
+                  .class("truncate text-[0.8125rem] text-ink-muted")
+                  .children(mountedAt),
+            ),
+        ),
       h.span
         .class("@max-[40rem]:order-1 @max-[40rem]:col-span-3")
         .children(Gauge(h, { share, addedShare, problem })),

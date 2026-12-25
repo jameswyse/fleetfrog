@@ -12,6 +12,7 @@ import type { ToastItem, ToastProvider } from "effect/ui/kit";
 
 function toastIcon<M>(h: Html.H<M>, type: string | undefined) {
   switch (type) {
+    case "confirmed":
     case "done":
       return Icon(h, CircleCheck, "mt-0.5 text-clean");
     case "reload":

@@ -15,6 +15,9 @@ export async function openCheckout(app: App, screen: Screen, name: string) {
   ).toBeVisible();
 }
 
+export const actionResult = (screen: Screen, name: string | RegExp) =>
+  screen.getByRole("dialog", { name });
+
 function startingWith(text: string) {
   return new RegExp(`^${RegExp.escape(text)}(?: |$)`);
 }

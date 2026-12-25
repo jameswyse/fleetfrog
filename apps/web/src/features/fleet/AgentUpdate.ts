@@ -7,6 +7,7 @@ import { ArrowUpRight, Download } from "lucide";
 import { Hub, requestError } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
+import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { SettingsRow } from "#/ui/SettingsSection.ts";
 import { agentBehindHub, canUpdateAgent } from "@fleetfrog/protocol/domain/agentUpdate";
@@ -125,15 +126,7 @@ function describeVersion(machine: Machine, hubVersion: string) {
   return `Runs ${agentVersion}. The hub runs ${hubVersion}, which the agent should match.`;
 }
 
-const updateFailure = "update-agents";
-
-export const clearUpdateFailure = { _tag: "RequestedClose", id: updateFailure } as const;
-
-export const reportUpdateFailure = (message: string) =>
-  ({
-    _tag: "RequestedAdd",
-    toast: { id: updateFailure, title: message, type: "error", timeout: 0 },
-  }) as const;
+export const agentsUpdate = notice("update-agents");
 
 export const updateEveryAgent = ({ machines, hubVersion }: Fleet) =>
   UpdateAgents.make({
@@ -243,11 +236,11 @@ export const UpdateAllAgents = Html.component({
         $.model.pending
           ? $.model
           : $.evolve({ pending: true })
-              .send(ToastProvider, clearUpdateFailure)
+              .send(ToastProvider, agentsUpdate.cleared)
               .run(updateEveryAgent($.props.fleet)),
       SucceededUpdateAgents: ($) => $.evolve({ pending: false }),
       FailedUpdateAgents: ($, { message }) =>
-        $.evolve({ pending: false }).send(ToastProvider, reportUpdateFailure(message)),
+        $.evolve({ pending: false }).send(ToastProvider, agentsUpdate.failed(message)),
     },
     view: (h, model) => {
       const { machines, hubVersion } = h.props.fleet;

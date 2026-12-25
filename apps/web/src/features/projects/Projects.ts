@@ -176,8 +176,7 @@ export const Projects = Html.component({
       CreatingSeveral: ($) => $.evolve({ edit: Edit.Saving() }),
       RefusedSeveral: ($) => $.evolve({ edit: Edit.Idle() }),
       CreatedSeveral: ($) => $.evolve({ ...closed, edit: Edit.Saved() }).run(focusHeading),
-      ChangedFeedback: ($, { edit }) =>
-        acceptsFeedback($.model, edit) ? $.evolve({ edit }) : $.model,
+      ChangedFeedback: ($, { edit }) => (acceptsFeedback($.model) ? $.evolve({ edit }) : $.model),
       Submitted: ($, { submission }) => {
         const { owner } = $.props;
         const { page, target, edit } = $.model;

@@ -2,6 +2,7 @@ import { Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute, libraryTrashId } from "#/app/routes.ts";
 import { keepLoaded } from "#/rpc/keepLoaded.ts";
@@ -11,6 +12,7 @@ import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
+import { notice } from "#/ui/notice.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 import {
@@ -102,27 +104,32 @@ function trashedRow(h: Html.H<Message>, entry: Trashed, busy: boolean) {
     );
 }
 
+const trashChange = notice("library-trash");
+
 export const LibraryTrash = Html.component({
   name: "LibraryTrash",
   props: Schema.Struct({ owner: Schema.String, holdsPage: Schema.Boolean }),
   model: Schema.Struct({
     erasing: Schema.NullOr(Erasure),
     done: Schema.NullOr(Schema.String),
-    problem: Schema.NullOr(Schema.String),
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { trash: { query: ReadTrash, args: ({ props }) => ({ owner: props.owner }) } },
 })
   .make({
-    init: () => ({ erasing: null, done: null, problem: null }),
+    init: () => ({ erasing: null, done: null }),
     update: {
       Requested: ($, { change, target, name }) =>
-        $.evolve({ done: null, problem: null }).run(
-          Command.map(ChangeItem.make({ owner: $.props.owner, change, target }), (outcome) =>
-            Message.Finished({ name, outcome }),
+        $.evolve({ done: null })
+          .send(ToastProvider, trashChange.cleared)
+          .run(
+            Command.map(ChangeItem.make({ owner: $.props.owner, change, target }), (outcome) =>
+              Message.Finished({ name, outcome }),
+            ),
           ),
-        ),
-      AskedToErase: ($, erasing) => $.evolve({ erasing, done: null, problem: null }),
+      AskedToErase: ($, erasing) =>
+        $.evolve({ erasing, done: null }).send(ToastProvider, trashChange.cleared),
       Cancelled: ($) => $.evolve({ erasing: null }),
       Finished: ($, { name, outcome }) =>
         ChangeOutcome.match(outcome, {
@@ -134,11 +141,12 @@ export const LibraryTrash = Html.component({
                   ? `Restored ${name}.`
                   : `Permanently deleted ${name}.`,
             }).run(HtmlCommand.focus(heading, () => Component.noop)),
-          Refused: ({ message }) => $.evolve({ erasing: null, problem: message }),
+          Refused: ({ message }) =>
+            $.evolve({ erasing: null }).send(ToastProvider, trashChange.failed(message)),
         }),
       Retried: ($) => $.run(refreshTrash.make({})),
     },
-    view: (h, { erasing, done, problem }) => {
+    view: (h, { erasing, done }) => {
       const trash = keepLoaded(h.queries.trash);
       const entries = AsyncResult.isSuccess(trash) ? trash.value : null;
       const failure = failureOf(trash);
@@ -151,8 +159,6 @@ export const LibraryTrash = Html.component({
         note: "Items and versions are permanently deleted after 30 days.",
         outcome: done,
         content: [
-          problem !== null &&
-            h.p.key("problem").attr("role", "alert").class("text-sm text-danger").children(problem),
           RefreshNotice(h, {
             subject: "the trash",
             results: [h.queries.trash],

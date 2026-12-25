@@ -407,10 +407,10 @@ const anyResult = HtmlLocator.role("button", { name: "Dismiss" });
 
 for (const { who, actions, on, reported } of [
   {
-    who: "someone whose panel shows how the pull ended",
+    who: "someone whose panel shows the checkout it ran in",
     actions: [pullOf(checkout.path)],
     on: panel(),
-    reported: false,
+    reported: true,
   },
   {
     who: "someone whose panel shows why the clone failed",
@@ -466,6 +466,10 @@ for (const { who, actions, on, reported } of [
         yield* settle;
         yield* finish({ Failed: actions.length });
         assert.equal(play.root.query(anyResult) !== undefined, reported);
+        assert.equal(
+          play.root.query(Locator.text("Failed: Access denied")) !== undefined,
+          reported && actions.length === 1,
+        );
       }),
     ),
   );

@@ -4,6 +4,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, isMatch, test } from "ubqtest";
 
 import { HubRequestFailed, WriteRejected } from "#/rpc/Hub.ts";
+import { playWithToasts } from "#/ui/testToasts.ts";
 import { defaultRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -168,7 +169,7 @@ test(
     let attempt = 0;
 
     return Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(ViewControls, props);
+      const play = yield* playWithToasts((h) => ViewControls(h, { props }));
 
       yield* play.click(sortTrigger);
       yield* play.click(attentionRadio);

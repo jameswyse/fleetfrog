@@ -2,6 +2,7 @@ import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { LibraryBig, Plus, Trash2 } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
@@ -27,6 +28,7 @@ import { menuChoice, sortControl, ViewMenu } from "../overview/overviewMenus.ts"
 import { addButtonClass, OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { openedFrom } from "../projects/openedFrom.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
@@ -98,7 +100,6 @@ export const LibraryOverview = Html.component({
   model: Schema.Struct({
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
-    saved: SaveState,
     find: Schema.String,
     refused: Schema.Boolean,
     refined: Schema.Boolean,
@@ -106,6 +107,7 @@ export const LibraryOverview = Html.component({
   }),
   message: Message,
   events: Events,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
@@ -130,7 +132,6 @@ export const LibraryOverview = Html.component({
     init: () => ({
       menu: null,
       folded: false,
-      saved: SaveState.Idle(),
       find: "",
       refused: false,
       refined: false,
@@ -169,12 +170,12 @@ export const LibraryOverview = Html.component({
           find: "",
         }),
       ChangedView: ($, { view }) =>
-        $.evolve({ saved: SaveState.Idle() }).run(
+        $.run(
           Command.map(SavePreference.make({ patch: { library: view } }), (state) =>
             Message.FinishedSave({ state }),
           ),
         ),
-      FinishedSave: ($, { state }) => $.evolve({ saved: state }),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice(state)),
       Folded: ($, { folded }) => $.evolve({ folded }),
       RequestedMore: ($) => $.loadMore("items"),
       Read: ($, { refused }) => $.evolve({ refused }),
@@ -195,7 +196,7 @@ export const LibraryOverview = Html.component({
         props.project === null &&
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
     ],
-    view: (h, { menu, folded, saved, find, refused, refined, adding }) => {
+    view: (h, { menu, folded, find, refused, refined, adding }) => {
       const { overview, text, project } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
@@ -341,8 +342,6 @@ export const LibraryOverview = Html.component({
             status: found,
             onRemove: (patch) => Message.RemovedFilter({ patch }),
           }),
-        saved._tag === "Failed" &&
-          h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
         unavailable !== null && unavailableNotice(h, unavailable),
         RefreshNotice(h, {
           subject: "the Library",

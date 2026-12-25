@@ -7,6 +7,7 @@ import { assert, test } from "ubqtest";
 import { Hub, HubRequestUnconfirmed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { admin as account } from "#/rpc/testDashboard.ts";
+import { playWithToasts } from "#/ui/testToasts.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
@@ -144,7 +145,7 @@ test(
   "an unconfirmed fetch shows the hub's warning and leaves the action available for manual retry",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(RepositoryPanel, props);
+      const play = yield* playWithToasts((h) => RepositoryPanel(h, { props }));
       yield* play.click(button("Fetch"));
       yield* play.expect(Locator.text(new HubRequestUnconfirmed({}).message)).toExist();
       assert.equal(play.root.get(button("Fetch")).attrs?.disabled, undefined);

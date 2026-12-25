@@ -8,6 +8,7 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 import { HubRequestFailed } from "#/rpc/Hub.ts";
+import { besideToasts } from "#/ui/testToasts.ts";
 import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { defaultFleetView, type FleetView } from "@fleetfrog/protocol/domain/preferences";
@@ -66,7 +67,7 @@ const RoutedFleet = Html.component({
   subscriptions: ({ model }) => [
     Router.subscription(FleetRoute, model, (route) => Message.ChangedRoute({ route })),
   ],
-  view: (h, route) => FleetPage(h, { props: { route, owner: h.props.owner } }),
+  view: (h, route) => besideToasts(h, FleetPage(h, { props: { route, owner: h.props.owner } })),
 });
 
 const searchBox = HtmlLocator.role("searchbox", { name: "Search machines" });

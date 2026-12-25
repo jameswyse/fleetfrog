@@ -14,12 +14,12 @@ import {
 } from "@fleetfrog/protocol/domain/activity";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
-import { describeBatch, describeCounts } from "../actions/actionCopy.ts";
+import { describeBatch, describeBatchResult } from "../actions/actionCopy.ts";
 import { IsResultShown } from "../actions/shownResult.ts";
 
 const Message = UiSchema.TaggedEnum({
   ChangedActiveBatches: { active: Schema.Array(ActionBatch) },
-  ReadResult: { batch: ActionBatch },
+  ReadResult: { batch: ActionBatch, description: Schema.String },
   ResultNotNeeded: {},
   ChangedPage: {},
 });
@@ -46,7 +46,10 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
               result._tag === "Some" &&
               result.value._tag === "Ready" &&
               !isOnPage(result.value.value)
-                ? Message.ReadResult({ batch: result.value.value.batch })
+                ? Message.ReadResult({
+                    batch: result.value.value.batch,
+                    description: describeBatchResult(result.value.value),
+                  })
                 : Message.ResultNotNeeded(),
             ),
           );
@@ -87,7 +90,7 @@ export const BatchResults = Html.component({
           ...finished.map((batchId) => ReadResult.make({ batchId })),
         );
       },
-      ReadResult: ($, { batch }) => {
+      ReadResult: ($, { batch, description }) => {
         const { Failed, Interrupted, Succeeded, Cancelled } = batch.counts;
         const failed = Failed + Interrupted > 0;
 
@@ -102,7 +105,7 @@ export const BatchResults = Html.component({
           toast: {
             id: batch.id,
             title: describeBatch(batch),
-            description: describeCounts(batch.counts),
+            description,
             type: problem ? "problem" : "done",
             ...(problem && { timeout: 0 }),
           },

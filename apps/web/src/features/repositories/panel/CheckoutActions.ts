@@ -1,17 +1,16 @@
 import { Effect, Schema } from "effect";
-import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Archive, Ellipsis, Trash2, Undo2 } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
 import { Hub } from "#/rpc/Hub.ts";
 import { canRun } from "#/rpc/viewerRole.ts";
 import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
-import { Now } from "#/ui/RelativeTime.ts";
+import { notice } from "#/ui/notice.ts";
 import { RunId } from "@fleetfrog/protocol/domain/activity";
 import { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
@@ -22,11 +21,9 @@ import {
   pullSkipReason,
   stashSkipReason,
 } from "../../actions/actionAvailability.ts";
-import { ready, submission } from "../../actions/ActionForm.ts";
 import { DiscardDialog } from "../../actions/DiscardDialog.ts";
-import { activeRunFor, recentRunFor } from "../../actions/runLookup.ts";
+import { activeRunFor } from "../../actions/runLookup.ts";
 import { RunStateText } from "../../actions/RunStateText.ts";
-import { showsResult } from "../../actions/shownResult.ts";
 import { batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { StashDialog } from "../../actions/StashDialog.ts";
 import { planArchive, type ArchivePlan } from "../../archive/archiveAvailability.ts";
@@ -37,6 +34,9 @@ import { TrashCheckoutDialog } from "../../cleanup/TrashCheckoutDialog.ts";
 import { panelQueries, runsOf } from "./panelQueries.ts";
 
 const trigger = Html.ref("More actions for this checkout", "button");
+
+const actionStart = notice("checkout-action");
+const cancellation = notice("cancel-action");
 
 const Props = Schema.Struct({
   repository: Repository,
@@ -162,17 +162,18 @@ export const CheckoutActions = Html.component({
   name: "CheckoutActions",
   props: Props,
   model: Schema.Struct({
-    ...submission,
+    pending: Schema.Boolean,
     menu: Schema.Boolean,
     dialog: Schema.NullOr(Kind),
     cancelling: Schema.Boolean,
   }),
   message: CheckoutMessage,
   events: Events,
-  queries: { ...panelQueries, now: { query: Now, args: () => ({}) } },
+  reads: { toasts: { provider: ToastProvider, optional: true } },
+  queries: panelQueries,
 })
   .make({
-    init: () => ({ ...ready, menu: false, dialog: null, cancelling: false }),
+    init: () => ({ pending: false, menu: false, dialog: null, cancelling: false }),
     update: {
       ChangedMenu: ($, { open }) => $.evolve({ menu: open }),
       ChosePath: ($, { path }) => $.emit(Events.ChosePath({ path })),
@@ -192,40 +193,40 @@ export const CheckoutActions = Html.component({
         const { machine, checkout, repository } = $.props;
         const scope = { _tag: "Checkout", machineId: machine.id, path: checkout.path } as const;
 
-        return $.evolve({ pending: true, error: null }).run(
-          startBatch(
-            action === "Fetch"
-              ? { _tag: action, scope }
-              : {
-                  _tag: action,
-                  scope,
-                  targets: [
-                    { machineId: machine.id, path: checkout.path, repositoryKey: repository.key },
-                  ],
-                },
-          ),
-        );
+        return $.evolve({ pending: true })
+          .send(ToastProvider, actionStart.cleared)
+          .run(
+            startBatch(
+              action === "Fetch"
+                ? { _tag: action, scope }
+                : {
+                    _tag: action,
+                    scope,
+                    targets: [
+                      { machineId: machine.id, path: checkout.path, repositoryKey: repository.key },
+                    ],
+                  },
+            ),
+          );
       },
-      Started: ($) => $.evolve(ready),
-      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+      Started: ($) => $.evolve({ pending: false }),
+      FailedToConfirm: ($, { error }) =>
+        $.evolve({ pending: false }).send(ToastProvider, actionStart.failed(error.message)),
       RequestedCancel: ($, { runId }) =>
         $.model.cancelling
           ? $.model
-          : $.evolve({ cancelling: true, error: null }).run(CancelRun.make({ runId })),
+          : $.evolve({ cancelling: true })
+              .send(ToastProvider, cancellation.cleared)
+              .run(CancelRun.make({ runId })),
       CancelAccepted: ($) => $.evolve({ cancelling: false }),
-      FailedToCancel: ($, { error }) => $.evolve({ cancelling: false, error }),
+      FailedToCancel: ($, { error }) =>
+        $.evolve({ cancelling: false }).send(ToastProvider, cancellation.failed(error.message)),
     },
-    view: (h, { pending, error, menu, dialog, cancelling }) => {
+    view: (h, { pending, menu, dialog, cancelling }) => {
       const { repository, machine, checkout } = h.props;
       const runs = runsOf(h.queries.runs);
       const target = { machineId: machine.id, checkout };
       const active = activeRunFor(runs, target);
-
-      const shown =
-        active ??
-        (AsyncResult.isSuccess(h.queries.now)
-          ? recentRunFor({ runs, target, now: h.queries.now.value })
-          : undefined);
 
       const fetchBlocked = machineBlocker(machine, "Fetch");
       const pullBlocked = pullSkipReason(machine, checkout);
@@ -257,39 +258,57 @@ export const CheckoutActions = Html.component({
         .children(
           h.h3.attr("id", "checkout-actions").class("sr-only").children("Actions"),
           h.div.class("flex items-start gap-1.5").children(
-            h.div.class("flex min-w-0 flex-1 flex-wrap items-center gap-1.5").children(
-              Button(h, {
-                size: "compact",
-                disabled: busy || fetchBlocked !== null,
-                onPress: CheckoutMessage.RequestedAction({ action: "Fetch" }),
-              }).children("Fetch"),
-              Button(h, {
-                size: "compact",
-                disabled: busy || pullBlocked !== null,
-                onPress: CheckoutMessage.RequestedAction({ action: "Pull" }),
-              }).children("Pull"),
-              hasChanges &&
-                Button(h, {
-                  size: "compact",
-                  disabled: busy || stashBlocked !== null,
-                  onPress: open("stash"),
-                }).children("Stash"),
-              git !== null &&
-                SwitchBranchMenu(h, {
-                  key: JSON.stringify([machine.id, checkout.path]),
-                  props: { repository, machine, checkout, git },
-                  onEmit: {
-                    SelectedWorktree: ({ path }) => CheckoutMessage.ChosePath({ path }),
-                    Started: () => undefined,
-                  },
-                }),
-              active !== undefined &&
-                Button(h, {
-                  tone: "quiet",
-                  size: "compact",
-                  disabled: cancelling,
-                  onPress: CheckoutMessage.RequestedCancel({ runId: active.id }),
-                }).children(cancelling ? "Cancelling…" : "Cancel"),
+            h.div.class("grid min-w-0 flex-1 *:[grid-area:1/1]").children(
+              h.div
+                .class(
+                  "flex flex-wrap items-center gap-1.5 " +
+                    (active === undefined ? "" : "invisible"),
+                )
+                .children(
+                  Button(h, {
+                    size: "compact",
+                    disabled: busy || fetchBlocked !== null,
+                    onPress: CheckoutMessage.RequestedAction({ action: "Fetch" }),
+                  }).children("Fetch"),
+                  Button(h, {
+                    size: "compact",
+                    disabled: busy || pullBlocked !== null,
+                    onPress: CheckoutMessage.RequestedAction({ action: "Pull" }),
+                  }).children("Pull"),
+                  hasChanges &&
+                    Button(h, {
+                      size: "compact",
+                      disabled: busy || stashBlocked !== null,
+                      onPress: open("stash"),
+                    }).children("Stash"),
+                  git !== null &&
+                    SwitchBranchMenu(h, {
+                      key: JSON.stringify([machine.id, checkout.path]),
+                      props: { repository, machine, checkout, git },
+                      onEmit: {
+                        SelectedWorktree: ({ path }) => CheckoutMessage.ChosePath({ path }),
+                        Started: () => undefined,
+                      },
+                    }),
+                ),
+              h.div
+                .class(
+                  "flex items-start gap-1.5 text-sm " +
+                    (active === undefined ? "pointer-events-none" : ""),
+                )
+                .children(
+                  h.div
+                    .attr("role", "status")
+                    .class("flex h-8 min-w-0 flex-1 items-center")
+                    .children(active !== undefined && RunStateText(h, { run: active })),
+                  active !== undefined &&
+                    Button(h, {
+                      tone: "quiet",
+                      size: "compact",
+                      disabled: cancelling,
+                      onPress: CheckoutMessage.RequestedCancel({ runId: active.id }),
+                    }).children(cancelling ? "Cancelling…" : "Cancel"),
+                ),
             ),
             canRun(h.queries.session, "Trash") &&
               Menu(h, {
@@ -322,8 +341,7 @@ export const CheckoutActions = Html.component({
                 ],
               }),
           ),
-          active === undefined &&
-            (fetchBlocked ?? pullBlocked) !== null &&
+          (fetchBlocked ?? pullBlocked) !== null &&
             h.p
               .class("text-xs text-ink-muted")
               .children(
@@ -331,41 +349,14 @@ export const CheckoutActions = Html.component({
                   ? `Pull isn't available: ${pullBlocked}.`
                   : `Actions aren't available: ${fetchBlocked}.`,
               ),
-          active === undefined &&
-            fetchBlocked === null &&
+          fetchBlocked === null &&
             hasChanges &&
             stashBlocked !== null &&
             h.p
               .class("text-xs text-ink-muted")
               .children(`Stashing isn't available: ${stashBlocked}.`),
-          h.p
-            .attr("role", "status")
-            .class("text-[13px] empty:sr-only")
-            .children(
-              error !== null
-                ? h.span.class("text-danger").children(error.message)
-                : shown !== undefined &&
-                    h.span
-                      .attrs(showsResult(shown.id))
-                      .class("flex flex-wrap items-baseline gap-x-2")
-                      .children(
-                        h.span.class("text-ink-muted").children(shown.request._tag, ":"),
-                        RunStateText(h, { run: shown }),
-                        h.a
-                          .attr(
-                            "href",
-                            AppRoute.AuditLog.href({ search: { batch: shown.batchId } }),
-                          )
-                          .class("text-accent-text underline-offset-2 hover:underline")
-                          .children("View in the audit log"),
-                      ),
-            ),
           dialog !== null && confirmation(h, dialog, h.props, () => CheckoutMessage.ClosedDialog()),
         );
     },
   })
-  .pipe(
-    Component.provide(Now.layer),
-    Component.provide(StartBatch.layer),
-    Component.provide(CancelRun.layer),
-  );
+  .pipe(Component.provide(StartBatch.layer), Component.provide(CancelRun.layer));
