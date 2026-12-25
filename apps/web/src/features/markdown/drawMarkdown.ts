@@ -47,19 +47,19 @@ export const summaryClass =
   "flex w-fit max-w-full cursor-pointer list-none items-start gap-1.5 rounded-sm font-medium [&::-webkit-details-marker]:hidden";
 
 function footnoteViews<M>({ highlight }: Highlighter, anchor: string) {
-  const noteId = (place: string) => `${anchor}.note.${place}`;
-  const linkId = (place: string, link: string) => `${anchor}.link.${place}.${link}`;
+  const noteId = (place: number) => `${anchor}.note.${place + 1}`;
+  const linkId = (place: number, link: string) => `${anchor}.link.${place + 1}.${link}`;
 
   const label = (h: Html.H<M>, { id, number }: Footnote) =>
     id === String(number) ? highlight(h, id) : String(number);
 
   return {
-    link: (h: Html.H<M>, footnote: Footnote, { place, link }: { place: string; link: string }) =>
+    link: (h: Html.H<M>, footnote: Footnote, { place, link }: { place: number; link: string }) =>
       h.sup.class("leading-none").children(
         h.a
           .attrs({
             id: linkId(place, link),
-            href: `#${noteId(String(footnote.noteAt ?? place))}`,
+            href: `#${noteId(footnote.noteAt ?? place)}`,
             "aria-label": `Footnote ${footnote.number}`,
           })
           .class("scroll-my-32 px-0.5 text-accent-text underline underline-offset-2")
@@ -68,7 +68,7 @@ function footnoteViews<M>({ highlight }: Highlighter, anchor: string) {
     note: (
       h: Html.H<M>,
       footnote: Footnote,
-      { place, content }: { place: string; content: Markdown.InlineContent<M> },
+      { place, content }: { place: number; content: Markdown.InlineContent<M> },
     ) =>
       h.div
         .attrs({ id: noteId(place), tabindex: "-1", "data-footnote": "" })
@@ -162,8 +162,9 @@ export function drawMarkdown<M>(
         .attr("open", open !== undefined || holdsMatch ? "" : undefined)
         .children(summary, h.div.class("mt-2 space-y-3 ps-5.5").children(blocks));
     },
-    Footnote: (_h, { definition: place = "" }, content) => {
-      const footnote = footnotes[Number(place)];
+    Footnote: (_h, { definition = "" }, content) => {
+      const place = Number(definition);
+      const footnote = footnotes[place];
 
       return footnote && notes.note(h, footnote, { place, content });
     },
@@ -171,8 +172,9 @@ export function drawMarkdown<M>(
 
   const inlineIslands: Markdown.Islands<M> = {
     ...marks?.inlineIslands,
-    FootnoteLink: (_h, { footnote: place = "", link = "" }) => {
-      const footnote = footnotes[Number(place)];
+    FootnoteLink: (_h, { footnote: definition = "", link = "" }) => {
+      const place = Number(definition);
+      const footnote = footnotes[place];
 
       return footnote && notes.link(h, footnote, { place, link });
     },
