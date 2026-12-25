@@ -95,6 +95,7 @@ import { emptyTrash } from "./0095_emptyTrash.ts";
 import { diskUse } from "./0096_diskUse.ts";
 import { clientLastUsed } from "./0097_clientLastUsed.ts";
 import { trashFirstSeen } from "./0098_trashFirstSeen.ts";
+import { antigravityLimits } from "./9000_antigravityLimits.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -194,4 +195,5 @@ export const migrations = {
   "0096_diskUse": diskUse,
   "0097_clientLastUsed": clientLastUsed,
   "0098_trashFirstSeen": trashFirstSeen,
+  "9000_antigravityLimits": antigravityLimits,
 };

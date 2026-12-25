@@ -158,6 +158,7 @@ fn read_reply(sign_in: Value, usage: Value) -> io::Result<Option<Reading>> {
         credits: None,
         resets: Vec::new(),
         pay_as_you_go: limits.spend.and_then(read_spend),
+        checked_at: None,
     }))
 }
 

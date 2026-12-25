@@ -1389,6 +1389,8 @@ pub enum HomeLimits {
         resets: Vec<LimitReset>,
         #[serde(rename = "payAsYouGo", skip_serializing_if = "Option::is_none")]
         pay_as_you_go: Option<LimitSpending>,
+        #[serde(rename = "checkedAt", skip_serializing_if = "Option::is_none")]
+        checked_at: Option<Utc>,
     },
     NoLimits {
         tool: HistoryTool,

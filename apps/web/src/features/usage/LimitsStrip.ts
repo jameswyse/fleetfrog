@@ -279,7 +279,7 @@ export const LimitsStrip = Html.component({
         Running: () => "Checking plan limits.",
         Finished: ({ outcomes }) =>
           outcomes.flatMap((account) => describe(account, outcomes)?.full ?? []).join(" ") ||
-          "Plan limits are up to date.",
+          "Finished checking plan limits.",
       })(refresh);
 
       return h.section

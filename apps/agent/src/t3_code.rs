@@ -15,6 +15,7 @@ use crate::history::permitted_tools;
 use crate::history::private_sessions::are_shared;
 use crate::hub::rpc::HubClient;
 use crate::log;
+use crate::paths;
 use crate::process::{Cancel, ToolProcesses, signal_group};
 use crate::protocol::{AgentRequest, HistoryTool, T3CodeTurn, T3ThreadAnswer};
 
@@ -38,6 +39,11 @@ const PATIENCE: Patience = Patience {
     exit: Duration::from_secs(5),
 };
 
+const LIMITS_PATIENCE: Patience = Patience {
+    answer: Duration::from_secs(20),
+    ..PATIENCE
+};
+
 #[derive(Deserialize)]
 struct Shown {
     thread: ShownThread,
@@ -52,14 +58,22 @@ struct ShownThread {
     link: Option<String>,
 }
 
-fn find_launcher(path: Option<&OsStr>, home: &Path) -> Option<PathBuf> {
+fn find_program(name: &str, path: Option<&OsStr>, home: &Path) -> Option<PathBuf> {
     path.map(std::env::split_paths)
         .into_iter()
         .flatten()
         .filter(|directory| directory.is_absolute())
         .chain([home.join(".local/bin")])
-        .map(|directory| directory.join("t3"))
-        .find(|launcher| launcher.is_file())
+        .map(|directory| directory.join(name))
+        .find(|program| program.is_file())
+}
+
+pub fn find_installed(name: &str) -> Option<PathBuf> {
+    find_program(
+        name,
+        std::env::var_os("PATH").as_deref(),
+        Path::new(&paths::home()),
+    )
 }
 
 fn is_thread_id(id: &str) -> bool {
@@ -139,6 +153,23 @@ async fn run(
     let _ = tokio::time::timeout(patience.exit, finishing).await;
 
     Err(stopped.into())
+}
+
+pub async fn read_limits() -> io::Result<Vec<u8>> {
+    let launcher = find_installed("t3").ok_or(io::ErrorKind::NotFound)?;
+    let finished = run(
+        &launcher,
+        &["usage", "limits"],
+        LIMITS_PATIENCE,
+        &Cancel::new(),
+    )
+    .await?;
+
+    if !finished.status.success() {
+        return Err(io::Error::other("T3 Code could not report its limits"));
+    }
+
+    Ok(finished.stdout)
 }
 
 async fn read_version(
@@ -225,7 +256,7 @@ async fn follow(
         if Instant::now() >= look_again_at {
             let last = installed.take().map(|(_, version)| version);
 
-            installed = match find_launcher(std::env::var_os("PATH").as_deref(), home) {
+            installed = match find_program("t3", std::env::var_os("PATH").as_deref(), home) {
                 Some(launcher) => read_version(&launcher, last, PATIENCE, stop)
                     .await
                     .map(|version| (launcher, version)),

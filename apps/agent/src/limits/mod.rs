@@ -1,3 +1,4 @@
+mod antigravity;
 mod claude;
 mod codex;
 mod grok;
@@ -36,6 +37,7 @@ pub struct Reading {
     credits: Option<LimitCredits>,
     resets: Vec<LimitReset>,
     pay_as_you_go: Option<LimitSpending>,
+    checked_at: Option<Utc>,
 }
 
 #[derive(Clone, Default)]
@@ -73,28 +75,31 @@ fn decode<T: DeserializeOwned>(reply: Value) -> io::Result<T> {
 
 async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
     let path = home.path.as_path();
-    let selected = match (home.tool, home.variable()) {
-        (HistoryTool::GrokBuild, _) => Home {
-            variable: grok::HOME_VARIABLE,
-            path: Some(path),
-        },
-        (_, Some(variable)) => Home {
-            variable,
-            path: (!home.is_default()).then_some(path),
-        },
-        (_, None) => return Ok(None),
+    let selected = |variable| Home {
+        variable,
+        path: (!home.is_default()).then_some(path),
     };
     let reading = async {
-        match home.tool {
-            HistoryTool::Deepseek
-            | HistoryTool::Pi
-            | HistoryTool::Opencode
-            | HistoryTool::KimiCode
-            | HistoryTool::Antigravity
-            | HistoryTool::Zcode => Ok(None),
-            HistoryTool::ClaudeCode => claude::read(&selected).await,
-            HistoryTool::Codex => codex::read(&selected).await,
-            HistoryTool::GrokBuild => grok::read(&selected).await,
+        match (home.tool, home.variable()) {
+            (HistoryTool::ClaudeCode, Some(variable)) => claude::read(&selected(variable)).await,
+            (HistoryTool::Codex, Some(variable)) => codex::read(&selected(variable)).await,
+            (HistoryTool::GrokBuild, _) => {
+                grok::read(&Home {
+                    variable: grok::HOME_VARIABLE,
+                    path: Some(path),
+                })
+                .await
+            }
+            (HistoryTool::Antigravity, _) => antigravity::read().await,
+            (HistoryTool::ClaudeCode | HistoryTool::Codex, None)
+            | (
+                HistoryTool::Deepseek
+                | HistoryTool::Pi
+                | HistoryTool::Opencode
+                | HistoryTool::KimiCode
+                | HistoryTool::Zcode,
+                _,
+            ) => Ok(None),
         }
     };
 
@@ -122,6 +127,7 @@ async fn check(home: &ToolHome, FailingHomes(failing): &FailingHomes) -> HomeLim
             credits,
             resets,
             pay_as_you_go,
+            checked_at,
         })) => HomeLimits::Read {
             tool,
             home: path,
@@ -131,6 +137,7 @@ async fn check(home: &ToolHome, FailingHomes(failing): &FailingHomes) -> HomeLim
             credits,
             resets,
             pay_as_you_go,
+            checked_at,
         },
         Ok(None) => HomeLimits::NoLimits { tool, home: path },
         Err(error) => {
@@ -159,6 +166,21 @@ fn signed_in_home(used: ToolHome) -> ToolHome {
     }
 }
 
+fn homes_to_read(mut tools: Vec<HistoryTool>, since: Utc) -> BTreeSet<ToolHome> {
+    let antigravity = tools
+        .contains(&HistoryTool::Antigravity)
+        .then(antigravity::home)
+        .flatten();
+
+    tools.retain(|tool| *tool != HistoryTool::Antigravity);
+
+    homes_used_since(&tools, since)
+        .into_iter()
+        .map(signed_in_home)
+        .chain(antigravity)
+        .collect()
+}
+
 async fn send(client: &HubClient, homes: Vec<HomeLimits>) -> Result<LimitsTurn, String> {
     let reply = client
         .call(AgentRequest::ReportLimits { homes })
@@ -183,11 +205,7 @@ pub async fn report(
     loop {
         let tools = permitted_tools(&configured);
         let since = Utc::from_millis(Utc::now().millis() - HOME_USED_WITHIN_MILLIS);
-        let homes: BTreeSet<ToolHome> = in_background(move || homes_used_since(&tools, since))
-            .await
-            .into_iter()
-            .map(signed_in_home)
-            .collect();
+        let homes = in_background(move || homes_to_read(tools, since)).await;
 
         let entries = homes
             .iter()

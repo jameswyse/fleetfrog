@@ -134,7 +134,7 @@ const configuration = {
   discoveryRoots: ["/fixture"],
   schedule: { statusSeconds: 10, discoverySeconds: 600, githubSeconds: 300 },
   collectSessions: historyTools,
-  limitTools: ["codex", "claude-code", "grok-build"],
+  limitTools: ["codex", "claude-code", "grok-build", "antigravity"],
 };
 
 const stream = [
@@ -679,7 +679,15 @@ export const wireMessages = {
             windows: [weekly],
             payAsYouGo: { used: 0.5, limit: null, currency: "USD" },
           }),
-          ...(["claude-code", "codex", "grok-build"] as const).flatMap((tool) =>
+          tag("Read", {
+            tool: "antigravity",
+            home: "/fixture/.gemini/antigravity-cli",
+            account: "fixture",
+            plan: null,
+            windows: [weekly],
+            checkedAt: at,
+          }),
+          ...(["claude-code", "codex", "grok-build", "antigravity"] as const).flatMap((tool) =>
             (["Unchanged", "NoLimits", "Failed"] as const).map((outcome) =>
               tag(outcome, { tool, home: `/fixture/${outcome}` }),
             ),

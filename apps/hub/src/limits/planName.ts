@@ -36,7 +36,7 @@ export function planName(tool: typeof LimitTool.Type, plan: string | null) {
     return null;
   }
 
-  if (tool === "grok-build") {
+  if (tool === "grok-build" || tool === "antigravity") {
     return plan;
   }
 

@@ -32,6 +32,7 @@ const readEvery = {
   codex: Duration.minutes(10),
   "claude-code": Duration.minutes(10),
   "grok-build": Duration.hours(1),
+  antigravity: Duration.minutes(10),
 } satisfies Record<typeof LimitTool.Type, Duration.Duration>;
 
 const keptFor = Duration.weeks(1);
@@ -85,7 +86,10 @@ function settle(limits: HomeLimits, prior: HeldLimits | null, now: DateTime.Utc)
     Unchanged: () => prior,
     Read: (read) => ({
       ...tried,
-      reading: { ...Struct.omit(read, ["_tag", "tool", "home"]), readAt: now },
+      reading: {
+        ...Struct.omit(read, ["_tag", "tool", "home", "checkedAt"]),
+        readAt: DateTime.min(read.checkedAt ?? now, now),
+      },
     }),
     NoLimits: () => tried,
     Failed: () => ({

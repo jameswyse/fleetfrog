@@ -236,6 +236,35 @@ test(
 );
 
 test(
+  "a reading is as old as the check it came from, and never from the future",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, reader } = yield* twoMachines;
+      const now = yield* DateTime.now;
+      const antigravity = { tool: "antigravity", home: "/pond/.gemini/antigravity-cli" } as const;
+
+      const readings = (checkedAt: DateTime.Utc) =>
+        report(first, [
+          HomeLimits.cases.Read.make({ ...read("shared", 40), ...antigravity, checkedAt }),
+        ]).pipe(Effect.andThen(reader.client("PlanLimits", {})));
+
+      const [threeHoursOld] = yield* readings(DateTime.subtract(now, { hours: 3 }));
+
+      assert(threeHoursOld);
+      assert(threeHoursOld.ageSeconds >= 10_800 && threeHoursOld.ageSeconds < 10_900);
+
+      yield* at(-30);
+      const [fromTheFuture] = yield* readings(DateTime.add(now, { hours: 3 }));
+
+      assert(fromTheFuture);
+      assert(fromTheFuture.ageSeconds >= 1800 && fromTheFuture.ageSeconds < 1900);
+
+      assert.deepEqual(yield* readings(DateTime.subtract(now, { days: 8 })), []);
+    }),
+  ),
+);
+
+test(
   "Grok Build is asked once an hour, and its spending reaches the owner and their agents",
   liveEffect(() =>
     Effect.gen(function* () {
