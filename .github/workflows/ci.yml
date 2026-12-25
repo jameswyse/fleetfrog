@@ -15,7 +15,16 @@ concurrency:
 jobs:
   build:
     name: Build
-    runs-on: ubuntu-24.04
+    runs-on: &linux >-
+      ${{
+        github.repository == 'jameswyse/fleetfrog' &&
+        github.event.pull_request.head.repo.full_name == github.repository &&
+        contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.event.pull_request.user.login) &&
+        contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.actor) &&
+        contains(fromJSON('["jameswyse", "sunny-dot-bot[bot]"]'), github.triggering_actor) &&
+        'boat' || 'ubuntu-24.04'
+      }}
+    timeout-minutes: 15
     steps:
       - &checkout
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -40,7 +49,8 @@ jobs:
 
   checks:
     name: ${{ matrix.suite }}
-    runs-on: ubuntu-24.04
+    runs-on: *linux
+    timeout-minutes: 15
     strategy:
       fail-fast: false
       matrix:
@@ -68,13 +78,14 @@ jobs:
     name: Verify
     needs: [build, checks]
     if: always()
-    runs-on: ubuntu-24.04
+    runs-on: *linux
+    timeout-minutes: 2
     steps:
       - run: test "${{ needs.build.result }}" = success && test "${{ needs.checks.result }}" = success
 
   invariants:
     name: Project invariants
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 30
     steps:
       - *checkout
@@ -97,7 +108,7 @@ jobs:
     needs: build
     if: ${{ !cancelled() }}
     timeout-minutes: 20
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     strategy:
       fail-fast: false
       matrix:
@@ -133,7 +144,7 @@ jobs:
     name: Hub image
     needs: build
     if: ${{ !cancelled() }}
-    runs-on: ubuntu-24.04
+    runs-on: *linux
     timeout-minutes: 20
     steps:
       - *checkout

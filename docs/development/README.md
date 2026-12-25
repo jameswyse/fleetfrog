@@ -79,6 +79,8 @@ This runs formatting, lint, type checks, builds and unit tests. The hub's tests 
 
 CI also checks the project invariants and runs [end-to-end tests](end-to-end-tests.md). Run `pnpm test:invariants` to check the invariants locally.
 
+You don't need a Boat account to contribute. CI uses Boat for Linux jobs on pull requests from approved accounts within this repository. GitHub hosts all other CI jobs, including pushes to `main` and pull requests from forks.
+
 Describe each change that people will notice in a [changeset](releasing.md#versions).
 
 ## Update the screenshots
