@@ -10,10 +10,10 @@ const mostColoured = 12_000;
 const longestLine = 1000;
 const nearby = "600px";
 
-const isColoured = (lines: ReadonlyArray<string>) =>
+const isColoured = (code: string) =>
   "highlights" in CSS &&
-  lines.reduce((total, line) => total + line.length + 1, 0) <= mostColoured &&
-  lines.every((line) => line.length <= longestLine);
+  code.length <= mostColoured &&
+  code.split("\n").every((line) => line.length <= longestLine);
 
 const nearView = (block: Element) =>
   Effect.callback<void>((resume) => {
@@ -108,7 +108,7 @@ export const colourCode = Mount.make(
   (block: HTMLElement, _args, changes) =>
     changes.pipe(
       Stream.switchMap(({ code, language }) =>
-        isColoured(code.split("\n"))
+        isColoured(code)
           ? colourNearView(block, ({ codeColours }) => codeColours(code, language))
           : Stream.empty,
       ),
@@ -123,7 +123,7 @@ export const colourEdit = Mount.make(
   (block: HTMLElement, _args, changes) =>
     changes.pipe(
       Stream.switchMap(({ lines, path }) =>
-        isColoured(lines.map(({ text }) => text))
+        isColoured(lines.map(({ text }) => text).join("\n"))
           ? colourNearView(block, ({ editColours }) => editColours(lines, path))
           : Stream.empty,
       ),
