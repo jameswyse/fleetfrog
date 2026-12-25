@@ -16,7 +16,9 @@ export function Gauge<M>(
     readonly ticks?: boolean;
   },
 ) {
-  const tone = problem ? "fill-danger" : fill;
+  const tone =
+    (problem ? "fill-danger" : fill) +
+    " motion-safe:transition-[width] motion-safe:duration-300 motion-safe:ease-out";
 
   return h.svg
     .attrs({ viewBox: "0 0 100 1", preserveAspectRatio: "none", "aria-hidden": "true" })

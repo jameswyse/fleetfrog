@@ -61,14 +61,6 @@ pub fn read_ticks() -> Option<SystemTicks> {
 
 #[cfg(target_os = "macos")]
 pub fn read_ticks() -> Option<SystemTicks> {
-    use std::sync::LazyLock;
-
-    #[expect(
-        deprecated,
-        reason = "libc points to the mach2 crate, which would be a new dependency for one function"
-    )]
-    static HOST: LazyLock<libc::mach_port_t> = LazyLock::new(|| unsafe { libc::mach_host_self() });
-
     let mut load = libc::host_cpu_load_info {
         cpu_ticks: [0; libc::CPU_STATE_MAX as usize],
     };
@@ -76,7 +68,7 @@ pub fn read_ticks() -> Option<SystemTicks> {
 
     let result = unsafe {
         libc::host_statistics(
-            *HOST,
+            crate::mach_host::mach_host(),
             libc::HOST_CPU_LOAD_INFO,
             (&raw mut load).cast(),
             &mut count,

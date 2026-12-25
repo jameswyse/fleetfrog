@@ -21,11 +21,12 @@ use crate::folders::create_repository_folder;
 use crate::history::{Collector, Progress};
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
 use crate::limits::{self, FailingHomes};
+use crate::live_usage;
 use crate::log;
-use crate::machine::{UsageReader, read_machine_info, read_system_usage};
+use crate::machine::{UsageReader, read_machine_info};
 use crate::protocol::{
-    ActionUpdate, AgentCapabilities, AgentRequest, Configuration, GithubCli, HistoryTool,
-    HubCommand, Tier, failed,
+    ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, GithubCli,
+    HistoryTool, HubCommand, Tier, failed,
 };
 use crate::scanner::Scanner;
 use crate::store::default_trash_directory;
@@ -66,6 +67,7 @@ fn read_capabilities() -> AgentCapabilities {
             .unwrap_or_default(),
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
+        reports_live_usage: true,
     }
 }
 
@@ -139,6 +141,7 @@ struct Session {
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
     limits_refresh: Arc<Notify>,
+    live_usage_seconds: watch::Sender<Option<u64>>,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
     installed: watch::Sender<Option<PathBuf>>,
 }
@@ -286,11 +289,21 @@ impl Session {
         match command {
             HubCommand::Configure(next) => {
                 self.client.compress_up_to(next.decompressed_message_limit);
+                self.live_usage_seconds.send_if_modified(|seconds| {
+                    std::mem::replace(seconds, next.schedule.live_usage_seconds)
+                        != next.schedule.live_usage_seconds
+                });
 
                 // Each of these changes where checkouts are found or what's reported about them, so
                 // discovery runs again at once.
-                let discovery_changed = {
+                let (discovery_changed, timers_changed) = {
                     let mut schedule = self.schedule.lock().unwrap();
+                    let timers_changed = schedule.configuration.as_ref().is_none_or(|current| {
+                        AgentSchedule {
+                            live_usage_seconds: next.schedule.live_usage_seconds,
+                            ..current.schedule
+                        } != next.schedule
+                    });
                     let changed = schedule.configuration.as_ref().is_none_or(|current| {
                         current.discovery_roots != next.discovery_roots
                             || current.archive_folder != next.archive_folder
@@ -311,10 +324,12 @@ impl Session {
                         archive_folder: next.archive_folder.clone(),
                     };
                     schedule.configuration = Some(next);
-                    changed
+                    (changed, changed || timers_changed)
                 };
 
-                self.reschedule(discovery_changed);
+                if timers_changed {
+                    self.reschedule(discovery_changed);
+                }
             }
             HubCommand::Refresh {} => self.reschedule(true),
             HubCommand::RefreshLimits {} => self.limits_refresh.notify_one(),
@@ -518,6 +533,7 @@ async fn run_session(
         collected_tools: watch::channel(Vec::new()).0,
         limit_tools: watch::channel(Vec::new()).0,
         limits_refresh: Arc::default(),
+        live_usage_seconds: watch::channel(None).0,
         installed: watch::channel(None).0,
     });
     let mut installed = session.installed.subscribe();
@@ -536,6 +552,10 @@ async fn run_session(
         session.limits_refresh.clone(),
         failing_limits.clone(),
     )));
+    session.track(tokio::spawn(live_usage::report(
+        client.clone(),
+        session.live_usage_seconds.subscribe(),
+    )));
 
     let usage = {
         let client = client.clone();
@@ -545,7 +565,7 @@ async fn run_session(
             loop {
                 if let Err(error) = client
                     .call(AgentRequest::ReportUsage {
-                        usage: read_system_usage(&reader).await,
+                        usage: reader.read().await,
                     })
                     .await
                 {

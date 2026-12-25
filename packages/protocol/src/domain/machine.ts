@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 
 import { Amount, Count } from "./count.ts";
 import { Disk } from "./disk.ts";
@@ -66,6 +66,9 @@ export const SystemUsage = Schema.Struct({
   sampledAt: Schema.DateTimeUtc,
 });
 export type SystemUsage = typeof SystemUsage.Type;
+
+export const LiveUsage = SystemUsage.mapFields(Struct.omit(["disks", "sampledAt"]));
+export type LiveUsage = typeof LiveUsage.Type;
 
 const AgentRuntime = Schema.Literals(["node", "rust"]);
 

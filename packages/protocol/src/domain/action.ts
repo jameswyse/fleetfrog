@@ -132,6 +132,7 @@ export const AgentCapabilities = Schema.Struct({
   policyReadable: Schema.Boolean,
   updatesItself: Schema.Boolean,
   refreshesLimits: Schema.optionalKey(Schema.Boolean),
+  reportsLiveUsage: Schema.optionalKey(Schema.Boolean),
 });
 export type AgentCapabilities = typeof AgentCapabilities.Type;
 
