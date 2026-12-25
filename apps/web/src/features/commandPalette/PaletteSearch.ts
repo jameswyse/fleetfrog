@@ -33,7 +33,6 @@ import type { Place } from "./places.ts";
 
 const shortestHubSearch = 2;
 const mostRanked = 20;
-const mostShown = 30;
 const saidKey = "said";
 
 const noNames: FoundNames = { sessions: [], items: [], problems: [] };
@@ -145,10 +144,10 @@ function placesFrom({ props: { access, dark }, names, queries }: Sources) {
   });
 }
 
-function joinBelow(shown: ReadonlyArray<string>, ranked: ReadonlyArray<Place>, most: number) {
-  const more = ranked.flatMap(({ key }) => (shown.includes(key) ? [] : [key]));
+function joinBelow(shown: ReadonlyArray<string>, ranked: ReadonlyArray<Place>) {
+  const best = ranked.slice(0, mostRanked).map(({ key }) => key);
 
-  return [...shown, ...more.slice(0, Math.max(0, most - shown.length))];
+  return [...shown, ...best.filter((key) => !shown.includes(key))];
 }
 
 const row =
@@ -206,7 +205,7 @@ export const PaletteSearch = Html.component({
 
         return $.evolve({
           text: Redacted.make(text),
-          shown: ranked.slice(0, mostRanked).map(({ key }) => key),
+          shown: joinBelow([], ranked),
         });
       },
       Refreshed: ($) => {
@@ -214,7 +213,7 @@ export const PaletteSearch = Html.component({
         const places = placesFrom({ props: $.props, names, queries: $.queries });
         const ranked = rankPlaces(places, Redacted.value(text), $.props.visits);
 
-        return $.evolve({ shown: joinBelow(shown, ranked, mostRanked) });
+        return $.evolve({ shown: joinBelow(shown, ranked) });
       },
       Learned: ($, { names }) => {
         const { text, shown, names: known } = $.model;
@@ -223,7 +222,7 @@ export const PaletteSearch = Html.component({
 
         return $.evolve({
           names: mergeNames(names, known),
-          shown: joinBelow(shown, ranked, mostShown),
+          shown: joinBelow(shown, ranked),
         });
       },
       Picked: ($, { key }) => {

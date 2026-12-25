@@ -74,7 +74,7 @@ const openPalette = Effect.fnUntraced(function* (visits: ReadonlyArray<string> =
       Effect.andThen(TestHost.settle),
     );
 
-  return { play, texts, active, type, names, visited, answered, connect };
+  return { hub, play, texts, active, type, names, visited, answered, connect };
 });
 
 test(
@@ -175,6 +175,23 @@ test(
       yield* palette.connect({ machines: [...machines] });
       yield* palette.answered(palette.names);
       assert(palette.texts().some((text) => text.startsWith(pump)));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a machine still joins the results when names from the hub arrived first",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const palette = yield* openPalette();
+      yield* palette.hub.addLidHelpers(25);
+      yield* palette.type("lid");
+      yield* palette.answered(palette.names);
+      const before = palette.texts().slice(0, -1);
+      assert(before.length >= 20);
+      yield* palette.connect({ machines: [{ ...machine, customName: "Lid press" }] });
+      assert.deepEqual(palette.texts().slice(0, before.length), before);
+      assert(palette.texts().some((text) => text.startsWith("Lid press")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

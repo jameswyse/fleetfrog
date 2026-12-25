@@ -109,7 +109,7 @@ test(
       );
 
       yield* session("Orchard report and notes");
-      const phrase = yield* dashboard("FindNames", { text: "orchard notes" });
+      const phrase = yield* dashboard("FindNames", { text: "orchard no" });
       assert.equal(phrase.sessions.at(0)?.session, begins);
     }),
   ),

@@ -140,9 +140,10 @@ const sessions = [
 ];
 
 const named = (
-  isWanted: (session: (typeof sessions)[number] & { readonly title: string }) => boolean,
+  known: ReadonlyArray<ListedSession>,
+  isWanted: (session: ListedSession & { readonly title: string }) => boolean,
 ) => ({
-  sessions: sessions.flatMap((listing) => {
+  sessions: known.flatMap((listing) => {
     const { session, title, project, tool } = listing;
 
     return title !== null && isWanted({ ...listing, title })
@@ -825,10 +826,14 @@ export const makeTestHub = Effect.fnUntraced(function* (
       Timeline: unexpected,
       Search: unexpected,
       FindNames: answer("FindNames", ({ text }) =>
-        Effect.succeed(named(({ title }) => title.toLowerCase().includes(text.toLowerCase()))),
+        Effect.map(visible, (known) =>
+          named(known, ({ title }) => title.toLowerCase().includes(text.toLowerCase())),
+        ),
       ),
-      ReadNames: answer("ReadNames", (known) =>
-        Effect.succeed(named(({ session }) => known.sessions.includes(session))),
+      ReadNames: answer("ReadNames", (asked) =>
+        Effect.map(visible, (known) =>
+          named(known, ({ session }) => asked.sessions.includes(session)),
+        ),
       ),
       SessionMatches: answer("SessionMatches", ({ session }) =>
         Effect.andThen(open(session), Ref.get(matches)),
