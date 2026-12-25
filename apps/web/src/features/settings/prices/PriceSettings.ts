@@ -1,4 +1,4 @@
-import { Effect, Option, Schema } from "effect";
+import { Effect, Equal, Option, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -187,7 +187,10 @@ export const PriceSettingsView = Html.component({
           draft:
             state._tag === "Saved" &&
             change.price !== null &&
-            undatedModel($.model.draft.model.trim()) === change.model
+            Equal.equals(
+              readDraft($.model.draft, currentFleet($.queries.fleet)?.prices ?? []).change,
+              change,
+            )
               ? blank
               : $.model.draft,
         }),

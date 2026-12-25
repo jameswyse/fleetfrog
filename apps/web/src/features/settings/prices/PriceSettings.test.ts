@@ -93,13 +93,13 @@ test(
       yield* play.click(button("Edit price of acme/large"));
       yield* play.type(amount("Cache read"), "0.25");
       yield* play.submit(Locator.tag("form"));
-      yield* play.type(HtmlLocator.role("textbox", { name: "Model" }), "acme/small");
+      yield* play.type(amount("Output"), "7");
 
       const edited = { ...price, cacheRead: 0.25 };
       assert.deepEqual(yield* saveWith([{ model: "acme/large", ...edited }]), {
         change: { model: "acme/large", price: edited },
       });
-      yield* play.expect(HtmlLocator.role("textbox", { name: "Model" })).toHaveValue("acme/small");
+      yield* play.expect(amount("Output")).toHaveValue("7");
 
       yield* play
         .expect(
