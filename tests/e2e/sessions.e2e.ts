@@ -17,7 +17,7 @@ import {
 } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
-import type { Locator } from "e2e";
+import type { Locator, Screen } from "e2e";
 import type { Schema } from "effect";
 
 const recorded = {
@@ -44,6 +44,10 @@ function recordCodexSession(directory: string, session: Partial<typeof recorded>
   );
 }
 
+function collectionSwitch(screen: Screen, agent: string) {
+  return screen.getByRole("checkbox", { name: `Collect ${agent} sessions on E2E machine` });
+}
+
 async function waitUntilCollected(browser: Browser, session: Locator) {
   const timeouts = [2_000, 4_000];
 
@@ -59,7 +63,7 @@ testCodexSession(
   "[deterministic] an agent connected from Settings finds a session once someone allows it, and its link opens the match",
   async ({ fleet, browser, screen }) => {
     await browser.goto(`${fleet.url}/history?view=sources`);
-    await expect(screen.getByRole("table", { name: /Session collection/ })).toBeVisible();
+    await expect(screen.getByRole("list", { name: /Session collection/ })).toBeVisible();
     await openPage(screen, "Sessions");
     await waitUntilCollected(
       browser,
@@ -317,8 +321,7 @@ testOwner(
     await session.click();
 
     await openSettings(screen, "Sessions");
-    const collected = screen.getByRole("row").filter({ hasText: "1 collected" });
-    const codex = collected.getByRole("checkbox", { name: /Codex/ });
+    const codex = collectionSwitch(screen, "Codex");
     await codex.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
@@ -481,14 +484,49 @@ testOwner(
     await session.click();
     await expect(screen.getByText(/At least 520 tokens/)).toBeVisible();
     await openSettings(screen, "Sessions");
-    const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
-    const deepseek = machine.getByRole("checkbox", { name: /DeepSeek/ });
+    const deepseek = collectionSwitch(screen, "DeepSeek");
     await expect(deepseek).toBeChecked();
     await deepseek.uncheck();
     await expect(screen.getByText("Saved")).toBeVisible();
     await browser.reload();
     await expect(deepseek).not.toBeChecked();
-    await expect(machine.getByRole("checkbox", { name: /Codex/ })).toBeChecked();
+    await expect(collectionSwitch(screen, "Codex")).toBeChecked();
+  },
+);
+
+const testZcode = createOwnerTest((directory) => {
+  const folder = path.join(directory, ".zcode/cli/db");
+  mkdirSync(folder, { recursive: true });
+  const db = new DatabaseSync(path.join(folder, "db.sqlite"));
+
+  try {
+    db.exec(readFileSync("apps/agent/tests/fixtures/activity/zcode.sql", "utf8"));
+  } finally {
+    db.close();
+  }
+});
+
+testZcode(
+  "[deterministic] ZCode sessions are searchable and collection can be switched off for one machine",
+  async ({ fleet, browser, screen }) => {
+    await browser.goto(`${fleet.url}/sessions`);
+    const session = screen.getByRole("link", { name: /Fruit trees/ });
+    await waitUntilCollected(browser, session);
+    await screen.getByRole("searchbox", { name: "Search sessions" }).fill("Saved the count");
+    await expect(session).toContainText("Saved the count");
+    await session.click();
+    await expect(screen.getByText("Saved the count.", { exact: true })).toBeVisible();
+    await openSettings(screen, "Sessions");
+    const zcode = collectionSwitch(screen, "ZCode");
+    await expect(zcode).toBeChecked();
+    await zcode.uncheck();
+    await expect(screen.getByText("Saved")).toBeVisible();
+    await browser.reload();
+    await expect(zcode).not.toBeChecked();
+    await expect(
+      screen.getByRole("checkbox", { name: /ZCode sessions on E2E clone machine/ }),
+    ).toBeChecked();
+    await expect(collectionSwitch(screen, "OpenCode")).toBeChecked();
   },
 );
 
@@ -516,14 +554,13 @@ testOwner(
       await expect(screen.getByText(/200 tokens/)).toBeVisible();
       await expect(screen.getByText(/There are 17 lemons\./)).toBeVisible();
       await openSettings(screen, "Sessions");
-      const machine = screen.getByRole("row").filter({ hasText: "1 collected" });
-      const grok = machine.getByRole("checkbox", { name: /Grok Build/ });
+      const grok = collectionSwitch(screen, "Grok Build");
       await expect(grok).toBeChecked();
       await grok.uncheck();
       await expect(screen.getByText("Saved")).toBeVisible();
       await browser.reload();
       await expect(grok).not.toBeChecked();
-      await expect(machine.getByRole("checkbox", { name: /DeepSeek/ })).toBeChecked();
+      await expect(collectionSwitch(screen, "DeepSeek")).toBeChecked();
     } finally {
       index.close();
     }

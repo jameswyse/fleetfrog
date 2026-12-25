@@ -10,7 +10,10 @@ use serde_json::{Value, json};
 use super::activity::{self, Emitted};
 use super::long_rows::LongRow;
 use super::sources::SessionFile;
-use super::{antigravity, claude, codex, deepseek, grok, kimi, opencode, opencode_database, pi};
+use super::{
+    antigravity, claude, codex, deepseek, grok, kimi, opencode, opencode_database, pi, zcode,
+    zcode_database,
+};
 use crate::protocol::{ActivityPosition, HistoryPosition, HistoryTool};
 use crate::sha256_hex;
 
@@ -107,6 +110,7 @@ enum Transcript {
     GrokBuild(String),
     Pi(pi::Transcript),
     Opencode(opencode::Transcript),
+    Zcode(zcode::Transcript),
     KimiCode(kimi::Transcript),
     Antigravity(antigravity::Transcript),
 }
@@ -164,6 +168,7 @@ impl Checkpoint {
                 HistoryTool::GrokBuild => Transcript::GrokBuild(Default::default()),
                 HistoryTool::Deepseek => Transcript::Deepseek(Default::default()),
                 HistoryTool::Pi => Transcript::Pi(Default::default()),
+                HistoryTool::Zcode => Transcript::Zcode(Default::default()),
                 HistoryTool::Opencode => Transcript::Opencode(Default::default()),
                 HistoryTool::KimiCode => Transcript::KimiCode(Default::default()),
                 HistoryTool::Antigravity => Transcript::Antigravity(Default::default()),
@@ -343,6 +348,7 @@ enum Rows<'a> {
         offset: u64,
     },
     Opencode(opencode_database::Messages<'a>),
+    Zcode(zcode_database::Messages<'a>, u64),
 }
 
 struct Row {
@@ -353,6 +359,13 @@ struct Row {
 impl<'a> Rows<'a> {
     fn open(file: &'a SessionFile, from: &Checkpoint, until: Option<u64>) -> io::Result<Self> {
         let offset = from.offset;
+
+        if let Some(session) = file.zcode() {
+            return Ok(Self::Zcode(
+                zcode_database::Messages::open(session, offset, until.is_none() && file.active)?,
+                offset,
+            ));
+        }
 
         Ok(match file.opencode() {
             Some(session) => {
@@ -384,6 +397,13 @@ impl<'a> Rows<'a> {
                 *offset += line.length;
                 Row {
                     value: line.row,
+                    end: *offset,
+                }
+            })),
+            Self::Zcode(messages, offset) => Ok(messages.next()?.map(|message| {
+                *offset += 1;
+                Row {
+                    value: Some(message),
                     end: *offset,
                 }
             })),
@@ -454,6 +474,11 @@ pub fn read(
                 transcript.visit(row, &file.key.recording.session, &file.path, &mut emit)?
             }
             Transcript::Pi(transcript) => transcript.visit(row, &file.path, &mut emit)?,
+            Transcript::Zcode(transcript) => {
+                if let (Some(row), Some(session)) = (row, file.zcode()) {
+                    transcript.visit(row, session, &mut emit)?;
+                }
+            }
             Transcript::Opencode(transcript) => {
                 if let (Some(row), Some(session)) = (row, file.opencode()) {
                     transcript.visit(offset, row, session, &mut emit)?;

@@ -25,6 +25,7 @@ import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
 import { readPromptSenders } from "./promptSenders.ts";
 import { isoTime, promptBody, sessionHeader, startedSessions } from "./sessionHeader.ts";
+import { readSaves } from "./sessionSaves.ts";
 import { isFromAgent, promptExcerpt, readTime } from "./sessionSummary.ts";
 import { sessionUsage } from "./sessionUsage.ts";
 import { eventTime } from "./timeline/eventTime.ts";
@@ -193,7 +194,7 @@ const describeStarted = Effect.fnUntraced(function* (
       started_sessions.started
     from ${startedBeneath(sql, reader, sql`${starters}::uuid[]`)} beneath
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=beneath.session
-    cross join ${startedSessions(sql, reader, readableBy(sql, reader, "c"))}
+    cross join ${startedSessions(sql, reader)}
     where not ${isEarlierCopy(sql, reader, "s")}
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 
@@ -296,6 +297,7 @@ export const readOutline = Effect.fnUntraced(function* (
     prompts,
     started: header.started === 0 ? [] : yield* describeStarted(reader, covered, recorded),
     startingPrompt: yield* findStartingPrompt(reader, session, about.startedBy),
+    saves: yield* readSaves(reader, session),
     subagents,
     otherCopies: recordings.length - 1,
     earlierCopies,

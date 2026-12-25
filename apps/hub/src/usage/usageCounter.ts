@@ -10,6 +10,7 @@ import { readTime } from "../history/sessionSummary.ts";
 import { diagnostic } from "../hubTracing.ts";
 import { repeatInBackground } from "../persistence/repeatInBackground.ts";
 import { modelResponses, type ModelResponse } from "./modelResponses.ts";
+import { readBranches } from "./recordedBranch.ts";
 import { totalsBy, usageRows } from "./usageTotals.ts";
 
 import type { UserId } from "@fleetfrog/protocol/domain/user";
@@ -127,15 +128,22 @@ const countSession = Effect.fnUntraced(function* ({ owner, session }: StaleSessi
 
   const copies = new Set(elsewhere.map(({ key }) => key));
 
-  const buckets = totalsBy(
+  const branchAt = yield* readBranches(owner, session);
+
+  const byBranch = Map.groupBy(
     held.filter(({ key }) => !copies.has(key)),
-    bucketStart,
+    ({ at }) => branchAt(at),
   );
 
-  yield* sql`insert into history_usage
-      (owner,session,start,model,speed,prompt_over,
-        input,cache_read,cache_write,cache_write_hour,output,reasoning)
-    select ${owner},${session}::uuid,b.* from (${usageRows(sql, buckets, sql`timestamptz`)}) b`;
+  for (const [branch, responses] of byBranch) {
+    const buckets = totalsBy(responses, bucketStart);
+
+    yield* sql`insert into history_usage
+        (owner,session,branch,start,model,speed,prompt_over,
+          input,cache_read,cache_write,cache_write_hour,output,reasoning)
+      select ${owner},${session}::uuid,${branch}::text,b.*
+      from (${usageRows(sql, buckets, sql`timestamptz`)}) b`;
+  }
 
   yield* sql`update history_sessions set counted_chain=chain,usage_unresolved=${unusable.length > 0}
     where owner=${owner} and session=${session}`;

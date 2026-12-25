@@ -146,23 +146,72 @@ pub fn deletion_began(trash: &str, id: &str) -> bool {
     std::fs::symlink_metadata(item_deleting_path(trash, id)).is_ok()
 }
 
+fn trash_entries(directory: &str) -> std::io::Result<std::fs::ReadDir> {
+    if !std::fs::symlink_metadata(directory)?.is_dir() {
+        return Err(std::io::ErrorKind::NotADirectory.into());
+    }
+    std::fs::read_dir(directory)
+}
+
+pub fn only_trash_metadata_remains(trash: &str, id: &str) -> bool {
+    let Ok(entries) = trash_entries(&item_directory(trash, id)) else {
+        return false;
+    };
+    let mut found_record = false;
+    for entry in entries {
+        let Ok(entry) = entry else {
+            return false;
+        };
+        if !entry.file_type().is_ok_and(|kind| kind.is_file()) {
+            return false;
+        }
+        if entry.file_name() == "item.json" {
+            found_record = true;
+        } else if entry.file_name() != ".DS_Store" {
+            return false;
+        }
+    }
+    found_record
+}
+
 /// Deletes the item's folder and everything in it. The checkout that marks the deletion as begun
 /// goes after its worktrees and the record goes last, so an item that couldn't be deleted whole
 /// stays in the trash, where deleting it again finishes the work.
-pub async fn remove_trash_item(trash: &str, id: &str) -> Result<(), String> {
+pub async fn remove_trash_item(
+    trash: &str,
+    id: &str,
+    checked_checkout: Option<&str>,
+) -> Result<(), String> {
     let failed = |error| format!("Couldn't remove it from the trash: Error: {error}");
     let directory = item_directory(trash, id);
     let deleting = item_deleting_path(trash, id);
 
-    if !deletion_began(trash, id) {
-        std::fs::rename(item_checkout_path(trash, id), &deleting).map_err(failed)?;
+    if let Some(checkout) = checked_checkout {
+        std::fs::rename(checkout, &deleting).map_err(failed)?;
     }
 
-    for path in [paths::join(&directory, "worktrees"), deleting, directory] {
-        remove_tree(path).await.map_err(failed)?;
+    if checked_checkout.is_some() || deletion_began(trash, id) {
+        for entry in trash_entries(&directory).map_err(failed)? {
+            let entry = entry.map_err(failed)?;
+            if entry.file_name() != "item.json" && entry.file_name() != "deleting" {
+                remove_tree(entry.path()).await.map_err(failed)?;
+            }
+        }
+        remove_tree(deleting).await.map_err(failed)?;
     }
 
-    Ok(())
+    if !only_trash_metadata_remains(trash, id) {
+        return Err(format!(
+            "Check the files left in {directory} before emptying the trash again."
+        ));
+    }
+    if let Err(error) = std::fs::remove_file(paths::join(&directory, ".DS_Store"))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        return Err(failed(error));
+    }
+    std::fs::remove_file(item_record_path(trash, id)).map_err(failed)?;
+    std::fs::remove_dir(directory).map_err(failed)
 }
 
 /// Removes the item's record and whatever folders are left empty after a restore. Anything still
@@ -195,7 +244,8 @@ pub fn list_trash(trash: &str) -> Result<Vec<TrashedCheckout>, String> {
 
 /// Deletes a file or folder with everything in it, as `rm -rf` does, without following symbolic
 /// links. A path that is already gone counts as removed.
-pub async fn remove_tree(path: String) -> std::io::Result<()> {
+pub async fn remove_tree(path: impl Into<std::path::PathBuf>) -> std::io::Result<()> {
+    let path = path.into();
     tokio::task::spawn_blocking(move || {
         let result = match std::fs::symlink_metadata(&path) {
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(()),

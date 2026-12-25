@@ -2,12 +2,11 @@ import { Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { Search } from "lucide";
 
 import { Button } from "#/ui/Button.ts";
+import { Checklist } from "#/ui/Checklist.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { GroupColorPicker } from "#/ui/GroupColorPicker.ts";
-import { Icon } from "#/ui/Icon.ts";
 import { LazyIconPicker, openingIconPicker } from "#/ui/LazyIconPicker.ts";
 import { plural } from "#/ui/plural.ts";
 import { SaveState } from "#/ui/SaveState.ts";
@@ -27,7 +26,6 @@ const Message = UiSchema.TaggedEnum({
   StartedReading: {},
   RefusedImage: { message: Schema.String },
   Searched: { search: Schema.String },
-  ConfirmedSearch: {},
   CheckedMember: { id: Schema.String, checked: Schema.Boolean },
   Submitted: {},
   AskedToDelete: {},
@@ -40,8 +38,6 @@ const Message = UiSchema.TaggedEnum({
 const nameRef = Html.ref("Group name", "input");
 
 const finished = (state: SaveState) => Message.Finished({ state });
-
-const manyMembers = 8;
 
 const Choices = Schema.Record(Schema.String, Schema.Boolean);
 
@@ -99,7 +95,6 @@ export const GroupEditor = Html.component({
     StartedReading: ($) => $.evolve({ reading: true, error: "" }),
     RefusedImage: ($, { message }) => $.evolve({ reading: false, error: message }),
     Searched: ($, { search }) => $.evolve({ search }),
-    ConfirmedSearch: ($) => $.model,
     CheckedMember: ($, { id, checked }) =>
       $.evolve({ choices: (choices) => ({ ...choices, [id]: checked }) }),
     Submitted: ($) => {
@@ -228,71 +223,37 @@ export const GroupEditor = Html.component({
                 ),
               members.length === 0
                 ? h.p.class("text-ink-muted").children(words.empty)
-                : h.div.class("overflow-hidden rounded-md border border-line").children(
-                    members.length > manyMembers &&
-                      h.div.class("relative border-b border-line").children(
-                        Icon(
-                          h,
-                          Search,
-                          "pointer-events-none absolute start-3 top-1/2 -translate-y-1/2 text-ink-muted",
-                        ),
-                        h.input
-                          .attrs({
-                            type: "search",
-                            "aria-label": `Search ${words.title.toLowerCase()}`,
-                            placeholder: `Search ${words.title.toLowerCase()}`,
-                          })
-                          .value(search)
-                          .on("input", ({ value }) => Message.Searched({ search: value }))
-                          .on(
-                            "keydown",
-                            ({ key, composing }) =>
-                              key === "Enter" && !composing ? Message.ConfirmedSearch() : undefined,
-                            { preventDefault: true },
-                          )
-                          .class(
-                            "min-h-10 w-full bg-canvas ps-9 pe-3 text-sm focus-visible:-outline-offset-2",
-                          ),
-                      ),
-                    h.ul.class("max-h-60 overflow-auto overscroll-contain").children(
-                      found.map((member) => {
-                        const { id } = member;
-                        const current = groups.find((other) => other.id === member.groupId);
+                : Checklist(h, {
+                    searchLabel: words.search,
+                    search,
+                    onSearch: (value) => Message.Searched({ search: value }),
+                    total: members.length,
+                    emptyText: words.noMatch,
+                    items: found.map((member) => {
+                      const { id } = member;
+                      const current = groups.find((other) => other.id === member.groupId);
 
-                        return h.li.key(id).children(
-                          h.label
+                      return {
+                        key: id,
+                        checked: chosen.includes(id),
+                        disabled: pending,
+                        onCheck: (checked) => Message.CheckedMember({ id, checked }),
+                        content: [
+                          memberArt(h, member),
+                          h.span
                             .class(
-                              "flex min-h-11 cursor-pointer items-center gap-3 px-3 py-1.5 hover:bg-surface-raised",
+                              "min-w-0 flex-1 font-medium wrap-anywhere max-xs:wrap-break-word",
                             )
-                            .children(
-                              h.input
-                                .attr("type", "checkbox")
-                                .disabled(pending)
-                                .checked(chosen.includes(id))
-                                .on("change", ({ checked }) =>
-                                  Message.CheckedMember({ id, checked }),
-                                )
-                                .class("size-4 shrink-0 accent-accent"),
-                              memberArt(h, member),
-                              h.span
-                                .class(
-                                  "min-w-0 flex-1 font-medium wrap-anywhere max-xs:wrap-break-word",
-                                )
-                                .children(member.name),
-                              current !== undefined &&
-                                current.id !== group?.id &&
-                                h.span
-                                  .class("max-w-[40%] shrink-0 truncate text-xs text-ink-muted")
-                                  .children(`In ${current.name}`),
-                            ),
-                        );
-                      }),
-                    ),
-                    h.p
-                      .attr("role", "status")
-                      .class("p-3 text-ink-muted empty:sr-only empty:p-0")
-                      .children(found.length === 0 && `No ${words.title.toLowerCase()} match.`),
-                  ),
+                            .children(member.name),
+                          current !== undefined &&
+                            current.id !== group?.id &&
+                            h.span
+                              .class("max-w-[40%] shrink-0 truncate text-xs text-ink-muted")
+                              .children(`In ${current.name}`),
+                        ],
+                      };
+                    }),
+                  }),
               h.p.class("mt-2 text-ink-muted").children(words.oneGroup),
             ),
             GroupColorPicker(h, {

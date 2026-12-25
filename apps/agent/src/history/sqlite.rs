@@ -1,11 +1,20 @@
 use std::collections::HashMap;
 use std::ffi::OsString;
+use std::io;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
 
-use rusqlite::{Connection, OpenFlags};
+use rusqlite::{Connection, ErrorCode, OpenFlags};
+use serde_json::Value;
+
+use super::long_rows::LongRow;
+
+pub(super) const PAGE_MESSAGES: usize = 256;
+pub(super) const PAGE_BYTES: usize = 4 * 1024 * 1024;
+
+const LONG_DATA: usize = 8 * 1024 * 1024;
 
 const SETTLED_AFTER: Duration = Duration::from_secs(60);
 
@@ -117,4 +126,25 @@ impl<T> Readings<T> {
 
         readings.get(path).map(|reading| reading.contents.clone())
     }
+}
+
+pub(super) fn failure(error: rusqlite::Error) -> io::Error {
+    match error.sqlite_error_code() {
+        Some(ErrorCode::DatabaseBusy | ErrorCode::DatabaseLocked) => io::ErrorKind::ResourceBusy,
+        _ => io::ErrorKind::InvalidData,
+    }
+    .into()
+}
+
+pub(super) fn decode(data: &[u8]) -> Value {
+    if data.len() <= LONG_DATA {
+        return serde_json::from_slice(data).unwrap_or_default();
+    }
+
+    let mut long = LongRow::default();
+
+    long.push(data);
+    long.finish()
+        .and_then(|data| serde_json::from_slice(&data).ok())
+        .unwrap_or_default()
 }

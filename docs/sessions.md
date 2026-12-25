@@ -10,18 +10,23 @@ A computer's sessions belong to the person who added it to Fleet, so only add co
 
 Search finds words in titles, messages and tool calls. Use an exact phrase that someone would have written. You can also filter by project, machine, agent and date.
 
+**Filter › Edited file** finds the sessions that edited a file, and each one opens at its last edit. Enter the file's name or the end of its path. A full path finds only that file, including in the repository's other clones and worktrees. Agents don't record every edit, especially those made by shell commands, so a session can be missing.
+
 The list starts with the sessions that were active most recently. **View** changes that order and the columns. **Duration** is how long the session lasted, and **Working time** is how long the agent worked.
 
 ## Read a session
 
 - **Conversation** shows each prompt and reply, with the tool calls between them. Open an edit to see the lines it changed. It marks calls that failed and the points where the agent compacted the conversation.
 - **Timeline** shows how long each prompt took and what it cost. When the session started others, such as subagents, **Whole session** shows when each of them was working, and the sessions they started open in place.
+- **Saved** lists the Library versions, decisions, results and problems the agent saved, with a link to each one and to the step that saved it. It appears once the session has saved something.
+
+When a message settles something, choose **Record a decision** beside its **Copy** button. The [record](projects.md#records) links back to that message, and only people who can open the session can follow the link.
 
 The list of prompts groups a long session by day and folds messages that other agents sent. Sessions that a prompt started appear under it, and each of them links back to that prompt.
 
 If you use [T3 Code](https://t3.codes), sessions from its threads take the thread's title, and **Open in T3 Code** opens the thread in its desktop app, mobile app or website. A new title can take a while to appear, longer for older threads.
 
-From the menu on a session, you can move it to another project or delete it. A deleted session isn't collected again.
+From the menu on a session, you can see the files it edited, find other sessions in its folder, move it to another project or delete it. A deleted session isn't collected again.
 
 ## What's collected
 
@@ -35,6 +40,7 @@ From the menu on a session, you can move it to another project or delete it. A d
 | OpenCode         | `~/.local/share/opencode`, `XDG_DATA_HOME` and `OPENCODE_DB`                           |
 | Kimi Code        | `~/.kimi-code` and `KIMI_CODE_HOME`                                                    |
 | Antigravity      | `~/.gemini/antigravity-cli`, for sessions from the command line                        |
+| ZCode            | `~/.zcode/cli/db/db.sqlite`, `ZCODE_SESSION_DB_PATH` and `ZCODE_SESSION_DB`            |
 
 FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers.
 

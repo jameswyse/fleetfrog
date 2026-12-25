@@ -20,7 +20,13 @@ import { testLibraryHub, type savedItem } from "./testLibrary.ts";
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 import type { SavedPage } from "@fleetfrog/protocol/library/savedPage";
 
-const PageRoute = AppRoute.subset(["Library", "LibraryItem", "LibraryVersion", "Project"]);
+const PageRoute = AppRoute.subset([
+  "Library",
+  "LibraryItem",
+  "LibraryVersion",
+  "LibraryCompare",
+  "Project",
+]);
 type PageRoute = typeof PageRoute.Type;
 
 const Message = UiSchema.TaggedEnum({ ChangedRoute: { route: PageRoute } });

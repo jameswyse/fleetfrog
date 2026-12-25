@@ -8,7 +8,7 @@ import { AutomationStore } from "../../settings/automationStore.ts";
 import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const upgrade = upgradedTestDatabase(
-  "9001_emptyTrash",
+  "0095_emptyTrash",
   SqlClient.SqlClient.use(
     (sql) => sql`insert into settings(id, automation_json) values (1, '{"updateAgents":true}')`,
   ),

@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 
 import { Amount, Count } from "./count.ts";
 import { MachineId } from "./machine.ts";
@@ -13,6 +13,7 @@ export const HistoryTool = Schema.Literals([
   "opencode",
   "kimi-code",
   "antigravity",
+  "zcode",
 ]);
 export type HistoryTool = typeof HistoryTool.Type;
 
@@ -155,6 +156,41 @@ export const SessionSource = Schema.Struct({
 });
 export type SessionSource = typeof SessionSource.Type;
 
+export const MessagePlace = Schema.Struct({ session: SessionId, ordinal, numbering: ordinal });
+export type MessagePlace = typeof MessagePlace.Type;
+
+const saved = {
+  title: Schema.String,
+  at: Schema.String,
+  source: SessionSource.mapFields(Struct.pick(["session", "from", "numbering"])),
+};
+
+export const SessionSave = Schema.Union([
+  Schema.Struct({
+    kind: Schema.Literal("library"),
+    item: uuid,
+    version: Count,
+    versions: Count,
+    replaced: Schema.Boolean,
+    ...saved,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["decision", "result"]),
+    project: ProjectId,
+    record: uuid,
+    confirmed: Schema.Boolean,
+    replaced: Schema.Boolean,
+    ...saved,
+  }),
+  Schema.Struct({
+    kind: Schema.Literals(["problem", "fixed"]),
+    project: ProjectId,
+    problem: uuid,
+    ...saved,
+  }),
+]);
+export type SessionSave = typeof SessionSave.Type;
+
 export const minSearchLength = 3;
 export const maxSearchLength = 4096;
 
@@ -173,12 +209,26 @@ export const instant = Schema.String.check(
   Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))),
 );
 
+export const FilePath = Schema.String.check(
+  Schema.isMaxLength(4096),
+  Schema.isPattern(/[^/\s]\s*$/u, { expected: "a path that ends with a file name" }),
+  isStorableText,
+);
+
+export const FolderPath = Schema.String.check(
+  Schema.isMaxLength(4096),
+  Schema.isPattern(/^\//u, { expected: "a path that starts with /" }),
+  isStorableText,
+);
+
 const listed = {
   from: Schema.optionalKey(instant),
   to: Schema.optionalKey(instant),
   activeFrom: Schema.optionalKey(instant),
   activeTo: Schema.optionalKey(instant),
   text: Schema.optionalKey(phrase),
+  edited: Schema.optionalKey(FilePath),
+  folder: Schema.optionalKey(FolderPath),
 };
 
 const chosen = <Item extends Schema.Top>(item: Item, most: number) =>
@@ -205,10 +255,13 @@ export type Speaker = typeof Speaker.Type;
 export const SessionOrder = Schema.Literals(["active", "started"]);
 export type SessionOrder = typeof SessionOrder.Type;
 
+const ListOrder = Schema.Literals([...SessionOrder.literals, "edited"]);
+export type ListOrder = typeof ListOrder.Type;
+
 export const HistoryRead = {
   Sessions: Schema.Struct({
     ...listed,
-    order: Schema.optionalKey(SessionOrder),
+    order: Schema.optionalKey(ListOrder),
     saidBy: Schema.optionalKey(Speaker),
     projects: chosen(Schema.NullOr(ProjectId), 2000),
     machines: chosen(MachineId, 256),
@@ -220,6 +273,7 @@ export const HistoryRead = {
   SessionCounts: Schema.Struct(listed),
   RecentSessions: Schema.Struct({ project: ProjectId }),
   Outline: Schema.Struct({ session: SessionId }),
+  EditedFiles: Schema.Struct({ session: SessionId }),
   Conversation: Schema.Struct({ session: SessionId, from: ordinal }),
   Event: Schema.Struct({
     session: SessionId,
@@ -325,6 +379,34 @@ export const SearchResults = Schema.Struct({
 export const mostSessionMatches = 10_000;
 export const SessionMatches = Schema.Array(Schema.Struct({ ordinal, offset }));
 
+export const SessionEdit = Schema.Struct({
+  path: Schema.String,
+  at: common.at,
+  ordinal: Schema.NullOr(ordinal),
+});
+export type SessionEdit = typeof SessionEdit.Type;
+
+export const mostEditedFiles = 500;
+
+export const EditedFiles = Schema.Struct({
+  files: Schema.Array(
+    Schema.Struct({
+      path: Schema.String,
+      inside: Schema.NullOr(Schema.String),
+      added: Count,
+      removed: Count,
+      last: Schema.Struct({
+        session: SessionId,
+        numbering,
+        at: common.at,
+        ordinal: Schema.NullOr(ordinal),
+      }),
+    }),
+  ),
+  more: Count,
+});
+export type EditedFiles = typeof EditedFiles.Type;
+
 export const SessionList = Schema.Struct({
   sessions: Schema.Array(
     Schema.Struct({
@@ -337,6 +419,7 @@ export const SessionList = Schema.Struct({
       match: Schema.optionalKey(
         Schema.Struct({ ordinal, kind: Schema.String, offset, snippet: Schema.String }),
       ),
+      edit: Schema.optionalKey(SessionEdit),
     }),
   ),
   before: Schema.NullOr(sessionCursor),
@@ -464,6 +547,7 @@ export const SessionOutline = Schema.Struct({
     }),
   ),
   startingPrompt: Schema.NullOr(Schema.Struct({ ordinal, numbering })),
+  saves: Schema.Array(SessionSave),
   subagents: Count,
   otherCopies: Count,
   earlierCopies: Schema.Array(

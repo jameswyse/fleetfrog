@@ -1,6 +1,6 @@
 # Sessions
 
-How the agent collects sessions and how the hub stores, matches and titles them. [Usage](usage.md) covers tokens and costs, and [Session formats](session-formats.md) covers what DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code and Antigravity write to disk.
+How the agent collects sessions and how the hub stores, matches and titles them. [Usage](usage.md) covers tokens and costs, and [Session formats](session-formats.md) covers what DeepSeek Harness, Grok Build, Pi, OpenCode, Kimi Code, Antigravity and ZCode write to disk.
 
 ## Collecting
 
@@ -119,6 +119,8 @@ The hub links a record, a problem report or a Library version to the session who
 A wrong link is worse than none, so keep the evidence strict. An ID alone isn't enough, because later sessions read the same item or problem, so a match on an ID also needs a word that only the saving call has. A call with no recorded time never matches, which leaves out Grok Build.
 
 Sessions and saves arrive in either order, so two passes look for matches: one over a session's new events, and one that searches collected calls once for each save. If you change what matches, add a migration that sets `writer_searched` to false so the hub searches for earlier saves again. The link is chosen on each read, because a session that arrives later can show that a match proves nothing.
+
+[`sessionSaves.ts`](../../apps/hub/src/history/sessionSaves.ts) reads the same links from the other end, for the **Saved** view of a session. It finds the saves whose keys the session, its earlier copies or its subagents hold, then keeps the ones that `readableSource` links to one of them. So a save is listed only when the save itself links back, and an ambiguous one isn't listed anywhere.
 
 ## Copies of a conversation
 

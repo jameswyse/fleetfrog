@@ -10,7 +10,8 @@ export type Brand =
   | "pi"
   | "opencode"
   | "kimi"
-  | "google";
+  | "google"
+  | "zai";
 
 export const agentBrands = {
   "claude-code": "anthropic",
@@ -21,6 +22,7 @@ export const agentBrands = {
   opencode: "opencode",
   "kimi-code": "kimi",
   antigravity: "google",
+  zcode: "zai",
 } satisfies Record<HistoryTool, Brand>;
 
 const isAgent = Schema.is(HistoryTool);
@@ -37,6 +39,7 @@ const modelPrefixes: ReadonlyArray<readonly [prefix: string, brand: Brand]> = [
   ["k3", "kimi"],
   ["kimi-", "kimi"],
   ["gemini-", "google"],
+  ["glm-", "zai"],
 ];
 
 export function modelBrand(model: string | null): Brand | null {

@@ -4,7 +4,7 @@ import { AsyncResult } from "effect/reactivity";
 import { defaultSessionsView } from "@fleetfrog/protocol/domain/preferences";
 
 import { isSearchable } from "./sessionQueries.ts";
-import { activeOn, sessionFilter, sessionPlaces, type SessionPlaces } from "./sessionsView.ts";
+import { worked, sessionFilter, sessionPlaces, type SessionPlaces } from "./sessionsView.ts";
 
 import type { Query } from "effect/ui";
 
@@ -80,7 +80,13 @@ function countSearched(
 
   const { owner, purges, text, filter } = last.listing;
   const { projects, machines, tools } = filter;
-  const counting = { owner, purges, text, ...Struct.pick(filter, ["activeFrom", "activeTo"]) };
+
+  const counting = {
+    owner,
+    purges,
+    text,
+    ...Struct.pick(filter, ["activeFrom", "activeTo", "edited", "folder"]),
+  };
 
   const narrowed =
     (project === null && projects !== undefined) || machines !== undefined || tools !== undefined;
@@ -119,7 +125,7 @@ export function countArgs(
   const unlisted = AsyncResult.isInitial(sessions) && !sessions.waiting;
 
   if (!isSearchable(text) || unlisted) {
-    return { owner, purges, text, ...activeOn(route.search, day.value), fromList: null };
+    return { owner, purges, text, ...worked(route.search, day.value), fromList: null };
   }
 
   return AsyncResult.isSuccess(sessions) ? countSearched(sessions.value, project) : undefined;

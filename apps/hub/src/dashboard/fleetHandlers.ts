@@ -11,7 +11,7 @@ import {
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
-import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { changeRoots, FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -123,7 +123,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(rpcStorage),
       RenameMachine: (rename) =>
         Effect.gen(function* () {
-          const before = yield* machines.find(rename.machineId);
+          const before = yield* machines.findForChange(rename.machineId);
 
           yield* machines.rename(rename);
           yield* recordChange({
@@ -148,7 +148,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         machines.setGroup(update).pipe(commitMachineChange(), rpcStorage),
       SetMachinePurpose: (update) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(update.machineId);
 
           if (machine.purpose === update.purpose) {
             return;
@@ -163,7 +163,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(), rpcStorage),
       SetMachineLinks: (update) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(update.machineId);
 
           if (Equal.equals(machine.links, update.links)) {
             return;
@@ -178,7 +178,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
         }).pipe(commitMachineChange(), rpcStorage),
       SetMachineFeature: (update) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(update.machineId);
 
           if (machine.features[update.feature] === update.enabled) {
             return;
@@ -198,21 +198,26 @@ export const FleetHandlers = FleetRpcs.toLayer(
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
       DeleteMachineGroup: ({ groupId }) =>
         groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
-      SetDiscoveryRoots: (update) =>
+      SetDiscoveryRoots: ({ machineId, ...change }) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(machineId);
+          const roots = changeRoots(machine.discoveryRoots, change);
 
-          yield* machines.setDiscoveryRoots(update);
+          if (Equal.equals(roots, machine.discoveryRoots)) {
+            return;
+          }
+
+          yield* machines.setDiscoveryRoots({ machineId, roots });
           yield* recordChange({
             _tag: "DiscoveryRootsChanged",
-            machineId: update.machineId,
+            machineId,
             machineName: machineLabel(machine),
-            roots: update.roots,
+            roots,
           });
-        }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+        }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
       SetSessionCollection: (update) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          const machine = yield* machines.findForChange(update.machineId);
 
           if (
             machine.sessionCollection.some(
@@ -305,7 +310,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
           .pipe(Effect.andThen(notices.publish("everyone", ["sessions"])), rpcStorage),
       SetArchiveFolder: ({ machineId, folder }) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(machineId);
+          const machine = yield* machines.findForChange(machineId);
           const trimmed = folder?.trim() ?? null;
 
           if (

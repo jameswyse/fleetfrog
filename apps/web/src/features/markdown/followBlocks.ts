@@ -1,4 +1,4 @@
-import { pairSame } from "./pairSame.ts";
+import { pairSame } from "../diff/pairSame.ts";
 
 import type { Markdown } from "effect/ui/html";
 

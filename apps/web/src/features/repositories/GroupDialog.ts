@@ -2,13 +2,13 @@ import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
-import { Search } from "lucide";
 
 import { WriteRejected } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
+import { Checklist } from "#/ui/Checklist.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { gitHost } from "#/ui/gitHost.ts";
-import { HostIcon, Icon } from "#/ui/Icon.ts";
+import { HostIcon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { TextField } from "#/ui/TextField.ts";
 import { Repository } from "@fleetfrog/protocol/domain/fleet";
@@ -228,73 +228,40 @@ export const GroupDialog = Html.component({
                       .class("font-normal text-ink-muted tabular-nums")
                       .children(`${members.length} selected`),
                   ),
-                h.div.class("relative").children(
-                  Icon(
-                    h,
-                    Search,
-                    "pointer-events-none absolute start-2.5 top-1/2 -translate-y-1/2 text-ink-muted",
-                  ),
-                  h.input
-                    .attrs({
-                      type: "search",
-                      "aria-label": "Filter repositories",
-                      placeholder: "Filter repositories",
-                    })
-                    .value(query)
-                    .on("input", ({ value }) => Message.Filtered({ query: value }))
-                    .on(
-                      "keydown",
-                      ({ key, composing }) =>
-                        key === "Enter" && !composing ? Message.Filtered({ query }) : undefined,
-                      { preventDefault: true },
-                    )
-                    .class("min-h-9 w-full rounded-md border border-line bg-canvas ps-8 pe-2.5"),
-                ),
-                h.ul
-                  .class("max-h-72 overflow-auto overscroll-contain rounded-md border border-line")
-                  .children(
-                    listed.length === 0 &&
-                      h.li
-                        .class("px-3 py-6 text-center text-ink-muted")
-                        .children("No repositories match."),
-                    listed.map((repository) => {
-                      const current = layout && groupOf(layout, repository);
+                Checklist(h, {
+                  searchLabel: "Filter repositories",
+                  search: query,
+                  onSearch: (value) => Message.Filtered({ query: value }),
+                  total: repositories.length,
+                  emptyText: "No repositories match.",
+                  items: listed.map((repository) => {
+                    const { key } = repository;
+                    const current = layout && groupOf(layout, repository);
 
-                      return h.li
-                        .key(repository.key)
-                        .class("border-b border-line last:border-b-0")
-                        .children(
-                          h.label
-                            .class(
-                              "flex cursor-pointer items-center gap-3 px-3 py-2 hover:bg-surface-raised",
-                            )
-                            .children(
-                              h.input
-                                .attr("type", "checkbox")
-                                .disabled(saving)
-                                .checked(selected.has(repository.key))
-                                .on("change", ({ checked }) =>
-                                  Message.CheckedRepository({ key: repository.key, checked }),
-                                )
-                                .class("size-4 shrink-0 accent-accent"),
-                              HostIcon(h, gitHost(repository.identity), "text-ink-muted"),
-                              h.span
-                                .class("grid min-w-0 flex-1")
-                                .children(
-                                  h.span.class("truncate font-medium").children(repository.label),
-                                  h.span
-                                    .class("truncate text-xs text-ink-muted")
-                                    .children(repositoryPath(repository)),
-                                ),
-                              current &&
-                                current.id !== id &&
-                                h.span
-                                  .class("shrink-0 truncate text-xs text-ink-muted")
-                                  .children(`In ${current.name}`),
-                            ),
-                        );
-                    }),
-                  ),
+                    return {
+                      key,
+                      checked: selected.has(key),
+                      disabled: saving,
+                      onCheck: (checked) => Message.CheckedRepository({ key, checked }),
+                      content: [
+                        HostIcon(h, gitHost(repository.identity), "text-ink-muted"),
+                        h.span
+                          .class("grid min-w-0 flex-1")
+                          .children(
+                            h.span.class("truncate font-medium").children(repository.label),
+                            h.span
+                              .class("truncate text-xs text-ink-muted")
+                              .children(repositoryPath(repository)),
+                          ),
+                        current &&
+                          current.id !== id &&
+                          h.span
+                            .class("shrink-0 truncate text-xs text-ink-muted")
+                            .children(`In ${current.name}`),
+                      ],
+                    };
+                  }),
+                }),
                 h.p
                   .class("text-ink-muted")
                   .children(

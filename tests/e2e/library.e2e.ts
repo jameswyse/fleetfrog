@@ -827,3 +827,27 @@ testOwner(
     }
   },
 );
+
+testOwner(
+  "[deterministic] choosing versions to compare keeps your place in the page",
+  async ({ fleet, browser, screen }) => {
+    const file = "guide.md";
+    await addItem({ fleet, browser, screen }, "Priming notes", { [file]: "Use clean water.\n" });
+    const item = await itemIdFromAddress(browser);
+    await saveVersion(browser, item, { file, text: "Use cold water.\n", after: 1 });
+    await saveVersion(browser, item, { file, text: "Use cold tank water.\n", after: 2 });
+
+    await browser.goto(`${fleet.url}/library/${item}`);
+    await link(screen, "Compare versions").click();
+    await expect(screen.getByRole("heading", { name: "Compare versions" })).toBeFocused();
+    await expect(screen.getByText("tank", { exact: true })).toBeVisible();
+
+    const from = screen.getByRole("combobox", { name: "From" });
+    await from.focus();
+    await from.selectOption({ value: "1" });
+
+    await expect(screen.getByText("clean", { exact: true })).toBeVisible();
+    await expect(from).toBeFocused();
+    assert.match(await browser.url(), /\/compare\?from=1&to=3$/u);
+  },
+);

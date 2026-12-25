@@ -40,7 +40,7 @@ export function projectLibrary({ search }: ProjectRoute) {
 }
 
 export function projectSessions({ search }: ProjectRoute) {
-  const { machines, agents, period, from, to } = search;
+  const { machines, agents, period, from, to, edited, folder } = search;
 
   return AppRoute.Sessions({
     search: {
@@ -49,6 +49,8 @@ export function projectSessions({ search }: ProjectRoute) {
       ...(period && { period }),
       ...(from && { from }),
       ...(to && { to }),
+      ...(edited && { edited }),
+      ...(folder && { folder }),
     },
   });
 }
@@ -81,7 +83,11 @@ export const listedIn = (
   isListed(open, project, tab) ? open : { route: projectTab(project, tab), text: noText };
 
 function listedAt(route: AppRoute, open: Listed | null): Listed | null {
-  if (route._tag === "LibraryItem" || route._tag === "LibraryVersion") {
+  if (
+    route._tag === "LibraryItem" ||
+    route._tag === "LibraryVersion" ||
+    route._tag === "LibraryCompare"
+  ) {
     return isListed(open, route.search.project, "library") ? open : null;
   }
 

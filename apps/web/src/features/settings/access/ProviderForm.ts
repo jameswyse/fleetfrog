@@ -7,7 +7,7 @@ import { Button } from "#/ui/Button.ts";
 import { caution } from "#/ui/caution.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { TextField } from "#/ui/TextField.ts";
-import { AuthSettingsView, OidcSummary } from "@fleetfrog/protocol/domain/user";
+import { AuthSettingsView, OidcInput, OidcSummary } from "@fleetfrog/protocol/domain/user";
 
 import { ButtonSection } from "./ButtonSection.ts";
 
@@ -35,9 +35,24 @@ const Settings = Schema.Struct({
   clientSecret: Schema.NullOr(Schema.Redacted(Schema.String)),
 });
 
+function changedSettings(
+  { clientSecret, ...fields }: typeof Settings.Type,
+  saved: OidcSummary | null,
+) {
+  const changed = Struct.keys(fields).filter((key) => fields[key] !== saved?.[key]);
+
+  return {
+    ...Struct.pick(fields, changed),
+    ...(clientSecret && {
+      credentials: { issuerUrl: fields.issuerUrl, clientId: fields.clientId, clientSecret },
+    }),
+  };
+}
+
 const Field = Schema.Literals(Struct.keys(OidcSummary.fields));
 
 const Message = UiSchema.TaggedEnum({
+  ReceivedProvider: { previous: Schema.NullOr(OidcSummary) },
   EditedField: { field: Field, value: Schema.String },
   InvalidFields: { errors: Schema.NonEmptyArray(ErrorField) },
   Submitted: { settings: Settings },
@@ -81,7 +96,7 @@ function submit({ fields }: Html.SubmitPayload) {
 }
 
 export class SaveProvider extends Command.Service<SaveProvider>()("web/SaveProvider", {
-  args: { settings: Settings, enable: Schema.Boolean },
+  args: { settings: Schema.toType(OidcInput), enable: Schema.Boolean },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
@@ -90,15 +105,7 @@ export class SaveProvider extends Command.Service<SaveProvider>()("web/SaveProvi
       (hub) =>
         ({ settings, enable }) =>
           hub
-            .write((client) =>
-              client.SetOidcSettings({
-                settings: {
-                  ...settings,
-                  clientSecret:
-                    settings.clientSecret === null ? null : Redacted.value(settings.clientSecret),
-                },
-              }),
-            )
+            .write((client) => client.SetOidcSettings({ patch: settings }))
             .pipe(
               Effect.match({
                 onFailure: ({ message }) => Message.Failed({ message }),
@@ -154,7 +161,19 @@ export const ProviderForm = Html.component({
       ok: false,
       revision: 0,
     }),
+    onPropsChange: (_, previous) => Message.ReceivedProvider({ previous: previous.settings.oidc }),
     update: {
+      ReceivedProvider: ($, { previous }) => {
+        const { draft } = $.model;
+
+        const unchanged = Struct.keys(draft).filter(
+          (field) =>
+            previous?.[field] !== $.props.settings.oidc?.[field] &&
+            draft[field]?.trim() === (previous?.[field] ?? ""),
+        );
+
+        return $.evolve({ draft: Struct.omit(draft, unchanged) });
+      },
       EditedField: ($, { field, value }) =>
         $.evolve({ draft: { ...$.model.draft, [field]: value } }),
       InvalidFields: ($, { errors }) =>
@@ -166,7 +185,7 @@ export const ProviderForm = Html.component({
           ? $.model
           : $.evolve({ errors: [], result: "", pending: true }).run(
               SaveProvider.make({
-                settings,
+                settings: changedSettings(settings, $.props.settings.oidc),
                 enable: $.props.turningOn,
               }),
             ),
@@ -265,8 +284,8 @@ export const ProviderForm = Html.component({
                       element: input
                         .onMount(
                           ClearSecret({
-                            issuerUrl: saved?.issuerUrl ?? "",
-                            clientId: saved?.clientId ?? "",
+                            issuerUrl: field("issuerUrl").value,
+                            clientId: field("clientId").value,
                             revision: model.revision,
                           }),
                         )
