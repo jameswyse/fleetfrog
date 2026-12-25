@@ -43,6 +43,7 @@ import { CleanupStore } from "./settings/cleanupStore.ts";
 import { LibrarySettingsStore } from "./settings/librarySettingsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
 import { PreferencesStore } from "./settings/preferencesStore.ts";
+import { PriceStore } from "./settings/priceStore.ts";
 import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
 import { UsageCounter } from "./usage/usageCounter.ts";
 
@@ -53,6 +54,7 @@ const Stores = Layer.mergeAll(
   ActivityStore.layer,
   PollingStore.layer,
   CleanupStore.layer,
+  PriceStore.layer,
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,

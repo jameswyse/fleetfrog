@@ -9,6 +9,7 @@ import {
 } from "@fleetfrog/protocol/domain/hubEvent";
 
 import { purposeLabels } from "../../fleet/PurposeSelect.ts";
+import { priceText } from "../prices/priceText.ts";
 
 import type { ActivityEntry } from "@fleetfrog/protocol/domain/activity";
 import type { BackupField } from "@fleetfrog/protocol/domain/backup";
@@ -184,6 +185,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     PollingChanged: () => "Changed the scan intervals",
     IntegrationsChanged: () => "Changed the integration settings",
     CleanupChanged: () => "Changed the ignored branches",
+    PriceChanged: ({ model, price }) =>
+      price === null
+        ? `Removed the price of ${model}`
+        : `Set the price of ${model} to ${priceText(price)}`,
     ArchiveFolderChanged: ({ machineName, folder }) =>
       folder === null
         ? `Turned off archiving on ${machineName}`

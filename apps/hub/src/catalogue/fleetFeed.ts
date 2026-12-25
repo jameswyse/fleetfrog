@@ -24,6 +24,7 @@ import { MachineGroupStore } from "../machines/machineGroupStore.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { PriceStore } from "../settings/priceStore.ts";
 import { CheckoutStore } from "./checkoutStore.ts";
 import { fleetForUsers } from "./fleetForUsers.ts";
 import { fleetMachine } from "./fleetMachine.ts";
@@ -56,6 +57,7 @@ export class FleetFeed extends Context.Service<
       const agentUpdates = yield* AgentUpdates;
       const polling = yield* PollingStore;
       const cleanup = yield* CleanupStore;
+      const prices = yield* PriceStore;
       const release = yield* ReleaseCheck;
       const backups = yield* BucketBackups;
       const github = yield* GithubReadings;
@@ -74,6 +76,7 @@ export class FleetFeed extends Context.Service<
             groups: groups.all,
             polling: SubscriptionRef.get(polling.settings),
             cleanup: SubscriptionRef.get(cleanup.settings),
+            prices: SubscriptionRef.get(prices.settings),
           });
 
         const known = yield* Effect.forEach(
@@ -164,6 +167,7 @@ export class FleetFeed extends Context.Service<
           SubscriptionRef.changes(github).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(polling.settings).pipe(Stream.as(undefined)),
           SubscriptionRef.changes(cleanup.settings).pipe(Stream.as(undefined)),
+          SubscriptionRef.changes(prices.settings).pipe(Stream.as(undefined)),
         ],
         { concurrency: "unbounded" },
       ).pipe(

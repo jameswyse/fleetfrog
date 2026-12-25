@@ -416,7 +416,14 @@ export const UsageView = Html.component({
     return page.children(
       report.children(
         UsagePanel(h, {
-          props: { period, measure, names, colors, outdated: isOutdated([h.queries.usage]) },
+          props: {
+            owner: h.props.owner,
+            period,
+            measure,
+            names,
+            colors,
+            outdated: isOutdated([h.queries.usage]),
+          },
           onEmit: (event) => event,
         }),
         UsageTable(h, {

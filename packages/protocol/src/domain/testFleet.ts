@@ -72,6 +72,7 @@ export const testFleet = (
   groups: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
+  prices: [],
   rejectedGithubOwners: [],
   pullRequests: new Map(),
   machines: new Map(

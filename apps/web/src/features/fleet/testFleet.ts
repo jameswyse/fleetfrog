@@ -86,6 +86,7 @@ export const fleet: RepositoryFleet = {
   archive: [],
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
+  prices: [],
 };
 
 export const homelab: MachineGroup = {

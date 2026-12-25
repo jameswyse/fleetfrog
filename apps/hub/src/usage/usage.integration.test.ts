@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Array, Effect, Logger, Record } from "effect";
+import { Array, Effect, Layer, Logger, Record } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
@@ -27,6 +27,7 @@ import {
   withEarlierClaudeUsage,
 } from "../history/testHistory.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
+import { PriceStore } from "../settings/priceStore.ts";
 import { readUsage } from "./readUsage.ts";
 import { sessionTotals } from "./sessionTotals.ts";
 
@@ -491,6 +492,72 @@ test(
       assert.equal(yield* waiting({ project: null }), 1);
       assert.equal(yield* waiting({ agent: "codex" }), 0);
     }).pipe(Effect.provide(TestDatabase)),
+  ),
+);
+
+test(
+  "a price an admin sets covers every speed, prompt size and dated name, beats FleetFrog's, and can be removed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      const { update } = yield* PriceStore;
+      const owner = UserId.make(randomUUID());
+      const session = SessionId.make(randomUUID());
+
+      yield* sql`insert into users(id,email,display_name,role,created_at)
+        values (${owner},'owner@example.test','Owner','admin','2026-01-01T00:00:00.000Z')`;
+      yield* sql`insert into history_sessions(owner,session,machine,events,target,chain,counted_chain)
+        values (${owner},${session},${randomUUID()},1,1,'one','one')`;
+
+      const million = 1_000_000;
+      const spend = (model: string, speed: string | null, promptOver: number, start: string) =>
+        sql`insert into history_usage
+          (owner,session,start,model,speed,prompt_over,input,cache_read,cache_write,cache_write_hour,output)
+          values (${owner},${session},${start},${model},${speed},${promptOver},
+            ${million},${million},${million},${million / 2},${million})`;
+
+      yield* spend("orchard-large", null, 0, "2026-06-03T10:00:00Z");
+      yield* spend("orchard-large-20260101", "fast", 272_000, "2026-06-04T10:00:00Z");
+      yield* spend("claude-haiku-4-5", null, 0, "2026-06-05T10:00:00Z");
+
+      const modelCosts = readUsage({ owner, projects: "all" }, { ...usageRead, by: "model" }).pipe(
+        Effect.map(
+          ({ groups }) => new Map(groups.map(({ id, cost, unpriced }) => [id, [cost, unpriced]])),
+        ),
+      );
+
+      const listed = 1 + 0.1 + (1.25 + 2) / 2 + 5;
+      const unset = new Map([
+        ["orchard-large", [null, 4 * million]],
+        ["orchard-large-20260101", [null, 4 * million]],
+        ["claude-haiku-4-5", [listed, 0]],
+      ]);
+
+      assert.deepEqual(yield* modelCosts, unset);
+
+      const blank = { cacheRead: null, cacheWrite: null };
+      yield* update({ model: "orchard-large-20260101", price: { input: 2, output: 7, ...blank } });
+      yield* update({
+        model: "claude-haiku-4-5",
+        price: { input: 0, output: 3, cacheRead: 0.5, cacheWrite: 4 },
+      });
+
+      assert.deepEqual(
+        yield* modelCosts,
+        new Map([
+          ["orchard-large", [13, 0]],
+          ["orchard-large-20260101", [13, 0]],
+          ["claude-haiku-4-5", [7.5, 0]],
+        ]),
+      );
+
+      const { cost } = yield* sessionTotals({ owner, projects: "all" }, [session]);
+      assert.deepEqual(cost, { known: 33.5, complete: true });
+
+      yield* update({ model: "orchard-large", price: null });
+      yield* update({ model: "claude-haiku-4-5", price: null });
+      assert.deepEqual(yield* modelCosts, unset);
+    }).pipe(Effect.provide(PriceStore.layer.pipe(Layer.provideMerge(TestDatabase)))),
   ),
 );
 

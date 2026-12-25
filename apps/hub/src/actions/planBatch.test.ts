@@ -116,6 +116,7 @@ function fleetWith(checkouts: Repository["checkouts"]) {
     archive: [],
     polling: defaultPollingSettings,
     cleanup: defaultCleanupSettings,
+    prices: [],
   } satisfies Fleet;
 }
 
