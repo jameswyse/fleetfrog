@@ -66,7 +66,7 @@ const recordBatch = (
     return store
       .createBatch({
         id: batchId,
-        kind: "Fetch",
+        kind: runs[0].request._tag,
         scope: { _tag: "All" },
         requestedAt: at(minute),
         requestedBy,

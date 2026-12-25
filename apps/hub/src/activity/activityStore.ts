@@ -213,9 +213,6 @@ export class ActivityStore extends Context.Service<
       const sql = yield* SqlClient.SqlClient;
       const runColumns = sql.csv(Struct.keys(RunRow.fields));
 
-      const purgedId = sql`case when request_json::json ->> '_tag' = 'Purge'
-        then request_json::json -> 'target' ->> 'id' end`;
-
       const summarise = Effect.fnUntraced(function* (rows: ReadonlyArray<BatchRow>) {
         const ids = rows.map(({ id }) => id);
 
@@ -358,11 +355,15 @@ export class ActivityStore extends Context.Service<
         latestRuns: DateTime.now.pipe(
           Effect.map(DateTime.subtract({ days: latestRunDays })),
           Effect.flatMap(
-            (
-              since,
-            ) => sql`select distinct on (machine_id, path, ${purgedId}) ${runColumns} from action_runs
-              where finished_at >= ${DateTime.formatIso(since)} and status != 'MachineOffline'
-              order by machine_id, path, ${purgedId}, finished_at desc, sequence desc`,
+            (since) => sql`with finished as (
+                select action_runs.*, case when action_batches.kind = 'Purge'
+                  then request_json::json -> 'target' ->> 'id' end as purged_id
+                from action_runs join action_batches on action_batches.id = batch_id
+                where action_runs.finished_at >= ${DateTime.formatIso(since)}
+                  and action_runs.status != 'MachineOffline'
+              )
+              select distinct on (machine_id, path, purged_id) ${runColumns} from finished
+              order by machine_id, path, purged_id, finished_at desc, sequence desc`,
           ),
           Effect.flatMap(decodeRuns),
           Effect.map((rows) => rows.map(toRun)),
