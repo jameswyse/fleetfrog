@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 import { Hub } from "#/rpc/Hub.ts";
 import { Button } from "#/ui/Button.ts";
 import { caution } from "#/ui/caution.ts";
+import { CopyIconButton } from "#/ui/CopyIconButton.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
@@ -28,6 +29,7 @@ export function connectionForm({
   invalid,
   explain,
   risk = () => null,
+  command = null,
   create,
   connect,
 }: {
@@ -38,6 +40,7 @@ export function connectionForm({
   readonly invalid: string;
   readonly explain: (props: typeof Props.Type) => ReadonlyArray<string>;
   readonly risk?: (props: typeof Props.Type) => string | null;
+  readonly command?: string | null;
   readonly create: (account: string | null) => { readonly text: string; readonly href: string };
   readonly connect: (
     client: DashboardClient,
@@ -129,6 +132,21 @@ export function connectionForm({
               .class("space-y-2 text-sm text-ink-muted")
               .children(explain(h.props).map((paragraph) => h.p(paragraph))),
             warning !== null && caution(h, warning),
+            command !== null &&
+              h.div
+                .class(
+                  "flex items-start justify-between gap-2 rounded-md border border-line bg-fill py-1 ps-3 pe-1",
+                )
+                .children(
+                  h.code
+                    .attr("dir", "ltr")
+                    .class("min-w-0 py-1.5 font-mono text-xs wrap-anywhere select-all")
+                    .children(command),
+                  CopyIconButton(h, {
+                    key: "command",
+                    props: { label: "Copy command", text: command },
+                  }),
+                ),
             externalLink(h, text, href),
             h.div.key(String(saves)).children(
               TextField(h, {
