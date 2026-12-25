@@ -17,6 +17,7 @@ jobs:
     name: Build
     runs-on: &linux >-
       ${{
+        vars.USE_BOAT == 'true' &&
         github.repository == 'jameswyse/fleetfrog' &&
         github.run_attempt == '1' &&
         github.event.pull_request.head.repo.full_name == github.repository &&
