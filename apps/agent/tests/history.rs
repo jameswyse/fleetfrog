@@ -4463,6 +4463,18 @@ async fn zcode_collects_the_conversation_and_its_children_from_a_live_database()
         insert into message values
           ('dropped','copy',1780480800100,1780480800200,'{"role":"assistant","time":{"created":1780480800100,"completed":1780480800200},"finish":"stream_recovery_discarded","error":{"name":"StreamRecoveryDiscarded"}}',0);
         update message set data=json_set(data,'$.anchor.boundaryMessageId',id) where id='copy-answer';
+        update message set data=json_set(data,'$.reasoningLevel','low') where id in ('step','answer');
+        insert into model_usage values
+          ('answer-request','orchard','answer','main_turn','zai-api','glm-5.3',1780480807000,500,40,10,300,0,null,'first');
+        insert into message values
+          ('after-reply','copy',1780480808100,1780480808100,'{"role":"user","time":{"created":1780480808100},"metadata":{"turnSteerDelivery":"guide"}}',4),
+          ('file','copy',1780480809000,1780480809000,'{"role":"user","time":{"created":1780480809000}}',5),
+          ('after-file','copy',1780480809100,1780480809100,'{"role":"user","time":{"created":1780480809100},"metadata":{"turnSteerDelivery":"guide"}}',6);
+        insert into part values
+          ('after-reply-text','after-reply','copy',1780480808100,1780480808100,'{"type":"text","text":"Include the seedlings."}',0),
+          ('file-part','file','copy',1780480809000,1780480809000,'{"type":"file","url":"Hidden file"}',0),
+          ('after-file-text','after-file','copy',1780480809100,1780480809100,'{"type":"text","text":"Summarise the file."}',0);
+        insert into turn_usage values ('copy','second','file','completed',1780480810000,null);
     "#).unwrap();
     db.execute_batch("begin immediate; update part set data='{}' where id='p1'")
         .unwrap();
@@ -4487,14 +4499,26 @@ async fn zcode_collects_the_conversation_and_its_children_from_a_live_database()
         .await;
     let [parent, helper, copy] = keys.map(|key| world.stored(&key));
     let events = parent.events();
-    let recovered = copy
+    let turns = copy
         .activity
         .rows
         .iter()
-        .find(|row| row["kind"] == "turn")
-        .unwrap();
-    assert_eq!(recovered["outcome"], "finished");
-    assert_eq!(recovered["until"], "2026-06-03T10:00:08.000Z");
+        .filter(|row| row["kind"] == "turn")
+        .collect::<Vec<_>>();
+    let guides = copy
+        .activity
+        .rows
+        .iter()
+        .filter(|row| row["kind"] == "message")
+        .collect::<Vec<_>>();
+    assert_eq!(turns.len(), 2);
+    assert_eq!(turns[0]["outcome"], "finished");
+    assert_eq!(turns[0]["until"], "2026-06-03T10:00:08.000Z");
+    assert_eq!(guides.len(), 2);
+    assert_eq!(guides[0]["turn"], turns[0]["key"]);
+    assert_eq!(guides[1]["turn"], turns[1]["key"]);
+    assert_ne!(guides[0]["turn"], guides[1]["turn"]);
+    assert!(!copy.text.contains("Hidden file"));
     assert_eq!(events[0]["at"], "2026-06-03T10:00:00.000Z");
     assert_eq!(
         bodies(&events)
@@ -4541,10 +4565,13 @@ async fn zcode_collects_the_conversation_and_its_children_from_a_live_database()
     );
     assert!(facts.iter().any(|row| row["key"] == original[2]
         && row["files"] == json!([{"path":"trees","added":1,"removed":1}])));
-    assert!(
+    assert_eq!(
         facts
             .iter()
-            .any(|row| row["kind"] == "settings" && row["effort"] == "high")
+            .filter(|row| row["kind"] == "settings")
+            .filter_map(|row| row["effort"].as_str())
+            .collect::<Vec<_>>(),
+        ["high", "low"]
     );
     assert!(
         facts
@@ -4618,6 +4645,10 @@ async fn zcode_keeps_hidden_context_private_and_accounts_for_recovery_and_cancel
         insert into message values
           ('guide','orchard',1780480816100,1780480816100,'{"role":"user","time":{"created":1780480816100},"metadata":{"turnSteerDelivery":"guide"}}',9);
         insert into part values ('guide-text','guide','orchard',1780480816100,1780480816100,'{"type":"text","text":"Keep it short."}',0);
+        insert into message select 'file-a',session_id,time_created,time_updated,data,sequence from message where id='guide';
+        insert into message select 'file-b',session_id,time_created,time_updated,data,sequence from message where id='guide';
+        insert into part select id||'-file',id,session_id,time_created,time_updated,'{"type":"file","url":"Hidden file"}',0
+          from message where id in ('file-a','file-b');
         update message set data=json_set(data,'$.error',json('{"data":{"turnResult":"cancelled","message":"Stopped"}}')) where id='final';
         insert into part values
           ('create','edit','orchard',1780480812000,1780480813000,'{"type":"tool","tool":"Write","callID":"make","state":{"status":"completed","input":{"file_path":"new","content":"one\ntwo\n"},"output":"File created successfully at: new","time":{"start":1780480812000,"end":1780480813000}}}',1);
@@ -4647,9 +4678,14 @@ async fn zcode_keeps_hidden_context_private_and_accounts_for_recovery_and_cancel
     );
     let stored = world.stored(&parent);
     assert!(!stored.text.contains("Hidden"));
-    assert!(stored.text.contains("Keep it short."));
-    let output = stored
-        .events()
+    let events = stored.events();
+    let prompts = events
+        .iter()
+        .filter(|event| event["kind"] == "user")
+        .collect::<Vec<_>>();
+    assert_eq!(prompts.len(), 4);
+    assert_eq!(prompts[3]["body"], "Keep it short.");
+    let output = events
         .iter()
         .filter_map(|e| e["response"]["output"].as_u64())
         .sum::<u64>();
@@ -4668,6 +4704,16 @@ async fn zcode_keeps_hidden_context_private_and_accounts_for_recovery_and_cancel
     assert_eq!(turns[0]["outcome"], "finished");
     assert_eq!(turns[0]["until"], "2026-06-03T10:00:08.100Z");
     assert_eq!(turns[2]["outcome"], "interrupted");
+    let messages = facts
+        .iter()
+        .filter(|row| row["kind"] == "message")
+        .collect::<Vec<_>>();
+    assert_eq!(messages.len(), 3);
+    assert_ne!(messages[1]["key"], messages[2]["key"]);
+    for message in messages {
+        assert_eq!(message["turn"], turns[2]["key"]);
+        assert_eq!(message["outcome"], "delivered");
+    }
 }
 
 #[tokio::test]

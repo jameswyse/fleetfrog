@@ -2,7 +2,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::super::content::{clean, instant, tokens};
-use super::super::zcode::{compaction, parts, tool_call, tools};
+use super::super::zcode::{compaction, parts, tool_call, tools, user_prompt};
 use super::super::zcode_database::session_key;
 use super::{Emitted, Fact, Files, Outcome, SettingsInUse, Turn, line_count, shortened};
 use crate::sha256_hex;
@@ -61,9 +61,17 @@ impl Reader {
             );
             return;
         }
-        if let Some(event) = emitted.user
-            && row["delivery"] != "guide"
-        {
+        if row["role"] == "user" && emitted.any && user_prompt(row) {
+            if row["delivery"] == "guide" {
+                let key = sha256_hex(row["id"].to_string().as_bytes());
+                facts.push(
+                    Fact::new("message", &key, at)
+                        .with("turn", self.turn.as_ref().map(|turn| turn.id.as_str()))
+                        .with("outcome", "delivered")
+                        .into_value(),
+                );
+                return;
+            }
             let text = parts(row)
                 .filter_map(|p| p["text"].as_str())
                 .collect::<String>();
@@ -74,7 +82,7 @@ impl Reader {
             );
             let turn = Turn {
                 id,
-                event: Some(event),
+                event: emitted.user,
                 at,
             };
             let final_state = &row["turn"];
@@ -146,7 +154,7 @@ impl Reader {
             && row["finish"] != "tool-calls"
             && row["error"]["name"] != "StreamRecoveryDiscarded"
             && tools(row).next().is_none()
-            && let Some(turn) = self.turn.take()
+            && let Some(turn) = &self.turn
         {
             let outcome = if row["error"].is_null() {
                 "finished"
