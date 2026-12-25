@@ -2,18 +2,22 @@ import { Effect } from "effect";
 import { Component, Mount } from "effect/ui";
 
 function listBefore(link: HTMLAnchorElement) {
-  const list = new URL(link.href).pathname;
+  const list = new URL(link.href);
+  const tab = list.searchParams.get("tab");
   const underSection = `/${location.pathname.split("/")[1]}/`;
   const current = navigation.currentEntry?.index ?? 0;
-
-  const pathOf = ({ url }: NavigationHistoryEntry) => (url === null ? null : new URL(url).pathname);
 
   const before = navigation
     .entries()
     .slice(0, current)
-    .findLast((entry) => !pathOf(entry)?.startsWith(underSection));
+    .flatMap((entry) => (entry.url === null ? [] : [{ key: entry.key, url: new URL(entry.url) }]))
+    .findLast(({ url }) => !url.pathname.startsWith(underSection));
 
-  return before !== undefined && pathOf(before) === list ? before : undefined;
+  const isList =
+    before?.url.pathname === list.pathname &&
+    (tab === null || before.url.searchParams.get("tab") === tab);
+
+  return isList ? before.key : undefined;
 }
 
 export const backToList = Mount.make("BackToList", {}, (link: HTMLAnchorElement) =>
@@ -34,7 +38,7 @@ export const backToList = Mount.make("BackToList", {}, (link: HTMLAnchorElement)
 
           if (list) {
             event.preventDefault();
-            navigation.traverseTo(list.key);
+            navigation.traverseTo(list);
           }
         },
         { signal: listeners.signal },

@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { LiveRuns } from "#/rpc/Hub.ts";
+import { Button } from "#/ui/Button.ts";
 import { notice } from "#/ui/notice.ts";
 import { machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
@@ -41,6 +42,7 @@ import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 
 export const GridEvents = {
   Selected: { selection: RepositorySelection },
+  ShowedAll: {},
 };
 
 const Events = UiSchema.TaggedEnum(GridEvents);
@@ -96,6 +98,7 @@ export const RepositoryGrid = Html.component({
         : Message.ChangedPins({ previous: prev.layout.pinned }),
     update: {
       Selected: ($, { selection }) => $.emit(Events.Selected({ selection })),
+      ShowedAll: ($) => $.emit(Events.ShowedAll()),
       Navigated: ($, { selection }) => {
         if (selection === null) {
           return $.model;
@@ -176,7 +179,7 @@ export const RepositoryGrid = Html.component({
       },
     },
     view: (h, { dragged, over, dialog }) => {
-      const { fleet, live, layout, selection, admin } = h.props;
+      const { fleet, live, layout, selection, admin, query } = h.props;
       const { machines } = fleet;
       const { arrangement, dragging } = gridLayout(h.props, dragged);
       const rows = visibleRows(arrangement);
@@ -227,11 +230,18 @@ export const RepositoryGrid = Html.component({
           ),
         arrangement.sections.length === 0
           ? fleet.repositories.length > 0 &&
-              h.p
-                .ref(noMatches)
-                .attr("tabindex", "-1")
-                .class("py-16 text-center text-sm text-ink-muted")
-                .children("No repositories match.")
+              h.div.class("flex flex-col items-center gap-3 py-16 text-sm text-ink-muted").children(
+                h.p
+                  .ref(noMatches)
+                  .attrs({ tabindex: "-1", dir: "auto" })
+                  .class("max-w-full px-4 text-center wrap-anywhere")
+                  .children(
+                    query.trim() === ""
+                      ? "No repositories match."
+                      : `No repositories match "${query.trim()}".`,
+                  ),
+                Button(h, { onPress: Message.ShowedAll() }).children("Show all repositories"),
+              )
           : h.div
               .class(
                 `relative min-h-0 w-full max-w-repositories max-xs:flex-[1_0_12rem] scroll-ps-[min(24rem,40%)] max-sm:scroll-ps-[7.75rem] overflow-auto rounded-lg border border-line bg-surface ${arrangement.headed ? "scroll-pt-[5.625rem]" : "scroll-pt-[3.0625rem]"}`,

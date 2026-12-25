@@ -4,6 +4,7 @@ import { SessionId } from "@fleetfrog/protocol/domain/history";
 
 import { clockTicks, elapsedTicks } from "./axisTicks.ts";
 import { openedRows, rowKey, type RowPlace } from "./timelineRows.ts";
+import { evenScale } from "./timeScale.ts";
 import { splitTime } from "./timeSplit.ts";
 
 import type {
@@ -162,7 +163,7 @@ describe("the time axis", () => {
   const minute = 60_000;
   const day = 1440 * minute;
 
-  const times = (length: number) => elapsedTicks(length).map(({ at }) => at);
+  const times = (length: number) => elapsedTicks(evenScale(length)).map(({ at }) => at);
 
   test("marks round times, however long the prompt took", () => {
     assert.deepEqual(times(372_000), [0, 2 * minute, 4 * minute, 6 * minute]);
