@@ -63,7 +63,10 @@ const requireEmptyInstallation = Effect.gen(function* () {
   return undefined;
 });
 
-const extract = Effect.fnUntraced(function* (directory: string, archive: ArchiveFile["content"]) {
+const extract = Effect.fnUntraced(function* (
+  directory: string,
+  { content, requireWhole }: ArchiveFile,
+) {
   const fs = yield* FileSystem.FileSystem;
   const { library, restoring } = yield* libraryFolders;
   const discard = fs.remove(restoring, { recursive: true, force: true });
@@ -94,9 +97,11 @@ const extract = Effect.fnUntraced(function* (directory: string, archive: Archive
         markerFile,
         itemsFolder,
       ],
-      { stdin: archive, stderr: "inherit" },
+      { stdin: content, stderr: "inherit" },
     ),
   );
+
+  yield* requireWhole;
 
   if (extracted !== 0) {
     return yield* new InstallationFailure({
@@ -175,8 +180,8 @@ export const restore = Effect.fn("Installation.restore")(function* ({
 
   const directory = yield* fs.makeTempDirectoryScoped({ prefix: "fleetfrog-restore-" });
   yield* Console.error("Reading the backup…");
-  const { content, key } = yield* openArchive(process.stdin);
-  const details = yield* extract(directory, content);
+  const archive = yield* openArchive(process.stdin);
+  const details = yield* extract(directory, archive);
 
   if (details.migration > (yield* newestMigration)) {
     return yield* new InstallationFailure({
@@ -197,7 +202,7 @@ export const restore = Effect.fn("Installation.restore")(function* ({
 
   yield* Console.error("Restoring the database…");
   yield* restoreDatabase(directory);
-  yield* putFilesInPlace(directory, key);
+  yield* putFilesInPlace(directory, archive.key);
 
   return yield* Console.log(yield* describeInstallation(details));
 }, Effect.scoped);

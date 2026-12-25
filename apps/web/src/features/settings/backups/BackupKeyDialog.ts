@@ -122,7 +122,7 @@ export const BackupKeyDialog = Html.component({
               label: "Copy key",
               tone: "secondary",
               whenCopied: "Copied the backup key",
-              whenRefused: "Couldn’t copy. Select the key and copy it yourself.",
+              whenRefused: "Couldn't copy. Select the key and copy it yourself.",
             },
           }),
           h.a
@@ -152,7 +152,7 @@ export const BackupKeyDialog = Html.component({
                 })
                 .checked(ticked)
                 .on("change", ({ checked }) => Message.Ticked({ checked })),
-              "I’ve saved this key somewhere other than this hub",
+              "I've saved this key somewhere other than this hub",
             ),
             h.p
               .attr("id", "kept-elsewhere-error")

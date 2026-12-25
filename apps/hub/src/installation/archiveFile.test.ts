@@ -106,3 +106,29 @@ test(
     }),
   ),
 );
+
+test(
+  "a backup that was cut short or changed is refused",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const key = yield* createAgeKey;
+      const file = yield* encrypted(key);
+      const changed = Buffer.from(file);
+      changed.writeUInt8(changed.readUInt8(file.length - 100) ^ 1, file.length - 100);
+
+      const checked = (backup: Buffer) =>
+        openArchive(Readable.from([backup], { objectMode: false })).pipe(
+          Effect.flatMap(({ content, requireWhole }) =>
+            Effect.andThen(collect(content), requireWhole),
+          ),
+          withHub({ FLEETFROG_BACKUP_KEY: key.secret }),
+        );
+
+      yield* checked(file);
+
+      for (const damaged of [file.subarray(0, -70_000), changed]) {
+        assert.match(String(yield* Effect.flip(checked(damaged))), /damaged or incomplete/);
+      }
+    }),
+  ),
+);

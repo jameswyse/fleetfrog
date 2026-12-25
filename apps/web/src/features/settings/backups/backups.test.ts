@@ -295,7 +295,7 @@ test(
       const dialog = HtmlLocator.role("dialog", { name: "Encrypt backups" });
       yield* play.expect(Locator.text("AGE-SECRET-KEY-PQ-1ORCHARD")).toExist();
       const encrypt = Locator.inside(dialog, button("Encrypt backups"));
-      const keptElsewhere = HtmlLocator.label("I’ve saved this key somewhere other than this hub");
+      const keptElsewhere = HtmlLocator.label("I've saved this key somewhere other than this hub");
 
       yield* play.click(encrypt);
       yield* play.expect(Locator.text("Save the key, then tick this box.")).toExist();
