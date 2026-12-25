@@ -28,8 +28,8 @@ const copy = {
     "Another FleetFrog user has the same email address as that provider account. Ask an admin to change or delete that user.",
   ProviderAccountTaken:
     "That provider account already signs in to another FleetFrog user. If nobody needs that user, ask an admin to delete it.",
-  LinkedToAnotherProviderAccount:
-    "You're already linked to a different account at the provider. Sign in there with that one.",
+  ReusedProviderSignIn:
+    "Your provider didn't ask you to sign in again. Sign out there, then try again.",
   WrongPassword: "That isn't your FleetFrog password. Try again.",
   TooManyAttempts: "Too many wrong passwords. Wait a few minutes, then try again.",
   OwnerUnconfirmed:

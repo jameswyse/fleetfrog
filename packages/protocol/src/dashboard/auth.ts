@@ -26,7 +26,6 @@ export const Session = Schema.TaggedUnion({
   SignedIn: {
     methods: SignInMethods,
     tailscaleLogin: Schema.optionalKey(Schema.String),
-    providerLinkOutdated: Schema.optionalKey(Schema.Boolean),
     user: User,
     preferences: Preferences,
     repositoryLayout: SavedRepositoryLayout,
@@ -63,7 +62,7 @@ export const SignInFailure = Schema.Literals([
   "EmailTaken",
   "EmailInUse",
   "ProviderAccountTaken",
-  "LinkedToAnotherProviderAccount",
+  "ReusedProviderSignIn",
   "WrongPassword",
   "TooManyAttempts",
   "OwnerUnconfirmed",

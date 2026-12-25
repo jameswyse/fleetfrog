@@ -15,7 +15,7 @@ export const LinkedAccounts = Html.component({
   props: Schema.Struct({
     user: User,
     provider: Schema.String,
-    outdated: Schema.Boolean,
+    onTailscale: Schema.Boolean,
     passwords: Schema.Boolean,
   }),
   model: Schema.Struct({ open: Schema.Boolean }),
@@ -27,22 +27,20 @@ export const LinkedAccounts = Html.component({
     Closed: () => ({ open: false }),
   },
   view: (h, { open }) => {
-    const { user, provider, outdated, passwords } = h.props;
-    const linked = user.linkedToProvider && !outdated;
+    const { user, provider, passwords, onTailscale } = h.props;
+    const linked = user.linkedToProvider;
+    const asksPassword = passwords && user.hasPassword;
+    const canConfirm = asksPassword || (onTailscale && user.linkedToTailscale);
 
     return SettingsSection(h, {
       title: "Linked accounts",
       children: [
         SettingsRow(h, {
           title: provider,
-          description: linked
-            ? "Linked"
-            : outdated
-              ? "Linked before its settings changed"
-              : "Not linked",
-          ...(!linked && {
+          description: linked ? "Linked" : "Not linked",
+          ...((!linked || canConfirm) && {
             control: Button(h, { onPress: Message.Opened() }).children(
-              outdated ? "Link again…" : "Link…",
+              linked ? "Link again…" : "Link…",
               h.span.class("sr-only").children(` ${provider}`),
             ),
           }),
@@ -61,25 +59,24 @@ export const LinkedAccounts = Html.component({
                   h.p(
                     `Next, sign in to ${provider}. Your name, email address and picture will then come from there, and it may set your role.`,
                   ),
-                  passwords &&
-                    user.hasPassword && [
-                      h.input.attrs({
-                        hidden: "",
-                        readonly: "",
-                        name: "username",
-                        autocomplete: "username",
-                        value: user.email,
+                  asksPassword && [
+                    h.input.attrs({
+                      hidden: "",
+                      readonly: "",
+                      name: "username",
+                      autocomplete: "username",
+                      value: user.email,
+                    }),
+                    TextField(h, {
+                      label: "Your FleetFrog password",
+                      name: "password",
+                      element: h.input.attrs({
+                        type: "password",
+                        autocomplete: "current-password",
+                        required: "",
                       }),
-                      TextField(h, {
-                        label: "Your FleetFrog password",
-                        name: "password",
-                        element: h.input.attrs({
-                          type: "password",
-                          autocomplete: "current-password",
-                          required: "",
-                        }),
-                      }),
-                    ],
+                    }),
+                  ],
                   h.div
                     .class("flex flex-wrap justify-end gap-3")
                     .children(

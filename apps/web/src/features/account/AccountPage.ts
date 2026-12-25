@@ -52,7 +52,7 @@ export const AccountPage = Html.component({
               key: signedIn.user.id,
               props: {
                 user: signedIn.user,
-                outdated: signedIn.providerLinkOutdated === true,
+                onTailscale: signedIn.tailscaleLogin !== undefined,
                 passwords: signedIn.methods.passwords,
                 provider: signedIn.methods.provider.name,
               },

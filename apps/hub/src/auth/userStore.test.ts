@@ -218,7 +218,7 @@ test(
 );
 
 test(
-  "won't replace an account's link with another account at the same provider",
+  "replaces someone's link with the provider account they link next",
   testEffect(() =>
     Effect.gen(function* () {
       const users = yield* UserStore;
@@ -235,15 +235,15 @@ test(
 
       yield* users.linkProvider({ userId, identity });
 
-      const other = { ...identity, subject: "someone-else" };
-      const refused = yield* Effect.flip(users.linkProvider({ userId, identity: other }));
-      assert.equal(refused._tag, "LinkedToAnotherProviderAccount");
-
-      const moved = { ...other, issuer: "https://new-auth.example.com" };
-      assert.deepEqual((yield* users.linkProvider({ userId, identity: moved })).user.oidc, {
-        issuer: moved.issuer,
-        subject: moved.subject,
-      });
+      for (const moved of [
+        { ...identity, subject: "ada-recreated" },
+        { ...identity, issuer: "https://new-auth.example.com" },
+      ]) {
+        assert.deepEqual((yield* users.linkProvider({ userId, identity: moved })).user.oidc, {
+          issuer: moved.issuer,
+          subject: moved.subject,
+        });
+      }
     }).pipe(Effect.provide(TestStore)),
   ),
 );

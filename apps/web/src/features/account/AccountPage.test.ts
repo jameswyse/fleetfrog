@@ -121,7 +121,7 @@ for (const { hasPassword, passwords, asks } of [
     const scene = HtmlScene.start(LinkedAccounts, {
       user: { ...admin, hasPassword, linkedToProvider: false },
       provider: "Greenhouse",
-      outdated: false,
+      onTailscale: false,
       passwords,
     }).click(HtmlLocator.role("button", { name: "Link… Greenhouse" }));
 
@@ -130,15 +130,21 @@ for (const { hasPassword, passwords, asks } of [
   });
 }
 
-test("a linked provider can be linked again only once its settings have changed", () => {
-  const linkAgain = HtmlLocator.role("button", { name: /^Link/ });
+for (const { hasPassword, linkedToTailscale, onTailscale, offered } of [
+  { hasPassword: true, linkedToTailscale: false, onTailscale: false, offered: true },
+  { hasPassword: false, linkedToTailscale: true, onTailscale: true, offered: true },
+  { hasPassword: false, linkedToTailscale: true, onTailscale: false, offered: false },
+  { hasPassword: false, linkedToTailscale: false, onTailscale: true, offered: false },
+]) {
+  test(`a linked provider ${offered ? "can" : "can't"} be linked again ${hasPassword ? "with" : "without"} a password, ${linkedToTailscale ? "linked" : "not linked"} to Tailscale and ${onTailscale ? "on" : "off"} it`, () => {
+    const scene = HtmlScene.start(LinkedAccounts, {
+      user: { ...admin, linkedToProvider: true, hasPassword, linkedToTailscale },
+      provider: "Greenhouse",
+      passwords: true,
+      onTailscale,
+    });
 
-  const linked = {
-    user: { ...admin, linkedToProvider: true },
-    provider: "Greenhouse",
-    passwords: true,
-  };
-
-  assert(!HtmlScene.start(LinkedAccounts, { ...linked, outdated: false }).query(linkAgain));
-  assert(HtmlScene.start(LinkedAccounts, { ...linked, outdated: true }).query(linkAgain));
-});
+    const again = HtmlLocator.role("button", { name: "Link again… Greenhouse" });
+    assert.equal(scene.query(again) !== undefined, offered);
+  });
+}

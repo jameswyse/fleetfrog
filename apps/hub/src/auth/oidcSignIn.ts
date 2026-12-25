@@ -31,6 +31,7 @@ export class OidcFailure extends Schema.TaggedError<
 
 const pendingLifetime = Duration.minutes(10);
 const maximumPending = 1000;
+const clockTolerance = Duration.minutes(1);
 
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
@@ -253,6 +254,17 @@ export class OidcSignIn extends Context.Service<
               return yield* failure("Incomplete", "The provider didn't send an ID token.");
             }
 
+            if (
+              started.intent === "Link" &&
+              fromToken.auth_time !== undefined &&
+              fromToken.auth_time * 1000 < started.startedAt - Duration.toMillis(clockTolerance)
+            ) {
+              return yield* failure(
+                "ReusedProviderSignIn",
+                "The provider reused an earlier sign-in instead of asking again.",
+              );
+            }
+
             const fromUserInfo: Partial<oidc.UserInfoResponse> =
               config.serverMetadata().userinfo_endpoint === undefined
                 ? {}
@@ -354,13 +366,6 @@ export class OidcSignIn extends Context.Service<
                               failure(
                                 "ProviderAccountTaken",
                                 "That provider account belongs to another FleetFrog user.",
-                              ),
-                            ),
-                          LinkedToAnotherProviderAccount: () =>
-                            Effect.fail(
-                              failure(
-                                "LinkedToAnotherProviderAccount",
-                                "The FleetFrog user already has a different provider account.",
                               ),
                             ),
                         }),
