@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 
 import { SessionList } from "@fleetfrog/protocol/domain/history";
 
-import { ListedBy, type Day } from "./sessionQueries.ts";
+import { ListedBy, type Day, type SessionFilter } from "./sessionQueries.ts";
 import { dayOf } from "./sessionsView.ts";
 
 import type { ListedSession, SessionOrder } from "@fleetfrog/protocol/domain/history";
@@ -87,6 +87,25 @@ function byDay(
   const days = Map.groupBy(rows, ({ placed }) => dayOf(orderedAt(placed, order), zone));
 
   return [...days].map(([date, dated]) => ({ date, items: dated.map(({ item }) => item) }));
+}
+
+export const narrowRows = (
+  rows: ReadonlyArray<ListedSession>,
+  { projects, machines, tools, activeFrom, activeTo }: SessionFilter,
+) =>
+  rows.filter(
+    ({ project, machine, tool, startedAt, activeAt }) =>
+      (projects?.includes(project) ?? true) &&
+      (machines?.some((id) => id === machine) ?? true) &&
+      (tools?.includes(tool) ?? true) &&
+      (activeFrom === undefined || (activeAt !== null && activeAt >= activeFrom)) &&
+      (activeTo === undefined || (startedAt !== null && startedAt < activeTo)),
+  );
+
+export function narrowSections(sections: ReturnType<typeof byDay>, filter: SessionFilter) {
+  return sections
+    .map(({ date, items }) => ({ date, items: narrowRows(items, filter) }))
+    .filter(({ items }) => items.length > 0);
 }
 
 const places = (sections: ReturnType<typeof byDay>) =>
