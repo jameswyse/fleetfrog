@@ -19,6 +19,10 @@ main() {
   version="${FLEETFROG_VERSION:-latest}"
   install_dir="${FLEETFROG_INSTALL_DIR:-$HOME/.local/bin}"
 
+  if [ -d "$install_dir/fleetfrog" ]; then
+    fail "$install_dir/fleetfrog is a directory. Choose another install location with FLEETFROG_INSTALL_DIR."
+  fi
+
   case "$(uname -s)" in
     Linux) os=linux ;;
     Darwin) os=macos ;;
