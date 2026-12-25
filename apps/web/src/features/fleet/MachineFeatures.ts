@@ -1,109 +1,119 @@
 import { Schema } from "effect";
-import { UiSchema } from "effect/ui";
+import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
-import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
+import { Switch } from "#/ui/TextField.ts";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
+import { MachineFeature } from "@fleetfrog/protocol/domain/machineFeature";
 
 import { ArchiveFolderField } from "./ArchiveFolderField.ts";
 import { featureLabels } from "./featureLabels.ts";
-import { FeatureSwitch } from "./FeatureSwitch.ts";
 import { RepositoryFolders } from "./RepositoryFolders.ts";
+import { SaveMachine } from "./SaveMachine.ts";
 
 const LatestSave = Schema.Struct({
   field: Schema.Literals(["repositories", "roots", "archive", "sessions"]),
   state: SaveState,
 });
 
-const Message = UiSchema.TaggedEnum({ ChangedSave: LatestSave.fields });
+const Message = UiSchema.TaggedEnum({
+  Switched: { feature: MachineFeature, enabled: Schema.Boolean },
+  ChangedSave: LatestSave.fields,
+});
 
 export const MachineFeatures = Html.component({
   name: "MachineFeatures",
   props: Schema.Struct({ machine: Machine, fleet: Fleet, receivedAt: Schema.DateTimeUtc }),
   model: LatestSave,
   message: Message,
-}).make({
-  init: () => ({ field: "repositories", state: SaveState.Idle() }),
-  update: {
-    ChangedSave: ($, { field, state }) =>
-      state._tag === "Saved" && field !== $.model.field ? $.model : $.set({ field, state }),
-  },
-  view: (h, latest) => {
-    const { machine, fleet, receivedAt } = h.props;
-    const { id: machineId, features } = machine;
-    const repositoriesId = "repositories-" + machineId;
-    const archiveId = "archive-" + machineId;
-    const sessionsId = "sessions-" + machineId;
+})
+  .make({
+    init: () => ({ field: "repositories", state: SaveState.Idle() }),
+    update: {
+      Switched: ($, { feature, enabled }) =>
+        $.set({ field: feature, state: SaveState.Saving() }).run(
+          SaveMachine.make({
+            machineId: $.props.machine.id,
+            change: { _tag: "Feature", feature, enabled },
+          }).pipe(finishSaving(({ state }) => Message.ChangedSave({ field: feature, state }))),
+        ),
+      ChangedSave: ($, { field, state }) =>
+        state._tag === "Saved" && field !== $.model.field ? $.model : $.set({ field, state }),
+    },
+    view: (h, latest) => {
+      const { machine, fleet, receivedAt } = h.props;
+      const { id: machineId, features } = machine;
+      const repositoriesId = "repositories-" + machineId;
+      const archiveId = "archive-" + machineId;
+      const sessionsId = "sessions-" + machineId;
 
-    const repositoryPaths = fleet.repositories
-      .map(({ checkouts }) =>
-        checkouts.flatMap((entry) => (entry.machineId === machineId ? [entry.checkout.path] : [])),
-      )
-      .filter((paths) => paths.length > 0);
+      const repositoryPaths = fleet.repositories
+        .map(({ checkouts }) =>
+          checkouts.flatMap((entry) =>
+            entry.machineId === machineId ? [entry.checkout.path] : [],
+          ),
+        )
+        .filter((paths) => paths.length > 0);
 
-    return SettingsSection(h, {
-      title: "Features",
-      status: SaveStatus(h, { state: latest.state }),
-      children: [
-        SettingsRow(h, {
-          title: featureLabels.repositories,
-          description:
-            "Turning this off hides them, and their deleted branches and stashes in Trash. Nothing is deleted.",
-          htmlFor: repositoriesId,
-          control: FeatureSwitch(h, {
-            key: "repositories",
-            props: {
+      return SettingsSection(h, {
+        title: "Features",
+        status: SaveStatus(h, { state: latest.state }),
+        children: [
+          SettingsRow(h, {
+            title: featureLabels.repositories,
+            description:
+              "Turning this off hides them, and their deleted branches and stashes in Trash. Nothing is deleted.",
+            htmlFor: repositoriesId,
+            control: Switch(h, {
               id: repositoriesId,
-              machineId,
-              feature: "repositories",
-              enabled: features.repositories,
-            },
-            onEmit: (state) => Message.ChangedSave({ field: "repositories", state }),
+              label: featureLabels.repositories,
+              checked: features.repositories,
+              descriptionId: repositoriesId + "-description",
+              onToggle: (enabled) => Message.Switched({ feature: "repositories", enabled }),
+            }),
           }),
-        }),
-        features.repositories &&
+          features.repositories &&
+            SettingsRow(h, {
+              title: "Repository folders",
+              description: "Searched up to 5 levels deep.",
+              children: [
+                RepositoryFolders(h, {
+                  key: "roots",
+                  props: { machine, repositoryPaths, receivedAt },
+                  onEmit: (state) => Message.ChangedSave({ field: "roots", state }),
+                }),
+              ],
+            }),
+          features.repositories &&
+            SettingsRow(h, {
+              title: "Archive folder",
+              description: "Leave blank to turn off archiving.",
+              htmlFor: archiveId,
+              children: [
+                ArchiveFolderField(h, {
+                  key: "archive",
+                  props: { machine, id: archiveId, receivedAt },
+                  onEmit: (state) => Message.ChangedSave({ field: "archive", state }),
+                }),
+              ],
+            }),
           SettingsRow(h, {
-            title: "Repository folders",
-            description: "Searched up to 5 levels deep.",
-            children: [
-              RepositoryFolders(h, {
-                key: "roots",
-                props: { machine, repositoryPaths, receivedAt },
-                onEmit: (state) => Message.ChangedSave({ field: "roots", state }),
-              }),
-            ],
-          }),
-        features.repositories &&
-          SettingsRow(h, {
-            title: "Archive folder",
-            description: "Leave blank to turn off archiving.",
-            htmlFor: archiveId,
-            children: [
-              ArchiveFolderField(h, {
-                key: "archive",
-                props: { machine, id: archiveId, receivedAt },
-                onEmit: (state) => Message.ChangedSave({ field: "archive", state }),
-              }),
-            ],
-          }),
-        SettingsRow(h, {
-          title: featureLabels.sessions,
-          description:
-            "Includes cost, usage and plan limits. Turning this off keeps sessions already collected.",
-          htmlFor: sessionsId,
-          control: FeatureSwitch(h, {
-            key: "sessions",
-            props: {
+            title: featureLabels.sessions,
+            description:
+              "Includes cost, usage and plan limits. Turning this off keeps sessions already collected.",
+            htmlFor: sessionsId,
+            control: Switch(h, {
               id: sessionsId,
-              machineId,
-              feature: "sessions",
-              enabled: features.sessions,
-            },
-            onEmit: (state) => Message.ChangedSave({ field: "sessions", state }),
+              label: featureLabels.sessions,
+              checked: features.sessions,
+              descriptionId: sessionsId + "-description",
+              onToggle: (enabled) => Message.Switched({ feature: "sessions", enabled }),
+            }),
           }),
-        }),
-      ],
-    });
-  },
-});
+        ],
+      });
+    },
+  })
+  .pipe(Component.provide(SaveMachine.layer));

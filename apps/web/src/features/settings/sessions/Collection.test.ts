@@ -60,15 +60,13 @@ test(
   "a switch keeps its first choice until the hub has it, so two changes can't arrive out of order",
   testEffect(() =>
     Effect.gen(function* () {
-      const { hub, sent, write } = yield* controlledHub;
+      const { hub, sent, state, write } = yield* controlledHub;
+      const sessions = yield* testSessionHub;
+      yield* SubscriptionRef.set(state, collecting(true));
 
-      const play = yield* HtmlPlay.make(CollectionSwitch, {
-        machineId: machine.id,
-        tool: "codex",
-        label,
-        enabled: true,
-        collected: null,
-      }).pipe(Effect.provide(yield* Layer.build(hub)));
+      const play = yield* HtmlPlay.make(Collection, { owner: "tester" }).pipe(
+        Effect.provide(yield* Layer.build(Layer.mergeAll(hub, sessions.layer))),
+      );
 
       yield* play.change(box, { checked: false });
       yield* play.change(box, { checked: true });
