@@ -73,12 +73,15 @@ testOwner(
 
     const session = Promise.withResolvers<void>();
     const recordsResponse = Promise.withResolvers<void>();
+    let recordsHeld = false;
+
     await browser.route(/\/auth\/session$/, async (route) => {
       await session.promise;
       await route.continue();
     });
-    await browser.route(/\/client$/, async (route) => {
+    await browser.route(/\/client\/$/, async (route) => {
       if (route.request.postData?.includes('"tag":"ReadRecords"')) {
+        recordsHeld = true;
         await recordsResponse.promise;
       }
 
@@ -101,6 +104,7 @@ testOwner(
       await browser.goto(records.href);
       await expect(loader).toHaveCount(1);
       session.resolve();
+      await expect.poll(() => recordsHeld).toBe(true);
       await expect(browser.locator('main [data-loading="pane"]')).toBeAttached();
       expect(await loader.count()).toBe(1);
     } finally {
