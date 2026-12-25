@@ -16,18 +16,29 @@ import type { OidcFailure, OidcStart } from "./oidcSignIn.ts";
 
 const oidcStateCookie = "fleetfrog_oidc_state";
 
-function failed({ intent, kind }: Pick<OidcFailure, "intent" | "kind" | "detail">) {
-  const page = intent === "Activate" ? "/settings/authentication" : "/login";
+const returnsTo = {
+  SignIn: "/login",
+  Activate: "/settings/authentication",
+  Link: "/account",
+  LinkTailscale: "/account",
+};
 
-  return Effect.logWarning("Sign-in through the provider didn't work").pipe(
-    Effect.annotateLogs({ intent, kind }),
+export function failed({
+  intent,
+  kind,
+  detail,
+}: Pick<OidcFailure, "intent" | "kind"> & Partial<Pick<OidcFailure, "detail">>) {
+  const page = returnsTo[intent];
+
+  return Effect.logWarning("Signing in or linking an account didn't work").pipe(
+    Effect.annotateLogs({ intent, kind, ...(detail !== undefined && { detail }) }),
     Effect.as(
       HttpServerResponse.redirect(`${page}?${new URLSearchParams({ failure: kind }).toString()}`),
     ),
   );
 }
 
-const toProvider = Effect.fnUntraced(function* (request: OidcStart) {
+export const toProvider = Effect.fnUntraced(function* (request: OidcStart) {
   const provider = yield* OidcSignIn;
   const incoming = yield* HttpServerRequest.HttpServerRequest;
   const origin = requestOrigin(incoming);
@@ -62,7 +73,6 @@ const start = HttpRouter.add(
       return yield* failed({
         intent: "SignIn",
         kind: "ProviderOff",
-        detail: "Signing in through a provider is off.",
       });
     }
 
@@ -90,7 +100,7 @@ const activate = HttpRouter.add(
     return yield* toProvider({
       intent: "Activate",
       sessionHash: viewer.value.sessionHash,
-      redirect: "/settings/authentication",
+      redirect: returnsTo.Activate,
     });
   }).pipe(authResponse),
 );
@@ -107,7 +117,6 @@ const callback = HttpRouter.add(
       return yield* failed({
         intent: "SignIn",
         kind: "OtherBrowser",
-        detail: "The state cookie didn't match the callback's state.",
       });
     }
 

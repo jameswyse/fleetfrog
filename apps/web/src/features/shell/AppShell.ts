@@ -159,7 +159,7 @@ export const AppShell = Html.component({
                       h.a
                         .attr("href", startPage(user?.role ?? "Open"))
                         .class(
-                          "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[2.0625rem] max-xs:hidden",
+                          "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[2.0625rem] @max-[22.5rem]/page:hidden",
                         )
                         .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
                       MainNavigation(h, {
@@ -171,7 +171,7 @@ export const AppShell = Html.component({
                       }),
                       h.div
                         .class(
-                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 max-xs:gap-x-0 lg:gap-x-4",
+                          "ms-auto flex min-w-0 items-center gap-x-2 max-md:shrink-0 @max-[26rem]/page:gap-x-0 lg:gap-x-4",
                         )
                         .children(
                           CommandPalette(h, {
@@ -197,15 +197,17 @@ export const AppShell = Html.component({
                             h.a
                               .attr("href", AppRoute.Running.href())
                               .class(
-                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync max-xs:gap-0 max-xs:px-1 hover:bg-surface-raised",
+                                "flex shrink-0 items-center gap-2 rounded-md px-2 py-1.5 text-sm text-sync @max-[26rem]/page:px-1.5 hover:bg-surface-raised",
                               )
                               .children(
                                 Spinner(h),
-                                h.span(
-                                  h.span.class("sr-only").children("Actions: "),
-                                  h.span.class("max-xs:sr-only").children(String(active)),
-                                  h.span.class("max-lg:sr-only").children(" running"),
-                                ),
+                                h.span
+                                  .class("@max-[26rem]/page:sr-only")
+                                  .children(
+                                    h.span.class("sr-only").children("Actions: "),
+                                    String(active),
+                                    h.span.class("max-lg:sr-only").children(" running"),
+                                  ),
                               ),
                           UserMenu(h, {
                             key: user?.id ?? "open",

@@ -1,4 +1,5 @@
-import { Effect, Exit, Layer, Queue, Scope, SubscriptionRef, Stream } from "effect";
+import { Effect, Exit, Layer, Option, Queue, Schema, Scope, SubscriptionRef, Stream } from "effect";
+import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, Story, TestHost } from "effect/ui/testing";
@@ -8,6 +9,9 @@ import { AppRoute } from "#/app/routes.ts";
 import { Hub, HubRequestUnconfirmed, LiveFleet } from "#/rpc/Hub.ts";
 import { CurrentSession, SessionService } from "#/rpc/SessionService.ts";
 import { testDashboard, admin } from "#/rpc/testDashboard.ts";
+import { Session } from "@fleetfrog/protocol/dashboard/auth";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 import { defaultAuthSettings } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -24,6 +28,115 @@ test("a refused user change keeps the dialog open and ready for correction", () 
   assert.equal(story.model.failure, "Last administrator");
   assert.equal(story.model.pending, false);
 });
+
+for (const { passwordsOn, providerOn, hasPassword, linkedToProvider, advice } of [
+  {
+    passwordsOn: true,
+    providerOn: false,
+    hasPassword: true,
+    linkedToProvider: false,
+    advice: null,
+  },
+  {
+    passwordsOn: false,
+    providerOn: true,
+    hasPassword: false,
+    linkedToProvider: true,
+    advice: null,
+  },
+  {
+    passwordsOn: true,
+    providerOn: false,
+    hasPassword: false,
+    linkedToProvider: true,
+    advice: "set them a password first",
+  },
+  {
+    passwordsOn: false,
+    providerOn: true,
+    hasPassword: true,
+    linkedToProvider: false,
+    advice: "have them link the provider in their profile first",
+  },
+  {
+    passwordsOn: false,
+    providerOn: false,
+    hasPassword: true,
+    linkedToProvider: true,
+    advice: "turn on another sign-in method first",
+  },
+]) {
+  test(`unlinking Tailscale ${advice === null ? "gives no warning" : `says to ${advice}`} with passwords ${passwordsOn ? "on" : "off"} and the provider ${providerOn ? "on" : "off"}`, () => {
+    const scene = HtmlScene.start(UserDialog, {
+      action: {
+        _tag: "UnlinkTailscale",
+        isMe: false,
+        passwordsOn,
+        providerOn,
+        user: { ...admin, hasPassword, linkedToProvider, linkedToTailscale: true },
+      },
+    });
+
+    const warning = scene.query(Locator.text("They'd have no other way to sign in"));
+
+    if (advice === null) {
+      assert.equal(warning, undefined);
+    } else {
+      assert(warning && Locator.textOf(warning).includes(advice));
+    }
+  });
+}
+
+test(
+  "an admin who unlinks their own Tailscale login no longer has it in their profile",
+  testEffect(() => {
+    let user = { ...admin, linkedToTailscale: true };
+
+    const http = HttpClient.make((request) =>
+      Schema.encodeEffect(Schema.toCodecJson(Session))({
+        _tag: "SignedIn",
+        user,
+        methods: { passwords: true, provider: null, tailscale: { identity: null } },
+        preferences: defaultPreferences,
+        repositoryLayout: unsavedRepositoryLayout,
+      }).pipe(
+        Effect.orDie,
+        Effect.map((session) => HttpClientResponse.fromWeb(request, Response.json(session))),
+      ),
+    ).pipe(HttpClient.mapRequest(HttpClientRequest.prependUrl("https://dashboard.example.test")));
+
+    return Effect.gen(function* () {
+      const session = yield* SessionService;
+      const { requests, hub, write } = yield* testDashboard;
+
+      const linked = session.changes.pipe(
+        Stream.filter((state) => state._tag === "SignedIn"),
+        Stream.map((state) => state.user.linkedToTailscale),
+      );
+
+      assert.equal((yield* Stream.runHead(linked)).pipe(Option.getOrNull), true);
+
+      const play = yield* HtmlPlay.make(UserDialog, {
+        action: { _tag: "UnlinkTailscale", isMe: true, passwordsOn: true, providerOn: false, user },
+      }).pipe(Effect.provide([Layer.mock(Hub, hub), Layer.succeed(SessionService, session)]));
+
+      yield* play.submit(HtmlLocator.role("button", { name: "Unlink Tailscale" }));
+      const { id } = yield* Queue.take(requests);
+      user = { ...user, linkedToTailscale: false };
+      yield* write({ _tag: "Exit", clientId: 0, requestId: id, exit: Exit.void });
+
+      yield* linked.pipe(
+        Stream.filter((isLinked) => !isLinked),
+        Stream.runHead,
+      );
+    }).pipe(
+      Effect.provide([
+        SessionService.layer.pipe(Layer.provide(Layer.succeed(HttpClient.HttpClient, http))),
+        TestHost.layer(),
+      ]),
+    );
+  }),
+);
 
 test("a user stream failure is distinct from an empty user list", () => {
   const scene = HtmlScene.start(UsersSettings, { route: AppRoute.Users() });

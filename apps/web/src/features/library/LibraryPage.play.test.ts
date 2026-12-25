@@ -1113,6 +1113,35 @@ test(
 );
 
 test(
+  "several files download together as the version on screen, unless one is missing or in a Git folder",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const all = link("Download all files");
+      const [plan, notes] = [savedFile("plan.md"), savedFile("notes.md")];
+
+      const opened = (files: Parameters<typeof withVersion>[1]) => {
+        const first = savedItem(1, { title: "Tank", kind: "document", files: [plan, notes] });
+
+        return openPage(latest(1), { items: [withVersion(first, files)] });
+      };
+
+      const { play } = yield* opened([plan, notes]);
+      assert.equal(play.root.get(all).attrs?.href, `/library-files/${itemId(1)}/2`);
+
+      for (const files of [
+        [plan],
+        [plan, { ...notes, missing: true }],
+        [plan, savedFile(".git/config")],
+      ] as const) {
+        const { play: without } = yield* opened(files);
+        yield* without.expect(link("Download")).toExist();
+        assert.equal(without.root.all(all).length, 0);
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an item's details stay readable while the files are unavailable",
   testEffect(() =>
     Effect.gen(function* () {
@@ -1147,11 +1176,13 @@ const adding = inDialog("Save item");
 const addForm = Locator.tag("form").pipe(adding);
 const fileInput = Locator.attr("aria-label", "Choose files");
 
-function chosenFile(name: string, size: number) {
-  const file = new File([], name);
-  Object.defineProperty(file, "size", { value: size });
+function chosenFile(path: string, size: number) {
+  const file = new File([], path.slice(path.lastIndexOf("/") + 1));
 
-  return file;
+  return Object.defineProperties(file, {
+    size: { value: size },
+    webkitRelativePath: { value: path.includes("/") ? path : "" },
+  });
 }
 
 test(
@@ -1195,6 +1226,35 @@ test(
       yield* TestHost.settle;
       assert.equal(address(), `/library/${addedItem}`);
       yield* play.expect(HtmlLocator.role("heading", { name: "notes" })).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a chosen folder keeps its structure, names the item and leaves its hidden files out",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(AppRoute.Library());
+      yield* play.click(button("Save item"));
+      yield* play.change(Locator.attr("aria-label", "Choose a folder"), {
+        files: [
+          chosenFile("site/index.html", 20),
+          chosenFile("site/css/pond.css", 20),
+          chosenFile("site/.git/config", 20),
+        ],
+      });
+      yield* play.expect(Locator.text("Hidden files and folders were left out.")).toExist();
+      yield* play.submit(addForm);
+      yield* TestHost.settle;
+      assert.deepEqual(
+        hub.saves.map(({ to, files }) => ({ to, paths: files.map(({ path }) => path) })),
+        [
+          {
+            to: { _tag: "New", title: "site", project: null },
+            paths: ["index.html", "css/pond.css"],
+          },
+        ],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -1403,17 +1463,17 @@ test(
 );
 
 test(
-  "adding a version by hand warns that folders aren't kept, only for an item that has them",
+  "adding a version by hand asks for the whole folder, only for an item that has folders",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, visit } = yield* openPage(latest(2));
-      const warning = Locator.text("Ask an agent to add the version instead.");
+      const wholeFolder = Locator.text("Choose the whole folder").pipe(inDialog("Add version"));
       yield* play.click(button("Add version"));
-      assert(play.root.query(warning.pipe(inDialog("Add version"))));
+      assert(play.root.query(wholeFolder));
       yield* visit(AppRoute.print(latest(1)));
       yield* play.click(button("Add version"));
       assert(play.root.query(versionForm));
-      assert(!play.root.query(warning));
+      assert(!play.root.query(wholeFolder));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -51,6 +51,9 @@ function secondsPerUnit(name: keyof PollingSettings) {
 const intervalSeconds = (name: keyof PollingSettings, value: string) =>
   Math.round(Number(value) * secondsPerUnit(name));
 
+const shownInterval = (name: keyof PollingSettings, seconds: number) =>
+  String(Math.round((seconds / secondsPerUnit(name)) * 100) / 100);
+
 const input = (name: keyof PollingSettings) => Html.ref(name, "input");
 
 const IntervalMessage = UiSchema.TaggedEnum({
@@ -194,7 +197,6 @@ export const Intervals = Html.component({
         children: fields.map(({ name, label, unit }) => {
           const draft = model.drafts[name];
           const invalid = draft?.invalid;
-          const scale = secondsPerUnit(name);
 
           return SettingsRow(h, {
             title: label,
@@ -207,13 +209,13 @@ export const Intervals = Html.component({
                   id: name,
                   type: "number",
                   inputmode: "decimal",
-                  min: String(minimumSeconds / scale),
+                  min: shownInterval(name, minimumSeconds),
                   step: "any",
                   required: "",
                   "aria-describedby": name + "-unit" + (invalid ? " " + name + "-error" : ""),
                   "aria-invalid": invalid ? "true" : undefined,
                 })
-                .value(draft?.value ?? String(polling[name] / scale))
+                .value(draft?.value ?? shownInterval(name, polling[name]))
                 .on("input", ({ value }) => IntervalMessage.ChangedInterval({ name, value }))
                 .on("keydown", ({ key, composing }) =>
                   key === "Enter" && !composing

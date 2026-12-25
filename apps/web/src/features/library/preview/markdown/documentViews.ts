@@ -58,7 +58,7 @@ export function documentViews<M>(
     readonly openFile: ((path: string) => M) | null;
     readonly tick: ((item: Markdown.ListItem, done: boolean) => M | undefined) | null;
   },
-): Partial<Markdown.Views<M>> {
+) {
   const views = markdownViews<M>(highlighter, { drawsDiagrams });
   const headingIds = new Set(headings.map(({ id }) => id));
   let headingsShown = 0;
@@ -141,5 +141,5 @@ export function documentViews<M>(
             .class(`inline text-start ${linkClass}`)
             .children(content);
     },
-  };
+  } satisfies Partial<Markdown.Views<M>>;
 }
