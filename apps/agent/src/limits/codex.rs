@@ -186,6 +186,7 @@ fn read_reply(email: Option<String>, reply: Value) -> io::Result<Option<Reading>
             .map(read_resets)
             .unwrap_or_default(),
         pay_as_you_go: None,
+        checked_at: None,
     }))
 }
 

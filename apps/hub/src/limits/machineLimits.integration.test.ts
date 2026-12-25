@@ -236,6 +236,35 @@ test(
 );
 
 test(
+  "a reading is as old as the check it came from, and never from the future",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, report, at, reader } = yield* twoMachines;
+      const now = yield* DateTime.now;
+      const antigravity = { tool: "antigravity", home: "/pond/.gemini/antigravity-cli" } as const;
+
+      const readings = (checkedAt: DateTime.Utc) =>
+        report(first, [
+          HomeLimits.cases.Read.make({ ...read("shared", 40), ...antigravity, checkedAt }),
+        ]).pipe(Effect.andThen(reader.client("PlanLimits", {})));
+
+      const [threeHoursOld] = yield* readings(DateTime.subtract(now, { hours: 3 }));
+
+      assert(threeHoursOld);
+      assert(threeHoursOld.ageSeconds >= 10_800 && threeHoursOld.ageSeconds < 10_900);
+
+      yield* at(-30);
+      const [fromTheFuture] = yield* readings(DateTime.add(now, { hours: 3 }));
+
+      assert(fromTheFuture);
+      assert(fromTheFuture.ageSeconds >= 1800 && fromTheFuture.ageSeconds < 1900);
+
+      assert.deepEqual(yield* readings(DateTime.subtract(now, { days: 8 })), []);
+    }),
+  ),
+);
+
+test(
   "Grok Build is asked once an hour, and its spending reaches the owner and their agents",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -661,6 +690,36 @@ test(
       assert.match((yield* rpc(owner, { _tag: "Limits" })).value, [
         { windows: [{ usedPercent: 10 }] },
       ]);
+    }),
+  ),
+);
+
+test(
+  "an account isn't marked as failed once another computer has answered, however old its answer is",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, check } = yield* refreshingMachines;
+      const antigravity = { tool: "antigravity", home: "/pond/.gemini/antigravity-cli" } as const;
+      const checkedAt = yield* DateTime.now;
+
+      const answer = HomeLimits.cases.Read.make({
+        ...read("shared", 40),
+        ...antigravity,
+        checkedAt,
+      });
+
+      yield* report(first, [answer]);
+      yield* at(20);
+      yield* report(first, [HomeLimits.cases.Failed.make(antigravity)]);
+      assert.equal(yield* check(), "failed");
+
+      yield* at(30);
+      yield* report(second, [answer]);
+      assert.equal(yield* check(), "ready");
+
+      yield* at(40);
+      yield* report(second, [HomeLimits.cases.Failed.make(antigravity)]);
+      assert.equal(yield* check(), "failed");
     }),
   ),
 );

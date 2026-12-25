@@ -150,12 +150,19 @@ pub struct ToolHome {
 }
 
 impl ToolHome {
+    pub fn usual(tool: HistoryTool) -> ToolHome {
+        ToolHome {
+            tool,
+            path: Path::new(&paths::home()).join(layout(tool).home),
+        }
+    }
+
     pub fn variable(&self) -> Option<&'static str> {
         layout(self.tool).variable
     }
 
     pub fn is_default(&self) -> bool {
-        self.path == Path::new(&paths::home()).join(layout(self.tool).home)
+        *self == ToolHome::usual(self.tool)
     }
 
     fn session_folders(&self) -> impl Iterator<Item = PathBuf> {

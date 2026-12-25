@@ -1,10 +1,10 @@
-import { DateTime } from "effect";
+import { DateTime, Struct } from "effect";
 
-import { HomeLimits, LimitTool } from "@fleetfrog/protocol/domain/limits";
+import { HomeLimits } from "@fleetfrog/protocol/domain/limits";
 
 import { demoAgents, demoSessions } from "./demoSessionData.ts";
 
-import type { LimitWindow } from "@fleetfrog/protocol/domain/limits";
+import type { LimitTool, LimitWindow } from "@fleetfrog/protocol/domain/limits";
 
 import type { DemoMachine } from "./demoFleetData.ts";
 
@@ -20,9 +20,15 @@ const plans = {
   },
   codex: { plan: "pro", folder: ".codex", paceExponents: { [session]: 2.2, [week]: 1.8 } },
   "grok-build": { plan: "Premium", folder: ".grok", paceExponents: { [week]: 1.9 } },
-} satisfies Record<
-  typeof LimitTool.Type,
-  { readonly plan: string; readonly folder: string; readonly paceExponents: Record<number, number> }
+} satisfies Partial<
+  Record<
+    typeof LimitTool.Type,
+    {
+      readonly plan: string;
+      readonly folder: string;
+      readonly paceExponents: Record<number, number>;
+    }
+  >
 >;
 
 function limitWindow(minutes: number, paceExponent: number, now: DateTime.Utc): LimitWindow {
@@ -55,7 +61,7 @@ export function sampleLimits({ key, home }: DemoMachine, now: DateTime.Utc) {
     demoSessions.flatMap(({ machine, agent }) => (machine === key ? [demoAgents[agent].tool] : [])),
   );
 
-  return LimitTool.literals
+  return Struct.keys(plans)
     .filter((tool) => tools.has(tool))
     .map((tool) => {
       const { plan, folder, paceExponents } = plans[tool];

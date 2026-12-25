@@ -461,6 +461,13 @@ impl World {
         world
     }
 
+    pub async fn stop_as_a_service_does(&mut self) {
+        let mut agent = self.agent.take().unwrap();
+        // SAFETY: signals a child this world started and hasn't waited for yet.
+        unsafe { libc::kill(agent.id().unwrap() as i32, libc::SIGTERM) };
+        agent.wait().await.unwrap();
+    }
+
     pub async fn stop(&mut self) {
         let mut agent = self.agent.take().unwrap();
         agent.kill().await.unwrap();
