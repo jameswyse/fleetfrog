@@ -42,7 +42,7 @@ A change goes through these steps:
 1. The client makes a project ID and a command ID before it sends anything. If the reply is lost, it sends the same IDs again, and the change happens once.
 2. The hub checks who's asking, on every read, write and retry.
 3. The [project store](../../apps/hub/src/projects/projectStore.ts) saves the command as pending, then sends it to the project. After a crash or a timeout, the hub sends pending commands again.
-4. The hub applies the result to its own copy of the project and clears the pending command in one transaction. Reads use that copy, so they work while a change is pending.
+4. The hub applies the result to its own copy of the project and clears the pending command in one transaction. When a create or rename includes an icon and group, the hub saves them in that transaction too. If someone changed the icon or group in the meantime, the hub keeps their choice and tells the editor which part it saved. Reads use the hub's copy, so they work while a change is pending.
 
 Changing or removing something needs the revision the client last saw, so two people can't silently overwrite each other. If a project has a change that the hub can't settle, it answers `ProjectsUnavailable` instead of guessing.
 

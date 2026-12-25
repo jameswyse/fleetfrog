@@ -269,7 +269,7 @@ export const operations = [
     "destructive",
     ["project", "commandId"],
     "Create a project by name.",
-    Schema.Struct(inProject(Struct.omit(Create.fields, ["_tag"]))),
+    Schema.Struct(inProject(Struct.omit(Create.fields, ["_tag", "appearance"]))),
     (client, { project: projectId, ...input }) =>
       execute(client, { _tag: "Create", projectId, ...input }),
   ),
@@ -278,7 +278,7 @@ export const operations = [
     "destructive",
     ["commandId"],
     "Rename a project at the given project revision.",
-    Schema.Struct(inProject(Struct.omit(Rename.fields, ["_tag"]))),
+    Schema.Struct(inProject(Struct.omit(Rename.fields, ["_tag", "appearance"]))),
     (client, { project: projectId, ...input }) =>
       execute(client, { _tag: "Rename", projectId, ...input }),
   ),

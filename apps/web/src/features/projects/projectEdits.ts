@@ -3,7 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { Edit, Page, type ProjectWrite, type Model, type Details } from "./directoryModel.ts";
 
 import type { ClientError } from "#/rpc/OwnerClient.ts";
-import type { DirectoryChange } from "@fleetfrog/protocol/dashboard/projectDirectory";
+import type { ProjectAppearance } from "@fleetfrog/protocol/dashboard/projectDirectory";
 import type { ProjectCommand, ProjectReceipt, ProjectSnapshot } from "@fleetfrog/protocol/projects";
 
 export function saved(snapshot: ProjectSnapshot | null, receipt: ProjectReceipt) {
@@ -17,8 +17,7 @@ export function saved(snapshot: ProjectSnapshot | null, receipt: ProjectReceipt)
 export function appearanceChange(
   page: Page,
   { icon, groupId }: typeof Details.Type,
-  projectId: string,
-): typeof DirectoryChange.cases.SetAppearance.Type | null {
+): ProjectAppearance | null {
   const original =
     page._tag === "Details"
       ? page.originalAppearance
@@ -31,8 +30,6 @@ export function appearanceChange(
   }
 
   return {
-    _tag: "SetAppearance",
-    projectId,
     icon,
     groupId,
     revision: page._tag === "Details" ? page.appearanceRevision : 0,
@@ -43,7 +40,7 @@ export function projectChange(
   page: Page,
   projectId: string | null,
   name: string,
-): ProjectCommand | null {
+): Extract<ProjectCommand, { _tag: "Create" | "Rename" }> | null {
   const created = page._tag === "Create" ? page.created : undefined;
 
   const original =

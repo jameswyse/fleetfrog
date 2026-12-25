@@ -71,13 +71,11 @@ const create = Effect.fnUntraced(function* (
   { linkId, linkCommandId, key, ...project }: NewProject,
 ) {
   const { projectId } = project;
-  yield* client.save({ _tag: "Create", ...project });
-
-  if (groupId !== null) {
-    yield* client
-      .arrange({ _tag: "SetAppearance", projectId, groupId, icon: null, revision: 0 })
-      .pipe(Effect.catchTag("Conflict", () => Effect.void));
-  }
+  yield* client.save({
+    _tag: "Create",
+    ...project,
+    ...(groupId !== null && { appearance: { groupId, icon: null, revision: 0 } }),
+  });
 
   yield* client.save({
     _tag: "Link",

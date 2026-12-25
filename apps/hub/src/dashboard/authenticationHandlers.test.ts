@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { Effect, Layer } from "effect";
+import { Effect, Layer, Redacted } from "effect";
 import { Headers } from "effect/http";
 import { RpcTest } from "effect/rpc";
 import { SqlClient } from "effect/sql";
@@ -64,20 +64,23 @@ const setup = Effect.gen(function* () {
     cookie: "fleetfrog_session=" + (yield* sessions.start(admin.id)),
   });
 
-  return { auth, sessions, client, oidc, headers, admin };
+  const credentials = {
+    issuerUrl: oidc.issuerUrl,
+    clientId: oidc.clientId,
+    clientSecret: Redacted.make(randomUUID()),
+  };
+
+  return { auth, sessions, client, oidc, headers, admin, credentials };
 });
 
 test(
   "editing the only sign-in provider cannot lock out admins",
   testEffect(() =>
     Effect.gen(function* () {
-      const { auth, client, oidc, headers } = yield* setup;
+      const { auth, client, oidc, headers, credentials } = yield* setup;
 
-      for (const settings of [
-        { ...oidc, requiredGroup: "other", clientSecret: null },
-        { ...oidc, clientSecret: randomUUID() },
-      ]) {
-        const change = client.SetOidcSettings({ settings }, { headers });
+      for (const settings of [{ requiredGroup: "other" }, { credentials }]) {
+        const change = client.SetOidcSettings({ patch: settings }, { headers });
         assert.equal((yield* Effect.flip(change))._tag, "ProviderRejected");
       }
 
@@ -91,37 +94,90 @@ test(
   "changing provider access turns it off and ends every other session, unlike renaming it",
   testEffect(() =>
     Effect.gen(function* () {
-      const { auth, sessions, client, oidc, headers, admin } = yield* setup;
+      const { auth, sessions, client, oidc, headers, admin, credentials } = yield* setup;
       yield* auth.update((current) => ({ ...current, passwords: true }));
 
       const other = Headers.fromInput({
         cookie: "fleetfrog_session=" + (yield* sessions.start(admin.id)),
       });
 
-      const save = (settings: OidcInput) => client.SetOidcSettings({ settings }, { headers });
-      yield* save({ ...oidc, providerName: "New name" });
+      const save = (settings: OidcInput) =>
+        client.SetOidcSettings({ patch: settings }, { headers });
+
+      yield* save({ providerName: "New name" });
       assert((yield* auth.methods).provider);
       yield* sessions.viewer(other);
-      yield* save({ ...oidc, adminGroup: "ops" });
+      yield* save({ adminGroup: "ops" });
+      assert.deepEqual((yield* auth.current).oidc, {
+        ...oidc,
+        providerName: "New name",
+        adminGroup: "ops",
+      });
       assert.equal((yield* auth.methods).provider, false);
       assert.equal((yield* auth.current).oidc?.adminGroup, "ops");
       assert.equal((yield* sessions.viewer(headers))._tag, "SignedIn");
       assert.equal((yield* Effect.flip(sessions.viewer(other)))._tag, "NotSignedIn");
 
-      const clientSecret = randomUUID();
-      yield* save({ ...oidc, adminGroup: "ops", clientSecret });
-      yield* save({ ...oidc, adminGroup: "ops", clientSecret });
+      yield* save({ credentials });
+      yield* save({ credentials });
       const entries = yield* recordedEntries(yield* SqlClient.SqlClient);
       assert.deepEqual(
         entries.map(({ event }) => event),
         [
           { _tag: "OidcSettingsChanged", fields: ["providerName"] },
-          { _tag: "OidcSettingsChanged", fields: ["providerName", "adminGroup"] },
+          { _tag: "OidcSettingsChanged", fields: ["adminGroup"] },
           { _tag: "SignInMethodChanged", method: "provider", enabled: false },
           { _tag: "OidcSettingsChanged", fields: ["clientSecret"] },
         ],
       );
-      assert.notContains(JSON.stringify(entries), clientSecret);
+      assert.notContains(JSON.stringify(entries), Redacted.value(credentials.clientSecret));
+    }).pipe(Effect.provide(services.pipe(Layer.provide(testHubConfig())))),
+  ),
+);
+
+test(
+  "a provider edit cannot reuse a secret for a new client or save an incomplete configuration",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { auth, client, oidc, headers, credentials } = yield* setup;
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+
+      const save = (settings: OidcInput) =>
+        client.SetOidcSettings({ patch: settings }, { headers });
+
+      assert.equal((yield* Effect.flip(save({ clientId: "other" })))._tag, "ProviderRejected");
+      assert.equal(
+        (yield* Effect.flip(save({ credentials: { ...credentials, clientId: "stale" } })))._tag,
+        "ProviderRejected",
+      );
+      assert.deepEqual((yield* auth.current).oidc, oidc);
+      yield* auth.update((current) => ({ ...current, provider: false, oidc: null }));
+      assert.equal(
+        (yield* Effect.flip(
+          save({ issuerUrl: oidc.issuerUrl, clientId: oidc.clientId, credentials }),
+        ))._tag,
+        "ProviderRejected",
+      );
+      assert.equal((yield* auth.current).oidc, null);
+    }).pipe(Effect.provide(services.pipe(Layer.provide(testHubConfig())))),
+  ),
+);
+
+test(
+  "replacing the secret cannot overwrite an edit committed during provider validation",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { auth, client, oidc, headers, credentials } = yield* setup;
+      yield* auth.update((current) => ({ ...current, passwords: true }));
+      const renamed = { ...oidc, providerName: "Another name" };
+
+      const [, error] = yield* overlapWrites(
+        auth.update((current) => ({ ...current, oidc: renamed })),
+        Effect.flip(client.SetOidcSettings({ patch: { credentials } }, { headers })),
+      );
+
+      assert.equal(error._tag, "ProviderRejected");
+      assert.deepEqual((yield* auth.current).oidc, renamed);
     }).pipe(Effect.provide(services.pipe(Layer.provide(testHubConfig())))),
   ),
 );
@@ -137,9 +193,7 @@ test(
         sql`lock table settings in share row exclusive mode`.pipe(
           Effect.andThen(sessions.endForUser(admin.id)),
         ),
-        Effect.flip(
-          client.SetOidcSettings({ settings: { ...oidc, providerName: "New name" } }, { headers }),
-        ),
+        Effect.flip(client.SetOidcSettings({ patch: { providerName: "New name" } }, { headers })),
       );
 
       assert.equal(error._tag, "NotSignedIn");
@@ -152,14 +206,19 @@ test(
   "an automatic icon refresh failure still confirms the provider was turned off",
   testEffect(() =>
     Effect.gen(function* () {
-      const { auth, client, oidc, headers } = yield* setup;
+      const { auth, client, headers, credentials } = yield* setup;
       const sql = yield* SqlClient.SqlClient;
       yield* auth.update((current) => ({ ...current, passwords: true }));
       yield* ProviderIconStore.use((icons) => icons.replace(null));
       yield* sql`alter table provider_icon rename to unavailable_icon`;
 
       const saved = yield* client.SetOidcSettings(
-        { settings: { ...oidc, issuerUrl: "http://127.0.0.1:1" } },
+        {
+          patch: {
+            issuerUrl: "http://127.0.0.1:1",
+            credentials: { ...credentials, issuerUrl: "http://127.0.0.1:1" },
+          },
+        },
         { headers },
       );
 

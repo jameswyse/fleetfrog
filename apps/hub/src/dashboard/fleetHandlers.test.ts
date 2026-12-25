@@ -25,6 +25,7 @@ import { machineInfo, sampleUsage } from "../demo/demoWorld.ts";
 import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
+import { overlapWrites } from "../persistence/testDatabase.ts";
 import { TailscaleReadings } from "../tailscale/tailscaleReadings.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
@@ -184,6 +185,37 @@ test(
       assert.deepEqual(yield* shown, everything);
       yield* searchedNothing;
       assert.deepEqual(yield* shown, everything);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
+
+test(
+  "concurrent folder additions survive a removal and a stale choice of default",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(FleetRpcs);
+      const admin = yield* signIn("admin");
+      const { machineId } = yield* addMachine;
+
+      const add = (path: string) =>
+        client.SetDiscoveryRoots({ machineId, action: "Add", path }, admin);
+
+      const machines = yield* MachineStore;
+
+      yield* overlapWrites(
+        machines.setDiscoveryRoots({ machineId, roots: ["~/Code", "~/One"] }),
+        add("~/Two"),
+      );
+      assert.deepEqual((yield* machines.find(machineId)).discoveryRoots, [
+        "~/Code",
+        "~/One",
+        "~/Two",
+      ]);
+      yield* client.SetDiscoveryRoots({ machineId, action: "Remove", path: "~/Code" }, admin);
+      yield* client.SetDiscoveryRoots({ machineId, action: "MakeDefault", path: "~/Two" }, admin);
+      yield* client.SetDiscoveryRoots({ machineId, action: "MakeDefault", path: "~/Code" }, admin);
+      yield* add("~/One");
+      assert.deepEqual((yield* machines.find(machineId)).discoveryRoots, ["~/Two", "~/One"]);
     }).pipe(Effect.provide(dashboard)),
   ),
 );

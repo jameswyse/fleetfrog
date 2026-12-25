@@ -11,7 +11,7 @@ import {
   viewerRole,
 } from "@fleetfrog/protocol/dashboard/rpcs";
 import { checkArchiveFolder } from "@fleetfrog/protocol/domain/archiveFolder";
-import { FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
+import { changeRoots, FolderOutcome, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { batchFleetChanges, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
 
 import { AuditLog } from "../activity/auditLog.ts";
@@ -196,18 +196,24 @@ export const FleetHandlers = FleetRpcs.toLayer(
       ReadDiskReadings: ({ machineId }) => machines.diskReadings(machineId).pipe(rpcStorage),
       DeleteMachineGroup: ({ groupId }) =>
         groups.remove(groupId).pipe(commitMachineChange(), rpcStorage),
-      SetDiscoveryRoots: (update) =>
+      SetDiscoveryRoots: ({ machineId, ...change }) =>
         Effect.gen(function* () {
-          const machine = yield* machines.find(update.machineId);
+          yield* sql`select id from machines where id = ${machineId} for update`;
+          const machine = yield* machines.find(machineId);
+          const roots = changeRoots(machine.discoveryRoots, change);
 
-          yield* machines.setDiscoveryRoots(update);
+          if (Equal.equals(roots, machine.discoveryRoots)) {
+            return;
+          }
+
+          yield* machines.setDiscoveryRoots({ machineId, roots });
           yield* recordChange({
             _tag: "DiscoveryRootsChanged",
-            machineId: update.machineId,
+            machineId,
             machineName: machineLabel(machine),
-            roots: update.roots,
+            roots,
           });
-        }).pipe(commitMachineChange(sessions.reconfigure(update.machineId)), rpcStorage),
+        }).pipe(commitMachineChange(sessions.reconfigure(machineId)), rpcStorage),
       SetSessionCollection: (update) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(update.machineId);
