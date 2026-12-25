@@ -113,6 +113,35 @@ test("[deterministic] narrow viewport supports navigation and checkout panels", 
   }
 });
 
+test("[deterministic] tabbing to a control under the header scrolls it into view", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.setViewport({ width: 1440, height: 200 });
+  await app.open("/fleet");
+  const memory = screen.getByRole("button", { name: "Sort by Memory", exact: true });
+  await expect(memory).toBeVisible();
+
+  const covered = () =>
+    browser.evaluate<boolean>(`(() => {
+      const control = document.querySelector('[aria-label="Sort by Memory"]');
+      const header = document.querySelector("header");
+      return control.getBoundingClientRect().top < header.getBoundingClientRect().bottom;
+    })()`);
+
+  await browser.evaluate(`(() => {
+    document.querySelector('[aria-label="Sort by CPU"]').focus({ preventScroll: true });
+    const { top } = document.querySelector('[aria-label="Sort by Memory"]').getBoundingClientRect();
+    scrollTo(0, scrollY + top - 10);
+  })()`);
+  expect(await covered()).toBe(true);
+
+  await browser.keyboard.press("Tab");
+  await expect(memory).toBeFocused();
+  await expect.poll(covered).toBe(false);
+});
+
 test("[deterministic] repository panel shows checkouts and machine menus", async ({
   app,
   screen,
