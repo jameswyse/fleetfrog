@@ -82,7 +82,9 @@ export function requestResult<A>(
         case "LibraryFileMissing":
         case "LibraryFileTooLarge":
         case "LibraryFull":
+        case "LibraryItemArchived":
         case "LibraryItemMissing":
+        case "LibraryReplacementRefused":
         case "LibraryUnavailable":
         case "LibraryVersionMissing":
         case "LibraryVersionOutOfDate":
@@ -158,6 +160,7 @@ export function answeringOperation<const Name extends string, A>(
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
   handle: (client: Client, input: A, origin: string) => Effect.Effect<Answer, ClientFailure>,
+  readOnly = newIds.length === 0,
 ) {
   const run = Effect.fnUntraced(function* <E, R>(
     args: unknown,
@@ -172,10 +175,10 @@ export function answeringOperation<const Name extends string, A>(
 
     const answer = handle(client, input, origin);
 
-    return yield* newIds.length === 0 ? answer.pipe(readFrom(origin)) : answer;
+    return yield* readOnly ? answer.pipe(readFrom(origin)) : answer;
   }, Effect.scoped);
 
-  return { name, newIds, description, schema, run };
+  return { name, newIds, readOnly, description, schema, run };
 }
 
 export const operation = <const Name extends string, A>(
@@ -184,10 +187,24 @@ export const operation = <const Name extends string, A>(
   description: string,
   schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
   handle: (client: Client, input: A, origin: string) => Effect.Effect<unknown, ClientFailure>,
+  readOnly = newIds.length === 0,
 ) =>
-  answeringOperation(name, newIds, description, schema, (client, input, origin) =>
-    handle(client, input, origin).pipe(Effect.map((value) => ({ value, image: null }))),
+  answeringOperation(
+    name,
+    newIds,
+    description,
+    schema,
+    (client, input, origin) =>
+      handle(client, input, origin).pipe(Effect.map((value) => ({ value, image: null }))),
+    readOnly,
   );
+
+export const changeWithoutIds = <const Name extends string, A>(
+  name: Name,
+  description: string,
+  schema: Schema.Decoder<A> & { readonly fields: Schema.Struct.Fields },
+  handle: (client: Client, input: A, origin: string) => Effect.Effect<unknown, ClientFailure>,
+) => operation(name, [], description, schema, handle, false);
 
 export const typedOperation = <const Name extends string, A, Answered>(
   name: Name,

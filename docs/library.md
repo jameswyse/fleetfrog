@@ -26,6 +26,12 @@ Saving a changed file to the same item adds a new version, and the earlier ones 
 
 Ask your agent to show an item, such as "Show me the lid that fitted". In a client that supports [MCP Apps](https://modelcontextprotocol.io/docs/extensions/apps), it appears in the conversation. Other clients give you a link. [Connect your agents](mcp.md#items-in-a-chat) has the details.
 
+## Archive an item
+
+Archive an item that's been replaced or turned out to be wrong, so people and agents stop finding it. Open it, choose **Archive item**, and pick its replacement if it has one. Agents can archive and restore items too.
+
+Archived items are kept until you restore or delete them, and their links still work. To see them, choose **Archived** in the Library's **Filter** menu.
+
 ## Delete an item
 
 Deleted items and versions go to the trash for 30 days, then they're deleted for good. To restore one, open **Trash** at the bottom of the Library.

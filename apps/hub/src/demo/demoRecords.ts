@@ -49,6 +49,11 @@ export const checkout = entry(
   { about: checkoutStepsPictured },
 );
 
+const deliveryFirst = entry("decision", "Ask for the delivery date before payment", 2.1, {
+  explanation: "People left when a late date appeared after they'd paid.",
+  about: checkoutStepsPictured,
+});
+
 export const retries = entry("decision", "Stop retrying webhooks after 24 hours", 1.7, {
   explanation: "Let any request already in flight finish.",
 });
@@ -167,7 +172,7 @@ export const seedRecords = Effect.gen(function* () {
   const { userId: owner } = yield* DemoVisitor;
   const now = yield* DateTime.now;
 
-  for (const item of [original, checkout, retries, resend]) {
+  for (const item of [original, checkout, deliveryFirst, retries, resend]) {
     const at = DateTime.formatIso(
       DateTime.subtract(now, { minutes: Math.round(item.hoursAgo * 60) }),
     );

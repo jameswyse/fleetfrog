@@ -28,6 +28,8 @@ import { RequestTrace } from "../domain/requestTrace.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
 import { UsageRead, UsageReport } from "../domain/usage.ts";
 import {
+  LibraryArchiveReceipt,
+  LibraryArchiving,
   LibraryChecksumNeeded,
   LibraryCounts,
   LibraryDownload,
@@ -37,6 +39,7 @@ import {
   LibraryFileTooLarge,
   LibraryFull,
   LibraryItem,
+  LibraryItemArchived,
   LibraryItemMissing,
   LibraryNeighbours,
   LibraryOnlyVersion,
@@ -44,6 +47,7 @@ import {
   LibraryPreview,
   LibraryPreviewRefused,
   LibraryRead,
+  LibraryReplacementRefused,
   LibrarySave,
   LibrarySaveProgress,
   LibraryStatus,
@@ -439,6 +443,15 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("EditLibraryItem", {
     payload: LibraryEdit,
     error: Schema.Union([LibraryItemMissing, ProjectsUnavailable]),
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("ArchiveLibraryItem", {
+    payload: LibraryArchiving,
+    success: LibraryArchiveReceipt,
+    error: Schema.Union([LibraryItemArchived, LibraryItemMissing, LibraryReplacementRefused]),
+  }).annotate(Changes, ["saves"]),
+  Rpc.make("UnarchiveLibraryItem", {
+    payload: { item: LibraryArchiving.fields.item },
+    error: LibraryItemMissing,
   }).annotate(Changes, ["saves"]),
   Rpc.make("SaveLibraryPreview", {
     payload: LibraryPreview,

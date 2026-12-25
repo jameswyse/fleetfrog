@@ -10,7 +10,7 @@ import {
   LocalFileUnwritable,
   LocalFolderLinked,
 } from "@fleetfrog/client-tools/clientFailure";
-import { libraryLink } from "@fleetfrog/client-tools/libraryOperations";
+import { describeStanding, libraryLink } from "@fleetfrog/client-tools/libraryOperations";
 import { readFrom, requestResult } from "@fleetfrog/client-tools/operation";
 import {
   libraryFileAddress,
@@ -94,10 +94,8 @@ export const libraryDownload = Command.make(
 
     const { client, origin, headers } = yield* hubConnection;
 
-    const { title, shown } = yield* client("LibraryItem", input).pipe(
-      requestResult,
-      readFrom(origin),
-    );
+    const found = yield* client("LibraryItem", input).pipe(requestResult, readFrom(origin));
+    const { title, shown } = found;
 
     const folder = path.resolve(to);
     const targetOf = (name: string) => path.join(folder, ...name.split("/"));
@@ -132,6 +130,7 @@ export const libraryDownload = Command.make(
         {
           item,
           title,
+          ...describeStanding(origin, found),
           version: shown.version,
           link: libraryLink(origin, item, shown.version),
           folder,

@@ -3,6 +3,7 @@ import { Argument, Command, Flag } from "effect/cli";
 
 import { invalid, invalidArguments, Unavailable } from "@fleetfrog/client-tools/clientFailure";
 import {
+  describeSimilar,
   libraryLink,
   SaveInput,
   saveReceipt,
@@ -91,7 +92,17 @@ export const librarySave = Command.make(
     const link = libraryLink(origin, item, version);
 
     return yield* Console.log(
-      JSON.stringify({ receipt, version, link, ...(leftOut.length > 0 && { leftOut }) }, null, 2),
+      JSON.stringify(
+        {
+          receipt,
+          version,
+          link,
+          ...(leftOut.length > 0 && { leftOut }),
+          ...describeSimilar(origin, started, saved._tag),
+        },
+        null,
+        2,
+      ),
     );
   }, Effect.scoped),
 ).pipe(

@@ -5,6 +5,7 @@ import { CurrentCaller } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { mediaTypeOf } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   itemsPerPage,
+  LibraryArchived,
   LibraryCounts,
   LibraryItem,
   LibraryItemMissing,
@@ -18,7 +19,8 @@ import { writtenKey } from "../history/saveWriters.ts";
 import { runSearch } from "../history/searchText.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
-import { resultsFor } from "../projects/projectRecords.ts";
+import { recordsAbout } from "../projects/projectRecords.ts";
+import { describeArchived, describeArchiver, isArchived } from "./archivedItems.ts";
 import { libraryReader, openItems } from "./libraryAccess.ts";
 
 import type { Statement } from "effect/sql";
@@ -40,6 +42,10 @@ const decodeNeighbours = Schema.decodeUnknownEffect(Schema.Tuple([LibraryNeighbo
 const decodePage = Schema.decodeUnknownEffect(LibraryPage);
 const decodeItem = Schema.decodeUnknownEffect(LibraryItem);
 
+const decodeCount = Schema.decodeUnknownEffect(
+  Schema.Tuple([Schema.Struct({ items: Schema.Int })]),
+);
+
 const decodeRows = Schema.decodeUnknownEffect(
   Schema.Array(
     Schema.Struct({
@@ -48,6 +54,7 @@ const decodeRows = Schema.decodeUnknownEffect(
       lead: Schema.Struct({ path: Schema.String, size: Schema.Finite }),
       excerpt: Schema.NullOr(Schema.String),
       listing: Schema.Record(Schema.String, Schema.Unknown),
+      archived: Schema.NullOr(LibraryArchived),
     }),
   ),
 );
@@ -103,12 +110,19 @@ function oneOf(
     ${choices.includes(null) ? sql`or ${column} is null` : sql``})`;
 }
 
-const resultsForItem = (sql: SqlClient.SqlClient, { projects }: LibraryReader) =>
-  resultsFor(sql, projects, sql`s.item_id=i.id and s.trashed_at is null`);
+const aboutItem = (
+  sql: SqlClient.SqlClient,
+  { projects }: LibraryReader,
+  kind: "decision" | "result",
+) => recordsAbout(sql, kind, projects, sql`s.item_id=i.id and s.trashed_at is null`);
+
+const decisionsAbout = (sql: SqlClient.SqlClient, reader: LibraryReader) =>
+  sql`(select coalesce(json_agg(d order by d.sequence desc),'[]')
+    from (${aboutItem(sql, reader, "decision")}) d)`;
 
 const matching = Effect.fnUntraced(function* (reader: LibraryReader, filter: LibraryFilter) {
   const sql = yield* SqlClient.SqlClient;
-  const { text, from, to, projects, kinds, machines, confirmed } = filter;
+  const { text, from, to, projects, kinds, machines, confirmed, archived } = filter;
 
   const version = sql.and([
     sql`true`,
@@ -122,10 +136,11 @@ const matching = Effect.fnUntraced(function* (reader: LibraryReader, filter: Lib
   ]);
 
   return sql`${latestVersions(sql, reader)}
+    and ${archived ? sql`` : sql`not`} ${isArchived(sql)}
     ${projects ? sql`and ${oneOf(sql, sql`i.project_id`, projects)}` : sql``}
     and ${
       confirmed
-        ? sql`exists (select 1 from (${resultsForItem(sql, reader)}) r
+        ? sql`exists (select 1 from (${aboutItem(sql, reader, "result")}) r
             join library_versions v using(save_id) where r.confirmed and ${version})`
         : version
     }`;
@@ -160,6 +175,19 @@ const search = <A>(
   effect: Effect.Effect<A, StorageError, SqlClient.SqlClient>,
 ) => (text === undefined ? effect : runSearch(effect));
 
+const countArchived = Effect.fnUntraced(function* (reader: LibraryReader, filter: LibraryFilter) {
+  const sql = yield* SqlClient.SqlClient;
+
+  const [{ items }] = yield* sql`select count(*)::integer as items
+    ${yield* matching(reader, { ...filter, archived: true })}`.pipe(
+    Effect.flatMap(decodeCount),
+    (count) => search(filter.text, count),
+    sql.withTransaction,
+  );
+
+  return { archived: items };
+});
+
 export const readItems = Effect.fn("Library.items")(function* (input: LibraryRead["Items"]) {
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
@@ -183,8 +211,10 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
               select 1 from library_files f where f.save_id=r.save_id and f.missing))
             order by r.sequence desc),'[]')
           from (select *,row_number() over (order by sequence desc) as place
-            from (${resultsForItem(sql, reader)}) found) r where r.confirmed or r.place=1),
-        'preview',exists (select 1 from library_previews where save_id=v.save_id)) as listing
+            from (${aboutItem(sql, reader, "result")}) found) r where r.confirmed or r.place=1),
+        'decisions',${decisionsAbout(sql, reader)},
+        'preview',exists (select 1 from library_previews where save_id=v.save_id)) as listing,
+      ${describeArchived(sql, reader)} as archived
     from page p join library_items i using(id) join library_versions v using(save_id)
     ${versionTotals(sql)} join library_files l on l.save_id=v.save_id and l.position=v.lead
     order by p.key ${direction},p.id ${direction}`.pipe(Effect.flatMap(decodeRows), (rows) =>
@@ -194,11 +224,24 @@ export const readItems = Effect.fn("Library.items")(function* (input: LibraryRea
   const rows = found.slice(0, limit);
   const last = rows.at(-1);
 
+  const others =
+    after || input.archived
+      ? {}
+      : yield* countArchived(reader, input).pipe(
+          Effect.catchTag("SearchTimeout", () => Effect.succeed({})),
+        );
+
   return yield* decodePage({
-    items: rows.map(({ listing, lead, excerpt }) => {
+    ...others,
+    items: rows.map(({ listing, lead, excerpt, archived }) => {
       const mediaType = mediaTypeOf(lead.path);
 
-      return { ...listing, lead: { ...lead, mediaType }, excerpt };
+      return {
+        ...listing,
+        lead: { ...lead, mediaType },
+        excerpt,
+        ...(archived && { archived }),
+      };
     }),
     next: last && found.length > limit ? { key: last.key, item: last.item } : null,
   });
@@ -281,33 +324,37 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
   const reader = yield* libraryReader;
   const sql = yield* SqlClient.SqlClient;
 
-  const [item] = yield* sql`select id as item,title,project_id as project,
-      ${isoTime(sql, sql`created_at`)} as "createdAt",${isoTime(sql, sql`trashed_at`)} as "trashedAt"
+  const [found] = yield* sql`select id as item,title,project_id as project,
+      ${isoTime(sql, sql`created_at`)} as "createdAt",${isoTime(sql, sql`trashed_at`)} as "trashedAt",
+      ${decisionsAbout(sql, reader)} as decisions,
+      ${describeArchived(sql, reader)} as archived,${yield* describeArchiver()} as archiver
     from library_items i where ${openItems(sql, reader)} and i.id=${input.item}
       ${reader.trash ? sql`` : sql`and i.trashed_at is null`} for share`;
 
-  if (!item) {
+  if (!found) {
     return yield* new LibraryItemMissing();
   }
+
+  const { archived, archiver, ...item } = found;
 
   const inTrash =
     reader.trash && input.version !== undefined ? sql`or v.number=${input.version}` : sql``;
 
-  const found = yield* sql`select v.number as version,v.lead,v.save_id as save,t.size,
+  const saved = yield* sql`select v.number as version,v.lead,v.save_id as save,t.size,
       v.trashed_at is not null as trashed,
       json_build_object(${describeVersion(sql, yield* versionSource())},
         'results',(select coalesce(json_agg(r order by r.sequence desc),'[]')
-          from (${resultsFor(sql, reader.projects, sql`s.save_id=v.save_id`)}) r)) as details
+          from (${recordsAbout(sql, "result", reader.projects, sql`s.save_id=v.save_id`)}) r)) as details
     from library_versions v join library_items i on i.id=v.item_id ${versionTotals(sql)}
     where v.item_id=${input.item} and v.number is not null and (v.trashed_at is null ${inTrash})
     order by v.number desc`.pipe(Effect.flatMap(decodeVersions));
 
-  const versions = found.filter(({ trashed }) => !trashed);
+  const versions = saved.filter(({ trashed }) => !trashed);
 
   const shown =
     input.version === undefined
       ? versions[0]
-      : found.find(({ version }) => version === input.version);
+      : saved.find(({ version }) => version === input.version);
 
   if (!shown) {
     return yield* new LibraryVersionMissing();
@@ -324,6 +371,8 @@ export const readItem = Effect.fn("Library.item")(function* (input: LibraryRead[
 
   return yield* decodeItem({
     ...item,
+    ...(Predicate.isObject(archived) &&
+      Predicate.isObject(archiver) && { archived: { ...archived, ...archiver } }),
     size: versions.reduce((sum, { size }) => sum + size, 0),
     versions: versions.map(({ details }) => details),
     ...(shown.trashed && { trashedVersion: shown.details }),

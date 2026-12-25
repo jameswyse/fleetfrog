@@ -42,7 +42,7 @@ const projects = demoProjectGroups
   });
 
 const library = demoLibraryItems.flatMap(
-  ({ title: name, versions, trashedHoursAgo }): ReadonlyArray<PastEntry> => [
+  ({ title: name, versions, trashedHoursAgo, archived }): ReadonlyArray<PastEntry> => [
     ...versions.map(({ hoursAgo }, index) => ({
       hoursAgo,
       event: { _tag: "LibraryVersionSaved" as const },
@@ -55,6 +55,15 @@ const library = demoLibraryItems.flatMap(
             hoursAgo: trashedHoursAgo,
             event: { _tag: "LibraryTrashed" as const },
             detail: { name },
+          },
+        ]),
+    ...(archived === undefined
+      ? []
+      : [
+          {
+            hoursAgo: archived.hoursAgo,
+            event: { _tag: "LibraryArchived" as const },
+            detail: { name, viaClient },
           },
         ]),
   ],

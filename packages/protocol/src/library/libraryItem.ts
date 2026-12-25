@@ -1,4 +1,4 @@
-import { Predicate, Schema } from "effect";
+import { Effect, Predicate, Schema } from "effect";
 
 import { Count } from "../domain/count.ts";
 import { SessionSource } from "../domain/history.ts";
@@ -15,6 +15,7 @@ const largestVersion = 2 ** 31 - 1;
 const Version = Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: largestVersion }));
 export const longestTitle = 240;
 const Title = text(longestTitle);
+export const longestReason = 240;
 const Project = Schema.NullOr(Id);
 const Instant = Schema.String.check(Schema.makeFilter((value) => !Number.isNaN(Date.parse(value))));
 
@@ -25,6 +26,7 @@ const found = {
   text: Schema.optionalKey(text(longestTitle)),
   from: Schema.optionalKey(Instant),
   to: Schema.optionalKey(Instant),
+  archived: Schema.optionalKey(Schema.Boolean),
 };
 
 export const LibraryFilter = Schema.Struct({
@@ -79,6 +81,22 @@ export type LibraryRead = {
 
 const Result = Schema.Struct({ record: Id, title: Schema.String, confirmed: Schema.Boolean });
 
+export const LibraryDecision = Schema.Struct({
+  record: Id,
+  title: Schema.String,
+  version: Version,
+});
+
+const noneFromOlderHubs = <Item extends Schema.Top>(item: Item) =>
+  Schema.Array(item).pipe(Schema.withDecodingDefaultKey(Effect.succeed([])));
+
+export const LibraryArchived = Schema.Struct({
+  at: Schema.String,
+  reason: Schema.NullOr(Schema.String),
+  replacement: Schema.NullOr(Schema.Struct({ item: Id, title: Title, archived: Schema.Boolean })),
+});
+export type LibraryArchived = typeof LibraryArchived.Type;
+
 const savedVersion = {
   version: Version,
   kind: LibraryKind,
@@ -101,12 +119,15 @@ export const LibraryListing = Schema.Struct({
   results: Schema.Array(
     Schema.Struct({ ...Result.fields, version: Version, filesMissing: Schema.Boolean }),
   ),
+  decisions: noneFromOlderHubs(LibraryDecision),
+  archived: Schema.optionalKey(LibraryArchived),
 });
 export type LibraryListing = typeof LibraryListing.Type;
 
 export const LibraryPage = Schema.Struct({
   items: Schema.Array(LibraryListing),
   next: Schema.NullOr(LibraryCursor),
+  archived: Schema.optionalKey(Count),
 });
 
 export const LibraryCounts = Schema.Array(
@@ -129,6 +150,20 @@ export const LibraryItem = Schema.Struct({
   trashedAt: Schema.NullOr(Schema.String),
   versions: Schema.NonEmptyArray(SavedVersion),
   trashedVersion: Schema.optionalKey(SavedVersion),
+  archived: Schema.optionalKey(
+    Schema.Struct({
+      ...LibraryArchived.fields,
+      by: Schema.NullOr(Schema.Struct({ label: Schema.NullOr(Schema.String) })),
+      source: Schema.NullOr(SessionSource),
+    }),
+  ),
+  decisions: noneFromOlderHubs(
+    Schema.Struct({
+      ...LibraryDecision.fields,
+      project: Id,
+      explanation: Schema.NullOr(Schema.String),
+    }),
+  ),
   shown: Schema.Struct({
     version: Version,
     lead: LibraryFile,
@@ -158,10 +193,18 @@ export const LibrarySave = Schema.Struct({
 });
 export type LibrarySave = typeof LibrarySave.Type;
 
+export const SimilarItem = Schema.Struct({
+  item: Id,
+  title: Title,
+  version: Version,
+  savedAt: Schema.String,
+});
+
 export const LibrarySaveProgress = Schema.TaggedUnion({
   Uploading: {
     save: Id,
     item: Id,
+    similar: Schema.optionalKey(Schema.NonEmptyArray(SimilarItem)),
     address: Schema.String,
     expiresAt: Schema.String,
     waiting: Schema.Array(LibraryFile.fields.path),
@@ -190,6 +233,23 @@ export const LibraryEdit = Schema.Struct({
   item: Id,
   title: Schema.optionalKey(Title),
   project: Schema.optionalKey(Project),
+});
+
+export const LibraryArchiving = Schema.Struct({
+  item: Id,
+  reason: Schema.optionalKey(text(longestReason)),
+  replacement: Schema.optionalKey(Id),
+}).check(
+  Schema.makeFilter(({ item, replacement }) => item !== replacement, {
+    expected: "a replacement that is another item",
+  }),
+);
+export type LibraryArchiving = typeof LibraryArchiving.Type;
+
+export const LibraryArchiveReceipt = Schema.Struct({
+  item: Id,
+  archive: Id,
+  status: Schema.Literal("ArchivedInLibrary"),
 });
 
 export const LibraryVersion = Schema.Struct({ item: Id, version: Version });
@@ -262,7 +322,17 @@ export const LibraryUsage = Schema.Struct({
 export class LibraryItemMissing extends Schema.TaggedError<
   LibraryItemMissing,
   { readonly brand: unique symbol }
->()("LibraryItemMissing", {}) {}
+>()("LibraryItemMissing", { archived: Schema.optionalKey(Schema.Literal(true)) }) {}
+
+export class LibraryItemArchived extends Schema.TaggedError<
+  LibraryItemArchived,
+  { readonly brand: unique symbol }
+>()("LibraryItemArchived", {}) {}
+
+export class LibraryReplacementRefused extends Schema.TaggedError<
+  LibraryReplacementRefused,
+  { readonly brand: unique symbol }
+>()("LibraryReplacementRefused", { because: Schema.Literals(["Missing", "Archived"]) }) {}
 
 export class LibraryVersionMissing extends Schema.TaggedError<
   LibraryVersionMissing,

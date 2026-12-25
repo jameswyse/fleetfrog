@@ -27,7 +27,11 @@ import { loadedPlaces, noPlaces } from "../sessions/sessionList.ts";
 import { SearchText, Today } from "../sessions/sessionQueries.ts";
 import { instant } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
+import { ArchiveItem } from "./archive/ArchiveItem.ts";
+import { archiveNotice } from "./archive/archiveNotice.ts";
+import { ArchiveChange, ArchiveOutcome, ChangeArchive } from "./archive/ChangeArchive.ts";
 import { CopyLink } from "./CopyLink.ts";
+import { itemDecisions } from "./itemDecisions.ts";
 import {
   downloadAddress,
   itemFacts,
@@ -63,6 +67,9 @@ const Message = UiSchema.TaggedEnum({
   Deleted: { target: LibraryTarget },
   RequestedRestore: { target: LibraryTarget },
   Restored: { outcome: ChangeOutcome },
+  Archived: {},
+  RequestedUnarchive: {},
+  Unarchived: { outcome: ArchiveOutcome },
   OpenedAdd: { saving: Saving.cases.Version },
   ClosedAdd: {},
   Added: {},
@@ -253,6 +260,25 @@ export const LibraryItemPage = Html.component({
       Restored: ($, { outcome }) =>
         ChangeOutcome.match(outcome, {
           Changed: () => $.evolve({ deleted: null }).run(focusHeading),
+          Refused: ({ message }) => $.evolve({ problem: message }),
+        }),
+      Archived: ($) => $.evolve({ problem: null }).run(focusHeading),
+      RequestedUnarchive: ($) => {
+        const { owner, route } = $.props;
+
+        return $.evolve({ problem: null }).run(
+          Command.map(
+            ChangeArchive.make({
+              owner,
+              change: ArchiveChange.Restore({ item: route.params.item }),
+            }),
+            (outcome) => Message.Unarchived({ outcome }),
+          ),
+        );
+      },
+      Unarchived: ($, { outcome }) =>
+        ArchiveOutcome.match(outcome, {
+          Changed: () => $.run(focusHeading),
           Refused: ({ message }) => $.evolve({ problem: message }),
         }),
       OpenedAdd: ($, { saving }) => $.evolve({ adding: saving }),
@@ -467,6 +493,9 @@ export const LibraryItemPage = Html.component({
           ? deleted
           : null;
 
+      const archived = inTrash ? undefined : item.archived;
+      const current = !inTrash && archived === undefined;
+
       return h.div(
         header,
         status,
@@ -479,13 +508,25 @@ export const LibraryItemPage = Html.component({
           .key("body")
           .class(body)
           .children(
-            (unavailable !== null || trashed !== null) &&
+            (unavailable !== null ||
+              trashed !== null ||
+              archived !== undefined ||
+              item.decisions.length > 0) &&
               h.div
                 .key("notices")
                 .class("space-y-3 lg:col-span-2")
                 .children(
                   unavailable !== null && unavailableNotice(h, unavailable),
                   trashed !== null && trashNotice(h, trashed, { justDeleted: !inTrash, problem }),
+                  archived !== undefined &&
+                    archiveNotice(h, {
+                      archived,
+                      search,
+                      restoring: h.isRunning(ChangeArchive),
+                      problem,
+                      onRestore: Message.RequestedUnarchive(),
+                    }),
+                  item.decisions.length > 0 && itemDecisions(h, item),
                 ),
             FilePreview(h, {
               key: `${item.item}-${item.shown.version}`,
@@ -525,7 +566,7 @@ export const LibraryItemPage = Html.component({
                   item,
                   search,
                   action:
-                    !inTrash &&
+                    current &&
                     Button(h, {
                       size: "compact",
                       tone: "quiet",
@@ -541,20 +582,31 @@ export const LibraryItemPage = Html.component({
                     }).children(Icon(h, Plus), "Add version"),
                 }),
                 privateNote(h),
-                !inTrash &&
-                  DeleteItem(h, {
-                    key: "delete",
-                    props: {
-                      owner,
-                      item: item.item,
-                      version: item.versions.length > 1 ? shown.version : null,
-                      versionResults: shown.results.map(({ title }) => title),
-                      itemResults: item.versions.flatMap(({ results }) =>
-                        results.map(({ title }) => title),
-                      ),
-                    },
-                    onEmit: { Deleted: ({ target }) => Message.Deleted({ target }) },
-                  }),
+                h.div
+                  .key("actions")
+                  .class("flex flex-wrap items-start gap-1")
+                  .children(
+                    current &&
+                      ArchiveItem(h, {
+                        key: "archive",
+                        props: { owner, item: item.item },
+                        onEmit: { Archived: () => Message.Archived() },
+                      }),
+                    !inTrash &&
+                      DeleteItem(h, {
+                        key: "delete",
+                        props: {
+                          owner,
+                          item: item.item,
+                          version: item.versions.length > 1 ? shown.version : null,
+                          versionResults: shown.results.map(({ title }) => title),
+                          itemResults: item.versions.flatMap(({ results }) =>
+                            results.map(({ title }) => title),
+                          ),
+                        },
+                        onEmit: { Deleted: ({ target }) => Message.Deleted({ target }) },
+                      }),
+                  ),
               ),
           ),
         adding !== null &&
@@ -578,6 +630,7 @@ export const LibraryItemPage = Html.component({
       ReadNeighbours.layer,
       ReadStatus.layer,
       ChangeItem.layer,
+      ChangeArchive.layer,
       SaveItemPicture.layer,
     ]),
   );

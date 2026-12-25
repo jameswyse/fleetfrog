@@ -39,7 +39,7 @@ const events: Array.NonEmptyReadonlyArray<StoredEvent> = [
 ];
 
 const upgrade = upgradedTestDatabase(
-  "0072",
+  "0073",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
     const [spec] = demoMachines;

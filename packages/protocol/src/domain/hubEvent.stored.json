@@ -275,6 +275,12 @@
       "_tag": "LibraryItemChanged"
     },
     {
+      "_tag": "LibraryArchived"
+    },
+    {
+      "_tag": "LibraryUnarchived"
+    },
+    {
       "_tag": "LibraryTrashed"
     },
     {

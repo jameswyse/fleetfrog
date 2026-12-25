@@ -16,6 +16,11 @@ export interface DemoLibraryItem {
   readonly title: string;
   readonly project: string | null;
   readonly trashedHoursAgo?: number;
+  readonly archived?: {
+    readonly hoursAgo: number;
+    readonly reason: string;
+    readonly replacement: DemoLibraryItem;
+  };
   readonly versions: NonEmptyReadonlyArray<DemoLibraryVersion>;
 }
 
@@ -111,6 +116,17 @@ export const demoLibraryItems: ReadonlyArray<DemoLibraryItem> = [
     title: "Watering log",
     project: null,
     versions: [{ hoursAgo: 6 * day, files: [file("watering-log.csv")] }],
+  },
+  {
+    title: "Webhook retry plan",
+    project: "Lilypad",
+    archived: { hoursAgo: 1.4, reason: "Retries now stop after 24 hours.", replacement: webhooks },
+    versions: [
+      {
+        hoursAgo: 8 * day,
+        files: [file("webhook-retry-plan.md", "webhook-deliveries-1.md")],
+      },
+    ],
   },
   {
     title: "Checkout on one page",

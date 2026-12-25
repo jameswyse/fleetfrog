@@ -11,7 +11,7 @@ import {
 } from "@fleetfrog/protocol/library/shownItem";
 
 import { itemPageHtml } from "./itemPageHtml.ts";
-import { libraryLink, mostFilesListed } from "./libraryOperations.ts";
+import { describeStanding, libraryLink, mostFilesListed } from "./libraryOperations.ts";
 import { answeringOperation, requestResult, typedOperation } from "./operation.ts";
 
 import type { Client } from "@fleetfrog/protocol/dashboard/clientApi";
@@ -27,7 +27,8 @@ const openItem = Effect.fnUntraced(function* (
   input: LibraryRead["Item"],
   origin: string,
 ) {
-  const { item, title, shown, versions } = yield* client("LibraryItem", input).pipe(requestResult);
+  const found = yield* client("LibraryItem", input).pipe(requestResult);
+  const { item, title, shown, versions } = found;
   const { version, files } = shown;
   const lead = files.find(({ path }) => path === shown.lead.path) ?? files[0];
   const { kind } = versions.find((saved) => saved.version === version) ?? versions[0];
@@ -38,6 +39,7 @@ const openItem = Effect.fnUntraced(function* (
     visible: {
       item,
       title,
+      ...describeStanding(origin, found),
       version,
       kind,
       link: libraryLink(origin, item, version),

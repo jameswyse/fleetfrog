@@ -3,7 +3,7 @@ import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
 import { ToastProvider } from "effect/ui/kit";
-import { LibraryBig, Plus, Trash2 } from "lucide";
+import { Archive, LibraryBig, Plus, Trash2 } from "lucide";
 
 import { AppRoute, libraryTrashHref } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
@@ -244,6 +244,7 @@ export const LibraryOverview = Html.component({
       const facets = activeFacets(search, places);
       const narrowed = typed !== "" || facets.length > 0;
       const list = AsyncResult.isSuccess(items) ? items.value : null;
+      const archived = list?.pages[0]?.archived || null;
       const more = list?.more ?? { _tag: "End" as const };
       const searching = typed !== "" && (h.queries.typed.waiting || items.waiting);
       const within = search.type === undefined ? "" : ` in ${typeNames[search.type]}`;
@@ -293,6 +294,7 @@ export const LibraryOverview = Html.component({
               active: facets.length,
               search,
               counts: counted,
+              archived,
               find,
               triggerRef: filterButton,
               open: menu === "filter",
@@ -417,6 +419,17 @@ export const LibraryOverview = Html.component({
                     .children("Save a file here or ask an agent to save it for you."),
                   addButton.children(Icon(h, Plus), "Save item"),
                 )),
+        archived !== null &&
+          (narrowed || list?.items.length === 0) &&
+          h.div
+            .key("archived")
+            .class("text-center")
+            .children(
+              Button(h, {
+                tone: "quiet",
+                onPress: Message.Filtered({ patch: { archived: true } }),
+              }).children(Icon(h, Archive), `Show ${plural(archived, "archived item")}`),
+            ),
         showMore(h, {
           more,
           label: "Show more items",

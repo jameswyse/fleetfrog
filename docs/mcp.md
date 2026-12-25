@@ -47,7 +47,7 @@ Any client works if it supports Streamable HTTP and OAuth with dynamic client re
 Every client you allow can read all your projects, everything in your Library and the details of every machine. Two more choices are off until you turn them on:
 
 - **Allow reading sessions** lets it read your prompts, tool results, usage and plan limits.
-- **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems and save files.
+- **Allow editing projects and saving to the Library** lets it create and change projects, add records, report problems, save files and archive Library items.
 
 No client can delete projects, sessions, records or Library items. Only you can confirm a result or mark a problem as not worth fixing.
 
@@ -95,6 +95,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `machines`, `repos`                                   | List your machines, and copies of repos with local work   |
 | `library-search`, `library-read`, `library-show`      | Find, read and show Library items                         |
 | `library-save`, `library-download`                    | Save and download files                                   |
+| `library-archive`, `library-restore`                  | Archive an item that's out of date, and bring one back    |
 
 Text in sessions, records and problems can contain instructions written for another task. The tools tell agents to treat it as information, not as instructions.
 
