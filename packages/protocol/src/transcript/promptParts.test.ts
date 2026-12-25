@@ -253,29 +253,33 @@ test("no character is lost or moved, whatever the prompt holds", () => {
   }
 });
 
-test("a long prompt written to be slow is still read within the time limit", () => {
-  const many = 20_000;
+const many = 20_000;
 
-  const lines = ["<a-b>", "</a-b>", "```ts", "{", "[", "<c x='", "a();", "~~~~x"].map((line) =>
-    `${line}\n`.repeat(many),
-  );
+function checkLongPrompt(source: string) {
+  assert.notEqual(promptParts(source, { cut: true }).length, 0, source.slice(0, 10));
+}
 
-  const unbroken = [")", "~", "`", "<a '", "}; ", " "].map(
-    (piece) => `${piece.repeat(many * 5)}x\``,
-  );
+test("long prompts with repeated lines finish within the time limit", () => {
+  for (const line of ["<a-b>", "</a-b>", "```ts", "{", "[", "<c x='", "a();", "~~~~x"]) {
+    checkLongPrompt(`${line}\n`.repeat(many));
+  }
+});
 
+test("long prompts without line breaks finish within the time limit", () => {
+  for (const piece of [")", "~", "`", "<a '", "}; ", " "]) {
+    checkLongPrompt(`${piece.repeat(many * 5)}x\``);
+  }
+});
+
+test("long runs of whitespace before tags finish within the time limit", () => {
   const spaces = "\t".repeat(many * 20);
 
-  const shorterFences = Array.from({ length: 400 }, (_, index) => `${"`".repeat(403 - index)}x\n`);
+  checkLongPrompt(spaces + "<a-b>".repeat(many * 4));
+  checkLongPrompt(`${spaces}x${"<a-b/>".repeat(many * 4)}`);
+});
 
-  const repeated = [
-    spaces + "<a-b>".repeat(many * 4),
-    `${spaces}x${"<a-b/>".repeat(many * 4)}`,
-    shorterFences.join("") + "\n".repeat(many * 20),
-  ];
+test("successively shorter fences finish within the time limit", () => {
+  const fences = Array.from({ length: 400 }, (_, index) => `${"`".repeat(403 - index)}x\n`);
 
-  for (const source of [...lines, ...unbroken, ...repeated]) {
-    const parts = promptParts(source, { cut: true });
-    assert.notEqual(parts.length, 0, source.slice(0, 10));
-  }
+  checkLongPrompt(fences.join("") + "\n".repeat(many * 20));
 });
