@@ -248,6 +248,8 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     LibraryVersionSaved: () =>
       name !== undefined && version === 1 ? `Saved “${name}” to the Library` : `Saved ${item}`,
     LibraryItemChanged: () => describeItemChange(detail ?? {}),
+    LibraryArchived: () => `Archived ${item}`,
+    LibraryUnarchived: () => `Restored ${item} from the Library archive`,
     LibraryTrashed: () => `Moved ${item} to the Library trash`,
     LibraryRestored: () => `Restored ${item} from the Library trash`,
     LibraryErased: () => `Permanently deleted ${item} from the Library trash`,

@@ -5,6 +5,7 @@ import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailabl
 import { leadOf, mediaTypeOf, type LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import {
   LibraryItemMissing,
+  LibraryReplacementRefused,
   LibraryUploadClosed,
   LibraryVersionMissing,
   LibraryVersionOutOfDate,
@@ -39,6 +40,7 @@ interface TestItem {
   readonly excerpt: string | null;
   readonly versions: readonly [Version, ...Version[]];
   readonly files: Files;
+  readonly decisions?: LibraryItem["decisions"];
 }
 
 export const itemId = (index: number) =>
@@ -54,13 +56,14 @@ export function savedFile(path: string, size = 2_400): Files[number] {
 export function savedItem(
   index: number,
   changes: Pick<TestItem, "title" | "kind" | "files"> &
-    Partial<Pick<TestItem, "project" | "excerpt">> & {
+    Partial<Pick<TestItem, "project" | "excerpt" | "decisions">> & {
       readonly versions?: number;
       readonly byHand?: boolean;
       readonly result?: Omit<LibraryListing["results"][number], "filesMissing">;
     },
 ): TestItem {
   const { title, kind, files, project = orchard, excerpt = null, byHand = false, result } = changes;
+  const { decisions = [] } = changes;
   const count = changes.versions ?? 1;
   const size = files.reduce((total, file) => total + file.size, 0);
 
@@ -93,6 +96,7 @@ export function savedItem(
     project,
     excerpt,
     files,
+    decisions,
     versions: [
       versionOf(count),
       ...Array.from({ length: count - 1 }, (_, step) => versionOf(count - 1 - step)),
@@ -125,6 +129,7 @@ export function listing({ versions, files, ...item }: TestItem): LibraryListing 
     excerpt: item.excerpt,
     preview: false,
     results,
+    decisions: item.decisions ?? [],
   };
 }
 
@@ -166,6 +171,58 @@ const order = {
   files: (item: LibraryListing) => item.files,
 };
 
+interface Archive {
+  readonly item: string;
+  readonly reason: string | null;
+  readonly replacement: string | null;
+  readonly by: { readonly label: string } | null;
+}
+
+export const archivedByAgent = (
+  item: string,
+  { reason = null, replacement = null }: Partial<Pick<Archive, "reason" | "replacement">> = {},
+): Archive => ({ item, reason, replacement, by: { label: "Laptop" } });
+
+function describeArchive(
+  all: ReadonlyArray<TestItem>,
+  archives: ReadonlyArray<Archive>,
+  item: string,
+) {
+  const archive = archives.find((candidate) => candidate.item === item);
+
+  if (!archive) {
+    return {};
+  }
+
+  const { by, reason } = archive;
+  const replacement = all.find((candidate) => candidate.item === archive.replacement);
+
+  return {
+    archived: {
+      at: "2026-09-01T05:00:00.000Z",
+      reason,
+      by,
+      source:
+        by === null
+          ? null
+          : {
+              session: pumpSession,
+              title: "Which pump suits the orchard?",
+              tool: "codex" as const,
+              machine: studio,
+              from: 501,
+            },
+      replacement: replacement
+        ? {
+            item: replacement.item,
+            title: replacement.title,
+            archived: archives.some((other) => other.item === replacement.item),
+          }
+        : null,
+    },
+  };
+}
+
 export const testLibraryHub = Effect.fnUntraced(function* (
   saved: ReadonlyArray<TestItem> = orchardItems,
   pageSize: number = 100,
@@ -176,6 +233,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const interrupted = yield* Ref.make(false);
   const answering = yield* Latch.make(true);
   const trashed = yield* Ref.make<ReadonlyArray<LibraryTarget>>([]);
+  const archives = yield* Ref.make<ReadonlyArray<Archive>>([]);
   const saves: LibrarySave[] = [];
   const cancelled: string[] = [];
   const received = new Map<string, Set<string>>();
@@ -188,19 +246,21 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const matching = (
     filter: Pick<
       LibraryRead["Neighbours"],
-      "text" | "from" | "to" | "projects" | "machines" | "kinds" | "sort"
+      "text" | "from" | "to" | "projects" | "machines" | "kinds" | "sort" | "archived"
     >,
   ) =>
-    Effect.map(Effect.all([Ref.get(items), Ref.get(trashed)]), ([all, targets]) => {
+    Effect.map(Effect.all([Ref.get(items), Ref.get(trashed), Ref.get(archives)]), (state) => {
+      const [all, targets, archived] = state;
       const { text, from, to, projects, machines, kinds, sort } = filter;
       const machineOf = (item: LibraryListing) => item.source?.machine ?? null;
       const key = order[sort.by];
 
       return all
         .filter(({ item }) => !isTrashed(targets, item))
-        .map(listing)
+        .map((item) => ({ ...listing(item), ...describeArchive(all, archived, item.item) }))
         .filter(
           (item) =>
+            (item.archived !== undefined) === (filter.archived === true) &&
             (text === undefined || item.title.toLowerCase().includes(text.toLowerCase())) &&
             (from === undefined || item.savedAt >= from) &&
             (to === undefined || item.savedAt < to) &&
@@ -233,18 +293,22 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
       return {
         items: page,
+        ...(!filter.archived && {
+          archived: (yield* matching({ ...filter, archived: true })).length,
+        }),
         next:
           last === undefined || start + pageSize >= found.length
             ? null
             : { key: order[filter.sort.by](last), item: last.item },
       };
     }),
-    LibraryCounts: ({ text, from, to }) =>
+    LibraryCounts: ({ text, from, to, archived }) =>
       Effect.map(
         matching({
           ...(text !== undefined && { text }),
           ...(from !== undefined && { from }),
           ...(to !== undefined && { to }),
+          ...(archived !== undefined && { archived }),
           sort: { by: "saved", descending: true },
         }),
         (found) =>
@@ -293,6 +357,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         trashedAt: isTrashed(targets, item) ? "2026-09-01T07:00:00.000Z" : null,
         versions,
         ...(!versions.includes(shown) && { trashedVersion: shown }),
+        ...describeArchive(yield* Ref.get(items), yield* Ref.get(archives), item),
+        decisions: found.decisions ?? [],
         shown: {
           version: shown.version,
           lead: leadOf(found.kind, found.files),
@@ -364,6 +430,18 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             })),
         ),
       ),
+    ArchiveLibraryItem: Effect.fnUntraced(function* (archiving) {
+      if ((yield* Ref.get(archives)).some(({ item }) => item === archiving.replacement)) {
+        return yield* new LibraryReplacementRefused({ because: "Archived" });
+      }
+
+      const { item, reason = null, replacement = null } = archiving;
+      yield* Ref.update(archives, (all) => [...all, { item, reason, replacement, by: null }]);
+
+      return { item, archive: itemId(900), status: "ArchivedInLibrary" as const };
+    }),
+    UnarchiveLibraryItem: ({ item }) =>
+      Ref.update(archives, (all) => all.filter((archive) => archive.item !== item)),
     TrashFromLibrary: (target) => Ref.update(trashed, (targets) => [...targets, target]),
     RestoreToLibrary: ({ item, version }) =>
       Ref.update(trashed, (targets) =>
@@ -419,6 +497,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     failing,
     publishedMeanwhile,
     trashed,
+    archives,
     listed: requests,
     items,
     unavailable,

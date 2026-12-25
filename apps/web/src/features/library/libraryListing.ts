@@ -52,6 +52,11 @@ export function countArgs(
   { day }: Pick<Loaded, "day">,
 ) {
   return AsyncResult.isSuccess(day)
-    ? { owner, text, ...chosenDays(overview.search, day.value) }
+    ? {
+        owner,
+        text,
+        ...chosenDays(overview.search, day.value),
+        ...(overview.search.archived && { archived: true }),
+      }
     : undefined;
 }

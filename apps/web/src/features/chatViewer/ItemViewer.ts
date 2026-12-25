@@ -259,7 +259,9 @@ export const ItemViewer = Html.component({
                 .attrs({ role: "status", title: file?.path })
                 .class("truncate text-xs text-ink-muted tabular-nums")
                 .children(
-                  [`Version ${item.version}`, count, file?.path].filter(Boolean).join(" · "),
+                  [item.archived && "Archived", `Version ${item.version}`, count, file?.path]
+                    .filter(Boolean)
+                    .join(" · "),
                 ),
             ),
           count !== null && [step(-1), step(1)],

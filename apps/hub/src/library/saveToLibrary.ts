@@ -27,10 +27,12 @@ import { isoTime } from "../history/sessionHeader.ts";
 import { transaction } from "../persistence/transaction.ts";
 import { ProjectStore } from "../projects/projectStore.ts";
 import { LibrarySettingsStore } from "../settings/librarySettingsStore.ts";
+import { isArchived } from "./archivedItems.ts";
 import { claimLibrary, requireLibrary } from "./installedLibrary.ts";
 import { libraryEditor, projectsReady, requireProject } from "./libraryAccess.ts";
 import { LibraryStorage } from "./libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "./saveContents.ts";
+import { findSimilar } from "./similarItems.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -42,7 +44,7 @@ const encodeSave = Schema.encodeEffect(Schema.fromJsonString(LibrarySave));
 const decodeProgress = Schema.decodeUnknownEffect(Schema.Tuple([LibrarySaveProgress]));
 
 const decodeLatest = Schema.decodeUnknownEffect(
-  Schema.Array(Schema.Struct({ latest: Schema.Int })),
+  Schema.Array(Schema.Struct({ latest: Schema.Int, archived: Schema.Boolean })),
 );
 
 const decodeUpload = Schema.decodeUnknownEffect(
@@ -157,12 +159,16 @@ const requireLatest = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  const [found] = yield* sql`select ${latestVersion(sql)} as latest
+  const [found] = yield* sql`select ${latestVersion(sql)} as latest,${isArchived(sql)} as archived
     from library_items i where owner=${owner} and id=${item} and trashed_at is null
       and last_version>0 for update`.pipe(Effect.flatMap(decodeLatest));
 
   if (!found) {
     return yield* new LibraryItemMissing();
+  }
+
+  if (found.archived) {
+    return yield* new LibraryItemMissing({ archived: true });
   }
 
   if (found.latest !== expectedVersion) {
@@ -263,7 +269,7 @@ export const startSave = Effect.fn("Library.startSave")(function* (input: Librar
   yield* projectsReady(project);
   yield* claimLibrary;
 
-  return yield* transaction(
+  const started = yield* transaction(
     Effect.gen(function* () {
       const latest = yield* resume;
 
@@ -276,6 +282,10 @@ export const startSave = Effect.fn("Library.startSave")(function* (input: Librar
       return yield* insertSave(latest.caller, input, request);
     }),
   );
+
+  return caller._tag === "Grant" && input.to._tag === "New" && started._tag === "Uploading"
+    ? { ...started, ...(yield* findSimilar(caller.owner, input.to)) }
+    : started;
 });
 
 const deleteSave = Effect.fnUntraced(function* (save: string) {
@@ -420,7 +430,7 @@ const finishFile = Effect.fnUntraced(function* (
     from library_versions v where v.save_id=f.save_id and v.folder=${folder} and path=${path}`;
 
   const [found] =
-    yield* sql`select v.number is not null as published,(${stillAllowed(sql)} and i.trashed_at is null) as allowed,v.expected,v.kind,${latestVersion(sql)} as latest,
+    yield* sql`select v.number is not null as published,(${stillAllowed(sql)} and i.trashed_at is null and not ${isArchived(sql)}) as allowed,v.expected,v.kind,${latestVersion(sql)} as latest,
       exists (select 1 from library_files f where f.save_id=v.save_id and not received) as waiting
     from library_versions v join library_items i on i.id=v.item_id
     where v.folder=${folder}`.pipe(Effect.flatMap(decodeSave));

@@ -21,6 +21,7 @@ import { LibraryPage } from "./LibraryPage.ts";
 import { watchFrame } from "./preview/page/watchFrame.ts";
 import {
   addedItem,
+  archivedByAgent,
   itemId,
   orchardItems,
   savedFile,
@@ -1161,6 +1162,26 @@ test(
 );
 
 test(
+  "deleting a version of an archived item still says the item is archived",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub } = yield* openPage(
+        AppRoute.LibraryVersion({ params: { item: itemId(1), version: 3 } }),
+      );
+
+      yield* Ref.set(hub.archives, [archivedByAgent(itemId(1), { reason: "The lid changed." })]);
+
+      yield* play.click(button("Delete version 3"));
+      yield* TestHost.settle;
+      yield* play.expect(button("Undo")).toExist();
+      yield* play.expect(Locator.text("The lid changed.")).toExist();
+      yield* play.expect(button("Add version")).toHaveCount(0);
+      assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: 3 }]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a deleted version opens from its own address, says it's in the trash and can be restored there",
   testEffect(() =>
     Effect.gen(function* () {
@@ -1176,6 +1197,134 @@ test(
       yield* TestHost.settle;
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
       yield* play.expect(button("Delete version 3")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const replacementBox = HtmlLocator.role("combobox", { name: "Replaced by (optional)" });
+
+test(
+  "archiving an item with a replacement says so on the item and leaves the list until it's restored",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit } = yield* openPage(latest(2));
+      yield* play.click(button("Archive item"));
+      yield* TestHost.settle;
+      const archiving = inDialog("Archive item");
+
+      yield* play.type(replacementBox, "Connector");
+      yield* play.keydown(replacementBox, "Enter");
+      yield* play.expectIgnored();
+      yield* play.expect(replacementBox).toHaveValue("Connector");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.click(button("Archive item").pipe(archiving));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Choose the replacement from the list")).toExist();
+      yield* play.expect(replacementBox).toHaveAttribute("aria-invalid", "true");
+      yield* play.expect(replacementBox).toBeFocused();
+      assert.deepEqual(yield* Ref.get(hub.archives), []);
+
+      yield* play.click(HtmlLocator.role("option", { name: /Connector lid/u }));
+      yield* TestHost.settle;
+      yield* play.type(HtmlLocator.role("textbox", { name: "Reason (optional)" }), "Wrong pump. ");
+      yield* play.click(button("Archive item").pipe(archiving));
+      yield* TestHost.settle;
+
+      assert.deepEqual(yield* Ref.get(hub.archives), [
+        { item: itemId(2), reason: "Wrong pump.", replacement: itemId(1), by: null },
+      ]);
+      yield* play.expect(Locator.text("Archived.")).toExist();
+      yield* play.expect(Locator.text("Wrong pump.")).toExist();
+      assert.equal(
+        play.root.get(link("Connector lid")).attrs?.href,
+        AppRoute.LibraryItem.href({ params: { item: itemId(1) } }),
+      );
+      yield* play.expect(button("Add version")).toHaveCount(0);
+
+      yield* visit("/library");
+      yield* play.expect(link("Pump report")).toHaveCount(0);
+
+      yield* visit(AppRoute.print(latest(2)));
+      yield* play.click(button("Restore"));
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text("Archived.")).toHaveCount(0);
+      yield* visit("/library");
+      yield* play.expect(link("Pump report")).toExist();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a search that also matches archived items offers them, in the Library and in a project",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, visit, address, change } = yield* openPage(AppRoute.Library());
+      yield* Ref.set(hub.archives, [
+        archivedByAgent(itemId(2), { replacement: itemId(1) }),
+        archivedByAgent(itemId(1), { reason: "The connector changed." }),
+      ]);
+      yield* change(orchardItems);
+      yield* play.expect(button(/archived item/u)).toHaveCount(0);
+
+      yield* play.type(searchBox, "pump");
+      yield* TestClock.adjust("300 millis");
+      yield* TestHost.settle;
+      yield* play.expect(Locator.text('No items match "pump".')).toExist();
+      yield* play.click(button("Show 1 archived item"));
+      yield* TestHost.settle;
+      assert.equal(address(), "/library?archived=true");
+      yield* play.expect(link("Pump report")).toExist();
+      yield* play.expect(Locator.text("Replaced by Connector lid")).toExist();
+
+      yield* visit(
+        AppRoute.Project.href({
+          params: { projectId: ProjectId.make(orchard) },
+          search: { tab: "library", archived: true },
+        }),
+      );
+      yield* play.expect(link("Connector lid")).toExist();
+      yield* play.expect(link("Planting checklist")).toHaveCount(0);
+      yield* play.click(button("Remove filter: Archived"));
+      yield* TestHost.settle;
+      yield* play.expect(link("Connector lid")).toHaveCount(0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "an item shows the decisions about it, and the list only those about its latest version",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const decision = (index: number, title: string, version: number) => ({
+        record: itemId(index),
+        title,
+        version,
+        project: orchard,
+        explanation: null,
+      });
+
+      const { play, follow } = yield* openPage(AppRoute.Library(), {
+        items: [
+          savedItem(1, {
+            title: "Pump report",
+            kind: "document",
+            files: [savedFile("report.md")],
+            versions: 2,
+            decisions: [
+              decision(801, "Buy the diaphragm pump", 2),
+              decision(802, "Skip the solar kit", 1),
+            ],
+          }),
+        ],
+      });
+
+      yield* play.expect(Locator.text("Buy the diaphragm pump")).toExist();
+      yield* play.expect(Locator.text("Skip the solar kit")).toHaveCount(0);
+      yield* follow(link("Pump report"));
+      yield* play.expect(link("Buy the diaphragm pump")).toExist();
+      yield* play.expect(link("Skip the solar kit")).toExist();
+      assert.equal(play.root.all(Locator.text("About version 1")).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

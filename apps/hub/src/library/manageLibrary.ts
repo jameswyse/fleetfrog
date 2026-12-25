@@ -19,6 +19,7 @@ import { requireOwner } from "../client/clientAuthenticationLive.ts";
 import { isoTime } from "../history/sessionHeader.ts";
 import { isSupportedImage } from "../images/isSupportedImage.ts";
 import { transaction } from "../persistence/transaction.ts";
+import { redirectArchives } from "./archivedItems.ts";
 import { libraryEditor, libraryOwner, projectsReady, requireProject } from "./libraryAccess.ts";
 
 import type { OwnerEvent } from "@fleetfrog/protocol/domain/hubEvent";
@@ -189,6 +190,7 @@ export const erase = Effect.fn("Library.erase")(function* ({ item, version }: Li
       return yield* new LibraryItemMissing();
     }
 
+    yield* redirectArchives([item]);
     yield* sql`delete from library_items where id=${item}`;
   } else {
     if (!(yield* lockVersion(item, version)).trashed) {

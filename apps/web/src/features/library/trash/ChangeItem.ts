@@ -5,7 +5,7 @@ import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { LibraryTarget } from "@fleetfrog/protocol/library/libraryItem";
 
 import { describeFailure } from "../libraryFailure.ts";
-import { CountItems, ListItems, ReadItem, ReadNeighbours, ReadTrash } from "../libraryQueries.ts";
+import { invalidateItems } from "../libraryQueries.ts";
 
 export const ItemChange = Schema.Literals([
   "TrashFromLibrary",
@@ -66,15 +66,7 @@ export class ChangeItem extends Command.Service<ChangeItem>()("Library/change", 
                   ChangeOutcome.Refused({ message: describeFailure(error, doing[change]) }),
                 ),
               ),
-              Effect.tap(() =>
-                Effect.all([
-                  ReadItem.invalidate(),
-                  ReadNeighbours.invalidate(),
-                  ReadTrash.invalidate(),
-                  ListItems.invalidate(),
-                  CountItems.invalidate(),
-                ]),
-              ),
+              Effect.tap(() => invalidateItems),
             ),
     ),
   );

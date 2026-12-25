@@ -11,7 +11,9 @@ import {
   LibraryFileMissing,
   LibraryFileTooLarge,
   LibraryFull,
+  LibraryItemArchived,
   LibraryItemMissing,
+  LibraryReplacementRefused,
   LibraryUnavailable,
   type LibraryUploadError,
   LibraryVersionMissing,
@@ -87,7 +89,9 @@ const LibraryRefusal = Schema.Union([
   LibraryFileMissing,
   LibraryFileTooLarge,
   LibraryFull,
+  LibraryItemArchived,
   LibraryItemMissing,
+  LibraryReplacementRefused,
   LibraryUnavailable,
   LibraryVersionMissing,
   LibraryVersionOutOfDate,
@@ -148,6 +152,8 @@ const messages = {
   LibraryFileUnexpected: "That file wasn't listed when the save started. Start a new save.",
   LibraryFull:
     "The hub doesn't have enough free space. Tell the owner, because nothing else can be saved until there is.",
+  LibraryItemArchived:
+    "That item is already archived, with a different reason or replacement. Read it with library-read. To change them, restore it first.",
   LibraryItemMissing: "That item isn't in the Library, or this token can't see it.",
   LibraryUnavailable:
     "The hub can't reach the Library's files at the moment. Titles and details still work. Tell the owner if it continues.",
@@ -247,6 +253,24 @@ function describe(error: Exclude<ClientFailure, Unconfirmed>, spell: SpellArgume
       reason: reason._tag,
       latest,
       message: `Someone saved a newer version. Read version ${latest}, bring your change up to date, then save with that expected version and a new ID.`,
+    };
+  }
+
+  if (reason._tag === "LibraryItemMissing" && reason.archived) {
+    return {
+      reason: "LibraryItemArchived",
+      message:
+        "That item is archived, so it can't take a new version. Read it with library-read. Save to its replacement, or restore it first if it's still right.",
+    };
+  }
+
+  if (reason._tag === "LibraryReplacementRefused") {
+    return {
+      reason: reason._tag,
+      message:
+        reason.because === "Archived"
+          ? "The replacement is archived too. Read it with library-read and use the item that replaced it."
+          : "The replacement isn't in the Library. Check its item ID, and wait until its first version is saved.",
     };
   }
 
