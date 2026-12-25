@@ -91,6 +91,7 @@ import { editedFiles } from "./0091_editedFiles.ts";
 import { stepsWithReceipts } from "./0092_stepsWithReceipts.ts";
 import { recordedMessages } from "./0093_recordedMessages.ts";
 import { automation } from "./0094_automation.ts";
+import { emptyTrash } from "./0095_emptyTrash.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -186,4 +187,5 @@ export const migrations = {
   "0092_stepsWithReceipts": stepsWithReceipts,
   "0093_recordedMessages": recordedMessages,
   "0094_automation": automation,
+  "0095_emptyTrash": emptyTrash,
 };

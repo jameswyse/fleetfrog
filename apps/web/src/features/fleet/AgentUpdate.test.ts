@@ -46,7 +46,10 @@ test("a retry is promised only while the machine still allows updates", () => {
       },
     };
 
-    return describeAgentUpdate(failedOnce, { ...fleet, automation: { updateAgents: true } })?.state;
+    return describeAgentUpdate(failedOnce, {
+      ...fleet,
+      automation: { ...fleet.automation, updateAgents: true },
+    })?.state;
   };
 
   assert.equal(stateWhen(["git", "update"]), "retrying");

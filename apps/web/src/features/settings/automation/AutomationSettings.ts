@@ -1,22 +1,27 @@
 import { Effect, Schema, Semaphore } from "effect";
+import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
 import { currentFleet, fleetQuery, patchFleet } from "#/rpc/fleetQuery.ts";
 import { Hub, HubRequestError } from "#/rpc/Hub.ts";
+import { Now } from "#/ui/RelativeTime.ts";
 import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { Select } from "#/ui/Select.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
-import {
-  AutomationPatch,
-  AutomationSettings as Settings,
-} from "@fleetfrog/protocol/domain/automation";
+import { AutomationPatch, trashDays } from "@fleetfrog/protocol/domain/automation";
+import { Fleet } from "@fleetfrog/protocol/domain/fleet";
+
+import { confirmEmptyTrash } from "./confirmEmptyTrash.ts";
 
 const Message = UiSchema.TaggedEnum({
   Chose: { patch: AutomationPatch },
+  AskedToEmptyTrash: { days: Schema.Literals(trashDays) },
+  Cancelled: {},
   FinishedSaving: { state: SaveState },
 });
 
@@ -40,19 +45,29 @@ class SaveAutomation extends Command.Service<SaveAutomation>()("web/SaveAutomati
 
 export const Chores = Html.component({
   name: "Chores",
-  props: Schema.Struct({ settings: Settings }),
-  model: Schema.Struct({ state: SaveState }),
+  props: Schema.Struct({ fleet: Fleet }),
+  model: Schema.Struct({
+    confirming: Schema.NullOr(Schema.Literals(trashDays)),
+    state: SaveState,
+  }),
   message: Message,
+  queries: { now: { query: Now, args: () => ({}) } },
 })
   .make({
-    init: () => ({ state: SaveState.Idle() }),
+    init: () => ({ confirming: null, state: SaveState.Idle() }),
     update: {
       Chose: ($, { patch }) =>
-        $.run(SaveAutomation.make({ patch }).pipe(finishSaving(Message.FinishedSaving))),
-      FinishedSaving: ($, { state }) => $.set({ state }),
+        $.evolve({ confirming: null }).run(
+          SaveAutomation.make({ patch }).pipe(finishSaving(Message.FinishedSaving)),
+        ),
+      AskedToEmptyTrash: ($, { days }) => $.evolve({ confirming: days }),
+      Cancelled: ($) => $.evolve({ confirming: null }),
+      FinishedSaving: ($, { state }) => $.evolve({ state }),
     },
-    view: (h, { state }) => {
-      const { updateAgents } = h.props.settings;
+    view: (h, { confirming, state }) => {
+      const { automation, machines } = h.props.fleet;
+      const { updateAgents, emptyTrashDays } = automation;
+      const now = AsyncResult.isSuccess(h.queries.now) ? h.queries.now.value : null;
 
       return SettingsSection(h, {
         title: "What FleetFrog does by itself",
@@ -71,11 +86,47 @@ export const Chores = Html.component({
               onToggle: (next) => Message.Chose({ patch: { updateAgents: next } }),
             }),
           }),
+          SettingsRow(h, {
+            title: "Empty the repos trash",
+            description:
+              "Permanently deletes old checkouts from the trash on each machine that allows it. Branches and stashes you deleted on their own stay.",
+            htmlFor: "empty-trash",
+            control: Select(h, {
+              element: h.select
+                .attrs({ id: "empty-trash", "aria-describedby": "empty-trash-description" })
+                .value(String(confirming ?? emptyTrashDays ?? ""))
+                .on("change", ({ value }) => {
+                  const days = trashDays.find((choice) => String(choice) === value);
+
+                  return days === undefined
+                    ? Message.Chose({ patch: { emptyTrashDays: null } })
+                    : Message.AskedToEmptyTrash({ days });
+                }),
+              children: [
+                h.option.key("never").attr("value", "").children("Never"),
+                ...trashDays.map((days) =>
+                  h.option
+                    .key(String(days))
+                    .attr("value", String(days))
+                    .children(`After ${days} days`),
+                ),
+              ],
+            }),
+          }),
+          confirming !== null &&
+            now !== null &&
+            confirmEmptyTrash(h, {
+              machines,
+              days: confirming,
+              now,
+              onClose: Message.Cancelled(),
+              onConfirm: Message.Chose({ patch: { emptyTrashDays: confirming } }),
+            }),
         ],
       });
     },
   })
-  .pipe(Component.provide(SaveAutomation.layer));
+  .pipe(Component.provide([SaveAutomation.layer, Now.layer]));
 
 export const AutomationSettings = Html.component({
   name: "AutomationSettings",
@@ -94,7 +145,7 @@ export const AutomationSettings = Html.component({
       content: [
         fleet === null
           ? waitingForHub(h, h.queries.fleet, "settings")
-          : Chores(h, { key: "chores", props: { settings: fleet.automation } }),
+          : Chores(h, { key: "chores", props: { fleet } }),
       ],
     });
   },

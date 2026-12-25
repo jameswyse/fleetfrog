@@ -14,6 +14,7 @@ export function DialogFrame<M, R>(
     onClose: M | undefined;
     closesOnPressOutside: boolean;
     returnFocus?: boolean | undefined;
+    describedBy?: string | undefined;
     className: string;
     content: (parts: Parts<M>) => View.Children<M, R>;
   },
@@ -72,7 +73,9 @@ export function DialogFrame<M, R>(
                 .children(
                   p
                     .popup(
-                      part.class("border-line bg-surface text-ink shadow-2xl " + options.className),
+                      part
+                        .attr("aria-describedby", options.describedBy)
+                        .class("border-line bg-surface text-ink shadow-2xl " + options.className),
                     )
                     .children(options.content(p)),
                 ),
