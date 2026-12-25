@@ -2225,6 +2225,7 @@ async fn kimi_code_reads_messages_from_its_older_versions_and_keeps_repeated_cal
     };
     let rows = [
         format!("{header}\n"),
+        message(json!({"role":"system","content":[{"type":"text","text":"invented-marker-1"}]})),
         message(
             json!({"role":"user","content":[{"type":"text","text":"Weigh this"},
             {"type":"image_url","imageUrl":{"url":"data:invented-marker-1"}}]}),
