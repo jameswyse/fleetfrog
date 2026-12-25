@@ -4,7 +4,7 @@ import { Command, Component, Mount, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { LiveFleet } from "#/rpc/Hub.ts";
+import { repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { ClosePanel, closePanel } from "#/ui/closePanel.ts";
@@ -128,7 +128,7 @@ export const RepositoriesPage = Html.component({
   }),
   message: Message,
   queries: {
-    hub: { query: LiveFleet, args: () => ({}) },
+    hub: repositoryQuery,
     session: { query: CurrentSession, args: () => ({}) },
     layout: { query: CurrentLayout, args: () => ({}) },
   },

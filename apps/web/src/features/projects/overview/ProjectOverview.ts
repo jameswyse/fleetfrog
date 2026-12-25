@@ -4,7 +4,7 @@ import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
+import { currentFleet, repositoryQuery } from "#/rpc/fleetQuery.ts";
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
@@ -106,7 +106,7 @@ export const ProjectOverview = Html.component({
         project: ProjectId.make(project.projectId),
       }),
     },
-    fleet: fleetQuery,
+    fleet: repositoryQuery,
   },
 })
   .make({

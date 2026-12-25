@@ -12,6 +12,7 @@ import {
 import { LibraryFolder, LibraryListing } from "@fleetfrog/protocol/library/libraryItem";
 import {
   Project,
+  ProjectLink,
   ProjectProblem,
   ProjectRecord,
   ProjectSnapshot,
@@ -34,13 +35,17 @@ const known = {
   moreProblems: Count,
 };
 
-export const ProjectAnswer = Schema.Struct({ ...Project.fields, ...known });
+const links = Schema.Array(
+  Schema.Struct({ ...ProjectLink.fields, worktrees: Schema.optionalKey(Count) }),
+);
+
+export const ProjectAnswer = Schema.Struct({ ...Project.fields, links, ...known });
 
 export const LocateAnswer = Schema.Struct({
   matches: Schema.Array(
     Schema.Struct({
       ...Struct.pick(Project.fields, ["projectId", "name"]),
-      links: Schema.optionalKey(Project.fields.links),
+      links: Schema.optionalKey(links),
       references: Schema.optionalKey(Project.fields.references),
       ...Struct.map(known, Schema.optionalKey),
     }),
