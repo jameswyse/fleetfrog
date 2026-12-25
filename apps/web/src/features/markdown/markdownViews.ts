@@ -5,12 +5,11 @@ import { Icon } from "#/ui/Icon.ts";
 
 import { codeBlock } from "../code/codeBlock.ts";
 import { hasMatch, matchesOf } from "../sessions/highlighted.ts";
+import { isWebAddress } from "./webAddress.ts";
 
 import type { Html, Markdown } from "effect/ui/html";
 
 import type { Highlighter } from "../sessions/highlighted.ts";
-
-const isWebAddress = (url: string) => /^https?:\/\//i.test(url);
 
 export const inlineCodeClass = "rounded-sm bg-fill-hover px-1 py-0.5 font-mono text-[0.875em]";
 
@@ -36,7 +35,10 @@ export function markdownViews<M>(highlighter: Highlighter) {
     InlineCode: (h, { value }) =>
       h.code.attr("dir", "ltr").class(inlineCodeClass).children(highlight(h, value)),
     Link: (h, { url, content: [words] }, content) => {
-      const isBare = words?._tag === "Text" && words.value === url;
+      const isBare =
+        (words?._tag === "Text" && words.value === url) ||
+        (words?._tag === "Image" && words.url === url);
+
       const matchesAddress = !isBare && hasMatch(url, phrase);
 
       return isWebAddress(url)

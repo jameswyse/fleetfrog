@@ -9,7 +9,10 @@ import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 import { addressUnder } from "@fleetfrog/protocol/library/libraryItem";
 import { ShownFile } from "@fleetfrog/protocol/library/shownItem";
 
+import { DocumentHeading } from "../../markdown/documentHeadings.ts";
+import { linkScroller } from "../../markdown/followLinks.ts";
 import { kinds } from "../libraryTypes.ts";
+import { MarkdownPreview } from "./markdown/MarkdownPreview.ts";
 import { MediaPreview } from "./MediaPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
 import { type PreviewKind, previewKind } from "./previewKind.ts";
@@ -31,6 +34,7 @@ const Message = UiSchema.TaggedEnum({
   Failed: {},
   Retried: {},
   Measured: { height: Schema.Finite },
+  ReadHeadings: { source: Schema.String, headings: Schema.Array(DocumentHeading) },
 });
 
 const readingKinds = new Set<PreviewKind>(["markdown", "text", "pdf"]);
@@ -61,6 +65,7 @@ export const FileView = Html.component({
     Failed: ($, failed) => $.emit(failed),
     Retried: ($, retried) => $.emit(retried),
     Measured: ($, measured) => $.emit(measured),
+    ReadHeadings: ($, read) => $.emit(read),
   },
   view: (h) => {
     const { folder, title, kind, file, showsSource, files, place, pageScrolls, wantsPicture } =
@@ -154,12 +159,22 @@ export const FileView = Html.component({
             },
           });
         case "markdown":
+          return MarkdownPreview(h, {
+            key: source,
+            props: { folder, path: file.path, size: file.size, files, place },
+            onEmit: {
+              Read: ({ headings }) => Message.ReadHeadings({ source, headings }),
+              OpenedFile: ({ path }) => Message.ChoseFile({ path }),
+              Failed: () => Message.Failed(),
+              Retried: () => Message.Retried(),
+              Measured: ({ height }) => Message.Measured({ height }),
+            },
+          });
         case "text":
           return TextPreview(h, {
             key: source,
-            props: { folder, path: file.path, size: file.size, format: type, files, place },
+            props: { folder, path: file.path, size: file.size, place },
             onEmit: {
-              OpenedFile: ({ path }) => Message.ChoseFile({ path }),
               Failed: () => Message.Failed(),
               Retried: () => Message.Retried(),
               Measured: ({ height }) => Message.Measured({ height }),
@@ -175,9 +190,9 @@ export const FileView = Html.component({
     };
 
     return h.div
-      .attrs({ tabindex: "0", role: "region", "aria-label": file.path })
+      .attrs({ tabindex: "0", role: "region", "aria-label": file.path, [linkScroller]: "" })
       .class(
-        "min-h-0 flex-1 overflow-auto bg-canvas focus-visible:-outline-offset-2 " +
+        "relative min-h-0 flex-1 overflow-auto bg-canvas focus-visible:-outline-offset-2 " +
           (pageScrolls ? "" : "overscroll-contain"),
       )
       .children(
