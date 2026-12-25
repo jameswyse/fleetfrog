@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::{Reading, account_key, decode};
 use crate::history::sources::ToolHome;
+use crate::process::Cancel;
 use crate::protocol::{HistoryTool, LimitWindow};
 use crate::t3_code;
 use crate::time::Utc;
@@ -100,8 +101,8 @@ pub fn home() -> Option<ToolHome> {
         .then(|| ToolHome::usual(HistoryTool::Antigravity))
 }
 
-pub async fn read() -> io::Result<Option<Reading>> {
-    let reply = t3_code::read_limits().await?;
+pub async fn read(stop: &Cancel) -> io::Result<Option<Reading>> {
+    let reply = t3_code::read_limits(stop).await?;
 
     read_reply(serde_json::from_slice(&reply).unwrap_or_default())
 }

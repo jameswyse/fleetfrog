@@ -39,11 +39,6 @@ const PATIENCE: Patience = Patience {
     exit: Duration::from_secs(5),
 };
 
-const LIMITS_PATIENCE: Patience = Patience {
-    answer: Duration::from_secs(20),
-    ..PATIENCE
-};
-
 #[derive(Deserialize)]
 struct Shown {
     thread: ShownThread,
@@ -155,15 +150,9 @@ async fn run(
     Err(stopped.into())
 }
 
-pub async fn read_limits() -> io::Result<Vec<u8>> {
+pub async fn read_limits(stop: &Cancel) -> io::Result<Vec<u8>> {
     let launcher = find_installed("t3").ok_or(io::ErrorKind::NotFound)?;
-    let finished = run(
-        &launcher,
-        &["usage", "limits"],
-        LIMITS_PATIENCE,
-        &Cancel::new(),
-    )
-    .await?;
+    let finished = run(&launcher, &["usage", "limits"], PATIENCE, stop).await?;
 
     if !finished.status.success() {
         return Err(io::Error::other("T3 Code could not report its limits"));
@@ -241,7 +230,6 @@ async fn send(
 
 async fn follow(
     client: &HubClient,
-    home: &Path,
     collected_tools: &watch::Receiver<Vec<HistoryTool>>,
     stop: &Cancel,
 ) {
@@ -256,7 +244,7 @@ async fn follow(
         if Instant::now() >= look_again_at {
             let last = installed.take().map(|(_, version)| version);
 
-            installed = match find_program("t3", std::env::var_os("PATH").as_deref(), home) {
+            installed = match find_installed("t3") {
                 Some(launcher) => read_version(&launcher, last, PATIENCE, stop)
                     .await
                     .map(|version| (launcher, version)),
@@ -343,7 +331,6 @@ async fn pause(until: Instant, stop: &Cancel) {
 
 pub async fn report(
     client: Arc<HubClient>,
-    home: PathBuf,
     mut reads_threads: watch::Receiver<bool>,
     collected_tools: watch::Receiver<Vec<HistoryTool>>,
     stop: Cancel,
@@ -355,7 +342,7 @@ pub async fn report(
         },
     }
 
-    follow(&client, &home, &collected_tools, &stop).await;
+    follow(&client, &collected_tools, &stop).await;
 }
 
 #[cfg(test)]

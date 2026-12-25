@@ -4458,6 +4458,30 @@ async fn antigravity_limits_come_from_t3_code_with_the_time_it_checked_them() {
 }
 
 #[tokio::test]
+async fn stopping_the_agent_lets_t3_code_sign_out_of_a_limits_read() {
+    let mut world = world_with_antigravity(&[
+        (
+            "t3",
+            "#!/bin/sh\ntrap 'touch \"$HOME/signed-out\"; exit 143' TERM\ntouch \"$HOME/started\"\nwhile :; do sleep 0.02; done\n",
+        ),
+        ("agy", "#!/bin/sh\n"),
+    ])
+    .await;
+    let started = world.path("started");
+
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !started.exists() {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("t3 starts");
+    world.stop_as_a_service_does().await;
+
+    assert!(world.path("signed-out").exists());
+}
+
+#[tokio::test]
 async fn antigravity_has_no_limits_to_report_unless_t3_code_and_agy_are_both_installed() {
     for programs in [
         [("t3", "#!/bin/sh\ntouch \"$HOME/ran\"\n")],

@@ -695,6 +695,36 @@ test(
 );
 
 test(
+  "an account isn't marked as failed once another computer has answered, however old its answer is",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { first, second, report, at, check } = yield* refreshingMachines;
+      const antigravity = { tool: "antigravity", home: "/pond/.gemini/antigravity-cli" } as const;
+      const checkedAt = yield* DateTime.now;
+
+      const answer = HomeLimits.cases.Read.make({
+        ...read("shared", 40),
+        ...antigravity,
+        checkedAt,
+      });
+
+      yield* report(first, [answer]);
+      yield* at(20);
+      yield* report(first, [HomeLimits.cases.Failed.make(antigravity)]);
+      assert.equal(yield* check(), "failed");
+
+      yield* at(30);
+      yield* report(second, [answer]);
+      assert.equal(yield* check(), "ready");
+
+      yield* at(40);
+      yield* report(second, [HomeLimits.cases.Failed.make(antigravity)]);
+      assert.equal(yield* check(), "failed");
+    }),
+  ),
+);
+
+test(
   "a refresh never reads an agent whose collection is turned off",
   liveEffect(() =>
     Effect.gen(function* () {

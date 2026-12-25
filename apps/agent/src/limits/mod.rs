@@ -17,6 +17,7 @@ use crate::history::sources::{ToolHome, homes_used_since};
 use crate::history::{in_background, permitted_tools};
 use crate::hub::rpc::HubClient;
 use crate::log;
+use crate::process::Cancel;
 use crate::protocol::{
     AgentRequest, HistoryTool, HomeLimits, LimitCredits, LimitReset, LimitSpending, LimitWindow,
     LimitsTurn,
@@ -73,7 +74,7 @@ fn decode<T: DeserializeOwned>(reply: Value) -> io::Result<T> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "The reply had an unknown shape"))
 }
 
-async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
+async fn ask_program(home: &ToolHome) -> io::Result<Option<Reading>> {
     let path = home.path.as_path();
     let selected = |variable| Home {
         variable,
@@ -90,36 +91,55 @@ async fn read(home: &ToolHome) -> io::Result<Option<Reading>> {
                 })
                 .await
             }
-            (HistoryTool::Antigravity, _) => antigravity::read().await,
             (HistoryTool::ClaudeCode | HistoryTool::Codex, None)
             | (
                 HistoryTool::Deepseek
                 | HistoryTool::Pi
                 | HistoryTool::Opencode
                 | HistoryTool::KimiCode
+                | HistoryTool::Antigravity
                 | HistoryTool::Zcode,
                 _,
             ) => Ok(None),
         }
     };
 
-    match tokio::time::timeout(READ_DEADLINE, reading).await {
-        Ok(Err(error)) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Ok(result) => result,
-        Err(_) => Err(io::ErrorKind::TimedOut.into()),
-    }
+    tokio::time::timeout(READ_DEADLINE, reading)
+        .await
+        .unwrap_or_else(|_| Err(io::ErrorKind::TimedOut.into()))
 }
 
-async fn check(home: &ToolHome, FailingHomes(failing): &FailingHomes) -> HomeLimits {
+async fn read(home: &ToolHome, stop: &Cancel) -> Option<io::Result<Option<Reading>>> {
+    let result = if home.tool == HistoryTool::Antigravity {
+        antigravity::read(stop).await
+    } else {
+        stop.unless_cancelled(ask_program(home)).await?
+    };
+
+    if stop.is_cancelled() {
+        return None;
+    }
+
+    Some(match result {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        result => result,
+    })
+}
+
+async fn check(
+    home: &ToolHome,
+    FailingHomes(failing): &FailingHomes,
+    stop: &Cancel,
+) -> Option<HomeLimits> {
     let tool = home.tool;
     let path = home.path.to_string_lossy().into_owned();
-    let result = read(home).await;
+    let result = read(home, stop).await?;
 
     if result.is_ok() {
         failing.lock().unwrap().remove(home);
     }
 
-    match result {
+    Some(match result {
         Ok(Some(Reading {
             account,
             plan,
@@ -146,7 +166,7 @@ async fn check(home: &ToolHome, FailingHomes(failing): &FailingHomes) -> HomeLim
             }
             HomeLimits::Failed { tool, home: path }
         }
-    }
+    })
 }
 
 fn unchanged(home: &ToolHome) -> HomeLimits {
@@ -195,10 +215,14 @@ pub async fn report(
     mut configured: watch::Receiver<Vec<HistoryTool>>,
     refresh: Arc<Notify>,
     failing: FailingHomes,
+    stop: Cancel,
 ) {
     let mut checked: Option<(ToolHome, HomeLimits)> = None;
 
-    if configured.changed().await.is_err() {
+    if !matches!(
+        stop.unless_cancelled(configured.changed()).await,
+        Some(Ok(()))
+    ) {
         return;
     }
 
@@ -217,11 +241,16 @@ pub async fn report(
 
         checked = None;
 
-        let wait = match send(&client, entries).await {
+        let Some(turn) = stop.unless_cancelled(send(&client, entries)).await else {
+            return;
+        };
+        let wait = match turn {
             Ok(LimitsTurn::Read { home }) => {
                 if let Some(home) = homes.into_iter().nth(home) {
                     if permitted_tools(&configured).contains(&home.tool) {
-                        let limits = check(&home, &failing).await;
+                        let Some(limits) = check(&home, &failing, &stop).await else {
+                            return;
+                        };
 
                         checked = Some((home, limits));
                     }
@@ -239,6 +268,7 @@ pub async fn report(
         };
 
         tokio::select! {
+            () = stop.cancelled() => return,
             () = tokio::time::sleep(wait) => {}
             () = refresh.notified() => {}
             changed = configured.changed() => if changed.is_err() { return },

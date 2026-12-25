@@ -296,6 +296,8 @@ function refreshable(homes: AccountHomes, online: OnlineMachines) {
   return homes.filter(({ machine }) => online.get(machine)?.capabilities.refreshesLimits === true);
 }
 
+const wentUnanswered = ({ failures, pending }: HeldLimits) => failures > 0 || pending !== undefined;
+
 function checkOf(homes: AccountHomes, online: OnlineMachines, now: DateTime.Utc): LimitsCheck {
   const reachable = homes.filter(({ machine }) => online.has(machine));
 
@@ -311,13 +313,14 @@ function checkOf(homes: AccountHomes, online: OnlineMachines, now: DateTime.Utc)
     return "agent-outdated";
   }
 
-  const { readAt } = Array.max(homes, newestReading).reading;
+  const attempts = homes.map(({ held }) => held);
+  const answered = attempts.filter((held) => !wentUnanswered(held));
 
-  const failed = homes.some(
-    ({ held }) =>
-      (held.failures > 0 || held.pending !== undefined) &&
-      DateTime.isGreaterThan(lastTried(held), readAt),
-  );
+  const failed = attempts
+    .filter(wentUnanswered)
+    .some((held) =>
+      answered.every(({ triedAt }) => DateTime.isGreaterThan(lastTried(held), triedAt)),
+    );
 
   return failed ? "failed" : "ready";
 }

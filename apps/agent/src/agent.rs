@@ -152,7 +152,7 @@ struct Session {
     limits_refresh: Arc<Notify>,
     live_usage_seconds: watch::Sender<Option<u64>>,
     reads_t3_threads: watch::Sender<bool>,
-    t3_code: Mutex<Option<JoinHandle<()>>>,
+    t3_code: Mutex<Vec<JoinHandle<()>>>,
     t3_code_stop: crate::process::Cancel,
     /// Where an update the hub asked for was installed, once it has been. The session then ends.
     installed: watch::Sender<Option<PathBuf>>,
@@ -459,7 +459,7 @@ impl Session {
                 )
                 .await
             };
-            let measured = unless_stopped(&stop, measure).await.flatten();
+            let measured = stop.unless_cancelled(measure).await.flatten();
             let Some(result) = measured else {
                 return;
             };
@@ -528,9 +528,9 @@ impl Session {
 
         self.t3_code_stop.cancel();
 
-        let t3_code = self.t3_code.lock().unwrap().take();
+        let t3_code = std::mem::take(&mut *self.t3_code.lock().unwrap());
 
-        if let Some(reading) = t3_code {
+        for reading in t3_code {
             let _ = reading.await;
         }
 
@@ -555,15 +555,6 @@ impl Session {
     }
 }
 
-/// Waits for `future` unless the owner stops the agent first.
-async fn unless_stopped<T>(stopping: &Cancel, future: impl Future<Output = T>) -> Option<T> {
-    tokio::select! {
-        biased;
-        () = stopping.cancelled() => None,
-        value = future => Some(value),
-    }
-}
-
 /// One connection to the hub: follows its commands until the connection ends.
 async fn run_session(
     config: &AgentConfig,
@@ -573,14 +564,15 @@ async fn run_session(
     failing_limits: &FailingHomes,
     collected: &Arc<tokio::sync::Mutex<Progress>>,
 ) -> SessionEnd {
-    let client = match unless_stopped(stopping, HubClient::connect(config)).await {
+    let client = match stopping.unless_cancelled(HubClient::connect(config)).await {
         None => return SessionEnd::Closed,
         Some(Ok(client)) => Arc::new(client),
         Some(Err(error)) => return SessionEnd::Disconnected(error),
     };
 
     log::info("Connected to hub");
-    if unless_stopped(stopping, reports.replay(&client))
+    if stopping
+        .unless_cancelled(reports.replay(&client))
         .await
         .is_none()
     {
@@ -588,7 +580,7 @@ async fn run_session(
         return SessionEnd::Closed;
     }
 
-    let Some(info) = unless_stopped(stopping, read_machine_info()).await else {
+    let Some(info) = stopping.unless_cancelled(read_machine_info()).await else {
         client.close().await;
         return SessionEnd::Closed;
     };
@@ -630,7 +622,7 @@ async fn run_session(
         limits_refresh: Arc::default(),
         live_usage_seconds: watch::channel(None).0,
         reads_t3_threads: watch::channel(false).0,
-        t3_code: Mutex::new(None),
+        t3_code: Mutex::new(Vec::new()),
         t3_code_stop: crate::process::Cancel::new(),
         installed: watch::channel(None).0,
     });
@@ -645,24 +637,26 @@ async fn run_session(
         session.collected_tools.subscribe(),
         session.dashboard_visible.subscribe(),
     )));
-    session.track(tokio::spawn(limits::report(
-        client.clone(),
-        session.limit_tools.subscribe(),
-        session.limits_refresh.clone(),
-        failing_limits.clone(),
-    )));
     session.track(tokio::spawn(live_usage::report(
         client.clone(),
         session.live_usage_seconds.subscribe(),
     )));
 
-    *session.t3_code.lock().unwrap() = Some(tokio::spawn(t3_code::report(
-        client.clone(),
-        session.home.clone().into(),
-        session.reads_t3_threads.subscribe(),
-        session.collected_tools.subscribe(),
-        session.t3_code_stop.clone(),
-    )));
+    session.t3_code.lock().unwrap().extend([
+        tokio::spawn(t3_code::report(
+            client.clone(),
+            session.reads_t3_threads.subscribe(),
+            session.collected_tools.subscribe(),
+            session.t3_code_stop.clone(),
+        )),
+        tokio::spawn(limits::report(
+            client.clone(),
+            session.limit_tools.subscribe(),
+            session.limits_refresh.clone(),
+            failing_limits.clone(),
+            session.t3_code_stop.clone(),
+        )),
+    ]);
 
     let usage = {
         let client = client.clone();
