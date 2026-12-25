@@ -25,6 +25,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/rpc": { target: hubUrl, ws: true },
+      "/service-worker.js": { target: hubUrl },
       "/client": { target: hubUrl },
       "/mcp": { target: hubUrl },
       "/.well-known": { target: hubUrl },

@@ -89,6 +89,19 @@ export function saveCopy(preferences: Preferences) {
   writeItem(libraryScriptsKey, libraryScripts ? "on" : null);
 }
 
+function colorStatusBar(colorScheme: Preferences["colorScheme"]) {
+  for (const meta of document.querySelectorAll<HTMLMetaElement>('meta[name="theme-color"]')) {
+    const { scheme } = meta.dataset;
+
+    meta.media =
+      colorScheme === "system"
+        ? `(prefers-color-scheme: ${scheme})`
+        : scheme === colorScheme
+          ? "all"
+          : "not all";
+  }
+}
+
 export function apply({ colorScheme, blurPersonal }: Preferences) {
   const root = document.documentElement;
 
@@ -98,6 +111,7 @@ export function apply({ colorScheme, blurPersonal }: Preferences) {
     root.dataset.colorScheme = colorScheme;
   }
 
+  colorStatusBar(colorScheme);
   root.toggleAttribute("data-blur-personal", blurPersonal);
 }
 

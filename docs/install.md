@@ -50,6 +50,7 @@ The agent also sends the hub that computer's coding agent sessions, unless you t
 - [Set up HTTPS](hosting.md#serve-it-over-https). Most coding agents need it to connect, and it stops others on the network from reading what you do.
 - [Connect your coding agents](mcp.md) so they can use your projects, sessions and Library.
 - [Set up backups](backups.md).
+- Once HTTPS works, open FleetFrog on your phone and add it to your home screen, from Safari's **Share** menu or Chrome's menu.
 
 ## Update
 

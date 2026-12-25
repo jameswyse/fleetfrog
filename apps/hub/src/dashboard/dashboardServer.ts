@@ -24,6 +24,7 @@ import { MachineImageRoute } from "../machines/machineImageRoute.ts";
 import { httpStorage } from "../persistence/storageFailure.ts";
 import { dashboardFiles } from "./dashboardFiles.ts";
 import { DashboardHandlers } from "./dashboardHandlers.ts";
+import { ServiceWorkerRoute } from "./serviceWorker.ts";
 
 const dashboardProtocol = Layer.effect(RpcServer.Protocol)(
   Effect.gen(function* () {
@@ -84,6 +85,7 @@ export const DashboardServer = Layer.unwrap(
       AuthRoutes,
       HealthRoute,
       MachineImageRoute,
+      ServiceWorkerRoute,
       ClientServer,
       CompressedResponses,
       securityHeaders({ scriptHashes }),
