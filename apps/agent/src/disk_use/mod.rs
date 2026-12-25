@@ -9,7 +9,7 @@ use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
-use crate::disks::{DiskReader, HomeDisk};
+use crate::disks::{HomeDisk, read_disks};
 use crate::git::CheckoutLocation;
 use crate::process::Cancel;
 use crate::protocol::{
@@ -262,12 +262,7 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
             message: message.into(),
         })
     };
-    let Some(space) = DiskReader::default()
-        .read()
-        .await
-        .into_iter()
-        .find(|disk| disk.holds_home)
-    else {
+    let Some(space) = read_disks().await.into_iter().find(|disk| disk.holds_home) else {
         return failed("The agent couldn't read this disk's size.");
     };
     let disk = HomeDisk::read(&folders.home);

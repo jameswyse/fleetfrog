@@ -37,7 +37,10 @@ const emptyDatabase = Effect.gen(function* () {
   const name = "hub_" + randomUUID().replaceAll("-", "");
 
   yield* Effect.acquireRelease(admin`create database ${admin(name)}`, () =>
-    admin`drop database ${admin(name)} with (force)`.pipe(Effect.orDie),
+    admin`drop database ${admin(name)} with (force)`.pipe(
+      Effect.retry({ schedule: Schedule.spaced("100 millis"), times: 50 }),
+      Effect.orDie,
+    ),
   );
 
   url.pathname = name;

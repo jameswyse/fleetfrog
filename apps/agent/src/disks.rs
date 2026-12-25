@@ -1,17 +1,16 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
-use std::sync::{Arc, Mutex};
-use std::time::Duration;
 
 use futures_util::future::join_all;
 
 use crate::paths;
-use crate::process::run_tool;
 use crate::protocol::Disk;
+use crate::silent_drives::ask;
+#[cfg(target_os = "macos")]
+use crate::startup_volume::read_startup_volume;
 
-const ANSWER_LIMIT: Duration = Duration::from_secs(10);
 const ZFS_POOLS: &str = "/proc/spl/kstat/zfs";
 const SYSTEM_TOOLS: &str = "/usr/local/sbin:/usr/sbin:/sbin";
 
@@ -193,7 +192,7 @@ fn parse_pools(output: &str) -> Vec<Pool> {
             Some(Pool {
                 name,
                 space: Space {
-                    total_bytes: used + free_bytes,
+                    total_bytes: used.saturating_add(free_bytes),
                     free_bytes,
                 },
             })
@@ -298,167 +297,115 @@ fn disk(name: String, space: Space, holds_home: bool) -> Disk {
     }
 }
 
-const STARTUP_VOLUME_SCRIPT: &str = "ObjC.import(\"Foundation\");
-function run(argv) {
-  const url = $.NSURL.fileURLWithPath(argv[0]);
-  const read = (key) => {
-    const value = Ref();
-    url.getResourceValueForKeyError(value, key, null);
-    return ObjC.unwrap(value[0]);
-  };
-  return read($.NSURLVolumeAvailableCapacityForImportantUsageKey) + \"\\n\" + read($.NSURLVolumeNameKey);
-}";
-
 #[derive(Debug, Default, PartialEq, Eq)]
-struct StartupVolume {
-    name: Option<String>,
-    capacity_after_purging: Option<u64>,
+pub struct StartupVolume {
+    pub name: Option<String>,
+    pub capacity_after_purging: Option<u64>,
 }
 
-fn parse_startup_volume(output: &str) -> StartupVolume {
-    let mut lines = output.lines();
+#[cfg(not(target_os = "macos"))]
+fn read_startup_volume(_home: &str) -> StartupVolume {
+    StartupVolume::default()
+}
 
-    StartupVolume {
-        capacity_after_purging: lines.next().and_then(|capacity| capacity.parse().ok()),
-        name: lines
-            .next()
-            .filter(|name| !matches!(*name, "" | "undefined"))
-            .map(str::to_string),
+async fn ask_space(source: &str, folder: &str) -> Option<Space> {
+    let folder = folder.to_string();
+
+    ask(source, move || space_at(&folder)).await.ok()?
+}
+
+async fn read_filesystems(filesystems: Vec<Filesystem>, home: Option<&str>) -> Vec<Disk> {
+    join_all(filesystems.into_iter().map(async |filesystem| {
+        let space = ask_space(&filesystem.id, &filesystem.point).await?;
+        let holds_home = home == Some(&filesystem.id);
+
+        Some(disk(filesystem.name, space, holds_home))
+    }))
+    .await
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
+async fn read_linux_disks() -> Vec<Disk> {
+    let mounts = read_mounts();
+    let home = std::fs::canonicalize(paths::home())
+        .map(|home| home.to_string_lossy().into_owned())
+        .unwrap_or_else(|_| paths::home());
+    let home_mount = mount_holding(&mounts, &home);
+    let home_on_zfs = home_mount.is_some_and(Mount::is_zfs);
+    let filesystems = local_filesystems(&mounts);
+    let no_filesystems = filesystems.is_empty();
+
+    let (mut disks, pools) = tokio::join!(
+        read_filesystems(filesystems, home_mount.map(Mount::filesystem)),
+        async {
+            if has_pools() {
+                ask("zfs", list_pools).await.ok().flatten()
+            } else {
+                None
+            }
+        }
+    );
+
+    match pools {
+        Some(output) => disks.extend(
+            parse_pools(&output)
+                .into_iter()
+                .filter(|pool| !only_boots(&pool.name, &mounts))
+                .map(|pool| {
+                    let holds_home =
+                        home_on_zfs && home_mount.is_some_and(|mount| mount.pool() == pool.name);
+
+                    disk(pool.name, pool.space, holds_home)
+                }),
+        ),
+        None if home_on_zfs || no_filesystems => {
+            let name = home_mount.map_or(home.clone(), |mount| mount.point.clone());
+
+            disks.extend(
+                ask_space("home", &home)
+                    .await
+                    .map(|space| disk(name, space, true)),
+            );
+        }
+        None => {}
     }
+
+    disks.sort_by(|a, b| (!a.holds_home, &a.name).cmp(&(!b.holds_home, &b.name)));
+    disks
 }
 
 async fn read_startup_disk() -> Vec<Disk> {
     let home = paths::home();
-    let Some(space) = space_at(&home) else {
-        return Vec::new();
-    };
-    let volume = run_tool(
-        "osascript",
-        &home,
-        &["-l", "JavaScript", "-e", STARTUP_VOLUME_SCRIPT, &home],
-    )
-    .await
-    .map(|output| parse_startup_volume(&output))
-    .unwrap_or_default();
+    let volume_folder = home.clone();
+    let (space, volume) = tokio::join!(
+        ask_space("startup disk", &home),
+        ask("startup volume", move || read_startup_volume(
+            &volume_folder
+        )),
+    );
+    let volume = volume.unwrap_or_default();
 
-    vec![Disk {
-        name: volume.name.unwrap_or_else(|| "Startup disk".into()),
-        holds_home: true,
-        total_bytes: space.total_bytes,
-        free_bytes: space.free_bytes,
-        purgeable_bytes: volume
-            .capacity_after_purging
-            .map_or(0, |available| available.saturating_sub(space.free_bytes)),
-    }]
-}
-
-#[derive(Clone, Default)]
-pub struct DiskReader {
-    unanswered: Arc<Mutex<HashSet<String>>>,
-}
-
-impl DiskReader {
-    async fn ask<Answer: Send + 'static>(
-        &self,
-        source: &str,
-        read: impl FnOnce() -> Answer + Send + 'static,
-    ) -> Option<Answer> {
-        if !self.unanswered.lock().unwrap().insert(source.to_string()) {
-            return None;
-        }
-
-        let (sender, answer) = tokio::sync::oneshot::channel();
-        let unanswered = self.unanswered.clone();
-        let source = source.to_string();
-
-        std::thread::spawn(move || {
-            let answer = read();
-
-            unanswered.lock().unwrap().remove(&source);
-            let _ = sender.send(answer);
-        });
-
-        tokio::time::timeout(ANSWER_LIMIT, answer).await.ok()?.ok()
-    }
-
-    async fn ask_space(&self, source: &str, folder: &str) -> Option<Space> {
-        let folder = folder.to_string();
-
-        self.ask(source, move || space_at(&folder)).await?
-    }
-
-    async fn read_filesystems(
-        &self,
-        filesystems: Vec<Filesystem>,
-        home: Option<&str>,
-    ) -> Vec<Disk> {
-        join_all(filesystems.into_iter().map(async |filesystem| {
-            let space = self.ask_space(&filesystem.id, &filesystem.point).await?;
-            let holds_home = home == Some(&filesystem.id);
-
-            Some(disk(filesystem.name, space, holds_home))
-        }))
-        .await
+    space
+        .map(|space| Disk {
+            name: volume.name.unwrap_or_else(|| "Startup disk".into()),
+            holds_home: true,
+            total_bytes: space.total_bytes,
+            free_bytes: space.free_bytes,
+            purgeable_bytes: volume
+                .capacity_after_purging
+                .map_or(0, |available| available.saturating_sub(space.free_bytes)),
+        })
         .into_iter()
-        .flatten()
         .collect()
-    }
+}
 
-    async fn read_linux_disks(&self) -> Vec<Disk> {
-        let mounts = read_mounts();
-        let home = std::fs::canonicalize(paths::home())
-            .map(|home| home.to_string_lossy().into_owned())
-            .unwrap_or_else(|_| paths::home());
-        let home_mount = mount_holding(&mounts, &home);
-        let home_on_zfs = home_mount.is_some_and(Mount::is_zfs);
-        let filesystems = local_filesystems(&mounts);
-        let no_filesystems = filesystems.is_empty();
-
-        let (mut disks, pools) = tokio::join!(
-            self.read_filesystems(filesystems, home_mount.map(Mount::filesystem)),
-            async {
-                if has_pools() {
-                    self.ask("zfs", list_pools).await
-                } else {
-                    Some(None)
-                }
-            }
-        );
-
-        match pools {
-            Some(Some(output)) => disks.extend(
-                parse_pools(&output)
-                    .into_iter()
-                    .filter(|pool| !only_boots(&pool.name, &mounts))
-                    .map(|pool| {
-                        let holds_home = home_on_zfs
-                            && home_mount.is_some_and(|mount| mount.pool() == pool.name);
-
-                        disk(pool.name, pool.space, holds_home)
-                    }),
-            ),
-            Some(None) | None if home_on_zfs || no_filesystems => {
-                let name = home_mount.map_or(home.clone(), |mount| mount.point.clone());
-
-                disks.extend(
-                    self.ask_space("home", &home)
-                        .await
-                        .map(|space| disk(name, space, true)),
-                );
-            }
-            Some(None) | None => {}
-        }
-
-        disks.sort_by(|a, b| (!a.holds_home, &a.name).cmp(&(!b.holds_home, &b.name)));
-        disks
-    }
-
-    pub async fn read(&self) -> Vec<Disk> {
-        if cfg!(target_os = "macos") {
-            read_startup_disk().await
-        } else {
-            self.read_linux_disks().await
-        }
+pub async fn read_disks() -> Vec<Disk> {
+    if cfg!(target_os = "macos") {
+        read_startup_disk().await
+    } else {
+        read_linux_disks().await
     }
 }
 
@@ -580,43 +527,5 @@ mod tests {
         assert!(only_boots("bpool", &mounts));
         assert!(!only_boots("rpool", &mounts));
         assert!(!only_boots("crates", &mounts));
-    }
-
-    #[test]
-    fn reads_the_startup_volumes_name_and_the_capacity_macos_frees_for_important_use() {
-        assert_eq!(
-            parse_startup_volume("48079333913\nOrchard HD\n"),
-            StartupVolume {
-                name: Some("Orchard HD".into()),
-                capacity_after_purging: Some(48_079_333_913)
-            }
-        );
-        assert_eq!(
-            parse_startup_volume("undefined\nundefined\n"),
-            StartupVolume::default()
-        );
-    }
-
-    #[tokio::test]
-    async fn a_disk_that_never_answered_is_left_out_until_it_does() {
-        let reader = DiskReader::default();
-        let (release, held) = std::sync::mpsc::channel::<()>();
-
-        tokio::select! {
-            biased;
-            _ = reader.ask("stuck", move || held.recv()) => panic!("a stuck disk answered"),
-            _ = std::future::ready(()) => {}
-        }
-
-        assert_eq!(reader.ask("stuck", || 1).await, None);
-        assert_eq!(reader.ask("healthy", || 1).await, Some(1));
-
-        release.send(()).unwrap();
-
-        while reader.unanswered.lock().unwrap().contains("stuck") {
-            std::thread::yield_now();
-        }
-
-        assert_eq!(reader.ask("stuck", || 2).await, Some(2));
     }
 }

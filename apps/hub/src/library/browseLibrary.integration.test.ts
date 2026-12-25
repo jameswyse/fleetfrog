@@ -158,7 +158,7 @@ test(
           kind: "result",
           call: "two",
           body: JSON.stringify({
-            receipt: { item, save, status: "SavingToLibrary" },
+            receipt: { item, save, status: "SavedToLibrary" },
             link: `https://hub.example.com/library/${item}`,
             uploads: [{ path: "report.md", address }],
           }),

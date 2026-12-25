@@ -17,6 +17,7 @@ use crate::protocol::{
     WorktreeInspection, WorktreeState,
 };
 use crate::sha256_hex;
+use crate::silent_drives::{ask, ask_in_steps};
 
 /// Ignored folders and files that tools rebuild or recreate, such as dependencies, build output
 /// and caches. Only ignored entries with these names count, so a tracked `build` folder never does.
@@ -200,7 +201,7 @@ async fn tracked_files_tagged(
 ) -> Result<Vec<PathBuf>, CommandFailed> {
     let tracked = run_tool_bytes("git", path, &["ls-files", "-v", "-z"]).await?;
 
-    Ok(tracked
+    let mut files: Vec<PathBuf> = tracked
         .split(|byte| *byte == 0)
         .filter_map(|entry| {
             let (tag, name) = entry.split_at_checked(2)?;
@@ -208,8 +209,17 @@ async fn tracked_files_tagged(
 
             wanted(tag).then(|| path_from_git(name))
         })
-        .filter(|file| !is_absent(&Path::new(path).join(file)))
-        .collect())
+        .collect();
+    let folder = PathBuf::from(path);
+
+    Ok(ask_in_steps(path, move |steps| {
+        files.retain(|file| {
+            steps.advance();
+            !is_absent(&folder.join(file))
+        });
+        files
+    })
+    .await?)
 }
 
 fn is_absent(path: &Path) -> bool {
@@ -501,10 +511,20 @@ async fn read_unpushed_tags(
 }
 
 /// Submodules whose Git directories are inside the checkout, holding work of their own.
-fn count_submodules(location: &CheckoutLocation) -> Count {
-    std::fs::read_dir(paths::join(&location.common_directory, "modules"))
-        .map(|entries| entries.count() as Count)
-        .unwrap_or(0)
+async fn count_submodules(location: &CheckoutLocation) -> Result<Count, CommandFailed> {
+    let modules = paths::join(&location.common_directory, "modules");
+
+    ask(
+        &location.common_directory,
+        move || match std::fs::read_dir(modules) {
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => Ok(0),
+            entries => entries?.try_fold(0, |count, entry| entry.map(|_| count + 1)),
+        },
+    )
+    .await?
+    .map_err(|error: std::io::Error| CommandFailed {
+        message: format!("Couldn't check this checkout's submodules. {error}"),
+    })
 }
 
 /// Each path with its size, largest first.
@@ -532,28 +552,34 @@ fn capped(mut items: Vec<SizedPath>) -> Capped<SizedPath> {
 pub async fn repository_paths(path: &str) -> Result<Vec<PathBuf>, CommandFailed> {
     let markers = crate::process::run_tool_bytes(
         "find",
-        path,
+        "/",
         &[
-            ".", "-iname", ".git", "-prune", "-print0", "-o", "-name", "HEAD", "-type", "f",
+            "-H", path, "-iname", ".git", "-prune", "-print0", "-o", "-name", "HEAD", "-type", "f",
             "-print0",
         ],
     )
     .await?;
-    Ok(markers
-        .split(|byte| *byte == 0)
-        .filter_map(|marker| {
-            let marker = Path::new(std::ffi::OsStr::from_bytes(
-                marker.strip_prefix(b"./").unwrap_or(marker),
-            ));
-            let folder = Path::new(path).join(marker.parent()?);
-            if marker.ends_with("HEAD")
-                && (!folder.join("objects").is_dir() || !folder.join("refs").is_dir())
-            {
-                return None;
-            }
-            Some(folder)
-        })
-        .collect())
+
+    Ok(ask_in_steps(path, move |steps| {
+        markers
+            .split(|byte| *byte == 0)
+            .filter_map(|marker| {
+                let marker = Path::new(std::ffi::OsStr::from_bytes(marker));
+                let folder = marker.parent()?;
+
+                steps.advance();
+
+                if marker.ends_with("HEAD")
+                    && (!folder.join("objects").is_dir() || !folder.join("refs").is_dir())
+                {
+                    return None;
+                }
+
+                Some(folder.to_path_buf())
+            })
+            .collect()
+    })
+    .await?)
 }
 
 pub async fn nested_repository(path: &str) -> Result<Option<PathBuf>, CommandFailed> {
@@ -741,7 +767,7 @@ pub async fn inspect_checkout(
         unpushed_commits,
         unpushed_tags: unpushed_tags.len() as Count,
         operation: status.operation,
-        submodules: count_submodules(location),
+        submodules: count_submodules(location).await?,
         stashes: status.stashes.total,
         changed_files: status.changed.total,
         untracked_files: status.untracked.total,

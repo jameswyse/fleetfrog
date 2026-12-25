@@ -26,6 +26,7 @@ use crate::protocol::{
     InspectionResult, Placement, SkipReason, StashAtCommit, Tier, TrashTarget, failed, skipped,
 };
 use crate::scanner::Scanner;
+use crate::silent_drives::{NOT_ANSWERING, is_silent};
 
 use super::archive::{Folders, archive_checkout, unarchive_checkout};
 use super::git_actions::{
@@ -88,7 +89,6 @@ enum Work {
         url: String,
         path: String,
         root: String,
-        archive: Option<String>,
     },
 }
 
@@ -470,7 +470,6 @@ impl ActionRunner {
                             url: url.clone(),
                             path,
                             root,
-                            archive: folders.resolve().archive,
                         },
                     },
                     invalid => Plan::Refused(
@@ -563,12 +562,11 @@ impl ActionRunner {
                 restore_checkout(&shared.trash_directory, id, context).await
             }
             Work::PurgeCheckout(id) => purge_checkout(&shared.trash_directory, id, context).await,
-            Work::Clone {
-                url,
-                path,
-                root,
-                archive,
-            } => clone_repository(url, path, root, &shared.home, archive.as_deref(), context).await,
+            Work::Clone { url, path, root } => {
+                let archive = folders().resolve().await.archive;
+
+                clone_repository(url, path, root, &shared.home, archive.as_deref(), context).await
+            }
         };
 
         settle(result)
@@ -716,6 +714,13 @@ impl ActionRunner {
                 work,
             } => (lock_key, network, work),
         };
+
+        if is_silent(&lock_key) {
+            return self
+                .refuse(run_id, request, NOT_ANSWERING.into(), failed(NOT_ANSWERING))
+                .await;
+        }
+
         // The repository lock is taken first, so a queued action never holds a network slot.
         let lock = self.lock_for(&lock_key);
         let Some(repository) = unless_cancelled(cancel, lock.lock()).await else {
@@ -877,6 +882,11 @@ impl ActionRunner {
             let Some(repository) = self.0.scanner.worktree_repository(path, worktree) else {
                 return no_checkout();
             };
+
+            if is_silent(&repository.common_directory) {
+                return failed(NOT_ANSWERING.into());
+            }
+
             let lock = self.lock_for(&repository.common_directory);
             let Some(_repository) = unless_cancelled(stop, lock.lock()).await else {
                 return stopped();
@@ -907,6 +917,11 @@ impl ActionRunner {
         let Some(location) = self.0.scanner.locate(path) else {
             return no_checkout();
         };
+
+        if is_silent(&location.common_directory) {
+            return failed(NOT_ANSWERING.into());
+        }
+
         let fetch = inspection_fetch();
         let lock = self.lock_for(&location.common_directory);
         let Some(_repository) = unless_cancelled(stop, lock.lock()).await else {

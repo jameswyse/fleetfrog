@@ -552,6 +552,7 @@ export const wireMessages = {
         cpuCelsius: 52.5,
         sampledAt: at,
       },
+      tailscaleNode: "n292kg92CNTRL",
     },
     {
       usage: {

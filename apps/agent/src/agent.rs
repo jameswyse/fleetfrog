@@ -27,12 +27,14 @@ use crate::log;
 use crate::machine::{UsageReader, read_machine_info};
 use crate::process::Cancel;
 use crate::protocol::{
-    ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, GithubCli,
-    HistoryTool, HubCommand, Tier, failed,
+    ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, FolderOutcome,
+    GithubCli, HistoryTool, HubCommand, Tier, failed,
 };
 use crate::scanner::Scanner;
+use crate::silent_drives::{NOT_ANSWERING, Silent, ask, until_answering};
 use crate::store::default_trash_directory;
 use crate::t3_code;
+use crate::tailscale::NodeReader;
 use crate::update;
 
 /// Sent every `heartbeatSeconds`. The hub ends a connection that goes quiet.
@@ -41,6 +43,7 @@ const FIRST_RETRY_DELAY: Duration = Duration::from_secs(1);
 const MAXIMUM_RETRY_DELAY: Duration = Duration::from_secs(15);
 /// Disk space and load change slowly, and a minute keeps the dashboard current enough.
 const USAGE_INTERVAL: Duration = Duration::from_secs(60);
+const SHORTEST_WAIT_FOR_SILENT_FOLDERS: Duration = Duration::from_secs(5 * 60);
 /// How long an ending session waits for an inspection to finish once its fetch has stopped.
 const INSPECTION_STOP: Duration = Duration::from_secs(5);
 /// A connection that lasted this long was healthy, so the next retry starts from the shortest delay.
@@ -196,17 +199,33 @@ impl Session {
                 async move {
                     tokio::time::sleep(until_discovery).await;
 
+                    let interval = Duration::from_secs(current.schedule.discovery_seconds);
+
                     loop {
                         let pass = session.clone();
                         let configuration = current.clone();
-                        let _ = session
+                        let silent = session
                             .track(tokio::spawn(
                                 async move { pass.discover(&configuration).await },
                             ))
-                            .await;
+                            .await
+                            .unwrap_or_default();
+                        let next = tokio::time::sleep(interval);
 
-                        tokio::time::sleep(Duration::from_secs(current.schedule.discovery_seconds))
-                            .await;
+                        if silent.is_empty() {
+                            next.await;
+                            continue;
+                        }
+
+                        let answering = async {
+                            tokio::time::sleep(SHORTEST_WAIT_FOR_SILENT_FOLDERS).await;
+                            until_answering(&silent).await;
+                        };
+
+                        tokio::select! {
+                            () = next => {}
+                            () = answering => {}
+                        }
                     }
                 }
             };
@@ -237,7 +256,7 @@ impl Session {
         }));
     }
 
-    async fn discover(&self, current: &Configuration) {
+    async fn discover(&self, current: &Configuration) -> Vec<String> {
         let result = self
             .scanner
             .discover(
@@ -248,12 +267,17 @@ impl Session {
             .await;
 
         match result {
-            Ok(()) => {
-                let mut schedule = self.schedule.lock().unwrap();
+            Ok(silent) => {
+                if silent.is_empty() {
+                    self.schedule.lock().unwrap().last_discovery = Some(Instant::now());
+                }
 
-                schedule.last_discovery = Some(Instant::now());
+                silent
             }
-            Err(error) => log::warning("Discovery failed", error),
+            Err(error) => {
+                log::warning("Discovery failed", error);
+                Vec::new()
+            }
         }
     }
 
@@ -349,12 +373,19 @@ impl Session {
             HubCommand::CancelAction { run_id } => self.runner.cancel(&run_id),
             HubCommand::CreateFolder { request_id, path } => {
                 let folders = self.folders.lock().unwrap().clone();
-                let outcome = create_repository_folder(
-                    &path,
-                    &folders.roots,
-                    folders.archive_folder.as_deref(),
-                    &self.home,
-                );
+                let home = self.home.clone();
+                let outcome = ask(&path.clone(), move || {
+                    create_repository_folder(
+                        &path,
+                        &folders.roots,
+                        folders.archive_folder.as_deref(),
+                        &home,
+                    )
+                })
+                .await
+                .unwrap_or_else(|Silent| FolderOutcome::Failed {
+                    message: NOT_ANSWERING.into(),
+                });
                 let answered = self
                     .client
                     .call(AgentRequest::ReportFolder {
@@ -366,7 +397,7 @@ impl Session {
                 match answered {
                     Err(error) => log::warning("Could not answer a folder request", error),
                     // Rediscovers so the hub sees the folder, including one that was there all along.
-                    Ok(_) if !matches!(outcome, crate::protocol::FolderOutcome::Failed { .. }) => {
+                    Ok(_) if !matches!(outcome, FolderOutcome::Failed { .. }) => {
                         self.reschedule(true)
                     }
                     Ok(_) => {}
@@ -417,7 +448,7 @@ impl Session {
                 disk_use::measure(
                     MeasuredFolders {
                         checkouts: session.scanner.locations(),
-                        archive: folders.resolve().archive,
+                        archive: folders.resolve().await.archive,
                         trash: default_trash_directory(),
                         home: session.home.clone(),
                         sessions: may_read_sessions
@@ -636,11 +667,13 @@ async fn run_session(
     let usage = {
         let client = client.clone();
         let reader = usage_reader.clone();
+        let mut tailscale = NodeReader::default();
 
         tokio::spawn(async move {
             loop {
                 if let Err(error) = client
                     .call(AgentRequest::ReportUsage {
+                        tailscale_node: tailscale.read().await,
                         usage: reader.read().await,
                     })
                     .await

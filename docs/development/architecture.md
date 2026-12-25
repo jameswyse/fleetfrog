@@ -70,6 +70,8 @@ An agent reports its machine's readings once a minute, and the hub stores them. 
 
 While a dashboard is on screen, the hub asks for Git status at the pace set for that in **Settings › Scanning**, which is every 10 seconds unless someone changed it. The agent checks the copies that changed in the last hour and the quiet ones on separate timers, so a slow read of the quiet ones doesn't hold up the rest. Each timer aims to keep Git near 5% of one core, and stretches a shorter pace to as much as 30 seconds when a check costs more. It always runs `git status`, but reuses a repository's branches and worktrees while [the files that hold them](../../apps/agent/src/git/fingerprint.rs) are unchanged. `Configure` also says whether a dashboard is on screen, and only then does the agent look for new clones and worktrees between its scheduled searches, on a third timer. Agents from before 1.2 don't limit their own cost, so the hub never asks them more often than every 30 seconds.
 
+A read from a network drive can wait forever when its server goes away. The agent runs on one thread, so it reads repositories through [`ask`](../../apps/agent/src/silent_drives.rs), which runs the read on another thread and gives up after 10 seconds. It then leaves that folder or repository out of its checks until the read ends, and the hub keeps what it last knew. While any folder is left out, the agent sends what it found as changes, because a full list would remove the rest from the hub. Git gets its folder with `-C`, since starting a program in a folder also waits for the drive.
+
 An agent whose machine is signed in to the GitHub CLI asks GitHub about each repository at the pace in **Settings › Scanning**. While a dashboard is on screen, it also asks about the repositories that changed in the last hour, [every two minutes or less often](../../apps/agent/src/github.rs) when there are many. Every machine and tool signed in to the same GitHub account shares one limit of 5,000 requests an hour, so the agent aims to add no more than about 360, and adds none once less than a fifth of the limit is left. These requests run outside the Git checks, so a slow answer doesn't hold them up.
 
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
@@ -90,7 +92,7 @@ In a chat, the MCP App is a small script that loads the viewer from the hub. The
 
 ## Backups and upgrades
 
-`fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place. Daily backups upload the same archive to a bucket in parts, and complete the upload only after `tar` has finished, so a failed backup never appears there.
+`fleetfrog-hub backup` writes both schemas, the Library's files and the certificate to one archive. A restore replaces the database in one transaction, then puts the files in place. Scheduled backups upload the same archive to a bucket in parts, and complete the upload only after `tar` has finished, so a failed backup never appears there.
 
 Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
 

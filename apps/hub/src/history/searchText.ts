@@ -9,7 +9,7 @@ import type { StorageError } from "../persistence/storageFailure.ts";
 
 const snippetMargin = 80;
 const longestStatement = "10s";
-const hasTrigram = /[\p{L}\p{N}]{3}|[^\p{L}\p{N}][\p{L}\p{N}]|[\p{L}\p{N}]{2}[^\p{L}\p{N}]/u;
+export const hasTrigram = /[\p{L}\p{N}]{3}|[^\p{L}\p{N}][\p{L}\p{N}]|[\p{L}\p{N}]{2}[^\p{L}\p{N}]/u;
 
 export function hasPhrase(sql: SqlClient.SqlClient, body: Statement.Fragment, text: string) {
   return sql`${body} collate pg_c_utf8 ilike ${`%${text.replace(/[\\%_]/g, "\\$&")}%`}`;

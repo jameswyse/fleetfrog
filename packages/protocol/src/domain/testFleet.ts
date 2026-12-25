@@ -45,6 +45,7 @@ export const testMachine = (id: MachineId, customName: string | null = null): Ma
   lastStatusAt: null,
   sessionCollection: [],
   t3CodeVersion: null,
+  tailscale: null,
 });
 
 export const testCheckout = (
@@ -73,6 +74,7 @@ export const testFleet = (
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
   rejectedGithubOwners: [],
+  tailscaleFailure: null,
   pullRequests: new Map(),
   machines: new Map(
     members.map(([machine, checkouts]) => [
