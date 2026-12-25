@@ -41,6 +41,14 @@ const printed = [
   ["wrong-arguments", 'npm error Unknown command: "intsall"'],
   ["wrong-arguments", "ERR_PNPM_NO_SCRIPT  Missing script: test"],
   ["timed-out", "curl: (28) Operation timed out after 1001 milliseconds with 0 bytes received"],
+  [
+    "timed-out",
+    "curl: (28) Failed to connect to localhost port 8080 after 1001 ms: Timeout was reached",
+  ],
+  [
+    "wrong-path",
+    "Traceback (most recent call last):\nFileNotFoundError: [Errno 2] No such file or directory: 'pond.json'",
+  ],
   ["timed-out", "command timed out after 10000 milliseconds"],
   ["wrong-path", "error: pathspec 'pond' did not match any file(s) known to git"],
   [null, "error: failed to push some refs to 'example.test:pond.git'"],

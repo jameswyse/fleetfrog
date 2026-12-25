@@ -33,7 +33,7 @@ const signs: readonly (readonly [FailureReason, RegExp])[] = [
     "failed-tests",
     /\b[1-9]\d* (?:tests? |specs? |suites? )?(?:failed|failing|failures?)\b|\btest result: FAILED|^(?:not ok \d|FAIL\b|--- FAIL)|\bAssertionError\b/im,
   ],
-  ["timed-out", /command timed out|(?:^|operation |error: )timed out after \d/im],
+  ["timed-out", /command timed out|(?:^|operation |error: )timed out after \d|^curl: \(28\)/im],
   [
     "failed-check",
     /\berror TS\d+|\berror\[E\d+\]|could not compile|✖ \d+ problems?|\bfound [1-9]\d* (?:errors?|warnings?)|code style issues|format issues found/i,
@@ -44,15 +44,15 @@ const signs: readonly (readonly [FailureReason, RegExp])[] = [
   ],
   [
     "network",
-    /could not resolve host|connection (?:refused|reset|timed out)|ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN|getaddrinfo|network is unreachable|failed to connect to|fetch failed/i,
+    /could not resolve host|connection (?:refused|reset|timed out)|\b(?:ECONNREFUSED|ECONNRESET|ETIMEDOUT|ENOTFOUND|EAI_AGAIN)\b|getaddrinfo|network is unreachable|failed to connect to|fetch failed/i,
   ],
   [
     "no-access",
-    /permission denied|EACCES|EPERM|operation not permitted|(?:HTTP|status|error)[^\n]{0,20}\b40[13]\b|\b40[13] (?:unauthorized|forbidden)|authentication (?:failed|required)|could not read username|bad credentials|not logged in/i,
+    /permission denied|\b(?:EACCES|EPERM)\b|operation not permitted|(?:HTTP|status|error)[^\n]{0,20}\b40[13]\b|\b40[13] (?:unauthorized|forbidden)|authentication (?:failed|required)|could not read username|bad credentials|not logged in/i,
   ],
   [
     "wrong-path",
-    /no such file or directory|ENOENT|ENOTDIR|EISDIR|not a directory|(?:file|directory|folder|path) (?:does not|doesn't) exist|(?:file|path) not found|cannot find (?:path|the (?:file|path))|did not match any file/i,
+    /no such file or directory|\b(?:ENOENT|ENOTDIR|EISDIR)\b|not a directory|(?:file|directory|folder|path) (?:does not|doesn't) exist|(?:file|path) not found|cannot find (?:path|the (?:file|path))|did not match any file/i,
   ],
   [
     "script-error",
