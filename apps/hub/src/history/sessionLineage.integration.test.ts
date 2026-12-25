@@ -202,6 +202,46 @@ test(
 );
 
 test(
+  "a prompt names no session when its time is missing, two could have sent it, or a grant can't read the sender",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record, limitReader, project, otherProject } = yield* sessionLibrary;
+      const { client } = reader;
+
+      const [sender] = yield* record([
+        { ...inThread("orchard", 0, 30), project: otherProject },
+        inThread("pond", 0, 30),
+        inThread("pond", 1, 29),
+      ]);
+
+      const [told] = yield* record([
+        {
+          at: time(5),
+          events: [
+            { ...prompt(sentFromThread("orchard", "Prune the pears")), at: time(10) },
+            { ...prompt(sentFromThread("pond", "Drain the pond")), at: time(11) },
+            prompt(sentFromThread("orchard", "Pick the plums")),
+          ],
+        },
+      ]);
+
+      const sessions = client("Outline", { session: told }).pipe(
+        Effect.map(({ prompts }) =>
+          prompts.map((sent) =>
+            sent.sender?.kind === "agent" ? (sent.sender.session?.session ?? null) : "nobody",
+          ),
+        ),
+      );
+
+      assert.deepEqual(yield* sessions, [sender, null, null]);
+
+      yield* limitReader([project]);
+      assert.deepEqual(yield* sessions, [null, null, null]);
+    }),
+  ),
+);
+
+test(
   "an outline places each session beneath the prompt that started it, and says which prompts agents sent",
   liveEffect(() =>
     Effect.gen(function* () {

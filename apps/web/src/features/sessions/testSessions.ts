@@ -181,7 +181,7 @@ const longResult = {
 const conversation: ReadonlyArray<ConversationEntry> = [
   said(0, "user", "Which pump suits the orchard?"),
   { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2, failure: null },
-  said(3, "assistant", "The diaphragm pump."),
+  said(3, "assistant", "The **diaphragm** pump."),
   said(4, "assistant", "It lifts 40 m."),
   said(500, "user", "Order the spare valves"),
   {

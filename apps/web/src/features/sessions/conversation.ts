@@ -222,7 +222,7 @@ export function conversationTurn<M>(
                   h.div
                     .key("copy")
                     .class(
-                      "float-end -my-0.5 ms-2 -me-1.5 pointer-fine:opacity-0 pointer-fine:group-hover/note:opacity-100 pointer-fine:focus-within:opacity-100",
+                      "float-end -my-0.5 ms-2 -me-1.5 not-any-pointer-coarse:opacity-0 not-any-pointer-coarse:group-hover/note:opacity-100 not-any-pointer-coarse:focus-within:opacity-100",
                     )
                     .children(copyButton(h, { message, label: "Copy note", event })),
                 ],

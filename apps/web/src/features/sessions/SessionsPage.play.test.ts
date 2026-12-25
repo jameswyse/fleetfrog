@@ -4,6 +4,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute } from "#/app/routes.ts";
+import { clipboard } from "#/ui/testClipboard.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -1391,7 +1392,10 @@ test(
       const { play } = yield* openPage(reader(4));
       yield* play.expect(Locator.text("The diaphragm pump.")).toExist();
       yield* play.expect(Locator.text("It lifts 40 m.")).toExist();
-      assert.equal(play.root.all(button("Copy note")).length, 1);
+      const { written } = yield* clipboard;
+      yield* play.click(button("Copy note"));
+      yield* TestHost.settle;
+      assert.deepEqual(written, ["The **diaphragm** pump."]);
       assert.equal(play.root.all(button("Copy reply")).length, 1);
     }).pipe(Effect.provide(TestHost.layer())),
   ),

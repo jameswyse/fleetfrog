@@ -21,7 +21,7 @@ import { ReadOutline, ReadPromptTotals, Today } from "../sessionQueries.ts";
 import { instant } from "../sessionsView.ts";
 import { shownView, viewOf, wholeSession } from "../SessionViewSwitch.ts";
 import { addSpending, describePromptTotal } from "../timeline/timelineLabels.ts";
-import { listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
+import { isOwn, listPrompts, ownPrompts, promptDays } from "./promptDays.ts";
 import { startedLinks } from "./startedLinks.ts";
 
 import type { ListedPrompt } from "./promptDays.ts";
@@ -275,7 +275,8 @@ export const PromptsSidebar = Html.component({
                 )
                 .children(number === null ? "" : whole.format(number)),
               h.span.class("min-w-0 flex-1").children(
-                fromAgent &&
+                number !== null &&
+                  !isOwn(prompt) &&
                   outline !== null &&
                   h.span.class("sr-only").children(`${senderName(prompt, outline.session.tool)}: `),
                 h.span

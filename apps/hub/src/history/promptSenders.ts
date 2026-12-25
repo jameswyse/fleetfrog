@@ -3,6 +3,7 @@ import { SqlClient } from "effect/sql";
 
 import { PromptSender } from "@fleetfrog/protocol/domain/history";
 
+import { sessionInThread } from "./sessionInThread.ts";
 import { promptSender, readTime } from "./sessionSummary.ts";
 import { readableBy } from "./visibleHistory.ts";
 
@@ -30,16 +31,21 @@ const findSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
-  return yield* sql`select sent.ordinal,(
-      select json_build_object('session',s.session,'title',s.title,'tool',s.tool)
-      from history_threads t
-      join retained_history_sessions s on s.owner=t.owner and s.session=t.session
-      where t.owner=${reader.owner} and t.thread=sent.thread and ${readableBy(sql, reader, "s")}
-        and (s.started_at<=sent.at) is not false
-      order by least(s.active_at,sent.at) desc nulls last,s.session limit 1
-    ) as session
+  const session = sessionInThread(sql, {
+    owner: sql`${reader.owner}`,
+    thread: sql`sent.thread`,
+    at: sql`sent.at`,
+  });
+
+  return yield* sql`select sent.ordinal,
+      json_build_object('session',s.session,'title',s.title,'tool',s.tool) as session
     from jsonb_to_recordset(${JSON.stringify(threads)}::jsonb)
-      as sent(ordinal integer,thread text,at timestamptz)`.pipe(Effect.flatMap(decodeSessions));
+      as sent(ordinal integer,thread text,at timestamptz)
+    cross join lateral (select ${session} as session) running
+    join retained_history_sessions s
+      on s.session=running.session and ${readableBy(sql, reader, "s")}`.pipe(
+    Effect.flatMap(decodeSessions),
+  );
 });
 
 export const readPromptSenders = Effect.fnUntraced(function* (

@@ -83,12 +83,13 @@ function splitDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.TimeZone
   return days;
 }
 
-const isOwn = ({ number, fromAgent }: ListedPrompt) => number !== null && !fromAgent;
+export const isOwn = ({ number, fromAgent, sender }: ListedPrompt) =>
+  number !== null && !fromAgent && sender === undefined;
 
 export function ownPrompts(prompts: ReadonlyArray<ListedPrompt>) {
   const own = prompts.filter(isOwn);
 
-  return prompts.some(({ fromAgent }) => fromAgent) ? own : [];
+  return own.length === prompts.filter(isRecorded).length ? [] : own;
 }
 
 function foldAgents(prompts: ReadonlyArray<ListedPrompt>) {
@@ -127,7 +128,7 @@ export function promptDays(prompts: ReadonlyArray<ListedPrompt>, zone: DateTime.
         ? [{ date: null, prompts }]
         : [];
 
-  const folds = prompts.some(isOwn);
+  const folds = prompts.some((prompt) => isRecorded(prompt) && !prompt.fromAgent);
 
   return days.map(({ date, prompts: sent }) => ({
     key: `day-${(sent.find(isRecorded) ?? sent[0]).ordinal}`,
