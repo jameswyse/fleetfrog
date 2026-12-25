@@ -7,29 +7,60 @@ import { AppRoute } from "#/app/routes.ts";
 import { externalLink } from "#/ui/guideLink.ts";
 import { Now, RelativeTime } from "#/ui/RelativeTime.ts";
 import { sectionBody } from "#/ui/sectionBand.ts";
-import { AwakeSandbox, BoatStatus, EndedSandbox } from "@fleetfrog/protocol/domain/boat";
 import { FleetColumn } from "@fleetfrog/protocol/domain/preferences";
+import {
+  CloudSandboxesStatus,
+  sandboxProviderNames,
+  type ConnectedSandboxProvider,
+  type SandboxProvider,
+} from "@fleetfrog/protocol/domain/sandbox";
 
 import { columnHeading, emptyOverviewCell, overviewGroup } from "../overview/OverviewTable.ts";
 import { money } from "../usage/usageLabels.ts";
 import { machineColumns } from "./machineTable.ts";
-import { describeAwake, sandboxGroup } from "./sandboxGroup.ts";
-import { awakeRow, endedRow, isSandboxColumn } from "./sandboxRow.ts";
+import { countSandboxes, listSandboxes, sandboxGroup } from "./sandboxGroup.ts";
+import { awakeRow, endedRow, isSandboxColumn, notAwakeRow } from "./sandboxRow.ts";
 
-const sandboxesOnBoat = "https://boat.dev/dashboard?tab=sandboxes";
+const dashboards = {
+  boat: "https://boat.dev/dashboard?tab=sandboxes",
+  exeDev: "https://exe.dev/vms",
+} satisfies Record<SandboxProvider, string>;
+
+const settings = {
+  boat: AppRoute.BoatSettings.href(),
+  exeDev: AppRoute.ExeDevSettings.href(),
+} satisfies Record<SandboxProvider, string>;
+
 const month = new Intl.DateTimeFormat(undefined, { month: "long", timeZone: "UTC" });
 
 const fewestRows = 5;
 const mostRows = 10;
+
+function failedProvider<M>(h: Html.H<M>, { provider, reading }: ConnectedSandboxProvider) {
+  const name = sandboxProviderNames[provider];
+
+  return h.p.key(provider).children(
+    ...(reading === null
+      ? [`The hub couldn't read ${name}. `]
+      : [
+          `${name}: ${countSandboxes([reading]).toLowerCase()} when last read `,
+          RelativeTime(h, { key: "read", props: { at: reading.readAt } }),
+          ". ",
+        ]),
+    h.a
+      .attr("href", settings[provider])
+      .class("font-medium text-accent-text hover:underline")
+      .children("Check the connection", h.span.class("sr-only").children(` to ${name}`)),
+  );
+}
 
 const Message = UiSchema.TaggedEnum({ ToggledAll: {} });
 
 export const CloudSandboxes = Html.component({
   name: "CloudSandboxes",
   props: Schema.Struct({
-    status: BoatStatus,
-    awake: Schema.Array(AwakeSandbox),
-    ended: Schema.Array(EndedSandbox),
+    status: CloudSandboxesStatus,
+    search: Schema.String,
     narrowed: Schema.Boolean,
     columns: Schema.Array(FleetColumn),
     compact: Schema.Boolean,
@@ -42,39 +73,49 @@ export const CloudSandboxes = Html.component({
     init: () => ({ all: false }),
     update: { ToggledAll: ($) => $.set({ all: !$.model.all }) },
     view: (h, { all }) => {
-      const {
-        awake,
-        ended,
-        narrowed,
-        columns,
-        compact,
-        status: { reading, failure },
-      } = h.props;
+      const { status, search, narrowed, columns, compact } = h.props;
+      const { connected } = status;
+      const { awake, notAwake, ended, total } = listSandboxes(status, search);
 
-      const awakeCount = reading?.awake.length ?? 0;
-      const endedCount = reading?.ended.length ?? 0;
-
-      const counted = [
-        describeAwake(awakeCount),
-        endedCount > 0 && `${endedCount} ended in the last 24 hours`,
-      ]
-        .filter((part) => part !== false)
-        .join(", ");
-
-      const total = awake.length + ended.length;
       const most = Math.max(fewestRows, Math.min(mostRows, awake.length));
       const shown = all || narrowed ? total : most;
 
-      const readAt = reading === null ? 0 : DateTime.toEpochMillis(reading.readAt);
+      const readings = connected.flatMap(({ reading }) => (reading === null ? [] : [reading]));
+      const latest = Math.max(0, ...readings.map(({ readAt }) => DateTime.toEpochMillis(readAt)));
+      const now = AsyncResult.getOrElse(h.queries.now, () => latest);
 
-      const now = AsyncResult.getOrElse(h.queries.now, () => readAt);
-      const lastKnownAwake = failure === null ? now : readAt;
+      const lastKnown = ({ failure, reading }: ConnectedSandboxProvider) =>
+        failure === null || reading === null ? now : DateTime.toEpochMillis(reading.readAt);
+
+      const rows = [
+        ...awake.map(
+          (listed) => () => awakeRow(h, listed, { columns, compact, now: lastKnown(listed.from) }),
+        ),
+        ...notAwake.map((listed) => () => notAwakeRow(h, listed, { columns, compact })),
+        ...ended.map((listed) => () => {
+          const since = listed.from.reading?.thisMonth?.since;
+
+          return endedRow(h, listed, {
+            columns,
+            compact,
+            now,
+            endedThisMonth:
+              since !== undefined && DateTime.isGreaterThanOrEqualTo(listed.sandbox.endedAt, since),
+          });
+        }),
+      ];
+
+      const failed = connected.filter(({ failure }) => failure !== null);
+
+      const answered = connected.flatMap(({ provider, reading, failure }) =>
+        reading === null || failure !== null ? [] : [{ provider, reading }],
+      );
 
       return overviewGroup(h, {
         id: "cloud-sandboxes",
         group: sandboxGroup,
         title: sandboxGroup.name,
-        count: awakeCount,
+        count: listSandboxes(status).awake.length,
         headings:
           total === 0
             ? []
@@ -89,21 +130,7 @@ export const CloudSandboxes = Html.component({
               ),
         content: h.div.class(sectionBody).children(
           total > 0 &&
-            h.ul.class("border-b border-line").children(
-              awake
-                .slice(0, shown)
-                .map((sandbox) => awakeRow(h, sandbox, { columns, compact, now: lastKnownAwake })),
-              ended.slice(0, Math.max(0, shown - awake.length)).map((sandbox) =>
-                endedRow(h, sandbox, {
-                  columns,
-                  compact,
-                  now,
-                  endedThisMonth:
-                    reading !== null &&
-                    DateTime.isGreaterThanOrEqualTo(sandbox.endedAt, reading.monthStart),
-                }),
-              ),
-            ),
+            h.ul.class("border-b border-line").children(rows.slice(0, shown).map((row) => row())),
           h.div
             .class(
               "flex min-h-11 flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[0.8125rem] text-ink-muted @min-[68rem]:px-6",
@@ -119,28 +146,35 @@ export const CloudSandboxes = Html.component({
                     all ? "Show fewer" : `Show all ${total}`,
                     h.span.class("sr-only").children(" sandboxes"),
                   ),
-              h.p.children(
-                reading === null
-                  ? "The hub couldn't read them from Boat."
-                  : failure === null
-                    ? counted
-                    : [
-                        `${counted} when last read `,
-                        RelativeTime(h, { key: "read", props: { at: reading.readAt } }),
-                      ],
+              ...(failed.length > 0
+                ? answered.map(({ provider, reading }) =>
+                    h.p
+                      .key(provider)
+                      .children(
+                        `${sandboxProviderNames[provider]}: ${countSandboxes([reading]).toLowerCase()}`,
+                      ),
+                  )
+                : [
+                    answered.length > 0 &&
+                      h.p.children(countSandboxes(answered.map(({ reading }) => reading))),
+                  ]),
+              failed.map((provider) => failedProvider(h, provider)),
+              h.div.class("flex flex-wrap items-center gap-x-4 gap-y-1 sm:ms-auto").children(
+                connected.map(
+                  ({ provider, reading }) =>
+                    reading !== null &&
+                    reading.thisMonth !== null &&
+                    h.p
+                      .key(provider)
+                      .class("tabular-nums")
+                      .children(
+                        `${money(reading.thisMonth.dollars)} of ${sandboxProviderNames[provider]} machine time in ${month.format(DateTime.toDate(reading.thisMonth.since))}, at list price`,
+                      ),
+                ),
+                answered.map(({ provider }) =>
+                  externalLink(h, `Open ${sandboxProviderNames[provider]}`, dashboards[provider]),
+                ),
               ),
-              reading !== null &&
-                h.p
-                  .class("tabular-nums sm:ms-auto")
-                  .children(
-                    `${money(reading.dollarsThisMonth)} of machine time in ${month.format(DateTime.toDate(reading.monthStart))}, at list price`,
-                  ),
-              failure === null
-                ? externalLink(h, "Open Boat", sandboxesOnBoat)
-                : h.a
-                    .attr("href", AppRoute.BoatSettings.href())
-                    .class("font-medium text-accent-text hover:underline")
-                    .children("Check the connection"),
             ),
         ),
       });
