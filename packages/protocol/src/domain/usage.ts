@@ -68,6 +68,9 @@ const SessionUsage = Schema.Struct({
   tokens: Amount,
   cost: Schema.NullOr(Amount),
   unpriced: Amount,
+  subagents: Schema.optionalKey(
+    Schema.NullOr(Schema.Struct({ sessions: Count, tokens: Amount, cost: Schema.NullOr(Amount) })),
+  ),
   wholeCost: Schema.optionalKey(SessionCost),
 });
 
