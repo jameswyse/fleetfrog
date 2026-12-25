@@ -63,7 +63,11 @@ test(
 
       const connection = Effect.succeed({ client: reader.client, origin: "https://hub.test" });
 
-      const ask = (input: { readonly order?: "time"; readonly limit: number }) =>
+      const ask = (input: {
+        readonly order?: "time";
+        readonly limit: number;
+        readonly after?: number;
+      }) =>
         Effect.map(
           timeline.run({ session, prompt: 1, ...input }, connection),
           ({ value }) => encodeAnswer(value).prompt,
@@ -87,7 +91,7 @@ test(
           { kind: "tool", name: "AskUserQuestion", durationMs: 60_000 },
           { kind: "tool", name: "Agent", summary: "Find the valve", durationMs: 60_000 },
         ],
-        moreSteps: 8,
+        after: 2,
         link: `https://hub.test/sessions/${session}?view=timeline&at=1`,
       });
 
@@ -97,6 +101,22 @@ test(
           { kind: "tool", name: "Bash", summary: "pnpm test", startMs: 10_000, durationMs: 30_000 },
         ],
       });
+
+      assert.match(yield* ask({ order: "time", after: 6, limit: 10 }), {
+        steps: [
+          { session: helper, startMs: 112_000 },
+          { session: helper, startMs: 115_000 },
+          { session: helper, startMs: 165_000 },
+          { startMs: 170_000 },
+        ],
+        after: null,
+      });
+
+      const { value: listed } = yield* timeline.run({ session }, connection);
+      assert.match(listed, { prompts: [{ ordinal: 1, text: "Mend the pump." }] });
+
+      const failure = yield* Effect.flip(timeline.run({ session, prompt: 4 }, connection));
+      assert.match(failure, { _tag: "Invalid", problems: [{ argument: "prompt" }] });
     }),
   ),
 );

@@ -38,15 +38,17 @@ function lengthCovered(spans: readonly Interval[]) {
   return length;
 }
 
-function lastEnd(spans: readonly Span[]) {
-  const ends = spans.flatMap(({ end }) => (end === null ? [] : [end]));
+export function timeTaken({ start, end }: Span) {
+  return start === null || end === null || end <= start ? null : end - start;
+}
 
-  return ends.length === 0 ? null : Math.max(...ends);
+function lastEnd(spans: readonly Span[]) {
+  return Math.max(...spans.flatMap(({ end }) => (end === null ? [] : [end])));
 }
 
 export function promptTime({ runs }: PromptSteps) {
   const [{ steps }, ...subagents] = runs;
-  const durationMs = lastEnd(runs);
+  const durationMs = timeTaken({ start: 0, end: lastEnd(runs) });
   const tools = steps.filter((step) => step.kind === "tool");
 
   if (durationMs === null || intervals(steps).length === 0) {

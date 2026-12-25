@@ -9,7 +9,7 @@ import {
   ToolStep,
 } from "@fleetfrog/protocol/domain/history";
 
-import { promptTime } from "./promptTime.ts";
+import { promptTime, timeTaken } from "./promptTime.ts";
 
 import type { HistoryRead } from "@fleetfrog/protocol/domain/history";
 
@@ -53,7 +53,7 @@ export const PromptAnswer = Schema.Struct({
     }),
   ),
   steps: Schema.Array(Step),
-  moreSteps: Count,
+  after: Schema.NullOr(Count),
   link: Schema.String,
 });
 
@@ -104,16 +104,18 @@ function describeStep(step: RecordedStep): Omit<Step, "session"> {
 
 const sizes = {
   cost: ({ cost }: Step) => (cost && cost !== "elsewhere" ? cost.known : null),
-  tokens: ({ tokens }: Step) => tokens && tokens.input + tokens.cached + tokens.output,
+  tokens: ({ tokens }: Step) => tokens && tokens.input + tokens.output,
   duration: ({ durationMs }: Step) => durationMs,
+  time: ({ startMs }: Step) => (startMs === null ? null : -startMs),
 } satisfies Record<string, (step: Step) => number | null | undefined>;
 
 interface Listing {
   readonly order: HistoryRead["Timeline"]["order"];
+  readonly skip: number;
   readonly limit: number;
 }
 
-export function describePrompt(prompt: PromptSteps, { order, limit }: Listing) {
+export function describePrompt(prompt: PromptSteps, { order, skip, limit }: Listing) {
   const [{ session: asked }] = prompt.runs;
 
   const steps = prompt.runs.flatMap(({ session, steps: recorded }) =>
@@ -123,24 +125,23 @@ export function describePrompt(prompt: PromptSteps, { order, limit }: Listing) {
     })),
   );
 
-  const sizeOf = order === "time" ? null : sizes[order];
-
-  const ordered = sizeOf
-    ? steps.toSorted((left, right) => (sizeOf(right) ?? -1) - (sizeOf(left) ?? -1))
-    : steps;
+  const size = (step: Step) => sizes[order](step) ?? -Infinity;
+  const ordered = steps.toSorted((left, right) => size(right) - size(left) || 0);
+  const next = skip + limit;
 
   return {
     startedAt: prompt.startedAt,
     ...promptTime(prompt),
     runs: prompt.runs.map(({ session, ordinal, title, cost, steps: own, ...run }) => ({
-      ...timesOf(run),
+      startMs: run.start,
+      durationMs: timeTaken(run),
       session,
       ordinal,
       title,
       cost,
       steps: own.length,
     })),
-    steps: ordered.slice(0, limit),
-    moreSteps: Math.max(0, steps.length - limit),
+    steps: ordered.slice(skip, next),
+    after: next < ordered.length ? next : null,
   };
 }

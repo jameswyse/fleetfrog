@@ -90,6 +90,7 @@ export const UsageReport = Schema.Struct({
   topSessions: Schema.Struct({
     cost: Schema.Array(SessionUsage),
     tokens: Schema.Array(SessionUsage),
+    subagents: Schema.optionalKey(Schema.Array(SessionUsage)),
   }),
   uncounted: Count,
   claudeUsageMayBeIncompleteBefore: Schema.NullOr(CalendarDay),

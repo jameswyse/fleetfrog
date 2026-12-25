@@ -535,6 +535,7 @@ export const SessionTimeline = Schema.Struct({
   prompts: Schema.Array(
     Schema.Struct({
       ordinal,
+      text: Schema.optionalKey(Schema.NullOr(Schema.String)),
       startedAt: common.at,
       duration: Schema.NullOr(Count),
       ...spent,
@@ -604,6 +605,7 @@ export const TimelineRun = Schema.Struct({
 export type TimelineRun = typeof TimelineRun.Type;
 
 export const PromptSteps = Schema.Struct({
+  numbering,
   startedAt: common.at,
   runs: Schema.NonEmptyArray(TimelineRun),
 });

@@ -612,8 +612,11 @@ test(
         ["all", 71],
         [[project], 31],
       ] as const) {
-        const ranked = (yield* top(projects)).cost.find(({ session }) => session === main);
-        assert.deepEqual(ranked?.wholeCost, { known, complete: true });
+        const { subagents = [] } = yield* top(projects);
+        assert.match(subagents, [
+          { session: main, wholeCost: { known, complete: true }, subagents: { cost: known - 20 } },
+        ]);
+        assert.equal(subagents.length, 1);
       }
 
       const unpriced = yield* spend("heron", 100, { project, parent: main });

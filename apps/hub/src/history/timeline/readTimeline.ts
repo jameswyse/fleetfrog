@@ -1,4 +1,4 @@
-import { Effect } from "effect";
+import { Effect, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { historyPageSize } from "@fleetfrog/protocol/domain/history";
@@ -8,6 +8,7 @@ import { addTokens } from "../../usage/modelResponses.ts";
 import { sessionTotals } from "../../usage/sessionTotals.ts";
 import { readEarlierCopies } from "../copies/conversationCopies.ts";
 import { openSession } from "../openSession.ts";
+import { promptExcerpt } from "../sessionSummary.ts";
 import { usageFormats } from "../usageFormats.ts";
 import { eventTime, formatTime } from "./eventTime.ts";
 import { measurePrompts } from "./measurePrompts.ts";
@@ -27,6 +28,10 @@ type Prompt = SessionTimeline["prompts"][number];
 type StartedSession = Prompt["started"][number];
 
 const startedPerPrompt = 5;
+
+const decodeTexts = Schema.decodeUnknownEffect(
+  Schema.Array(Schema.Struct({ ordinal: Schema.Int, body: Schema.String })),
+);
 
 interface Spent extends PartialCost {
   readonly tokens: TokenCounts | null;
@@ -159,6 +164,14 @@ export const readTimeline = Effect.fnUntraced(function* (
   const from = ordered.findIndex(({ ordinal }) => ordinal === after) + 1;
   const page = ordered.slice(from, from + limit);
 
+  const texts = yield* sql`select ordinal,body from history_events
+    where owner=${reader.owner} and session=${session}
+      and ordinal=any(${page.map(({ ordinal }) => ordinal)}::integer[])`.pipe(
+    Effect.flatMap(decodeTexts),
+  );
+
+  const textOf = new Map(texts.map(({ ordinal, body }) => [ordinal, promptExcerpt(body)]));
+
   return {
     total: {
       prompts: measured.length,
@@ -168,7 +181,7 @@ export const readTimeline = Effect.fnUntraced(function* (
         complete: complete && everyPromptComplete,
       }),
     },
-    prompts: page,
+    prompts: page.map((prompt) => ({ ...prompt, text: textOf.get(prompt.ordinal) ?? null })),
     after: from + limit < ordered.length ? (page.at(-1)?.ordinal ?? null) : null,
     latest,
     ...(numbering !== undefined && { numbering }),

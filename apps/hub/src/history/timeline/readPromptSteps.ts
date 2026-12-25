@@ -238,6 +238,7 @@ export const readPromptSteps = Effect.fnUntraced(function* (
   };
 
   return {
+    ...(family.numbering !== undefined && { numbering: family.numbering }),
     startedAt: formatTime(prompt.at),
     runs: [timelineRun(prompt), ...working.filter((run) => run !== prompt).map(timelineRun)],
   } satisfies PromptSteps;
