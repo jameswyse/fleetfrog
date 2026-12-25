@@ -59,7 +59,6 @@ const openOptions = Effect.fnUntraced(function* ({
       makeOwnerClient(() =>
         Effect.succeed({
           request: hub.request,
-          watch: () => assert.fail("Unexpected watch"),
           arrange: () => assert.fail("Unexpected directory change"),
           save: (command) =>
             Effect.suspend(() => {

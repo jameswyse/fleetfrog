@@ -200,11 +200,11 @@ export const RepositoryTrash = Html.component({
     return trashSection(h, {
       id: "repos",
       title: "Repos",
-      note: "Checkouts, branches and stashes stay here until you delete them permanently.",
       action:
         Array.isArrayNonEmpty(purgeable) &&
         Button(h, {
           tone: "danger",
+          size: "compact",
           onPress: Message.RequestedPurge({ selection: purgeSelection(purgeable) }),
         }).children("Empty the repos trash"),
       content: [

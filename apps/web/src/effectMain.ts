@@ -18,7 +18,6 @@ import {
   CurrentLayout,
   RepositoryLayoutService,
 } from "./features/repositories/RepositoryLayoutService.ts";
-import { pollingLayer } from "./features/settings/scanning/Polling.ts";
 import { DashboardVersion } from "./rpc/DashboardVersion.ts";
 import { Hub, LiveFleet, LiveRuns, MachineIcons } from "./rpc/Hub.ts";
 import { hubQueryCache } from "./rpc/hubQueryCache.ts";
@@ -39,7 +38,6 @@ const dashboard = Layer.mergeAll(
   FetchHttpClient.layer,
   FileUpload.layer,
   OwnerClient.layer,
-  pollingLayer,
   CurrentSession.layer,
   DashboardVersion.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   LiveFleet.layer,
