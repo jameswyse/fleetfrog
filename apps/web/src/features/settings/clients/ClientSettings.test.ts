@@ -1,9 +1,10 @@
-import { Effect, Layer } from "effect";
+import { Effect, Layer, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { testProjectHub } from "#/rpc/testProjectHub.ts";
 import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
@@ -66,24 +67,33 @@ test(
 );
 
 test(
-  "a client limited to a project names it",
+  "a client names a project added while Clients is open",
   testEffect(() =>
     Effect.gen(function* () {
       yield* browserPage;
-      const { grants, layer } = yield* testSessionHub;
+      const { grants, ownerLayer } = yield* testSessionHub;
+      const projects = yield* SubscriptionRef.make(snapshot);
+      const hub = yield* testProjectHub(() => SubscriptionRef.changes(projects));
       const [project] = snapshot.projects;
       assert(project);
+      const added = { ...project, projectId: crypto.randomUUID(), name: "Garden" };
       grants.push({
         ...grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"),
-        projects: [project.projectId],
+        projects: [added.projectId],
       });
 
       const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
-        Effect.provide(yield* Layer.build(layer)),
+        Effect.provide(yield* Layer.build(Layer.merge(hub.layer, ownerLayer))),
       );
 
       yield* TestHost.settle;
-      assert(play.root.query(Locator.text(`Can read ${project.name}`)));
+      assert(play.root.query(Locator.text("Can read Unknown project")));
+      yield* SubscriptionRef.set(projects, {
+        ...snapshot,
+        projects: [...snapshot.projects, added],
+      });
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text(`Can read ${added.name}`)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -93,8 +103,8 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       yield* browserPage;
-      const { grants, interruptOnly, layer } = yield* testSessionHub;
-      yield* interruptOnly("ReadProjects");
+      const { grants, interruptOnly, recover, layer } = yield* testSessionHub;
+      yield* interruptOnly("WatchProjects");
       const [first, second] = snapshot.projects;
       assert(first && second);
       grants.push({
@@ -109,6 +119,10 @@ test(
       yield* TestHost.settle;
       assert(play.root.query(Locator.text("Couldn’t load project names.")));
       assert(play.root.query(Locator.text("Can read 2 projects")));
+      yield* recover;
+      yield* TestClock.adjust("2 seconds");
+      yield* TestHost.settle;
+      assert(play.root.query(Locator.text(`Can read ${first.name}`)));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

@@ -158,6 +158,7 @@ export function unconfirmedHub(stream = Stream.make(live(fleet)), repositories =
     watch: () => Stream.never.pipe(Stream.withSpan("TestHub.watch")),
     request: Effect.fn("TestHub.request")(() => Effect.fail(new HubRequestUnconfirmed())),
     write: Effect.fn("TestHub.write")(() => Effect.fail(new HubRequestUnconfirmed())),
+    saveInterval: Effect.fn("TestHub.saveInterval")(() => Effect.fail(new HubRequestUnconfirmed())),
     startBatch: Effect.fn("TestHub.startBatch")(() => Effect.fail(new HubRequestUnconfirmed())),
     startedBatches: Stream.never,
   });

@@ -163,6 +163,7 @@ test(
       yield* play.expect(setup).toBeAbsent();
       yield* play.expect(passwords).toBeAbsent();
       assert(play.root.query(HtmlLocator.role("heading", { name: "Repos" })));
+      assert(play.root.query(Locator.text("Only admins can open that page.")));
     }),
   ),
 );

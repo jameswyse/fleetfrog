@@ -143,7 +143,7 @@ export function redirectFor(
   const path = AppRoute.printPath(route);
 
   if (access === "user" && adminPath.test(path) && !everyonesSettings.includes(route._tag)) {
-    return start;
+    return { _tag: "Denied", fallback: AppRoute.Repositories() } as const;
   }
 
   return null;

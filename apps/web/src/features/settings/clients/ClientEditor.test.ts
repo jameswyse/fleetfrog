@@ -3,8 +3,8 @@ import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
-import { makeOwnerClient, OwnerClient } from "#/rpc/OwnerClient.ts";
-import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { makeOwnerClient, OwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
+import { Denied, InvalidSelection } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import {
@@ -309,6 +309,43 @@ test("revocation confirms the specific client and reloads after a conflict", () 
     );
 });
 
+const clientServices = (request: OwnerConnection["request"]) =>
+  Layer.effect(
+    OwnerClient,
+    makeOwnerClient(() =>
+      Effect.succeed({
+        request,
+        save: () => Effect.die("Unexpected project edit"),
+        arrange: () => Effect.die("Unexpected directory change"),
+      }),
+    ),
+  );
+
+test(
+  "a project deleted before saving client access is reported as missing",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const services = clientServices(() => Effect.fail(new InvalidSelection()));
+
+      const play = yield* HtmlPlay.make(ClientEditor, {
+        owner,
+        origin,
+        task: { _tag: "Edit", grant: { ...grant, projects: "all" } },
+        data,
+      }).pipe(Effect.provide(yield* Layer.build(services)));
+
+      yield* play.change(selected, { checked: true });
+      yield* play.change(orchard, { checked: true });
+      yield* play.click(button("Save access"));
+      yield* TestHost.settle;
+
+      assert.match(play.root.emitted, [
+        { _tag: "Closed", result: { kind: "failed", title: /project no longer exists/ } },
+      ]);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
 test(
   "closing the editor leaves the submitted reader request running until the hub replies",
   testEffect(() =>
@@ -317,18 +354,10 @@ test(
       const reply = yield* Deferred.make<never, Denied>();
       const finished = yield* Deferred.make<void>();
 
-      const services = Layer.effect(
-        OwnerClient,
-        makeOwnerClient(() =>
-          Effect.succeed({
-            request: () =>
-              Deferred.succeed(started, undefined).pipe(
-                Effect.andThen(Deferred.await(reply)),
-                Effect.ensuring(Deferred.succeed(finished, undefined)),
-              ),
-            save: () => Effect.die("Unexpected project edit"),
-            arrange: () => Effect.die("Unexpected directory change"),
-          }),
+      const services = clientServices(() =>
+        Deferred.succeed(started, undefined).pipe(
+          Effect.andThen(Deferred.await(reply)),
+          Effect.ensuring(Deferred.succeed(finished, undefined)),
         ),
       );
 
