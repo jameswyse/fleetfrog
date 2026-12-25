@@ -653,6 +653,10 @@ test(
 
       assert.equal(yield* turnPasswordsOff, 409);
       assert.equal(yield* signIn, ada.id);
+
+      yield* auth.update(({ signedInSinceProviderChange: _confirmed, ...stored }) => stored);
+      assert.equal(yield* turnPasswordsOff, 409);
+      assert.equal(yield* signIn, ada.id);
       assert.equal(yield* turnPasswordsOff, 200);
     }).pipe(Effect.provide(services)),
   ),
