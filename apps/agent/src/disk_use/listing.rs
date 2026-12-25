@@ -1,0 +1,212 @@
+use std::ffi::OsString;
+use std::fs::{File, OpenOptions};
+use std::io;
+use std::ops::ControlFlow;
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+use std::path::Path;
+
+pub struct FileSize {
+    pub bytes: u64,
+    pub shared_id: Option<u64>,
+    pub modified_seconds: i64,
+}
+
+pub enum Entry {
+    Folder(OsString),
+    File { name: OsString, size: FileSize },
+    Unreadable,
+}
+
+pub struct Folder {
+    file: File,
+    pub device: u64,
+    pub own_bytes: u64,
+}
+
+impl Folder {
+    pub fn open(path: &Path) -> io::Result<Folder> {
+        let file = OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(path)?;
+        let metadata = file.metadata()?;
+
+        Ok(Folder {
+            device: metadata.dev(),
+            own_bytes: metadata.blocks() * 512,
+            file,
+        })
+    }
+
+    pub fn list(&self, each: impl FnMut(Entry) -> ControlFlow<()>) -> io::Result<()> {
+        system::list(&self.file, each)
+    }
+}
+
+#[cfg(not(target_os = "macos"))]
+mod system {
+    use super::*;
+    use std::os::fd::AsRawFd;
+
+    fn read(entry: &std::fs::DirEntry) -> io::Result<Entry> {
+        if entry.file_type()?.is_dir() {
+            return Ok(Entry::Folder(entry.file_name()));
+        }
+
+        let metadata = entry.metadata()?;
+
+        Ok(Entry::File {
+            name: entry.file_name(),
+            size: FileSize {
+                bytes: metadata.blocks() * 512,
+                shared_id: (metadata.nlink() > 1).then(|| metadata.ino()),
+                modified_seconds: metadata.mtime(),
+            },
+        })
+    }
+
+    pub fn list(folder: &File, mut each: impl FnMut(Entry) -> ControlFlow<()>) -> io::Result<()> {
+        for entry in std::fs::read_dir(format!("/proc/self/fd/{}", folder.as_raw_fd()))? {
+            let entry = match read(&entry?) {
+                Err(error) if error.kind() == io::ErrorKind::NotFound => continue,
+                read => read.unwrap_or(Entry::Unreadable),
+            };
+
+            if each(entry).is_break() {
+                break;
+            }
+        }
+
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+mod system {
+    use super::*;
+    use std::os::fd::AsRawFd;
+    use std::os::unix::ffi::OsStringExt;
+
+    const BUFFER_BYTES: usize = 128 * 1024;
+    const FOLDER: u32 = 2;
+    const ATTR_CMN_ERROR: libc::attrgroup_t = 0x2000_0000;
+
+    struct Record<'a> {
+        bytes: &'a [u8],
+        at: usize,
+    }
+
+    impl Record<'_> {
+        fn take<const LENGTH: usize>(&mut self) -> [u8; LENGTH] {
+            let value = self.bytes[self.at..self.at + LENGTH].try_into().unwrap();
+
+            self.at += LENGTH;
+            value
+        }
+
+        fn take_u32(&mut self) -> u32 {
+            u32::from_ne_bytes(self.take())
+        }
+
+        fn take_u64(&mut self) -> u64 {
+            u64::from_ne_bytes(self.take())
+        }
+
+        fn take_name(&mut self) -> OsString {
+            let start = self.at + self.take_u32() as usize;
+            let length = self.take_u32() as usize;
+
+            OsString::from_vec(self.bytes[start..start + length.saturating_sub(1)].to_vec())
+        }
+    }
+
+    fn read(bytes: &[u8]) -> Entry {
+        let mut record = Record { bytes, at: 0 };
+
+        record.take::<16>();
+
+        let tells_clones = record.take_u32() & libc::ATTR_CMNEXT_CLONEID != 0;
+        let failure = record.take_u32();
+        let name = record.take_name();
+        let kind = record.take_u32();
+
+        if failure != 0 {
+            return Entry::Unreadable;
+        }
+
+        if kind == FOLDER {
+            return Entry::Folder(name);
+        }
+
+        let modified_seconds = record.take_u64() as i64;
+
+        record.take_u64();
+
+        let links = record.take_u32();
+        let bytes = record.take_u64();
+        let private_bytes = record.take_u64();
+        let clone_id = record.take_u64();
+        let shares_every_block = links > 1 || (private_bytes == 0 && bytes > 0);
+
+        Entry::File {
+            name,
+            size: FileSize {
+                bytes: if tells_clones && !shares_every_block {
+                    private_bytes
+                } else {
+                    bytes
+                },
+                shared_id: (tells_clones && shares_every_block).then_some(clone_id),
+                modified_seconds,
+            },
+        }
+    }
+
+    pub fn list(folder: &File, mut each: impl FnMut(Entry) -> ControlFlow<()>) -> io::Result<()> {
+        let mut wanted = libc::attrlist {
+            bitmapcount: libc::ATTR_BIT_MAP_COUNT,
+            reserved: 0,
+            commonattr: libc::ATTR_CMN_RETURNED_ATTRS
+                | ATTR_CMN_ERROR
+                | libc::ATTR_CMN_NAME
+                | libc::ATTR_CMN_OBJTYPE
+                | libc::ATTR_CMN_MODTIME,
+            volattr: 0,
+            dirattr: 0,
+            fileattr: libc::ATTR_FILE_LINKCOUNT | libc::ATTR_FILE_ALLOCSIZE,
+            forkattr: libc::ATTR_CMNEXT_PRIVATESIZE | libc::ATTR_CMNEXT_CLONEID,
+        };
+        let mut buffer = vec![0_u8; BUFFER_BYTES];
+
+        loop {
+            let count = unsafe {
+                libc::getattrlistbulk(
+                    folder.as_raw_fd(),
+                    (&raw mut wanted).cast(),
+                    buffer.as_mut_ptr().cast(),
+                    buffer.len(),
+                    u64::from(libc::FSOPT_ATTR_CMN_EXTENDED | libc::FSOPT_PACK_INVAL_ATTRS),
+                )
+            };
+
+            match count {
+                0 => return Ok(()),
+                count if count < 0 => return Err(io::Error::last_os_error()),
+                _ => {}
+            }
+
+            let mut start = 0;
+
+            for _ in 0..count {
+                let length =
+                    u32::from_ne_bytes(buffer[start..start + 4].try_into().unwrap()) as usize;
+
+                if each(read(&buffer[start + 4..start + length])).is_break() {
+                    return Ok(());
+                }
+
+                start += length;
+            }
+        }
+    }
+}

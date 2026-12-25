@@ -1,5 +1,8 @@
 //! Running Git and the other tools the agent reads from.
 
+use std::collections::HashSet;
+use std::ffi::OsStr;
+use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::{Arc, Mutex};
@@ -472,6 +475,31 @@ pub async fn run_git_action(action: GitAction<'_>, cancel: &Cancel) -> Result<()
 
 /// Paths per `du` call, well inside every platform's argument limit.
 const DU_BATCH: usize = 200;
+
+const PATHS_PER_CHECK: usize = 200;
+
+pub fn ignored_by_git(repository: &Path, paths: &[&Path]) -> HashSet<PathBuf> {
+    paths
+        .chunks(PATHS_PER_CHECK)
+        .filter_map(|paths| {
+            tool_command("git", &repository.to_string_lossy())
+                .into_std()
+                .env("GIT_LITERAL_PATHSPECS", "1")
+                .args(["-c", "core.quotePath=false", "check-ignore", "--"])
+                .args(paths)
+                .stderr(Stdio::null())
+                .output()
+                .ok()
+        })
+        .flat_map(|output| {
+            output
+                .stdout
+                .split(|byte| *byte == b'\n')
+                .map(|path| PathBuf::from(OsStr::from_bytes(path)))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
 
 /// What each path takes up on disk, in bytes, as `du` counts it, so hard links and sparse files
 /// count once. Paths are relative to `cwd`, and a path that can't be measured counts as zero.

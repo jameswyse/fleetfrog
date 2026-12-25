@@ -7,6 +7,7 @@ mod config;
 mod cpu_temperature;
 mod cpu_usage;
 mod discovery;
+mod disk_use;
 mod disks;
 mod files;
 mod folders;

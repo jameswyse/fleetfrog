@@ -1,4 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
+use std::os::unix::fs::MetadataExt;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -243,6 +245,49 @@ fn mount_holding<'a>(mounts: &'a [Mount], folder: &str) -> Option<&'a Mount> {
         .max_by_key(|mount| mount.point.len())
 }
 
+fn read_mounts() -> Vec<Mount> {
+    let mountinfo = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+
+    parse_mounts(&String::from_utf8_lossy(&mountinfo))
+}
+
+const COPY_ON_WRITE: [&str; 3] = ["btrfs", "xfs", "bcachefs"];
+
+pub struct HomeDisk {
+    home: PathBuf,
+    mounts: Vec<Mount>,
+}
+
+impl HomeDisk {
+    pub fn read(home: &str) -> HomeDisk {
+        HomeDisk {
+            home: std::fs::canonicalize(home).unwrap_or_else(|_| home.into()),
+            mounts: read_mounts(),
+        }
+    }
+
+    pub fn holds(&self, folder: &Path) -> bool {
+        match (self.mount(&self.home), self.mount(folder)) {
+            (Some(home), Some(mount)) if home.is_zfs() && mount.is_zfs() => {
+                home.pool() == mount.pool()
+            }
+            (Some(home), Some(mount)) => home.filesystem() == mount.filesystem(),
+            _ => std::fs::metadata(&self.home)
+                .and_then(|home| Ok(home.dev() == std::fs::metadata(folder)?.dev()))
+                .unwrap_or(false),
+        }
+    }
+
+    pub fn shares_blocks(&self) -> bool {
+        self.mount(&self.home)
+            .is_some_and(|mount| COPY_ON_WRITE.contains(&mount.kind.as_str()))
+    }
+
+    fn mount(&self, folder: &Path) -> Option<&Mount> {
+        mount_holding(&self.mounts, folder.to_str()?)
+    }
+}
+
 fn disk(name: String, space: Space, holds_home: bool) -> Disk {
     Disk {
         name,
@@ -360,8 +405,7 @@ impl DiskReader {
     }
 
     async fn read_linux_disks(&self) -> Vec<Disk> {
-        let mountinfo = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
-        let mounts = parse_mounts(&String::from_utf8_lossy(&mountinfo));
+        let mounts = read_mounts();
         let home = std::fs::canonicalize(paths::home())
             .map(|home| home.to_string_lossy().into_owned())
             .unwrap_or_else(|_| paths::home());

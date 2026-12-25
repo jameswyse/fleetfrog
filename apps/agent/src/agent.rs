@@ -17,6 +17,7 @@ use crate::config::{
     AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
     record_policy_defaults,
 };
+use crate::disk_use::{self, MeasuredFolders};
 use crate::folders::create_repository_folder;
 use crate::history::{Collector, Progress};
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
@@ -69,6 +70,7 @@ fn read_capabilities() -> AgentCapabilities {
         refreshes_limits: true,
         reports_live_usage: true,
         paces_git_status: true,
+        measures_disk_use: true,
     }
 }
 
@@ -138,6 +140,7 @@ struct Session {
     tasks: Mutex<Vec<tokio::task::AbortHandle>>,
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
+    disk_use: Mutex<Cancel>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     dashboard_visible: watch::Sender<bool>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
@@ -386,8 +389,44 @@ impl Session {
                     }
                 }));
             }
+            HubCommand::MeasureDiskUse { request_id } => self.measure_disk_use(request_id),
+            HubCommand::StopMeasuringDiskUse {} => self.disk_use.lock().unwrap().cancel(),
             HubCommand::Update { version } => self.update(version),
         }
+    }
+
+    fn measure_disk_use(self: &Arc<Self>, request_id: String) {
+        let session = self.clone();
+        let stop = Cancel::new();
+
+        std::mem::replace(&mut *self.disk_use.lock().unwrap(), stop.clone()).cancel();
+        self.track(tokio::spawn(async move {
+            session.scanner.discovered().await;
+
+            let folders = session.folders.lock().unwrap().clone();
+            let measured = disk_use::measure(
+                MeasuredFolders {
+                    checkouts: session.scanner.locations(),
+                    archive: folders.resolve().archive,
+                    trash: default_trash_directory(),
+                    home: session.home.clone(),
+                    sessions: disk_use::session_places(),
+                },
+                &stop,
+            )
+            .await;
+            let Some(result) = measured else {
+                return;
+            };
+
+            if let Err(error) = session
+                .client
+                .call(AgentRequest::ReportDiskUse { request_id, result })
+                .await
+            {
+                log::warning("Could not report what fills the disk", error);
+            }
+        }));
     }
 
     /// Installs the hub's version beside the running session. An update the session ends before is
@@ -434,6 +473,8 @@ impl Session {
         if let Some(timers) = self.schedule.lock().unwrap().timers.take() {
             timers.abort();
         }
+
+        self.disk_use.lock().unwrap().cancel();
 
         // Scans only read, so they stop at once.
         for task in std::mem::take(&mut *self.tasks.lock().unwrap()) {
@@ -532,6 +573,7 @@ async fn run_session(
         })),
         tasks: Mutex::new(Vec::new()),
         inspections: Mutex::new(Vec::new()),
+        disk_use: Mutex::new(Cancel::new()),
         collected_tools: watch::channel(Vec::new()).0,
         dashboard_visible: watch::channel(false).0,
         limit_tools: watch::channel(Vec::new()).0,

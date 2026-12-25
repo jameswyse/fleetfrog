@@ -345,6 +345,7 @@ pub struct AgentCapabilities {
     pub refreshes_limits: bool,
     pub reports_live_usage: bool,
     pub paces_git_status: bool,
+    pub measures_disk_use: bool,
 }
 
 // Checkouts.
@@ -810,6 +811,65 @@ pub struct Disk {
 }
 
 #[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Copy, Debug, PartialEq, Eq)]
+#[serde(rename_all = "kebab-case")]
+pub enum DiskUseKind {
+    Repositories,
+    Rebuildable,
+    Sessions,
+    Containers,
+    PackageCaches,
+    Trash,
+    Archive,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug)]
+pub struct DiskUsePart {
+    pub name: String,
+    pub bytes: u64,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug)]
+pub struct DiskUseGroup {
+    pub kind: DiskUseKind,
+    pub bytes: u64,
+    pub incomplete: bool,
+    pub parts: Vec<DiskUsePart>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckoutDiskUse {
+    pub path: String,
+    pub bytes: u64,
+    pub rebuildable_bytes: u64,
+    pub changed_at: Option<Utc>,
+    pub incomplete: bool,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct DiskUse {
+    pub measured_at: Utc,
+    pub disk: Disk,
+    pub shares_blocks: bool,
+    pub groups: Vec<DiskUseGroup>,
+    pub checkouts: Vec<CheckoutDiskUse>,
+}
+
+#[cfg_attr(test, derive(Deserialize))]
+#[derive(Serialize, Clone, Debug)]
+#[serde(tag = "_tag")]
+pub enum DiskUseResult {
+    Measured { r#use: DiskUse },
+    Failed { message: String },
+}
+
+#[cfg_attr(test, derive(Deserialize))]
 #[derive(Serialize, Clone, Copy, Debug)]
 #[serde(rename_all = "camelCase")]
 pub struct NetworkSpeed {
@@ -921,6 +981,10 @@ pub enum HubCommand {
         #[serde(deserialize_with = "Option::deserialize")]
         worktree: Option<String>,
     },
+    MeasureDiskUse {
+        request_id: String,
+    },
+    StopMeasuringDiskUse {},
     /// Replaces the agent with the release of `version`, the hub's own, then restarts on it.
     Update {
         version: String,
@@ -1322,6 +1386,10 @@ pub enum AgentRequest {
     ReportInspection {
         request_id: String,
         result: InspectionResult,
+    },
+    ReportDiskUse {
+        request_id: String,
+        result: DiskUseResult,
     },
     ReportSessions {
         counts: Vec<CollectionCounts>,
