@@ -134,11 +134,18 @@ const TurnCounts = Schema.Struct({
   ),
 });
 
+export const ActivityExample = Schema.Struct({
+  session: SessionId,
+  from: ordinal,
+  numbering: SessionSource.fields.numbering,
+});
+export type ActivityExample = typeof ActivityExample.Type;
+
 function grouped<Fields extends Schema.Struct.Fields>(counts: Schema.Struct<Fields>) {
   const group = {
     id: Schema.NullOr(Schema.String),
     ...counts.fields,
-    example: Schema.NullOr(Schema.Struct({ session: SessionId, from: ordinal })),
+    example: Schema.NullOr(ActivityExample),
   };
 
   return {

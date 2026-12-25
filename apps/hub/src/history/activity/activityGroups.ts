@@ -1,6 +1,6 @@
 import { Schema } from "effect";
 
-import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { ActivityExample } from "@fleetfrog/protocol/domain/activityReport";
 
 import type { SqlClient, Statement } from "effect/sql";
 
@@ -112,8 +112,9 @@ export function rankedGroups(
 }
 
 export function latestExample(sql: Sql, preferred: Statement.Fragment) {
-  return sql`(select json_build_object('session',latest->'f3','from',coalesce((latest->>'f4')::int,0))
-    from row_to_json(max(row(coalesce(${preferred},false),at,session,event))
+  return sql`(select json_build_object('session',latest->'f3','from',coalesce((latest->>'f4')::int,0),
+      'numbering',latest->'f5')
+    from row_to_json(max(row(coalesce(${preferred},false),at,session,event,numbering))
       filter (where at is not null)) as latest
     where latest is not null) as example`;
 }
@@ -124,7 +125,7 @@ export const groupFields = {
   second: Schema.NullOr(Schema.String),
   siblings: Schema.Int,
   uncounted: Schema.Int,
-  example: Schema.NullOr(Schema.Struct({ session: SessionId, from: Schema.Int })),
+  example: Schema.NullOr(ActivityExample),
 };
 
 interface Group<Counts> {
@@ -133,7 +134,7 @@ interface Group<Counts> {
   readonly second: string | null;
   readonly siblings: number;
   readonly uncounted: number;
-  readonly example: { readonly session: typeof SessionId.Type; readonly from: number } | null;
+  readonly example: ActivityExample | null;
   readonly counts: Counts;
 }
 
