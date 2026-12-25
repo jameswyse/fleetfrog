@@ -214,7 +214,7 @@ test(
       }
 
       assert.equal((yield* send({ ...issue, access: "edit" })).outcome, "InvalidSelection");
-      assert.equal((yield* rpc(other, issue)).outcome, "Denied");
+      assert.equal((yield* rpc(other, issue)).outcome, "InvalidSelection");
       assert.equal((yield* rpc(owner, issue, randomUUID())).outcome, "Denied");
 
       const mixed = yield* rpc(
@@ -428,7 +428,7 @@ test(
           { name: "Renamed", projectsChanged: true },
         ],
       );
-      assert.equal((yield* rpc(owner, { ...update, revision: 3 })).outcome, "Denied");
+      assert.equal((yield* rpc(owner, { ...update, revision: 3 })).outcome, "InvalidSelection");
     }),
   ),
 );

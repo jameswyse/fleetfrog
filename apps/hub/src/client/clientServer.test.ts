@@ -650,11 +650,11 @@ test(
       const other = yield* signIn("other");
       assert.equal(
         (yield* rpc(first, { ...issue, projects: [projectId, randomUUID()] })).outcome,
-        "Denied",
+        "InvalidSelection",
       );
-      assert.equal((yield* rpc(other, issue)).outcome, "Denied");
+      assert.equal((yield* rpc(other, issue)).outcome, "InvalidSelection");
       assert.equal((yield* rpc(other, create)).outcome, "Success");
-      assert.equal(yield* duringDelete(issue), "Denied");
+      assert.equal(yield* duringDelete(issue), "InvalidSelection");
       assert.deepEqual((yield* rpc(first, { _tag: "ListGrants" })).value, []);
       assert.equal((yield* rpc(other, issue)).outcome, "Success");
     }),
