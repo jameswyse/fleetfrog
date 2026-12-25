@@ -339,6 +339,70 @@ testOwner(
   },
 );
 
+const lowerDam = `<svg xmlns="http://www.w3.org/2000/svg" width="400" height="200"><rect width="400" height="200"/></svg>`;
+
+testOwner(
+  "[deterministic] a saved document shows its pictures and sections, and its links lead around it",
+  async ({ fleet, browser, screen }) => {
+    const filler = "The spare pump is in the shed.\n\n".repeat(40);
+
+    await addItem({ fleet, browser, screen }, "Pump guide", {
+      "guide.md": [
+        "# Pumps",
+        "![Lower dam](dam.svg) ![Tracker](https://example.test/pixel.png)",
+        "Read [the losses](#losses) first.[^lift]",
+        "## Lift",
+        filler,
+        "<details>\n<summary>Workings</summary>\n\n## Losses\n\nAdd 10% for bends.\n\n</details>",
+        "## Flow",
+        filler,
+        "[^lift]: From the low water mark.",
+      ].join("\n\n"),
+      "dam.svg": lowerDam,
+    });
+
+    const dam = screen.getByRole("img", { name: "Lower dam" });
+    await expect(dam).toBeVisible();
+
+    const { ratio, sources } = await browser.evaluate<{
+      ratio: string;
+      sources: string[];
+    }>(`(() => {
+      const pictures = Array.from(document.querySelectorAll("[role=region] img"));
+
+      return {
+        ratio: getComputedStyle(pictures[0]).aspectRatio,
+        sources: pictures.map(({ src }) => new URL(src).pathname),
+      };
+    })()`);
+
+    assert.equal(ratio, "400 / 200");
+    assert(sources.every((source) => source.startsWith("/library-files/")));
+
+    const losses = screen.getByRole("heading", { name: "Losses" });
+    await expect(losses).toBeHidden();
+    await link(screen, "the losses").click();
+    await expect(losses).toBeFocused();
+    await expect(losses).toBeInViewport();
+
+    await browser.back();
+    await expect(link(screen, "the losses")).toBeInViewport();
+
+    await browser.goto(`${await browser.url()}#doc-losses`);
+    await browser.reload();
+    await expect(losses).toBeVisible();
+
+    await button(screen, "Contents").click();
+    await screen.getByRole("link", { name: "Flow", exact: true }).click();
+    await expect(screen.getByRole("heading", { name: "Flow" })).toBeFocused();
+
+    await link(screen, "Footnote 1").click();
+    await expect(screen.getByText("From the low water mark.")).toBeInViewport();
+    await link(screen, "Back to footnote 1 in the text").click();
+    await expect(link(screen, "Footnote 1")).toBeFocused();
+  },
+);
+
 async function startOtherSite() {
   const requests: string[] = [];
 
