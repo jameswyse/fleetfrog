@@ -382,7 +382,7 @@ export class ActivityStore extends Context.Service<
           Effect.map((rows) => rows.map(toRun)),
         ),
         triedToPurge: Effect.fn("ActivityStore.triedToPurge")((ids, since) =>
-          sql`with purges as (
+          sql`with purges as materialized (
                 select status, request_json::json -> 'target' ->> 'id' as id from action_runs
                 where batch_id in (
                   select id from action_batches
