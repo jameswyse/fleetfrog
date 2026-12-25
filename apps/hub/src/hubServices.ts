@@ -13,6 +13,7 @@ import { LoginThrottle } from "./auth/loginThrottle.ts";
 import { OidcSignIn } from "./auth/oidcSignIn.ts";
 import { ProviderIconStore } from "./auth/providerIconStore.ts";
 import { UserStore } from "./auth/userStore.ts";
+import { BackupEncryption } from "./backups/backupEncryption.ts";
 import { BackupStore } from "./backups/backupStore.ts";
 import { BucketBackups } from "./backups/bucketBackups.ts";
 import { CheckoutStore } from "./catalogue/checkoutStore.ts";
@@ -44,6 +45,7 @@ import { CleanupStore } from "./settings/cleanupStore.ts";
 import { LibrarySettingsStore } from "./settings/librarySettingsStore.ts";
 import { PollingStore } from "./settings/pollingStore.ts";
 import { PreferencesStore } from "./settings/preferencesStore.ts";
+import { PriceStore } from "./settings/priceStore.ts";
 import { RepositoryLayoutStore } from "./settings/repositoryLayoutStore.ts";
 import { TailscaleReadings } from "./tailscale/tailscaleReadings.ts";
 import { TailscaleStore } from "./tailscale/tailscaleStore.ts";
@@ -57,10 +59,12 @@ const Stores = Layer.mergeAll(
   PollingStore.layer,
   CleanupStore.layer,
   AutomationStore.layer,
+  PriceStore.layer,
   PreferencesStore.layer,
   RepositoryLayoutStore.layer,
   LibrarySettingsStore.layer,
   BackupStore.layer,
+  BackupEncryption.layer,
   GithubStore.layer,
   SandboxConnections.layer,
   SandboxesPlaceStore.layer,

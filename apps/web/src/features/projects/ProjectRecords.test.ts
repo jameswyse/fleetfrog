@@ -89,6 +89,7 @@ test(
       const add = button("Add record");
 
       yield* play.click(add);
+      assert(play.root.query(HtmlLocator.role("dialog", { name: "Add record" })));
       yield* play.click(button("Add decision"));
       yield* play.expect(field("Title")).toBeFocused();
       yield* play.expect(dialog).toHaveText(/Enter a title/u);

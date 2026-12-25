@@ -75,6 +75,7 @@ export const testFleet = (
   polling: defaultPollingSettings,
   cleanup: defaultCleanupSettings,
   automation: defaultAutomationSettings,
+  prices: [],
   rejectedGithubOwners: [],
   tailscaleFailure: null,
   pullRequests: new Map(),

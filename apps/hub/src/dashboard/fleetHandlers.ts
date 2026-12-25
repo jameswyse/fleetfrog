@@ -30,6 +30,7 @@ import { logStorageFailure, rpcStorage, streamStorage } from "../persistence/sto
 import { AutomationStore } from "../settings/automationStore.ts";
 import { CleanupStore } from "../settings/cleanupStore.ts";
 import { PollingStore } from "../settings/pollingStore.ts";
+import { PriceStore } from "../settings/priceStore.ts";
 import { ChangeNotices } from "./changeNotices.ts";
 import { dashboardActor } from "./dashboardActor.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
@@ -49,6 +50,7 @@ export const FleetHandlers = FleetRpcs.toLayer(
     const polling = yield* PollingStore;
     const cleanup = yield* CleanupStore;
     const automation = yield* AutomationStore;
+    const prices = yield* PriceStore;
     const offers = yield* PairingOffers;
     const audit = yield* AuditLog;
     const folders = yield* FolderRequests;
@@ -297,6 +299,10 @@ export const FleetHandlers = FleetRpcs.toLayer(
         automation
           .update(patch, (applied) => recordChange({ _tag: "AutomationChanged", patch: applied }))
           .pipe(rpcStorage),
+      UpdatePrice: ({ change }) =>
+        prices
+          .update(change, (applied) => recordChange({ _tag: "PriceChanged", ...applied }))
+          .pipe(Effect.andThen(notices.publish("everyone", ["sessions"])), rpcStorage),
       SetArchiveFolder: ({ machineId, folder }) =>
         Effect.gen(function* () {
           const machine = yield* machines.find(machineId);

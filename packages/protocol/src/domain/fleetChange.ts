@@ -19,6 +19,7 @@ const {
   polling,
   cleanup,
   automation,
+  prices,
 } = Fleet.fields;
 
 export const fleetViewHeader = "x-fleetfrog-view";
@@ -39,6 +40,7 @@ export const FleetChange = Schema.Struct({
   polling,
   cleanup,
   automation,
+  prices,
   rejectedGithubOwners,
   tailscaleFailure,
   changedPullRequests: Schema.Array(PullRequestReading),
