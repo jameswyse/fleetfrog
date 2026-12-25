@@ -108,6 +108,7 @@ test(
         { tool: "grok-build", enabled: true },
         { tool: "pi", enabled: true },
         { tool: "opencode", enabled: true },
+        { tool: "kimi-code", enabled: true },
       ]);
 
       yield* machines.setSessionCollection({ ...codex, enabled: true });

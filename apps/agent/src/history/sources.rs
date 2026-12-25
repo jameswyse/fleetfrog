@@ -4,7 +4,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Duration;
 
-use super::{grok, opencode_database};
+use super::{grok, kimi, opencode_database};
 use crate::config::is_uuid;
 use crate::paths;
 use crate::protocol::{HistoryTool, Recording};
@@ -91,6 +91,11 @@ fn layout(tool: HistoryTool) -> Layout {
             variable: None,
             home: ".local/share/opencode",
             folders: &[],
+        },
+        HistoryTool::KimiCode => Layout {
+            variable: Some("KIMI_CODE_HOME"),
+            home: ".kimi-code",
+            folders: &["sessions"],
         },
         HistoryTool::ClaudeCode => Layout {
             variable: Some("CLAUDE_CONFIG_DIR"),
@@ -260,6 +265,7 @@ fn read_folder(root: &Path, tool: HistoryTool) -> Vec<SessionFile> {
         HistoryTool::Deepseek => super::deepseek::recording,
         HistoryTool::Pi => super::pi::recording,
         HistoryTool::GrokBuild => return grok::list(root),
+        HistoryTool::KimiCode => return kimi::list(root),
         HistoryTool::Opencode => return Vec::new(),
     };
     let mut files = Vec::new();

@@ -1193,6 +1193,39 @@ test(
 );
 
 test(
+  "a Kimi Code session and its fork cost Kimi's list prices once, with cache writes at the input price",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* setup;
+
+      const reports = recorded["kimi-code"]
+        .filter(({ kind }) => kind === "usage")
+        .map((report) => line({ ...report, at: report.at.replace("2026-12-18", "2026-06-03") }));
+
+      for (const session of [randomUUID(), randomUUID()]) {
+        yield* hub.history.append(hub.machineId, {
+          ...hub.key,
+          tool: "kimi-code",
+          session: NativeSessionId.make(session),
+          position: hub.position,
+          target: reports.length + 1,
+          pieces: [header, ...reports],
+        });
+      }
+
+      yield* hub.usageCounter.countStale;
+      const { groups, total } = yield* hub.reader.client("Usage", { ...usageRead, by: "model" });
+
+      assert.match(total, { input: 4_992, cacheRead: 14_650, cacheWrite: 300, output: 361 });
+      assert.deepEqual(Object.fromEntries(groups.map(({ id, cost }) => [id, cents(cost)])), {
+        "kimi-code/k3": 0.024096,
+        "kimi-code/k3.2-flash": 0.000157,
+      });
+    }),
+  ),
+);
+
+test(
   "a priced model reached through another provider has tokens and no cost",
   liveEffect(() =>
     Effect.gen(function* () {

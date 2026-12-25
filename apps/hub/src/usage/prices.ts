@@ -8,6 +8,7 @@ interface ModelPrice {
   readonly input: number;
   readonly cacheRead: number;
   readonly output: number;
+  readonly cacheWriteFactor?: number;
   readonly unpricedCacheWrites?: true;
   readonly fast?: number;
   readonly ultrafast?: number;
@@ -27,6 +28,11 @@ export const fireworksFlash = "accounts/fireworks/models/deepseek-v4p1-flash-121
 const modelPrices = {
   "grok-4.7": { input: 2, cacheRead: 0.5, output: 6, unpricedCacheWrites: true },
   [fireworksFlash]: { input: 0.15, cacheRead: 0.003, output: 0.6, unpricedCacheWrites: true },
+  "kimi-code/k3": { input: 3, cacheRead: 0.3, output: 15, cacheWriteFactor: 1 },
+  "kimi-code/k3-256k": { input: 3, cacheRead: 0.3, output: 15, cacheWriteFactor: 1 },
+  "kimi-code/k3.1-pro": { input: 2, cacheRead: 0.2, output: 10, cacheWriteFactor: 1 },
+  "kimi-code/k3.1-pro-highspeed": { input: 4, cacheRead: 0.2, output: 20, cacheWriteFactor: 1 },
+  "kimi-code/k3.2-flash": { input: 0.3, cacheRead: 0.006, output: 1.2, cacheWriteFactor: 1 },
   "claude-fable-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
   "claude-mythos-5-2": { input: 8, cacheRead: 0.2, output: 40, fast: 2 },
   "claude-fable-5-1": { input: 10, cacheRead: 0.25, output: 50 },
@@ -82,7 +88,7 @@ const modelPrices = {
   "gpt-5": { input: 1.25, cacheRead: 0.125, output: 10 },
 } satisfies Record<string, ModelPrice>;
 
-const cacheWriteFactor = 1.25;
+const usualCacheWriteFactor = 1.25;
 const hourCacheWriteFactor = 2;
 
 export function promptStep(tokens: number) {
@@ -114,7 +120,9 @@ function ratesFor(model: string, price: ModelPrice) {
             promptOver,
             input,
             cacheRead: price.cacheRead * factor * (long?.input ?? 1),
-            cacheWrite: price.unpricedCacheWrites ? null : input * cacheWriteFactor,
+            cacheWrite: price.unpricedCacheWrites
+              ? null
+              : input * (price.cacheWriteFactor ?? usualCacheWriteFactor),
             cacheWriteHour: price.unpricedCacheWrites ? null : input * hourCacheWriteFactor,
             output: price.output * factor * (long?.output ?? 1),
           };

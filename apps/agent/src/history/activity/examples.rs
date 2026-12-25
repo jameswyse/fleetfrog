@@ -18,13 +18,14 @@ const RECORDED: &str = concat!(
     "/../../packages/protocol/src/domain/sessionActivity.recorded.json"
 );
 
-const TOOLS: [HistoryTool; 6] = [
+const TOOLS: [HistoryTool; 7] = [
     HistoryTool::Codex,
     HistoryTool::ClaudeCode,
     HistoryTool::Deepseek,
     HistoryTool::GrokBuild,
     HistoryTool::Pi,
     HistoryTool::Opencode,
+    HistoryTool::KimiCode,
 ];
 
 fn fixture(name: &str) -> String {
@@ -163,6 +164,7 @@ fn stopping_after_any_row_and_saving_the_checkpoint_changes_nothing() {
         HistoryTool::Deepseek,
         HistoryTool::Pi,
         HistoryTool::Opencode,
+        HistoryTool::KimiCode,
     ] {
         let file = file(tool, &home);
         let (whole, end) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);

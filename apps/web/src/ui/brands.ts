@@ -2,7 +2,7 @@ import { Schema } from "effect";
 
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
-export type Brand = "anthropic" | "openai" | "deepseek" | "xai" | "pi" | "opencode";
+export type Brand = "anthropic" | "openai" | "deepseek" | "xai" | "pi" | "opencode" | "kimi";
 
 export const agentBrands = {
   "claude-code": "anthropic",
@@ -11,6 +11,7 @@ export const agentBrands = {
   "grok-build": "xai",
   pi: "pi",
   opencode: "opencode",
+  "kimi-code": "kimi",
 } satisfies Record<HistoryTool, Brand>;
 
 const isAgent = Schema.is(HistoryTool);
@@ -24,6 +25,8 @@ const modelPrefixes: ReadonlyArray<readonly [prefix: string, brand: Brand]> = [
   ["gpt", "openai"],
   ["deepseek-", "deepseek"],
   ["grok-", "xai"],
+  ["k3", "kimi"],
+  ["kimi-", "kimi"],
 ];
 
 export function modelBrand(model: string | null): Brand | null {

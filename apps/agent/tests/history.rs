@@ -1958,6 +1958,544 @@ async fn pi_leaves_out_private_content_and_names_the_provider_a_model_was_reache
     assert_eq!(events[6]["background"], true);
 }
 
+const KIMI: &str = include_str!("fixtures/activity/kimi-code.jsonl");
+const KIMI_LATER: u64 = 1_797_600_000_000;
+
+fn kimi_folder(session: &str) -> String {
+    format!(".kimi-code/sessions/wd_orchard_0123456789ab/{session}")
+}
+
+fn kimi_log(session: &str, agent: &str) -> String {
+    format!("{}/agents/{agent}/wire.jsonl", kimi_folder(session))
+}
+
+fn write_kimi_state(world: &World, session: &str, forked_from: Option<&str>) {
+    let mut state = json!({"id":session,"version":2,"cwd":"/orchard","agents":{}});
+
+    if let Some(original) = forked_from {
+        state["forkedFrom"] = json!(original);
+    }
+    world.write(
+        &format!("{}/state.json", kimi_folder(session)),
+        state.to_string(),
+        30,
+    );
+}
+
+fn kimi_header(oldest_reader: &str) -> String {
+    let header = json!({"type":"metadata","protocol_version":"1.5","created_at":KIMI_LATER,
+        "min_protocol_version":oldest_reader});
+
+    format!("{header}\n")
+}
+
+fn kimi_row(kind: &str, seconds: u64, fields: Value) -> String {
+    let mut row = json!({"type":kind,"agentId":"main","time":KIMI_LATER + seconds * 1000});
+
+    row.as_object_mut()
+        .unwrap()
+        .extend(fields.as_object().unwrap().clone());
+    format!("{row}\n")
+}
+
+fn kimi_prompt(seconds: u64, text: &str, origin: Value) -> String {
+    let content = json!([{"type":"text","text":text}]);
+
+    kimi_row(
+        "context.append_message",
+        seconds,
+        json!({"message":{"role":"user","content":content,"toolCalls":[],"origin":origin}}),
+    )
+}
+
+fn kimi_event(seconds: u64, event: Value) -> String {
+    kimi_row("context.append_loop_event", seconds, json!({"event":event}))
+}
+
+fn kimi_usage(seconds: u64, model: &str, output: u64) -> String {
+    kimi_row(
+        "usage.record",
+        seconds,
+        json!({"model":model,"usageScope":"turn",
+            "usage":{"inputOther":5,"output":output,"inputCacheRead":0,"inputCacheCreation":0}}),
+    )
+}
+
+fn kimi_reply(seconds: u64, step: &str, text: &str, output: u64) -> String {
+    [
+        kimi_event(seconds, json!({"type":"step.begin","uuid":step})),
+        kimi_usage(seconds + 1, "kimi-code/k3", output),
+        kimi_event(
+            seconds + 1,
+            json!({"type":"content.part","part":{"type":"text","text":text}}),
+        ),
+        kimi_event(
+            seconds + 1,
+            json!({"type":"step.end","uuid":step,"finishReason":"end_turn"}),
+        ),
+    ]
+    .concat()
+}
+
+#[tokio::test]
+async fn kimi_code_sends_a_session_its_subagent_and_its_fork_and_nothing_else_in_the_folder() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    world.state().takes_activity = true;
+    world.state().event_version = Some(2);
+    let original = format!("session_{FIXTURE_ID}");
+    let fork = format!("session_{ONE}");
+    let imported = format!("ses_{TWO}");
+    let unfinished_fork = format!("session_{THREE}");
+    let newer = format!("session_{FOUR}");
+    let user = || json!({"kind":"user"});
+    let short = |text: &str| kimi_header("1.5") + &kimi_prompt(1, text, user());
+    let forked = [
+        KIMI.to_owned(),
+        kimi_row("forked", 0, json!({})),
+        kimi_prompt(1, "Rake the leaves again.", user()),
+        kimi_reply(2, "0000ffff-0a0b-4c0d-8e0f-000000000001", "Raked.", 3),
+    ];
+
+    world.write(&kimi_log(&original, "main"), KIMI, 30);
+    world.write(
+        &kimi_log(&original, "agent-0"),
+        kimi_header("1.5")
+            + &kimi_prompt(
+                1,
+                "Count the figs",
+                json!({"kind":"system_trigger","name":"subagent"}),
+            ),
+        30,
+    );
+    world.write(&kimi_log(&fork, "main"), forked.concat(), 20);
+    world.write(&kimi_log(&imported, "main"), short("From the old CLI"), 20);
+    world.write(&kimi_log("harvest", "main"), short("A named session"), 20);
+    world.write(&kimi_log(&newer, "main"), kimi_header("1.6"), 20);
+    world.write(&kimi_log(&unfinished_fork, "main"), KIMI, 20);
+    for file in [
+        "agents/main/wire.jsonl.bak",
+        "agents/main/tasks/bash-1/wire.jsonl",
+        "agents/main/tasks/bash-1/output.log",
+        "logs/kimi-code.log",
+    ] {
+        world.write(
+            &format!("{}/{file}", kimi_folder(&original)),
+            short("invented-marker-1"),
+            20,
+        );
+    }
+    world.write(
+        ".kimi-code/credentials/kimi-code.json",
+        "invented-marker-1",
+        20,
+    );
+    write_kimi_state(&world, &original, None);
+    write_kimi_state(&world, &fork, Some(&original));
+    write_kimi_state(&world, &imported, None);
+    write_kimi_state(&world, "harvest", Some("orchard-plan"));
+    write_kimi_state(&world, &newer, None);
+    world.start();
+
+    let main = |session: &str| key("kimi-code", session, None);
+    let keys = [
+        main(FIXTURE_ID),
+        key("kimi-code", FIXTURE_ID, Some("agent-0")),
+        main(ONE),
+        main(TWO),
+        main("56abf175-f212-8081-a1a0-bfbbf586e66e"),
+    ];
+    world
+        .until("every readable session is described", |state| {
+            state.counts == json!([{"tool":"kimi-code","found":6,"collected":5}])
+                && state
+                    .stored
+                    .get(&keys[0])
+                    .is_some_and(|stored| !stored.activity.rows.is_empty())
+        })
+        .await;
+    let [session, subagent, fork, imported, named] = keys.map(|key| world.stored(&key));
+
+    assert_eq!(
+        session.origin,
+        json!({"folder":"/orchard","repository":null,"parent":null,"forkedFrom":null})
+    );
+    assert_eq!(subagent.origin["parent"], FIXTURE_ID);
+    assert_eq!(subagent.origin["forkedFrom"], Value::Null);
+    assert_eq!(subagent.events()[1]["kind"], "user");
+    assert_eq!(fork.origin["parent"], Value::Null);
+    assert_eq!(fork.origin["forkedFrom"], FIXTURE_ID);
+    assert_eq!(imported.origin["forkedFrom"], Value::Null);
+    assert_eq!(
+        named.origin["forkedFrom"],
+        "8fdf4495-55f4-8686-a90a-66fac83561c1"
+    );
+
+    let copied = session.events().len();
+
+    assert_eq!(fork.events()[..copied], session.events());
+    assert_eq!(
+        bodies(&fork.events()[copied..]),
+        ["Rake the leaves again.", "Raked."]
+    );
+    assert!(
+        !json!(world.state().batches)
+            .to_string()
+            .contains("invented-marker")
+    );
+}
+
+#[tokio::test]
+async fn kimi_code_reads_past_a_damaged_row_and_waits_for_a_half_written_one() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    let session = format!("session_{FIXTURE_ID}");
+    let path = kimi_log(&session, "main");
+    let user = || json!({"kind":"user"});
+    let step = "0000ffff-0a0b-4c0d-8e0f-000000000001";
+    let reply = kimi_reply(3, step, "There are 42 mangoes.", 7);
+    let (before_text, text) = reply.split_at(reply.find("42 mangoes").unwrap());
+    let written = [
+        &kimi_header("1.5"),
+        &kimi_prompt(1, "Count the mangoes.", user()),
+        "{\"type\":\"context.append_message\",\"mess\u{0}\n",
+        &kimi_prompt(2, "And the limes.", user()),
+        before_text,
+    ];
+
+    world.write(&path, written.concat(), 0);
+    write_kimi_state(&world, &session, None);
+    world.start();
+
+    let id = key("kimi-code", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let kinds = |events: &[Value]| -> Vec<String> {
+        events
+            .iter()
+            .map(|event| event["kind"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    let first = world.stored(&id).events();
+
+    assert_eq!(kinds(&first), ["session", "user", "gap", "user"]);
+
+    append(&world, &path, text);
+    world.check_again();
+    world
+        .until("the reply is stored", |state| {
+            state.stored[&id].is_complete() && state.stored[&id].events().len() > first.len()
+        })
+        .await;
+
+    let events = world.stored(&id).events();
+
+    assert_eq!(events[..first.len()], first);
+    assert_eq!(kinds(&events[first.len()..]), ["assistant", "usage"]);
+    assert_eq!(bodies(&events[4..]), ["There are 42 mangoes."]);
+    assert_eq!(events[4]["model"], "kimi-code/k3");
+    assert_eq!(events[5]["response"]["output"], 7);
+}
+
+#[tokio::test]
+async fn kimi_code_reads_messages_from_its_older_versions_and_keeps_repeated_call_ids_apart() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    let session = format!("session_{FIXTURE_ID}");
+    let message = |message: Value| {
+        let row = json!({"type":"context.append_message","message":message});
+
+        format!("{row}\n")
+    };
+    let header = json!({"type":"metadata","protocol_version":"1.0","created_at":KIMI_LATER});
+    let call = |uuid: &str| {
+        kimi_event(
+            4,
+            json!({"type":"tool.call","uuid":uuid,"toolCallId":"Bash:0","name":"Bash",
+                "args":{"command":"ls"}}),
+        )
+    };
+    let result = |output: &str| {
+        kimi_event(
+            5,
+            json!({"type":"tool.result","toolCallId":"Bash:0",
+                "result":{"output":[{"type":"text","text":output},{"type":"image_url"}]}}),
+        )
+    };
+    let rows = [
+        format!("{header}\n"),
+        message(json!({"role":"system","content":[{"type":"text","text":"invented-marker-1"}]})),
+        message(
+            json!({"role":"user","content":[{"type":"text","text":"Weigh this"},
+            {"type":"image_url","imageUrl":{"url":"data:invented-marker-1"}}]}),
+        ),
+        message(json!({"role":"assistant","content":[
+            {"type":"think","think":"invented-marker-1"},{"type":"text","text":"Weighing."}],
+        "toolCalls":[
+            {"type":"function","id":"a","function":{"name":"Bash","arguments":"{\"command\":\"weigh\"}"}},
+            {"type":"function","id":"b","name":"Read","arguments":"{\"path\":\"x\"}"}
+        ]})),
+        message(json!({"role":"tool","toolCallId":"a","toolCalls":[],
+            "content":[{"type":"text","text":"3 kg"}]})),
+        call("11111111-0a0b-4c0d-8e0f-000000000001"),
+        result("first"),
+        call("22222222-0a0b-4c0d-8e0f-000000000001"),
+        result("second"),
+        kimi_usage(6, "anthropic/claude-opus-5-6", 1),
+        kimi_event(7, json!({"type":"step.end"})),
+        kimi_usage(8, "openrouter/swift", 1),
+        kimi_event(9, json!({"type":"step.end"})),
+    ];
+
+    world.write(&kimi_log(&session, "main"), rows.concat(), 20);
+    write_kimi_state(&world, &session, None);
+    world.start();
+
+    let id = key("kimi-code", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let events = world.stored(&id).events();
+    let calls: Vec<_> = events
+        .iter()
+        .filter_map(|event| event["call"].as_str())
+        .collect();
+    let models: Vec<_> = events
+        .iter()
+        .filter(|event| event["kind"] == "usage")
+        .map(|event| event["model"].as_str().unwrap())
+        .collect();
+
+    assert_eq!(
+        bodies(&events)[1..],
+        [
+            "Weigh this\n[omitted]",
+            "Weighing.",
+            "{\"command\":\"weigh\"}",
+            "{\"path\":\"x\"}",
+            "3 kg",
+            "{\"command\":\"ls\"}",
+            "first\n[omitted]",
+            "{\"command\":\"ls\"}",
+            "second\n[omitted]"
+        ]
+    );
+    assert_eq!(calls[..3], ["a", "b", "a"]);
+    assert_eq!(calls[3], calls[4]);
+    assert_eq!(calls[5], calls[6]);
+    assert_ne!(calls[3], calls[5]);
+    assert_eq!(models, ["claude-opus-5-6", "openrouter/swift"]);
+    assert_eq!(events[1]["at"], "2026-12-18T13:20:00.000Z");
+    assert!(!json!(events).to_string().contains("invented-marker"));
+}
+
+#[tokio::test]
+async fn kimi_code_keeps_late_tokens_with_their_reply_and_skill_text_out_of_the_prompt() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    world.state().event_version = Some(2);
+    let session = format!("session_{FIXTURE_ID}");
+    let reply = |seconds: u64, step: &str, text: &str, output: u64| {
+        [
+            kimi_event(seconds, json!({"type":"step.begin","uuid":step})),
+            kimi_event(
+                seconds,
+                json!({"type":"content.part","part":{"type":"text","text":text}}),
+            ),
+            kimi_event(seconds, json!({"type":"step.end","uuid":step})),
+            kimi_usage(seconds, "kimi-code/k3", output),
+        ]
+        .concat()
+    };
+    let prompt = |seconds: u64, skill: Value, typed: &str| {
+        let message = json!({"role":"user","content":[skill,{"type":"text","text":typed}],
+            "origin":{"kind":"user","skillActivations":[{"skillName":"prune"}]}});
+
+        kimi_row(
+            "context.append_message",
+            seconds,
+            json!({"message":message}),
+        )
+    };
+    let rows = [
+        kimi_header("1.1"),
+        prompt(
+            1,
+            json!({"type":"text","text":"How to prune"}),
+            "Prune the pears.",
+        ),
+        reply(2, "11111111-0a0b-4c0d-8e0f-000000000001", "Pruning.", 3),
+        prompt(
+            3,
+            json!({"type":"text","text":"How to prune","meta":{"source":"skill activation"}}),
+            "Prune the figs.",
+        ),
+        reply(4, "22222222-0a0b-4c0d-8e0f-000000000001", "Pruned.", 5),
+    ];
+
+    world.write(&kimi_log(&session, "main"), rows.concat(), 20);
+    write_kimi_state(&world, &session, None);
+    world.start();
+
+    let id = key("kimi-code", FIXTURE_ID, None);
+
+    world.until_collected(std::slice::from_ref(&id)).await;
+
+    let events = world.stored(&id).events();
+    let shown: Vec<_> = events[1..]
+        .iter()
+        .map(|event| {
+            let shown = event.get("body").unwrap_or(&event["response"]["output"]);
+
+            (event["kind"].as_str().unwrap(), shown.clone())
+        })
+        .collect();
+
+    assert_eq!(
+        shown,
+        [
+            ("user", json!("Prune the pears.")),
+            ("developer", json!("How to prune")),
+            ("assistant", json!("Pruning.")),
+            ("usage", json!(3)),
+            ("user", json!("Prune the figs.")),
+            ("developer", json!("How to prune")),
+            ("assistant", json!("Pruned.")),
+            ("usage", json!(5)),
+        ]
+    );
+}
+
+#[tokio::test]
+async fn kimi_code_tells_apart_background_commands_and_records_a_message_taken_back() {
+    let mut world = World::new().await;
+    world.collect(&["kimi-code"]);
+    world.state().takes_activity = true;
+    let session = format!("session_{FIXTURE_ID}");
+    let background = |seconds: u64, uuid: &str, task: &str| {
+        [
+            kimi_event(
+                seconds,
+                json!({"type":"tool.call","uuid":uuid,"toolCallId":"Bash:0","name":"Bash",
+                    "args":{"command":task}}),
+            ),
+            kimi_row(
+                "task.started",
+                seconds,
+                json!({"info":{"taskId":task,"parentToolCallId":"Bash:0"}}),
+            ),
+            kimi_event(
+                seconds,
+                json!({"type":"tool.result","toolCallId":"Bash:0","result":{"output":"running"}}),
+            ),
+        ]
+        .concat()
+    };
+    let ended = |seconds: u64, task: &str, code: u64| {
+        kimi_row(
+            "task.terminated",
+            seconds,
+            json!({"info":{"taskId":task,"parentToolCallId":"Bash:0",
+                "status":"completed","exitCode":code}}),
+        )
+    };
+    let ended_before_its_result = |seconds: u64, uuid: &str, task: &str, detached: bool| {
+        let info = |status: &str, code: Value| {
+            json!({"info":{"taskId":task,"parentToolCallId":"Bash:0","detached":detached,
+                "status":status,"exitCode":code}})
+        };
+
+        [
+            kimi_event(
+                seconds,
+                json!({"type":"tool.call","uuid":uuid,"toolCallId":"Bash:0","name":"Bash",
+                    "args":{"command":task}}),
+            ),
+            kimi_row("task.started", seconds, info("running", Value::Null)),
+            kimi_row("task.terminated", seconds, info("failed", json!(127))),
+            kimi_event(
+                seconds,
+                json!({"type":"tool.result","toolCallId":"Bash:0","result":{
+                    "output":"Command failed with exit code: 127.","isError":!detached}}),
+            ),
+        ]
+        .concat()
+    };
+    let (hose, gate) = (
+        "44444444-0a0b-4c0d-8e0f-000000000001",
+        "55555555-0a0b-4c0d-8e0f-000000000001",
+    );
+    let (sprinkler, pump, edit) = (
+        "11111111-0a0b-4c0d-8e0f-000000000001",
+        "22222222-0a0b-4c0d-8e0f-000000000001",
+        "33333333-0a0b-4c0d-8e0f-000000000001",
+    );
+    let rows = [
+        kimi_header("1.5"),
+        kimi_row("turn.prompt", 1, json!({"turnId":0})),
+        kimi_prompt(1, "Water the trees.", json!({"kind":"user"})),
+        background(2, sprinkler, "sprinkler"),
+        background(3, pump, "pump"),
+        ended(4, "sprinkler", 4),
+        ended(5, "pump", 0),
+        ended_before_its_result(5, hose, "hose", true),
+        ended_before_its_result(5, gate, "gate", false),
+        kimi_event(
+            6,
+            json!({"type":"tool.call","uuid":edit,"toolCallId":"Edit:1","name":"Edit","args":{},
+                "display":{"operation":"edit","path":"rows.txt","before":"a\n","after":"a\nb\n"}}),
+        ),
+        kimi_event(
+            6,
+            json!({"type":"tool.result","toolCallId":"Edit:1",
+                "result":{"output":"Replaced 3 occurrences in rows.txt"}}),
+        ),
+        kimi_row("prompt.steered", 7, json!({"messageId":"msg_2"})),
+        kimi_row("prompt.aborted", 8, json!({"promptId":"msg_2"})),
+        kimi_row("turn.ended", 9, json!({"turnId":0,"reason":"completed"})),
+    ];
+
+    world.write(&kimi_log(&session, "main"), rows.concat(), 20);
+    write_kimi_state(&world, &session, None);
+    world.start();
+
+    let id = key("kimi-code", FIXTURE_ID, None);
+    let described = |stored: &support::Stored| {
+        let rows = &stored.activity.rows;
+
+        rows.iter().any(|row| row["kind"] == "turn")
+    };
+
+    world
+        .until("the session is described", |state| {
+            state.stored.get(&id).is_some_and(described)
+        })
+        .await;
+
+    let rows = world.stored(&id).activity.rows;
+    let last = |key: &str| {
+        let row = rows.iter().rev().find(|row| row["key"] == key);
+
+        row.unwrap_or_else(|| panic!("{key} has no activity"))
+            .clone()
+    };
+
+    assert_eq!(last(sprinkler)["exitCode"], 4);
+    assert_eq!(last(sprinkler)["outcome"], "failed");
+    assert_eq!(last(pump)["outcome"], "ok");
+    for (command, background) in [(hose, json!(true)), (gate, Value::Null)] {
+        assert_eq!(last(command)["outcome"], "failed", "{command}");
+        assert_eq!(last(command)["exitCode"], 127, "{command}");
+        assert_eq!(last(command)["background"], background, "{command}");
+    }
+    assert_eq!(
+        last(edit)["files"],
+        json!([{"path":"rows.txt","added":3,"removed":0}])
+    );
+    assert_eq!(last("msg_2")["outcome"], "cancelled");
+}
+
 const OPENCODE: &str = include_str!("fixtures/activity/opencode.sql");
 const OPENCODE_DATABASE: &str = ".local/share/opencode/opencode.db";
 const OPENCODE_SESSION: &str = "ses_d56ce50b2ffeZANtbP2PZuEaa9";

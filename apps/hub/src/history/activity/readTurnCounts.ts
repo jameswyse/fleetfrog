@@ -45,7 +45,7 @@ const decodeGroups = Schema.decodeUnknownEffect(
   ),
 );
 
-const recordsCompactions = ["claude-code", "codex", "pi", "opencode"];
+const recordsCompactions = ["claude-code", "codex", "pi", "opencode", "kimi-code"];
 
 export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader, read: TurnsRead) {
   const sql = yield* SqlClient.SqlClient;

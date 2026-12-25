@@ -1134,6 +1134,7 @@ pub enum HistoryTool {
     GrokBuild,
     Pi,
     Opencode,
+    KimiCode,
 }
 
 impl HistoryTool {
@@ -1144,6 +1145,7 @@ impl HistoryTool {
         Self::GrokBuild,
         Self::Pi,
         Self::Opencode,
+        Self::KimiCode,
     ];
 }
 
