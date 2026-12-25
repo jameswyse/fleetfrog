@@ -169,6 +169,7 @@ export class UserStore extends Context.Service<
     readonly describe: (record: UserRecord) => Effect.Effect<User, StorageError>;
     readonly find: (id: UserId) => Effect.Effect<UserRecord, StorageError | UserNotFound>;
     readonly passwordIsCurrent: (verified: UserRecord) => Effect.Effect<boolean, StorageError>;
+    readonly ownerIsStillConfirmed: (confirmed: UserRecord) => Effect.Effect<boolean, StorageError>;
     readonly findByEmail: (email: Email) => Effect.Effect<Option.Option<UserRecord>, StorageError>;
     readonly create: (user: {
       readonly email: Email;
@@ -437,6 +438,15 @@ export class UserStore extends Context.Service<
           sql`select 1 from users where id = ${id} and email = ${email} and password_hash = ${passwordHash}`.pipe(
             Effect.map((rows) => rows.length > 0),
           ),
+        ),
+        ownerIsStillConfirmed: Effect.fn("UserStore.ownerIsStillConfirmed")(
+          ({ id, passwordHash, tailscaleLogin }) =>
+            sql`
+              select 1 from users
+              where id = ${id}
+                and password_hash is not distinct from ${passwordHash}
+                and (${tailscaleLogin}::text is null or tailscale_login = ${tailscaleLogin})
+            `.pipe(Effect.map((rows) => rows.length > 0)),
         ),
         findByEmail: Effect.fn("UserStore.findByEmail")((email) =>
           sql`${selectUsers} where users.email = ${email}`.pipe(

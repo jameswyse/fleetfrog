@@ -14,6 +14,7 @@ import type { Viewer } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { Role } from "@fleetfrog/protocol/domain/user";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
+import type { UserRecord } from "./userStore.ts";
 
 const sameProvider = Schema.toEquivalence(OidcSettings);
 
@@ -35,7 +36,8 @@ const clockTolerance = Duration.minutes(1);
 
 export type OidcStart = { readonly redirect: string } & (
   | { readonly intent: "SignIn" }
-  | { readonly intent: "Activate" | "Link"; readonly sessionHash: string }
+  | { readonly intent: "Activate"; readonly sessionHash: string }
+  | { readonly intent: "Link"; readonly sessionHash: string; readonly confirmed: UserRecord }
   | {
       readonly intent: "LinkTailscale";
       readonly sessionHash: string;
@@ -348,6 +350,13 @@ export class OidcSignIn extends Context.Service<
                     (activating && !isSignedInAdmin(session))
                   ) {
                     return yield* failure("Expired", "Your session changed. Try again.");
+                  }
+
+                  if (
+                    started.intent === "Link" &&
+                    !(yield* users.ownerIsStillConfirmed(started.confirmed))
+                  ) {
+                    return yield* failure("Expired", "Your account changed. Try again.");
                   }
 
                   own = session.userId;
