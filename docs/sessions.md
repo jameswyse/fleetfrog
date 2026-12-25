@@ -79,4 +79,5 @@ FleetFrog leaves out a session that ever worked in the folder, in a link to it o
 - Sessions already collected stay on the hub until you delete them. So does anything a session sent before it moved into the folder.
 - A session that works somewhere else but reads the folder's files is still collected.
 - Another clone of the same repo is a separate folder, so choose that too.
+- FleetFrog can't recognise a worktree you deleted before you chose the folder, so choose the worktree's old path too.
 - The folder's repos still appear in Fleet.
