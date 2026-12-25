@@ -243,10 +243,10 @@ export class ActivityStore extends Context.Service<
                 "kind",
                 ActionKind.literals.filter((kind) => mayRun(role, actionTiers[kind])),
               )}
-                and (kind != 'Switch' or not exists (
-                  select 1 from action_runs where batch_id = started.id
-                    and request_json::json ->> 'discardChanges' = 'true'
-                ))
+                and (kind != 'Switch' or not coalesce((
+                  select bool_or(request_json::json ->> 'discardChanges' = 'true')
+                  from action_runs where batch_id = started.id
+                ), false))
             )`;
 
       const summarise = Effect.fnUntraced(function* (rows: ReadonlyArray<BatchRow>) {

@@ -2,4 +2,4 @@
 "@fleetfrog/hub": patch
 ---
 
-**Settings › Audit log** and the actions in progress now show archive, trash and delete actions to admins only, like the archive and the trash themselves.
+**Settings › Audit log**, running actions and the results beside a copy now show the actions only admins can start, such as discarding work or moving a copy to the trash, to admins only.
