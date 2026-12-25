@@ -9,6 +9,7 @@ import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { overlapWrites } from "../persistence/testDatabase.ts";
+import { sentFromThread } from "./apps/testT3Prompts.ts";
 import { hubSessionId } from "./recordingId.ts";
 import { common, header, line, origin, setup } from "./testHistory.ts";
 import { sessionLibrary, workshop } from "./testSessions.ts";
@@ -156,6 +157,83 @@ test(
           cost: secondCost,
         },
       ]);
+    }),
+  ),
+);
+
+test(
+  "an outline places each session beneath the prompt that started it, and says which prompts agents sent",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { reader, record } = yield* sessionLibrary;
+      const { client } = reader;
+      const sent = (minute: number, body: string) => ({ ...prompt(body), at: time(minute) });
+
+      const [starter] = yield* record([
+        {
+          at: time(0),
+          events: [
+            sent(0, "Plan the orchard"),
+            response(1),
+            ...threadCall("orchard"),
+            sent(15, sentFromThread("pond", "The pond is drained")),
+            sent(
+              16,
+              'Delegated task "Drain the pond" [completed] in child thread pond-1. It is empty.',
+            ),
+            sent(
+              30,
+              '[T3 Code: scheduled task "Rounds" sent this prompt, not the user typing in this chat.]\n\nCheck the gate',
+            ),
+            { kind: "assistant", body: "Checked.", at: time(60) },
+          ],
+        },
+      ]);
+
+      const [first, second] = yield* record([sentFrom("orchard", 10), sentFrom("orchard", 20)]);
+      const [helper] = yield* record([{ at: time(40), parent: starter }]);
+      assert(second);
+      const outline = yield* client("Outline", { session: starter });
+
+      assert.match(outline.prompts, [
+        { ordinal: 1, at: time(0), fromAgent: false, text: "Plan the orchard" },
+        { ordinal: 5, at: time(15), fromAgent: true, text: "The pond is drained" },
+        { ordinal: 6, at: time(16), fromAgent: true },
+        { ordinal: 7, at: time(30), fromAgent: false, text: "Check the gate" },
+      ]);
+
+      assert.match(outline.started, [
+        { session: first, title: "Drain the pond", prompt: 1 },
+        { session: second, title: "Drain the pond", prompt: 6 },
+        { session: helper, prompt: 7 },
+      ]);
+      assert.equal(outline.startingPrompt, null);
+
+      const [prompted] = yield* record([
+        {
+          at: time(0),
+          events: [sent(0, "Plan the orchard"), sent(10, sentFromThread("pond", ""))],
+        },
+      ]);
+
+      const [unplaced] = yield* record([{ at: time(12), parent: prompted }]);
+      const textless = yield* client("Outline", { session: prompted });
+      const backlink = (yield* client("Outline", { session: unplaced })).startingPrompt;
+      assert.match(textless.prompts, [{ text: "Plan the orchard" }]);
+      assert(backlink && backlink.ordinal > (textless.prompts[0]?.ordinal ?? 0));
+      assert.match(textless.started, [{ session: unplaced, prompt: backlink.ordinal }]);
+
+      const [ready] = yield* record([{ at: time(0), events: [sent(5, "Plan the orchard")] }]);
+      const [early] = yield* record([{ at: time(1), parent: ready }]);
+      const { started } = yield* client("Outline", { session: ready });
+      assert.match(started, [{ session: early, prompt: null }]);
+      assert.equal((yield* client("Outline", { session: early })).startingPrompt, null);
+
+      assert.match(yield* client("Outline", { session: second }), {
+        prompts: [{ fromAgent: true }],
+        started: [],
+        startingPrompt: { ordinal: 6 },
+      });
     }),
   ),
 );

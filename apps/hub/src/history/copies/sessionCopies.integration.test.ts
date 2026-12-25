@@ -100,14 +100,14 @@ const recordings = Effect.gen(function* () {
     upload(...input).pipe(Effect.tap(copyFinder.findCopies));
 
   const markStartedBy = Effect.fnUntraced(function* (
-    starter: Pick<Recorded, "id">,
+    starter: Pick<Recorded, "id" | "native">,
     started: ReadonlyArray<Pick<Recorded, "id">>,
   ) {
     yield* hub.describer.describeUnread;
     const sql = yield* SqlClient.SqlClient;
     const ids = started.map(({ id }) => id);
 
-    yield* sql`update history_sessions set started_by=${starter.id} where ${sql.in("session", ids)}`;
+    yield* sql`update history_sessions set sender=${starter.native},started_by=${starter.id} where ${sql.in("session", ids)}`;
   }, Effect.provide(hub.database));
 
   return { ...hub, append, upload, record, markStartedBy };
@@ -626,7 +626,12 @@ test(
     Effect.gen(function* () {
       const { reader, upload, copyFinder, usageCounter, markStartedBy } = yield* recordings;
       const { client } = reader;
-      const starter = yield* upload([start, prompt("Survey the pond")]);
+
+      const starter = yield* upload([
+        start,
+        line({ ...common, at: time(0), kind: "user", body: "Survey the pond" }),
+      ]);
+
       const spent = (message: string, minute: number) => claudeResponse(message, time(minute), 20);
       const first = yield* upload([...turns(1), spent("one", 3)]);
       const second = yield* upload([...turns(2), spent("two", 5)], { from: first });
@@ -648,6 +653,17 @@ test(
           },
         ],
       });
+
+      const { prompts, started } = yield* client("Outline", { session: starter.id });
+      const [asked] = prompts;
+      assert(asked);
+      assert.match(started, [{ session: second.id, prompt: asked.ordinal }]);
+
+      for (const copy of [first, second]) {
+        assert.match(yield* client("Outline", { session: copy.id }), {
+          startingPrompt: { ordinal: asked.ordinal },
+        });
+      }
     }),
   ),
 );
@@ -1040,6 +1056,18 @@ test(
         earlier.prompts.map(({ startedCount }) => startedCount),
         [0, 1],
       );
+
+      const [, asked] = earlier.prompts;
+      const last = whole.prompts.at(-1);
+      assert(asked && last);
+      const openedEarlier = yield* client("Outline", { session: first.id });
+      assert.match(openedEarlier.started, [{ session: helper.id, prompt: asked.ordinal }]);
+
+      const openedLatest = yield* client("Outline", { session });
+      assert.match(openedLatest.started, [
+        { session: helper.id, prompt: digging.ordinal },
+        { session: started.id, prompt: last.ordinal },
+      ]);
     }),
   ),
 );
