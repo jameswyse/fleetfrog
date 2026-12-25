@@ -2,6 +2,7 @@ import { Equal, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { ChartNoAxesColumn } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -24,6 +25,7 @@ import { totalTokens, UsageDay, UsageGrouping } from "@fleetfrog/protocol/domain
 
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { Today } from "../sessions/sessionQueries.ts";
 import { LimitsStrip } from "./LimitsStrip.ts";
@@ -148,10 +150,10 @@ export const UsageView = Html.component({
     menu: Schema.NullOr(OpenMenu),
     colored: Schema.NullOr(UsageGrouping),
     colors: SeriesColors,
-    saved: SaveState,
     refined: Schema.Boolean,
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     fleet: fleetQuery,
     preferences: { query: CurrentPreferences, args: () => ({}) },
@@ -185,7 +187,6 @@ export const UsageView = Html.component({
     menu: null,
     colored: null,
     colors: {},
-    saved: SaveState.Idle(),
     refined: false,
   }),
   onPropsChange: ({ route }, previous) =>
@@ -263,15 +264,15 @@ export const UsageView = Html.component({
     ToggledMenu: ($, { menu, open }) =>
       $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
     ChoseColumns: ($, { columns }) =>
-      $.evolve({ saved: SaveState.Idle() }).run(
+      $.run(
         Command.map(SavePreference.make({ patch: { usage: { columns } } }), (state) =>
           Message.FinishedSave({ state }),
         ),
       ),
-    FinishedSave: ($, { state }) => $.evolve({ saved: state }),
+    FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
-  view: (h, { menu, colored, colors: held, saved, refined }) => {
+  view: (h, { menu, colored, colors: held, refined }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
     const { projects, models, machines, preferences } = h.queries;
@@ -343,8 +344,6 @@ export const UsageView = Html.component({
         },
         onGroup: (next) => Message.Grouped({ by: next }),
       }),
-      saved._tag === "Failed" &&
-        h.p.attr("role", "alert").class("text-danger").children(saved.message),
       RefreshNotice(h, {
         subject: "usage",
         results: [h.queries.usage],

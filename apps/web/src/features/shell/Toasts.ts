@@ -1,4 +1,4 @@
-import { CircleCheck, RefreshCw, TriangleAlert, X } from "lucide";
+import { CircleCheck, CircleSlash, RefreshCw, TriangleAlert, X } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
 import { Button } from "#/ui/Button.ts";
@@ -12,8 +12,11 @@ import type { ToastItem, ToastProvider } from "effect/ui/kit";
 
 function toastIcon<M>(h: Html.H<M>, type: string | undefined) {
   switch (type) {
+    case "confirmed":
     case "done":
       return Icon(h, CircleCheck, "mt-0.5 text-clean");
+    case "cancelled":
+      return Icon(h, CircleSlash, "mt-0.5 text-ink-muted");
     case "reload":
       return Icon(h, RefreshCw, "mt-0.5 text-changes");
     case undefined:
@@ -26,6 +29,7 @@ function toastAction<M>(h: Html.H<M>, { id, type }: ToastItem, onReload: M) {
   switch (type) {
     case "reload":
       return Button(h, { size: "compact", onPress: onReload }).children("Reload");
+    case "cancelled":
     case "done":
     case "problem":
       return forwardLink(
@@ -55,20 +59,21 @@ export function Toasts<M>(
         })
         .children(
           toastIcon(h, toast.type),
-          h.div
-            .class("flex min-w-0 flex-1 flex-col items-start gap-1.5")
-            .children(
-              h.div.children(
+          h.div.class("flex min-w-0 flex-1 flex-col items-start gap-1.5").children(
+            h.div.children(
+              toasts
+                .title({ element: h.p.class("font-medium wrap-anywhere"), toast })
+                .children(toast.title),
+              toast.description !== undefined &&
                 toasts
-                  .title({ element: h.p.class("font-medium wrap-anywhere"), toast })
-                  .children(toast.title),
-                toast.description !== undefined &&
-                  toasts
-                    .description({ element: h.p.class("text-ink-muted wrap-anywhere"), toast })
-                    .children(toast.description),
-              ),
-              h.div.class("empty:hidden").children(toastAction(h, toast, onReload)),
+                  .description({
+                    element: h.p.class("line-clamp-4 text-ink-muted wrap-anywhere"),
+                    toast,
+                  })
+                  .children(toast.description),
             ),
+            h.div.class("empty:hidden").children(toastAction(h, toast, onReload)),
+          ),
           toasts
             .close({
               element: h.button

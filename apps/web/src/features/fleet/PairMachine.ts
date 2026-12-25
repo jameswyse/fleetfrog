@@ -217,7 +217,7 @@ function instructions(
               text: Redacted.make(command),
               label: "Copy command",
               tone: "primary",
-              align: "start",
+              whenCopied: "Copied the command",
               whenRefused: "Couldn’t copy. Select the command and copy it yourself.",
             },
           }),

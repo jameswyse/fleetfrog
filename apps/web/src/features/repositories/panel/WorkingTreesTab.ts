@@ -1,14 +1,15 @@
 import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { canRun } from "#/rpc/viewerRole.ts";
 import { folderName } from "#/ui/folderName.ts";
 import { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
 import { machineBlocker } from "../../actions/actionAvailability.ts";
-import { CheckoutActionProps, submission, ready } from "../../actions/ActionForm.ts";
-import { StartBatch, batchResults, startBatch } from "../../actions/StartBatch.ts";
+import { CheckoutActionProps } from "../../actions/ActionForm.ts";
+import { actionStart, batchResults, StartBatch, startBatch } from "../../actions/StartBatch.ts";
 import { TidyBranchesDialog } from "../../branches/TidyBranchesDialog.ts";
 import { CleanUpWorktreesDialog } from "../../cleanup/CleanUpWorktreesDialog.ts";
 import { RemoveWorktreeDialog } from "../../cleanup/RemoveWorktreeDialog.ts";
@@ -79,7 +80,7 @@ export const WorkingTreesTab = Html.component({
     selectedPath: Schema.String,
   }),
   model: Schema.Struct({
-    ...submission,
+    pending: Schema.Boolean,
     collapsed: Schema.Boolean,
     groups: Schema.Array(Group),
     dialog: Schema.NullOr(Dialog),
@@ -87,9 +88,10 @@ export const WorkingTreesTab = Html.component({
   queries: panelQueries,
   message: TreeMessage,
   events: TreeEvents,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
 })
   .make({
-    init: () => ({ ...ready, ...expanded, dialog: null }),
+    init: () => ({ pending: false, ...expanded, dialog: null }),
     onPropsChange: (next, prev) =>
       next.selectedPath !== prev.selectedPath ? TreeMessage.ChangedPath() : undefined,
     update: {
@@ -108,17 +110,20 @@ export const WorkingTreesTab = Html.component({
       RequestedPull: ($, { path }) =>
         $.model.pending
           ? $.model
-          : $.evolve({ pending: true, error: null }).run(
-              startBatch({
-                _tag: "Pull",
-                targets: [
-                  { machineId: $.props.machine.id, repositoryKey: $.props.repository.key, path },
-                ],
-                scope: { _tag: "Checkout", machineId: $.props.machine.id, path },
-              }),
-            ),
-      Started: ($) => $.evolve(ready),
-      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
+          : $.evolve({ pending: true })
+              .send(ToastProvider, actionStart.cleared)
+              .run(
+                startBatch({
+                  _tag: "Pull",
+                  targets: [
+                    { machineId: $.props.machine.id, repositoryKey: $.props.repository.key, path },
+                  ],
+                  scope: { _tag: "Checkout", machineId: $.props.machine.id, path },
+                }),
+              ),
+      Started: ($) => $.evolve({ pending: false }),
+      FailedToConfirm: ($, { error }) =>
+        $.evolve({ pending: false }).send(ToastProvider, actionStart.failed(error.message)),
     },
     view: (h, model) => {
       const { machine, repository, selectedPath, ignoredBranches } = h.props;
@@ -162,7 +167,6 @@ export const WorkingTreesTab = Html.component({
           cleanUp: cleanUp(finished),
           runs: runsOf(h.queries.runs),
           pending: model.pending,
-          failure: model.error?.message ?? null,
           onPull: (path) => TreeMessage.RequestedPull({ path }),
         }),
         clones.map((clone) =>

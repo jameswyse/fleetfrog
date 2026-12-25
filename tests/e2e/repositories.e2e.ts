@@ -6,7 +6,7 @@ import { expect } from "e2e";
 
 import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git, workingTreeChanges } from "../../tools/e2e/repositories.ts";
-import { cleanupEntry, selectedWorkingTree, switchBranch } from "./testFleet.ts";
+import { actionResult, cleanupEntry, selectedWorkingTree, switchBranch } from "./testFleet.ts";
 
 const fixtures = fixturePaths(fleetDirectory());
 
@@ -136,9 +136,7 @@ test("[deterministic] pull fast-forwards from a local bare remote", async ({ app
     .getByRole("region", { name: "Actions", exact: true })
     .getByRole("button", { name: "Pull", exact: true })
     .click();
-  await expect(screen.getByRole("status").filter({ hasText: "Pull:" })).toContainText(
-    "Pulled 1 commit",
-  );
+  await expect(actionResult(screen, "Pull pull-project")).toContainText("Pulled 1 commit");
   await expect
     .poll(() => readFileSync(path.join(fixtures.pull, "README.md"), "utf8"))
     .toBe("Pulled from the local remote\n");

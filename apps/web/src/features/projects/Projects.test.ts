@@ -54,7 +54,7 @@ function pendingChange(scene: HtmlScene.Steps<typeof Projects>) {
   return Schema.decodeUnknownSync(Schema.Struct({ command: ProjectCommand }))(args).command;
 }
 
-test("copying a path leaves the partial link warning visible", () => {
+test("repositories that couldn’t be linked leave a warning", () => {
   const scene = HtmlScene.start(Projects, at(other))
     .loaded("projects", snapshot)
     .resolve(HtmlCommand.Focus, { found: true })
@@ -70,11 +70,6 @@ test("copying a path leaves the partial link warning visible", () => {
   const command = pendingChange(scene);
   scene.resolve(Save, Message.Failed({ command, error: new Conflict() }));
   const warning = Locator.text("Some repositories couldn’t be linked");
-  assert(scene.query(warning));
-  scene.resolve(HtmlCommand.Focus, { found: true }).childEmit(ProjectResources, {
-    _tag: "ChangedFeedback",
-    edit: { _tag: "Clipboard", success: true },
-  });
   assert(scene.query(warning));
 });
 
@@ -476,30 +471,6 @@ for (const refused of [false, true]) {
     },
   );
 }
-
-test("copying a second path clears the previous confirmation while it is pending", () => {
-  const scene = HtmlScene.start(Projects, at(other))
-    .loaded("projects", snapshot)
-    .resolve(HtmlCommand.Focus, { found: true })
-    .childEmit(ProjectResources, {
-      _tag: "ChangedFeedback",
-      edit: { _tag: "Clipboard", success: true },
-    });
-
-  const confirmation = Locator.text("Path copied.");
-  assert(scene.query(confirmation));
-
-  const links = Story.start(ProjectResources, {
-    snapshot,
-    projectId: other,
-    blocked: false,
-  }).send({ _tag: "RequestedCopy", path: "/work/tools" });
-
-  const pending = links.current.emitted[0];
-  assert(pending);
-  scene.childEmit(ProjectResources, pending);
-  assert.equal(scene.query(confirmation), undefined);
-});
 
 for (const leftFirst of [false, true]) {
   test(

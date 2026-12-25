@@ -11,6 +11,7 @@ import {
 } from "../overview/OverviewTable.ts";
 import { RepositoryTallies } from "../repositories/RepositoryTallies.ts";
 import { CostCell } from "../usage/CostCell.ts";
+import { diskLabel } from "./diskNames.ts";
 import { isNearlyFull } from "./fleetView.ts";
 import { LiveReadingCell } from "./LiveReadingCell.ts";
 import { machineIdentity } from "./machineIdentity.ts";
@@ -67,8 +68,8 @@ function nearlyFullNote({ machine, diskName, nearlyFullDisks }: FleetMachine) {
   }
 
   return others.length === 0
-    ? `${disk.name} is ${percent.format(diskShare(disk) ?? 0)} full`
-    : `${listed.format(unnamed.map(({ name }) => name))} are nearly full`;
+    ? `${diskLabel(disk)} is ${percent.format(diskShare(disk) ?? 0)} full`
+    : `${listed.format(unnamed.map(diskLabel))} are nearly full`;
 }
 
 function statusCell<M>(h: Html.H<M>, { machine, online }: FleetMachine, compact: boolean) {

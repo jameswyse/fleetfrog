@@ -6,6 +6,7 @@ import { assert, isMatch, test } from "ubqtest";
 import { Hub, HubRequestFailed, LiveRuns } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { playWithToasts } from "#/ui/testToasts.ts";
 import { NothingToRun } from "@fleetfrog/protocol/dashboard/rpcs";
 import { BatchId, RunId } from "@fleetfrog/protocol/domain/activity";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -44,7 +45,10 @@ const activeRun: ActionRun = {
 
 const refusal = new HubRequestFailed({ message: "Try again" });
 
-function layer(runs: RunsSnapshot, hub = Layer.mock(Hub, { write: () => Effect.fail(refusal) })) {
+function layer(
+  runs: RunsSnapshot,
+  hub = Layer.mock(Hub, { startBatch: () => Effect.fail(refusal) }),
+) {
   return Layer.mergeAll(
     LiveRuns.toLayer(() => Stream.make(runs).pipe(Stream.concat(Stream.never))),
     hub,
@@ -79,7 +83,18 @@ test(
   "lists other branches recently first and shows a failure when the hub refuses a clean switch",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(SwitchBranchMenu, props);
+      const started: string[] = [];
+
+      const play = yield* playWithToasts((h) =>
+        SwitchBranchMenu(h, {
+          props,
+          onEmit: {
+            Started: ({ batchId }) => void started.push(batchId),
+            SelectedWorktree: () => undefined,
+          },
+        }),
+      );
+
       yield* play.click(trigger);
       yield* play.expect(dialog).toExist();
 
@@ -100,7 +115,7 @@ test(
       yield* play.click(behindBranch);
 
       yield* play.expect(Locator.text("Try again")).toExist();
-      assert.deepEqual(play.root.emitted, []);
+      assert.deepEqual(started, []);
       yield* play.expect(dialog).toBeAbsent();
     }).pipe(Effect.provide(layer(noRuns))),
   ),

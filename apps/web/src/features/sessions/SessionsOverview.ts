@@ -2,6 +2,7 @@ import { Equal, Redacted, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand, HtmlSubscription } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { AppRoute } from "#/app/routes.ts";
 import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
@@ -32,6 +33,7 @@ import { ChosenGroup } from "../overview/overviewSections.ts";
 import { OverviewToolbar } from "../overview/OverviewToolbar.ts";
 import { CurrentPreferences } from "../preferences/PreferencesService.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
+import { viewSaveNotice } from "../preferences/viewSaveNotice.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { sessionDaySection } from "./sessionDaySection.ts";
 import { describeFailure, failureOf } from "./sessionFailure.ts";
@@ -148,7 +150,6 @@ export const SessionsOverview = Html.component({
     menu: Schema.NullOr(OpenMenu),
     folded: Schema.Boolean,
     opened: OpenedSessions,
-    saved: SaveState,
     find: Schema.String,
     refused: Schema.Boolean,
     refined: Schema.Boolean,
@@ -156,6 +157,7 @@ export const SessionsOverview = Html.component({
   }),
   message: Message,
   events: Events,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
     day: { query: Today, args: () => ({}) },
@@ -180,7 +182,6 @@ export const SessionsOverview = Html.component({
       menu: null,
       folded: false,
       opened: [],
-      saved: SaveState.Idle(),
       find: "",
       refused: false,
       refined: false,
@@ -210,12 +211,12 @@ export const SessionsOverview = Html.component({
           find: "",
         }),
       ChangedView: ($, { view }) =>
-        $.evolve({ saved: SaveState.Idle() }).run(
+        $.run(
           Command.map(SavePreference.make({ patch: { sessions: view } }), (state) =>
             Message.FinishedSave({ state }),
           ),
         ),
-      FinishedSave: ($, { state }) => $.evolve({ saved: state }),
+      FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("sessions", state)),
       Folded: ($, { folded }) => $.evolve({ folded }),
       ToggledSession: ($, { session }) =>
         $.evolve({ opened: (opened) => toggleOpened(opened, session) }),
@@ -250,7 +251,7 @@ export const SessionsOverview = Html.component({
         HtmlSubscription.shortcuts([{ key: "/", message: Message.RequestedSearch() }]),
       HtmlSubscription.onVisibility((visible) => (visible ? Message.Returned() : undefined)),
     ],
-    view: (h, { menu, folded, opened, saved, find, refused, refined, held }) => {
+    view: (h, { menu, folded, opened, find, refused, refined, held }) => {
       const { owner, purges, route, text, project } = h.props;
       const { projects, preferences } = h.queries;
       const sessions = keepLoadedPages(h.queries.sessions, ({ before }) => before !== null);
@@ -415,8 +416,6 @@ export const SessionsOverview = Html.component({
             status,
             onRemove: (patch) => Message.RemovedFilter({ patch }),
           }),
-        saved._tag === "Failed" &&
-          h.p.attr("role", "alert").class("text-sm text-danger").children(saved.message),
         RefreshNotice(h, {
           subject: "the session list",
           results: [h.queries.sessions, h.queries.counts],

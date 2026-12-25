@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import { Copy, Ellipsis, RefreshCw, ScrollText, Settings, Trash2 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
@@ -10,7 +11,8 @@ import { copyText } from "#/ui/copyText.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
-import { SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { notice } from "#/ui/notice.ts";
+import { SaveState } from "#/ui/SaveState.ts";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -22,19 +24,23 @@ import { describeProcessorCount, formatMemory, shortProcessorName } from "./syst
 
 import type { View } from "effect/ui";
 
-const Notice = Schema.Struct({ text: Schema.String, failed: Schema.Boolean });
-
 const Events = UiSchema.TaggedEnum({ RequestedRemoval: {} });
 
 const Message = UiSchema.TaggedEnum({
   RequestedRescan: {},
   ToggledMenu: { open: Schema.Boolean },
   CopiedSshCommand: { command: Schema.String },
-  Reported: { notice: Notice },
+  RescanAccepted: {},
+  RescanFailed: { message: Schema.String },
+  CopyFinished: { command: Schema.String, copied: Schema.Boolean },
   RequestedRemoval: {},
   ClosedMenuForRemoval: {},
   SavedIcon: { state: SaveState },
 });
+
+const rescan = notice("rescan");
+const sshCopy = notice("ssh-copy");
+const iconSave = notice("machine-icon");
 
 const plainHostname = /^[a-z0-9][a-z0-9._-]*$/i;
 
@@ -54,17 +60,13 @@ class Rescan extends Command.Service<Rescan>()("web/Rescan", {
             .pipe(
               Effect.match({
                 onFailure: (error) =>
-                  Message.Reported({
-                    notice: {
-                      text:
-                        error._tag === "HubRequestUnconfirmed"
-                          ? error.message
-                          : "Couldn't start a rescan. " + error.message,
-                      failed: true,
-                    },
+                  Message.RescanFailed({
+                    message:
+                      error._tag === "HubRequestUnconfirmed"
+                        ? error.message
+                        : "Couldn't start a rescan. " + error.message,
                   }),
-                onSuccess: () =>
-                  Message.Reported({ notice: { text: "Rescan requested.", failed: false } }),
+                onSuccess: () => Message.RescanAccepted(),
               }),
             ),
     ),
@@ -75,13 +77,7 @@ const copySshCommand = Command.make(
   "web/CopySshCommand",
   { args: { command: Schema.String } },
   ({ command }) =>
-    Effect.map(copyText(command), (copied) =>
-      Message.Reported({
-        notice: copied
-          ? { text: `Copied "${command}".`, failed: false }
-          : { text: `Couldn't copy. To connect, run ${command}`, failed: true },
-      }),
-    ),
+    Effect.map(copyText(command), (copied) => Message.CopyFinished({ command, copied })),
 );
 
 function facts<M>(
@@ -118,29 +114,40 @@ export const MachineHeader = Html.component({
   props: Schema.Struct({ machine: Machine }),
   model: Schema.Struct({
     menu: Schema.Boolean,
-    notice: Schema.NullOr(Notice),
-    icon: SaveState,
   }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   events: Events,
 })
   .make({
-    init: () => ({ menu: false, notice: null, icon: SaveState.Idle() }),
+    init: () => ({ menu: false }),
     update: {
       RequestedRescan: ($) =>
-        $.evolve({ notice: null }).run(Rescan.make({ machineId: $.props.machine.id })),
+        $.send(ToastProvider, rescan.cleared).run(Rescan.make({ machineId: $.props.machine.id })),
       ToggledMenu: ($, { open }) => $.evolve({ menu: open }),
       CopiedSshCommand: ($, { command }) =>
-        $.evolve({ menu: false, notice: null }).run(copySshCommand.make({ command })),
-      Reported: ($, { notice }) => $.evolve({ notice }),
+        $.evolve({ menu: false }).run(copySshCommand.make({ command })),
+      RescanAccepted: ($) => $.send(ToastProvider, rescan.confirmed("Rescan requested")),
+      RescanFailed: ($, { message }) => $.send(ToastProvider, rescan.failed(message)),
+      CopyFinished: ($, { command, copied }) =>
+        $.send(
+          ToastProvider,
+          copied
+            ? sshCopy.confirmed(`Copied "${command}"`)
+            : sshCopy.failed(`Couldn't copy. To connect, run ${command}`),
+        ),
       RequestedRemoval: ($) =>
         $.evolve({ menu: false }).run(
           HtmlCommand.focus(moreActions, () => Message.ClosedMenuForRemoval()),
         ),
       ClosedMenuForRemoval: ($) => $.emit(Events.RequestedRemoval()),
-      SavedIcon: ($, { state }) => $.evolve({ icon: state }),
+      SavedIcon: ($, { state }) =>
+        $.send(
+          ToastProvider,
+          state._tag === "Failed" ? iconSave.failed(state.message) : iconSave.cleared,
+        ),
     },
-    view: (h, { menu, notice, icon }) => {
+    view: (h, { menu }) => {
       const { machine } = h.props;
       const online = machine.connection._tag === "Online";
       const rescanning = h.isRunning(Rescan);
@@ -246,15 +253,6 @@ export const MachineHeader = Html.component({
                 machine.links.length > 0 && MachineLinkList(h, machine.links),
               ),
           ),
-        h.p
-          .attr("role", "status")
-          .class(
-            notice === null
-              ? "sr-only"
-              : "text-sm " + (notice.failed ? "text-danger" : "text-ink-muted"),
-          )
-          .children(notice?.text),
-        icon._tag === "Failed" && SaveStatus(h, { state: icon }),
       );
     },
   })

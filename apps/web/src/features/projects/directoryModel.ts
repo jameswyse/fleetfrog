@@ -25,7 +25,6 @@ export type ProjectWrite = typeof ProjectWrite.Type;
 
 export const Edit = UiSchema.TaggedEnum({
   Idle: {},
-  Clipboard: { success: Schema.NullOr(Schema.Boolean) },
   PartialLinks: {},
   Saving: {},
   Retryable: {
@@ -49,8 +48,6 @@ export const EditorFeedback = Schema.Union([
   Edit.cases.Problem,
   Edit.cases.Uploading,
 ]);
-
-const Feedback = Schema.Union([EditorFeedback, Edit.cases.Clipboard]);
 
 export const Page = UiSchema.TaggedEnum({
   Browse: {},
@@ -114,7 +111,7 @@ export const Message = UiSchema.TaggedEnum({
   RefusedSeveral: {},
   CreatedSeveral: {},
   Submitted: { submission: Submission },
-  ChangedFeedback: { edit: Feedback },
+  ChangedFeedback: { edit: EditorFeedback },
   Committed: { receipt: ProjectReceipt },
   Failed: { ...ProjectWrite.fields, error: ClientError },
   SavedDirectory: { ...DirectoryReceipt.fields, receipt: Schema.optionalKey(ProjectReceipt) },
@@ -147,12 +144,8 @@ export function locked(model: Pick<Model, "edit">) {
   );
 }
 
-export function acceptsFeedback(model: Model, next: typeof Feedback.Type) {
-  const current = model.edit._tag;
-
-  return next._tag === "Clipboard"
-    ? current === "Idle" || current === "Saved" || current === "Clipboard"
-    : current === "Uploading" || !locked(model);
+export function acceptsFeedback(model: Model) {
+  return model.edit._tag === "Uploading" || !locked(model);
 }
 
 export function opensDialog(page: Page) {

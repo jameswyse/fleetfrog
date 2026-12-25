@@ -1,14 +1,13 @@
-import { Schema, Effect } from "effect";
-import { UiSchema, Command } from "effect/ui";
+import { Schema } from "effect";
+import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { CopyIconButton } from "#/ui/CopyIconButton.ts";
-import { copyText } from "#/ui/copyText.ts";
 import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 
 import { serviceTarget } from "./destinations.ts";
 import { icon, mark, serviceMarks } from "./directoryIcons.ts";
-import { Page, Edit, Snapshot, action, subtle } from "./directoryModel.ts";
+import { Page, Snapshot, action, subtle } from "./directoryModel.ts";
 import { referenceContext } from "./projectLabels.ts";
 import { draft, serviceKind } from "./referenceDraft.ts";
 
@@ -16,27 +15,12 @@ import type { Project, ProjectReference, ProjectSnapshot } from "@fleetfrog/prot
 
 const Events = UiSchema.TaggedEnum({
   Opened: { page: Page },
-  ChangedFeedback: { edit: Edit.cases.Clipboard },
 });
 
 const Message = UiSchema.TaggedEnum({
   Opened: { page: Page },
-  RequestedCopy: { path: Schema.String },
-  Copied: { success: Schema.Boolean },
 });
 type Message = typeof Message.Type;
-
-const copyPath = Command.make("Projects/copy", { args: { path: Schema.String } }, ({ path }) =>
-  Effect.map(copyText(path), (success) => Message.Copied({ success })),
-);
-
-function copyButton(h: Html.H<Message>, path: string) {
-  return h.button
-    .class(subtle)
-    .attrs({ "aria-label": "Copy path " + path, title: "Copy path" })
-    .on("click", Message.RequestedCopy({ path }))
-    .children(icon(h, "copy"));
-}
 
 function editButton(h: Html.H<Message>, name: string, message: Message, blocked: boolean) {
   return h.button
@@ -127,7 +111,10 @@ function referenceRow(
                 .children(target.path),
             ),
         ),
-      copyButton(h, target.path),
+      CopyIconButton(h, {
+        key: `copy-${item.linkId}`,
+        props: { label: "Copy path " + target.path, text: target.path },
+      }),
       edit(name + " · " + target.path),
     );
   }
@@ -233,12 +220,6 @@ export const ProjectResources = Html.component({
   init: () => null,
   update: {
     Opened: ($, { page }) => $.emit(Events.Opened({ page })),
-    RequestedCopy: ($, { path }) =>
-      $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success: null }) })).run(
-        copyPath.make({ path }),
-      ),
-    Copied: ($, { success }) =>
-      $.emit(Events.ChangedFeedback({ edit: Edit.Clipboard({ success }) })),
   },
   view: (h) => {
     const { snapshot, projectId, blocked } = h.props;

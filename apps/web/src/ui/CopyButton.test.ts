@@ -1,11 +1,13 @@
 import { Effect, Redacted } from "effect";
-import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
+import { TestClock } from "effect/testing";
+import { HtmlLocator } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { CopyButton } from "./CopyButton.ts";
+import { playWithToasts } from "./testToasts.ts";
 
 const clipboard = Effect.acquireRelease(
   Effect.sync(() => {
@@ -41,27 +43,31 @@ test(
     Effect.gen(function* () {
       const { written, access } = yield* clipboard;
 
-      const play = yield* HtmlPlay.make(CopyButton, {
-        text: Redacted.make("https://hub.example.test/mcp"),
-        label: "Copy address",
-        tone: "secondary",
-        align: "end",
-        whenRefused: "Couldn’t copy. Select the address and copy it yourself.",
-      });
+      const play = yield* playWithToasts((h) =>
+        CopyButton(h, {
+          props: {
+            text: Redacted.make("https://hub.example.test/mcp"),
+            label: "Copy address",
+            tone: "secondary",
+            whenCopied: "Copied the address",
+            whenRefused: "Couldn’t copy. Select the address and copy it yourself.",
+          },
+        }),
+      );
 
-      const status = () => Locator.textOf(play.root.get(HtmlLocator.role("status")));
+      const refused = Locator.text("Couldn’t copy. Select the address and copy it yourself.");
       const copy = HtmlLocator.role("button", { name: "Copy address" });
-      assert.equal(status(), "");
 
       yield* play.click(copy);
       yield* TestHost.settle;
-      assert.equal(status(), "Copied");
+      assert(play.root.query(Locator.text("Copied the address")));
       assert.deepEqual(written, ["https://hub.example.test/mcp"]);
 
       access.allowed = false;
       yield* play.click(copy);
       yield* TestHost.settle;
-      assert.equal(status(), "Couldn’t copy. Select the address and copy it yourself.");
+      yield* TestClock.adjust("1 hour");
+      assert(play.root.query(refused));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
