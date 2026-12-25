@@ -51,8 +51,16 @@ const matchLeadIn = 200;
 
 const sizeFor = (kind: typeof TextKind.Type) => (kind === "input" ? largestWindow : windowSize);
 
-function windowFor(match: FoundText | null, size: number) {
-  return match !== null && match.offset > size - maxSearchLength ? match.offset - matchLeadIn : 0;
+const matchEnd = (
+  match: FoundText,
+  text: typeof SearchText.Type,
+  { unknownLength }: { readonly unknownLength: number },
+) => match.offset + (lengthOf(text) || (match.length ?? unknownLength));
+
+function windowFor(match: FoundText | null, text: typeof SearchText.Type, size: number) {
+  return match !== null && matchEnd(match, text, { unknownLength: maxSearchLength }) > size
+    ? match.offset - matchLeadIn
+    : 0;
 }
 
 function holds(
@@ -64,9 +72,7 @@ function holds(
     return start === 0;
   }
 
-  const end = match.offset + (lengthOf(text) || (match.length ?? 1));
-
-  return match.offset >= start && end <= start + loaded;
+  return match.offset >= start && matchEnd(match, text, { unknownLength: 1 }) <= start + loaded;
 }
 
 function executorReferences<M>(h: Html.H<M>, ids: ReadonlyArray<string>) {
@@ -124,7 +130,7 @@ const EventWindows = Html.component({
   },
 })
   .make({
-    init: ({ props }) => ({ start: windowFor(props.match, sizeFor(props.kind)) }),
+    init: ({ props }) => ({ start: windowFor(props.match, props.text, sizeFor(props.kind)) }),
     onPropsChange: ({ wanted, match, text }, previous) => {
       const stays =
         previous.wanted &&
@@ -155,7 +161,9 @@ const EventWindows = Html.component({
         const size = sizeFor(kind);
         const loaded = (loadedValue($.queries.event)?.pages.length ?? 0) * size;
 
-        return holds({ start, loaded }, match, text) ? $.model : { start: windowFor(match, size) };
+        return holds({ start, loaded }, match, text)
+          ? $.model
+          : { start: windowFor(match, text, size) };
       },
     },
     view: (h, model) => {

@@ -174,7 +174,7 @@ export const wrappedPrompt = {
 
 export const longCall = {
   ordinal: 511,
-  text: JSON.stringify({ content: "Water the orchard.\n".repeat(1000), mode: "0644" }),
+  text: JSON.stringify({ content: "Water the orchard.\n".repeat(13_000), mode: "0644" }),
 };
 
 const longResult = {

@@ -148,10 +148,11 @@ test("a script around a patch is still shown", () => {
 });
 
 test("a patch can change a line that holds the text that ends a patch", () => {
-  const ending = 'const end = "*** End Patch";';
-  const body = patch.replace("+lift(60);", `+${ending}`);
+  const ending = String.raw`const end = "\n*** End Patch";`;
+  const body = patch.replace("+lift(60);", () => `+${ending}`);
+  const script = `await tools.apply_patch(${JSON.stringify(body)});`;
 
-  for (const recorded of [body, JSON.stringify(body)]) {
+  for (const recorded of [body, JSON.stringify(body), script]) {
     assert.deepEqual(changedLines(open(recorded)).added, [ending, "open();"]);
   }
 });

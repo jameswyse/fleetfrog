@@ -19,7 +19,8 @@ export type PatchedText =
   | { readonly kind: "files"; readonly files: ReadonlyArray<PatchedFile> };
 
 const opening = /\*\*\* Begin Patch(\r?\n|\\n)/g;
-const closing = "*** End Patch";
+const closing = /\r?\n\*\*\* End Patch/;
+const quotedClosing = /[^\\](?:\\\\)*\\n\*\*\* End Patch/;
 const fileHeading = /^\*\*\* (Add|Delete|Update) File: (.+)$/;
 const moveHeading = /^\*\*\* Move to: (.+)$/;
 const placeHeading = /^@@ ?(.*)$/;
@@ -92,18 +93,17 @@ export function readPatches(text: string): ReadonlyArray<PatchedText> {
       continue;
     }
 
-    const closed = text.indexOf(newline + closing, index);
+    const isQuoted = newline.startsWith("\\");
+    const closed = (isQuoted ? quotedClosing : closing).exec(text.slice(index));
 
-    if (closed === -1) {
+    if (closed === null) {
       continue;
     }
 
-    const end = closed + newline.length + closing.length;
+    const end = index + closed.index + closed[0].length;
     const recorded = text.slice(index, end);
 
-    const patch = newline.startsWith("\\")
-      ? Option.getOrNull(decodeQuoted(`"${recorded}"`))
-      : recorded;
+    const patch = isQuoted ? Option.getOrNull(decodeQuoted(`"${recorded}"`)) : recorded;
 
     const files = patch === null ? null : readFiles(patch);
 
