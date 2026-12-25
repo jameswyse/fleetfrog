@@ -12,7 +12,7 @@ An item can have one file or several. FleetFrog doesn't collect files by itself,
 
 ## Find and open items
 
-Filter by type, project or machine, or search by title, file name and the text inside common text files.
+Filter by type, project or machine, or search by title, file name and the text inside common text files. The best matches come first.
 
 Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
 

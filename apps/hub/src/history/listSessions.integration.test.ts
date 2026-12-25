@@ -522,11 +522,11 @@ test(
   "a limited reader sees no session, count or snippet from another project",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, record, repeated, rare, project, otherProject, limitReader } =
-        yield* repeatedLongAgo;
+      const hub = yield* repeatedLongAgo;
+      const { reader, database, record, repeated, rare, project, otherProject } = hub;
 
       const { client } = reader;
-      yield* limitReader([project]);
+      yield* hub.limitReader([project]);
 
       assert.match(yield* client("Sessions", { text: "valve" }), {
         sessions: [{ session: rare, match: { snippet: "Valve closed" } }],
@@ -537,6 +537,17 @@ test(
       assert.equal(
         (yield* Effect.flip(client("Sessions", { projects: [project, otherProject] })))._tag,
         "Denied",
+      );
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set title='Mend the sluice' where ${sql.in("session", [repeated, rare])}`,
+      ).pipe(Effect.provide(database));
+
+      const titled = yield* client("Sessions", { text: "sluice" });
+      assert.deepEqual(
+        titled.sessions.map(({ session, match }) => [session, match]),
+        [[rare, undefined]],
       );
 
       const [, previous] = yield* record([
@@ -564,6 +575,60 @@ test(
         denials.map(({ _tag }) => _tag),
         ["Denied", "Denied", "Denied", "Denied"],
       );
+    }),
+  ),
+);
+
+test(
+  "a phrase only in a session's title finds that session, without a place in its text",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { rpc, owner, reader, database, record, project, otherProject, limitReader } =
+        yield* sessionLibrary;
+
+      const [titled, said, hidden] = yield* record([
+        { at: "2026-09-03T00:00:00Z", events: [say("Closed the valve")] },
+        { at: "2026-09-02T00:00:00Z", events: [say("Drain the pond")] },
+        { at: "2026-09-01T00:00:00Z", project: otherProject, events: [say("Oiled the hinge")] },
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set title='Drain the pond' where session<>${said}`,
+      ).pipe(Effect.provide(database));
+
+      const { value: found } = yield* rpc(owner, { _tag: "Sessions", text: "DRAIN" });
+
+      assert.match(found, {
+        sessions: [
+          { session: titled },
+          { session: said, match: { ordinal: 1, offset: 0 } },
+          { session: hidden },
+        ],
+      });
+
+      const counts = yield* reader.client("SessionCounts", { text: "drain" });
+      assert.deepEqual(
+        new Map(counts?.map((count) => [count.project, count.sessions])),
+        new Map([
+          [project, 2],
+          [otherProject, 1],
+        ]),
+      );
+
+      const { value: byAgent } = yield* rpc(owner, {
+        _tag: "Sessions",
+        text: "drain",
+        saidBy: "agent",
+      });
+
+      assert.match(byAgent, { sessions: [{ session: said }] });
+
+      yield* limitReader([otherProject]);
+      const { sessions } = yield* reader.client("Sessions", { text: "drain" });
+      const [only, ...others] = sessions;
+      assert.equal(only?.session, hidden);
+      assert.equal(only?.match, undefined);
+      assert.equal(others.length, 0);
     }),
   ),
 );

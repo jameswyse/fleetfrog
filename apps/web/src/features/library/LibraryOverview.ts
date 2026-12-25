@@ -317,12 +317,14 @@ export const LibraryOverview = Html.component({
                 value: view.layout,
                 onChange: (layout) => changeView({ ...view, layout }),
               }),
-              sortControl(h, {
-                sorts: sortable,
-                sort: view.sort,
-                startsAscending: "title",
-                onChange: (sort) => changeView({ ...view, sort: sort ?? defaultLibraryView.sort }),
-              }),
+              typed === "" &&
+                sortControl(h, {
+                  sorts: sortable,
+                  sort: view.sort,
+                  startsAscending: "title",
+                  onChange: (sort) =>
+                    changeView({ ...view, sort: sort ?? defaultLibraryView.sort }),
+                }),
             ],
             open: menu === "view",
             onOpenChange: toggleMenu("view"),
@@ -367,7 +369,9 @@ export const LibraryOverview = Html.component({
                 .attrs({ "aria-label": "Items", "aria-busy": items.waiting ? "true" : undefined })
                 .class(cardGrid)
                 .children(
-                  list.items.map((item) => libraryCard(h, item, { places, available, project })),
+                  list.items.map((item) =>
+                    libraryCard(h, item, { places, available, project, typed }),
+                  ),
                 )
             : h.section
                 .key("list")
@@ -382,13 +386,13 @@ export const LibraryOverview = Html.component({
                     view: shownView,
                     heading,
                     defaultSort: defaultLibraryView.sort,
-                    onSort: (sort) => changeView({ ...view, sort }),
+                    onSort: typed === "" ? (sort) => changeView({ ...view, sort }) : null,
                   }),
                   h.ul
                     .class(sectionBody)
                     .children(
                       list.items.map((item) =>
-                        libraryRow(h, item, { places, view: shownView, available, project }),
+                        libraryRow(h, item, { places, view: shownView, available, project, typed }),
                       ),
                     ),
                 )),

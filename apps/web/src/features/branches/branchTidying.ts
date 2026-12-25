@@ -7,7 +7,6 @@ import type {
   Checkout,
   GitStatus,
   LocalBranch,
-  MergedPullRequest,
 } from "@fleetfrog/protocol/domain/checkout";
 import type { Machine, Repository } from "@fleetfrog/protocol/domain/fleet";
 
@@ -110,36 +109,6 @@ export function tidyCandidates(options: {
   }
 
   return { candidates, kept, ignored };
-}
-
-export type MergeProof =
-  | { readonly _tag: "PullRequest"; readonly pullRequest: MergedPullRequest }
-  | { readonly _tag: "DefaultBranch" };
-
-export function mergeProof(checkout: Checkout): MergeProof | null {
-  if (checkout.status._tag !== "Read") {
-    return null;
-  }
-
-  const { git } = checkout.status;
-  const { head, lastCommit } = git;
-  const defaultBranch = git.defaultBranch ?? checkout.github?.defaultBranch ?? null;
-
-  if (head._tag !== "Branch" || head.name === defaultBranch || lastCommit === null) {
-    return null;
-  }
-
-  const pullRequest = checkout.github?.mergedPullRequests.find(
-    ({ branch, sha }) => branch === head.name && sha === lastCommit.sha,
-  );
-
-  if (pullRequest !== undefined) {
-    return { _tag: "PullRequest", pullRequest };
-  }
-
-  const tip = git.branches.items.find(({ name }) => name === head.name)?.tip ?? null;
-
-  return tip?.merged === true && head.upstream?.gone === true ? { _tag: "DefaultBranch" } : null;
 }
 
 export function isPreselected(candidate: TidyCandidate): boolean {
