@@ -84,7 +84,7 @@ jobs:
     name: Verify
     needs: [build, checks]
     if: always()
-    runs-on: ubuntu-slim
+    runs-on: *linux
     timeout-minutes: 2
     steps:
       - run: test "${{ needs.build.result }}" = success && test "${{ needs.checks.result }}" = success

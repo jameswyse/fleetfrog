@@ -14,6 +14,7 @@ import {
   type LibraryItem,
   type LibraryListing,
   type LibrarySaveProgress,
+  type LibrarySaveReceipt,
 } from "@fleetfrog/protocol/library/libraryItem";
 
 import { invalid, SaveIdReused } from "./clientFailure.ts";
@@ -49,7 +50,7 @@ const Before = Schema.TemplateLiteralParser([Schema.Int, "/", LibraryRead.Item.f
 
 const { New, Version } = LibrarySave.fields.to.cases;
 
-const SaveDetails = Schema.Struct({
+export const SaveDetails = Schema.Struct({
   save: LibrarySave.fields.save,
   title: Schema.optionalKey(New.fields.title),
   project: Schema.optionalKey(ProjectId),
@@ -101,10 +102,15 @@ export const startSave = Effect.fnUntraced(function* (
   );
 });
 
-export const saveReceipt = ({ item, save }: Pick<LibrarySaveProgress, "item" | "save">) => ({
+const saveStatus = {
+  Uploading: "SavingToLibrary",
+  Saved: "SavedToLibrary",
+} satisfies Record<LibrarySaveProgress["_tag"], typeof LibrarySaveReceipt.Type.status>;
+
+export const saveReceipt = ({ item, save, _tag }: LibrarySaveProgress) => ({
   item,
   save,
-  status: "SavingToLibrary" as const,
+  status: saveStatus[_tag],
 });
 
 export const libraryLink = (origin: string, item: string, version?: number) =>
