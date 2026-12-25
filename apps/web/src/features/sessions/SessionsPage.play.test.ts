@@ -686,6 +686,11 @@ const origins = {
     label: "Back to project",
     tab: "usage",
   },
+  "a project's Library": {
+    search: { project: ProjectId.make(orchard), from: "library" },
+    label: "Back to project",
+    tab: "library",
+  },
   Usage: { search: { from: "usage" }, label: "Back to Usage", tab: null },
 } as const;
 

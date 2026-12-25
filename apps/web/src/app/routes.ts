@@ -107,7 +107,7 @@ export type MachineTab = typeof MachineTab.Type;
 
 export const SessionOrigin = Schema.Struct({
   project: Schema.optionalKey(ProjectId),
-  from: Schema.optionalKey(Schema.Literal("usage")),
+  from: Schema.optionalKey(Schema.Literals(["usage", "library"])),
 });
 export type SessionOrigin = typeof SessionOrigin.Type;
 

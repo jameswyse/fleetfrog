@@ -11,6 +11,7 @@ import { AppRoute, routing } from "#/app/routes.ts";
 import { testPreferences } from "../fleet/testFleet.ts";
 import { OpenProjectList } from "../projects/OpenProjectList.ts";
 import { ProjectLibrary } from "../projects/tabs/ProjectLibrary.ts";
+import { SessionsPage } from "../sessions/SessionsPage.ts";
 import { orchard, workshop } from "../sessions/testSessions.ts";
 import { SaveText } from "./editing/SaveText.ts";
 import { TaskTicks } from "./editing/TaskTicks.ts";
@@ -47,7 +48,7 @@ const Page = Html.component({
     ],
     view: (h, route) => {
       if (route._tag === "Session") {
-        return h.h1.children("Session");
+        return SessionsPage(h, { props: { owner: "tester", route, asked: null } });
       }
 
       return route._tag === "Project"

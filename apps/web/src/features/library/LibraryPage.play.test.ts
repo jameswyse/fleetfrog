@@ -126,12 +126,18 @@ for (const { where, list, back: returnLink } of keptSearches) {
         yield* follow(link("Which pump suits the orchard?"));
         assert.match(String(address()), /^\/sessions\//u);
 
+        const returnsToSearch = Effect.gen(function* () {
+          yield* follow(link(returnLink));
+          assert.equal(address(), AppRoute.print(list));
+          assert.equal(HtmlLocator.value(play.root.get(searchBox)), "pump");
+          yield* play.expect(link("Seed list")).toBeAbsent();
+        });
+
+        yield* returnsToSearch;
+        yield* back;
         yield* back;
         yield* play.expect(Locator.text("1 of 2")).toExist();
-        yield* follow(link(returnLink));
-        assert.equal(address(), AppRoute.print(list));
-        assert.equal(HtmlLocator.value(play.root.get(searchBox)), "pump");
-        yield* play.expect(link("Seed list")).toBeAbsent();
+        yield* returnsToSearch;
       }).pipe(Effect.provide(TestHost.layer())),
     ),
   );
