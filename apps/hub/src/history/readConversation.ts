@@ -21,7 +21,6 @@ import {
   isEarlierCopy,
   recordingsOfConversation,
 } from "./copies/conversationCopies.ts";
-import { currentThreadLink } from "./currentThreads.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
 import { isoTime, promptBody, sessionHeader, startedSessions } from "./sessionHeader.ts";
@@ -243,11 +242,12 @@ export const readOutline = Effect.fnUntraced(function* (
   const { owner } = reader;
   const header = yield* openSession(reader, session);
 
-  const [about] =
-    yield* sql`select s.repository,${currentThreadLink(sql, "s")} as "threadLink",${sessionHeader(sql, reader)}
+  const [about] = yield* sql`select s.repository,(select s.thread_link from machines m
+        where m.id=s.machine and m.t3_code_version is not null) as "threadLink",
+      ${sessionHeader(sql, reader)}
     from retained_history_sessions s where s.owner=${owner} and s.session=${session}`.pipe(
-      Effect.flatMap(decodeHeaders),
-    );
+    Effect.flatMap(decodeHeaders),
+  );
 
   const [{ moves }] = yield* sql`select moves from history_sessions
     where owner=${owner} and session=${session}`.pipe(Effect.flatMap(decodeMoves));

@@ -38,14 +38,3 @@ export const placeThreads = Effect.fnUntraced(function* (
     where t.owner=${owner} and t.session=placed.session
       and t.current<>(t.thread is not distinct from placed.thread)`;
 });
-
-export function currentThreadLink(sql: SqlClient.SqlClient, session: string) {
-  const shown = sql`coalesce(${sql(session)}.copy_of,${sql(session)}.session)`;
-
-  return sql`(select case when m.t3_code_version is not null then t.link end
-    from history_sessions c join history_threads t using(owner,session)
-    left join machines m on m.id=c.machine
-    where c.owner=${sql(session)}.owner and t.current
-      and (c.session=${shown} or c.copy_of=${shown})
-    order by c.session=${sql(session)}.session desc,c.active_at desc nulls last,c.session limit 1)`;
-}

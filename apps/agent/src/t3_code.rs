@@ -164,7 +164,6 @@ async fn run(
         .is_err()
     {
         signal_group(group, libc::SIGKILL);
-        let _ = finishing.await;
     }
 
     Err(stopped.into())
@@ -273,6 +272,7 @@ async fn follow(
         reported_absent = false;
 
         let turn = tokio::select! {
+            biased;
             () = stop.cancelled() => return,
             turn = send(client, version, answer.take()) => turn,
         };
@@ -282,15 +282,17 @@ async fn follow(
                 continue;
             }
             (Ok(T3CodeTurn::Wait { seconds }), _) => Duration::from_secs(seconds.max(1)),
-            (Ok(T3CodeTurn::Read { .. }), _) if permitted_tools(collected_tools).is_empty() => {
-                VERSION_INTERVAL
-            }
             (Ok(T3CodeTurn::Read { thread }), _) if !is_thread_id(&thread) => {
                 answer = Some(T3ThreadAnswer::Failed { thread });
                 FIRST_FAILURE_REST
             }
             (Ok(T3CodeTurn::Read { thread }), Some((launcher, _))) => {
                 pause(rested_at, stop).await;
+
+                if permitted_tools(collected_tools).is_empty() {
+                    pause(Instant::now() + VERSION_INTERVAL, stop).await;
+                    continue;
+                }
 
                 let started = Instant::now();
                 let found = read_thread(launcher, thread, PATIENCE, stop).await;

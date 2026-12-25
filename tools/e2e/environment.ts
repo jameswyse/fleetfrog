@@ -13,6 +13,7 @@ import {
   readFileSync,
   renameSync,
   rmSync,
+  writeFileSync,
 } from "node:fs";
 import path from "node:path";
 import { setImmediate, setTimeout } from "node:timers/promises";
@@ -70,6 +71,14 @@ export function inheritedEnvironment(
     GH_CONFIG_DIR: path.join(directory, "github"),
     ...overrides,
   };
+}
+
+export function hideT3Code(home: string): string {
+  const programs = path.join(home, ".local/bin");
+  mkdirSync(programs, { recursive: true });
+  writeFileSync(path.join(programs, "t3"), "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+
+  return `${programs}:${process.env.PATH}`;
 }
 
 export async function runCommand(
@@ -238,6 +247,8 @@ export async function startEnvironment(
   };
 
   try {
+    const secondHome = path.join(directory, "second-home");
+    const [programs, secondPrograms] = [directory, secondHome].map(hideT3Code);
     const initialRepositoryCount = createRepositories(directory, access);
 
     const copy = path.join(fixtures.secondProjects, "clone-project");
@@ -331,9 +342,6 @@ export async function startEnvironment(
       return stdout.split("\n", 1).join("");
     };
 
-    const secondHome = path.join(directory, "second-home");
-    mkdirSync(secondHome);
-
     const dashboard = { directory, url, createSetUpCode };
     const connection = { signal, cookie: signIn ? await signIn(dashboard) : "" };
 
@@ -346,6 +354,7 @@ export async function startEnvironment(
               name: "E2E machine",
               prefix: "agent",
               home: directory,
+              programs,
               roots: fixtures.projects,
               archive: fixtures.archive,
             },
@@ -353,6 +362,7 @@ export async function startEnvironment(
               name: "E2E clone machine",
               prefix: "second-agent",
               home: secondHome,
+              programs: secondPrograms,
               roots: fixtures.secondProjects,
               archive: path.join(directory, "second-archive"),
             },
@@ -360,7 +370,7 @@ export async function startEnvironment(
             const targetEnvironment = {
               ...environment,
               HOME: target.home,
-              PATH: `${path.join(target.home, ".local/bin")}:${environment.PATH}`,
+              PATH: target.programs,
               FLEETFROG_CONFIG_DIR: path.join(directory, `${target.prefix}-config`),
               XDG_DATA_HOME: path.join(directory, `${target.prefix}-data`),
               XDG_STATE_HOME: path.join(directory, `${target.prefix}-state`),

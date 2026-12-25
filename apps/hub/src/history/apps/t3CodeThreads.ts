@@ -13,12 +13,13 @@ import { t3Code } from "./t3Code.ts";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
 const shortestRecheck = Duration.minutes(15);
+const longestRecheck = Duration.days(30);
 const firstRetry = Duration.hours(1);
 const doublingRetries = 8;
 const idleWait = 60;
 
 const untitled = new Set(["New thread", "Untitled thread"]);
-const linkPattern = /^https:\/\/app\.t3\.codes\/threads\/[\w.~%-]+\/[\w.~%:-]+$/;
+const linkPattern = /^https:\/\/app\.t3\.codes\/threads\/\w[\w%-]*\/\w[\w%-]*$/;
 const threadIdPattern = "[A-Za-z0-9][A-Za-z0-9_.:-]*";
 const longestThreadId = 200;
 
@@ -101,7 +102,7 @@ const findDue = Effect.fnUntraced(function* (machine: MachineId) {
     ) held
     where unasked or ${now}::timestamptz>=asked_at+case when failures>0
       then ${seconds(firstRetry)}*power(2,least(failures-1,${doublingRetries}::integer))
-      else greatest(${seconds(shortestRecheck)},asked_at-active_at) end
+      else least(greatest(${seconds(shortestRecheck)},asked_at-active_at),${seconds(longestRecheck)}) end
     order by active_at desc,thread limit 1`.pipe(Effect.flatMap(decodeDue));
 
   return due?.thread ?? null;

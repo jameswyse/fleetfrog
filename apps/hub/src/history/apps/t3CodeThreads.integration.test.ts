@@ -186,6 +186,22 @@ test(
 );
 
 test(
+  "a thread that has been quiet for months is still asked about every month",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, report, pass, time } = yield* threadLibrary;
+
+      yield* record({ at: time(-180 * 24 * 60), events: inThread("orchard") });
+      yield* report(found("orchard", "Prune the orchard"));
+      yield* pass(29 * 24 * 60);
+      assert.deepEqual(yield* report(), nothingDue);
+      yield* pass(24 * 60);
+      assert.deepEqual(yield* report(), ask("orchard"));
+    }),
+  ),
+);
+
+test(
   "a deleted thread loses its link and a T3 Code that can't answer changes nothing, then is retried",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -244,6 +260,8 @@ test(
         "https://app.t3.codes.example.test/threads/shed/orchard",
         "https://app.t3.codes/settings",
         "https://app.t3.codes/threads/shed/orchard?next=/",
+        "https://app.t3.codes/threads/../settings",
+        "https://app.t3.codes/threads/%2e%2e/settings",
       ]) {
         yield* report(found("orchard", "New thread", link));
         assert.deepEqual(yield* shown(session), { title: "Plan it", link: null }, link);
@@ -373,6 +391,39 @@ test(
           link: linkTo("orchard"),
         });
       }
+    }),
+  ),
+);
+
+test(
+  "a client that can't read the copy a thread was found in learns neither its title nor its link",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, report, shown, change, describer, time, ...hub } = yield* threadLibrary;
+      const copied = inThread("orchard", "copied");
+      const first = yield* record({ events: [prompt("Plan it"), ...copied] });
+      const latest = yield* record({ at: time(1), events: [prompt("Plan it"), ...copied] });
+
+      yield* change(
+        (sql) =>
+          sql`update history_sessions set read_events=0,fork_seen_at=now() where session=${latest}`,
+      );
+      yield* change(
+        (sql) => sql`update history_sessions set copy_of=${latest},
+            assigned_project=${hub.otherProject} where session=${first}`,
+      );
+      yield* describer.describeUnread;
+      yield* report(found("orchard", "Prune the orchard"));
+      assert.equal((yield* shown(first)).title, "Prune the orchard");
+
+      yield* hub.limitReader([hub.project]);
+      assert.deepEqual(yield* shown(latest), { title: "Plan it", link: null });
+
+      const { sessions } = yield* hub.reader.client("Sessions", { startedBy: null });
+      assert.deepEqual(
+        sessions.map(({ title }) => title),
+        ["Plan it"],
+      );
     }),
   ),
 );
