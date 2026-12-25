@@ -97,7 +97,7 @@ function messageHeading<M>(
     )
     .children(
       name,
-      h.span.class("tabular-nums").children(timeOf(h, at)),
+      h.span.class("whitespace-nowrap tabular-nums").children(timeOf(h, at)),
       h.span
         .class("-me-1.5 ms-auto")
         .children(
@@ -145,7 +145,7 @@ export function conversationTurn<M>(
             name: [
               h.h2
                 .key("name")
-                .class(speaker)
+                .class(sender === null ? speaker : `shrink-0 ${speaker}`)
                 .children(sent === undefined ? "You" : senderName(sent, tool)),
               sender !== null &&
                 h.a
