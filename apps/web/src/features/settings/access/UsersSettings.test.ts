@@ -25,6 +25,22 @@ test("a refused user change keeps the dialog open and ready for correction", () 
   assert.equal(story.model.pending, false);
 });
 
+test("unlinking Tailscale warns when it would leave someone with no way to sign in", () => {
+  const warning = Locator.text("They'd have no other way to sign in");
+
+  const unlink = (hasPassword: boolean) =>
+    HtmlScene.start(UserDialog, {
+      action: {
+        _tag: "UnlinkTailscale",
+        isMe: false,
+        user: { ...admin, hasPassword, linkedToProvider: false, linkedToTailscale: true },
+      },
+    });
+
+  assert(unlink(false).query(warning));
+  assert(!unlink(true).query(warning));
+});
+
 test("a user stream failure is distinct from an empty user list", () => {
   const scene = HtmlScene.start(UsersSettings, { route: AppRoute.Users() });
   scene.loaded("fleet", { status: "Reconnecting", snapshot: null });

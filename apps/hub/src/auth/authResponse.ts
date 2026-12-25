@@ -52,7 +52,7 @@ const tailscaleMessages = {
     "Open the dashboard at its Tailscale address, on a device signed in to Tailscale as you.",
   InvalidEmail: "Use a Tailscale account with an email address as its login.",
   EmailTaken:
-    "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, or ask an admin for help.",
+    "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, then link Tailscale in your profile.",
 };
 
 export function authResponse<R>(

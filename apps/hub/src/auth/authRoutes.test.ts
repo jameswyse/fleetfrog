@@ -825,7 +825,7 @@ test(
       assert.deepEqual(yield* asTailnet("ada@example.com"), {
         status: 409,
         refusal:
-          "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, or ask an admin for help.",
+          "Another FleetFrog user already has your email address. If that's you, sign in the way you did before, then link Tailscale in your profile.",
       });
       assert.equal(yield* signIn, providerAccount);
     }).pipe(Effect.provide(Layer.merge(services, NodeFileSystem.layer))),
