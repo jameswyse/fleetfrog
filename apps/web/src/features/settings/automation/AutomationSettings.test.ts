@@ -47,3 +47,34 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+test(
+  "sends one choice at a time, so an earlier one can't hide that the last wasn't saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { hub, sent, write } = yield* controlledHub;
+
+      const play = yield* HtmlPlay.make(AutomationSettings, {
+        route: AppRoute.AutomationSettings(),
+      }).pipe(Effect.provide(yield* Layer.build(hub)));
+
+      const reply = Effect.fnUntraced(function* (
+        chosen: boolean,
+        exit: Exit.Exit<void, StorageUnavailable>,
+      ) {
+        const request = yield* Queue.take(sent);
+        assert.deepEqual(request.payload, { patch: { updateAgents: chosen } });
+        yield* write({ _tag: "Exit", clientId: 0, requestId: request.id, exit });
+        yield* TestHost.settle;
+      });
+
+      yield* play.click(updateAgents);
+      yield* play.click(updateAgents);
+      assert.equal(yield* Queue.size(sent), 1);
+      yield* reply(true, Exit.void);
+      assert.equal(play.root.query(Locator.text("Saved")), undefined);
+      yield* reply(false, Exit.fail(new StorageUnavailable()));
+      assert.equal(play.root.query(Locator.text("Saved")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

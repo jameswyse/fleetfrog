@@ -16,6 +16,7 @@ import { AgentSessions } from "./agentSessions.ts";
 import type { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
 import type { MachineId } from "@fleetfrog/protocol/domain/machine";
 
+import type { MachineRecord } from "../machines/machineStore.ts";
 import type { StorageError } from "../persistence/storageFailure.ts";
 import type { OnlineAgent } from "./agentSessions.ts";
 
@@ -55,9 +56,12 @@ export class AgentUpdates extends Context.Service<
       const targetVersion = packageJson.version;
       const hubStartedAt = yield* DateTime.now;
 
-      for (const { id } of yield* machines.all) {
-        yield* machines.changeAgentUpdate(id, ({ update }) =>
-          update?._tag === "Failed" && update.version !== targetVersion ? null : update,
+      const failedAnotherVersion = ({ update }: Pick<MachineRecord, "update">) =>
+        update?._tag === "Failed" && update.version !== targetVersion;
+
+      for (const machine of (yield* machines.all).filter(failedAnotherVersion)) {
+        yield* machines.changeAgentUpdate(machine.id, (current) =>
+          failedAnotherVersion(current) ? null : current.update,
         );
       }
 
