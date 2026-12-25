@@ -200,6 +200,12 @@
       "_tag": "ExeDevDisconnected"
     },
     {
+      "_tag": "FlyConnected"
+    },
+    {
+      "_tag": "FlyDisconnected"
+    },
+    {
       "_tag": "TailscaleConnected"
     },
     {

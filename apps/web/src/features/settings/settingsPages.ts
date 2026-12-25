@@ -157,6 +157,13 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         settings: [{ name: "Token", synonyms: "api key connect" }],
       },
       {
+        route: AppRoute.FlySettings(),
+        name: "Fly.io",
+        icon: Cloud,
+        synonyms: "cloud sandboxes sprites flyctl",
+        settings: [{ name: "Token", synonyms: "api key connect" }],
+      },
+      {
         route: AppRoute.TailscaleSettings(),
         name: "Tailscale",
         icon: Network,
