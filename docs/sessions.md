@@ -31,6 +31,7 @@ From the menu on a session, you can move it to another project or delete it. A d
 | Grok Build       | `~/.cursor/projects`, which includes sessions started in T3 Code but not in a terminal |
 | Pi               | `~/.pi/agent`, `PI_CODING_AGENT_DIR` and `PI_CODING_AGENT_SESSION_DIR`                 |
 | OpenCode         | `~/.local/share/opencode`, `XDG_DATA_HOME` and `OPENCODE_DB`                           |
+| Kimi Code        | `~/.kimi-code` and `KIMI_CODE_HOME`                                                    |
 
 FleetFrog collects prompts, replies, tool calls and their results. It also collects how the agent worked, such as which calls failed, how long they took, which files changed and the settings in use. It leaves out attachments and the agent's private reasoning. For Grok Build, it keeps only the final answers.
 

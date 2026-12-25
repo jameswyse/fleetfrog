@@ -9,6 +9,7 @@ export const usageFormats = {
   "grok-build": { format: "response", scope: "session" },
   pi: { format: "response", scope: "prompt" },
   opencode: { format: "response", scope: "prompt" },
+  "kimi-code": { format: "response", scope: "prompt" },
 } as const satisfies Record<
   HistoryTool,
   { format: "cumulative" | "claude" | "response"; scope: "prompt" | "session" }

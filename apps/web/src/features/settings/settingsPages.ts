@@ -106,7 +106,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         settings: [
           {
             name: "Collection",
-            synonyms: "machines agents providers codex claude code deepseek grok build pi opencode",
+            synonyms:
+              "machines agents providers codex claude code deepseek grok build pi opencode kimi",
           },
         ],
       },

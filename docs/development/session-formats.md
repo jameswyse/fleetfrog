@@ -1,6 +1,6 @@
 # Session formats
 
-What DeepSeek Harness, Grok Build, Pi and OpenCode write to disk, and how FleetFrog reads it. All four record conversations and token usage locally. DeepSeek and Pi keep them in the same log, and OpenCode keeps every session in one database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
+What DeepSeek Harness, Grok Build, Pi, OpenCode and Kimi Code write to disk, and how FleetFrog reads it. All five record conversations and token usage locally. DeepSeek, Pi and Kimi Code keep them in the same log, and OpenCode keeps every session in one database. [Grok Build](https://x.ai/build) writes separate project transcripts and a run index. Reading them needs no T3 or tool account.
 
 ## DeepSeek Harness
 
@@ -117,3 +117,36 @@ A fork starts with copied messages. They keep their times, so they are older tha
 OpenCode stores reasoning apart from output, so the agent adds them together. It marks a compaction's tokens as `background`. `opencode stats` leaves compactions out, so its totals are lower. Neither counts the request that names a session, because OpenCode adds its tokens to the session's total without saying when or with which model.
 
 A model from a provider other than Anthropic, Fireworks, OpenAI or xAI has the provider in front of its name, [as with Pi](#tokens-and-models), and no price. The agent sends no usage for the `claude-agent` provider. It runs Claude Code, whose own log already counts those tokens.
+
+## Kimi Code
+
+The [sample session](../../apps/agent/tests/fixtures/activity/kimi-code.jsonl) is written by hand after sessions that [Kimi Code](https://github.com/MoonshotAI/kimi-code) 2.11.0 recorded while talking to a scripted model. That version writes version 1.5 of its log. FleetFrog reads any log whose `min_protocol_version` is 1.5 or lower, or whose `protocol_version` is when the first is missing.
+
+Each session is a folder, `sessions/<workspace>/<session>` under `$KIMI_CODE_HOME`, normally `~/.kimi-code`. The agent opens two kinds of file in it:
+
+- `state.json` has the working folder and the original of a fork. FleetFrog skips a session without one.
+- `agents/<agent>/wire.jsonl` is one agent's log. `main` is the session itself, and any other name is a subagent.
+
+`~/.kimi-code/credentials` holds sign-ins, and a session's `tasks` folder holds the output of its background commands. The agent opens neither.
+
+A session's ID is `session_` or `ses_` and a UUID, and FleetFrog uses the UUID. For any other ID, the app shows a recording key, as it does for DeepSeek. The key is a UUID made from a hash of `fleetfrog:kimi-code:` and the ID.
+
+The first row of a log has the format's version, and every other row has a type and usually a time. FleetFrog keeps prompts, replies, tool calls and results, and compaction summaries. Text that Kimi Code added, such as a reminder or a finished background task, appears as setup text. So does the text of a skill or plugin command, after a prompt with the command as the person typed it. Reasoning, images, system prompts and the notes that Kimi Code adds to a tool's result for the model are left out.
+
+A provider can reuse a tool call's ID in one session, so the agent identifies each call by the row's own `uuid`.
+
+### Undo, forks and subagents
+
+Undo adds a row and removes nothing, so FleetFrog keeps the messages that were undone.
+
+A fork starts with a copy of the original's rows, with their IDs and times, and then a `forked` row. The agent sends the usage of the copied rows too. A response's key is its step's `uuid` and time, which are the same in both sessions, so the hub counts it once.
+
+### Kimi Code's tokens and models
+
+Ordinary input, cache reads and cache writes are separate, and reasoning is part of output without a count of its own. Kimi Code writes a reply's usage before its text. The agent holds the usage until the text has gone, so both belong to the same reply. Usage that isn't for a reply, such as a compaction's, is marked as `background`.
+
+A model that someone set up with their own key has the provider in front of its name, and a price only [as with Pi](#tokens-and-models). Models from a Kimi account start with `kimi-code/`. FleetFrog has prices for the ones on Kimi's price list. `kimi-for-coding` has none, because the name covers whichever model Kimi serves.
+
+### Kimi Code's activity
+
+A command that runs past its time limit moves to the background, so its call has a result before the command ends. The agent takes the outcome from `task.terminated`. Replacing a whole file with `Write` reports no removed lines, because the log doesn't have the earlier text.

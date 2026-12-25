@@ -406,6 +406,34 @@ test(
 );
 
 test(
+  "each Kimi Code prompt has its own replies and calls, and a compaction isn't a reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded["kimi-code"]);
+      const totals = yield* client("PromptTotals", { session });
+
+      const steps = yield* Effect.forEach(totals, (prompt) =>
+        client("PromptSteps", { session, at: prompt.ordinal }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
+      );
+
+      assert.deepEqual(steps, [
+        ["reply", "Read", "Read", "reply", "Edit", "Write", "reply"],
+        ["reply", "Bash", "Bash", "Bash", "reply"],
+        ["reply", "Agent", "Bash", "reply"],
+        ["reply", "reply", "compaction"],
+        ["reply"],
+        ["reply", "Bash"],
+        [],
+      ]);
+    }),
+  ),
+);
+
+test(
   "a prompt whose report has no time costs the same opened as it does in the list",
   liveEffect(() =>
     Effect.gen(function* () {

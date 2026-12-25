@@ -3,12 +3,13 @@ use std::io;
 use serde_json::{Value, json};
 
 use super::opencode_database::{Messages, example};
-use super::{claude, codex, deepseek, opencode, pi};
+use super::{claude, codex, deepseek, kimi, opencode, pi};
 use crate::test_support::Sandbox;
 
 const CODEX: &str = include_str!("../../tests/fixtures/codex.jsonl");
 const CLAUDE: &str = include_str!("../../tests/fixtures/claude-code.jsonl");
 const PI: &str = include_str!("../../tests/fixtures/activity/pi.jsonl");
+const KIMI: &str = include_str!("../../tests/fixtures/activity/kimi-code.jsonl");
 const EXAMPLES: &str =
     include_str!("../../../../packages/protocol/src/domain/history.recorded.json");
 
@@ -103,6 +104,18 @@ fn read_pi() -> io::Result<Vec<Value>> {
     Ok(events)
 }
 
+fn read_kimi() -> io::Result<Vec<Value>> {
+    let mut transcript = kimi::Transcript::default();
+    let mut events = Vec::new();
+    for row in rows(KIMI) {
+        transcript.visit(Some(&row), |event| {
+            events.push(event);
+            Ok(())
+        })?;
+    }
+    Ok(events)
+}
+
 fn read_opencode() -> io::Result<Vec<Value>> {
     let home = Sandbox::new();
     let file = example(&home);
@@ -126,6 +139,7 @@ fn readers_record_the_events_the_hub_is_tested_with() {
     assert_eq!(json!(read_deepseek().unwrap()), examples["deepseek"]);
     assert_eq!(json!(read_pi().unwrap()), examples["pi"]);
     assert_eq!(json!(read_opencode().unwrap()), examples["opencode"]);
+    assert_eq!(json!(read_kimi().unwrap()), examples["kimi-code"]);
     assert_eq!(json!(read_claude().unwrap()), examples["claude-code"]);
 }
 
