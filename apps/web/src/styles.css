@@ -46,6 +46,7 @@
   --amber-96: #fdf1dc;
   --amber-79: #e8b04f;
   --amber-53: #9a5b06;
+  --amber-50: #905200;
   --amber-28: #33280f;
   --red-94: #fbe6e4;
   --red-73: #f0857c;
@@ -99,10 +100,10 @@
   --logo-tile: light-dark(var(--neutral-97), var(--neutral-91));
   --bitbucket: light-dark(var(--atlassian-48), var(--atlassian-69));
 
-  --code-string: light-dark(var(--green-52), var(--green-78));
+  --code-string: light-dark(var(--green-49), var(--green-78));
   --code-keyword: light-dark(var(--violet-50), var(--violet-76));
-  --code-number: light-dark(var(--amber-53), var(--amber-79));
-  --code-inserted: light-dark(var(--green-52), var(--green-78));
+  --code-number: light-dark(var(--amber-50), var(--amber-79));
+  --code-inserted: light-dark(var(--green-49), var(--green-78));
   --code-deleted: light-dark(var(--red-50), var(--red-73));
 
   --anthropic-1: light-dark(#c85a35, #d97757);
