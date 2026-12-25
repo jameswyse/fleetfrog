@@ -68,6 +68,7 @@ import { optionalFleetColumns } from "./0068_optionalFleetColumns.ts";
 import { quickerGitStatus } from "./0069_quickerGitStatus.ts";
 import { marksBesideNames } from "./0070_marksBesideNames.ts";
 import { ignoredGithubOwners } from "./0071_ignoredGithubOwners.ts";
+import { t3CodeThreads } from "./0073_t3CodeThreads.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -140,4 +141,5 @@ export const migrations = {
   "0069_quickerGitStatus": quickerGitStatus,
   "0070_marksBesideNames": marksBesideNames,
   "0071_ignoredGithubOwners": ignoredGithubOwners,
+  "0073_t3CodeThreads": t3CodeThreads,
 };

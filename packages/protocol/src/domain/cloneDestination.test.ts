@@ -49,6 +49,7 @@ function machine(options: {
     links: [],
     features: { repositories: true, sessions: true },
     sessionCollection: [],
+    t3CodeVersion: null,
     trash: [],
   } satisfies Machine;
 }

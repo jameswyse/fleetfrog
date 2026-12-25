@@ -59,7 +59,7 @@ export function inheritedEnvironment(
   const environment: NodeJS.ProcessEnv = {};
 
   for (const [key, value] of Object.entries(process.env)) {
-    if (!/^(FLEETFROG|GIT|GH|GITHUB|CODEX|CLAUDE|DSH|PI|OPENCODE)_/.test(key)) {
+    if (!/^(FLEETFROG|GIT|GH|GITHUB|CODEX|CLAUDE|DSH|PI|OPENCODE|T3|T3CODE)_/.test(key)) {
       environment[key] = value;
     }
   }
@@ -360,6 +360,7 @@ export async function startEnvironment(
             const targetEnvironment = {
               ...environment,
               HOME: target.home,
+              PATH: `${path.join(target.home, ".local/bin")}:${environment.PATH}`,
               FLEETFROG_CONFIG_DIR: path.join(directory, `${target.prefix}-config`),
               XDG_DATA_HOME: path.join(directory, `${target.prefix}-data`),
               XDG_STATE_HOME: path.join(directory, `${target.prefix}-state`),

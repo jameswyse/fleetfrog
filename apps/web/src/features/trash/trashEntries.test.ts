@@ -43,6 +43,7 @@ const machine: Machine = {
   links: [],
   features: { repositories: true, sessions: true },
   sessionCollection: [],
+  t3CodeVersion: null,
   trash: [],
 };
 

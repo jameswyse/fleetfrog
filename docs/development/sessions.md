@@ -81,7 +81,7 @@ The hub reads references from unsuccessful calls and the error's call log. It ig
 
 The hub works out each session's title, starter and working time once, when events arrive, and every list, search and client reads the saved answer. The [session describer](../../apps/hub/src/history/sessionDescriber.ts) checks every two seconds for sessions with events it hasn't read. They can be missing or out of date until the describer reaches that session. It reads the most recently active sessions first.
 
-A title is the opening of the first request, after removing the text an app or tool put around it. A title an agent gives its own session through an app replaces it. So does the name a tool recorded, unless an app made that name up from its own ID, as T3 Code does for Grok Build.
+A title is the opening of the first request, after removing the text an app or tool put around it. A title an agent gives its own session through an app replaces it. So does the name a tool recorded, unless an app made that name up from its own ID, as T3 Code does for Grok Build. The title a [T3 Code thread](#t3-code-threads) has now replaces all of these.
 
 A session can start another in two ways. `parent` is the link a tool records for its own subagents. `started_by` is a session the hub matched because an app such as T3 Code passed on the prompt. Lists nest both. Everything that follows `parent` ignores `started_by`: a session's cost and usage include its subagents only, and moving, sharing and purging a session leave the sessions it started through an app alone.
 
@@ -95,6 +95,22 @@ A prompt can name any thread, so the hub treats the name as a claim to check. It
 Otherwise the session stays at the top level with `startedBy.session` set to null. A later upload can supply the missing evidence. Someone who can't read the starter sees the same null, so a link never reveals a session or its title.
 
 Each app's wording is behind [`SessionApp`](../../apps/hub/src/history/apps/sessionApp.ts), which removes a prompt's wrapper, such as the instructions T3 Code puts around a request to DeepSeek or Grok Build, and reads a thread ID or title from a tool call. To support another app, add a file beside `t3Code.ts` and list it in `sessionApps.ts`. If the rules for titles or starters change, add a migration that sets `read_events` to 0 so the hub reads every session again.
+
+## T3 Code threads
+
+`t3 thread show <id> --json` gives a thread's title and its link in T3 Code. The agent runs it on the machine that recorded the session, so FleetFrog holds no T3 sign-in and reads none of T3's files.
+
+1. While the agent is connected, it sends `ReportT3Code` with T3's version, or null when there's no `t3` command. A hub that knows the request says so with `readsT3Threads` in `Configure`.
+2. The hub replies with the [next thread to read](../../apps/hub/src/history/apps/t3CodeThreads.ts), or how long to wait. It chooses from sessions the machine sent, the most recently active first.
+3. The [agent](../../apps/agent/src/t3_code.rs) checks that the ID looks like a thread's, runs the command and sends the title and link with its next `ReportT3Code`. It drops everything else in the output, which can include messages. It reads threads only while it may collect sessions.
+
+Each read starts T3's command, which takes about a second of processor time, so the agent rests for 40 times as long as the read took. The hub asks again after 15 minutes, or after as long as the thread had been quiet when it last asked, whichever is longer. A failed read waits an hour, then twice as long each time.
+
+`history_threads` holds the threads a session proved it ran in. A session can move to another thread, so [`placeThreads`](../../apps/hub/src/history/currentThreads.ts) marks one as `current`, from the latest call that named the session's own thread. A fork's transcript includes the calls its original made, and those don't count for the fork when the hub also holds the original. Without a current thread, a session has no button and keeps its own title.
+
+The hub keeps a link only when it's on `app.t3.codes`, where a page offers T3's desktop app, mobile app or website. When T3 no longer has the thread, the hub removes the link and keeps the last title. The button also needs the machine's agent to have found T3 when it last looked.
+
+Stop T3's command with SIGTERM, then wait for it. It signs in for each read and removes that sign-in as it exits, so SIGKILL can leave one behind.
 
 ## What a session saved
 

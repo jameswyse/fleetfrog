@@ -59,6 +59,7 @@ function machine(id: string, connection: { readonly capabilities: AgentCapabilit
     links: [],
     features: { repositories: true, sessions: true },
     sessionCollection: [],
+    t3CodeVersion: null,
   } satisfies Machine;
 }
 

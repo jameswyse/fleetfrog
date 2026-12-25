@@ -1,0 +1,40 @@
+import { Effect } from "effect";
+import { SqlClient } from "effect/sql";
+
+export const t3CodeThreads = Effect.gen(function* () {
+  const sql = yield* SqlClient.SqlClient;
+
+  yield* sql`alter table machines add column t3_code_version text`;
+
+  yield* sql`alter table history_threads
+    add column calls text[] not null default '{}',
+    add column named_at integer not null default 0,
+    add column current boolean not null default false,
+    add column title text,
+    add column link text,
+    add column asked_at timestamptz,
+    add column failures integer not null default 0`;
+
+  yield* sql`create or replace view retained_history_sessions as
+    select owner,session,coalesce(assigned_project,project) as project,project as matched_project,
+      machine,events,target,counted_chain is not distinct from chain as counted,
+      coalesce(source_tool,'codex') as tool,
+      coalesce(source_session,session) as native_session,
+      case when coalesce(assigned_project,project) is not null
+        then array_remove(array[project,assigned_project] || previous_projects,null) end as required_projects,
+      subagent,parent,folder,repository,started_at,active_at,prompts,
+      coalesce((
+        select t.title from history_sessions c join history_threads t using(owner,session)
+        where c.owner=h.owner and t.current
+          and (c.session=coalesce(h.copy_of,h.session) or c.copy_of=coalesce(h.copy_of,h.session))
+        order by c.session=h.session desc,c.active_at desc nulls last,c.session limit 1
+      ),title) as title,
+      reply,claude_collector,
+      usage_unresolved,sender,starter,copy_of,unshared,unplaced_fork_of,fork_seen_at,worked,
+      activity_reader>0 as has_activity,
+      calls_prepared_from is not distinct from (chain || '/' || activity_events::text || '/' || activity_chain) as calls_prepared,
+      jsonb_array_length(moves) as numbering
+    from history_sessions h where not purged`;
+
+  yield* sql`update history_sessions set read_events=0 where parent is null`;
+});
