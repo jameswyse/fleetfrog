@@ -1,26 +1,10 @@
-import { Effect, Record, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { HttpClient } from "effect/http";
 import { Query } from "effect/ui";
 
-import { documentHeadings, DocumentHeading } from "../../../markdown/documentHeadings.ts";
-import { readEmojiCodes } from "../../../markdown/emojiCodes.ts";
-import { readMarkdown } from "../../../markdown/readMarkdown.ts";
-import { walkMarkdown } from "../../../markdown/walkMarkdown.ts";
 import { PreviewFile } from "../previewFile.ts";
 import { FileUnread, readShownText } from "../ReadText.ts";
-import { measurePictures, PictureSize } from "./measurePictures.ts";
-import { pictureBeside } from "./pictureBeside.ts";
-
-const measuredPictures = 24;
-
-export const SavedDocument = Schema.Struct({
-  text: Schema.String,
-  emoji: Schema.Record(Schema.String, Schema.String),
-  headings: Schema.Array(DocumentHeading),
-  pictures: Schema.Record(Schema.String, PictureSize),
-  files: Schema.Array(PreviewFile),
-});
-export type SavedDocument = typeof SavedDocument.Type;
+import { prepareDocument, SavedDocument } from "./prepareDocument.ts";
 
 export class ReadDocument extends Query.Service<ReadDocument>()("Library/document", {
   args: { file: PreviewFile, files: Schema.Array(PreviewFile) },
@@ -30,31 +14,13 @@ export class ReadDocument extends Query.Service<ReadDocument>()("Library/documen
   idleTimeToLive: 0,
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(HttpClient.HttpClient, (http) =>
-      Effect.fnUntraced(function* ({ file, files }) {
-        const text = yield* readShownText(http, file.address, file.size);
-        const { document } = readMarkdown(text);
-        const addresses = new Set<string>();
-
-        for (const node of walkMarkdown(document.blocks)) {
-          const picture = node._tag === "Image" && pictureBeside(files, file.path, node.url);
-
-          if (picture && addresses.size < measuredPictures) {
-            addresses.add(picture.address);
-          }
-        }
-
-        const [emoji, pictures] = yield* Effect.all(
-          [readEmojiCodes(text), measurePictures(addresses)],
-          { concurrency: "unbounded" },
-        );
-
-        const shown = Record.isEmptyReadonlyRecord(emoji)
-          ? document
-          : readMarkdown(text, emoji).document;
-
-        return { text, emoji, headings: documentHeadings(shown), pictures, files };
-      }),
+    Effect.map(
+      HttpClient.HttpClient,
+      (http) =>
+        ({ file, files }) =>
+          readShownText(http, file.address, file.size).pipe(
+            Effect.flatMap((text) => prepareDocument(text, file.path, files)),
+          ),
     ),
   );
 }

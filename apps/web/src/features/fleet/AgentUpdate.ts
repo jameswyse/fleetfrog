@@ -10,7 +10,11 @@ import { Icon } from "#/ui/Icon.ts";
 import { notice } from "#/ui/notice.ts";
 import { plural } from "#/ui/plural.ts";
 import { SettingsRow } from "#/ui/SettingsSection.ts";
-import { agentBehindHub, canUpdateAgent } from "@fleetfrog/protocol/domain/agentUpdate";
+import {
+  agentBehindHub,
+  canUpdateAgent,
+  willRetryUpdate,
+} from "@fleetfrog/protocol/domain/agentUpdate";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 
@@ -103,37 +107,111 @@ function changelogUrl(hubVersion: string) {
   return `https://github.com/jameswyse/fleetfrog/blob/v${hubVersion}/apps/agent/CHANGELOG.md`;
 }
 
-function describeVersion(machine: Machine, hubVersion: string) {
+export interface AgentUpdateNote {
+  readonly state:
+    | "updating"
+    | "missing"
+    | "retrying"
+    | "failed"
+    | "waiting"
+    | "available"
+    | "blocked";
+  readonly label: string;
+  readonly tone: "changes" | "sync" | "danger";
+}
+
+function whyItCannotUpdate({ connection }: Machine) {
+  if (connection._tag === "Offline") {
+    return null;
+  }
+
+  if (!connection.capabilities.updatesItself) {
+    return "It was built from source, so it can't update itself. Pull the hub's revision on the machine and rebuild it.";
+  }
+
+  return connection.capabilities.allowedTiers.includes("update")
+    ? null
+    : "The machine's owner hasn't allowed updates from the hub. Run fleetfrog update on the machine, or fleetfrog allow update to let the hub update it.";
+}
+
+export function describeAgentUpdate(
+  machine: Machine,
+  { hubVersion, automation }: Pick<Fleet, "hubVersion" | "automation">,
+): AgentUpdateNote | null {
+  const { update } = machine;
+
+  if (update?._tag === "Missing") {
+    return { state: "missing", label: "Agent hasn't come back", tone: "danger" };
+  }
+
+  if (!agentBehindHub(machine, hubVersion)) {
+    return null;
+  }
+
+  if (update?._tag === "Updating") {
+    return { state: "updating", label: "Updating agent", tone: "sync" };
+  }
+
+  if (whyItCannotUpdate(machine) !== null) {
+    return { state: "blocked", label: "Agent out of date", tone: "changes" };
+  }
+
+  if (update?._tag === "Failed") {
+    return willRetryUpdate(update, automation)
+      ? { state: "retrying", label: "Agent update will be retried", tone: "changes" }
+      : { state: "failed", label: "Agent update failed", tone: "danger" };
+  }
+
+  if (!canUpdateAgent(machine, hubVersion)) {
+    return { state: "blocked", label: "Agent out of date", tone: "changes" };
+  }
+
+  return automation.updateAgents
+    ? { state: "waiting", label: "Agent waiting to update", tone: "sync" }
+    : { state: "available", label: "Agent out of date", tone: "changes" };
+}
+
+function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
   const { agentVersion } = machine.info;
   const { update } = machine;
+  const refusal = whyItCannotUpdate(machine);
 
   if (update?._tag === "Updating") {
     return `Installing ${update.version}. The agent restarts on it and reconnects.`;
+  }
+
+  if (update?._tag === "Missing") {
+    return `The agent hasn't come back since it started updating to ${update.version}. Check that the machine is on, then run fleetfrog status on it.`;
+  }
+
+  if (refusal !== null) {
+    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. ${refusal}`;
+  }
+
+  if (update?._tag === "Failed") {
+    const next = willRetryUpdate(update, automation) ? " FleetFrog will try again soon." : "";
+
+    return `Couldn't update to ${update.version}. ${update.message}${next}`;
   }
 
   if (machine.connection._tag === "Offline") {
     return `Runs ${agentVersion}, older than the hub's ${hubVersion}. It can update once the machine is online.`;
   }
 
-  if (!machine.connection.capabilities.updatesItself) {
-    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. It was built from source, so it can't update itself. Pull the hub's revision on the machine and rebuild it.`;
-  }
-
-  if (!machine.connection.capabilities.allowedTiers.includes("update")) {
-    return `Runs ${agentVersion}, older than the hub's ${hubVersion}. The machine's owner hasn't allowed updates from the hub. Run fleetfrog update on the machine, or fleetfrog allow update to let the hub update it.`;
-  }
-
-  return `Runs ${agentVersion}. The hub runs ${hubVersion}, which the agent should match.`;
+  return automation.updateAgents
+    ? `Runs ${agentVersion}. FleetFrog will update it to ${hubVersion} when its turn comes.`
+    : `Runs ${agentVersion}. The hub runs ${hubVersion}, which the agent should match.`;
 }
 
 export const agentsUpdate = notice("update-agents");
 
-export const updateEveryAgent = ({ machines, hubVersion }: Fleet) =>
-  UpdateAgents.make({
-    machineIds: machines
-      .filter((machine) => canUpdateAgent(machine, hubVersion))
-      .map((machine) => machine.id),
-  });
+export const agentsToUpdate = ({ machines, hubVersion }: Fleet) =>
+  machines.filter(
+    (machine) => canUpdateAgent(machine, hubVersion) && machine.update?.version !== hubVersion,
+  );
+
+export const updateEveryAgent = (fleet: Fleet) =>
+  UpdateAgents.make({ machineIds: agentsToUpdate(fleet).map((machine) => machine.id) });
 
 export const AgentUpdate = Html.component({
   name: "AgentUpdate",
@@ -159,9 +237,9 @@ export const AgentUpdate = Html.component({
       const { fleet, machine } = h.props;
       const { hubVersion } = fleet;
       const { update } = machine;
-      const failure = update?._tag === "Failed" ? update : null;
+      const note = describeAgentUpdate(machine, fleet);
 
-      if (!agentBehindHub(machine, hubVersion)) {
+      if (note === null) {
         return h.text("");
       }
 
@@ -171,12 +249,8 @@ export const AgentUpdate = Html.component({
         title: "Update agent",
         description: h.span
           .attr("role", "status")
-          .class(failure === null ? "" : "text-danger")
-          .children(
-            failure === null
-              ? describeVersion(machine, hubVersion)
-              : `Couldn't update to ${failure.version}. ${failure.message}`,
-          ),
+          .class(note.tone === "danger" ? "text-danger" : "")
+          .children(describeVersion(machine, fleet)),
         control: h.div.class("flex items-center gap-4").children(
           h.a
             .attrs({
@@ -197,31 +271,17 @@ export const AgentUpdate = Html.component({
             disabled: model.pending || !canUpdateAgent(machine, hubVersion),
             onPress: AgentUpdateMessage.RequestedUpdate(),
           }).children(
-            updating ? "Updating…" : failure === null ? `Update to ${hubVersion}` : "Try again",
+            updating
+              ? "Updating…"
+              : update?._tag === "Failed"
+                ? "Try again"
+                : `Update to ${hubVersion}`,
           ),
         ),
       });
     },
   })
   .pipe(Component.provide(UpdateAgent.layer));
-
-export function describeAgentUpdate(machine: Machine, hubVersion: string) {
-  if (!agentBehindHub(machine, hubVersion)) {
-    return null;
-  }
-
-  if (machine.update !== null) {
-    return machine.update._tag === "Updating"
-      ? ({ state: "updating", label: "Updating agent", tone: "sync" } as const)
-      : ({ state: "failed", label: "Agent update failed", tone: "danger" } as const);
-  }
-
-  return {
-    state: canUpdateAgent(machine, hubVersion) ? "available" : "blocked",
-    label: "Agent out of date",
-    tone: "changes",
-  } as const;
-}
 
 export const UpdateAllAgents = Html.component({
   name: "UpdateAllAgents",
@@ -244,8 +304,7 @@ export const UpdateAllAgents = Html.component({
         $.evolve({ pending: false }).send(ToastProvider, agentsUpdate.failed(message)),
     },
     view: (h, model) => {
-      const { machines, hubVersion } = h.props.fleet;
-      const updatable = machines.filter((machine) => canUpdateAgent(machine, hubVersion)).length;
+      const updatable = agentsToUpdate(h.props.fleet).length;
 
       return updatable === 0
         ? h.text("")

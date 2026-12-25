@@ -71,7 +71,7 @@ await using machines = new AsyncDisposableStack();
 for (const release of [latest, previous]) {
   await step(`A machine with the ${release} agent connected to the earlier version`, async () => {
     mkdirSync(folderOf(release));
-    installReleasedAgent(release, path.dirname(earlierAgent));
+    installReleasedAgent(release, path.dirname(earlierAgent), folderOf(release));
     machines.use(await tests.pairMachine(earlier, orchard, folderOf(release)));
     await tests.machineConnects(earlier, orchard);
   });
@@ -107,7 +107,6 @@ const machineWith = (release: string) =>
   );
 
 async function reportsRepository({ id: machineId }: Machine, folder: string, name: string) {
-  const roots = [path.join(folder, "repositories")];
   const repository = path.join(folder, "repositories", name);
   mkdirSync(repository, { recursive: true });
   git(repository, "init", "--quiet");
@@ -115,7 +114,11 @@ async function reportsRepository({ id: machineId }: Machine, folder: string, nam
 
   await onDashboard((client) =>
     Effect.gen(function* () {
-      yield* client.SetDiscoveryRoots({ machineId, roots });
+      yield* client.SetDiscoveryRoots({
+        machineId,
+        action: "Add",
+        path: path.join(folder, "repositories"),
+      });
       yield* client.Refresh({ target: { _tag: "Machine", machineId } });
 
       yield* firstInFleet(client, ({ repositories }) =>
@@ -157,7 +160,8 @@ await step(`The ${latest} and ${previous} agents reconnected and reported`, asyn
 if (hubPackage.version === latest) {
   await step(`The ${previous} agent updated itself to ${latest} and reported`, async () => {
     const machine = await updateAgent(await machineWith(previous));
-    assert.deepEqual([machine.info.agentVersion, machine.update], [latest, null]);
+    assert.equal(machine.info.agentVersion, latest);
+    assert.notEqual(machine.update?._tag, "Failed");
     await reportsRepository(machine, folderOf(previous), "pears");
   });
 }

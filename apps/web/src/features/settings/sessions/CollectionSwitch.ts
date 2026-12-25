@@ -2,6 +2,8 @@ import { Schema } from "effect";
 import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
+import { agentNames } from "#/ui/agentNames.ts";
+import { AgentIcon } from "#/ui/BrandIcon.ts";
 import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
@@ -13,10 +15,6 @@ const Message = UiSchema.TaggedEnum({
   Switched: { enabled: Schema.Boolean },
   FinishedSaving: { state: SaveState },
 });
-
-export function collectionSwitchId(machine: MachineId, tool: HistoryTool) {
-  return `collect-${machine}-${tool}`;
-}
 
 export const CollectionSwitch = Html.component({
   name: "CollectionSwitch",
@@ -50,32 +48,29 @@ export const CollectionSwitch = Html.component({
 
       const lines = ({ sessions, days }: typeof CollectedText.Type) => [
         h.p.key("sessions").children(sessions),
-        days !== null && h.p.key("days").class("text-xs").children(days),
+        days !== null && h.p.key("days").children(days),
       ];
 
-      return h.div.class("space-y-1").children(
-        h.div.class("flex items-start gap-x-2").children(
-          h.label
-            .class("-mx-2.5 -mt-2 -mb-3 grid size-9 shrink-0 cursor-pointer place-items-center")
-            .children(
-              h.input
-                .attrs({
-                  id: collectionSwitchId(machineId, tool),
-                  type: "checkbox",
-                  "aria-label": label,
-                  "aria-describedby": collected === null ? undefined : counted,
-                })
-                .checked(enabled)
-                .on("change", ({ checked }) => Message.Switched({ enabled: checked }))
-                .class("size-4 accent-accent"),
-            ),
-          h.div
-            .class("grid min-w-0 text-ink-muted tabular-nums *:[grid-area:1/1]")
-            .children(
-              h.div.class("invisible").children(lines(longCollectedText)),
-              collected !== null && h.div.attr("id", counted).children(lines(collected)),
-            ),
+      return h.div.children(
+        h.label.class("flex min-h-9 cursor-pointer items-center gap-2").children(
+          h.input
+            .attrs({
+              type: "checkbox",
+              "aria-label": label,
+              "aria-describedby": collected === null ? undefined : counted,
+            })
+            .checked(enabled)
+            .on("change", ({ checked }) => Message.Switched({ enabled: checked }))
+            .class("size-4 shrink-0 accent-accent"),
+          AgentIcon(h, tool),
+          h.span.children(agentNames[tool]),
         ),
+        h.div
+          .class("grid ps-6 text-xs text-ink-muted tabular-nums *:[grid-area:1/1]")
+          .children(
+            h.div.class("invisible truncate").children(lines(longCollectedText)),
+            collected !== null && h.div.attr("id", counted).children(lines(collected)),
+          ),
         SaveStatus(h, { state }),
       );
     },

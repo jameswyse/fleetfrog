@@ -52,6 +52,7 @@ The agent also sends the hub that computer's coding agent sessions, unless you t
 - [Set up HTTPS](hosting.md#serve-it-over-https). Most coding agents need it to connect, and it stops others on the network from reading what you do.
 - [Connect your coding agents](mcp.md) so they can use your projects, sessions and Library.
 - [Set up backups](backups.md).
+- Once HTTPS works, open FleetFrog on your phone and add it to your home screen, from Safari's **Share** menu or Chrome's menu.
 
 ## Update
 
@@ -64,6 +65,6 @@ docker compose up -d --wait
 
 The hub saves a copy of the database before it changes how data is stored. That can take several minutes with a large database, and the dashboard shows a message until it's ready.
 
-Then update the agents. Use the update button at the top of Fleet, or run `fleetfrog update` on each computer.
+Then update the agents. Use the update button at the top of Fleet, or run `fleetfrog update` on each computer. FleetFrog can also [do it for you](fleet.md#update-an-agent).
 
 If something goes wrong, you can [go back to the previous version](backups.md#go-back-to-the-previous-version).

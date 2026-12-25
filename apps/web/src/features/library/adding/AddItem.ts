@@ -1,7 +1,7 @@
 import { Redacted, Schema } from "effect";
 import { SecureRandom } from "effect/crypto";
 import { Command, Component, UiSchema } from "effect/ui";
-import { Html } from "effect/ui/html";
+import { Html, HtmlCommand } from "effect/ui/html";
 import { FilePlus2, X } from "lucide";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
@@ -57,6 +57,8 @@ const Events = UiSchema.TaggedEnum({ Closed: {}, Added: { item: Id } });
 
 const field =
   "mt-1.5 block min-h-9 w-full rounded-md border border-line bg-canvas px-2.5 text-sm disabled:opacity-60";
+
+const chooser = Html.ref("Library file chooser", "input");
 
 const interruption = "Upload interrupted. Trying again…";
 
@@ -134,6 +136,10 @@ export const AddItem = Html.component({
         const [first, ...others] = files;
         const problem = whyNotReady(files, largest);
 
+        if (sent === null && first === undefined) {
+          return $.evolve({ problem }).run(HtmlCommand.focus(chooser, () => Component.noop));
+        }
+
         if (sent !== null || first === undefined || problem !== null) {
           return $.evolve({ problem });
         }
@@ -178,6 +184,8 @@ export const AddItem = Html.component({
       const size = totalSize(files);
       const refusals = describeProblems(files, largest);
 
+      const missing = problem !== null && files.length === 0;
+
       const picker = h.div
         .key("picker")
         .dropTarget({ accepts: ["Files"], dropEffect: "copy" })
@@ -193,7 +201,9 @@ export const AddItem = Html.component({
             label: "Choose files",
             icon: FilePlus2,
             multiple: true,
-            describedBy: "add-item-limit",
+            describedBy: missing ? "add-item-limit add-item-problem" : "add-item-limit",
+            invalid: missing,
+            input: chooser,
             disabled: uploading,
             onChoose: (chosen) => Message.ChoseFiles({ files: chosen }),
           }),
@@ -327,7 +337,11 @@ export const AddItem = Html.component({
                   .children(describeProgress({ sent, size, interrupted })),
               ]
             : problem !== null &&
-                h.p.key("problem").attr("role", "alert").class("text-danger").children(problem),
+                h.p
+                  .key("problem")
+                  .attrs({ id: "add-item-problem", role: "alert" })
+                  .class("text-danger")
+                  .children(problem),
         );
 
       return Dialog(h, {

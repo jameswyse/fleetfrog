@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { FleetRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
+import { everyActivity } from "@fleetfrog/protocol/domain/activity";
 import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
@@ -13,6 +14,7 @@ import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { ActivityStore } from "../activity/activityStore.ts";
 import { AgentAuthenticationLive } from "../agents/agentAuthenticationLive.ts";
 import { AgentHandlers } from "../agents/agentHandlers.ts";
 import { AuthSettingsStore } from "../auth/authSettingsStore.ts";
@@ -25,6 +27,7 @@ import { machineInfo, sampleUsage } from "../demo/demoWorld.ts";
 import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
+import { overlapWrites } from "../persistence/testDatabase.ts";
 import { TailscaleReadings } from "../tailscale/tailscaleReadings.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
@@ -189,6 +192,84 @@ test(
 );
 
 test(
+  "concurrent folder additions survive a removal and a stale choice of default",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(FleetRpcs);
+      const admin = yield* signIn("admin");
+      const { machineId } = yield* addMachine;
+
+      const add = (path: string) =>
+        client.SetDiscoveryRoots({ machineId, action: "Add", path }, admin);
+
+      const machines = yield* MachineStore;
+
+      yield* overlapWrites(
+        machines.setDiscoveryRoots({ machineId, roots: ["~/Code", "~/One"] }),
+        add("~/Two"),
+      );
+      assert.deepEqual((yield* machines.find(machineId)).discoveryRoots, [
+        "~/Code",
+        "~/One",
+        "~/Two",
+      ]);
+      yield* client.SetDiscoveryRoots({ machineId, action: "Remove", path: "~/Code" }, admin);
+      yield* client.SetDiscoveryRoots({ machineId, action: "MakeDefault", path: "~/Two" }, admin);
+      yield* client.SetDiscoveryRoots({ machineId, action: "MakeDefault", path: "~/Code" }, admin);
+      yield* add("~/One");
+      assert.deepEqual((yield* machines.find(machineId)).discoveryRoots, ["~/Two", "~/One"]);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
+
+test(
+  "a machine change that waits for another one starts from what that one saved",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(FleetRpcs);
+      const machines = yield* MachineStore;
+      const admin = yield* signIn("admin");
+      const { machineId } = yield* addMachine;
+
+      yield* overlapWrites(
+        machines.rename({ machineId, customName: "Orchard" }),
+        client.RenameMachine({ machineId, customName: "Greenhouse" }, admin),
+      );
+
+      const activity = yield* ActivityStore.use((store) =>
+        store.activity({
+          reader: { userId: null, role: "admin" },
+          filter: everyActivity,
+          limit: 10,
+        }),
+      );
+
+      assert.deepEqual(
+        activity.entries.flatMap((entry) =>
+          entry._tag === "Event" && entry.event._tag === "MachineRenamed"
+            ? [[entry.event.from, entry.event.to]]
+            : [],
+        ),
+        [["Orchard", "Greenhouse"]],
+      );
+
+      const [, archiveFolder] = yield* overlapWrites(
+        machines.setDiscoveryRoots({ machineId, roots: ["~/Orchard/Code"] }),
+        client.SetArchiveFolder({ machineId, folder: "~/Orchard" }, admin).pipe(Effect.flip),
+      );
+
+      assert.equal(archiveFolder._tag, "InvalidArchiveFolder");
+
+      yield* overlapWrites(
+        machines.setFeature({ machineId, feature: "repositories", enabled: false }),
+        client.SetMachineFeature({ machineId, feature: "repositories", enabled: true }, admin),
+      );
+      assert.equal((yield* machines.find(machineId)).features.repositories, true);
+    }).pipe(Effect.provide(dashboard)),
+  ),
+);
+
+test(
   "sends the trash and the archive to admins only, at first and as they change",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -198,7 +279,7 @@ test(
       const admin = yield* signIn("admin");
       const { spec, now, agent } = yield* addMachine;
 
-      const reportAll = Effect.fnUntraced(function* (name: string) {
+      const reportAll = Effect.fnUntraced(function* (name: string, copies: number) {
         const checkout = (folder: string, placement: Checkout["placement"]): Checkout => ({
           path: `/work/${folder}/${name}`,
           identity: { _tag: "Remote", host: "example.test", path: `orchard/${folder}-${name}` },
@@ -240,7 +321,10 @@ test(
               roots: [{ path: "~/Code", status: "Folder" }],
               completedAt: now,
               checkouts: [
-                checkout("listed", { _tag: "Repositories" }),
+                ...Array.from({ length: copies }, (_, index) => ({
+                  ...checkout("listed", { _tag: "Repositories" }),
+                  path: `/work/listed/${name}/${index}`,
+                })),
                 checkout("archived", { _tag: "Archive", originalPath: null, archivedAt: null }),
               ],
             },
@@ -275,9 +359,28 @@ test(
           );
       });
 
-      yield* reportAll("first");
+      yield* reportAll("first", 501);
 
       for (const viewer of [user, admin]) {
+        const sizes = (headers: Readonly<Record<string, string>>) =>
+          client.WatchFleet(undefined, { headers }).pipe(
+            Stream.takeUntil((change) => !change.more),
+            Stream.map(
+              ({ changedMachines }) =>
+                changedMachines.flatMap(({ changedCheckouts }) => changedCheckouts).length,
+            ),
+            Stream.runCollect,
+          );
+
+        const complete = viewer === admin ? [502] : [501];
+
+        assert.deepEqual(yield* sizes(viewer.headers), complete);
+        assert.deepEqual(yield* sizes({ ...viewer.headers, "x-fleetfrog-view": "full" }), complete);
+        assert.deepEqual(
+          yield* sizes({ ...viewer.headers, "x-fleetfrog-view": "batched" }),
+          viewer === admin ? [500, 2] : [500, 1],
+        );
+
         const overview = yield* client
           .WatchFleet(undefined, { headers: { ...viewer.headers, "x-fleetfrog-view": "overview" } })
           .pipe(fleetsFrom, Stream.runHead, Effect.flatMap(Effect.fromOption));
@@ -319,7 +422,7 @@ test(
         yield* DashboardPresence.use(({ watchers }) => SubscriptionRef.get(watchers)),
         0,
       );
-      yield* reportAll("second");
+      yield* reportAll("second", 1);
       assert.deepEqual(
         { user: yield* userSees("second"), admin: yield* adminSees("second") },
         shownTo("second"),

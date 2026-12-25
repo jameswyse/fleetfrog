@@ -5,6 +5,7 @@ import { SqlClient } from "effect/sql";
 
 import { ReportedRoot } from "@fleetfrog/protocol/agent/rpcs";
 import { MachineNotFound } from "@fleetfrog/protocol/dashboard/rpcs";
+import { AgentUpdate } from "@fleetfrog/protocol/domain/agentUpdate";
 import { Amount } from "@fleetfrog/protocol/domain/count";
 import { DiskFigure } from "@fleetfrog/protocol/domain/disk";
 import { HistoryTool, CollectionCounts } from "@fleetfrog/protocol/domain/history";
@@ -61,6 +62,7 @@ const MachineRow = Schema.Struct({
   has_repositories: Schema.Boolean,
   has_sessions: Schema.Boolean,
   t3_code_version: Schema.NullOr(Schema.String),
+  agent_update_json: Schema.NullOr(JsonColumn(AgentUpdate)),
   tailscale_node_id: Schema.NullOr(TailscaleNodeId),
 });
 
@@ -85,6 +87,7 @@ export interface MachineRecord {
   readonly lastStatusAt: DateTime.Utc | null;
   readonly sessionCollection: ReadonlyArray<SessionCollection>;
   readonly t3CodeVersion: string | null;
+  readonly update: AgentUpdate | null;
   readonly tailscaleNode: TailscaleNodeId | null;
 }
 
@@ -137,6 +140,7 @@ const encodeDiskFigure = Schema.encodeSync(JsonColumn(DiskFigure));
 const encodeLinks = Schema.encodeSync(JsonColumn(MachineLinks));
 const encodeUsage = Schema.encodeSync(JsonColumn(SystemUsage));
 const encodeCollectionCounts = Schema.encodeSync(JsonColumn(Schema.Array(CollectionCounts)));
+const encodeAgentUpdate = Schema.encodeSync(JsonColumn(AgentUpdate));
 const encodeTrash = Schema.encodeSync(JsonColumn(Schema.Array(TrashedCheckout)));
 
 function toSaved(choice: MachineIconChoice) {
@@ -155,6 +159,9 @@ export class MachineStore extends Context.Service<
   {
     readonly all: Effect.Effect<ReadonlyArray<MachineRecord>, StorageError>;
     readonly find: (id: MachineId) => Effect.Effect<MachineRecord, StorageError | MachineNotFound>;
+    readonly findForChange: (
+      id: MachineId,
+    ) => Effect.Effect<MachineRecord, StorageError | MachineNotFound>;
     readonly findIdByTokenHash: (
       tokenHash: string,
     ) => Effect.Effect<Option.Option<MachineId>, StorageError>;
@@ -250,6 +257,10 @@ export class MachineStore extends Context.Service<
       readonly machineId: MachineId;
       readonly version: string | null;
     }) => Effect.Effect<boolean, StorageError>;
+    readonly changeAgentUpdate: (
+      machineId: MachineId,
+      change: (machine: MachineRecord) => AgentUpdate | null,
+    ) => Effect.Effect<boolean, StorageError>;
     readonly recordCollectionCounts: (report: {
       readonly machineId: MachineId;
       readonly counts: ReadonlyArray<CollectionCounts>;
@@ -294,8 +305,22 @@ export class MachineStore extends Context.Service<
                 enabled: !row.uncollected_tools.includes(tool),
               })),
               t3CodeVersion: row.t3_code_version,
+              update: row.agent_update_json,
               tailscaleNode: row.tailscale_node_id,
             })),
+          ),
+        );
+
+      const findOne = (
+        machineId: MachineId,
+        statement: Effect.Effect<ReadonlyArray<unknown>, SqlError.SqlError>,
+      ) =>
+        statement.pipe(
+          Effect.flatMap(toRecords),
+          Effect.flatMap(([record]) =>
+            record === undefined
+              ? Effect.fail(new MachineNotFound({ machineId }))
+              : Effect.succeed(record),
           ),
         );
 
@@ -311,18 +336,14 @@ export class MachineStore extends Context.Service<
 
       return {
         all: sql`select * from machines order by paired_at`.pipe(Effect.flatMap(toRecords)),
-        find: Effect.fn(
-          "MachineStore.find",
+        find: Effect.fn("MachineStore.find")((machineId) =>
+          findOne(machineId, sql`select * from machines where id = ${machineId}`),
+        ),
+        findForChange: Effect.fn(
+          "MachineStore.findForChange",
           diagnostic("renameStep"),
         )((machineId) =>
-          sql`select * from machines where id = ${machineId}`.pipe(
-            Effect.flatMap(toRecords),
-            Effect.flatMap(([record]) =>
-              record === undefined
-                ? Effect.fail(new MachineNotFound({ machineId }))
-                : Effect.succeed(record),
-            ),
-          ),
+          findOne(machineId, sql`select * from machines where id = ${machineId} for no key update`),
         ),
         findIdByTokenHash: Effect.fn("MachineStore.findIdByTokenHash")((tokenHash) =>
           sql`select id from machines where token_hash = ${tokenHash}`.pipe(
@@ -545,6 +566,31 @@ export class MachineStore extends Context.Service<
               returning id`,
           Effect.map((changed) => changed.length > 0),
         ),
+        changeAgentUpdate: Effect.fn("MachineStore.changeAgentUpdate")(function* (
+          machineId,
+          change,
+        ) {
+          const [machine] =
+            yield* sql`select * from machines where id = ${machineId} for update`.pipe(
+              Effect.flatMap(toRecords),
+            );
+
+          if (machine === undefined) {
+            return false;
+          }
+
+          const update = change(machine);
+
+          if (update === machine.update) {
+            return false;
+          }
+
+          yield* sql`update machines
+            set agent_update_json = ${update === null ? null : encodeAgentUpdate(update)}
+            where id = ${machineId}`;
+
+          return true;
+        }, sql.withTransaction),
         recordCollectionCounts: Effect.fn("MachineStore.recordCollectionCounts")(
           ({ machineId, counts }) =>
             sql`update machines set session_counts_json = ${encodeCollectionCounts(counts)}

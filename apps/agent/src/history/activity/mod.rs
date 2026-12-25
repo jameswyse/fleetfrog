@@ -1,12 +1,15 @@
+pub(super) mod antigravity;
 pub(super) mod claude;
 pub(super) mod codex;
 pub(super) mod deepseek;
 #[cfg(test)]
 mod examples;
 pub(super) mod grok;
+pub(super) mod kimi;
 pub(super) mod opencode;
 pub(super) mod pi;
 pub(super) mod upload;
+pub(super) mod zcode;
 
 use std::collections::BTreeSet;
 use std::ops::RangeInclusive;
@@ -341,6 +344,9 @@ enum Reader {
     GrokBuild,
     Pi(pi::Reader),
     Opencode(opencode::Reader),
+    Zcode(zcode::Reader),
+    KimiCode(kimi::Reader),
+    Antigravity(antigravity::Reader),
 }
 
 pub fn beginning() -> ActivityPosition {
@@ -368,7 +374,10 @@ impl Progress {
                 HistoryTool::Deepseek => Reader::Deepseek(Default::default()),
                 HistoryTool::GrokBuild => Reader::GrokBuild,
                 HistoryTool::Pi => Reader::Pi(Default::default()),
+                HistoryTool::Zcode => Reader::Zcode(Default::default()),
                 HistoryTool::Opencode => Reader::Opencode(Default::default()),
+                HistoryTool::KimiCode => Reader::KimiCode(Default::default()),
+                HistoryTool::Antigravity => Reader::Antigravity(Default::default()),
             },
         }
     }
@@ -389,7 +398,10 @@ impl Progress {
             Reader::ClaudeCode(reader) => reader.visit(row, main, emitted, facts),
             Reader::Deepseek(reader) => reader.visit(row, emitted, facts),
             Reader::Pi(reader) => reader.visit(row, emitted, facts),
+            Reader::Zcode(reader) => reader.visit(row, emitted, facts),
             Reader::Opencode(reader) => reader.visit(row, emitted, facts),
+            Reader::KimiCode(reader) => reader.visit(row, emitted, facts),
+            Reader::Antigravity(reader) => reader.visit(row, emitted, facts),
             Reader::GrokBuild => (),
         }
     }

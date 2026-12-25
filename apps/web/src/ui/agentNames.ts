@@ -7,4 +7,7 @@ export const agentNames = {
   "grok-build": "Grok Build",
   pi: "Pi",
   opencode: "OpenCode",
+  "kimi-code": "Kimi Code",
+  antigravity: "Antigravity",
+  zcode: "ZCode",
 } satisfies Record<HistoryTool, string>;

@@ -73,6 +73,7 @@ Ask in your own words, such as:
 - "Which commands fail most, and is it getting better?"
 - "Why did that prompt take so long?"
 - "Which sessions cost the most, and how much of it was subagents?"
+- "What are the most common reasons my agents' commands fail?"
 - "Which machine has the most free disk space?"
 - "Which repos have changes I haven't committed?"
 
@@ -90,7 +91,7 @@ Session search matches an exact phrase, so a word or two that someone probably u
 | `add-reference`, `edit-reference`, `remove-reference` | Add, change and remove a project's services and folders   |
 | `record`                                              | Saves a decision or result                                |
 | `report-problem`, `problems`, `fix-problem`           | Report, list and fix problems                             |
-| `history-sessions`, `history-search`                  | Find sessions, and find text in them                      |
+| `history-sessions`, `history-search`                  | Find sessions by text or edited file, and search in them  |
 | `history-session`, `history-timeline`                 | Read a session, and see which prompts were slow or costly |
 | `history-activity`, `history-failures`                | Count what failed or repeated, and list failed calls      |
 | `history-usage`, `plan-limits`                        | Show usage and plan limits                                |

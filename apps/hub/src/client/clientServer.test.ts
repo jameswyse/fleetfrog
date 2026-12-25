@@ -548,7 +548,7 @@ test(
 );
 
 test(
-  "only the signed-in owner can delete a project",
+  "only the signed-in owner can change the appearance or delete a project",
   liveEffect(() =>
     Effect.gen(function* () {
       const { grant, rpc, signIn } = yield* installation;
@@ -562,6 +562,17 @@ test(
         commandId: randomUUID(),
         name: "Orchard",
       });
+
+      const rename = {
+        _tag: "Rename",
+        projectId,
+        commandId: randomUUID(),
+        name: "Garden",
+        revision,
+        appearance: { groupId: null, icon: "leaf", revision: 0 },
+      } as const;
+
+      assert.equal((yield* Effect.flip(execute(client, rename)))._tag, "Denied");
 
       const remove = { _tag: "Delete", projectId, commandId: randomUUID(), revision } as const;
       assert.equal((yield* Effect.flip(execute(client, remove)))._tag, "Denied");
@@ -650,11 +661,11 @@ test(
       const other = yield* signIn("other");
       assert.equal(
         (yield* rpc(first, { ...issue, projects: [projectId, randomUUID()] })).outcome,
-        "Denied",
+        "InvalidSelection",
       );
-      assert.equal((yield* rpc(other, issue)).outcome, "Denied");
+      assert.equal((yield* rpc(other, issue)).outcome, "InvalidSelection");
       assert.equal((yield* rpc(other, create)).outcome, "Success");
-      assert.equal(yield* duringDelete(issue), "Denied");
+      assert.equal(yield* duringDelete(issue), "InvalidSelection");
       assert.deepEqual((yield* rpc(first, { _tag: "ListGrants" })).value, []);
       assert.equal((yield* rpc(other, issue)).outcome, "Success");
     }),

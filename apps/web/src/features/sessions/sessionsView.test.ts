@@ -50,6 +50,9 @@ test("each filter counts what choosing it would show alongside the other filters
     "Grok Build": 0,
     Pi: 0,
     OpenCode: 0,
+    "Kimi Code": 0,
+    Antigravity: 0,
+    ZCode: 0,
   });
 });
 

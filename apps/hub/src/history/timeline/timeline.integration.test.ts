@@ -1,10 +1,12 @@
-import { Array, Effect } from "effect";
+import { Array, Effect, Layer } from "effect";
 import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import recorded from "@fleetfrog/protocol/domain/history.recorded.json" with { type: "json" };
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
+import { overlapWrites } from "../../persistence/testDatabase.ts";
+import { PriceStore } from "../../settings/priceStore.ts";
 import { sessionLibrary } from "../testSessions.ts";
 
 import type { Schema } from "effect";
@@ -401,6 +403,99 @@ test(
       );
 
       assert.deepEqual(toolTimes, [141, 133, 31, 21, 18]);
+    }),
+  ),
+);
+
+test(
+  "each Kimi Code prompt has its own replies and calls, and a compaction isn't a reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded["kimi-code"]);
+      const totals = yield* client("PromptTotals", { session });
+
+      const steps = yield* Effect.forEach(totals, (prompt) =>
+        client("PromptSteps", { session, at: prompt.ordinal }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
+      );
+
+      assert.deepEqual(steps, [
+        ["reply", "Read", "Read", "reply", "Edit", "Write", "reply"],
+        ["reply", "Bash", "Bash", "Bash", "reply"],
+        ["reply", "Agent", "Bash", "reply"],
+        ["reply", "reply", "compaction"],
+        ["reply"],
+        ["reply", "Bash"],
+        [],
+      ]);
+    }),
+  ),
+);
+
+test(
+  "ZCode groups parallel tools with their reply and keeps a workflow launch as a prompt",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.zcode);
+      const totals = yield* client("PromptTotals", { session });
+
+      const steps = yield* Effect.forEach(totals, (prompt) =>
+        client("PromptSteps", { session, at: prompt.ordinal }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
+      );
+
+      assert.deepEqual(steps, [
+        ["reply", "Bash", "Agent", "reply", "compaction"],
+        ["reply", "Edit", "reply"],
+        ["reply"],
+      ]);
+    }),
+  ),
+);
+
+test(
+  "each Antigravity prompt has its own replies and calls, and a compaction isn't a reply",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session } = yield* openRecording(recorded.antigravity);
+      const totals = yield* client("PromptTotals", { session });
+
+      const steps = yield* Effect.forEach(totals, (prompt) =>
+        client("PromptSteps", { session, at: prompt.ordinal }).pipe(
+          Effect.map(({ runs }) =>
+            runs[0].steps.map((step) => (step.kind === "tool" ? step.name : step.kind)),
+          ),
+        ),
+      );
+
+      const [first, second, third] = steps;
+
+      assert.deepEqual(first, [
+        "reply",
+        "run_command",
+        "reply",
+        "view_file",
+        "list_dir",
+        "reply",
+        "write_to_file",
+        "reply",
+        "replace_file_content",
+        "reply",
+        "run_command",
+        "reply",
+        "run_command",
+        "reply",
+        "invoke_subagent",
+        "reply",
+      ]);
+      assert.deepEqual(second, ["compaction", "reply", "grep_search", "reply"]);
+      assert.deepEqual(third, []);
     }),
   ),
 );
@@ -1273,6 +1368,147 @@ test(
         (yield* Effect.flip(client("Timeline", { session: elsewhere, order: "cost" })))._tag,
         "Denied",
       );
+    }),
+  ),
+);
+
+test(
+  "the timeline opens even when an upload updates the session at the same time",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { client, session, database } = yield* openRecording([
+        ask("10:00:00", "Check the pump"),
+        tokenMeter()("10:00:30", "seal", 100, 20),
+      ]);
+
+      const [, timeline] = yield* SqlClient.SqlClient.use((sql) =>
+        overlapWrites(
+          sql`update history_sessions set target=target+1 where session=${session}`,
+          client("Timeline", { session, order: "time" }),
+        ),
+      ).pipe(Effect.provide(database));
+
+      assert.match(timeline.prompts, [{ duration: 30_000, tokens: tokensOf(100, 20) }]);
+    }),
+  ),
+);
+
+test(
+  "a subagent's one prompt uses today's prices and ends with its last action",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [session] = yield* hub.record([
+        { at: time("10:00:00"), events: [ask("10:00:00", "Check the pump")] },
+      ]);
+
+      const spent = tokenMeter();
+
+      yield* hub.record([
+        {
+          parent: session,
+          at: time("10:00:01"),
+          events: [
+            ask("10:00:10", "Check the seal"),
+            { ...spent("10:00:20", "first", 258, 100), model: "heron" },
+            { ...spent("10:16:00", "second", 1, 200), model: "heron" },
+            say("10:16:10", "Sealed."),
+            { kind: "system", at: time("10:16:30"), body: "Closed" },
+          ],
+        },
+      ]);
+      yield* hub.usageCounter.countStale;
+
+      const timeline = hub.reader.client("Timeline", { session, order: "time" });
+      assert.match((yield* timeline).prompts, [{ cost: null, complete: false }]);
+
+      yield* PriceStore.use(({ update }) =>
+        update({
+          model: "heron",
+          price: { input: 0.5272124567039568, output: 0, cacheRead: null, cacheWrite: null },
+        }),
+      ).pipe(Effect.provide(PriceStore.layer.pipe(Layer.provide(hub.database))));
+
+      const charged = { cost: 0.00013654802628632482, complete: true, tokens: tokensOf(259, 300) };
+      assert.match((yield* timeline).prompts, [
+        { ...charged, duration: 970_000, started: [charged] },
+      ]);
+      assert.match(yield* hub.reader.client("PromptTotals", { session }), [
+        {
+          duration: 970_000,
+          ownDuration: 0,
+          cost: { known: charged.cost, complete: true },
+        },
+      ]);
+    }),
+  ),
+);
+
+test(
+  "a Pi subagent's background tokens count only towards the session total",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [session] = yield* hub.record([
+        { at: time("10:00:00"), events: [ask("10:00:00", "Check the pump")] },
+      ]);
+
+      yield* hub.record([
+        {
+          parent: session,
+          tool: "pi",
+          at: time("10:00:01"),
+          events: [
+            ask("10:00:10", "Check the seal"),
+            message("10:00:20", "seal", 20),
+            { ...message("10:00:30", "title", 5), background: true },
+          ],
+        },
+      ]);
+      yield* hub.usageCounter.countStale;
+
+      const { total, prompts } = yield* hub.reader.client("Timeline", { session, order: "time" });
+      assert.match(total.tokens, { input: 200, cacheRead: 100, output: 25 });
+      assert.match(prompts, [{ tokens: { input: 100, cacheRead: 50, output: 20 } }]);
+    }),
+  ),
+);
+
+test(
+  "a subagent's work before its only prompt stays with the earlier parent prompt",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+
+      const [session] = yield* hub.record([
+        {
+          at: time("10:00:00"),
+          events: [ask("10:00:00", "Check the pump"), ask("10:01:00", "And the valve")],
+        },
+      ]);
+
+      const spent = tokenMeter();
+
+      yield* hub.record([
+        {
+          parent: session,
+          at: time("10:00:01"),
+          events: [
+            spent("10:00:20", "first", 1000, 100),
+            ask("10:01:10", "Check the valve"),
+            spent("10:01:30", "second", 2000, 200),
+          ],
+        },
+      ]);
+      yield* hub.usageCounter.countStale;
+
+      const { prompts } = yield* hub.reader.client("Timeline", { session, order: "time" });
+      assert.match(prompts, [
+        { duration: 20_000, tokens: tokensOf(1000, 100) },
+        { duration: 30_000, tokens: tokensOf(2000, 200) },
+      ]);
     }),
   ),
 );

@@ -1,11 +1,13 @@
 import { Schema, Struct } from "effect";
 
+import { AutomationPatch } from "./automation.ts";
 import { BackupField } from "./backup.ts";
 import { CleanupChange, CleanupSettings } from "./cleanup.ts";
 import { GithubOwner, IgnoredGithubOwnerChange } from "./github.ts";
 import { HistoryTool } from "./history.ts";
 import { MachineId } from "./machine.ts";
 import { MachineFeature, MachinePurpose } from "./machineFeature.ts";
+import { PriceChange } from "./modelPrices.ts";
 import { PollingPatch } from "./polling.ts";
 import { Role, UserId } from "./user.ts";
 
@@ -63,6 +65,8 @@ export const HubEvent = Schema.TaggedUnion({
   CleanupChanged: {
     change: Schema.Union([CleanupChange, Schema.TaggedStruct("Replaced", CleanupSettings.fields)]),
   },
+  AutomationChanged: { patch: AutomationPatch },
+  PriceChanged: PriceChange.fields,
   ArchiveFolderChanged: {
     machineId: MachineId,
     machineName: Schema.String,
@@ -103,6 +107,8 @@ export const HubEvent = Schema.TaggedUnion({
   LibrarySettingsChanged: { maximumFileBytes: Schema.Int },
   BackupSettingsChanged: { fields: Schema.Array(BackupField) },
   BackupsTurnedOff: {},
+  BackupEncryptionChanged: { encrypted: Schema.Boolean },
+  BackupKeyShown: {},
   BackupFinished: { bytes: Schema.Finite },
   BackupFailed: { reason: Schema.String },
   GithubConnected: { login: Schema.String, owner: Schema.optionalKey(GithubOwner) },
@@ -139,6 +145,7 @@ export const HubEvent = Schema.TaggedUnion({
   ClientConnected: { through: Schema.Literals(["SignIn", "Token"]) },
   ClientChanged: {},
   ClientRevoked: { reason: Schema.Literals(["Owner", "SignedOut", "CodeReused"]) },
+  SessionMoved: {},
   SessionDeleted: {},
 });
 export type HubEvent = typeof HubEvent.Type;
@@ -189,11 +196,15 @@ const eventRules = {
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },
   CleanupChanged: { kind: "Settings", audience: "Everyone" },
+  AutomationChanged: { kind: "Settings", audience: "Everyone" },
+  PriceChanged: { kind: "Settings", audience: "Admins" },
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },
   LibrarySettingsChanged: { kind: "Settings", audience: "Admins" },
   BackupSettingsChanged: { kind: "Settings", audience: "Admins" },
   BackupsTurnedOff: { kind: "Settings", audience: "Admins" },
+  BackupEncryptionChanged: { kind: "Settings", audience: "Admins" },
+  BackupKeyShown: { kind: "Settings", audience: "Admins" },
   BackupFinished: { kind: "Settings", audience: "Admins" },
   BackupFailed: { kind: "Settings", audience: "Admins" },
   GithubConnected: { kind: "Settings", audience: "Admins" },
@@ -227,6 +238,7 @@ const eventRules = {
   ClientConnected: { kind: "Clients", audience: "Owner" },
   ClientChanged: { kind: "Clients", audience: "Owner" },
   ClientRevoked: { kind: "Clients", audience: "Owner" },
+  SessionMoved: { kind: "Sessions", audience: "Owner" },
   SessionDeleted: { kind: "Sessions", audience: "Owner" },
 } as const satisfies Record<
   HubEventTag,

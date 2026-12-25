@@ -11,6 +11,7 @@ const DetailsFile = Schema.fromJsonString(
     Schema.Struct({
       takenAt: Schema.DateTimeUtc,
       migration: Schema.Int,
+      backupKey: Schema.optionalKey(Schema.String),
     }),
   ),
 );
@@ -39,7 +40,7 @@ export const runTool = Effect.fnUntraced(function* (command: ChildProcess.Comman
 
 export const saveDatabase = Effect.fn("Installation.saveDatabase")(function* (
   directory: string,
-  migration: number,
+  details: Omit<BackupDetails, "takenAt">,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const { address, environment } = yield* connection;
@@ -66,7 +67,7 @@ export const saveDatabase = Effect.fn("Installation.saveDatabase")(function* (
 
   return yield* fs.writeFileString(
     path.join(directory, detailsFile),
-    yield* encodeDetails({ takenAt, migration }),
+    yield* encodeDetails({ ...details, takenAt }),
   );
 });
 
@@ -99,8 +100,20 @@ begin
 end
 $$;`;
 
+const keepTheReposTrash = `do $$
+begin
+  if exists (select from information_schema.columns
+    where table_schema = 'hub' and table_name = 'settings' and column_name = 'automation_json') then
+    update hub.settings
+      set automation_json = (automation_json::jsonb || '{"emptyTrashDays":null}')::text
+      where automation_json::jsonb ? 'emptyTrashDays';
+  end if;
+end
+$$;`;
+
 const afterRestoring = `delete from hub.dashboard_sessions;
 ${forgetTheBackupInProgress}
+${keepTheReposTrash}
 update hub.settings set auth_json = (auth_json::jsonb - 'setUpCode')::text;
 update hub.library_items set trashed_at = clock_timestamp() where trashed_at is not null;
 update hub.library_versions set trashed_at = clock_timestamp() where trashed_at is not null;

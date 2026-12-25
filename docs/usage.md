@@ -6,9 +6,18 @@ Usage shows what your coding agents have used, from the [sessions](sessions.md) 
 
 The cost is an estimate of what the same work would cost through each provider's API, in US dollars. If you pay for a subscription, it isn't what you're charged.
 
-You can see it by provider, model, project, repository, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. To open the totals in a spreadsheet, choose **View › Download as CSV**.
+You can see it by provider, model, project, repository, branch, machine or day. A session belongs to the repository it started in. Below the chart, a table lists the totals, and another lists the sessions that cost the most. To open the totals in a spreadsheet, choose **View › Download as CSV**.
 
-A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost.
+**Branch** shows what the work on each branch cost, with a link to its pull request if FleetFrog knows of one. Only Claude Code and Codex record a branch:
+
+- Claude Code records the branch of the folder it's working in, so a session that switches branch counts towards both.
+- Codex records the branch it started on. Once it runs a command to switch branch or add a worktree, the rest of the session has an unknown branch.
+
+Everything else is under **Unknown branch**, so a branch or pull request may have cost more than it shows.
+
+A cost with a `+` is at least that much. Some models have no known price, so FleetFrog counts their tokens and leaves them out of the cost. Choose **Some tokens have no price** to see which.
+
+An admin can set a price for a model FleetFrog doesn't know, such as one you host yourself, in **Settings › Prices**. It changes the cost of past sessions too. If FleetFrog adds its own price for that model later, yours stays in use until you remove it.
 
 Claude Code deletes its own sessions after 30 days by default. FleetFrog keeps what it has collected, but it can't count sessions that were deleted before you added the machine.
 

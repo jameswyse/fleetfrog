@@ -1,8 +1,10 @@
 import { Context, DateTime, Effect, Exit, Layer, Queue, Ref, Schema, Stream } from "effect";
-import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
+import { Router } from "effect/ui";
+import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { AppRoute, routing } from "#/app/routes.ts";
 import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { OwnerClient } from "#/rpc/OwnerClient.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
@@ -94,12 +96,15 @@ const withRefs: Fleet = {
 const signInOff = { owner: null, admin: true };
 const dialog = HtmlLocator.role("dialog");
 
+const router = Router.memory({ ...routing, url: AppRoute.Trash.href() });
+
 const openTrash = Effect.fnUntraced(function* (
   context: Effect.Success<ReturnType<typeof connectedFleet>>["context"],
 ) {
   const noOwner = yield* Layer.build(Layer.mock(OwnerClient, {}));
 
   return yield* playWithToasts((h) => TrashPage(h, { props: signInOff })).pipe(
+    Effect.provide(router),
     Effect.provide(Context.merge(context, noOwner)),
   );
 });
@@ -108,14 +113,67 @@ test(
   "Trash distinguishes a missing snapshot from an empty trash",
   testEffect(() =>
     Effect.gen(function* () {
-      const waiting = HtmlScene.start(TrashPage, signInOff);
-      assert(waiting.query(Locator.attr("data-loading", "page")));
-
       const { context } = yield* connectedFleet(fleet);
+      const pending = yield* Layer.build(LiveFleet.toLayer(() => Stream.never));
+      const waiting = yield* openTrash(Context.merge(context, pending));
+      assert(waiting.root.query(Locator.attr("data-loading", "page")));
+
       const play = yield* openTrash(context);
       yield* play.expect(Locator.text("No deleted checkouts, branches or stashes.")).toHaveCount(1);
       assert.equal(play.root.query(Locator.attr("data-loading", "page")), undefined);
       assert.equal(play.root.query(button("Empty the repos trash")), undefined);
+    }),
+  ),
+);
+
+test(
+  "a checkout shows when FleetFrog will delete it, and why it couldn't",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const emptied: Fleet = {
+        ...withRefs,
+        automation: { ...fleet.automation, emptyTrashDays: 30 },
+        machines: [{ ...machine, trash: [trashed] }],
+      };
+
+      const failed: ActionRun = {
+        id: RunId.make("aaaaaaaa-0000-4000-8000-000000000021"),
+        batchId,
+        machineId: machine.id,
+        machineName: "Studio",
+        repositoryKey: null,
+        repositoryName: "shop",
+        path: trashed.originalPath,
+        request: { _tag: "Purge", target: { _tag: "Checkout", id: trashed.id } },
+        state: {
+          _tag: "Finished",
+          startedAt: at,
+          finishedAt: at,
+          outcome: { _tag: "Failed", message: "A worktree still uses this checkout." },
+        },
+      };
+
+      const pageWith = Effect.fnUntraced(function* (latest: ReadonlyArray<ActionRun>) {
+        const { hub } = yield* testDashboard;
+
+        const context = yield* Layer.build(
+          Layer.mergeAll(
+            Layer.mock(Hub, hub),
+            TestHost.layer(),
+            LiveFleet.toLayer(() => Stream.make(live(emptied))),
+            LiveRuns.toLayer(() => Stream.make({ ...noRuns, latest })),
+          ),
+        );
+
+        return yield* openTrash(context);
+      });
+
+      const waiting = yield* pageWith([]);
+      assert(waiting.root.query(Locator.text("kept until")));
+
+      const stuck = yield* pageWith([failed]);
+      assert(stuck.root.query(Locator.text("A worktree still uses this checkout.")));
+      assert.equal(stuck.root.query(Locator.text("kept until")), undefined);
     }),
   ),
 );
@@ -424,6 +482,7 @@ test(
         { viewer: signInOff, repos: 1, items: 0 },
       ]) {
         const play = yield* HtmlPlay.make(TrashPage, viewer).pipe(
+          Effect.provide(router),
           Effect.provide(Context.merge(context, owner)),
         );
 
@@ -451,6 +510,7 @@ test(
       const owner = yield* Layer.build(library.ownerLayer);
 
       const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(router),
         Effect.provide(Context.merge(context, owner)),
       );
 
@@ -496,6 +556,7 @@ test(
       );
 
       const play = yield* HtmlPlay.make(TrashPage, { owner: "tester", admin: true }).pipe(
+        Effect.provide(router),
         Effect.provide(context),
       );
 

@@ -9,11 +9,13 @@ import {
   LibraryUploadClosed,
   LibraryVersionMissing,
   LibraryVersionOutOfDate,
+  libraryFileAddress,
   type FilesUnavailable,
   type LibraryItem,
   type LibraryListing,
   type LibraryRead,
   type LibrarySave,
+  type LibrarySections,
   type LibraryTarget,
 } from "@fleetfrog/protocol/library/libraryItem";
 
@@ -40,6 +42,7 @@ interface TestItem {
   readonly excerpt: string | null;
   readonly versions: readonly [Version, ...Version[]];
   readonly files: Files;
+  readonly earlierFiles?: ReadonlyMap<number, Files>;
   readonly decisions?: LibraryItem["decisions"];
   readonly folder: string | null;
   readonly pinned: boolean;
@@ -111,13 +114,14 @@ export function savedItem(
 export const withVersion = (item: TestItem, files: Files): TestItem => ({
   ...item,
   files,
+  earlierFiles: new Map([...(item.earlierFiles ?? []), [item.versions[0].version, item.files]]),
   versions: [
     { ...item.versions[0], version: item.versions[0].version + 1, results: [] },
     ...item.versions,
   ],
 });
 
-export function listing({ versions, files, ...item }: TestItem): LibraryListing {
+export function listing({ versions, files, earlierFiles: _, ...item }: TestItem): LibraryListing {
   const [latest] = versions;
 
   const results = versions.flatMap(({ version, filesMissing, results: about }) =>
@@ -195,6 +199,18 @@ const order = {
   files: (item: LibraryListing) => item.files,
 };
 
+function sectionOf({ pinned, folder }: LibraryListing, sections?: LibrarySections) {
+  if (sections === undefined) {
+    return "";
+  }
+
+  if (pinned) {
+    return "0";
+  }
+
+  return sections === "folder" && folder !== null ? "1" + folder.toLowerCase() : "2";
+}
+
 interface Archive {
   readonly item: string;
   readonly reason: string | null;
@@ -247,6 +263,11 @@ function describeArchive(
   };
 }
 
+const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
+
+const keptFile = (item: TestItem | undefined, wanted: LibrarySave["files"][number]) =>
+  item?.files.find(({ path, sha256 }) => path === wanted.path && sha256 === wanted.sha256);
+
 export const testLibraryHub = Effect.fnUntraced(function* (
   saved: ReadonlyArray<TestItem> = orchardItems,
   pageSize: number = 100,
@@ -261,6 +282,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const saves: LibrarySave[] = [];
   const cancelled: string[] = [];
   const received = new Map<string, Set<string>>();
+  const finished = new Map<string, { readonly item: string; readonly version: number }>();
+  const texts = new Map<string, string>();
   const failing = yield* Ref.make<ReadonlyArray<string>>([]);
   const publishedMeanwhile = yield* Ref.make(false);
 
@@ -270,12 +293,21 @@ export const testLibraryHub = Effect.fnUntraced(function* (
   const matching = (
     filter: Pick<
       LibraryRead["Neighbours"],
-      "text" | "from" | "to" | "projects" | "machines" | "kinds" | "folders" | "sort" | "archived"
+      | "text"
+      | "from"
+      | "to"
+      | "projects"
+      | "machines"
+      | "kinds"
+      | "folders"
+      | "sort"
+      | "sections"
+      | "archived"
     >,
   ) =>
     Effect.map(Effect.all([Ref.get(items), Ref.get(trashed), Ref.get(archives)]), (state) => {
       const [all, targets, archived] = state;
-      const { text, from, to, projects, machines, kinds, folders, sort } = filter;
+      const { text, from, to, projects, machines, kinds, folders, sort, sections } = filter;
       const machineOf = (item: LibraryListing) => item.source?.machine ?? null;
       const key = order[sort.by];
 
@@ -297,6 +329,12 @@ export const testLibraryHub = Effect.fnUntraced(function* (
             (kinds === undefined || kinds.includes(item.kind)),
         )
         .toSorted((left, right) => {
+          const [first, second] = [sectionOf(left, sections), sectionOf(right, sections)];
+
+          if (first !== second) {
+            return first < second ? -1 : 1;
+          }
+
           const [a, b] = [key(left), key(right)];
           const ascending = a < b ? -1 : a > b ? 1 : left.item.localeCompare(right.item);
 
@@ -304,19 +342,26 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         });
     });
 
+  const itemFor = (to: LibrarySave["to"]) =>
+    Effect.map(Ref.get(items), (all) =>
+      to._tag === "Version" ? all.find(({ item }) => item === to.item) : undefined,
+    );
+
   const handlers = LibraryRpcs.toLayer({
     ...noLibrary,
     LibraryItems: Effect.fnUntraced(function* (wanted: LibraryRead["Items"]) {
+      yield* answering.await;
       requests.push(wanted);
 
       if (yield* Ref.get(interrupted)) {
         return yield* new StorageUnavailable();
       }
 
-      const { after, ...filter } = wanted;
+      const { after, limit: _limit, ...filter } = wanted;
       const found = yield* matching(filter);
       const start = found.findIndex(({ item }) => item === after?.item) + 1;
-      const page = found.slice(start, start + pageSize);
+      const size = Math.min(pageSize, wanted.limit ?? pageSize);
+      const page = found.slice(start, start + size);
       const last = page.at(-1);
 
       return {
@@ -325,7 +370,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           archived: (yield* matching({ ...filter, archived: true })).length,
         }),
         next:
-          last === undefined || start + pageSize >= found.length
+          last === undefined || start + size >= found.length
             ? null
             : { key: order[filter.sort.by](last), item: last.item },
       };
@@ -340,12 +385,13 @@ export const testLibraryHub = Effect.fnUntraced(function* (
           sort: { by: "saved", descending: true },
         }),
         (found) =>
-          found.map(({ kind, project, folder, source }) => ({
+          found.map(({ kind, project, folder, source, savedAt }) => ({
             kind,
             project,
             folder,
             machine: source?.machine ?? null,
             items: 1,
+            latest: savedAt,
           })),
       ),
     LibraryItem: Effect.fnUntraced(function* ({ item, version }) {
@@ -377,6 +423,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         return yield* new LibraryVersionMissing();
       }
 
+      const files = found.earlierFiles?.get(shown.version) ?? found.files;
+
       return {
         item,
         title: found.title,
@@ -392,8 +440,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         decisions: found.decisions ?? [],
         shown: {
           version: shown.version,
-          lead: leadOf(found.kind, found.files),
-          files: found.files,
+          lead: leadOf(found.kind, files),
+          files,
           preview: false,
         },
       };
@@ -418,10 +466,16 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     StartLibrarySave: (input) =>
       Effect.gen(function* () {
         const { save, to, files } = input;
+        const done = finished.get(save);
+
+        if (done !== undefined) {
+          return { _tag: "Saved" as const, save, ...done };
+        }
+
+        const current = yield* itemFor(to);
 
         if (to._tag === "Version") {
-          const found = (yield* Ref.get(items)).find(({ item }) => item === to.item);
-          const latest = found?.versions[0].version ?? 1;
+          const latest = current?.versions[0].version ?? 1;
 
           if (latest !== to.expectedVersion) {
             return yield* new LibraryVersionOutOfDate({ latest });
@@ -429,18 +483,19 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         }
 
         saves.push(input);
-        const waiting = files.filter(({ path }) => !received.get(save)?.has(path));
 
-        return waiting.length === 0
-          ? { _tag: "Saved" as const, save, item: addedItem, version: 1 }
-          : {
-              _tag: "Uploading" as const,
-              save,
-              item: addedItem,
-              address: `/uploads/${save}`,
-              expiresAt: "2026-09-02T06:00:00.000Z",
-              waiting: waiting.map(({ path }) => path),
-            };
+        const waiting = files.filter(
+          (file) => !received.get(save)?.has(file.path) && keptFile(current, file) === undefined,
+        );
+
+        return {
+          _tag: "Uploading" as const,
+          save,
+          item: current?.item ?? addedItem,
+          address: `/uploads/${save}`,
+          expiresAt: "2026-09-02T06:00:00.000Z",
+          waiting: waiting.map(({ path }) => path),
+        };
       }),
     CancelLibrarySave: ({ save }) => Effect.sync(() => void cancelled.push(save)),
     LibraryTrash: () =>
@@ -495,18 +550,41 @@ export const testLibraryHub = Effect.fnUntraced(function* (
       ),
   });
 
-  const receive = Effect.fnUntraced(function* (save: string, name: string) {
-    const names = (received.get(save) ?? new Set()).add(name);
-    received.set(save, names);
+  const receive = Effect.fnUntraced(function* (address: string, file: File) {
+    const [, , save = "", ...folders] = address.split("/");
+    const path = folders.map(decodeURIComponent).join("/");
+    const paths = (received.get(save) ?? new Set()).add(path);
+    received.set(save, paths);
     const started = saves.find((start) => start.save === save);
 
-    if (started?.files.every(({ path }) => names.has(path))) {
-      const { to } = started;
-      const files = Arr.map(started.files, ({ path, size }) => savedFile(path, size));
+    if (started === undefined) {
+      return;
+    }
+
+    const { to } = started;
+    const current = yield* itemFor(to);
+    const item = current?.item ?? addedItem;
+    const version = (current?.versions[0].version ?? 0) + 1;
+    texts.set(
+      libraryFileAddress(item, version, path),
+      decoder.decode(yield* Effect.promise(() => file.arrayBuffer())),
+    );
+
+    if (
+      !finished.has(save) &&
+      started.files.every((wanted) => paths.has(wanted.path) || keptFile(current, wanted))
+    ) {
+      finished.set(save, { item, version });
+
+      const files = Arr.map(
+        started.files,
+        (wanted) =>
+          keptFile(current, wanted) ?? savedFile(wanted.path, wanted.size, String(version % 10)),
+      );
 
       yield* Ref.update(items, (all) =>
         to._tag === "Version"
-          ? all.map((item) => (item.item === to.item ? withVersion(item, files) : item))
+          ? all.map((other) => (other.item === to.item ? withVersion(other, files) : other))
           : [
               savedItem(addedIndex, {
                 title: to.title,
@@ -525,7 +603,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         return yield* new UploadInterrupted({ cause: "The connection was lost." });
       }
 
-      yield* receive(address.split("/")[2] ?? "", file.name);
+      yield* receive(address, file);
 
       return yield* (yield* Ref.getAndSet(publishedMeanwhile, false))
         ? new LibraryUploadClosed()
@@ -542,6 +620,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     cancelled,
     failing,
     publishedMeanwhile,
+    texts,
     trashed,
     archives,
     listed: requests,

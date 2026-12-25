@@ -11,7 +11,7 @@ import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 const id = randomUUID();
 
 const upgrade = upgradedTestDatabase(
-  "9000_diskUse",
+  "0096_diskUse",
   Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
 

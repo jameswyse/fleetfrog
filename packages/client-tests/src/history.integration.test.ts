@@ -174,6 +174,55 @@ test(
 );
 
 test(
+  "MCP finds a session by a file it edited, with the step to read and a link to it",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { query, history, machineId, key, reader } = yield* mcpHistory;
+      const path = `${folder}/src/lid.ts`;
+
+      const { position: transcript } = yield* history
+        .position(machineId, key)
+        .pipe(Effect.filterOrFail((found) => found._tag === "Position"));
+
+      const at = "2026-06-03T09:30:00.000Z";
+
+      const saved = yield* history.activity(machineId, {
+        ...key,
+        transcript,
+        rows: [
+          {
+            kind: "tool",
+            key: "lid",
+            at,
+            event: 2,
+            outcome: "ok",
+            files: [{ path, added: 4, removed: 1 }],
+          },
+        ],
+      });
+
+      assert.equal(saved._tag, "Position");
+
+      assert.match((yield* query("history-sessions", { edited: "src/lid.ts" })).structuredContent, {
+        sessions: [
+          {
+            session: key.session,
+            machine: machineId,
+            tool: "codex",
+            edit: { path, at, ordinal: 2 },
+            link: `${reader.env.FLEETFROG_HUB_URL}/sessions/${key.session}?at=2&offset=0`,
+          },
+        ],
+      });
+      assert.deepEqual(
+        (yield* query("history-sessions", { edited: "src/box.ts" })).structuredContent,
+        { sessions: [], before: null },
+      );
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
   "MCP finds a session by machine, agent, day and text",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -524,9 +573,10 @@ test(
             ageSeconds: Schema.is(Count),
             readAt: /^\d{4}-\d{2}-\d{2}T/,
             windows: [
-              { ...window, runsOutAt: null },
+              { ...window, name: "5 hours", runsOutAt: null },
               {
                 ...window,
+                name: "5 hours",
                 usedPercent: 80,
                 resetsAt: DateTime.formatIso(resetsLater),
                 runsOutAt: (at: unknown) =>

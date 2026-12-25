@@ -89,6 +89,7 @@ test(
       const add = button("Add record");
 
       yield* play.click(add);
+      assert(play.root.query(HtmlLocator.role("dialog", { name: "Add record" })));
       yield* play.click(button("Add decision"));
       yield* play.expect(field("Title")).toBeFocused();
       yield* play.expect(dialog).toHaveText(/Enter a title/u);
@@ -361,6 +362,8 @@ test(
       const { play } = yield* open([saved]);
       const link = play.root.get(HtmlLocator.role("link", { name: "Fit the pump" }));
       assert.match(String(link.attrs?.href), /[?&]at=42&numbering=1\b/);
+      yield* play.expect(rows).toHaveText(/Fit the pump.*You/su);
+      yield* play.expect(Locator.text("Codex on")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

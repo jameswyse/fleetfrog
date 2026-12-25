@@ -62,6 +62,9 @@ fn claude(message: &Value, file: &SessionFile) -> HistoryOrigin {
 }
 
 pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
+    if let Some(session) = file.zcode() {
+        return Ok(session.origin.clone());
+    }
     if let Some(session) = file.opencode() {
         return Ok(super::opencode::origin(session));
     }
@@ -76,6 +79,12 @@ pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
                 .map(|_| recording.session.clone()),
             forked_from: None,
         });
+    }
+    if file.key.tool == HistoryTool::Antigravity {
+        return super::antigravity::origin(file);
+    }
+    if file.key.tool == HistoryTool::KimiCode {
+        return Ok(super::kimi::origin(file));
     }
     let mut input = open(&file.path, 0)?;
     let mut buffer = Vec::new();

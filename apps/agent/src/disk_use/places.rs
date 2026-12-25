@@ -65,6 +65,9 @@ fn tool_name(tool: HistoryTool) -> &'static str {
         HistoryTool::GrokBuild => "Grok Build",
         HistoryTool::Pi => "Pi",
         HistoryTool::Opencode => "OpenCode",
+        HistoryTool::KimiCode => "Kimi Code",
+        HistoryTool::Antigravity => "Antigravity",
+        HistoryTool::Zcode => "ZCode",
     }
 }
 

@@ -9,10 +9,12 @@ import {
   Predicate,
   PubSub,
   Data,
+  Record,
   Result,
   Schedule,
   Schema,
   type Scope,
+  Semaphore,
   Stream,
   Struct,
   SubscriptionRef,
@@ -23,6 +25,7 @@ import { Query } from "effect/ui";
 import { RunsSnapshot, type BatchId, type BatchRequest } from "@fleetfrog/protocol/domain/activity";
 import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { fleetsFrom, fleetViewHeader } from "@fleetfrog/protocol/domain/fleetChange";
+import { PollingSettings } from "@fleetfrog/protocol/domain/polling";
 
 import {
   describeCause,
@@ -127,6 +130,15 @@ export const makeHubClient = Effect.fnUntraced(function* (
     return yield* runWrite(scope, run(client, call));
   });
 
+  const intervalLocks = yield* Effect.all(
+    Record.map(PollingSettings.fields, () => Semaphore.make(1)),
+  );
+
+  const saveInterval = (name: keyof PollingSettings, seconds: number) =>
+    write((client) =>
+      intervalLocks[name].withPermit(client.UpdatePolling({ patch: { [name]: seconds } })),
+    );
+
   function watch<A>(open: (rpc: DashboardClient) => Stream.Stream<A, DashboardError>) {
     return SubscriptionRef.changes(current).pipe(
       Stream.switchMap((rpc) => {
@@ -162,7 +174,14 @@ export const makeHubClient = Effect.fnUntraced(function* (
     return batchId;
   });
 
-  return { request, write, watch, startBatch, startedBatches: Stream.fromPubSub(started) };
+  return {
+    request,
+    write,
+    watch,
+    saveInterval,
+    startBatch,
+    startedBatches: Stream.fromPubSub(started),
+  };
 });
 
 const goingAway = 1001;
@@ -211,7 +230,7 @@ const makeHub = Effect.gen(function* () {
         Stream.switchMap((detailed) =>
           connected
             .WatchFleet(undefined, {
-              headers: { [fleetViewHeader]: detailed ? "full" : "overview" },
+              headers: { [fleetViewHeader]: detailed ? "batched" : "overview" },
             })
             .pipe(
               fleetsFrom,

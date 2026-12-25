@@ -46,6 +46,28 @@
       }
     },
     {
+      "_tag": "AutomationChanged",
+      "patch": {
+        "updateAgents": true
+      }
+    },
+    {
+      "_tag": "AutomationChanged",
+      "patch": {
+        "emptyTrashDays": 30
+      }
+    },
+    {
+      "_tag": "PriceChanged",
+      "model": "orchard-large",
+      "price": { "input": 1.5, "output": 6, "cacheRead": 0.15, "cacheWrite": null }
+    },
+    {
+      "_tag": "PriceChanged",
+      "model": "orchard-large",
+      "price": null
+    },
+    {
       "_tag": "ArchiveFolderChanged",
       "machineId": "3a6f1c52-7d0e-4b43-9a55-1f2f0b6f8d10",
       "machineName": "Studio",
@@ -156,6 +178,13 @@
     },
     {
       "_tag": "BackupsTurnedOff"
+    },
+    {
+      "_tag": "BackupEncryptionChanged",
+      "encrypted": true
+    },
+    {
+      "_tag": "BackupKeyShown"
     },
     {
       "_tag": "BackupFinished",
@@ -336,6 +365,9 @@
     },
     {
       "_tag": "SessionDeleted"
+    },
+    {
+      "_tag": "SessionMoved"
     }
   ],
   "details": [

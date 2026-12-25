@@ -8,7 +8,7 @@ use super::sources::SessionFile;
 use super::transcript::{Checkpoint, EventForm};
 use crate::config::AgentConfig;
 use crate::files::replace_private;
-use crate::protocol::{HistoryPosition, Recording};
+use crate::protocol::{HistoryPosition, HistoryTool, Recording};
 use crate::{instance, paths};
 
 const PARSER_VERSION: u32 = 3;
@@ -290,7 +290,12 @@ impl Record {
                 end: scan.end,
                 sent,
                 described,
-                unchecked: file.active && (scan.continued || file.opencode().is_some()),
+                unchecked: file.active
+                    && (scan.continued
+                        || matches!(
+                            file.key.tool,
+                            HistoryTool::Opencode | HistoryTool::Antigravity | HistoryTool::Zcode
+                        )),
             },
         );
     }

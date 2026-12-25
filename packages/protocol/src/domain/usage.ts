@@ -1,5 +1,6 @@
 import { Schema } from "effect";
 
+import { BranchKey } from "./branchKey.ts";
 import { CalendarDay } from "./calendarDay.ts";
 import { Amount, Count } from "./count.ts";
 import { HistoryTool, ProjectId, SessionCost, SessionId, TokenCounts, Usage } from "./history.ts";
@@ -11,6 +12,7 @@ export const UsageGrouping = Schema.Literals([
   "model",
   "project",
   "repository",
+  "branch",
   "machine",
   "day",
 ]);
@@ -38,6 +40,7 @@ export const TimeZoneName = Schema.String.check(
 export const UsageFilters = Schema.Struct({
   project: Schema.optionalKey(Schema.NullOr(ProjectId)),
   repository: Schema.optionalKey(Schema.NullOr(RepositoryKey)),
+  branch: Schema.optionalKey(Schema.NullOr(BranchKey)),
   machine: Schema.optionalKey(MachineId),
   model: Schema.optionalKey(Usage.fields.model),
   agent: Schema.optionalKey(HistoryTool),
@@ -65,6 +68,7 @@ export type UsageTotal = typeof UsageTotal.Type;
 export const UsageGroup = Schema.Struct({
   id: Schema.NullOr(Schema.String),
   ...UsageTotal.fields,
+  pullRequest: Schema.optionalKey(Schema.Struct({ number: Count, url: Schema.String })),
 });
 export type UsageGroup = typeof UsageGroup.Type;
 

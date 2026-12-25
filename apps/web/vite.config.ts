@@ -3,16 +3,20 @@ import { defineConfig } from "vite";
 
 import { chatViewerPath } from "@fleetfrog/protocol/library/shownItem";
 
+import { dashboardSize } from "./dashboardSize.ts";
 import { pdfjsFiles } from "./pdfjsFiles.ts";
 
 const hubUrl = process.env.FLEETFROG_HUB_URL ?? "http://localhost:7420";
 
 export default defineConfig({
-  plugins: [tailwindcss(), pdfjsFiles()],
+  plugins: [tailwindcss(), pdfjsFiles(), dashboardSize()],
   build: {
     rolldownOptions: {
       input: { index: "index.html", chat: "src/chatMain.ts" },
       output: {
+        codeSplitting: {
+          inlineChunks: { maxSize: 60_000 },
+        },
         entryFileNames: ({ name }) =>
           name === "chat" ? chatViewerPath.slice(1) : "assets/[name]-[hash].js",
       },
@@ -26,6 +30,7 @@ export default defineConfig({
     port: 5173,
     proxy: {
       "/rpc": { target: hubUrl, ws: true },
+      "/service-worker.js": { target: hubUrl },
       "/client": { target: hubUrl },
       "/mcp": { target: hubUrl },
       "/.well-known": { target: hubUrl },
