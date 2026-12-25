@@ -138,24 +138,42 @@ test(
 );
 
 test(
-  "each footnote's link goes to its own note, when another version's note is shown before it",
+  "footnote links reach a note that's shown, whichever version they and the note come from",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play } = yield* openPage(formatted, {
-        items: [third],
-        text: (from) =>
-          from.includes("/1/")
-            ? "Prime it.[^prime]\n\nRun it.[^run]\n\n[^prime]: Slowly.\n\n[^run]: Ten minutes."
-            : "Prime it.\n\nRun it.[^run]\n\n[^run]: Ten minutes.",
+      const notesLinked = Effect.fnUntraced(function* (before: string, after: string) {
+        const { play } = yield* openPage(formatted, {
+          items: [third],
+          text: (from) => (from.includes("/1/") ? before : after),
+        });
+
+        return play.root
+          .all(HtmlLocator.role("link", { name: /ootnote/u }))
+          .map(({ attrs }) =>
+            play.root.all(Locator.attr("id", String(attrs?.href).slice(1))).map(Locator.textOf),
+          );
       });
 
-      const notes = play.root
-        .all(HtmlLocator.role("link", { name: /^Footnote/u }))
-        .map(({ attrs }) =>
-          play.root.all(Locator.attr("id", String(attrs?.href).slice(1))).map(Locator.textOf),
-        );
+      assert.deepEqual(
+        yield* notesLinked(
+          "Prime it.[^prime]\n\nRun it.[^run]\n\n[^prime]: Slowly.\n\n[^run]: Ten minutes.",
+          "Prime it.\n\nRun it.[^run]\n\n[^run]: Ten minutes.",
+        ),
+        [["1.Slowly."], ["1.Ten minutes."], ["1"], ["1"]],
+      );
 
-      assert.deepEqual(notes, [["1.Slowly."], ["1.Ten minutes."]]);
+      assert.deepEqual(
+        yield* notesLinked(
+          "Prime the pump slowly.[^1]\n\n[^1]: Ten minutes.",
+          "Never run it dry.[^1]\n\n[^1]: Ten minutes.",
+        ),
+        [["1.Ten minutes."], ["1.Ten minutes."], ["1"]],
+      );
+
+      assert.deepEqual(
+        yield* notesLinked("Run it.[^1]\n\n[^1]: Ten minutes.", "Run it.[^1]\n\n[^1]: Until noon."),
+        [["1.Until noon."], ["1"]],
+      );
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

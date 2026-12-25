@@ -1,8 +1,15 @@
 import { Array as Arr, Equal, Option, Predicate } from "effect";
 
-import { compareWords, evenlySpaced, isBlank, wordsIn } from "../diff/compareWords.ts";
-import { diffLines } from "../diff/diffLines.ts";
+import {
+  compareWords,
+  evenlySpaced,
+  isBlank,
+  mostWordPairs,
+  wordsIn,
+} from "../diff/compareWords.ts";
+import { diffLines, pairsToCompare } from "../diff/diffLines.ts";
 import { readMarkdown } from "./readMarkdown.ts";
+import { footnoteKey } from "./richDirectives.ts";
 import { walkMarkdown } from "./walkMarkdown.ts";
 
 import type { Markdown } from "effect/ui/html";
@@ -50,7 +57,7 @@ interface PartKind<Part> {
 }
 
 const mostSkippedToPair = 4;
-const mostWordPairs = 40_000_000;
+const wordPairsInAll = 40_000_000;
 const wordPairsPerTry = 2_000;
 const shownAround = 1;
 
@@ -129,7 +136,7 @@ function describing(
   pictures: ReadonlyMap<Described, string | undefined>,
 ) {
   const described = new WeakMap<Described, string>();
-  const noteOf = (place: unknown) => footnotes[Number(place)]?.id.toLowerCase();
+  const noteOf = (place: unknown) => footnoteKey(footnotes[Number(place)]?.id ?? "");
 
   return (node: Described) => {
     const known = described.get(node);
@@ -157,7 +164,7 @@ function describing(
 }
 
 function comparing(describe: (node: Described) => string) {
-  let wordPairsLeft = mostWordPairs;
+  let wordPairsLeft = wordPairsInAll;
 
   const wordKey = ({ leaf, within }: Word) =>
     JSON.stringify([
@@ -168,12 +175,19 @@ function comparing(describe: (node: Described) => string) {
   function mergeInlines(before: Inlines, after: Inlines): Inlines | null {
     const old = wordsOf(before);
     const now = wordsOf(after);
-    wordPairsLeft -= old.length * now.length;
+    const keys = { before: old.map(wordKey), after: now.map(wordKey) };
+    const pairs = pairsToCompare(keys.before, keys.after);
+
+    if (pairs > mostWordPairs) {
+      return null;
+    }
+
+    wordPairsLeft -= pairs;
 
     const changes = compareWords(
       old.map(({ text }) => text),
       now.map(({ text }) => text),
-      { before: old.map(wordKey), after: now.map(wordKey) },
+      keys,
     );
 
     if (changes === null) {
@@ -479,6 +493,28 @@ function picturesIn({ blocks }: Markdown.Document, { pictureAt }: MarkdownSource
   return pictures;
 }
 
+function linkedAsDrawn(blocks: ReadonlyArray<Block>, footnotes: ReadonlyArray<Footnote>) {
+  const notes = new Set<number>();
+  const links = footnotes.map(() => 0);
+
+  for (const node of walkMarkdown(blocks)) {
+    if (node._tag === "Island" && node.name === "Footnote") {
+      notes.add(Number(node.attributes.definition));
+    } else if (node._tag === "InlineIsland" && node.name === "FootnoteLink") {
+      const place = Number(node.attributes.footnote);
+      links[place] = (links[place] ?? 0) + 1;
+    }
+  }
+
+  return footnotes.map((footnote, place) => ({
+    ...footnote,
+    links: links[place] === footnote.links ? footnote.links : 0,
+    ...(!notes.has(place) && {
+      noteAt: footnotes.findIndex(({ id }) => footnoteKey(id) === footnoteKey(footnote.id)),
+    }),
+  }));
+}
+
 export function compareMarkdown(before: MarkdownSource, after: MarkdownSource): ComparedMarkdown {
   const later = readMarkdown(after.text, after.emoji);
   const earlier = readMarkdown(before.text, before.emoji, later.footnotes.length);
@@ -492,10 +528,11 @@ export function compareMarkdown(before: MarkdownSource, after: MarkdownSource): 
   );
 
   const isSame = parts.every((part) => part.isSame);
+  const blocks = isSame ? later.document.blocks : foldUnchanged(parts);
 
   return {
-    document: { blocks: isSame ? later.document.blocks : foldUnchanged(parts) },
-    footnotes,
+    document: { blocks },
+    footnotes: linkedAsDrawn(blocks, footnotes),
     isSame,
     earlierPictures: new Set(earlierPictures.keys()),
   };

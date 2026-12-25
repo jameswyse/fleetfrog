@@ -15,6 +15,7 @@ export interface Footnote {
   readonly id: string;
   readonly number: number;
   readonly links: number;
+  readonly noteAt?: number;
 }
 
 export type EmojiCodes = Readonly<Record<string, string>>;

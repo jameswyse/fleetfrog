@@ -59,7 +59,7 @@ function footnoteViews<M>({ highlight }: Highlighter, anchor: string) {
         h.a
           .attrs({
             id: linkId(place, link),
-            href: `#${noteId(place)}`,
+            href: `#${noteId(String(footnote.noteAt ?? place))}`,
             "aria-label": `Footnote ${footnote.number}`,
           })
           .class("scroll-my-32 px-0.5 text-accent-text underline underline-offset-2")

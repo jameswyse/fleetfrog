@@ -189,6 +189,18 @@ test("a picture saved again under the same name is marked, and one that didn't c
   ]);
 });
 
+test("one changed word is marked in a long paragraph, and in the ones after it", () => {
+  const long = "Check the seal. ".repeat(1_100);
+
+  const before = `${long}Now.\n\nThe tank holds ten litres.`;
+  const after = `${long}Later.\n\nThe tank holds twelve litres.`;
+
+  assert.deepEqual(compared(before, after), [
+    `${long}[-Now-]{+Later+}.`,
+    "The tank holds [-ten-]{+twelve+} litres.",
+  ]);
+});
+
 test("a long outline with every item reworded shows both versions without trying every pair", () => {
   const outline = (word: string, depth = 5, indent = ""): string =>
     depth === 0

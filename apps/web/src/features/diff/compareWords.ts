@@ -1,8 +1,8 @@
-import { diffLines } from "./diffLines.ts";
+import { diffLines, pairsToCompare } from "./diffLines.ts";
 
 type Words = ReadonlyArray<string>;
 
-const mostWordPairs = 1_000_000;
+export const mostWordPairs = 1_000_000;
 const leastShared = 0.4;
 
 export const wordsIn = (text: string): Words =>
@@ -23,7 +23,7 @@ export function compareWords(
     after: after.map(evenlySpaced),
   },
 ) {
-  if (before.length * after.length > mostWordPairs) {
+  if (pairsToCompare(compared.before, compared.after) > mostWordPairs) {
     return null;
   }
 
