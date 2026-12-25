@@ -67,7 +67,8 @@ test(
       const cookie = yield* signIn("owner");
       const client = yield* makeClient({ url, headers: { cookie } });
       const owner = yield* watchProjects(url, cookie);
-      const other = yield* watchProjects(url, yield* signIn("other"));
+      const otherCookie = yield* signIn("other");
+      const other = yield* watchProjects(url, otherCookie);
       const nothing = { names: [], groups: [], copies: 0 };
       assert.deepEqual(yield* Queue.take(owner.seen), nothing);
       assert.deepEqual(yield* Queue.take(other.seen), nothing);
@@ -84,7 +85,10 @@ test(
         names: ["Orchard"],
         groups: ["Garden"],
       });
-      assert.equal(yield* Queue.size(other.seen), 0);
+
+      const otherClient = yield* makeClient({ url, headers: { cookie: otherCookie } });
+      yield* execute(otherClient, { _tag: "Create", ...orchard(), name: "Meadow" });
+      assert.deepEqual(yield* Queue.take(other.seen), { ...nothing, names: ["Meadow"] });
     }),
   ),
 );

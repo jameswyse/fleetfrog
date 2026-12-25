@@ -234,9 +234,14 @@ testOwner(
       browser.evaluate<number>(`async () => {
         const tabs = new BroadcastChannel("e2e.visible");
         let visible = 0;
-        tabs.onmessage = ({ data }) => { visible += data === "visible" ? 1 : 0; };
-        tabs.postMessage("count");
-        await new Promise((resolve) => setTimeout(resolve, 500));
+        await new Promise((resolve) => {
+          tabs.onmessage = ({ data }) => {
+            visible += data === "visible" ? 1 : 0;
+            if (visible === 8) resolve();
+          };
+          tabs.postMessage("count");
+          setTimeout(resolve, 10_000);
+        });
         tabs.close();
         return visible;
       }`);
@@ -256,6 +261,7 @@ testOwner(
 
     for (const tab of browser.tabs()) {
       await tab.activate();
+      await showProjectList(screen);
       await expect(screen.getByRole("link", { name: /^Orchard/ })).toBeVisible();
     }
   },
