@@ -87,7 +87,10 @@ function repositoryFacts<M>(
                 "inline-flex max-w-full items-center gap-0.5 text-accent-text underline-offset-2 hover:underline",
               )
               .children(
-                h.span.attr("data-personal", "").class("min-w-0").children(githubCli.login),
+                h.span
+                  .attr("data-personal", "")
+                  .class("min-w-0 max-xs:wrap-break-word")
+                  .children(githubCli.login),
                 Icon(h, ArrowUpRight, "size-3.5"),
                 h.span.class("sr-only").children(" (opens in a new tab)"),
               ),

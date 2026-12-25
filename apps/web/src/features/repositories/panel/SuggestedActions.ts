@@ -61,7 +61,7 @@ function Suggestion<M>(
     .class(`flex items-center gap-2.5 px-3 py-2 text-sm max-xs:flex-wrap ${suggestionTones[tone]}`)
     .children(
       h.span.attr("aria-hidden", "true").class("flex shrink-0").children(icon),
-      h.span.class("min-w-0 flex-1 max-xs:basis-2/3").children(children),
+      h.span.class("min-w-0 flex-1 max-xs:basis-2/3 max-xs:wrap-break-word").children(children),
       action,
     );
 }
