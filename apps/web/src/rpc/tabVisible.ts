@@ -13,3 +13,6 @@ export const tabVisible = Stream.callback<boolean>(
     yield* Queue.offer(queue, visibility.get());
   }),
 );
+
+export const whileVisible = <A, E, R>(stream: Stream.Stream<A, E, R>) =>
+  tabVisible.pipe(Stream.switchMap((visible) => (visible ? stream : Stream.empty)));

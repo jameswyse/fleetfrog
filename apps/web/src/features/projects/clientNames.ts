@@ -3,6 +3,7 @@ import { Query } from "effect/ui";
 
 import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { ClientError, OwnerClient } from "#/rpc/OwnerClient.ts";
+import { pushed } from "#/rpc/pushed.ts";
 import { stayRefused } from "#/rpc/stayRefused.ts";
 import { ClientGrant } from "@fleetfrog/protocol/dashboard/clientGrants";
 
@@ -12,8 +13,8 @@ export class ReadClients extends Query.Service<ReadClients>()("Projects/clients"
   args: { owner: Schema.String },
   success: Schema.Array(ClientGrant),
   error: ClientError,
-  staleTime: "30 seconds",
-  refetchInterval: "30 seconds",
+  ...pushed,
+  reactivityKeys: () => ["clients"],
   idleTimeToLive: "30 seconds",
 }) {
   static readonly layer = this.toLayer(

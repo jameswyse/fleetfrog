@@ -22,6 +22,7 @@ test("opens only the agreed RPCs to users, leaving every other one to admins", (
     "UpdateProfile",
     "WatchActivity",
     "WatchBatch",
+    "WatchChanges",
     "WatchFleet",
     "WatchLiveReadings",
     "WatchRuns",

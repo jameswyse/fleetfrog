@@ -1,5 +1,6 @@
 import { Effect, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { Reactivity } from "effect/reactivity";
 import { Component, Router } from "effect/ui";
 import { BrowserHost, BrowserRouter } from "effect/ui/html";
 
@@ -20,6 +21,7 @@ import { pollingLayer } from "./features/settings/scanning/Polling.ts";
 import { DashboardVersion } from "./rpc/DashboardVersion.ts";
 import { Hub, LiveFleet, LiveRuns } from "./rpc/Hub.ts";
 import { hubQueryCache } from "./rpc/hubQueryCache.ts";
+import { refreshOnChange } from "./rpc/refreshOnChange.ts";
 import { reportPresence } from "./rpc/reportPresence.ts";
 import { CurrentSession, SessionService } from "./rpc/SessionService.ts";
 
@@ -59,7 +61,13 @@ const initialLocation = Effect.gen(function* () {
 });
 
 BrowserHost.mount(
-  App.pipe(Component.provide(Layer.merge(hubQueryCache, reportPresence))),
+  App.pipe(
+    Component.provide(
+      Layer.mergeAll(hubQueryCache, reportPresence, refreshOnChange).pipe(
+        Layer.provide(Reactivity.layer),
+      ),
+    ),
+  ),
   initialLocation,
   root,
 ).pipe(
