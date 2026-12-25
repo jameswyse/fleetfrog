@@ -147,6 +147,28 @@ fn is_prompt(origin: &Value) -> bool {
     }
 }
 
+fn prompt(sent: &Value) -> Vec<Value> {
+    let parts = sent.as_array().map_or(&[][..], Vec::as_slice);
+    let (added, typed): (Vec<&Value>, Vec<&Value>) = parts
+        .iter()
+        .partition(|part| part["meta"]["source"].is_string());
+    let typed = if added.is_empty() {
+        text(sent)
+    } else {
+        text(&json!(typed))
+    };
+    let setup = text(&json!(added)).map(|body| json!({"kind":"developer","body":body}));
+
+    if typed.is_none() && setup.is_none() {
+        return vec![json!({"kind":"gap"})];
+    }
+    typed
+        .map(|body| json!({"kind":"user","body":body}))
+        .into_iter()
+        .chain(setup)
+        .collect()
+}
+
 fn incoming(message: &Value) -> Vec<Value> {
     let origin = &message["origin"];
     let body = text(&message["content"]);
@@ -155,10 +177,7 @@ fn incoming(message: &Value) -> Vec<Value> {
         return Vec::new();
     }
     if is_prompt(origin) {
-        return vec![body.map_or_else(
-            || json!({"kind":"gap"}),
-            |body| json!({"kind":"user","body":body}),
-        )];
+        return prompt(&message["content"]);
     }
 
     let command = typed_command(origin).map(|body| json!({"kind":"user","body":body}));
@@ -168,11 +187,13 @@ fn incoming(message: &Value) -> Vec<Value> {
 }
 
 fn reply(part: &Value) -> Option<Value> {
-    if part["type"] == "think" {
-        return None;
-    }
+    let body = match part["type"].as_str() {
+        Some("think") => return None,
+        Some("text") => clean(part["text"].as_str().unwrap_or_default()),
+        _ => "[omitted]".to_owned(),
+    };
 
-    text(&json!([part])).map(|body| json!({"kind":"assistant","body":body}))
+    (!body.is_empty()).then(|| json!({"kind":"assistant","body":body}))
 }
 
 fn call(id: Option<&str>, name: &Value, arguments: &Value) -> Value {
@@ -205,6 +226,7 @@ pub(super) struct Transcript {
     at: Option<Utc>,
     model: Option<String>,
     step: String,
+    replying: bool,
     open_calls: BTreeMap<String, String>,
     usage: Option<Value>,
 }
@@ -243,7 +265,7 @@ impl Transcript {
             let usage_of_reply = row["usageScope"] == "turn";
             let usage = self.usage(row, usage_of_reply);
 
-            if usage_of_reply {
+            if usage_of_reply && self.replying {
                 let earlier = self.usage.replace(usage);
 
                 return earlier.map_or(Ok(()), |usage| self.send(usage, &mut emit));
@@ -347,6 +369,11 @@ impl Transcript {
         match event["type"].as_str()? {
             "step.begin" => {
                 self.step = identifier(&event["uuid"]).unwrap_or_default().to_owned();
+                self.replying = true;
+                None
+            }
+            "step.end" => {
+                self.replying = false;
                 None
             }
             "content.part" => reply(&event["part"]),
