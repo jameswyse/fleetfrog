@@ -29,6 +29,8 @@ use crate::time::Utc;
 const READ_CONCURRENCY: usize = 4;
 const RECENTLY_CHANGED: Duration = Duration::from_secs(60 * 60);
 
+type TimeUntilNextPass = Duration;
+
 #[derive(Clone, Copy)]
 pub enum PassKind {
     Discovery,
@@ -41,7 +43,7 @@ enum Refs {
     ReuseUnchanged,
 }
 
-struct KnownRepository {
+struct KnownRefs {
     fingerprint: Fingerprint,
     refs: Arc<OnceCell<RepositoryRefs>>,
 }
@@ -61,12 +63,10 @@ struct State {
     locations: Vec<CheckoutLocation>,
     /// Each checkout's content as last reported, by path.
     sent: HashMap<String, Sent>,
-    /// By common directory.
-    repositories: HashMap<String, KnownRepository>,
+    refs_by_common_directory: HashMap<String, KnownRefs>,
     read_everything: Option<Finished>,
     searched: Option<Finished>,
-    /// Checkouts a search found and discovery couldn't use, such as one with no commits or origin.
-    unusable: HashSet<UnknownCheckout>,
+    unusable_checkouts: HashSet<UnknownCheckout>,
 }
 
 impl State {
@@ -232,7 +232,7 @@ impl Scanner {
         fingerprints
             .into_iter()
             .map(|(directory, fingerprint)| {
-                let known = state.repositories.remove(&directory);
+                let known = state.refs_by_common_directory.remove(&directory);
                 let refs = match (known, &fingerprint) {
                     (Some(known), Some(now))
                         if refs == Refs::ReuseUnchanged
@@ -247,8 +247,8 @@ impl Scanner {
                     let refs = refs.clone();
 
                     state
-                        .repositories
-                        .insert(directory.clone(), KnownRepository { fingerprint, refs });
+                        .refs_by_common_directory
+                        .insert(directory.clone(), KnownRefs { fingerprint, refs });
                 }
 
                 (directory, refs)
@@ -464,18 +464,16 @@ impl Scanner {
                 )
             })
             .collect();
-        state.repositories.retain(|directory, _| {
+        state.refs_by_common_directory.retain(|directory, _| {
             locations
                 .iter()
                 .any(|location| location.common_directory == *directory)
         });
         state.read_everything = Some(read_everything);
-        state.unusable.clear();
+        state.unusable_checkouts.clear();
     }
 
-    /// Finds checkouts that arrived since the last discovery, and returns every checkout of their
-    /// repositories.
-    async fn find_arrivals(&self) -> Vec<CheckoutLocation> {
+    async fn find_arrived_repositories(&self) -> Vec<CheckoutLocation> {
         let known = {
             let state = self.state.lock().unwrap();
 
@@ -506,7 +504,12 @@ impl Scanner {
         let mut arrived: Vec<CheckoutLocation> = Vec::new();
 
         for checkout in unknown {
-            if self.state.lock().unwrap().unusable.contains(&checkout)
+            if self
+                .state
+                .lock()
+                .unwrap()
+                .unusable_checkouts
+                .contains(&checkout)
                 || arrived
                     .iter()
                     .any(|location| location.path == checkout.directory)
@@ -522,7 +525,11 @@ impl Scanner {
                 .iter()
                 .any(|location| location.path == checkout.directory)
             {
-                self.state.lock().unwrap().unusable.insert(checkout);
+                self.state
+                    .lock()
+                    .unwrap()
+                    .unusable_checkouts
+                    .insert(checkout);
             }
 
             arrived.extend(found);
@@ -532,21 +539,19 @@ impl Scanner {
         arrived
     }
 
-    /// Rereads known checkouts and reports only those that changed or disappeared, then returns how
-    /// long to wait before the next pass. Archived checkouts are only checked for, since nothing
-    /// works on them. When Git needs longer than `interval` allows, a pass between two full ones
-    /// rereads only the checkouts that changed in the last hour.
+    /// Rereads known checkouts and reports only those that changed or disappeared. Archived
+    /// checkouts are only checked for, since nothing works on them.
     pub async fn status(
         &self,
         github_maximum_age: Duration,
         interval: Duration,
-    ) -> Result<Duration, String> {
+    ) -> Result<TimeUntilNextPass, String> {
         let Some(_pass) = self.begin(PassKind::Status).await else {
             return Ok(interval);
         };
         let before = child_processor_time();
         let arrived: HashSet<String> = self
-            .find_arrivals()
+            .find_arrived_repositories()
             .await
             .into_iter()
             .map(|location| location.path)
