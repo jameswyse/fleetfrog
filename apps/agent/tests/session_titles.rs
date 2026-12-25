@@ -46,8 +46,8 @@ fn pi_name(name: &str) -> Value {
         "timestamp":"2026-12-24T16:30:00.000Z","name":name})
 }
 
-fn codex_name(name: &str) -> Value {
-    json!({"id":FIXTURE_ID,"thread_name":name,"updated_at":"2026-12-24T16:30:00Z"})
+fn codex_name(name: &str, updated_at: &str) -> Value {
+    json!({"id":FIXTURE_ID,"thread_name":name,"updated_at":updated_at})
 }
 
 fn titled(tool: &str, session: &str, title: Option<&str>) -> Value {
@@ -124,13 +124,20 @@ async fn codex_names_come_from_its_index() {
     );
     world.write(
         index,
-        lines(&[codex_name("Count fruit"), codex_name("Mango stocktake")]),
+        lines(&[
+            codex_name("Count fruit", "2026-12-24T16:30:00Z"),
+            codex_name("Mango stocktake", "2026-12-24T16:29:58.5Z"),
+        ]),
         60,
     );
     world.start();
     until_titled(&world, "codex", FIXTURE_ID, Some("Mango stocktake")).await;
 
-    append(&world, index, &[codex_name("Kiwi stocktake")]);
+    append(
+        &world,
+        index,
+        &[codex_name("Kiwi stocktake", "2026-12-24T16:30:00Z")],
+    );
     until_titled(&world, "codex", FIXTURE_ID, Some("Kiwi stocktake")).await;
     assert_eq!(world.state().titles.len(), 2);
 }
@@ -138,8 +145,6 @@ async fn codex_names_come_from_its_index() {
 #[tokio::test]
 async fn codex_names_in_two_folders_give_the_newest() {
     let mut world = world_that_saves_titles("codex").await;
-    let copied = json!({"id":FIXTURE_ID,"thread_name":"Count fruit",
-        "updated_at":"2026-12-01T08:00:00Z"});
 
     world.write(
         &format!(".codex/sessions/rollout-2026-12-20T00-00-00-{FIXTURE_ID}.jsonl"),
@@ -148,10 +153,14 @@ async fn codex_names_in_two_folders_give_the_newest() {
     );
     world.write(
         ".codex/session_index.jsonl",
-        lines(&[codex_name("Mango stocktake")]),
+        lines(&[codex_name("Mango stocktake", "2026-12-24T16:30:00Z")]),
         60,
     );
-    world.write(".codex-backup/session_index.jsonl", lines(&[copied]), 60);
+    world.write(
+        ".codex-backup/session_index.jsonl",
+        lines(&[codex_name("Count fruit", "2026-12-01T08:00:00Z")]),
+        60,
+    );
     world.start();
     until_titled(&world, "codex", FIXTURE_ID, Some("Mango stocktake")).await;
 }

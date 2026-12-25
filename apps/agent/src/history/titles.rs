@@ -88,26 +88,28 @@ impl CodexNames {
                 continue;
             };
             let mut buffer = Vec::new();
+            let mut latest = HashMap::new();
 
             while let Ok(Some(line)) = read_line(&mut input, &mut buffer) {
                 if let Some(row) = line.row
                     && let (Some(session), Some(name)) =
                         (row["id"].as_str(), row["thread_name"].as_str())
                 {
-                    let session = session.to_ascii_lowercase();
-                    let updated_at = row["updated_at"].as_str().unwrap_or_default();
+                    let name = CodexName {
+                        updated_at: row["updated_at"].as_str().unwrap_or_default().to_owned(),
+                        text: tidy(name),
+                    };
 
-                    if names
-                        .get(&session)
-                        .is_none_or(|known| known.updated_at.as_str() <= updated_at)
-                    {
-                        let name = CodexName {
-                            updated_at: updated_at.to_owned(),
-                            text: tidy(name),
-                        };
+                    latest.insert(session.to_ascii_lowercase(), name);
+                }
+            }
 
-                        names.insert(session, name);
-                    }
+            for (session, name) in latest {
+                if names
+                    .get(&session)
+                    .is_none_or(|known| known.updated_at <= name.updated_at)
+                {
+                    names.insert(session, name);
                 }
             }
         }
