@@ -1,6 +1,6 @@
 import { assert, describe, test } from "ubqtest";
 
-import { shellPrograms } from "./shellPrograms.ts";
+import { mayMoveBranch, shellPrograms } from "./shellPrograms.ts";
 
 const bash = (command: string) => shellPrograms("Bash", JSON.stringify({ command }));
 
@@ -15,6 +15,7 @@ describe("a shell command counts under each program it runs", () => {
     ["sudo -E timeout 30s /usr/bin/docker ps", ["docker ps"]],
     ["git add . && \\\n  git commit -m 'fix; rm -rf the pond && more'", ["git add", "git commit"]],
     ["git commit -m \"$(cat <<'EOF'\nfeat: npm run (all)\nEOF\n)\"", ["git commit"]],
+    ["cat 0<<EOF\nnpm install\nEOF", ["cat"]],
     ["cat <<EOF > notes.md\nnpm install\ncargo build\nEOF\ncat notes.md", ["cat"]],
     ["for f in *.ts; do rg valve $f; done", ["rg"]],
     ["if [ -f a ]; then pnpm build; fi # git push", ["pnpm build"]],
@@ -125,4 +126,60 @@ test("a long command that never closes what it opens is still read", () => {
   }
 
   assert.deepEqual(shellPrograms("exec", "exec_command({cmd: `".repeat(500)), ["other"]);
+});
+
+describe("a command that can put the session on another branch is told from one that can't", () => {
+  const moves = [
+    "git switch -c feat/gates",
+    "cd /pond\ngit -C '/my pond' --no-pager checkout main",
+    "bash -lc 'git checkout -b feat/gates'",
+    "git worktree add ../gates",
+    "git branch -m feat/gates",
+    "gh -R acme/shop pr checkout 12",
+    "gh pr -R acme/shop co 12",
+    "gh pr merge 12 --squash --delete-branch",
+    "gh pr merge -sd",
+    "git checkout main 2>&1 | tail -3",
+    "result=$(git switch main 2>&1)",
+    "bash -lc 'result=$(git switch main 2>&1)'",
+  ];
+
+  const stays = [
+    "git checkout -- pond.ts",
+    "git checkout HEAD -- pond.ts",
+    "git checkout --ours pond.ts",
+    "git checkout .",
+    "git checkout HEAD pond.ts",
+    "git checkout pond.ts pump.ts",
+    "git commit -m \"$(cat <<'EOF'\ngit switch main\nEOF\n)\"",
+    "git checkout-index -a",
+    "git switch --help",
+    "git worktree list; git branch --show-current",
+    "gh pr view 12",
+    "gh pr list --search checkout",
+    "gh pr merge 12 --squash",
+    "rg 'git switch' docs",
+    "git commit -m 'git switch main'",
+    "cat <<EOF >notes.md\ngit switch main\nEOF",
+  ];
+
+  for (const command of moves) {
+    test(`${JSON.stringify(command)} can move`, () => {
+      assert(mayMoveBranch("Bash", JSON.stringify({ command })));
+    });
+  }
+
+  for (const command of stays) {
+    test(`${JSON.stringify(command)} stays`, () => {
+      assert(!mayMoveBranch("Bash", JSON.stringify({ command })));
+    });
+  }
+
+  test("a list of arguments and a script are read, and an unreadable command may have moved", () => {
+    assert(mayMoveBranch("shell", JSON.stringify({ command: ["git", "checkout", "main"] })));
+    assert(mayMoveBranch("exec", 'tools.exec_command({ cmd: "git switch main" })'));
+    assert(!mayMoveBranch("exec", 'tools.exec_command({ cmd: "rg \\"git switch\\" docs" })'));
+    assert(mayMoveBranch("exec", 'tools.exec_command({ cmd: "git switch " + branch })'));
+    assert(mayMoveBranch("exec", "const cmd = 'git switch main'; tools.exec_command({ cmd })"));
+  });
 });

@@ -4,10 +4,9 @@ import { CloudOff, DatabaseBackup, Download, RefreshCw, TriangleAlert } from "lu
 import { AppRoute } from "#/app/routes.ts";
 import { formatRelative } from "#/ui/formatRelativeTime.ts";
 import { plural } from "#/ui/plural.ts";
-import { canUpdateAgent } from "@fleetfrog/protocol/domain/agentUpdate";
 import { machineLabel, type Fleet, type Machine } from "@fleetfrog/protocol/domain/fleet";
 
-import { describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
+import { agentsToUpdate, describeAgentUpdate, type AgentUpdateNote } from "./AgentUpdate.ts";
 import { currentReadings, type MachineFilter } from "./fleetView.ts";
 import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
 import { endingKey } from "./tailscaleKey.ts";
@@ -146,9 +145,7 @@ export function fleetNotices(fleet: Fleet, now: number): ReadonlyArray<FleetNoti
   const waiting = withAgentUpdate("waiting");
   const updating = automation.updateAgents ? [] : withAgentUpdate("updating");
 
-  const updatable = automation.updateAgents
-    ? []
-    : machines.filter((machine) => canUpdateAgent(machine, hubVersion));
+  const updatable = automation.updateAgents ? [] : agentsToUpdate(fleet);
 
   const offline = machines.filter(
     (machine) =>

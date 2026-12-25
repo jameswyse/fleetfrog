@@ -16,6 +16,7 @@ import { recordedEntries, recordedEvents } from "../activity/testAuditLog.ts";
 import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import { overlapWrites, TestDatabase } from "../persistence/testDatabase.ts";
 import { testHubConfig } from "../testHubConfig.ts";
+import { readDirectory } from "./projectDirectory.ts";
 import { domainStore, ProjectStore } from "./projectStore.ts";
 import { testLostCommit } from "./testLostCommit.ts";
 
@@ -216,7 +217,34 @@ test(
 );
 
 test(
-  "an open watch sees a rename recovered from the original receipt after a lost reply",
+  "a stale appearance cannot overwrite a newer icon when the name changes",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const store = yield* ProjectStore;
+      const appearance = { revision: 0, groupId: null, icon: "leaf" };
+      const created = yield* store.execute(caller, { ...create, appearance });
+      assert.equal(created.directoryRevision, 1);
+
+      const renamed = yield* store.execute(caller, {
+        _tag: "Rename",
+        commandId: randomUUID(),
+        name: "Garden",
+        projectId,
+        revision: created.revision,
+        appearance: { ...appearance, icon: "rocket" },
+      });
+
+      assert.equal(renamed.directoryRevision, null);
+      assert.match(yield* store.list(owner), [{ name: "Garden" }]);
+      assert.deepEqual((yield* readDirectory(owner))?.appearances, [
+        { projectId, ...appearance, revision: 1 },
+      ]);
+    }).pipe(Effect.provide(live)),
+  ),
+);
+
+test(
+  "a lost reply recovers the project name and icon together without repeating the edit",
   liveEffect(() =>
     Effect.gen(function* () {
       const store = yield* ProjectStore;
@@ -225,6 +253,7 @@ test(
       const rename = {
         _tag: "Rename",
         name: "Garden",
+        appearance: { revision: 0, groupId: null, icon: "leaf" },
         projectId,
         revision: committed.revision,
         commandId: randomUUID(),
@@ -248,7 +277,13 @@ test(
 
       assert.deepEqual(names, ["Orchard", "Garden"]);
       assert.match(yield* store.list(owner), [{ name: "Garden", revision: 2 }]);
-      yield* store.execute(caller, rename);
+      const directory = yield* readDirectory(owner);
+      assert.deepEqual(directory?.appearances, [
+        { projectId, revision: 1, groupId: null, icon: "leaf" },
+      ]);
+      const retry = yield* store.execute(caller, rename);
+      assert.equal(retry.directoryRevision, directory?.revision);
+      assert.deepEqual(yield* readDirectory(owner), directory);
       assert.deepEqual(yield* recordedEvents(yield* SqlClient.SqlClient), [
         "ProjectCreated",
         "ProjectRenamed",

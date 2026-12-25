@@ -93,6 +93,8 @@ Each agent should run the same version as the hub. When some are behind, update 
 
 To have FleetFrog do it, turn on **Update agents** in **Settings › Automation**. After you update the hub, it updates the agents one machine at a time and waits for each to come back. It tries each update up to three times. If an agent doesn't come back, the others wait and FleetFrog tells you which one to check.
 
+Before it replaces the current agent, the new one reads the saved pairing and policy and checks its version with the hub. If the check fails, the current agent stays in place. Updating the fleet skips machines that failed on this version. To retry, open the machine's settings.
+
 ## Reconnect or remove a machine
 
 If the hub's address changed or you reinstalled the computer, open its settings and choose **Pair again**. It keeps its name, settings and history.

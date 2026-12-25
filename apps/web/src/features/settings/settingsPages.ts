@@ -19,6 +19,7 @@ import {
 
 import { redirectFor } from "#/app/redirectFor.ts";
 import { AppRoute } from "#/app/routes.ts";
+import { wordsIn } from "@fleetfrog/protocol/domain/wordsIn";
 
 import type { IconNode } from "lucide";
 
@@ -110,7 +111,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           {
             name: "Collection",
             synonyms:
-              "machines agents providers codex claude code deepseek grok build pi opencode kimi antigravity gemini google",
+              "machines agents providers codex claude code deepseek grok build pi opencode kimi antigravity gemini google zcode zai glm",
           },
         ],
       },
@@ -283,12 +284,6 @@ export function visibleSettings(access: Role | "Open"): ReadonlyArray<SettingsGr
 export function isPageOpen({ route }: SettingsPage, current: AppRoute) {
   return route._tag === (current._tag === "Running" ? "AuditLog" : current._tag);
 }
-
-const wordsIn = (text: string) =>
-  text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== "");
 
 const mentions = (text: string, term: string) =>
   wordsIn(text).some((word) => word.startsWith(term));

@@ -7,11 +7,17 @@ import { AppRoute } from "#/app/routes.ts";
 import { listedIn, OpenProjectList, projectLibrary } from "../projects/OpenProjectList.ts";
 import { noText } from "../sessions/sessionList.ts";
 import { SearchText } from "../sessions/sessionQueries.ts";
+import { LibraryComparePage } from "./compare/LibraryComparePage.ts";
 import { LibraryItemPage } from "./LibraryItemPage.ts";
 import { LibraryOverview, LibraryRoute } from "./LibraryOverview.ts";
 import { LibraryPatch } from "./libraryView.ts";
 
-export const LibraryPageRoute = AppRoute.subset(["Library", "LibraryItem", "LibraryVersion"]);
+export const LibraryPageRoute = AppRoute.subset([
+  "Library",
+  "LibraryItem",
+  "LibraryVersion",
+  "LibraryCompare",
+]);
 export type LibraryPageRoute = typeof LibraryPageRoute.Type;
 
 const Message = UiSchema.TaggedEnum({
@@ -67,6 +73,12 @@ export const LibraryPage = Html.component({
       return page.children(
         h.h1.attrs({ tabindex: "-1", autofocus: "" }).class("sr-only").children("Library"),
         h.children.overview(),
+      );
+    }
+
+    if (route._tag === "LibraryCompare") {
+      return page.children(
+        LibraryComparePage(h, { key: `compare:${route.params.item}`, props: { owner, route } }),
       );
     }
 

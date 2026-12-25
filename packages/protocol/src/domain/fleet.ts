@@ -44,6 +44,22 @@ export const DiscoveryRoot = Schema.Struct({
 });
 export type DiscoveryRoot = typeof DiscoveryRoot.Type;
 
+export const DiscoveryRootChange = Schema.Struct({
+  action: Schema.Literals(["Add", "Remove", "MakeDefault"]),
+  path: Schema.NonEmptyString,
+});
+export type DiscoveryRootChange = typeof DiscoveryRootChange.Type;
+
+export function changeRoots(roots: readonly string[], { action, path }: DiscoveryRootChange) {
+  if (action === "Add") {
+    return roots.includes(path) ? roots : [...roots, path];
+  }
+
+  const others = roots.filter((root) => root !== path);
+
+  return action === "MakeDefault" && roots.includes(path) ? [path, ...others] : others;
+}
+
 export const SessionCollection = Schema.Struct({
   tool: HistoryTool,
   enabled: Schema.Boolean,

@@ -5,7 +5,7 @@ import { SqlClient } from "effect/sql";
 import { assert, test } from "ubqtest";
 
 import { operations } from "@fleetfrog/client-tools/operations";
-import { NativeSessionId } from "@fleetfrog/protocol/domain/history";
+import { HistoryTool, NativeSessionId } from "@fleetfrog/protocol/domain/history";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { hubSessionId } from "../recordingId.ts";
@@ -18,7 +18,6 @@ import type {
   FailedCallsRead,
   TurnsRead,
 } from "@fleetfrog/protocol/domain/activityReport";
-import type { HistoryTool } from "@fleetfrog/protocol/domain/history";
 import type { SessionActivity } from "@fleetfrog/protocol/domain/sessionActivity";
 
 const month = { from: "2026-06-01", to: "2026-06-30", timeZone: "UTC", limit: 10 } as const;
@@ -530,7 +529,14 @@ test(
   ),
 );
 
-for (const tool of ["claude-code", "pi", "opencode", "kimi-code", "antigravity"] as const) {
+for (const tool of [
+  "claude-code",
+  "pi",
+  "opencode",
+  "kimi-code",
+  "antigravity",
+  "zcode",
+] as const) {
   test(
     `a forked ${tool} session's copied calls count once, and only a client that can read the original learns they are copies`,
     liveEffect(() =>
@@ -956,6 +962,82 @@ test(
           },
         },
       });
+    }),
+  ),
+);
+
+const callsInTwoSessions = {
+  codex: { sameTime: 1, laterTime: 1 },
+  "claude-code": { sameTime: 1, laterTime: 2 },
+  pi: { sameTime: 1, laterTime: 2 },
+  opencode: { sameTime: 1, laterTime: 2 },
+  "kimi-code": { sameTime: 1, laterTime: 2 },
+  antigravity: { sameTime: 1, laterTime: 2 },
+  zcode: { sameTime: 1, laterTime: 2 },
+  deepseek: { sameTime: 2, laterTime: 2 },
+  "grok-build": { sameTime: 2, laterTime: 2 },
+} satisfies Record<HistoryTool, { sameTime: number; laterTime: number }>;
+
+test(
+  "two sessions with the same call ID share one call only when their agent copies calls between sessions",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      for (const tool of HistoryTool.literals) {
+        yield* upload({ tool, events: ran("copied", "ls", minute(1)) });
+        yield* upload({ tool, events: ran("copied", "ls", minute(1)) });
+        yield* upload({ tool, events: ran("reused", "pwd", minute(2)) });
+        yield* upload({ tool, events: ran("reused", "pwd", minute(5)) });
+      }
+
+      yield* prepare;
+
+      for (const tool of HistoryTool.literals) {
+        const { groups } = yield* countCalls(reader.client, { agent: tool });
+        const { sameTime, laterTime } = callsInTwoSessions[tool];
+
+        assert.deepEqual(
+          new Map(groups.map(({ id, calls }) => [id, calls])),
+          new Map([
+            ["ls", sameTime],
+            ["pwd", laterTime],
+          ]),
+          tool,
+        );
+      }
+    }),
+  ),
+);
+
+test(
+  "a copied call matches the original that an earlier version of the hub prepared",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader, inDatabase } = yield* countedHub;
+
+      const storedEarlier = {
+        codex: "b2222213-255f-b537-4d2e-d795b1b47963",
+        "claude-code": "6e72a75d-6803-e98b-aa66-e7a4a6485b39",
+      } as const;
+
+      for (const tool of ["codex", "claude-code"] as const) {
+        const events = ran("one", "ls", minute(1));
+        const { session } = yield* upload({ tool, events });
+        yield* prepare;
+
+        yield* inDatabase(
+          SqlClient.SqlClient.use(
+            (sql) => sql`update history_tool_calls set identity=${storedEarlier[tool]}::uuid
+            where session=${session}`,
+          ),
+        );
+
+        yield* upload({ tool, events });
+        yield* prepare;
+
+        assert.match(yield* countCalls(reader.client, { agent: tool }), { total: { calls: 1 } });
+      }
     }),
   ),
 );

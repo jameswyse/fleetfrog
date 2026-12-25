@@ -36,6 +36,7 @@ import { CopyLink } from "./CopyLink.ts";
 import { PlaceItem } from "./folders/PlaceItem.ts";
 import { itemDecisions } from "./itemDecisions.ts";
 import {
+  comparedVersions,
   downloadAddress,
   itemFacts,
   itemFiles,
@@ -43,7 +44,7 @@ import {
   privateNote,
   type ItemVersion,
 } from "./itemDetails.ts";
-import { describeFailure } from "./libraryFailure.ts";
+import { describeMissing } from "./libraryFailure.ts";
 import { kindLabel, saverName } from "./libraryLabels.ts";
 import { isGrouped, listArgs, withinProject } from "./libraryListing.ts";
 import { ReadItem, ReadNeighbours, ReadStatus, refreshItem } from "./libraryQueries.ts";
@@ -56,8 +57,6 @@ import { DeleteItem } from "./trash/DeleteItem.ts";
 import { unavailableNotice } from "./unavailableNotice.ts";
 
 import type { View } from "effect/ui";
-
-import type { ClientError } from "#/rpc/OwnerClient.ts";
 
 import type { OpenedFrom } from "../projects/openedFrom.ts";
 
@@ -102,16 +101,6 @@ const focusHeading = HtmlCommand.focus(heading, () => Component.noop);
 
 const body =
   "mx-auto grid w-full max-w-repositories gap-5 px-4 pt-5 pb-10 text-sm sm:px-8 lg:grid-cols-[minmax(0,1fr)_21rem]";
-
-function describeMissing(error: ClientError | null) {
-  if (error?._tag === "LibraryItemMissing") {
-    return "This item may have been deleted or saved under another account.";
-  }
-
-  return error?._tag === "LibraryVersionMissing"
-    ? "This version is no longer available."
-    : describeFailure(error, "load this item");
-}
 
 function versionLine(
   h: Html.H<Message>,
@@ -677,6 +666,7 @@ export const LibraryItemPage = Html.component({
                     search,
                     unfolded,
                     onUnfold: (version) => Message.ToggledFold({ version }),
+                    compared: inTrash ? null : comparedVersions(item),
                     action:
                       current &&
                       Button(h, {
@@ -691,7 +681,10 @@ export const LibraryItemPage = Html.component({
                             inFolders: item.shown.files.some((other) => other.path.includes("/")),
                           }),
                         }),
-                      }).children(Icon(h, Plus), "Add version"),
+                      }).children(
+                        Icon(h, Plus),
+                        h.span.children("Add", h.span.class("sr-only").children(" version")),
+                      ),
                   }),
                   privateNote(h),
                   h.div

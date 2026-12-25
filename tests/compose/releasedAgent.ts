@@ -30,9 +30,15 @@ export async function lastTwoReleases() {
   return { latest, previous };
 }
 
-export function installReleasedAgent(version: string, directory: string) {
+export function installReleasedAgent(version: string, directory: string, config: string) {
   execFileSync("sh", [installer], {
-    env: { ...process.env, FLEETFROG_VERSION: version, FLEETFROG_INSTALL_DIR: directory },
+    env: {
+      ...process.env,
+      FLEETFROG_INSTANCE: "dev",
+      FLEETFROG_CONFIG_DIR: config,
+      FLEETFROG_VERSION: version,
+      FLEETFROG_INSTALL_DIR: directory,
+    },
     stdio: ["ignore", "ignore", "inherit"],
   });
 }

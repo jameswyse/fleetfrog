@@ -25,6 +25,8 @@ import { openPage } from "./testLibraryPage.ts";
 
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
+import type { LibrarySearch } from "./libraryView.ts";
+
 const savedPage = (scripts: PageScripts) => () =>
   SavedPage.cases.Page.make({ address: "/library-pages/index.html", scripts });
 
@@ -120,6 +122,68 @@ test(
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
+
+const typedItems = (kind: "document" | "image", from: number, count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    savedItem(from + index, {
+      title: `${kind} ${from + index}`,
+      kind,
+      files: [savedFile(kind === "image" ? "pump.png" : "report.md")],
+      project: orchard,
+    }),
+  );
+
+const whileLoading = [
+  {
+    where: "a project's group",
+    search: {},
+    documents: { documents: 0, images: 0, waiting: 3, more: 0 },
+    images: { documents: 0, images: 0, waiting: 12, more: 0 },
+    all: { documents: 0, images: 0, waiting: 12, more: 0 },
+  },
+  {
+    where: "one project's list",
+    search: { projects: [ProjectId.make(orchard)] },
+    documents: { documents: 3, images: 0, waiting: 0, more: 0 },
+    images: { documents: 0, images: 0, waiting: 14, more: 0 },
+    all: { documents: 0, images: 0, waiting: 17, more: 0 },
+  },
+];
+
+for (const { where, search, ...expected } of whileLoading) {
+  test(
+    `choosing a type in ${where} keeps room for its items until they arrive`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, hub, visit } = yield* openPage(AppRoute.Library({ search }), {
+          items: [...typedItems("image", 1, 14), ...typedItems("document", 20, 3)],
+        });
+
+        const choose = Effect.fnUntraced(function* (chosen: LibrarySearch) {
+          yield* hub.answering.close;
+          yield* visit(AppRoute.Library.href({ search: chosen }));
+
+          const seen = {
+            documents: play.root.all(link(/^document /u)).length,
+            images: play.root.all(link(/^image /u)).length,
+            waiting: play.root.all(Locator.tag("li")).filter((row) => Locator.textOf(row) === "")
+              .length,
+            more: play.root.all(button(/^Show/u)).length,
+          };
+
+          yield* hub.answering.open;
+          yield* TestHost.settle;
+
+          return seen;
+        });
+
+        assert.deepEqual(yield* choose({ ...search, type: "documents" }), expected.documents);
+        assert.deepEqual(yield* choose({ ...search, type: "images" }), expected.images);
+        assert.deepEqual(yield* choose(search), expected.all);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "a document with several files says how many it has, and a website doesn't",

@@ -3,9 +3,11 @@ import { SqlClient } from "effect/sql";
 
 import { TurnsReport } from "@fleetfrog/protocol/domain/activityReport";
 import { Count } from "@fleetfrog/protocol/domain/count";
+import { HistoryTool } from "@fleetfrog/protocol/domain/history";
 
 import { latestCopy } from "../copies/conversationCopies.ts";
 import { chosenSessions, readableBy, visibleHistory } from "../visibleHistory.ts";
+import { activityFormats } from "./activityFormats.ts";
 import {
   groupFields,
   groupsByPeriod,
@@ -45,7 +47,9 @@ const decodeGroups = Schema.decodeUnknownEffect(
   ),
 );
 
-const recordsCompactions = ["claude-code", "codex", "pi", "opencode", "kimi-code", "antigravity"];
+const compactingAgents = HistoryTool.literals.filter(
+  (agent) => activityFormats[agent].recordsCompactions,
+);
 
 export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader, read: TurnsRead) {
   const sql = yield* SqlClient.SqlClient;
@@ -138,7 +142,7 @@ export const readTurnCounts = Effect.fnUntraced(function* (reader: HistoryReader
     from retained_history_sessions s cross join lateral ${
       groupsByPeriod(read) ? period.daysOverlapped : sql`(values(null::timestamp))`
     } as days(day)
-    where s.has_activity and s.tool=any(${recordsCompactions}::text[])
+    where s.has_activity and s.tool=any(${compactingAgents}::text[])
       and ${sql.and([visible, period.overlaps, ...chosen])}`;
 
   const count = (name: string, matches: Statement.Fragment) =>

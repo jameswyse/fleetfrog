@@ -69,6 +69,12 @@ export const withoutWorkers = Effect.fnUntraced(function* <A, E, R>(read: Effect
   return found;
 });
 
+function setPlanForValues(sql: SqlClient.SqlClient) {
+  return sql`set_config('plan_cache_mode','force_custom_plan',true)`;
+}
+
+export const planForValues = SqlClient.SqlClient.use((sql) => sql`select ${setPlanForValues(sql)}`);
+
 function setTimeLimit(sql: SqlClient.SqlClient, limit: string) {
   return sql`set_config('statement_timeout',${limit},true)`;
 }
@@ -99,7 +105,7 @@ export const runSearch = Effect.fnUntraced(function* <A>(
 ) {
   const sql = yield* SqlClient.SqlClient;
   yield* sql`select ${setTimeLimit(sql, longestStatement)},
-    set_config('plan_cache_mode','force_custom_plan',true),
+    ${setPlanForValues(sql)},
     set_config('work_mem','2MB',true),
     set_config('min_parallel_table_scan_size','0',true),
     ${setWorkerCost(sql, "0")},

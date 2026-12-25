@@ -1,3 +1,5 @@
+import type { ListedSession } from "@fleetfrog/protocol/domain/history";
+
 interface EventPlace {
   readonly ordinal: number;
   readonly numbering: number | undefined;
@@ -20,6 +22,22 @@ export const matchLink = (
   match: Parameters<typeof eventLink>[2],
   text: string,
 ) => `${eventLink(origin, session, match)}&length=${Array.from(text).length}`;
+
+export function foundLink(
+  origin: string,
+  { session, numbering, match, edit }: ListedSession,
+  text: string | undefined,
+) {
+  if (match !== undefined && text !== undefined) {
+    return matchLink(origin, session, { ...match, numbering }, text);
+  }
+
+  const ordinal = edit?.ordinal ?? null;
+
+  return ordinal === null
+    ? sessionLink(origin, session)
+    : eventLink(origin, session, { ordinal, numbering, offset: 0 });
+}
 
 export const timelineLink = (origin: string, session: string, place: EventPlace) =>
   `${sessionLink(origin, session)}?view=timeline&${eventPlace(place)}`;

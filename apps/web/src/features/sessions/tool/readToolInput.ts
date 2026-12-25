@@ -1,6 +1,6 @@
 import { Option, Predicate, Schema } from "effect";
 
-import { diffLines } from "./diffLines.ts";
+import { diffLines } from "../../diff/diffLines.ts";
 import { type FileAction, type PatchedFile, type PatchedText, readPatches } from "./readPatch.ts";
 
 export interface EditLine {

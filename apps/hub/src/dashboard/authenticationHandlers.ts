@@ -1,4 +1,4 @@
-import { Effect, Option, Schema, Stream, Struct, SubscriptionRef } from "effect";
+import { Effect, Option, Redacted, Schema, Stream, Struct, SubscriptionRef } from "effect";
 
 import {
   AuthenticationRpcs,
@@ -67,18 +67,21 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
         Stream.zipLatest(auth.watch, SubscriptionRef.changes(buttonIcon.current)).pipe(
           Stream.map(([settings, icon]) => ({ ...settings, icon })),
         ),
-      SetOidcSettings: ({ settings: input }, { headers }) =>
+      SetOidcSettings: ({ patch: { credentials, ...input } }, { headers }) =>
         Effect.gen(function* () {
           const current = yield* auth.current;
 
-          const saved =
-            current.oidc?.issuerUrl === input.issuerUrl && current.oidc.clientId === input.clientId
-              ? current.oidc.clientSecret
-              : null;
+          const merged = { ...current.oidc, ...input };
 
-          const clientSecret = input.clientSecret ?? saved;
+          const client = credentials
+            ? { ...credentials, clientSecret: Redacted.value(credentials.clientSecret) }
+            : current.oidc;
 
-          if (clientSecret === null) {
+          if (
+            !client ||
+            client.issuerUrl !== merged.issuerUrl ||
+            client.clientId !== merged.clientId
+          ) {
             return yield* new ProviderRejected({
               message:
                 current.oidc === null
@@ -87,7 +90,18 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
             });
           }
 
-          const settings = { ...input, clientSecret };
+          const decoded = Schema.decodeUnknownOption(OidcSettings)({
+            ...merged,
+            clientSecret: client.clientSecret,
+          });
+
+          if (Option.isNone(decoded)) {
+            return yield* new ProviderRejected({
+              message: "Check the OpenID Connect settings and save again.",
+            });
+          }
+
+          const settings = decoded.value;
 
           yield* oidc
             .check(settings)
@@ -103,7 +117,7 @@ export const AuthenticationHandlers = AuthenticationRpcs.toLayer(
 
               const previous = latest.oidc;
 
-              if (input.clientSecret === null && !sameProvider(previous, current.oidc)) {
+              if (!sameProvider(previous, current.oidc)) {
                 return yield* new ProviderRejected({
                   message:
                     "Someone else changed the OpenID Connect settings while these were checked. Review them and save again.",

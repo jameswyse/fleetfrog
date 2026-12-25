@@ -205,12 +205,13 @@ function describeVersion(machine: Machine, { hubVersion, automation }: Fleet) {
 
 export const agentsUpdate = notice("update-agents");
 
-export const updateEveryAgent = ({ machines, hubVersion }: Fleet) =>
-  UpdateAgents.make({
-    machineIds: machines
-      .filter((machine) => canUpdateAgent(machine, hubVersion))
-      .map((machine) => machine.id),
-  });
+export const agentsToUpdate = ({ machines, hubVersion }: Fleet) =>
+  machines.filter(
+    (machine) => canUpdateAgent(machine, hubVersion) && machine.update?.version !== hubVersion,
+  );
+
+export const updateEveryAgent = (fleet: Fleet) =>
+  UpdateAgents.make({ machineIds: agentsToUpdate(fleet).map((machine) => machine.id) });
 
 export const AgentUpdate = Html.component({
   name: "AgentUpdate",
@@ -303,8 +304,7 @@ export const UpdateAllAgents = Html.component({
         $.evolve({ pending: false }).send(ToastProvider, agentsUpdate.failed(message)),
     },
     view: (h, model) => {
-      const { machines, hubVersion } = h.props.fleet;
-      const updatable = machines.filter((machine) => canUpdateAgent(machine, hubVersion)).length;
+      const updatable = agentsToUpdate(h.props.fleet).length;
 
       return updatable === 0
         ? h.text("")

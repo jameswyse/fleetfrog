@@ -52,7 +52,18 @@ test("the group editor rejects blank or duplicate names and focuses the invalid 
 });
 
 test("filtering the group list preserves pinned choices and identifies a move from another group", () => {
-  const scene = HtmlScene.start(GroupDialog, props).loaded("layout", layout);
+  const others = ["api", "docs", "lamp", "legacy", "pond", "pump", "seed", "vine"].map((label) => ({
+    ...repository,
+    key: RepositoryKey.make(`remote:github.com/acme/${label}`),
+    label,
+    identity: { _tag: "Remote" as const, host: "github.com", path: `acme/${label}` },
+  }));
+
+  const scene = HtmlScene.start(GroupDialog, {
+    ...props,
+    repositories: [repository, ...others],
+  }).loaded("layout", layout);
+
   const item = HtmlLocator.role("checkbox", { name: /shop/ });
   const filter = HtmlLocator.role("searchbox");
   assert(scene.query(Locator.text("In Tools")));
