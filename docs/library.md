@@ -28,6 +28,8 @@ An open item follows new versions by itself. When an agent saves a change, the d
 
 To stay on one version, choose it under **Versions**. **Follow the latest** takes you back. Versions saved a few minutes apart share a line, and choosing **+3**, or however many there are, shows each one.
 
+You can edit a Markdown or plain text file of up to 512 KB on its page. Choose **Edit**, change the text, then choose **Save**, which adds a new version. Your browser keeps what you typed until you save or discard it, so you can close the editor and choose **Continue editing** later. If a newer version arrives while you type, the editor tells you before you save. You can also tick tasks in a Markdown document without opening the editor.
+
 **Copy link** gives you a link that always opens the newest version, or one that always opens the version you're looking at.
 
 ## Show an item in a chat

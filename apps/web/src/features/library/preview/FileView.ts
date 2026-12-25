@@ -9,7 +9,9 @@ import { LibraryKind } from "@fleetfrog/protocol/library/libraryFiles";
 
 import { DocumentHeading } from "../../markdown/documentHeadings.ts";
 import { linkScroller } from "../../markdown/followLinks.ts";
+import { Tick } from "../../markdown/tasks.ts";
 import { kinds } from "../libraryTypes.ts";
+import { ShownTicks } from "./markdown/MarkdownDocument.ts";
 import { MarkdownPreview } from "./markdown/MarkdownPreview.ts";
 import { MediaPreview } from "./MediaPreview.ts";
 import { PagePreview } from "./page/PagePreview.ts";
@@ -35,6 +37,7 @@ const Message = UiSchema.TaggedEnum({
   Measured: { height: Schema.Finite },
   ReadHeadings: { path: Schema.String, headings: Schema.Array(DocumentHeading) },
   Changed: { path: Schema.String, marked: Schema.Boolean },
+  Ticked: { path: Schema.String, tick: Tick },
 });
 
 const readingKinds = new Set<PreviewKind>(["markdown", "text", "pdf"]);
@@ -52,6 +55,7 @@ export const FileView = Html.component({
     place: PreviewPlace,
     pageScrolls: Schema.Boolean,
     wantsPicture: Schema.Boolean,
+    ticks: Schema.NullOr(ShownTicks),
   }),
   model: Schema.Null,
   message: Message,
@@ -66,9 +70,11 @@ export const FileView = Html.component({
     Measured: ($, measured) => $.emit(measured),
     ReadHeadings: ($, read) => $.emit(read),
     Changed: ($, changed) => $.emit(changed),
+    Ticked: ($, ticked) => $.emit(ticked),
   },
   view: (h) => {
-    const { title, kind, file, showsSource, files, place, pageScrolls, wantsPicture } = h.props;
+    const { title, kind, file, showsSource, files, place, pageScrolls, wantsPicture, ticks } =
+      h.props;
 
     const source = file.address;
     const name = fileName(file.path);
@@ -160,11 +166,12 @@ export const FileView = Html.component({
         case "markdown":
           return MarkdownPreview(h, {
             key: file.path,
-            props: { file, files, place },
+            props: { file, files, place, ticks },
             onEmit: {
               Read: ({ headings }) => Message.ReadHeadings({ path: file.path, headings }),
               Changed: ({ marked }) => Message.Changed({ path: file.path, marked }),
               OpenedFile: ({ path }) => Message.ChoseFile({ path }),
+              Ticked: ({ tick }) => Message.Ticked({ path: file.path, tick }),
               Failed: () => Message.Failed(),
               Retried: () => Message.Retried(),
               Measured: ({ height }) => Message.Measured({ height }),

@@ -7,12 +7,13 @@ import { loadedValue } from "#/rpc/keepLoaded.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 
 import { DocumentHeading } from "../../../markdown/documentHeadings.ts";
+import { Tick } from "../../../markdown/tasks.ts";
 import { cutNotice } from "../cutNotice.ts";
 import { measureHeight } from "../measureHeight.ts";
 import { PreviewFile } from "../previewFile.ts";
 import { previewEmpty, previewFailure, previewLoading } from "../previewNotice.ts";
 import { PreviewPlace } from "../previewPlace.ts";
-import { MarkdownDocument } from "./MarkdownDocument.ts";
+import { MarkdownDocument, ShownTicks } from "./MarkdownDocument.ts";
 import { ReadDocument } from "./ReadDocument.ts";
 
 const Message = UiSchema.TaggedEnum({
@@ -21,6 +22,7 @@ const Message = UiSchema.TaggedEnum({
   Failed: {},
   Retried: {},
   OpenedFile: { path: Schema.String },
+  Ticked: { tick: Tick },
   Measured: { height: Schema.Finite },
 });
 
@@ -30,6 +32,7 @@ export const MarkdownPreview = Html.component({
     file: PreviewFile,
     files: Schema.Array(PreviewFile),
     place: PreviewPlace,
+    ticks: Schema.NullOr(ShownTicks),
   }),
   model: Schema.Null,
   message: Message,
@@ -55,10 +58,11 @@ export const MarkdownPreview = Html.component({
       Failed: ($, failed) => $.emit(failed),
       Retried: ($, retried) => $.emit(retried),
       OpenedFile: ($, opened) => $.emit(opened),
+      Ticked: ($, ticked) => $.emit(ticked),
       Measured: ($, measured) => $.emit(measured),
     },
     view: (h) => {
-      const { file, place } = h.props;
+      const { file, place, ticks } = h.props;
       const { saved } = h.queries;
       const shown = loadedValue(saved);
 
@@ -80,10 +84,11 @@ export const MarkdownPreview = Html.component({
               )
               .children(
                 MarkdownDocument(h, {
-                  props: { saved: shown, path: file.path, place },
+                  props: { saved: shown, path: file.path, place, ticks, marksChanges: true },
                   onEmit: {
                     Changed: ({ marked }) => Message.Changed({ marked }),
                     OpenedFile: ({ path }) => Message.OpenedFile({ path }),
+                    Ticked: ({ tick }) => Message.Ticked({ tick }),
                   },
                 }),
                 cutNotice(h, file.size, place),

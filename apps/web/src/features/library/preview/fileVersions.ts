@@ -42,10 +42,15 @@ export function followFiles(
 
 export const addressIn =
   (item: string, version: number, followed: FileVersions) =>
-  ({ path, size, mediaType, missing }: SavedFile): PreviewFile => ({
-    path,
-    size,
-    mediaType,
-    missing,
-    address: addressUnder(libraryFolderAddress(item, followed.get(path)?.version ?? version), path),
-  });
+  ({ path, size, mediaType, missing }: SavedFile): PreviewFile => {
+    const from = followed.get(path)?.version ?? version;
+
+    return {
+      path,
+      size,
+      mediaType,
+      missing,
+      version: from,
+      address: addressUnder(libraryFolderAddress(item, from), path),
+    };
+  };

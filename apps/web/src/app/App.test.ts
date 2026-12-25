@@ -15,6 +15,8 @@ import {
   repository,
 } from "#/features/actions/testActionTargets.ts";
 import { FileUpload } from "#/features/library/adding/FileUpload.ts";
+import { SaveText } from "#/features/library/editing/SaveText.ts";
+import { TaskTicks } from "#/features/library/editing/TaskTicks.ts";
 import {
   CurrentPreferences,
   PreferencesService,
@@ -104,6 +106,8 @@ const dashboard = Effect.fnUntraced(function* (
     LiveRuns.toLayer(() => SubscriptionRef.changes(runs)),
     DashboardVersion.toLayer(() => Stream.never),
     FileUpload.layer,
+    Layer.mock(SaveText, {}),
+    Layer.mock(TaskTicks, {}),
     CurrentLayout.toLayer(() =>
       Stream.make(unsavedRepositoryLayout.layout).pipe(Stream.concat(Stream.never)),
     ),
