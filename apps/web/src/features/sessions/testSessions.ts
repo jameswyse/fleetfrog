@@ -775,34 +775,52 @@ export const makeTestHub = Effect.fnUntraced(function* (
         ]),
       ),
       StartedTotals: answer("StartedTotals", ({ session }) =>
-        Effect.zipWith(open(session), visible, (_session, items) =>
-          items
-            .filter(({ startedBy }) => startedBy?.session === session)
-            .map(
-              ({
-                session: id,
-                startedBy,
-                title,
-                tool,
-                machine,
-                startedAt,
-                activeAt,
-                started,
-                startedTools,
-              }) => ({
-                session: id,
-                kind: startedBy?.kind ?? "app",
-                title,
-                tool,
-                machine,
-                startedAt,
-                activeAt,
-                started,
-                startedTools,
-                cost: null,
-              }),
-            ),
-        ),
+        Effect.zipWith(open(session), visible, (_session, items) => {
+          const startedByAny = (
+            starters: ReadonlyArray<typeof SessionId.Type>,
+          ): ReadonlyArray<(typeof items)[number]> => {
+            const found = items.filter(
+              ({ startedBy }) =>
+                startedBy?.session !== undefined &&
+                startedBy.session !== null &&
+                starters.includes(startedBy.session),
+            );
+
+            return found.length === 0
+              ? []
+              : [...found, ...startedByAny(found.map((item) => item.session))];
+          };
+
+          return startedByAny([session]).map(
+            ({
+              session: id,
+              startedBy,
+              title,
+              tool,
+              machine,
+              startedAt,
+              activeAt,
+              started,
+              startedTools,
+            }) => ({
+              session: id,
+              kind: startedBy?.kind ?? "app",
+              startedBy: startedBy?.session === session ? null : (startedBy?.session ?? null),
+              working:
+                startedAt === null || activeAt === null
+                  ? null
+                  : [{ from: startedAt, to: activeAt }],
+              title,
+              tool,
+              machine,
+              startedAt,
+              activeAt,
+              started,
+              startedTools,
+              cost: null,
+            }),
+          );
+        }),
       ),
       PromptSteps: answer("PromptSteps", ({ session }) =>
         Effect.andThen(open(session), Ref.get(steps)),

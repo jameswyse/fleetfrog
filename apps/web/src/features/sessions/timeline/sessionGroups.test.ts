@@ -2,7 +2,7 @@ import { assert, describe, test } from "ubqtest";
 
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { sessionGroups } from "./sessionGroups.ts";
+import { sessionGroups, sessionRows } from "./sessionGroups.ts";
 
 import type { PromptTotals, StartedTotals } from "@fleetfrog/protocol/domain/history";
 
@@ -20,6 +20,8 @@ const session = (
   title: `Session ${name}`,
   tool: "codex",
   machine: "f5e72945-9dfe-4537-9617-cd0af1b41e7c",
+  startedBy: null,
+  working: from === null || until === null ? null : [{ from: time(from), to: time(until) }],
   startedAt: from === null ? null : time(from),
   activeAt: until === null ? null : time(until),
   started: 0,
@@ -99,6 +101,52 @@ describe("sessions beneath the one that started them", () => {
       [bars, null],
       [[], null],
     ]);
+  });
+
+  test("stay on one scale with the sessions beneath them, which show once opened", () => {
+    const [lead, helper, check] = [session(1, 0, 10), session(2, 5, 30), session(3, 6, 8)];
+
+    const [group, ...others] = sessionGroups(
+      [
+        lead,
+        { ...helper, startedBy: lead.session },
+        { ...check, startedBy: helper.session },
+        session(4, 12, 15),
+      ],
+      [],
+    );
+
+    assert.equal(others.length, 0);
+    assert.match(group, { start: minutes(0), end: minutes(30) });
+
+    const rows = (...open: ReadonlyArray<StartedTotals[number]>) =>
+      sessionRows(group?.sessions ?? [], (row) =>
+        open.some(({ session: opened }) => opened === row.session.session),
+      ).map(({ row, level }) => [row.session.title, level]);
+
+    assert.deepEqual(rows(helper), [
+      ["Session 1", 1],
+      ["Session 4", 1],
+    ]);
+    assert.deepEqual(rows(lead, helper), [
+      ["Session 1", 1],
+      ["Session 2", 2],
+      ["Session 3", 3],
+      ["Session 4", 1],
+    ]);
+  });
+
+  test("count as running at once only while they work", () => {
+    const working = [
+      { from: time(0), to: time(5) },
+      { from: time(50), to: time(60) },
+    ];
+
+    const groups = sessionGroups([{ ...session(1, 0, 60), working }, session(2, 10, 20)], []);
+    assert.deepEqual(
+      groups.map((group) => group.kind === "dated" && group.mostAtOnce),
+      [1],
+    );
   });
 
   test("recorded at a single moment keep their place without a length", () => {

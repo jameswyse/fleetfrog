@@ -24,7 +24,7 @@ const sessionsOf = (session: typeof pumpSession) =>
   AppRoute.Session({ params: { session }, search: { view: "sessions" } });
 
 test(
-  "the sessions a session started open their own timelines, and lead on to the ones they started",
+  "the sessions a session started open their own timelines, and show the ones they started beneath them",
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub, follow, address } = yield* openPage(
@@ -36,10 +36,10 @@ test(
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=sessions`);
       yield* play.expect(row(/^This session Codex on Studio/)).toExist();
       yield* play
-        .expect(row(/^Compare the valves .*Codex\s+Also used Claude Code on Studio/))
+        .expect(row(/ Compare the valves .*Codex\s+Also used Claude Code on Studio/))
         .toExist();
 
-      for (const name of [/^This session/, /^Compare the valves/]) {
+      for (const name of [/^This session/, / Compare the valves/]) {
         assert(play.root.query(studioPicture.pipe(Locator.inside(row(name)))));
       }
 
@@ -51,9 +51,19 @@ test(
         `/sessions/${valveSession}?view=timeline`,
       );
 
-      yield* follow(link("+1 session started by Compare the valves"));
-      assert.equal(address(), `/sessions/${valveSession}?view=sessions`);
-      yield* play.expect(row(/^Check the stock .*Claude Code subagent on Studio/)).toExist();
+      const stock = row(/^Level 2: Check the stock .*Claude Code subagent on Studio/);
+      const nested = button("1 session started by Compare the valves");
+      yield* play.expect(stock).toBeAbsent();
+      yield* play.click(nested);
+      yield* play.expect(stock).toExist();
+      yield* play.click(nested);
+      yield* play.expect(stock).toBeAbsent();
+
+      yield* play.click(button("Show nested sessions"));
+      yield* play.expect(stock).toExist();
+      yield* play.click(button("Hide nested sessions"));
+      yield* play.expect(stock).toBeAbsent();
+      assert.equal(address(), `/sessions/${pumpSession}?at=500&view=sessions`);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -85,13 +95,13 @@ test(
 
       yield* follow(link("Timeline"));
       assert.equal(address(), `/sessions/${pumpSession}?view=sessions`);
-      yield* play.expect(row(/^Compare the valves /)).toExist();
+      yield* play.expect(row(/ Compare the valves /)).toExist();
 
       yield* go(`/sessions/${pumpSession}?at=500`);
       yield* follow(link("Timeline"));
       assert.equal(address(), `/sessions/${pumpSession}?at=500&view=timeline`);
       yield* follow(link(/^Whole session/));
-      yield* play.expect(row(/^Compare the valves /)).toExist();
+      yield* play.expect(row(/ Compare the valves /)).toExist();
 
       yield* go(`/sessions/${stockSession}`);
       yield* follow(link("Timeline"));

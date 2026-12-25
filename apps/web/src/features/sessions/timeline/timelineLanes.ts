@@ -9,6 +9,10 @@ import type { Span } from "./timeSplit.ts";
 export const columns =
   "grid grid-cols-[minmax(0,1fr)_6.5rem_3.75rem] items-center gap-x-2 ps-2 pe-3 max-xs:grid-cols-[minmax(0,1fr)_auto] @timeline:gap-x-3 @timeline:grid-cols-[minmax(0,min(24rem,38%))_minmax(0,1fr)_6.75rem_4.75rem] @timeline:px-3 ";
 
+export const indents = ["", "ps-3 @timeline:ps-5", "ps-6 @timeline:ps-10", "ps-9 @timeline:ps-15"];
+
+export const deepestIndent = "ps-12 @timeline:ps-20";
+
 const narrowestBar = 0.0025;
 
 const percentage = (part: number) => `${(part * 100).toFixed(3)}%`;

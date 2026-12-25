@@ -989,6 +989,51 @@ test(
 );
 
 test(
+  "a started session shows when it worked on each prompt, and nothing when a time is missing",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const hub = yield* sessionLibrary;
+      const at = time("10:00:00");
+      const [parent] = yield* hub.record([{ at, events: [ask("10:00:00", "Fix the pump")] }]);
+
+      const [helper, undated] = yield* hub.record([
+        {
+          at,
+          parent,
+          events: [
+            ask("10:00:00", "Measure the seal"),
+            say("10:02:00", "Measured."),
+            ask("10:30:00", "Thanks"),
+            ask("10:40:00", "Measure it again"),
+            say("10:41:00", "Measured again."),
+          ],
+        },
+        {
+          at,
+          parent,
+          events: [
+            ask("10:00:00", "Measure the valve"),
+            { ...say("10:02:00", "Measured."), at: null },
+            ask("10:40:00", "Measure it again"),
+            say("10:41:00", "Measured again."),
+          ],
+        },
+      ]);
+
+      const totals = yield* hub.reader.client("StartedTotals", { session: parent });
+      const working = new Map(totals.map((started) => [started.session, started.working]));
+
+      assert.deepEqual(working.get(helper), [
+        { from: time("10:00:00"), to: time("10:02:00") },
+        { from: time("10:40:00"), to: time("10:41:00") },
+      ]);
+      assert(undated);
+      assert.equal(working.get(undated), null);
+    }),
+  ),
+);
+
+test(
   "a started session's count and cost leave out sessions the reader can't open",
   liveEffect(() =>
     Effect.gen(function* () {
@@ -1014,9 +1059,9 @@ test(
       yield* hub.usageCounter.countStale;
 
       const read = client("StartedTotals", { session: parent });
-      const [everything] = yield* read;
+      const everything = (yield* read).find(({ session }) => session === helper);
       yield* hub.limitReader([hub.project]);
-      const [limited] = yield* read;
+      const limited = (yield* read).find(({ session }) => session === helper);
 
       assert(everything?.cost && limited?.cost);
       assert.deepEqual([everything.started, limited.started], [1, 0]);
