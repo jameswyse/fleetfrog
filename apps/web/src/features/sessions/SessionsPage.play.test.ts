@@ -14,6 +14,7 @@ import {
   orchard,
   pumpCopy,
   pumpSession,
+  studioPicture,
   valveSession,
 } from "./testSessions.ts";
 
@@ -47,6 +48,12 @@ test(
       yield* play.expect(link(/Print a lid/)).toBeAbsent();
       assert.equal(address(), "/sessions");
 
+      yield* play
+        .expect(
+          Locator.text("Codex and Claude Code").pipe(Locator.inside(link(/Compare the valves/))),
+        )
+        .toExist();
+
       yield* follow(link(/Which pump/));
       assert.equal(address(), `/sessions/${pumpSession}?at=502&offset=6&length=11`);
       yield* play.expect(Locator.text("Match 1 of 1")).toExist();
@@ -59,6 +66,16 @@ test(
 
       yield* follow(link(/All sessions/));
       assert.equal(HtmlLocator.value(play.root.get(searchBox)), "sent. order");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a session shows the picture of the machine it ran on",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openPage(list);
+      assert(play.root.query(studioPicture.pipe(Locator.inside(link(/Which pump/)))));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

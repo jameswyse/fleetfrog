@@ -1,8 +1,10 @@
 import { MachineArt } from "#/ui/machineIcons/MachineIcon.ts";
+import { RelativeTime } from "#/ui/RelativeTime.ts";
 import { sharedElement } from "#/ui/sharedElement.ts";
 
 import { detailNote } from "../overview/OverviewTable.ts";
 import { describeAgentUpdate } from "./AgentUpdate.ts";
+import { cornerDot, statusDot } from "./statusDot.ts";
 
 import type { Html } from "effect/ui/html";
 
@@ -13,24 +15,34 @@ const updateTones = { changes: "text-changes", sync: "text-sync", danger: "text-
 export function machineIdentity<M>(
   h: Html.H<M>,
   { machine, name, processor, online }: FleetMachine,
-  { hubVersion, compact }: { hubVersion: string; compact: boolean },
+  {
+    hubVersion,
+    compact,
+    marksStatus,
+  }: { hubVersion: string; compact: boolean; marksStatus: boolean },
 ) {
+  const { connection } = machine;
   const update = describeAgentUpdate(machine, hubVersion);
+  const saysOffline = marksStatus && connection._tag === "Offline";
+  const shownNote = "block truncate text-[0.8125rem] leading-snug font-medium ";
 
   return h.span.class("flex min-w-0 items-center " + (compact ? "gap-3" : "gap-3.5")).children(
-    h.span
-      .class("shared-element shrink-0")
-      .onMount(sharedElement({ name: "machine-art-" + machine.id }))
-      .children(
-        MachineArt(h, {
-          key: machine.id,
-          machine,
-          className:
-            "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
-            (compact ? "w-8 " : "w-11.25 ") +
-            (online ? "" : "grayscale"),
-        }),
-      ),
+    h.span.class("relative shrink-0").children(
+      h.span
+        .class("shared-element block")
+        .onMount(sharedElement({ name: "machine-art-" + machine.id }))
+        .children(
+          MachineArt(h, {
+            key: machine.id,
+            machine,
+            className:
+              "drop-shadow-[0_2px_2px_rgb(0_0_0/0.16)] " +
+              (compact ? "w-8 " : "w-11.25 ") +
+              (online ? "" : "grayscale"),
+          }),
+        ),
+      marksStatus && statusDot(h, { running: online, className: cornerDot }),
+    ),
     h.span
       .class(
         "min-w-0 " + (compact ? "@machines:flex @machines:items-baseline @machines:gap-3" : ""),
@@ -47,12 +59,23 @@ export function machineIdentity<M>(
         h.span
           .attr("id", "machine-note-" + machine.id)
           .class(
-            update === null
-              ? detailNote(compact)
-              : "block truncate text-[0.8125rem] leading-snug font-medium " +
-                  updateTones[update.tone],
+            saysOffline
+              ? shownNote + "text-ink-muted"
+              : update === null
+                ? detailNote(compact)
+                : shownNote + updateTones[update.tone],
           )
-          .children(update === null ? processor : update.label),
+          .children(
+            marksStatus && online && h.span.class("sr-only").children("Online. "),
+            saysOffline
+              ? connection.lastSeenAt === null
+                ? "Never connected"
+                : [
+                    "Offline, seen ",
+                    RelativeTime(h, { key: machine.id, props: { at: connection.lastSeenAt } }),
+                  ]
+              : (update?.label ?? processor),
+          ),
       ),
   );
 }

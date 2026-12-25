@@ -66,6 +66,7 @@ import { networkAndTemperature } from "./0066_networkAndTemperature.ts";
 import { sandboxesPlace } from "./0067_sandboxesPlace.ts";
 import { optionalFleetColumns } from "./0068_optionalFleetColumns.ts";
 import { quickerGitStatus } from "./0069_quickerGitStatus.ts";
+import { marksBesideNames } from "./0070_marksBesideNames.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -136,4 +137,5 @@ export const migrations = {
   "0067_sandboxesPlace": sandboxesPlace,
   "0068_optionalFleetColumns": optionalFleetColumns,
   "0069_quickerGitStatus": quickerGitStatus,
+  "0070_marksBesideNames": marksBesideNames,
 };

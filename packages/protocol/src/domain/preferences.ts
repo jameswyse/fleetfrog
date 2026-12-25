@@ -49,7 +49,7 @@ export type FleetView = typeof FleetView.Type;
 
 export const defaultFleetView: FleetView = {
   ...standardView,
-  hiddenColumns: ["network", "temperature"],
+  hiddenColumns: ["network", "temperature", "status"],
 };
 
 export const projectColumns = ["repositories", "machines", "services", "activity", "cost"] as const;
@@ -87,7 +87,7 @@ export const defaultSessionsView: SessionsView = {
   order: "active",
   nested: true,
   compact: false,
-  hiddenColumns: ["started", "duration", "working"],
+  hiddenColumns: ["started", "duration", "working", "agent"],
 };
 
 export const libraryColumns = ["project", "version", "machine", "files", "size", "saved"] as const;

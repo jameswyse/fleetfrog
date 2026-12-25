@@ -1,3 +1,5 @@
+import { statusDot } from "./statusDot.ts";
+
 import type { Html } from "effect/ui/html";
 
 export function statusLabel<M>(
@@ -13,13 +15,5 @@ export function statusLabel<M>(
       `flex items-center gap-2 font-medium whitespace-nowrap ${className} ` +
         (running ? "text-clean" : "text-ink-muted"),
     )
-    .children(
-      h.span
-        .attr("aria-hidden", "true")
-        .class(
-          "size-2 shrink-0 rounded-full " +
-            (running ? "bg-clean" : "border-[1.5px] border-ink-muted"),
-        ),
-      children,
-    );
+    .children(statusDot(h, { running, className: "size-2" }), children);
 }

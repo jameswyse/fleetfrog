@@ -14,13 +14,14 @@ import {
   Schema,
   type Scope,
   Stream,
+  Struct,
   SubscriptionRef,
 } from "effect";
 import { RpcClientError } from "effect/rpc";
 import { Query } from "effect/ui";
 
 import { RunsSnapshot, type BatchId, type BatchRequest } from "@fleetfrog/protocol/domain/activity";
-import { Fleet } from "@fleetfrog/protocol/domain/fleet";
+import { Fleet, Machine } from "@fleetfrog/protocol/domain/fleet";
 import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 
 import {
@@ -286,6 +287,25 @@ export class LiveFleet extends Query.StreamService<LiveFleet>()("web/LiveFleet",
 }) {
   static readonly layer = this.toLayer(Effect.map(Hub, (hub) => () => hub.fleet));
 }
+
+export class MachineIcons extends Query.StreamService<MachineIcons>()("web/MachineIcons", {
+  args: {},
+  success: Schema.Array(Machine.mapFields(Struct.pick(["id", "customIcon", "info"]))),
+}) {
+  static readonly layer = this.toLayer(
+    Effect.map(
+      Hub,
+      (hub) => () =>
+        hub.fleet.pipe(
+          Stream.map(({ snapshot }) =>
+            (snapshot?.fleet.machines ?? []).map(Struct.pick(["id", "customIcon", "info"])),
+          ),
+          Stream.changes,
+        ),
+    ),
+  );
+}
+
 export class LiveRuns extends Query.StreamService<LiveRuns>()("web/LiveRuns", {
   args: {},
   success: RunsSnapshot,

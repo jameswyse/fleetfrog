@@ -4,6 +4,7 @@ import { AppRoute } from "#/app/routes.ts";
 import { agentNames } from "#/ui/agentNames.ts";
 import { dateAndTime } from "#/ui/dateFormats.ts";
 import { formatShortDuration } from "#/ui/formatDuration.ts";
+import { MachineLabel, type PicturedMachine } from "#/ui/machineIcons/MachineLabel.ts";
 import { plural } from "#/ui/plural.ts";
 
 import { providersOn } from "../otherProviders.ts";
@@ -13,6 +14,8 @@ import { clockTicks } from "./axisTicks.ts";
 import { BriefCost } from "./BriefCost.ts";
 import { lengthOf } from "./sessionGroups.ts";
 import { columns, lane, timeAxis } from "./timelineLanes.ts";
+
+import type { ListedSession } from "@fleetfrog/protocol/domain/history";
 
 import type { OpenedFrom } from "../../projects/openedFrom.ts";
 import type { SessionPlaces } from "../sessionsView.ts";
@@ -115,7 +118,27 @@ function laneCell<M>(
 
 const unknown = <M>(h: Html.H<M>) => h.span.class("text-ink-muted").children("Unknown");
 
-function ownRow<M>(h: Html.H<M>, group: DatedGroup, where: string) {
+interface Shown {
+  readonly places: SessionPlaces;
+  readonly icons: ReadonlyArray<PicturedMachine>;
+  readonly within: OpenedFrom;
+}
+
+function pictured<M>(h: Html.H<M>, { places, icons }: Shown, key: string, machine: string) {
+  return MachineLabel(h, {
+    key,
+    id: machine,
+    name: machineName(places, machine),
+    machines: icons,
+  });
+}
+
+function ownRow<M>(
+  h: Html.H<M>,
+  group: DatedGroup,
+  { tool, machine }: Pick<ListedSession, "tool" | "machine">,
+  options: Shown,
+) {
   const { working, worked } = group;
 
   return h.tr
@@ -129,7 +152,9 @@ function ownRow<M>(h: Html.H<M>, group: DatedGroup, where: string) {
         .children(
           h.span.class("block font-medium").children("This session"),
           " ",
-          h.span.class(whereLine).children(where),
+          h.span
+            .class(whereLine)
+            .children(agentNames[tool], " on ", pictured(h, options, "own", machine)),
         ),
       laneCell(h, group, working, "fill-ink-muted stroke-ink-muted"),
       h.td
@@ -150,7 +175,7 @@ function startedRow<M>(
   h: Html.H<M>,
   group: SessionGroup,
   { session: started, period: ran }: GroupedSession,
-  { places, within }: { readonly places: SessionPlaces; readonly within: OpenedFrom },
+  options: Shown,
 ) {
   const { session, tool, machine, kind, started: count, cost } = started;
   const title = sessionTitle(started);
@@ -172,7 +197,10 @@ function startedRow<M>(
             h.a
               .ref(sessionName.at(session))
               .attrs({
-                href: AppRoute.Session.href({ params, search: { ...within, view: "timeline" } }),
+                href: AppRoute.Session.href({
+                  params,
+                  search: { ...options.within, view: "timeline" },
+                }),
                 dir: "auto",
               })
               .class(
@@ -183,7 +211,10 @@ function startedRow<M>(
             count > 0 &&
               h.a
                 .attrs({
-                  href: AppRoute.Session.href({ params, search: { ...within, view: "sessions" } }),
+                  href: AppRoute.Session.href({
+                    params,
+                    search: { ...options.within, view: "sessions" },
+                  }),
                   "aria-label": `${startedCount(count)} started by ${title}`,
                 })
                 .class(
@@ -192,9 +223,12 @@ function startedRow<M>(
                 .children(startedCount(count)),
           ),
           " ",
-          h.span
-            .class(whereLine)
-            .children(providersOn(h, started, { provider, machine: machineName(places, machine) })),
+          h.span.class(whereLine).children(
+            providersOn(h, started, {
+              provider,
+              machine: pictured(h, options, session, machine),
+            }),
+          ),
         ),
       laneCell(h, group, periods, "fill-chart-2 stroke-chart-2"),
       h.td
@@ -217,15 +251,12 @@ export function startedTable<M>(
   {
     groups,
     limit,
-    where,
-    places,
-    within,
-  }: {
+    own,
+    ...options
+  }: Shown & {
     readonly groups: ReadonlyArray<SessionGroup>;
     readonly limit: number;
-    readonly where: string;
-    readonly places: SessionPlaces;
-    readonly within: OpenedFrom;
+    readonly own: Pick<ListedSession, "tool" | "machine">;
   },
 ) {
   let room = limit;
@@ -273,8 +304,8 @@ export function startedTable<M>(
             .class("block border-line not-last:border-b")
             .children(
               groupHeading(h, group),
-              group.kind === "dated" && ownRow(h, group, where),
-              shown.map((row) => startedRow(h, group, row, { places, within })),
+              group.kind === "dated" && ownRow(h, group, own, options),
+              shown.map((row) => startedRow(h, group, row, options)),
             )
         );
       }),

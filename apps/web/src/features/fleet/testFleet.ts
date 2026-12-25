@@ -26,7 +26,7 @@ import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
 import type { RepositoryFleet, RepositoryMachine } from "../repositories/repositoryFleet.ts";
 
-const at = DateTime.makeUnsafe("2026-09-01T00:00:00Z");
+export const at = DateTime.makeUnsafe("2026-09-01T00:00:00Z");
 
 export const machine: RepositoryMachine = {
   id: MachineId.make("aaaaaaaa-0000-4000-8000-000000000000"),

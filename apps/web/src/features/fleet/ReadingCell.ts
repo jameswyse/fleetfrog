@@ -39,6 +39,8 @@ export function ReadingCell<M>(
     keepsAmount = false,
     warning = null,
     stopped = false,
+    past = false,
+    title,
     spoken = null,
   }: {
     readonly reading: ReadingMetric;
@@ -50,14 +52,17 @@ export function ReadingCell<M>(
     readonly keepsAmount?: boolean;
     readonly warning?: string | null;
     readonly stopped?: boolean;
+    readonly past?: boolean;
+    readonly title?: string;
     readonly spoken?: string | null;
   },
 ) {
   const hidden = spoken === null ? undefined : "true";
-  const tone = problem ? "text-danger" : stopped ? "text-ink-muted" : "";
+  const tone = problem ? "text-danger" : stopped || past ? "text-ink-muted" : "";
 
   return h.span
     .key(reading)
+    .attr("title", title)
     .class(
       overviewCell +
         "col-span-2 @max-machines:self-start " +
@@ -95,7 +100,11 @@ export function ReadingCell<M>(
                 ),
         ),
       share !== null &&
-        Gauge(h, { share, problem, ...(stopped && { fill: "fill-ink-muted opacity-50" }) }),
+        Gauge(h, {
+          share,
+          problem,
+          ...((stopped || past) && { fill: "fill-ink-muted opacity-50" }),
+        }),
       amount !== null &&
         (keepsAmount || !compact) &&
         h.span

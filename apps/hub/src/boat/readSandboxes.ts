@@ -1,39 +1,45 @@
-import { DateTime, Duration, Effect, Order } from "effect";
+import { DateTime, Duration, Effect, Equal, Order } from "effect";
 
 import { giveUpAfter20Seconds } from "../connections/callService.ts";
-import { listSandboxes, readMetrics, readUsage, type ListedSandbox } from "./boatApi.ts";
+import {
+  listSandboxes,
+  readMetrics,
+  readUsage,
+  type ListedSandbox,
+  type Sample,
+  type Usage,
+} from "./boatApi.ts";
 
-import type { AwakeSandbox, EndedSandbox, SandboxReading } from "@fleetfrog/protocol/domain/boat";
+import type {
+  AwakeSandbox,
+  EndedSandbox,
+  SandboxLifetime,
+  SandboxReading,
+} from "@fleetfrog/protocol/domain/boat";
 
 const defaultSizeDollarsPerHour = 0.036;
 const askedAtOnce = 50;
 const endedStayFor = Duration.hours(24);
 
-const spent = ({
-  seconds,
-  dollars,
-  billingMultiplier,
-}: ListedSandbox["cost"] & Pick<ListedSandbox, "billingMultiplier">) => ({
-  ranSecondsThisMonth: seconds / billingMultiplier,
-  dollarsThisMonth: dollars,
-});
+type LastDisks = ReadonlyMap<string, EndedSandbox["disk"]>;
 
-const describe = ({
-  id,
-  name,
-  vcpu,
-  memoryGB,
-  billingMultiplier,
-  createdByApiKey,
-  cost,
-}: ListedSandbox) => ({
+const describe = (
+  { id, name, vcpu, memoryGB, createdByApiKey, cost }: ListedSandbox,
+  lastDisks: LastDisks,
+) => ({
   id,
   name,
   vcpus: vcpu,
   memoryBytes: memoryGB * 1024 ** 3,
   startedWith: createdByApiKey?.name ?? null,
-  ...spent({ ...cost, billingMultiplier }),
+  dollarsThisMonth: cost.dollars,
+  disk: lastDisks.get(id) ?? null,
 });
+
+const diskIn = ({ diskPct, diskTotalGB }: Sample) =>
+  diskPct === undefined || diskTotalGB === undefined
+    ? null
+    : { share: diskPct / 100, totalBytes: diskTotalGB * 1000 ** 3 };
 
 const readLoad = Effect.fnUntraced(function* (key: string, id: string, awakeSince: DateTime.Utc) {
   const current = (yield* readMetrics(key, id))?.current ?? null;
@@ -42,31 +48,58 @@ const readLoad = Effect.fnUntraced(function* (key: string, id: string, awakeSinc
     return null;
   }
 
-  const { cpuPct, memPct, diskPct, diskTotalGB } = current;
-
   return {
-    cpuShare: cpuPct / 100,
-    memoryShare: memPct / 100,
-    disk:
-      diskPct === undefined || diskTotalGB === undefined
-        ? null
-        : { share: diskPct / 100, totalBytes: diskTotalGB * 1000 ** 3 },
+    usage: { cpuShare: current.cpuPct / 100, memoryShare: current.memPct / 100 },
+    disk: diskIn(current),
   };
 });
 
-const readAwake = Effect.fnUntraced(function* (key: string, listed: ReadonlyArray<ListedSandbox>) {
+const lifetimeOf = (
+  { seconds, billingMultiplier, peakCpu, peakMemoryBytes }: Usage,
+  memoryBytes: number,
+): SandboxLifetime => ({
+  ranSeconds: seconds / billingMultiplier,
+  peakCpuShare: peakCpu === null ? null : peakCpu / 100,
+  peakMemoryShare: peakMemoryBytes === null ? null : peakMemoryBytes / memoryBytes,
+});
+
+const readEnding = Effect.fnUntraced(function* (key: string, sandbox: EndedSandbox) {
+  const [usage, metrics] = yield* Effect.all(
+    [readUsage(key, sandbox.id, "created"), readMetrics(key, sandbox.id)],
+    { concurrency: "unbounded" },
+  );
+
+  const lastSample = metrics?.current ?? null;
+
+  return {
+    ...sandbox,
+    lifetime: usage && lifetimeOf(usage, sandbox.memoryBytes),
+    disk: (lastSample && diskIn(lastSample)) ?? sandbox.disk,
+  } satisfies EndedSandbox;
+});
+
+const readAwake = Effect.fnUntraced(function* (
+  key: string,
+  listed: ReadonlyArray<ListedSandbox>,
+  lastDisks: LastDisks,
+) {
   const awake = yield* Effect.forEach(
     listed.flatMap(({ awakeSince, ...sandbox }) =>
       awakeSince === null ? [] : [{ ...sandbox, awakeSince }],
     ),
     ({ awakeSince, ...sandbox }) =>
-      Effect.map(readLoad(key, sandbox.id, awakeSince), (usage): AwakeSandbox => ({
-        ...describe({ ...sandbox, awakeSince }),
-        awakeSince,
-        stopsAt: sandbox.archiveAfter,
-        dollarsPerHour: sandbox.billingMultiplier * defaultSizeDollarsPerHour,
-        usage,
-      })),
+      Effect.map(readLoad(key, sandbox.id, awakeSince), (load): AwakeSandbox => {
+        const described = describe({ ...sandbox, awakeSince }, lastDisks);
+
+        return {
+          ...described,
+          awakeSince,
+          stopsAt: sandbox.archiveAfter,
+          dollarsPerHour: sandbox.billingMultiplier * defaultSizeDollarsPerHour,
+          usage: load?.usage ?? null,
+          disk: load?.disk ?? described.disk,
+        };
+      }),
     { concurrency: askedAtOnce },
   );
 
@@ -88,12 +121,14 @@ const readEnded = Effect.fnUntraced(function* (
     awake,
     stopped,
     earlier,
+    lastDisks,
   }: {
     readonly readAt: DateTime.Utc;
     readonly monthStart: DateTime.Utc;
     readonly awake: ReadonlyArray<AwakeSandbox>;
     readonly stopped: ReadonlyArray<ListedSandbox>;
     readonly earlier: SandboxReading | null;
+    readonly lastDisks: LastDisks;
   },
 ) {
   const ended = new Map<string, EndedSandbox>();
@@ -103,9 +138,15 @@ const readEnded = Effect.fnUntraced(function* (
     ended.set(sandbox.id, sandbox);
   }
 
-  for (const sandbox of stopped) {
-    if (sandbox.stoppedAt !== null) {
-      ended.set(sandbox.id, { ...describe(sandbox), endedAt: sandbox.stoppedAt });
+  for (const { stoppedAt, ...sandbox } of stopped) {
+    if (stoppedAt !== null) {
+      const known = ended.get(sandbox.id);
+
+      ended.set(sandbox.id, {
+        ...describe({ ...sandbox, stoppedAt }, lastDisks),
+        endedAt: stoppedAt,
+        lifetime: known && Equal.equals(known.endedAt, stoppedAt) ? known.lifetime : null,
+      });
     }
   }
 
@@ -123,8 +164,9 @@ const readEnded = Effect.fnUntraced(function* (
 
         ended.set(sandbox.id, {
           ...sandbox,
-          ...(usage !== null && spent(usage)),
+          dollarsThisMonth: usage?.dollars ?? sandbox.dollarsThisMonth,
           endedAt: usage?.deletedAt ?? earlier.readAt,
+          lifetime: null,
         });
       }),
       { concurrency: askedAtOnce, discard: true },
@@ -133,9 +175,15 @@ const readEnded = Effect.fnUntraced(function* (
 
   const oldest = DateTime.subtractDuration(readAt, endedStayFor);
 
-  return [...ended.values()]
+  const recent = [...ended.values()]
     .filter(({ endedAt }) => DateTime.isGreaterThan(endedAt, oldest))
     .toSorted(latestEndFirst);
+
+  return yield* Effect.forEach(
+    recent,
+    (sandbox) => (sandbox.lifetime === null ? readEnding(key, sandbox) : Effect.succeed(sandbox)),
+    { concurrency: askedAtOnce },
+  );
 });
 
 export const checkBoatKey = Effect.fn("Boat.checkKey")(
@@ -148,9 +196,22 @@ export const readSandboxes = Effect.fn("Boat.readSandboxes")(function* (
   earlier: SandboxReading | null,
 ) {
   const { readAt, notStopped, stopped, costs } = yield* listSandboxes(key);
-  const awake = yield* readAwake(key, notStopped);
+
+  const lastDisks: LastDisks = new Map(
+    [...(earlier?.awake ?? []), ...(earlier?.ended ?? [])].map(({ id, disk }) => [id, disk]),
+  );
+
+  const awake = yield* readAwake(key, notStopped, lastDisks);
   const monthStart = costs.since;
-  const ended = yield* readEnded(key, { readAt, monthStart, awake, stopped, earlier });
+
+  const ended = yield* readEnded(key, {
+    readAt,
+    monthStart,
+    awake,
+    stopped,
+    earlier,
+    lastDisks,
+  });
 
   return {
     readAt,

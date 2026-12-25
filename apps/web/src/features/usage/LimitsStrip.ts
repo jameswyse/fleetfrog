@@ -337,7 +337,7 @@ export const LimitsStrip = Html.component({
                   h.div
                     .class("flex min-w-0 items-start gap-2.5")
                     .children(
-                      AgentIcon(h, tool, "mt-0.5"),
+                      AgentIcon(h, tool, "mt-0.5 size-4"),
                       h.div
                         .class("min-w-0")
                         .children(

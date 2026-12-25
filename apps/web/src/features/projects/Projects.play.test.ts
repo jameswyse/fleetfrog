@@ -8,7 +8,7 @@ import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
-import { Hub, LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
+import { Hub, LiveFleet, LiveRuns, MachineIcons } from "#/rpc/Hub.ts";
 import { OwnerClient, makeOwnerClient, type OwnerConnection } from "#/rpc/OwnerClient.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { Conflict, Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
@@ -95,6 +95,7 @@ function openPage(services: Layer.Layer<OwnerClient>, route: ProjectsRoute = pro
         preferences.layer,
         FileUpload.layer,
         LiveFleet.toLayer(() => Stream.never),
+        MachineIcons.toLayer(() => Stream.never),
         LiveRuns.toLayer(() => Stream.never),
         CurrentSession.toLayer(() => Stream.never),
         CurrentLayout.toLayer(() => Stream.never),
