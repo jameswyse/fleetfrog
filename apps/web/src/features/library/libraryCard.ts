@@ -13,6 +13,7 @@ import {
   latestResults,
   showsFileCount,
   missingNote,
+  pinnedMark,
   resultNote,
   versionLabel,
 } from "./libraryLabels.ts";
@@ -84,7 +85,7 @@ export function libraryCard<M>(
             .class(
               "line-clamp-2 text-[0.9375rem] leading-snug font-semibold group-hover:text-accent-text",
             )
-            .children(foundTitle(h, item, typed)),
+            .children(item.pinned && pinnedMark(h), foundTitle(h, item, typed)),
           h.span
             .attr("id", detailsId)
             .class("block space-y-1 text-[0.8125rem]")
