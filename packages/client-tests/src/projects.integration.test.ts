@@ -212,7 +212,7 @@ test(
 
       const lookup = mcp.callTool({
         tool: locate,
-        arguments: { machineId, path },
+        arguments: { machine: machineId, path },
       });
 
       assert.match((yield* lookup).structuredContent, {
@@ -701,7 +701,7 @@ test(
           [
             cliPath,
             "rename",
-            "--project-id",
+            "--project",
             crypto.randomUUID(),
             "--name",
             "Orchard",
@@ -754,7 +754,7 @@ test(
       const created = yield* spawner.string(
         ChildProcess.make(
           process.execPath,
-          [cliPath, "create", "--project-id", projectId, "--name", "Orchard"],
+          [cliPath, "create", "--project", projectId, "--name", "Orchard"],
           { env },
         ),
       );
@@ -762,7 +762,7 @@ test(
       assert.match(JSON.parse(created), { revision: 1 });
 
       const project = yield* spawner.string(
-        ChildProcess.make(process.execPath, [cliPath, "read", "--project-id", projectId], { env }),
+        ChildProcess.make(process.execPath, [cliPath, "read", "--project", projectId], { env }),
       );
 
       assert.match(JSON.parse(project), { projectId, name: "Orchard", references: [] });
@@ -782,7 +782,7 @@ test(
           [
             cliPath,
             "add-reference",
-            "--project-id",
+            "--project",
             projectId,
             "--link-id",
             linkId,

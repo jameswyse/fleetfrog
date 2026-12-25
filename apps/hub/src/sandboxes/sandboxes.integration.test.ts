@@ -3,17 +3,18 @@ import { FetchHttpClient } from "effect/http";
 import { assert, test } from "ubqtest";
 
 import { MachineGroup, MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
+import { sandboxProviderNames } from "@fleetfrog/protocol/domain/sandbox";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
 
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { installationWithMachine } from "../client/testInstallation.ts";
 import { testBoat } from "./boat/testBoat.ts";
 import { testExeDev } from "./exeDev/testExeDev.ts";
+import { testFly } from "./fly/testFly.ts";
 import { fetchFrom } from "./testSandboxReadings.ts";
 
 const key = "boat_seed";
 const connection = { provider: "boat", key } as const;
-const token = "exe1.seed";
 
 const boat = () =>
   testBoat(key, [{ name: "greenhouse", awakeSince: "2026-12-05T08:00:00Z", dollars: 1.5 }]);
@@ -148,77 +149,93 @@ test(
   }),
 );
 
-test(
-  "exe.dev connects beside Boat and disconnects alone, and nobody gets its token or VMs' private links",
-  liveEffect(() => {
-    const exeDev = testExeDev(token, [
+const besideBoat = [
+  {
+    provider: "exeDev",
+    service: testExeDev("exe1.seed", [
       { name: "trellis", samples: [{ timestamp: "2026-12-05T09:30:00Z" }] },
-    ]);
+    ]),
+    wrongKey: "exe1.weed",
+    recorded: ["ExeDevConnected", "ExeDevDisconnected"],
+    secrets: ["exe1.", "share-secret", "gardener@example.com"],
+  },
+  {
+    provider: "fly",
+    service: testFly("fm2_seed", [{ name: "trellis" }]),
+    wrongKey: "fm2_weed",
+    recorded: ["FlyConnected", "FlyDisconnected"],
+    secrets: ["fm2_", "orchard-secret", "sprites.app"],
+  },
+] as const;
 
-    return Effect.gen(function* () {
-      const { admin, user, dashboard, sql } = yield* setUp;
-      yield* dashboard.ConnectSandboxes(connection, admin);
-      yield* dashboard.ConnectSandboxes({ provider: "exeDev", key: token }, admin);
-      yield* Effect.forkScoped(Stream.runDrain(dashboard.StayPresent(undefined, admin)));
+for (const { provider, service, wrongKey, recorded, secrets } of besideBoat) {
+  test(
+    `${sandboxProviderNames[provider]} connects beside Boat and disconnects alone, and nobody gets its token or private details`,
+    liveEffect(() =>
+      Effect.gen(function* () {
+        const { admin, user, dashboard, sql } = yield* setUp;
+        yield* dashboard.ConnectSandboxes(connection, admin);
+        yield* dashboard.ConnectSandboxes({ provider, key: service.key }, admin);
+        yield* Effect.forkScoped(Stream.runDrain(dashboard.StayPresent(undefined, admin)));
 
-      const status = yield* dashboard.WatchSandboxes(undefined, admin).pipe(
-        Stream.filter(
-          ({ connected }) =>
-            connected.length === 2 && connected.every(({ reading }) => reading !== null),
+        const status = yield* dashboard.WatchSandboxes(undefined, admin).pipe(
+          Stream.filter(
+            ({ connected }) =>
+              connected.length === 2 && connected.every(({ reading }) => reading !== null),
+          ),
+          Stream.runHead,
+          Effect.map(Option.getOrThrow),
+        );
+
+        assert.deepEqual(
+          status.connected.map((from) => [
+            from.provider,
+            from.reading?.awake.map(({ name }) => name),
+          ]),
+          [
+            ["boat", ["greenhouse"]],
+            [provider, ["trellis"]],
+          ],
+        );
+
+        const refused = yield* Effect.flip(
+          dashboard.ConnectSandboxes({ provider, key: wrongKey }, admin),
+        );
+
+        assert.equal(refused._tag, "SandboxKeyRejected");
+
+        const forbidden = yield* Effect.flip(dashboard.DisconnectSandboxes({ provider }, user));
+
+        assert.equal(forbidden._tag, "Forbidden");
+
+        yield* dashboard.DisconnectSandboxes({ provider }, admin);
+
+        const left = yield* dashboard
+          .WatchSandboxes(undefined, admin)
+          .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
+
+        assert.deepEqual(
+          left.connected.map((from) => from.provider),
+          ["boat"],
+        );
+
+        const entries = yield* recordedEntries(sql, ["Settings"]);
+        assert.deepEqual(
+          entries.map(({ event }) => event._tag),
+          ["BoatConnected", ...recorded],
+        );
+
+        const shown = JSON.stringify([status, String(refused), entries]);
+
+        for (const secret of secrets) {
+          assert.notContains(shown, secret);
+        }
+      }).pipe(
+        Effect.provideService(
+          FetchHttpClient.Fetch,
+          fetchFrom({ boat: { key, fetch: boat().fetch }, [provider]: service }),
         ),
-        Stream.runHead,
-        Effect.map(Option.getOrThrow),
-      );
-
-      assert.deepEqual(
-        status.connected.map(({ provider, reading }) => [
-          provider,
-          reading?.awake.map(({ name }) => name),
-        ]),
-        [
-          ["boat", ["greenhouse"]],
-          ["exeDev", ["trellis"]],
-        ],
-      );
-
-      const refused = yield* Effect.flip(
-        dashboard.ConnectSandboxes({ provider: "exeDev", key: "exe1.weed" }, admin),
-      );
-
-      assert.equal(refused._tag, "SandboxKeyRejected");
-
-      const forbidden = yield* Effect.flip(
-        dashboard.DisconnectSandboxes({ provider: "exeDev" }, user),
-      );
-
-      assert.equal(forbidden._tag, "Forbidden");
-
-      yield* dashboard.DisconnectSandboxes({ provider: "exeDev" }, admin);
-
-      const left = yield* dashboard
-        .WatchSandboxes(undefined, admin)
-        .pipe(Stream.runHead, Effect.map(Option.getOrThrow));
-
-      assert.deepEqual(
-        left.connected.map(({ provider }) => provider),
-        ["boat"],
-      );
-
-      const entries = yield* recordedEntries(sql, ["Settings"]);
-      assert.deepEqual(
-        entries.map(({ event }) => event._tag),
-        ["BoatConnected", "ExeDevConnected", "ExeDevDisconnected"],
-      );
-
-      const shown = JSON.stringify([status, String(refused), entries]);
-      assert(!shown.includes("exe1."));
-      assert(!shown.includes("share-secret"));
-      assert(!shown.includes("gardener@example.com"));
-    }).pipe(
-      Effect.provideService(
-        FetchHttpClient.Fetch,
-        fetchFrom({ boat: { key, fetch: boat().fetch }, exeDev }),
       ),
-    );
-  }),
-);
+    ),
+  );
+}
