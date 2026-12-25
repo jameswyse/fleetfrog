@@ -62,6 +62,7 @@ test(
         projects: upgradedProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
+        openLibraryProjects: [],
         usage: defaultUsageView,
         libraryScripts: false,
       };

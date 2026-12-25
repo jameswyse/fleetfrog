@@ -1,7 +1,7 @@
 import { Effect, Schema, Struct } from "effect";
 
 import { LibrarySort } from "../library/libraryItem.ts";
-import { SessionOrder } from "./history.ts";
+import { ProjectId, SessionOrder } from "./history.ts";
 
 export const ColorScheme = Schema.Literals(["system", "light", "dark"]);
 export type ColorScheme = typeof ColorScheme.Type;
@@ -95,9 +95,16 @@ export const defaultSessionsView: SessionsView = {
 export const libraryColumns = ["project", "version", "machine", "files", "size", "saved"] as const;
 export type LibraryColumn = (typeof libraryColumns)[number];
 
+export const LibrarySectioning = Schema.Literals(["folder", "date", "none"]);
+export type LibrarySectioning = typeof LibrarySectioning.Type;
+
 export const LibraryView = Schema.Struct({
   layout: Schema.Literals(["list", "grid"]),
   sort: LibrarySort,
+  sections: LibrarySectioning.pipe(
+    Schema.withDecodingDefaultKey(Effect.succeed("folder" as const)),
+  ),
+  sidebar: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
   compact: Schema.Boolean,
   hiddenColumns: Schema.Array(Schema.Literals(libraryColumns)),
 });
@@ -106,9 +113,15 @@ export type LibraryView = typeof LibraryView.Type;
 export const defaultLibraryView: LibraryView = {
   layout: "grid",
   sort: { by: "saved", descending: true },
+  sections: "folder",
+  sidebar: false,
   compact: true,
   hiddenColumns: ["size"],
 };
+
+export const OpenLibraryProjects = Schema.Array(Schema.NullOr(ProjectId)).check(
+  Schema.isMaxLength(2000),
+);
 
 export const usageColumns = [
   "input",
@@ -133,6 +146,7 @@ const preferences = {
   projects: ProjectsView,
   sessions: SessionsView,
   library: LibraryView,
+  openLibraryProjects: OpenLibraryProjects,
   usage: UsageView,
   libraryScripts: Schema.Boolean,
 };
@@ -141,6 +155,7 @@ export const Preferences = Schema.Struct({
   ...preferences,
   sessions: SessionsView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultSessionsView))),
   library: LibraryView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultLibraryView))),
+  openLibraryProjects: OpenLibraryProjects.pipe(Schema.withDecodingDefaultKey(Effect.succeed([]))),
   usage: UsageView.pipe(Schema.withDecodingDefaultKey(Effect.succeed(defaultUsageView))),
   libraryScripts: Schema.Boolean.pipe(Schema.withDecodingDefaultKey(Effect.succeed(false))),
 });
@@ -158,6 +173,7 @@ export const defaultPreferences: Preferences = {
   projects: defaultProjectsView,
   sessions: defaultSessionsView,
   library: defaultLibraryView,
+  openLibraryProjects: [],
   usage: defaultUsageView,
   libraryScripts: false,
 };
