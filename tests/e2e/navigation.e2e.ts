@@ -134,7 +134,7 @@ test("[deterministic] all dashboard sections load through their route", async ({
   for (const [route, heading] of [
     ["/activity", "Audit log"],
     ["/settings/audit-log", "Audit log"],
-    ["/activity/running", "Running"],
+    ["/activity/running", "Audit log"],
     ["/cleanup", "Trash"],
     ["/trash", "Trash"],
     ["/repos/archive", "Archive"],

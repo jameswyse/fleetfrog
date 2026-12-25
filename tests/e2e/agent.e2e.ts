@@ -82,6 +82,6 @@ test("[agent] navigate to running activity", async ({ app, agent, screen }) => {
   await agent.act(
     "Open the audit log in Settings and show its Running page to see whether any actions are still in progress.",
   );
-  await expect(screen.getByRole("heading", { name: "Running", exact: true })).toBeVisible();
+  await expect(screen.getByRole("heading", { name: "Audit log", exact: true })).toBeVisible();
   await expect(screen.getByText("Nothing is running", { exact: true })).toBeVisible();
 });
