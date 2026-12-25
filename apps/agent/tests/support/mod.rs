@@ -96,6 +96,7 @@ pub struct State {
     pub bytes_received: usize,
     pub configuration: Value,
     pub t3_reports: Vec<Value>,
+    pub usage_reports: Vec<Value>,
     pub t3_threads: VecDeque<&'static str>,
 }
 
@@ -293,6 +294,10 @@ impl State {
                     Some(thread) => json!({"_tag": "Read", "thread": thread}),
                     None => json!({"_tag": "Wait", "seconds": 600}),
                 })
+            }
+            "ReportUsage" => {
+                self.usage_reports.push(payload.clone());
+                Answer::Reply(Value::Null)
             }
             _ => Answer::Reply(Value::Null),
         }

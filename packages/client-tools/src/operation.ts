@@ -1,4 +1,4 @@
-import { DateTime, Effect, Schema } from "effect";
+import { DateTime, Effect, Predicate, Schema } from "effect";
 
 import { Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { addDays, calendarDay } from "@fleetfrog/protocol/domain/calendarDay";
@@ -52,6 +52,31 @@ export const chosenDays = Effect.fnUntraced(function* ({
 });
 
 export const machineFilter = Schema.optionalKey(MachineId.check(Schema.isLowercased()));
+
+export const inProject = <Id, Fields extends { readonly projectId: Id }>({
+  projectId: project,
+  ...fields
+}: Fields & { readonly projectId: Id }) => ({ project, ...fields });
+
+export const earlierNames = { project: "projectId", machine: "machineId" } as const;
+
+const currentNames = new Map<string, string>(
+  Object.entries(earlierNames).map(([name, earlier]) => [earlier, name]),
+);
+
+function withCurrentNames(args: unknown, fields: Schema.Struct.Fields) {
+  if (!Predicate.isObject(args)) {
+    return args;
+  }
+
+  return Object.fromEntries(
+    Object.entries(args).map(([key, value]) => {
+      const name = currentNames.get(key);
+
+      return [name !== undefined && name in fields && !(name in args) ? name : key, value];
+    }),
+  );
+}
 
 export interface Connection {
   readonly client: Client;
@@ -146,7 +171,7 @@ export const readNames = (client: Client, chosen?: string | null) =>
     }),
   );
 
-type NewId = "projectId" | "commandId" | "linkId" | "save";
+type NewId = "project" | "commandId" | "linkId" | "save";
 
 type Impact = "read" | "additive" | "destructive";
 
@@ -171,7 +196,7 @@ export function answeringOperation<const Name extends string, A>(
     const input = yield* Schema.decodeUnknownEffect(schema, {
       errors: "all",
       onExcessProperty: "error",
-    })(args).pipe(Effect.mapError(invalidArguments));
+    })(withCurrentNames(args, schema.fields)).pipe(Effect.mapError(invalidArguments));
 
     const { client, origin } = yield* connection;
 

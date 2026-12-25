@@ -1,4 +1,4 @@
-import { Deferred, Effect, Fiber, Stream, SubscriptionRef } from "effect";
+import { Deferred, Effect, Fiber, Option, Stream, SubscriptionRef } from "effect";
 import { TestClock } from "effect/testing";
 import { assert, test } from "ubqtest";
 
@@ -158,6 +158,38 @@ test(
       }
 
       assert.deepEqual(free, [150, 100]);
+    }).pipe(Effect.provide(LiveUsage.layer)),
+  ),
+);
+
+test(
+  "a reading too fast to be real still reaches a page as a number",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const live = yield* LiveUsage;
+
+      const page = yield* live.watch.pipe(
+        Stream.filter(({ changed }) => changed.length > 0),
+        Stream.runHead,
+        Effect.forkChild,
+      );
+
+      yield* TestClock.adjust("1 second");
+
+      yield* live.record({
+        machineId: orchard,
+        usage: {
+          ...usage(0.5),
+          networkSpeed: { receivedBytesPerSecond: Number.MAX_VALUE, sentBytesPerSecond: 1234 },
+        },
+      });
+
+      yield* TestClock.adjust("1 second");
+      const readings = Option.getOrThrow(yield* Fiber.join(page));
+      const speed = readings.changed[0]?.usage.networkSpeed;
+
+      assert(speed && Number.isFinite(speed.receivedBytesPerSecond));
+      assert.equal(speed.sentBytesPerSecond, 1230);
     }).pipe(Effect.provide(LiveUsage.layer)),
   ),
 );

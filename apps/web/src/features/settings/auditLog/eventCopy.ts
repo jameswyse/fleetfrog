@@ -44,9 +44,14 @@ const backupFields = {
   folder: "folder",
   accessKeyId: "access key ID",
   secretAccessKey: "secret access key",
+  every: "frequency",
   hour: "time",
   timeZone: "time zone",
-  keep: "number to keep",
+  keep: "latest number to keep",
+  keepDaily: "daily number to keep",
+  keepWeekly: "weekly number to keep",
+  keepMonthly: "monthly number to keep",
+  keepYearly: "yearly number to keep",
 } satisfies Record<BackupField, string>;
 
 const signInMethods = {
@@ -224,6 +229,10 @@ export function describeEvent({ event, detail }: Pick<EventEntry, "event" | "det
     BoatDisconnected: () => "Disconnected Boat",
     ExeDevConnected: () => "Connected exe.dev",
     ExeDevDisconnected: () => "Disconnected exe.dev",
+    FlyConnected: () => "Connected Fly.io",
+    FlyDisconnected: () => "Disconnected Fly.io",
+    TailscaleConnected: () => "Connected Tailscale",
+    TailscaleDisconnected: () => "Disconnected Tailscale",
     AccountCreated: ({ name: person, role, roleFrom }) =>
       role === "admin" && roleFrom === "ProviderGroup"
         ? `Added ${person} as ${roles.admin} ${groupMembership.admin}`

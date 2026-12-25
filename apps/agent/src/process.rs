@@ -160,6 +160,7 @@ fn tool_command(tool: &str, cwd: &str) -> Command {
         .env("GIT_TERMINAL_PROMPT", "0")
         .env("GIT_ALLOW_PROTOCOL", GIT_PROTOCOLS)
         .env("LC_ALL", "C")
+        .env("TAILSCALE_BE_CLI", "1")
         .stdin(Stdio::null())
         .kill_on_drop(true);
 

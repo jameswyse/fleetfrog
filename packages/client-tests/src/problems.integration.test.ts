@@ -38,7 +38,7 @@ test(
               [
                 cliPath,
                 "report-problem",
-                "--project-id",
+                "--project",
                 projectId,
                 "--title",
                 title,

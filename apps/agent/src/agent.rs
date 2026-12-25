@@ -31,6 +31,7 @@ use crate::protocol::{
 use crate::scanner::Scanner;
 use crate::store::default_trash_directory;
 use crate::t3_code;
+use crate::tailscale::NodeReader;
 use crate::update;
 
 /// Sent every `heartbeatSeconds`. The hub ends a connection that goes quiet.
@@ -588,11 +589,13 @@ async fn run_session(
     let usage = {
         let client = client.clone();
         let reader = usage_reader.clone();
+        let mut tailscale = NodeReader::default();
 
         tokio::spawn(async move {
             loop {
                 if let Err(error) = client
                     .call(AgentRequest::ReportUsage {
+                        tailscale_node: tailscale.read().await,
                         usage: reader.read().await,
                     })
                     .await
