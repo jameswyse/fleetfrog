@@ -74,6 +74,17 @@ const decodeRead = Schema.decodeEffect(
   ),
 );
 
+const decodeListed = Schema.decodeEffect(
+  Schema.fromJsonString(
+    Schema.Struct({
+      link: Schema.String,
+      fileCount: Schema.Int,
+      files: Schema.Array(Schema.Unknown),
+      content: Schema.optionalKey(Schema.Struct({ text: Schema.String })),
+    }),
+  ),
+);
+
 const Address = Schema.Struct({ path: Schema.String, address: Schema.String });
 
 const decodeUploads = Schema.decodeUnknownEffect(
@@ -356,6 +367,41 @@ test(
       const lost = yield* read;
       assert.equal(lost.reason, "LibraryFileMissing");
       assert.equal(lost.files.length, 2);
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "reading a large folder lists its first files, and all of them when only its details are asked for",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { cli, refusal, fs, folder } = yield* clients;
+      const gallery = path.join(folder, "gallery");
+      yield* fs.makeDirectory(gallery);
+
+      yield* Effect.forEach(
+        Array.from({ length: 21 }, (_, index) => `${index}.md`),
+        (name) => fs.writeFileString(path.join(gallery, name), "Pears."),
+      );
+
+      const saved = yield* cli("library-save", gallery, "--title", "Orchard notes");
+      const { item } = (yield* decodeSaved(saved)).receipt;
+      const read = yield* decodeListed(yield* cli("library-read", "--item", item));
+      assert.match(read, { fileCount: 21, content: { text: "Pears." } });
+      assert.equal(read.files.length, 20);
+
+      const details = yield* cli("library-read", "--item", item, "--only", "details").pipe(
+        Effect.flatMap(decodeListed),
+      );
+
+      assert.equal(details.files.length, 21);
+      assert.equal(details.content, undefined);
+      assert(details.link.endsWith(`/library/${item}`));
+
+      assert.contains(
+        yield* refusal("library-read", "--item", item, "--only", "details", "--path", "0.md"),
+        "path or only, not both",
+      );
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

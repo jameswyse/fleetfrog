@@ -76,7 +76,7 @@ testOwner(
     await screen.getByRole("button", { name: /^manual\.pdf/ }).click();
     await expect(screen.getByRole("region", { name: "Page 1 of 1" })).toContainText("Pump manual");
 
-    await button(screen, "Delete item").click();
+    await button(screen, "Move item to the trash").click();
     await link(screen, "trash").click();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();

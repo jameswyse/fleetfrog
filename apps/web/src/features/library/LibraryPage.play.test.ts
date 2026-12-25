@@ -1423,13 +1423,13 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(latest(1));
-      yield* play.click(button("Delete item"));
+      yield* play.click(button("Move item to the trash"));
       yield* TestHost.settle;
-      const confirming = inDialog("Delete item?");
+      const confirming = inDialog("Move item to the trash?");
       yield* play.expect(Locator.text("Fits the connector").pipe(confirming)).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
 
-      yield* play.click(button("Delete item").pipe(confirming));
+      yield* play.click(button("Move item to the trash").pipe(confirming));
       yield* TestHost.settle;
       yield* play.expect(button("Restore")).toExist();
       assert.deepEqual(yield* Ref.get(hub.trashed), [{ item: itemId(1), version: null }]);
@@ -1445,7 +1445,7 @@ test(
         AppRoute.LibraryVersion({ params: { item: itemId(1), version: 3 } }),
       );
 
-      yield* play.click(button("Delete version 3"));
+      yield* play.click(button("Move version 3 to the trash"));
       yield* TestHost.settle;
       assert.equal(address(), `/library/${itemId(1)}`);
       yield* play.expect(link("Download")).toExist();
@@ -1469,7 +1469,7 @@ test(
 
       yield* Ref.set(hub.archives, [archivedByAgent(itemId(1), { reason: "The lid changed." })]);
 
-      yield* play.click(button("Delete version 3"));
+      yield* play.click(button("Move version 3 to the trash"));
       yield* TestHost.settle;
       yield* play.expect(button("Undo")).toExist();
       yield* play.expect(Locator.text("The lid changed.")).toExist();
@@ -1494,7 +1494,7 @@ test(
       yield* play.click(button("Restore"));
       yield* TestHost.settle;
       assert.deepEqual(yield* Ref.get(hub.trashed), []);
-      yield* play.expect(button("Delete version 3")).toExist();
+      yield* play.expect(button("Move version 3 to the trash")).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
