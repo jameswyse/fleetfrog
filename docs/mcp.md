@@ -71,6 +71,8 @@ Ask in your own words, such as:
 - "Fix the top three problems in this project."
 - "Save that report to the Library and show it to me."
 - "Which commands fail most, and is it getting better?"
+- "Why did that prompt take so long?"
+- "Which sessions cost the most, and how much of it was subagents?"
 - "Which machine has the most free disk space?"
 - "Which repos have changes I haven't committed?"
 
