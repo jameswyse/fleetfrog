@@ -571,10 +571,10 @@ export const StartedTotals = Schema.Array(
     title,
     tool: HistoryTool,
     machine: Schema.String,
+    startedBy: Schema.NullOr(SessionId),
     startedAt: common.at,
     activeAt: common.at,
-    started: Count,
-    startedTools: Schema.Array(HistoryTool),
+    working: Schema.NullOr(Schema.Array(Schema.Struct({ from: Schema.String, to: Schema.String }))),
     cost: Schema.NullOr(SessionCost),
   }),
 );
