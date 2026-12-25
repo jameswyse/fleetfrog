@@ -1,7 +1,7 @@
 import { test } from "@e2e-dev/web";
 import { expect, type Screen } from "e2e";
 
-import { actionResult, openCheckout } from "./testFleet.ts";
+import { actionResult, auditDetails, openCheckout } from "./testFleet.ts";
 
 async function openFilters(screen: Screen) {
   await screen.getByRole("button", { name: /^Filter/, expanded: false }).click();
@@ -17,8 +17,8 @@ test("[deterministic] action history opens details and filters by repository and
   await actionResult(screen, "Fetch dirty-project")
     .getByRole("link", { name: "See details" })
     .click();
-  await expect(screen.getByRole("dialog")).toContainText("dirty-project");
-  await screen.getByRole("dialog").getByRole("button", { name: "Close", exact: true }).click();
+  await expect(auditDetails(screen)).toContainText("dirty-project");
+  await auditDetails(screen).getByRole("button", { name: "Close", exact: true }).click();
   await openFilters(screen);
   await screen.getByRole("checkbox", { name: "dirty-project", exact: true }).press("Space");
   await expect(screen.getByRole("table")).toContainText("dirty-project");

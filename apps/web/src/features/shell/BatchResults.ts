@@ -18,14 +18,17 @@ import { describeBatch, describeBatchResult } from "../actions/actionCopy.ts";
 import { IsResultShown } from "../actions/shownResult.ts";
 
 const Message = UiSchema.TaggedEnum({
-  ChangedActiveBatches: { active: Schema.Array(ActionBatch) },
+  ChangedRuns: { active: Schema.Array(ActionBatch), latest: Schema.Array(BatchId) },
   ReadResult: { batch: ActionBatch, description: Schema.String },
   ResultNotNeeded: {},
   ChangedPage: {},
 });
 
+const startedBy = (userId: UserId | null, by: Actor) =>
+  by === null ? userId === null : by.userId === userId && by.viaClient === undefined;
+
 class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
-  args: { batchId: BatchId },
+  args: { batchId: BatchId, userId: Schema.NullOr(UserId) },
   success: Message,
 }) {
   static readonly layer = this.toLayer(
@@ -36,15 +39,16 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
       const isOnPage = ({ batch, runs }: BatchDetail) =>
         isShown(batch.id) || (runs.length > 0 && runs.every(({ run }) => isShown(run.id)));
 
-      return (input) =>
+      return ({ batchId, userId }) =>
         hub
-          .watch((client) => client.WatchBatch(input))
+          .watch((client) => client.WatchBatch({ batchId }))
           .pipe(
             Stream.filter((result) => result._tag === "Ready" || !result.retrying),
             Stream.runHead,
             Effect.map((result) =>
               result._tag === "Some" &&
               result.value._tag === "Ready" &&
+              startedBy(userId, result.value.value.batch.requestedBy) &&
               !isOnPage(result.value.value)
                 ? Message.ReadResult({
                     batch: result.value.value.batch,
@@ -57,13 +61,10 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
   );
 }
 
-const startedBy = (userId: UserId | null, by: Actor) =>
-  by === null ? userId === null : by.userId === userId && by.viaClient === undefined;
-
 export const BatchResults = Html.component({
   name: "BatchResults",
   props: Schema.Struct({ route: AppRoute, userId: Schema.NullOr(UserId) }),
-  model: Schema.Array(BatchId),
+  model: Schema.NullOr(Schema.Struct({ own: Schema.Array(BatchId), known: Schema.Array(BatchId) })),
   message: Message,
   reads: { toasts: ToastProvider },
   queries: {
@@ -72,23 +73,36 @@ export const BatchResults = Html.component({
       args: () => ({}),
       onChange: (runs) =>
         AsyncResult.isSuccess(runs)
-          ? Message.ChangedActiveBatches({ active: runs.value.activeBatches })
+          ? Message.ChangedRuns({
+              active: runs.value.activeBatches,
+              latest: [...new Set(runs.value.latest.map(({ batchId }) => batchId))],
+            })
           : undefined,
     },
   },
 })
   .make({
-    init: () => [],
+    init: () => null,
     onPropsChange: ({ route }, previous) =>
       route === previous.route ? undefined : Message.ChangedPage(),
     update: {
-      ChangedActiveBatches: ($, { active }) => {
-        const own = active.filter(({ requestedBy }) => startedBy($.props.userId, requestedBy));
-        const finished = $.model.filter((id) => !active.some((batch) => batch.id === id));
+      ChangedRuns: ($, { active, latest }) => {
+        const { userId } = $.props;
+        const running = new Set(active.map(({ id }) => id));
+        const known = new Set($.model?.known);
+        const own = active.filter(({ requestedBy }) => startedBy(userId, requestedBy));
 
-        return $.set(own.map(({ id }) => id)).run(
-          ...finished.map((batchId) => ReadResult.make({ batchId })),
-        );
+        const finished =
+          $.model === null
+            ? []
+            : [...$.model.own, ...latest.filter((id) => !known.has(id))].filter(
+                (id) => !running.has(id),
+              );
+
+        return $.set({
+          own: own.map(({ id }) => id),
+          known: [...running, ...latest],
+        }).run(...finished.map((batchId) => ReadResult.make({ batchId, userId })));
       },
       ReadResult: ($, { batch, description }) => {
         const { Failed, Interrupted, Succeeded, Cancelled } = batch.counts;

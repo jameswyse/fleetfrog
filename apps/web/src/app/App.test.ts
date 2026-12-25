@@ -476,6 +476,21 @@ for (const { who, actions, on, reported } of [
 }
 
 test(
+  "an action that ends before it's seen running is reported",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, finish } = yield* slowFetch(
+        {},
+        { batches: [], actions: [pullOf(checkout.path)] },
+      );
+
+      yield* finish({ Failed: 1 });
+      assert(play.root.query(result));
+    }),
+  ),
+);
+
+test(
   "every failure can be reached when several arrive together",
   testEffect(() =>
     Effect.gen(function* () {
@@ -547,22 +562,30 @@ for (const listed of [true, false]) {
   );
 }
 
-for (const [who, requestedBy] of [
+const otherRequesters = [
   ["another person", { userId: UserId.make(crypto.randomUUID()), name: "Grace" }],
   ["the person's own agent", { userId: admin.id, name: "Ada", viaClient: true }],
-] as const) {
-  test(
-    `an action started by ${who} isn't reported`,
-    testEffect(() =>
-      Effect.gen(function* () {
-        const { play, router, settle, finish } = yield* slowFetch({ requestedBy });
-        yield* router.navigate(AppRoute.Account.href());
-        yield* settle;
-        yield* finish({ Failed: 3 });
-        assert.equal(play.root.query(result), undefined);
-      }),
-    ),
-  );
+] as const;
+
+for (const [who, requestedBy] of otherRequesters) {
+  for (const batches of [[batch.id], []]) {
+    test(
+      `${batches.length > 0 ? "an" : "a quick"} action started by ${who} isn't reported`,
+      testEffect(() =>
+        Effect.gen(function* () {
+          const { play, router, settle, finish } = yield* slowFetch(
+            { requestedBy },
+            { batches, actions: [pullOf(checkout.path)] },
+          );
+
+          yield* router.navigate(AppRoute.Account.href());
+          yield* settle;
+          yield* finish({ Failed: 3 });
+          assert.equal(play.root.query(result), undefined);
+        }),
+      ),
+    );
+  }
 }
 
 const usage = { route: AppRoute.Usage({}), hash: "" };

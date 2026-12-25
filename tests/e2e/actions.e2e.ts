@@ -10,6 +10,7 @@ import { fleetDirectory } from "../../tools/e2e/fleetDirectory.ts";
 import { fixturePaths, git } from "../../tools/e2e/repositories.ts";
 import {
   actionResult,
+  auditDetails,
   fleetSnapshot,
   openCheckout,
   switchBranch,
@@ -79,12 +80,12 @@ test("[deterministic] Git failure appears in checkout status and the audit log",
   try {
     await openCheckout(app, screen, "failure-project");
     await switchBranch(screen, "feature/e2e");
-    const result = actionResult(screen, /failure-project/);
+    const result = actionResult(screen, "Switch branch in failure-project");
     await expect(result).toContainText(/Another git process|index.lock|Unable to create/);
     expect(git(fixtures.failure, "branch", "--show-current")).toBe("main");
     await result.getByRole("link", { name: "See details" }).click();
-    await expect(screen.getByRole("dialog")).toContainText("failure-project");
-    await expect(screen.getByRole("dialog")).toContainText(
+    await expect(auditDetails(screen)).toContainText("failure-project");
+    await expect(auditDetails(screen)).toContainText(
       /Another git process|index.lock|Unable to create/,
     );
   } finally {
