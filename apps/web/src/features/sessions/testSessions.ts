@@ -546,7 +546,12 @@ export const makeTestHub = Effect.fnUntraced(function* (
       ApproveSignIn: unexpected,
       IssueGrant: answer("IssueGrant", unexpected),
       Update: unexpected,
-      Revoke: unexpected,
+      Revoke: ({ id }) =>
+        Effect.sync(() => {
+          grants.splice(0, grants.length, ...grants.filter((grant) => grant.id !== id));
+
+          return { id };
+        }),
       Activity: unexpected,
       FailedCalls: unexpected,
       Usage: answer("Usage", () =>

@@ -4,6 +4,7 @@ import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { snapshot, testSessionHub } from "../../sessions/testSessions.ts";
@@ -120,9 +121,9 @@ test(
       const { grants, interruptOnly, layer } = yield* testSessionHub;
       yield* interruptOnly("IssueGrant");
 
-      const play = yield* HtmlPlay.make(ClientSettings, { owner: "tester" }).pipe(
-        Effect.provide(yield* Layer.build(layer)),
-      );
+      const play = yield* playWithToasts((h) =>
+        ClientSettings(h, { props: { owner: "tester" } }),
+      ).pipe(Effect.provide(yield* Layer.build(layer)));
 
       yield* TestHost.settle;
       yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
@@ -130,7 +131,7 @@ test(
       yield* play.click(HtmlLocator.role("button", { name: "Create token" }));
       yield* TestHost.settle;
 
-      const notice = Locator.and(HtmlLocator.role("status"), Locator.text("didn’t confirm"));
+      const notice = noticeSaying("didn’t confirm");
       const [id] = /[\da-f-]{36}/.exec(Locator.textOf(play.root.get(notice))) ?? [];
       assert(id);
 
@@ -142,6 +143,33 @@ test(
       yield* TestHost.setVisible(true);
       yield* TestHost.settle;
       assert(play.root.query(listedId));
+
+      yield* play.click(HtmlLocator.role("button", { name: /^Revoke/ }));
+      yield* TestHost.settle;
+      assert.equal(play.root.query(notice), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "revoking a client's access removes it from the list and says so",
+  testEffect(() =>
+    Effect.gen(function* () {
+      yield* browserPage;
+      const { grants, layer } = yield* testSessionHub;
+      grants.push(grant("ea5b7090-7f33-4a09-973b-efd68f855c82", "Workshop"));
+
+      const play = yield* playWithToasts((h) =>
+        ClientSettings(h, { props: { owner: "tester" } }),
+      ).pipe(Effect.provide(yield* Layer.build(layer)));
+
+      yield* TestHost.settle;
+      yield* play.click(HtmlLocator.role("button", { name: /^Revoke/ }));
+      yield* play.click(HtmlLocator.role("button", { name: "Revoke access" }));
+      yield* TestHost.settle;
+      assert.equal(play.root.query(HtmlLocator.role("heading", { level: 3 })), undefined);
+
+      assert(play.root.query(noticeSaying("Access revoked.")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

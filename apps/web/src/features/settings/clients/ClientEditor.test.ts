@@ -102,7 +102,9 @@ test("a new token needs a name and an explicit selection, and only shows on requ
   assert.equal(HtmlLocator.value(scene.get(tokenField)), value);
   scene.click(button("Hide token"));
   assert.equal(scene.query(tokenField), undefined);
-  scene.click(button("Done")).emitted(ClientEvents.Closed({ notice: "Token created." }));
+  scene
+    .click(button("Done"))
+    .emitted(ClientEvents.Closed({ result: { kind: "confirmed", title: "Token created." } }));
 });
 
 test("missing projects stay selected until removed and enabling history uses the displayed revision", () => {
@@ -135,7 +137,11 @@ test("missing projects stay selected until removed and enabling history uses the
     .resolve(SaveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
     .emitted(
       ClientEvents.Closed({
-        notice: "The hub didn’t confirm the change. Check the client’s access before trying again.",
+        result: {
+          kind: "failed",
+          title:
+            "The hub didn’t confirm the change. Check the client’s access before trying again.",
+        },
       }),
     );
 });
@@ -201,7 +207,7 @@ test("the owner can undo a removal and narrow a reader while project names are u
       }),
     )
     .resolve(SaveAccess, ClientMessage.Saved())
-    .emitted(ClientEvents.Closed({ notice: "Access saved." }));
+    .emitted(ClientEvents.Closed({ result: { kind: "confirmed", title: "Access saved." } }));
 });
 
 test("a second click while creating cannot issue another token and a lost reply sends the owner back to check", () => {
@@ -235,7 +241,10 @@ test("a second click while creating cannot issue another token and a lost reply 
     .resolve(SaveAccess, ClientMessage.Failed({ reason: "Unavailable" }))
     .emitted(
       ClientEvents.Closed({
-        notice: `The hub didn’t confirm whether it created this token. If client ID ${grant.id} is in the list, revoke it before trying again.`,
+        result: {
+          kind: "failed",
+          title: `The hub didn’t confirm whether it created this token. If client ID ${grant.id} is in the list, revoke it before trying again.`,
+        },
       }),
     );
 });
@@ -292,7 +301,10 @@ test("revocation confirms the specific client and reloads after a conflict", () 
     .resolve(SaveAccess, ClientMessage.Failed({ reason: "Conflict" }))
     .emitted(
       ClientEvents.Closed({
-        notice: "This client changed elsewhere. Check its access, then try again.",
+        result: {
+          kind: "failed",
+          title: "This client changed elsewhere. Check its access, then try again.",
+        },
       }),
     );
 });
