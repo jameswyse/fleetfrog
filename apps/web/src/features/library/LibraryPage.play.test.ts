@@ -1268,25 +1268,37 @@ test(
       const { play, hub } = yield* openPage(AppRoute.Library());
       yield* play.click(button("Save item"));
 
-      const dropped = (...files: readonly File[]) =>
-        play.mounted(droppedFiles, Option.some(filesFromInput(files)));
+      const drop = play.drop(Locator.attr("id", "add-item-limit"), {
+        files: [chosenFile("site", 0)],
+      });
+
+      const saved = () => hub.saves.map(({ files }) => files.map(({ path }) => path));
+      const reading = Locator.text("Reading what you dropped…").pipe(adding);
 
       yield* play.change(fileInput, { files: [chosenFile("notes.md", 20)] });
-      yield* play.drop(Locator.attr("id", "add-item-limit"), { files: [chosenFile("site", 0)] });
+      yield* drop;
+      yield* drop;
+      yield* play.mounted(droppedFiles, Option.none());
       yield* play.submit(addForm);
+      yield* play.mounted(
+        droppedFiles,
+        Option.some(filesFromInput([chosenFile("site/README.md", 20)])),
+      );
       yield* TestHost.settle;
-      yield* play.expect(Locator.text("Still reading what you dropped.").pipe(adding)).toExist();
-      assert.deepEqual(hub.saves, []);
+      yield* play.expect(Locator.text("Couldn’t read what you dropped.").pipe(adding)).toExist();
+      assert.deepEqual(saved(), []);
 
-      yield* dropped(chosenFile("site/README.md", 20));
-      yield* play.expect(Locator.text("Still reading").pipe(adding)).toBeAbsent();
+      yield* drop;
+      yield* play.expect(reading).toExist();
+      yield* play.mounted(
+        droppedFiles,
+        Option.some(filesFromInput([chosenFile("drawings/lid.stl", 20)])),
+      );
+      yield* play.expect(reading).toBeAbsent();
       yield* play.change(fileInput, { files: [chosenFile("brief.md", 20)] });
       yield* play.submit(addForm);
       yield* TestHost.settle;
-      assert.deepEqual(
-        hub.saves.map(({ files }) => files.map(({ path }) => path)),
-        [["notes.md", "brief.md", "site/README.md"]],
-      );
+      assert.deepEqual(saved(), [["notes.md", "brief.md", "drawings/lid.stl", "site/README.md"]]);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

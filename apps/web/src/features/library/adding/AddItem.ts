@@ -74,6 +74,7 @@ const field =
 const chooser = Html.ref("Library file chooser", "input");
 
 const interruption = "Upload interrupted. Trying again…";
+const readingDrop = "Reading what you dropped…";
 
 const totalSize = (files: readonly ChosenFile[]) =>
   files.reduce((sum, { file }) => sum + file.size, 0);
@@ -104,7 +105,7 @@ function addChoice(
 
   return all.length > maximumFiles
     ? { problem: tooManyFiles }
-    : { files: inOrder(all), leftOut: leftOut || choice.leftOut, problem: null };
+    : { files: inOrder(all), leftOut: leftOut || choice.leftOut };
 }
 
 const offered = (project: string | null, projects: ReadonlyArray<{ readonly id: string }> | null) =>
@@ -153,8 +154,8 @@ export const AddItem = Html.component({
       problem: null,
     }),
     update: {
-      Chose: ($, { choice }) => $.evolve(addChoice($.model, choice)),
-      Dropped: ($) => $.evolve({ over: false, reading: $.model.reading + 1 }),
+      Chose: ($, { choice }) => $.evolve({ problem: null, ...addChoice($.model, choice) }),
+      Dropped: ($) => $.evolve({ over: false, reading: $.model.reading + 1, problem: null }),
       ReadDrop: ($, { choice }) =>
         $.evolve({ ...addChoice($.model, choice), reading: $.model.reading - 1 }),
       Hovered: ($, { over }) => $.evolve({ over }),
@@ -169,10 +170,8 @@ export const AddItem = Html.component({
       Submitted: ($) => {
         const { sent, reading } = $.model;
 
-        if (sent === null && reading > 0) {
-          return $.evolve({
-            problem: "Still reading what you dropped. Save again once it’s listed.",
-          });
+        if (reading > 0) {
+          return $.model;
         }
 
         const files = placeFiles($.model.files);
@@ -221,7 +220,7 @@ export const AddItem = Html.component({
         }),
       Closed: ($) => $.emit(Events.Closed()),
     },
-    view: (h, { files: chosen, leftOut, over, title, project, folder, ...upload }) => {
+    view: (h, { files: chosen, leftOut, over, reading, title, project, folder, ...upload }) => {
       const { sent, interrupted, problem } = upload;
       const files = placeFiles(chosen);
       const chose = (from: readonly File[]) => Message.Chose({ choice: filesFromInput(from) });
@@ -376,8 +375,11 @@ export const AddItem = Html.component({
             .attr("role", "status")
             .class("sr-only")
             .children(
-              uploading &&
-                (interrupted ? interruption : `Uploading ${plural(files.length, "file")}.`),
+              uploading
+                ? interrupted
+                  ? interruption
+                  : `Uploading ${plural(files.length, "file")}.`
+                : reading > 0 && readingDrop,
             ),
           uploading
             ? [
@@ -396,12 +398,18 @@ export const AddItem = Html.component({
                   .class("text-[0.8125rem] text-ink-muted tabular-nums")
                   .children(describeProgress({ sent, size, interrupted })),
               ]
-            : problem !== null &&
-                h.p
+            : problem !== null
+              ? h.p
                   .key("problem")
                   .attrs({ id: "add-item-problem", role: "alert" })
                   .class("text-danger")
-                  .children(problem),
+                  .children(problem)
+              : reading > 0 &&
+                h.p
+                  .key("reading")
+                  .attr("aria-hidden", "true")
+                  .class("text-[0.8125rem] text-ink-muted")
+                  .children(readingDrop),
         );
 
       return Dialog(h, {
