@@ -579,11 +579,10 @@ test(
 
       yield* limitReader([otherProject]);
       const { sessions } = yield* reader.client("Sessions", { text: "drain" });
-
-      assert.deepEqual(
-        sessions.map(({ session, match }) => ({ session, match })),
-        [{ session: hidden, match: undefined }],
-      );
+      const [only, ...others] = sessions;
+      assert.equal(only?.session, hidden);
+      assert.equal(only?.match, undefined);
+      assert.equal(others.length, 0);
     }),
   ),
 );
