@@ -17,10 +17,10 @@ const SESSIONS: &str = "
            time_created, version, time_updated,
            coalesce((select max(sequence) from message where session_id = s.id), 0),
            case when time_updated >= ?1 then
-             (select count(*) from model_usage where session_id = s.id) +
-             (select count(completed_at) from turn_usage where session_id = s.id)
-           else coalesce((select max(rowid) from model_usage
-                           where session_id = s.id and turn_id is null), 0) end
+             2 * ((select count(*) from model_usage where session_id = s.id) +
+                  (select count(completed_at) from turn_usage where session_id = s.id)) + 1
+           else 2 * coalesce((select max(rowid) from model_usage
+                               where session_id = s.id and turn_id is null), 0) end
       from session s where time_deleted is null
        and (exists(select 1 from message where session_id = s.id)
          or exists(select 1 from model_usage where session_id = s.id))";
