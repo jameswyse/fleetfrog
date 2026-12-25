@@ -1113,6 +1113,35 @@ test(
 );
 
 test(
+  "several files download together as the version on screen, unless one is missing or in a Git folder",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const all = link("Download all files");
+      const [plan, notes] = [savedFile("plan.md"), savedFile("notes.md")];
+
+      const opened = (files: Parameters<typeof withVersion>[1]) => {
+        const first = savedItem(1, { title: "Tank", kind: "document", files: [plan, notes] });
+
+        return openPage(latest(1), { items: [withVersion(first, files)] });
+      };
+
+      const { play } = yield* opened([plan, notes]);
+      assert.equal(play.root.get(all).attrs?.href, `/library-files/${itemId(1)}/2`);
+
+      for (const files of [
+        [plan],
+        [plan, { ...notes, missing: true }],
+        [plan, savedFile(".git/config")],
+      ] as const) {
+        const { play: without } = yield* opened(files);
+        yield* without.expect(link("Download")).toExist();
+        assert.equal(without.root.all(all).length, 0);
+      }
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "an item's details stay readable while the files are unavailable",
   testEffect(() =>
     Effect.gen(function* () {

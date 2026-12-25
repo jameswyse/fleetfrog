@@ -18,7 +18,7 @@ Items are grouped by project, with the latest activity first. Open a project to 
 
 Filter by type, project or machine, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 
-Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
+Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
 
 A Markdown document shows pictures saved with it. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
 
