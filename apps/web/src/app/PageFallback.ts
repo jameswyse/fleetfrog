@@ -16,6 +16,10 @@ export function firstLoading<M>(h: Html.H<M>, route: AppRoute) {
 
 const Message = UiSchema.TaggedEnum({ RequestedReload: {}, DashboardReplaced: {} });
 
+const CheckDashboardVersion = Command.make("web/CheckDashboardVersion", {}, () =>
+  DashboardVersion.invalidate(),
+);
+
 export const PageFallback = Html.component({
   name: "PageFallback",
   props: Schema.Struct({ route: AppRoute, status: Schema.Literals(["Initial", "Failure"]) }),
@@ -32,7 +36,10 @@ export const PageFallback = Html.component({
     },
   },
 }).make({
-  init: () => null,
+  init: ($) =>
+    $.props.status === "Failure"
+      ? $.set(null).run(CheckDashboardVersion.make({}).pipe(Command.asNoop))
+      : null,
   update: {
     RequestedReload: ($) => $.run(Reload.make({}).pipe(Command.asNoop)),
     DashboardReplaced: ($) => $.run(ReloadUnlessEditing.make({}).pipe(Command.asNoop)),

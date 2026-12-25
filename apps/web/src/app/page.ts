@@ -124,7 +124,7 @@ export function page<M>(
   const key = `${revision}:${AppRoute.printPath(current)}`;
 
   const fallback = ({ _tag }: Component.Lazy.Result) =>
-    PageFallback(h, { key, props: { route: current, status: _tag } });
+    PageFallback(h, { key: `${key}:${_tag}`, props: { route: current, status: _tag } });
 
   const fleet = (route: typeof FleetRoute.Type) =>
     FleetPage(h, { key: `${revision}:fleet`, props: { route, owner } });

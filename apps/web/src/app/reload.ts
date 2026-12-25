@@ -1,11 +1,13 @@
-import { Effect } from "effect";
+import { Effect, Predicate } from "effect";
 import { Command } from "effect/ui";
 
 import { isEditing } from "#/ui/isEditing.ts";
 
 function reload() {
-  if (window.location.hash !== "") {
-    window.history.replaceState(null, "");
+  const state: unknown = window.history.state;
+
+  if (window.location.hash !== "" && Predicate.hasProperty(state, "effect/ui/scroll")) {
+    window.history.replaceState({ ...state, "effect/ui/scroll": undefined }, "");
   }
 
   window.location.reload();
