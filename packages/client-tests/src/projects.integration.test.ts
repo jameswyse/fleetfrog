@@ -552,16 +552,14 @@ test(
         purpose: "",
       });
 
-      const tools = yield* (yield* connect(env)).listTools();
+      const mcp = yield* connect(env);
+      const tools = yield* mcp.listTools();
 
       const linksFrom = Effect.fnUntraced(function* (name: string, args: Schema.JsonObject) {
         const tool = tools.find((item) => item.name === name);
         assert(tool);
 
-        const { structuredContent } = yield* (yield* connect(env)).callTool({
-          tool,
-          arguments: args,
-        });
+        const { structuredContent } = yield* mcp.callTool({ tool, arguments: args });
 
         return structuredContent;
       });
