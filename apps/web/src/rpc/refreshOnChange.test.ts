@@ -42,7 +42,6 @@ const setup = Effect.gen(function* () {
     makeOwnerClient(() =>
       Effect.succeed({
         request,
-        watch: () => Stream.never,
         save: () => Effect.never,
         arrange: () => Effect.never,
       }),

@@ -25,10 +25,16 @@ export function readableBy(
 
 export function chosenSessions(
   sql: SqlClient.SqlClient,
-  { project, machine, agent }: Pick<UsageFilters, "project" | "machine" | "agent">,
+  {
+    project,
+    repository,
+    machine,
+    agent,
+  }: Pick<UsageFilters, "project" | "repository" | "machine" | "agent">,
 ) {
   return [
     project !== undefined && sql`s.project is not distinct from ${project}::text`,
+    repository !== undefined && sql`s.repository is not distinct from ${repository}::text`,
     machine !== undefined && sql`s.machine=${machine}`,
     agent !== undefined && sql`s.tool=${agent}`,
   ].filter((condition) => condition !== false);
