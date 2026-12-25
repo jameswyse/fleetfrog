@@ -38,8 +38,10 @@ export class RefreshLimits extends Command.Service<RefreshLimits>()("web/Refresh
       (api) =>
         ({ owner }) =>
           api
-            .write(owner, (connection) =>
-              connection.request((client) => client("RefreshLimits", {})),
+            .write(
+              owner,
+              (connection) => connection.request((client) => client("RefreshLimits", {})),
+              { whenLate: "ignore" },
             )
             .pipe(
               Effect.match({

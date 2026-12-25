@@ -1,11 +1,13 @@
-import { Effect, Layer, Stream } from "effect";
+import { Deferred, Effect, Layer, Stream } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { TestClock } from "effect/testing";
 import { HtmlLocator, HtmlPlay } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
 import { assert, test } from "ubqtest";
 
+import { HubRequestFailed } from "#/rpc/Hub.ts";
 import { SessionService } from "#/rpc/SessionService.ts";
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
@@ -145,4 +147,32 @@ test(
       ),
     );
   }),
+);
+
+test(
+  "a theme that fails to save is reported to someone who has closed the menu",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const decision = yield* Deferred.make<never, HubRequestFailed>();
+      const menu = HtmlLocator.role("button", { name: "Preferences" });
+
+      const play = yield* playWithToasts((h) =>
+        UserMenu(h, { props: { user: null, colorScheme: "system", version: null, commit: null } }),
+      ).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            Layer.mock(SessionService, {}),
+            Layer.mock(PreferencesService, { change: () => Deferred.await(decision) }),
+          ).pipe(Layer.provideMerge(TestHost.layer())),
+        ),
+      );
+
+      yield* play.click(menu);
+      yield* play.click(HtmlLocator.role("button", { name: "Dark" }));
+      yield* play.click(menu);
+      yield* Deferred.fail(decision, new HubRequestFailed({ message: "Check your connection" }));
+      yield* play.expect(noticeSaying("Couldn't save your theme")).toExist();
+      assert(play.root.query(noticeSaying("Couldn't save your theme")));
+    }),
+  ),
 );

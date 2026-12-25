@@ -154,7 +154,10 @@ const makeSaveText = Effect.gen(function* () {
       <E = never>(
         place: TextPlace,
         change: (latest: LatestText) => Effect.Effect<string | null, E>,
-        whenSaved: Effect.Effect<void> = Effect.void,
+        {
+          keptDraft = false,
+          whenSaved = Effect.void,
+        }: { readonly keptDraft?: boolean; readonly whenSaved?: Effect.Effect<void> } = {},
       ) =>
         runWrite(
           scope,
@@ -162,6 +165,11 @@ const makeSaveText = Effect.gen(function* () {
             Effect.retry({ times: 5, while: Predicate.isTagged("LibraryVersionOutOfDate") }),
             Effect.tap(whenSaved),
           ),
+          () => ({
+            _tag: "Refused",
+            reason: keptDraft ? "Your text is kept as a draft in this browser." : null,
+          }),
+          { task: "save your text" },
         ),
     ),
   };

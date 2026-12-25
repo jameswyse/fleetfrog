@@ -6,12 +6,13 @@ import {
   OutcomeKind,
   SkipReason,
 } from "@fleetfrog/protocol/domain/action";
-import { BatchScope } from "@fleetfrog/protocol/domain/activity";
+import { batchKind, BatchScope } from "@fleetfrog/protocol/domain/activity";
 
 import type { ActionKind, Tier } from "@fleetfrog/protocol/domain/action";
 import type {
   ActionBatch,
   ActionRun,
+  BatchRequest,
   RunCounts,
   RunStatus,
 } from "@fleetfrog/protocol/domain/activity";
@@ -310,6 +311,8 @@ const waitingVerbs = {
   Restore: "restore",
   Purge: "delete permanently",
 } satisfies Record<ActionKind, string>;
+
+export const describeTask = (request: BatchRequest) => waitingVerbs[batchKind(request)];
 
 export function describeActiveRunBriefly(run: ActionRun): string {
   const kind = run.request._tag;

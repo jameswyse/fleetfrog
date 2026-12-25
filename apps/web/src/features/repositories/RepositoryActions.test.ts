@@ -7,6 +7,7 @@ import { assert, isMatch, test } from "ubqtest";
 import { Hub, HubRequestUnconfirmed, WriteRejected } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { noticeSaying, playWithToasts } from "#/ui/testToasts.ts";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
@@ -290,3 +291,37 @@ test(
     }),
   ),
 );
+
+for (const [action, title] of [
+  ["Fetch on every machine", "Couldn't confirm the request to fetch"],
+  ["Pin to top", "Couldn't confirm the request to pin shop"],
+  ["Tools", "Couldn't confirm the request to move shop"],
+] as const) {
+  test(
+    `"${action}" failing is reported to someone who has closed the menu`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const decision = yield* Deferred.make<never, HubRequestUnconfirmed>();
+        const answer = () => Deferred.await(decision);
+
+        const play = yield* playWithToasts((h) => RepositoryActions(h, { props })).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              CurrentSession.toLayer(() => Stream.never),
+              Layer.mock(Hub, { startBatch: answer }),
+              CurrentLayout.toLayer(() => Stream.make(layout).pipe(Stream.concat(Stream.never))),
+              Layer.mock(RepositoryLayoutService, { change: answer }),
+            ).pipe(Layer.provideMerge(TestHost.layer())),
+          ),
+        );
+
+        yield* play.click(trigger);
+        yield* play.click(HtmlLocator.role("button", { name: action }));
+        yield* play.click(trigger);
+        yield* Deferred.fail(decision, error);
+        yield* play.expect(noticeSaying(title)).toExist();
+        assert(play.root.query(noticeSaying(title)));
+      }),
+    ),
+  );
+}

@@ -37,7 +37,7 @@ class Cancel extends Command.Service<Cancel>()("web/Cancel", {
       (hub) =>
         ({ target }) =>
           hub
-            .write((client) => client.Cancel({ target }))
+            .write((client) => client.Cancel({ target }), { task: "cancel the action" })
             .pipe(
               Effect.match({
                 onSuccess: () => Message.Acknowledged(),

@@ -132,7 +132,7 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
         ({ place, text, base: { form, sha256, draftKey }, known }) =>
           Effect.gen(function* () {
             const whole = writeForm(text, form);
-            keepDraft(draftKey, { text, form, sha256 });
+            const keptDraft = keepDraft(draftKey, { text, form, sha256 });
 
             const version = yield* saveText.save(
               place,
@@ -143,7 +143,7 @@ export class SaveTyped extends Command.Service<SaveTyped>()("Library/saveTyped",
 
                 return (yield* latest.read) === whole ? null : yield* new NewerText();
               }),
-              Effect.sync(() => dropDraft(draftKey)),
+              { keptDraft, whenSaved: Effect.sync(() => dropDraft(draftKey)) },
             );
 
             return SaveOutcome.Saved({ version });

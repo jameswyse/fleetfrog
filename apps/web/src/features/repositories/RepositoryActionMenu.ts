@@ -3,6 +3,7 @@ import { SecureRandom } from "effect/crypto";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import {
   ArrowDownToLine,
   Check,
@@ -14,17 +15,19 @@ import {
   PinOff,
 } from "lucide";
 
+import { writeProblem } from "#/rpc/Hub.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { MenuItem, moreButtonClass } from "#/ui/MenuItem.ts";
+import { notice } from "#/ui/notice.ts";
 import { Repository } from "@fleetfrog/protocol/domain/fleet";
 import { RepositoryKey } from "@fleetfrog/protocol/domain/repositoryIdentity";
 import { RepositoryGroupId } from "@fleetfrog/protocol/domain/repositoryLayout";
 
 import { canFetch, canPull, cloneBlocker } from "../actions/actionAvailability.ts";
 import { ready, submission } from "../actions/ActionForm.ts";
-import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
-import { LayoutError, layoutFailure } from "./gridLayout.ts";
+import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { LayoutError, layoutFailure, layoutProblem } from "./gridLayout.ts";
 import { moveToGroup, setPinned } from "./layoutChanges.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 import { groupOf } from "./repositoryLayout.ts";
@@ -32,12 +35,21 @@ import { CurrentLayout, RepositoryLayoutService } from "./RepositoryLayoutServic
 
 const trigger = Html.ref("Repository actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
+const placement = notice("repository-placement");
 export const RepositoryTarget = Schema.Struct({ fleet: RepositoryFleet, repository: Repository });
 
 const Change = Schema.TaggedUnion({
   Pin: { pinned: Schema.Boolean },
   Move: { groupId: Schema.NullOr(RepositoryGroupId) },
 });
+
+function placementVerb(change: typeof Change.Type) {
+  if (change._tag === "Move") {
+    return "move";
+  }
+
+  return change.pinned ? "pin" : "unpin";
+}
 
 class PlaceRepository extends Command.Service<PlaceRepository>()("web/PlaceRepository", {
   args: { key: RepositoryKey, change: Change },
@@ -76,7 +88,7 @@ const Message = UiSchema.TaggedEnum({
   Opened: { dialog: RepositoryDialog },
   Closed: {},
   ChosePlacement: { change: Change },
-  FailedPlacement: { error: Schema.String },
+  FailedPlacement: { change: Change, error: LayoutError },
 });
 
 export const RepositoryActionMenu = Html.component({
@@ -89,6 +101,7 @@ export const RepositoryActionMenu = Html.component({
     placementError: Schema.NullOr(Schema.String),
   }),
   queries: { layout: { query: CurrentLayout, args: () => ({}) } },
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   message: Message,
   events: Events,
 })
@@ -103,24 +116,43 @@ export const RepositoryActionMenu = Html.component({
       RequestedFetch: ($) =>
         $.model.pending
           ? $.model
-          : $.evolve({ pending: true, error: null, placementError: null }).run(
-              startBatch({
-                _tag: "Fetch",
-                scope: { _tag: "Repository", repositoryKey: $.props.repository.key },
+          : $.evolve({ pending: true, error: null, placementError: null })
+              .send(ToastProvider, actionStart.cleared)
+              .run(
+                startBatch({
+                  _tag: "Fetch",
+                  scope: { _tag: "Repository", repositoryKey: $.props.repository.key },
+                }),
+              ),
+      Started: ($) => $.evolve({ ...ready, open: false }),
+      FailedToConfirm: ($, { error }) =>
+        $.model.open
+          ? $.evolve({ pending: false, error })
+          : $.evolve({ pending: false }).send(
+              ToastProvider,
+              actionStart.unfinished("fetch", writeProblem(error)),
+            ),
+      ChosePlacement: ($, { change }) =>
+        $.evolve({ error: null, placementError: null })
+          .send(ToastProvider, placement.cleared)
+          .run(
+            PlaceRepository.make({ key: $.props.repository.key, change }).pipe(
+              Command.match({
+                onFailure: (error) => Message.FailedPlacement({ change, error }),
+                onSuccess: () => Message.ChangedOpen({ open: false }),
               }),
             ),
-      Started: ($) => $.evolve({ ...ready, open: false }),
-      FailedToConfirm: ($, { error }) => $.evolve({ pending: false, error }),
-      ChosePlacement: ($, { change }) =>
-        $.evolve({ error: null, placementError: null }).run(
-          PlaceRepository.make({ key: $.props.repository.key, change }).pipe(
-            Command.match({
-              onFailure: (error) => Message.FailedPlacement({ error: layoutFailure(error) }),
-              onSuccess: () => Message.ChangedOpen({ open: false }),
-            }),
           ),
-        ),
-      FailedPlacement: ($, { error }) => $.evolve({ placementError: error }),
+      FailedPlacement: ($, { change, error }) =>
+        $.model.open
+          ? $.evolve({ placementError: layoutFailure(error) })
+          : $.send(
+              ToastProvider,
+              placement.unfinished(
+                `${placementVerb(change)} ${$.props.repository.label}`,
+                layoutProblem(error),
+              ),
+            ),
     },
     view: (h, { open, pending, error, placementError }) => {
       const { fleet, repository } = h.props;
