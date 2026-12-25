@@ -18,6 +18,7 @@ import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   BodyWindow,
+  HistoryRead,
   HistoryTool,
   ProjectId,
   SessionId,
@@ -148,6 +149,8 @@ export const AppRoute = Route.union({
       period: Schema.optionalKey(SessionPeriod),
       from: Schema.optionalKey(CalendarDay),
       to: Schema.optionalKey(CalendarDay),
+      edited: HistoryRead.Sessions.fields.edited,
+      folder: HistoryRead.Sessions.fields.folder,
       archived: Schema.optionalKey(Schema.Literal(true)),
       measure: Schema.optionalKey(UsageMeasure),
     },
@@ -162,6 +165,8 @@ export const AppRoute = Route.union({
       period: Schema.optionalKey(SessionPeriod),
       from: Schema.optionalKey(CalendarDay),
       to: Schema.optionalKey(CalendarDay),
+      edited: HistoryRead.Sessions.fields.edited,
+      folder: HistoryRead.Sessions.fields.folder,
     },
   }),
   Session: Route.make("/sessions/:session", {

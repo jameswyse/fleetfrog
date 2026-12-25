@@ -57,6 +57,8 @@ export const pumpSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a01"
 export const lidSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a02");
 export const valveSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a03");
 export const stockSession = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a04");
+export const valvePath = "/srv/orchard/src/valve.ts";
+
 export const pumpCopy = SessionId.make("a1f9f1a2-51a5-4f0e-8f0c-0d2f6f1c0a05");
 
 const laptop = MachineId.make("f5e72945-9dfe-4537-9617-cd0af1b41e7d");
@@ -619,6 +621,20 @@ export const makeTestHub = Effect.fnUntraced(function* (
       Limits: unexpected,
       RefreshLimits: unexpected,
       Session: unexpected,
+      EditedFiles: answer("EditedFiles", ({ session }) =>
+        Effect.succeed({
+          files: [
+            {
+              path: valvePath,
+              inside: "src/valve.ts",
+              added: 12,
+              removed: 3,
+              last: { session, numbering: 0, at: sentAt, ordinal: 502 },
+            },
+          ],
+          more: 0,
+        }),
+      ),
       RepositoriesWithoutProject: () =>
         Effect.succeed([
           {
@@ -644,7 +660,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
         return (yield* Ref.get(purged)).length;
       }),
-      Sessions: answer("Sessions", ({ text, startedBy, before, order }) =>
+      Sessions: answer("Sessions", ({ text, startedBy, before, order, edited }) =>
         Effect.gen(function* () {
           const items = (yield* allowed).toSorted((one, other) =>
             order === "active" ? (other.activeAt ?? "").localeCompare(one.activeAt ?? "") : 0,
@@ -664,6 +680,15 @@ export const makeTestHub = Effect.fnUntraced(function* (
 
             return {
               sessions: items.filter(isMatched).map((item) => ({ ...item, match })),
+              before: null,
+            };
+          }
+
+          if (edited !== undefined) {
+            const edit = { path: valvePath, at: sentAt, ordinal: 502 };
+
+            return {
+              sessions: items.filter(isMatched).map((item) => ({ ...item, edit })),
               before: null,
             };
           }
