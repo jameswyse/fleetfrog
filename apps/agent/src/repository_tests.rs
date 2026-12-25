@@ -2372,10 +2372,10 @@ async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
     use crate::protocol::ActionOutcome;
     use std::os::unix::fs::PermissionsExt;
 
-    for stopped_in in ["main", "linked"] {
+    for stopped_in in ["main", "linked", "extra"] {
         let home = Sandbox::new();
         let (main, _) = worktree_pair(&home).await;
-        fs::create_dir(home.path(&format!("{stopped_in}/locked"))).unwrap();
+        fs::create_dir_all(home.path(&format!("{stopped_in}/locked"))).unwrap();
         fs::write(home.path(&format!("{stopped_in}/locked/file")), "kept").unwrap();
         let context = context();
         let inspection = inspect_checkout(&main, Fetch::NotAllowed, context.cancel)
@@ -2388,7 +2388,11 @@ async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
         let item = crate::store::list_trash(&trash).unwrap().pop().unwrap();
         let folder = home.path(&format!("trash/{}", item.id));
         fs::write(format!("{folder}/.DS_Store"), "Finder metadata").unwrap();
-        let (locked, locked_after) = if stopped_in == "main" {
+        let (locked, locked_after) = if stopped_in == "extra" {
+            let locked = format!("{folder}/locked");
+            fs::rename(home.path("extra/locked"), &locked).unwrap();
+            (locked.clone(), locked)
+        } else if stopped_in == "main" {
             (
                 format!(
                     "{}/locked",
@@ -2414,13 +2418,14 @@ async fn emptying_the_trash_can_finish_after_it_was_stopped_partway() {
             std::slice::from_ref(&item)
         );
 
+        fs::set_permissions(&locked_after, fs::Permissions::from_mode(0o700)).unwrap();
+        assert!(crate::store::deletion_began(&trash, &item.id));
         let restored = trash::restore_checkout(&trash, &item.id, &context).await;
         assert!(
             matches!(&restored, Ok(ActionOutcome::Failed { message }) if message.contains(&folder)),
             "{restored:?}"
         );
 
-        fs::set_permissions(&locked_after, fs::Permissions::from_mode(0o700)).unwrap();
         let purged = trash::purge_checkout(&trash, &item.id, &context).await;
         assert!(
             matches!(purged, Ok(ActionOutcome::Succeeded { .. })),
