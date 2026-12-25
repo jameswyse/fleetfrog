@@ -39,7 +39,37 @@ const lineKinds = new Map<string, PatchLine["kind"]>([
   ["+", "added"],
 ]);
 
+const applies = /apply_?patch/i;
+const onlyQuote = /^\s*"?$/;
+const inTemplate = /(?<!\braw)`\s*$/;
+
+const templateEscapes = new Map([
+  ..."`$\\{}\"'".split("").map((character) => [character, character] as const),
+  ["n", "\n"],
+  ["r", "\r"],
+  ["t", "\t"],
+  ["\n", ""],
+]);
+
 const decodeQuoted = Schema.decodeUnknownOption(Schema.fromJsonString(Schema.String));
+
+function decodeTemplate(recorded: string) {
+  const isKnown = Array.from(recorded.matchAll(/\\([^])/g)).every(([, character = ""]) =>
+    templateEscapes.has(character),
+  );
+
+  return isKnown
+    ? recorded.replace(/\\([^])/g, (_, character: string) => templateEscapes.get(character) ?? "")
+    : null;
+}
+
+function decodePatch(recorded: string, before: string, isQuoted: boolean) {
+  if (isQuoted) {
+    return Option.getOrNull(decodeQuoted(`"${recorded}"`));
+  }
+
+  return inTemplate.test(before) ? decodeTemplate(recorded) : recorded;
+}
 
 function readFiles(patch: string) {
   const files: Array<{
@@ -89,7 +119,9 @@ export function readPatches(text: string): ReadonlyArray<PatchedText> {
   let from = 0;
 
   for (const { index, 1: newline = "" } of text.matchAll(opening)) {
-    if (index < from) {
+    const isApplied = applies.test(text) || onlyQuote.test(text.slice(0, index));
+
+    if (index < from || !isApplied) {
       continue;
     }
 
@@ -103,8 +135,7 @@ export function readPatches(text: string): ReadonlyArray<PatchedText> {
     const end = index + closed.index + closed[0].length;
     const recorded = text.slice(index, end);
 
-    const patch = isQuoted ? Option.getOrNull(decodeQuoted(`"${recorded}"`)) : recorded;
-
+    const patch = decodePatch(recorded, text.slice(from, index), isQuoted);
     const files = patch === null ? null : readFiles(patch);
 
     if (files !== null) {

@@ -157,6 +157,28 @@ test("a patch can change a line that holds the text that ends a patch", () => {
   }
 });
 
+test("a patch in a script's template shows its text without the script's escapes", () => {
+  const line = "const place = `${row}\\t`;";
+  const body = patch.replace("lift(60);", () => line);
+  const escaped = body.replace(/[\\`$]/g, "\\$&");
+
+  assert.deepEqual(changedLines(open(`await tools.apply_patch(\`${escaped}\`);`)).added, [
+    line,
+    "open();",
+  ]);
+  assert.deepEqual(changedLines(open(`apply_patch <<'EOF'\n${body}\nEOF`)).added, [
+    line,
+    "open();",
+  ]);
+});
+
+test("a command that only saves a patch shows no file as changed", () => {
+  const scene = open(JSON.stringify({ cmd: `cat > notes.patch <<'EOF'\n${patch}\nEOF` }));
+
+  assert.deepEqual(changedLines(scene), { removed: [], added: [] });
+  assert.notContains(Locator.textOf(scene.root), "Deleted file");
+});
+
 test("a patch written to a file is shown as that file's content", () => {
   const scene = open(JSON.stringify({ file_path: "pump.patch", content: patch }));
 
