@@ -15,6 +15,7 @@ describe("a shell command counts under each program it runs", () => {
     ["sudo -E timeout 30s /usr/bin/docker ps", ["docker ps"]],
     ["git add . && \\\n  git commit -m 'fix; rm -rf the pond && more'", ["git add", "git commit"]],
     ["git commit -m \"$(cat <<'EOF'\nfeat: npm run (all)\nEOF\n)\"", ["git commit"]],
+    ["cat 0<<EOF\nnpm install\nEOF", ["cat"]],
     ["cat <<EOF > notes.md\nnpm install\ncargo build\nEOF\ncat notes.md", ["cat"]],
     ["for f in *.ts; do rg valve $f; done", ["rg"]],
     ["if [ -f a ]; then pnpm build; fi # git push", ["pnpm build"]],

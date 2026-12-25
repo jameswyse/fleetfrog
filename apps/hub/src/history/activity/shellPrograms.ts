@@ -101,7 +101,7 @@ function wordEnd(script: string, start: number) {
   return script.length;
 }
 
-const heredocOpening = /<<-?[ \t]*(["']?)([\w-]+)\1/y;
+const heredocOpening = /\d*<<-?[ \t]*(["']?)([\w-]+)\1/y;
 const redirection = /(?:\d+|&)?[<>]+[&|]?[ \t]*/y;
 
 function matchAt(pattern: RegExp, script: string, at: number) {
