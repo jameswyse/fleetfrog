@@ -293,6 +293,11 @@ test(
 
       const read = yield* call("history-session", { session: key.session, from: 2 });
       assert.match(reply(read), { link: `${link}?at=2&numbering=1&offset=0` });
+
+      const asked = yield* call("history-timeline", { session: key.session, prompt: 1 });
+      assert.match(reply(asked), {
+        prompt: { link: `${link}?view=timeline&at=1&numbering=1` },
+      });
     }),
   ),
 );
@@ -644,7 +649,7 @@ test(
       const timeline = yield* reading.call("history-timeline", { session: key.session });
       assert(!timeline.isError);
       assert.contains(JSON.stringify(timeline), `/sessions/${key.session}?view=timeline&at=`);
-      assert.notContains(JSON.stringify(timeline), question);
+      assert.match(reply(timeline), { prompts: [{ text: question }] });
 
       const open = reading.call("history-session", { session: key.session });
       assert(!(yield* open).isError);
@@ -675,6 +680,7 @@ test(
         "fleetfrog-cli",
         "confirmed",
         "problem",
+        "prompt",
         "person",
         "at",
         "from",

@@ -67,6 +67,7 @@ fleetfrog-cli history-sessions --edited src/lid.scad
 fleetfrog-cli history-search --session "$session" --text 'connector clearance'
 fleetfrog-cli history-session --session "$session"
 fleetfrog-cli history-timeline --session "$session"
+fleetfrog-cli history-timeline --session "$session" --prompt 12
 fleetfrog-cli history-usage --by model
 fleetfrog-cli history-activity --by program --split week
 fleetfrog-cli history-failures --text 'git push' --from 2026-12-01
