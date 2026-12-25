@@ -396,6 +396,34 @@ test(
 );
 
 test(
+  "a copy left on a machine that's gone lends its title but not its link",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, report, shown, change, describer, time } = yield* threadLibrary;
+      const copied = inThread("orchard", "copied");
+      const first = yield* record({ events: [prompt("Plan it"), ...copied] });
+      const latest = yield* record({ at: time(1), events: [prompt("Plan it"), ...copied] });
+
+      yield* change(
+        (sql) =>
+          sql`update history_sessions set read_events=0,fork_seen_at=now() where session=${latest}`,
+      );
+      yield* change(
+        (sql) => sql`update history_sessions set copy_of=${latest} where session=${first}`,
+      );
+      yield* describer.describeUnread;
+      yield* report(found("orchard", "Prune the orchard"));
+      assert.equal((yield* shown(latest)).link, linkTo("orchard"));
+
+      yield* change(
+        (sql) => sql`update history_sessions set machine=${randomUUID()} where session=${first}`,
+      );
+      assert.deepEqual(yield* shown(latest), { title: "Prune the orchard", link: null });
+    }),
+  ),
+);
+
+test(
   "a client that can't read the copy a thread was found in learns neither its title nor its link",
   liveEffect(() =>
     Effect.gen(function* () {
