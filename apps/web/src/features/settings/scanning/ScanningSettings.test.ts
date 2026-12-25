@@ -93,6 +93,22 @@ test(
 );
 
 test(
+  "an interval that isn't a round number of minutes shows two decimals and stays as it was",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { edit, interval, report, sent } = yield* dashboard;
+      yield* report({ ...polling, idleStatusSeconds: 70, discoverySeconds: 5 });
+      assert.equal(interval("idleStatusSeconds"), "1.17");
+      assert.equal(interval("discoverySeconds"), "0.08");
+
+      yield* edit("idleStatusSeconds", "1.17");
+      yield* edit("discoverySeconds", "0.08");
+      assert.equal(yield* Queue.size(sent), 0);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "a refused interval stays ready to retry while other intervals save",
   testEffect(() =>
     Effect.gen(function* () {

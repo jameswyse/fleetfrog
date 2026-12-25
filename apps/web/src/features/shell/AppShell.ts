@@ -158,7 +158,7 @@ export const AppShell = Html.component({
                       h.a
                         .attr("href", startPage(user?.role ?? "Open"))
                         .class(
-                          "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[2.0625rem] max-xs:hidden",
+                          "flex shrink-0 items-center overflow-hidden rounded-md max-lg:w-[2.0625rem] @max-[22.5rem]/page:hidden",
                         )
                         .children(Logo(h, "h-7 w-auto max-w-none shrink-0")),
                       MainNavigation(h, {
