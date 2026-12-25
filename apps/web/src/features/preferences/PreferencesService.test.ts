@@ -184,7 +184,7 @@ test(
 );
 
 test(
-  "a change in another tab keeps the scripts setting, and turning it off there shows here",
+  "a change in another tab keeps the scripts setting, and projects opened there show here",
   testEffect(() =>
     Effect.gen(function* () {
       const { service } = yield* openPreferences({ libraryScripts: true });
@@ -205,6 +205,10 @@ test(
       const themed = yield* service.current;
       assert.equal(themed.colorScheme, "dark");
       assert.equal(themed.libraryScripts, true);
+
+      changeInAnotherTab("fleetfrog.openLibraryProjects", "[null]");
+      yield* TestHost.settle;
+      assert.deepEqual((yield* service.current).openLibraryProjects, [null]);
 
       changeInAnotherTab("fleetfrog.libraryScripts", null);
       yield* TestHost.settle;
