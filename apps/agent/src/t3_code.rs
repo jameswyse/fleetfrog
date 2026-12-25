@@ -220,6 +220,7 @@ async fn follow(
     let mut rested_at = Instant::now();
     let mut failures = 0;
     let mut answer = None;
+    let mut named = Vec::new();
 
     while !stop.is_cancelled() {
         if Instant::now() >= look_again_at {
@@ -243,6 +244,15 @@ async fn follow(
 
         reported_absent = false;
 
+        if let Some(T3ThreadAnswer::Read { thread, .. }) = &answer
+            && !(are_shared(std::mem::take(&mut named), stop.clone()).await
+                && !permitted_tools(collected_tools).is_empty())
+        {
+            answer = Some(T3ThreadAnswer::Failed {
+                thread: thread.clone(),
+            });
+        }
+
         let turn = tokio::select! {
             biased;
             () = stop.cancelled() => return,
@@ -261,9 +271,7 @@ async fn follow(
             (Ok(T3CodeTurn::Read { thread, sessions }), Some((launcher, _))) => {
                 pause(rested_at, stop).await;
 
-                let tools = permitted_tools(collected_tools);
-
-                if tools.is_empty() {
+                if permitted_tools(collected_tools).is_empty() {
                     pause(Instant::now() + VERSION_INTERVAL, stop).await;
                     continue;
                 }
@@ -284,15 +292,9 @@ async fn follow(
                     log::warning_only("T3 Code could not read a thread");
                 }
 
-                let withheld = matches!(found, T3ThreadAnswer::Read { .. })
-                    && !are_shared(sessions, tools, stop.clone()).await;
-
                 rested_at = Instant::now() + rest_after(started.elapsed(), failures);
-                answer = Some(if withheld {
-                    T3ThreadAnswer::Failed { thread }
-                } else {
-                    found
-                });
+                answer = Some(found);
+                named = sessions;
                 continue;
             }
             (Err(error), _) => {

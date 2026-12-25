@@ -313,12 +313,12 @@ impl Collector {
         let stopping = self.client.stop_retries.clone();
         let private = &mut self.progress.private;
 
-        private_folders::load().is_ok_and(|folders| folders == self.private_folders)
-            && are_still_shared(private, tools, &self.private_folders, stopping).await
+        are_still_shared(private, tools, &self.private_folders, stopping).await
+            && private_folders::load().is_ok_and(|folders| folders == self.private_folders)
     }
 
     async fn may_send(&mut self, tool: HistoryTool) -> bool {
-        self.collected_tools().contains(&tool) && self.may_send_about_sessions().await
+        self.may_send_about_sessions().await && self.collected_tools().contains(&tool)
     }
 
     async fn without_private(&mut self, files: Vec<SessionFile>) -> Option<Vec<SessionFile>> {

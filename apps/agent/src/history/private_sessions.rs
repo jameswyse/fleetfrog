@@ -467,11 +467,7 @@ pub async fn are_still_shared(
     are_shared
 }
 
-pub async fn are_shared(
-    sessions: Vec<ThreadSession>,
-    tools: Vec<HistoryTool>,
-    stopping: Cancel,
-) -> bool {
+pub async fn are_shared(sessions: Vec<ThreadSession>, stopping: Cancel) -> bool {
     let Ok(folders) = private_folders::load() else {
         return false;
     };
@@ -480,6 +476,8 @@ pub async fn are_shared(
         return true;
     }
 
+    let tools: HashSet<HistoryTool> = sessions.iter().map(|named| named.tool).collect();
+    let tools = Vec::from_iter(tools);
     let Ok((known, files)) =
         in_background(move || PrivateSessions::load().map(|known| (known, sources::list(&tools))))
             .await
@@ -506,4 +504,5 @@ pub async fn are_shared(
                     .all(|named| shared.contains(&(named.tool, named.session)))
         })
         .await
+        && private_folders::load().is_ok_and(|now| now == folders)
 }

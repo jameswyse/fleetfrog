@@ -845,6 +845,75 @@ async fn activity_and_titles_stay_here_once_a_subagent_works_in_a_private_folder
 }
 
 #[tokio::test]
+async fn choosing_a_folder_during_a_check_stops_the_next_batch() {
+    let mut world = World::with_a_dashboard_open().await;
+    let acme = world.text_path("clients/acme");
+    let orchard = world.text_path("clients/orchard");
+    let uploading = numbered(1);
+    let slow_to_place = numbered(2);
+    let pipe = world.path("clients/acme/slow/.git");
+
+    fs::create_dir_all(pipe.parent().unwrap()).unwrap();
+    fs::create_dir_all(&orchard).unwrap();
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&pipe)
+            .status()
+            .unwrap()
+            .success()
+    );
+    world.write(
+        &claude_path(&uploading),
+        lines(
+            &(0..40)
+                .map(|row| claude_row(&uploading, &orchard, &noise(row)))
+                .collect::<Vec<_>>(),
+        ),
+        5,
+    );
+    world.state().bytes_per_second = Some(200_000);
+    run(&world, &["deny", "sessions", &acme]).await;
+    world.start();
+    world
+        .until("part of the session arrives", |state| {
+            state
+                .stored
+                .contains_key(&key("claude-code", &uploading, None))
+        })
+        .await;
+    world.write(
+        &codex_path(&slow_to_place),
+        codex(&slow_to_place, Some(&format!("{acme}/slow")), None),
+        0,
+    );
+
+    let check_under_way =
+        tokio::task::spawn_blocking(move || fs::File::options().write(true).open(pipe).unwrap())
+            .await
+            .unwrap();
+
+    run(&world, &["deny", "sessions", &orchard]).await;
+
+    let sent = world.state().batches.len();
+
+    world.state().bytes_per_second = None;
+    drop(check_under_way);
+    world.write(
+        &codex_path(LATER),
+        codex(LATER, Some(&world.text_path("work")), None),
+        0,
+    );
+    world.until_collected(&[key("codex", LATER, None)]).await;
+
+    assert!(
+        world.state().batches[sent..]
+            .iter()
+            .all(|batch| batch["session"] == LATER),
+        "a batch left after the folder was chosen"
+    );
+}
+
+#[tokio::test]
 async fn a_folder_inside_a_private_one_stays_private() {
     let world = World::new().await;
     let outer = world.text_path("clients");

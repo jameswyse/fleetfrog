@@ -31,6 +31,13 @@ fn codex(world: &World, session: &str, folder: &str) {
     );
 }
 
+fn claude(session: &str, folder: &str) -> String {
+    let row = json!({"type":"user","sessionId":session,"cwd":folder,
+        "timestamp":"2026-12-20T10:02:00.000Z","message":{"role":"user","content":"Prune"}});
+
+    format!("{row}\n")
+}
+
 #[tokio::test]
 async fn a_thread_waiting_its_turn_is_left_alone_once_sessions_are_denied() {
     let mut world = World::new().await;
@@ -71,6 +78,7 @@ async fn a_thread_is_named_only_when_none_of_its_sessions_is_private() {
     const PUBLIC: &str = "11111111-1111-4111-8111-111111111111";
     const PRIVATE: &str = "22222222-2222-4222-8222-222222222222";
     const UNKNOWN: &str = "33333333-3333-4333-8333-333333333333";
+    const DISABLED: &str = "55555555-5555-4555-8555-555555555555";
 
     let mut world = World::new().await;
     let private = world.text_path("clients/acme");
@@ -80,6 +88,11 @@ async fn a_thread_is_named_only_when_none_of_its_sessions_is_private() {
     fs::create_dir_all(&elsewhere).unwrap();
     codex(&world, PUBLIC, &elsewhere);
     codex(&world, PRIVATE, &private);
+    world.write(
+        &format!(".claude/projects/fruit/{DISABLED}.jsonl"),
+        claude(DISABLED, &elsewhere),
+        20,
+    );
     world.write(
         "subagent.jsonl",
         format!(
@@ -105,8 +118,19 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
         .unwrap();
     assert!(denied.success());
     world.start();
-    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+    world
+        .until_collected(&[
+            key("codex", PUBLIC, None),
+            key("claude-code", DISABLED, None),
+        ])
+        .await;
     world.stop().await;
+    world.write(
+        &format!(".claude/projects/fruit/{DISABLED}/subagents/agent-a1.jsonl"),
+        claude(DISABLED, &private),
+        20,
+    );
+    world.collect(&["codex"]);
     {
         let mut state = world.state();
         state.configuration["readsT3Threads"] = true.into();
@@ -115,6 +139,8 @@ echo "{\"thread\":{\"threadId\":\"$3\",\"title\":\"About $3\"}}"
             read("both", &[PUBLIC, PRIVATE]),
             read("unknown", &[PUBLIC, UNKNOWN]),
             read("unnamed", &[]),
+            json!({"_tag":"Read","thread":"disabled","sessions":[
+                {"tool":"codex","session":PUBLIC},{"tool":"claude-code","session":DISABLED}]}),
             read("deleted", &[PRIVATE]),
             read("shared", &[PUBLIC]),
             read("joined", &[PUBLIC]),
