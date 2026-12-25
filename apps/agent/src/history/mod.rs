@@ -400,11 +400,11 @@ impl Collector {
         let listed = tools.clone();
         let files = in_background(move || sources::list(&listed)).await;
 
+        self.progress.record.keep_only(&files);
+
         let Some(files) = self.without_private(files).await else {
             return Pass::CaughtUp;
         };
-
-        self.progress.record.keep_only(&files);
 
         let mut sessions = group_copies(files);
 

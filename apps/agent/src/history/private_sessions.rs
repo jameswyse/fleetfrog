@@ -148,23 +148,15 @@ fn named(path: &str, error: impl std::fmt::Display) -> io::Error {
 impl PrivateSessions {
     fn load() -> io::Result<Self> {
         let path = facts_path();
-        let mut facts: Facts = match std::fs::read(&path) {
+        let facts: Facts = match std::fs::read(&path) {
             Ok(bytes) => serde_json::from_slice(&bytes).map_err(|error| named(&path, error))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => Facts::default(),
             Err(error) => return Err(named(&path, error)),
         };
-        let saved_unplaced = facts.unplaced.clone();
-        let unrecognised = facts
-            .files
-            .values()
-            .flat_map(|visited| &visited.folders)
-            .filter(|folder| !facts.places.contains_key(*folder));
-
-        facts.unplaced.extend(unrecognised.cloned());
 
         Ok(Self {
+            saved_unplaced: facts.unplaced.clone(),
             facts,
-            saved_unplaced,
             ..Self::default()
         })
     }
@@ -193,6 +185,10 @@ impl PrivateSessions {
             return Ok(());
         }
 
+        if file.grok().is_some_and(|session| session.incomplete) {
+            return Err(io::ErrorKind::ResourceBusy.into());
+        }
+
         let origin = read_origin(file)?;
         let mut offset = known
             .filter(|known| {
@@ -205,6 +201,9 @@ impl PrivateSessions {
 
         if file.key.tool == HistoryTool::Antigravity {
             folders.extend(antigravity::folders(file)?);
+        }
+        if let Some(session) = file.grok() {
+            folders.extend(session.folders.iter().cloned());
         }
         if records_each_folder(file) {
             folders.extend(folders_from(file, &mut offset)?);

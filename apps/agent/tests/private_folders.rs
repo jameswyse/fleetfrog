@@ -12,6 +12,8 @@ use support::{World, key};
 const PUBLIC: &str = "11111111-1111-4111-8111-111111111111";
 const LATER: &str = "22222222-2222-4222-8222-222222222222";
 const KIMI: &str = include_str!("fixtures/activity/kimi-code.jsonl");
+const GROK: &str = include_str!("fixtures/activity/grok-build.jsonl");
+const GROK_INDEX: &str = include_str!("fixtures/activity/grok-build.sql");
 const OPENCODE: &str = include_str!("fixtures/activity/opencode.sql");
 
 fn numbered(number: usize) -> String {
@@ -398,6 +400,38 @@ async fn a_session_rewritten_with_a_private_folder_far_from_its_end_stays_here()
 }
 
 #[tokio::test]
+async fn a_broken_link_is_not_judged_by_where_it_used_to_lead() {
+    let mut world = World::new().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let link = world.text_path("current");
+    let through_link = numbered(1);
+
+    fs::create_dir_all(format!("{private}/plan")).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    symlink(&elsewhere, &link).unwrap();
+    world.write(&codex_path(PUBLIC), codex(PUBLIC, Some(&link), None), 20);
+    run(&world, &["deny", "sessions", &private]).await;
+    world.start();
+    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+    world.stop().await;
+
+    fs::remove_file(&link).unwrap();
+    symlink(format!("{private}/plan"), &link).unwrap();
+    fs::remove_dir(format!("{private}/plan")).unwrap();
+    world.write(
+        &codex_path(&through_link),
+        codex(&through_link, Some(&link), None),
+        20,
+    );
+    world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 30);
+    world.start();
+    world.until_collected(&[key("codex", LATER, None)]).await;
+
+    never_received(&world, &through_link);
+}
+
+#[tokio::test]
 async fn a_worktree_and_a_parent_session_are_remembered_after_they_are_deleted() {
     let mut world = World::new().await;
     let elsewhere = world.text_path("work");
@@ -576,7 +610,13 @@ async fn every_folder_that_other_tools_record_counts() {
 
     fs::create_dir_all(&private).unwrap();
     fs::create_dir_all(&elsewhere).unwrap();
-    world.collect(&["kimi-code", "antigravity", "opencode", "codex"]);
+    world.collect(&[
+        "kimi-code",
+        "antigravity",
+        "opencode",
+        "grok-build",
+        "codex",
+    ]);
     world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
     world.write(
         &format!("{kimi}/state.json"),
@@ -614,6 +654,27 @@ async fn every_folder_that_other_tools_record_counts() {
     database(&world, ".local/share/opencode/opencode.db")
         .execute_batch(&OPENCODE.replace("/home/orchard/orchard-app", &private))
         .unwrap();
+    for (project, folder, updated) in [
+        ("first", &private, "2026-12-20T10:01:00.000Z"),
+        ("resumed", &elsewhere, "2026-12-21T10:01:00.000Z"),
+    ] {
+        let root = format!(".cursor/projects/{project}");
+
+        world.write(
+            &format!("{root}/agent-transcripts/agent-{PUBLIC}/agent-{PUBLIC}.jsonl"),
+            GROK,
+            20,
+        );
+        let index = database(&world, &format!("{root}/sdk-agent-store/local/index.db"));
+
+        index.execute_batch(GROK_INDEX).unwrap();
+        index
+            .execute(
+                "update agents set workspace_ref=?1,updated_at=?2",
+                [folder.as_str(), updated],
+            )
+            .unwrap();
+    }
     world.write(
         &codex_path(PUBLIC),
         codex(PUBLIC, Some(&elsewhere), None),
@@ -628,7 +689,7 @@ async fn every_folder_that_other_tools_record_counts() {
                     .iter()
                     .map(|tool| tool["found"].as_u64())
                     .collect::<Vec<_>>()
-                    == [Some(0), Some(0), Some(0), Some(1)]
+                    == [Some(0), Some(0), Some(0), Some(0), Some(1)]
             })
         })
         .await;
@@ -641,7 +702,7 @@ async fn every_folder_that_other_tools_record_counts() {
     run(&world, &["allow", "sessions", &private]).await;
     world
         .until("every tool's sessions are collected", |state| {
-            ["kimi-code", "antigravity", "opencode"]
+            ["kimi-code", "antigravity", "opencode", "grok-build"]
                 .iter()
                 .all(|tool| state.stored.keys().any(|key| key.starts_with(tool)))
         })

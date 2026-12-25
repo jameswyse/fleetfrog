@@ -89,13 +89,16 @@ const findDue = Effect.fnUntraced(function* (machine: MachineId) {
   const seconds = (duration: Duration.Duration) =>
     sql`make_interval(secs => ${Duration.toSeconds(duration)}::double precision)`;
 
-  const [due] =
-    yield* sql`select substr(thread,${t3Code.server.length + 2}::integer) as thread,sessions
+  const [due] = yield* sql`select substr(thread,${t3Code.server.length + 2}::integer) as thread,
+      (select jsonb_agg(distinct jsonb_build_object('tool',coalesce(h.source_tool,'codex'),
+          'session',coalesce(h.source_session,h.session)))
+        from machines m
+        join history_threads t on t.owner=m.owner and t.current and t.thread=held.thread
+        join history_sessions h on h.owner=t.owner and h.session=t.session and h.machine=m.id
+        where m.id=${machine}) as sessions
     from (
       select t.thread,bool_or(t.asked_at is null) as unasked,max(t.asked_at) as asked_at,
         max(t.failures) as failures,
-        jsonb_agg(distinct jsonb_build_object('tool',coalesce(h.source_tool,'codex'),
-          'session',coalesce(h.source_session,h.session))) as sessions,
         coalesce(max(greatest(h.active_at,latest.active_at)),to_timestamp(0)) as active_at
       from machines m
       join history_threads t on t.owner=m.owner and t.current

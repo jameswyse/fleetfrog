@@ -3,7 +3,7 @@ use std::path::Path;
 use super::origin::managed_worktree;
 use crate::git::git_file_target;
 use crate::paths;
-use crate::silent_drives::{Silent, answered};
+use crate::silent_drives::Silent;
 
 const MOST_PLACES: usize = 64;
 
@@ -52,9 +52,7 @@ fn is_forgotten_worktree(folder: &str) -> bool {
 
 pub fn places_of(folder: &str) -> Result<Option<Vec<String>>, Silent> {
     let folder = paths::resolve("/", folder);
-    let Some(resolved) = answered(paths::resolve_existing(&folder))? else {
-        return Ok(None);
-    };
+    let resolved = paths::resolve_existing(&folder).map_err(|_| Silent)?;
 
     if is_forgotten_worktree(&folder) || is_forgotten_worktree(&resolved) {
         return Ok(None);

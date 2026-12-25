@@ -333,6 +333,28 @@ test(
 );
 
 test(
+  "a thread names its sessions from a tool that's no longer collected",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { record, report, change, machines, machineId } = yield* threadLibrary;
+      const session = yield* record({ events: inThread("orchard") });
+
+      yield* record({ tool: "claude-code", events: inThread("orchard") });
+
+      const [claude] = yield* change(
+        (sql) => sql`select source_session from history_sessions where source_tool='claude-code'`,
+      );
+
+      yield* machines.setSessionCollection({ machineId, tool: "claude-code", enabled: false });
+      assert.deepEqual(
+        yield* report(),
+        ask("orchard", session, { tool: "claude-code", session: String(claude?.source_session) }),
+      );
+    }),
+  ),
+);
+
+test(
   "a session moves with its latest thread, and keeps what T3 Code said when it's read again",
   liveEffect(() =>
     Effect.gen(function* () {
