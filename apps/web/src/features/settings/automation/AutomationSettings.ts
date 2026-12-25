@@ -1,11 +1,11 @@
-import { Effect, Equal, Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
-import { Hub } from "#/rpc/Hub.ts";
-import { save, SaveState, SaveStatus } from "#/ui/SaveState.ts";
+import { currentFleet, fleetQuery, patchFleet } from "#/rpc/fleetQuery.ts";
+import { Hub, HubRequestError } from "#/rpc/Hub.ts";
+import { finishSaving, SaveState, SaveStatus } from "#/ui/SaveState.ts";
 import { SettingsRow, SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { Switch } from "#/ui/TextField.ts";
@@ -17,46 +17,39 @@ import {
 
 const Message = UiSchema.TaggedEnum({
   Chose: { patch: AutomationPatch },
-  ReceivedSettings: {},
   FinishedSaving: { state: SaveState },
 });
 
 class SaveAutomation extends Command.Service<SaveAutomation>()("web/SaveAutomation", {
   args: { patch: AutomationPatch },
-  success: Message,
+  success: Schema.Void,
+  error: HubRequestError,
+  optimistic: ({ patch }) => [
+    patchFleet((fleet) => ({ ...fleet, automation: { ...fleet.automation, ...patch } })),
+  ],
 }) {
   static readonly layer = this.toLayer(
-    Effect.map(
-      Hub,
-      (hub) => (change) =>
-        save(hub.write((client) => client.UpdateAutomation(change))).pipe(
-          Effect.map((state) => Message.FinishedSaving({ state })),
-        ),
-    ),
+    Effect.map(Hub, (hub) => (change) => hub.write((client) => client.UpdateAutomation(change))),
   );
 }
 
 export const Chores = Html.component({
   name: "Chores",
   props: Schema.Struct({ settings: Settings }),
-  model: Schema.Struct({ chosen: Schema.NullOr(AutomationPatch), state: SaveState }),
+  model: Schema.Struct({ state: SaveState }),
   message: Message,
 })
   .make({
-    init: () => ({ chosen: null, state: SaveState.Idle() }),
-    onPropsChange: ({ settings }, previous) =>
-      Equal.equals(settings, previous.settings) ? undefined : Message.ReceivedSettings(),
+    init: () => ({ state: SaveState.Idle() }),
     update: {
       Chose: ($, { patch }) =>
-        $.model.state._tag === "Saving"
-          ? $.model
-          : $.set({ chosen: patch, state: SaveState.Saving() }).run(SaveAutomation.make({ patch })),
-      ReceivedSettings: ($) => $.evolve({ chosen: null }),
-      FinishedSaving: ($, { state }) =>
-        $.set({ chosen: state._tag === "Failed" ? null : $.model.chosen, state }),
+        $.set({ state: SaveState.Saving() }).run(
+          SaveAutomation.make({ patch }).pipe(finishSaving(Message.FinishedSaving)),
+        ),
+      FinishedSaving: ($, { state }) => $.set({ state }),
     },
-    view: (h, { chosen, state }) => {
-      const { updateAgents } = { ...h.props.settings, ...chosen };
+    view: (h, { state }) => {
+      const { updateAgents } = h.props.settings;
 
       return SettingsSection(h, {
         title: "What FleetFrog does by itself",
