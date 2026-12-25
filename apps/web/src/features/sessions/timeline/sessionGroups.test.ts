@@ -145,12 +145,15 @@ describe("sessions beneath the one that started them", () => {
       { from: time(3), to: time(10) },
     ];
 
-    const most = (periods: typeof working) =>
+    const most = (periods: typeof working | null) =>
       sessionGroups([{ ...session(1, 0, 60), working: periods }, session(2, 10, 20)], []).map(
         (group) => group.kind === "dated" && group.mostAtOnce,
       );
 
-    assert.deepEqual([most(working), most(overlapping), most([])], [[1], [1], [1]]);
+    assert.deepEqual(
+      [most(working), most(overlapping), most([]), most(null)],
+      [[1], [1], [1], [null]],
+    );
   });
 
   test("give a starter without times the scale of the sessions beneath it", () => {

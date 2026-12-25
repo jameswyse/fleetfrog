@@ -95,7 +95,7 @@ export function wholeFamily(
 
 function countMostAtOnce(sessions: ReadonlyArray<GroupedSession>) {
   const known = wholeFamily(sessions).flatMap(
-    ({ period, working }): ReadonlyArray<Period | null> => working ?? [period],
+    ({ working }): ReadonlyArray<Period | null> => working ?? [null],
   );
 
   const periods = known.flatMap((period) =>
