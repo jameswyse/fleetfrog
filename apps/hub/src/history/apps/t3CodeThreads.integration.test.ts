@@ -296,7 +296,7 @@ test(
 );
 
 test(
-  "a machine is asked only about sessions it recorded, whose agent is still collected",
+  "a machine is asked and believed only about sessions it recorded, whose agent is still collected",
   liveEffect(() =>
     Effect.gen(function* () {
       const { record, report, shown, machines, machineId } = yield* threadLibrary;
@@ -309,9 +309,12 @@ test(
       yield* record({ events: inThread("--base-dir=/tmp") });
       assert.deepEqual(yield* report(), nothingDue);
 
-      yield* record({ events: inThread("orchard") });
+      const session = yield* record({ events: inThread("orchard") });
+
+      assert.deepEqual(yield* report(), ask("orchard"));
       yield* machines.setSessionCollection({ machineId, tool: "codex", enabled: false });
-      assert.deepEqual(yield* report(), nothingDue);
+      assert.deepEqual(yield* report(found("orchard", "Prune the orchard")), nothingDue);
+      assert.deepEqual(yield* shown(session), { title: null, link: null });
     }),
   ),
 );

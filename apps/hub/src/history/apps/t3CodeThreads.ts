@@ -31,6 +31,9 @@ const decodeDue = Schema.decodeUnknownEffect(
   Schema.Array(Schema.Struct({ thread: Schema.String })),
 );
 
+const isCollected = (sql: SqlClient.SqlClient) =>
+  sql`m.has_sessions and not coalesce(h.source_tool,'codex')=any(m.uncollected_tools)`;
+
 const saveAnswer = Effect.fnUntraced(
   function* (machine: MachineId, answer: T3ThreadAnswer) {
     const sql = yield* SqlClient.SqlClient;
@@ -48,8 +51,9 @@ const saveAnswer = Effect.fnUntraced(
     yield* lockHistory(owner);
 
     const held = sql`t.owner=${owner} and t.thread=${threadKey(t3Code, answer.thread)}
-      and exists(select 1 from history_sessions h
-        where h.owner=t.owner and h.session=t.session and h.machine=${machine})`;
+      and exists(select 1 from history_sessions h join machines m on m.id=h.machine
+        where h.owner=t.owner and h.session=t.session and m.id=${machine}
+          and ${isCollected(sql)})`;
 
     const changed = yield* T3ThreadAnswer.match(answer, {
       Read: ({ title, link }) => {
@@ -94,8 +98,7 @@ const findDue = Effect.fnUntraced(function* (machine: MachineId) {
       join history_threads t on t.owner=m.owner and t.current
       join history_sessions h on h.owner=t.owner and h.session=t.session and h.machine=m.id
       left join history_sessions latest on latest.owner=h.owner and latest.session=h.copy_of
-      where m.id=${machine} and m.has_sessions
-        and not coalesce(h.source_tool,'codex')=any(m.uncollected_tools)
+      where m.id=${machine} and ${isCollected(sql)}
         and length(t.thread)<=${threadKey(t3Code, "").length + longestThreadId}::integer
         and t.thread ~ ${`^${threadKey(t3Code, threadIdPattern)}$`}
       group by t.thread
