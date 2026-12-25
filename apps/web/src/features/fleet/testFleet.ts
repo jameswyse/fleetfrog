@@ -17,12 +17,14 @@ import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import { MachineGroupId } from "@fleetfrog/protocol/domain/machineGroup";
 import { defaultPollingSettings } from "@fleetfrog/protocol/domain/polling";
 import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
 
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
 
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 import type { MachineGroup } from "@fleetfrog/protocol/domain/machineGroup";
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
+import type { TailscaleDevice } from "@fleetfrog/protocol/domain/tailscale";
 
 import type { RepositoryFleet, RepositoryMachine } from "../repositories/repositoryFleet.ts";
 
@@ -66,7 +68,19 @@ export const machine: RepositoryMachine = {
   features: { repositories: true, sessions: true },
   sessionCollection: [],
   t3CodeVersion: null,
+  tailscale: null,
   trash: [],
+};
+
+export const tailscaleDevice: TailscaleDevice = {
+  nodeId: TailscaleNodeId.make("nstudioCNTRL"),
+  name: "studio.tail1234.ts.net",
+  addresses: ["100.64.0.1"],
+  os: "macOS",
+  version: "1.98.2",
+  updateAvailable: false,
+  connection: { _tag: "Online" },
+  keyExpiresAt: null,
 };
 
 export const offline = {
@@ -80,6 +94,7 @@ export const fleet: RepositoryFleet = {
   newerVersion: null,
   failedBackup: null,
   rejectedGithubOwners: [],
+  tailscaleFailure: null,
   machines: [machine],
   groups: [],
   repositories: [],

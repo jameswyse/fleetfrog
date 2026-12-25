@@ -37,6 +37,11 @@ import { RepositoryLayout, SavedRepositoryLayout } from "../domain/repositoryLay
 import { RequestTrace } from "../domain/requestTrace.ts";
 import { CloudSandboxesStatus, NewSandboxConnection, SandboxProvider } from "../domain/sandbox.ts";
 import { StorageUnavailable } from "../domain/storageUnavailable.ts";
+import {
+  IgnoredTailscaleDeviceChange,
+  TailscaleClientSecret,
+  TailscaleStatus,
+} from "../domain/tailscale.ts";
 import { InspectionResult } from "../domain/trash.ts";
 import { UploadedImage } from "../domain/uploadedImage.ts";
 import {
@@ -509,6 +514,26 @@ export const SandboxRpcs = RpcGroup.make(
   .annotateRpcs(Access, "signedInAdmin")
   .middleware(DashboardAuthentication);
 
+export class TailscaleRejected extends Schema.TaggedError<
+  TailscaleRejected,
+  { readonly brand: unique symbol }
+>()("TailscaleRejected", { message: Schema.String }) {}
+
+export const TailscaleRpcs = RpcGroup.make(
+  Rpc.make("WatchTailscale", {
+    success: Schema.NullOr(TailscaleStatus),
+    stream: true,
+  }),
+  Rpc.make("ConnectTailscale", {
+    payload: { clientSecret: TailscaleClientSecret },
+    error: TailscaleRejected,
+  }),
+  Rpc.make("DisconnectTailscale"),
+  Rpc.make("ChangeIgnoredTailscaleDevices", { payload: IgnoredTailscaleDeviceChange }),
+)
+  .annotateRpcs(Access, "signedInAdmin")
+  .middleware(DashboardAuthentication);
+
 export const ProjectWatchRpcs = RpcGroup.make(WatchProjects.annotate(Access, "user")).middleware(
   ClientAuthentication,
 );
@@ -523,4 +548,5 @@ export class DashboardRpcs extends FleetRpcs.merge(
   BackupRpcs,
   GithubRpcs,
   SandboxRpcs,
+  TailscaleRpcs,
 ) {}

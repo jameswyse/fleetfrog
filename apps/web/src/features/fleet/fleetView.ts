@@ -22,6 +22,7 @@ import {
 import { costRank } from "../usage/recentCosts.ts";
 import { valuesOf, type ChartedMetric } from "./readingSeries.ts";
 import { shortHardwareName, shortProcessorName } from "./systemFormat.ts";
+import { endingKey, type EndingKey } from "./tailscaleKey.ts";
 
 import type { Disk } from "@fleetfrog/protocol/domain/disk";
 import type { NetworkSpeed } from "@fleetfrog/protocol/domain/machine";
@@ -51,7 +52,13 @@ export interface FleetMachine extends CurrentReadings {
   readonly hardware: string | null;
   readonly online: boolean;
   readonly repositories: RepositoryTotals;
+  readonly endingKey: EndingKey | null;
   readonly needsAttention: boolean;
+}
+
+interface FleetSnapshot {
+  readonly fleet: Fleet;
+  readonly receivedAt: DateTime.Utc;
 }
 
 export type FleetSection = OverviewSection<FleetMachine>;
@@ -88,12 +95,18 @@ export function currentReadings(machine: Machine): CurrentReadings {
   };
 }
 
-function describe(machine: Machine, copies: ReadonlyArray<MachineCheckout> = []): FleetMachine {
+function describe(
+  machine: Machine,
+  copies: ReadonlyArray<MachineCheckout>,
+  now: DateTime.Utc,
+): FleetMachine {
+  const { info } = machine;
+  const readings = currentReadings(machine);
+
   const repositories =
     machine.repositoryTotals ?? machineRepositoryTotals(copies.map(({ checkout }) => checkout));
 
-  const { info } = machine;
-  const readings = currentReadings(machine);
+  const key = endingKey(machine, now);
 
   return {
     machine,
@@ -103,7 +116,9 @@ function describe(machine: Machine, copies: ReadonlyArray<MachineCheckout> = [])
     online: machine.connection._tag === "Online",
     ...readings,
     repositories,
+    endingKey: key,
     needsAttention:
+      key !== null ||
       readings.nearlyFullDisks.length > 0 ||
       repositories.problems > 0 ||
       machine.update?._tag === "Failed",
@@ -117,14 +132,16 @@ function copiesByMachine(fleet: Fleet) {
   );
 }
 
-export function describeFleet(fleet: Fleet) {
+export function describeFleet({ fleet, receivedAt }: FleetSnapshot) {
   const copies = copiesByMachine(fleet);
 
-  return fleet.machines.map((machine) => describe(machine, copies.get(machine.id)));
+  return fleet.machines.map((machine) =>
+    describe(machine, copies.get(machine.id) ?? [], receivedAt),
+  );
 }
 
-export const describeMachine = (fleet: Fleet, machine: Machine) =>
-  describe(machine, copiesByMachine(fleet).get(machine.id));
+export const describeMachine = ({ fleet, receivedAt }: FleetSnapshot, machine: Machine) =>
+  describe(machine, copiesByMachine(fleet).get(machine.id) ?? [], receivedAt);
 
 function passesFilter({ online, needsAttention }: FleetMachine, filter: MachineFilter) {
   switch (filter) {

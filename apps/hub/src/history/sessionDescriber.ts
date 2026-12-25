@@ -20,6 +20,7 @@ import { placeThreads } from "./currentThreads.ts";
 import { lockHistory } from "./lockHistory.ts";
 import { markWritersIn } from "./saveWriters.ts";
 import { promptBody } from "./sessionHeader.ts";
+import { sessionInThread } from "./sessionInThread.ts";
 import { readTime } from "./sessionSummary.ts";
 import { givenTitle, readOpening } from "./sessionTitle.ts";
 
@@ -149,21 +150,17 @@ const placeSessions = Effect.fnUntraced(function* (
 ) {
   const sql = yield* SqlClient.SqlClient;
 
+  const starter = sessionInThread(sql, {
+    owner: sql`c.owner`,
+    thread: sql`c.sender`,
+    at: sql`c.started_at`,
+  });
+
   yield* sql`update history_sessions h set started_by=placed.starter
     from (
-      select c.session,
-        case when count(distinct running.started_at)=1 then (array_agg(running.session
-          order by running.fork_seen_at nulls first,running.active_at,running.session))[1] end as starter
-      from history_sessions c
-      left join lateral (
-        select s.session,s.started_at,s.active_at,s.fork_seen_at
-        from history_threads t join history_sessions s using(owner,session)
-        where t.owner=c.owner and t.thread=c.sender and s.responded_at<c.started_at
-        order by least(s.active_at,c.started_at) desc fetch first 1 row with ties
-      ) running on true
+      select c.session,${starter} as starter from history_sessions c
       where c.owner=${owner}
         and (c.session=any(${sessions}::uuid[]) or c.sender=any(${threads}::text[]))
-      group by c.session
     ) placed
     where h.owner=${owner} and h.session=placed.session
       and h.started_by is distinct from placed.starter`;

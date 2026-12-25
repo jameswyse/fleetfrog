@@ -1,8 +1,10 @@
 import { decodedAddress } from "#/ui/decodedAddress.ts";
 
-import type { ShownFile } from "@fleetfrog/protocol/library/shownItem";
-
-export function fileBeside(files: ReadonlyArray<ShownFile>, document: string, url: string) {
+export function fileBeside<File extends { readonly path: string }>(
+  files: ReadonlyArray<File>,
+  document: string,
+  url: string,
+) {
   if (/^(?:[a-z][a-z\d+.-]*:|\/|\\|#|\?)/iu.test(url)) {
     return undefined;
   }

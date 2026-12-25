@@ -679,6 +679,7 @@ test(
         "at",
         "from",
         "to",
+        "version",
       ]);
 
       const named = [...guide.text.matchAll(/`([a-z]+(?:-[a-z]+)*)`/g)].map(([, name]) => name);

@@ -88,7 +88,7 @@ export const librarySave = Command.make(
     }
 
     const { item, version } = saved;
-    const link = libraryLink(origin, item, version);
+    const link = libraryLink(origin, item);
 
     return yield* Console.log(
       JSON.stringify(
