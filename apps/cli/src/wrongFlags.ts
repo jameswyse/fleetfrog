@@ -1,7 +1,7 @@
 import { String } from "effect";
 
 import { invalid } from "@fleetfrog/client-tools/clientFailure";
-import { fileOperations } from "@fleetfrog/client-tools/libraryOperations";
+import { SaveDetails } from "@fleetfrog/client-tools/libraryOperations";
 import { earlierNames } from "@fleetfrog/client-tools/operation";
 import { operations } from "@fleetfrog/client-tools/operations";
 
@@ -12,8 +12,8 @@ import type { Problem } from "@fleetfrog/client-tools/clientFailure";
 const flagOf = (name: string) => `--${String.kebabCase(name)}`;
 
 const flags = new Set(
-  [...operations, ...fileOperations].flatMap(({ schema }) =>
-    Object.keys(schema.fields).map(flagOf),
+  [...operations.map(({ schema }) => schema), SaveDetails].flatMap(({ fields }) =>
+    Object.keys(fields).map(flagOf),
   ),
 );
 
@@ -21,12 +21,16 @@ const earlierFlags = new Map(
   Object.entries(earlierNames).map(([name, earlier]) => [flagOf(earlier), flagOf(name)]),
 );
 
-export const withCurrentFlags = (args: readonly string[]) =>
-  args.map((arg) => {
+export function withCurrentFlags(args: readonly string[]) {
+  const separator = args.indexOf("--");
+  const flagsEnd = separator === -1 ? args.length : separator;
+
+  return args.map((arg, index) => {
     const [flag = "", ...value] = arg.split("=");
 
-    return [earlierFlags.get(flag) ?? flag, ...value].join("=");
+    return index < flagsEnd ? [earlierFlags.get(flag) ?? flag, ...value].join("=") : arg;
   });
+}
 
 const general = (message: string): Problem => ({ argument: null, message });
 

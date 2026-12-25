@@ -59,12 +59,46 @@ test(
 );
 
 test(
-  "a flag that belongs to another command is named",
+  "a flag that belongs to another command is named, and one that no command has isn't",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { errors } = yield* run(["read", "--item", "private"]);
-      assert.contains(decodeFailure(errors).message, "This command doesn't have --item.");
+      const [elsewhere, nowhere] = yield* Effect.all(
+        [run(["read", "--item", "private"]), run(["read", "--files", "private"])],
+        { concurrency: 2 },
+      );
+
+      assert.contains(decodeFailure(elsewhere.errors).message, "This command doesn't have --item.");
+      assert.notContains(elsewhere.errors, "private");
+      assert.notContains(nowhere.errors, "--files");
+      assert.notContains(nowhere.errors, "private");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a malformed ID is refused without printing it, even by a command that prints its IDs for a retry",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { output, errors } = yield* run([
+        "create",
+        "--name=Orchard",
+        "--project=private-project",
+        "--command-id=private-command",
+      ]);
+
+      assert.equal(output, "");
+      assert.contains(decodeFailure(errors).message, "project: Expected a UUID");
       assert.notContains(errors, "private");
+    }).pipe(Effect.provide(NodeServices.layer)),
+  ),
+);
+
+test(
+  "a file named like an earlier flag is saved under its own name",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { errors } = yield* run(["library-save", "--title", "Orchard", "--", "--project-id"]);
+      assert.contains(errors, "--project-id");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),
 );

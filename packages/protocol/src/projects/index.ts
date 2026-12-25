@@ -22,6 +22,7 @@ export {
   OpenProblems,
   ProblemClosing,
   problemLimits,
+  givesProblem,
   ProblemReport,
   ProjectProblem,
 } from "./projectProblem.ts";
