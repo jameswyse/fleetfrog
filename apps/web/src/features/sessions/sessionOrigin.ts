@@ -1,6 +1,6 @@
 import { Struct } from "effect";
 
-import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
+import { AppRoute, SessionOrigin } from "#/app/routes.ts";
 
 import { projectTab } from "../projects/openedFrom.ts";
 import { sessionsTab } from "../projects/OpenProjectList.ts";
@@ -9,7 +9,7 @@ type SessionRoute = Extract<AppRoute, { _tag: "Session" }>;
 type SessionsRoute = Extract<AppRoute, { _tag: "Sessions" }>;
 
 export const originOf = (search: SessionOrigin): SessionOrigin =>
-  Struct.pick(search, ["project", "from"]);
+  Struct.pick(search, Struct.keys(SessionOrigin.fields));
 
 export function backFrom({
   route,

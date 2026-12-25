@@ -227,8 +227,10 @@ test(
 
       const links = HtmlLocator.role("link", { name: /Orchard · Codex on/ });
       const ranked = () => play.root.all(links).map(({ attrs }) => attrs?.href);
+
       const opens = ({ session: id }: Pick<typeof pricey, "session">) =>
         `/sessions/${id}?from=usage`;
+
       const paths = [opens(pricey), opens(lengthy)];
 
       const largestShare = Locator.text(percent.format(0.8));
