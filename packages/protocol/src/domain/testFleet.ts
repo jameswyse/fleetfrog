@@ -44,6 +44,7 @@ export const testMachine = (id: MachineId, customName: string | null = null): Ma
   lastDiscoveryAt: null,
   lastStatusAt: null,
   sessionCollection: [],
+  t3CodeVersion: null,
 });
 
 export const testCheckout = (
