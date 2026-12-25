@@ -16,7 +16,11 @@ import { conversationTokens, sessionTotals } from "../usage/sessionTotals.ts";
 import { callFailures } from "./activity/callFailures.ts";
 import { readCompactions } from "./activity/readCompactions.ts";
 import { callSummary } from "./callSummary.ts";
-import { inNoLaterCopy, recordingsOfConversation } from "./copies/conversationCopies.ts";
+import {
+  inNoLaterCopy,
+  isEarlierCopy,
+  recordingsOfConversation,
+} from "./copies/conversationCopies.ts";
 import { executorCalls, executorResult } from "./executorCalls.ts";
 import { openSession } from "./openSession.ts";
 import { isoTime, promptBody, sessionHeader, startedSessions } from "./sessionHeader.ts";
@@ -179,6 +183,7 @@ const describeStarted = Effect.fnUntraced(function* (
     from ${startedBeneath(sql, reader, sql`${starters}::uuid[]`)} beneath
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=beneath.session
     cross join ${startedSessions(sql, reader, readableBy(sql, reader, "c"))}
+    where not ${isEarlierCopy(sql, reader, "s")}
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 
   const sent = withTime(prompts);

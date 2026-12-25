@@ -45,7 +45,7 @@ export function startedBeneath(
       where p.owner=${reader.owner} and p.session=any(${starters}) group by r.session
     ) copied on copied.session=s.session
     where s.owner=${reader.owner} and ${readableBy(sql, reader, "s")}
-      and ${wasStartedBy(sql, reader, starters)})`;
+      and s.starter=any(${starters}))`;
 }
 
 export const readStartedSessions = Effect.fnUntraced(function* (

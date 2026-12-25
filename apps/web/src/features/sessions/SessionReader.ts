@@ -695,7 +695,7 @@ export const SessionReader = Html.component({
       const totals = loadedValue(h.queries.totals);
       const listedPrompts = listPrompts(outline, timed ? totals : null);
 
-      const place = at ?? (timed ? prompts[0]?.ordinal : start) ?? 0;
+      const place = at ?? Math.max(timed ? 0 : (start ?? 0), prompts[0]?.ordinal ?? 0);
 
       const current =
         shown === "sessions"

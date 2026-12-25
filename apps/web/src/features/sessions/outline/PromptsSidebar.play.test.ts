@@ -34,6 +34,23 @@ test(
 );
 
 test(
+  "a conversation whose recording opens before its first prompt still opens on that prompt",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const opened = AppRoute.Session({ params: { session: valveSession }, search: {} });
+      const { play, go } = yield* openPage(opened, (hub) => hub.addAgentMessages(600));
+      const first = button(/Order the spare valves/);
+      assert.equal(play.root.get(first).attrs?.["aria-current"], "true");
+      assert.equal(play.root.get(button("Your next prompt")).attrs?.["aria-disabled"], "true");
+
+      yield* go(`/sessions/${valveSession}?at=0`);
+      assert.equal(play.root.get(first).attrs?.["aria-current"], undefined);
+      assert.equal(play.root.get(button("Your next prompt")).attrs?.["aria-disabled"], undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
   "messages from agents are folded, and a link to one opens the fold that holds it",
   testEffect(() =>
     Effect.gen(function* () {
