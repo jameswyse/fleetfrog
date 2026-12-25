@@ -1,0 +1,91 @@
+import { Effect, Stream, SubscriptionRef } from "effect";
+
+import {
+  Forbidden,
+  isSignedInAdmin,
+  SandboxKeyRejected,
+  SandboxRpcs,
+} from "@fleetfrog/protocol/dashboard/rpcs";
+import {
+  SandboxProvider,
+  sandboxProviderNames,
+  type ConnectedSandboxProvider,
+} from "@fleetfrog/protocol/domain/sandbox";
+
+import { AuditLog } from "../activity/auditLog.ts";
+import { DashboardSessions } from "../auth/dashboardSessions.ts";
+import { dashboardActor } from "../dashboard/dashboardActor.ts";
+import { HubConfig } from "../hubConfig.ts";
+import { rpcStorage } from "../persistence/storageFailure.ts";
+import { checkBoatKey } from "./boat/readBoat.ts";
+import { checkExeDevToken } from "./exeDev/readExeDev.ts";
+import { SandboxConnections, type SandboxConnection } from "./sandboxConnections.ts";
+import { SandboxesPlaceStore } from "./sandboxesPlaceStore.ts";
+
+const checks = { boat: checkBoatKey, exeDev: checkExeDevToken };
+
+const audited = {
+  boat: { connected: { _tag: "BoatConnected" }, disconnected: { _tag: "BoatDisconnected" } },
+  exeDev: { connected: { _tag: "ExeDevConnected" }, disconnected: { _tag: "ExeDevDisconnected" } },
+} as const;
+
+const watch = (provider: SandboxProvider, { store, readings }: SandboxConnection) =>
+  Stream.zipLatestWith(
+    SubscriptionRef.changes(store.connection),
+    SubscriptionRef.changes(readings),
+    (connection, { reading, failure }): ReadonlyArray<ConnectedSandboxProvider> =>
+      connection === null ? [] : [{ provider, reading, failure: failure?.message ?? null }],
+  );
+
+export const SandboxHandlers = SandboxRpcs.toLayer(
+  Effect.gen(function* () {
+    const connections = yield* SandboxConnections;
+    const sandboxes = yield* SandboxesPlaceStore;
+    const sessions = yield* DashboardSessions;
+    const audit = yield* AuditLog;
+    const { demo } = yield* HubConfig;
+
+    return {
+      WatchSandboxes: () =>
+        Stream.zipLatestAll(
+          SubscriptionRef.changes(sandboxes.before),
+          ...SandboxProvider.literals.map((provider) => watch(provider, connections[provider])),
+        ).pipe(Stream.map(([before, ...connected]) => ({ connected: connected.flat(), before }))),
+      ConnectSandboxes: ({ provider, key }, { headers }) =>
+        Effect.gen(function* () {
+          if (demo) {
+            return yield* new SandboxKeyRejected({
+              message: `The demo can't connect to ${sandboxProviderNames[provider]}.`,
+            });
+          }
+
+          yield* checks[provider](key).pipe(
+            Effect.mapError(({ message }) => new SandboxKeyRejected({ message })),
+          );
+
+          return yield* connections[provider].store.save(
+            () => ({ key }),
+            Effect.fnUntraced(function* () {
+              if (!isSignedInAdmin(yield* sessions.viewer(headers, "write"))) {
+                return yield* new Forbidden();
+              }
+
+              return yield* audit.record(audited[provider].connected, yield* dashboardActor);
+            }),
+          );
+        }).pipe(rpcStorage),
+      PlaceSandboxes: ({ before }) => sandboxes.place(before).pipe(rpcStorage),
+      DisconnectSandboxes: ({ provider }) =>
+        connections[provider].store
+          .save(
+            () => null,
+            Effect.fnUntraced(function* (previous) {
+              if (previous !== null) {
+                yield* audit.record(audited[provider].disconnected, yield* dashboardActor);
+              }
+            }),
+          )
+          .pipe(rpcStorage),
+    };
+  }),
+);
