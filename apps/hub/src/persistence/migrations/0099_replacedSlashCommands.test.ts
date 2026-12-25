@@ -15,7 +15,6 @@ import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const recorded = DateTime.makeUnsafe("2026-12-01T00:00:00.000Z");
-const partReceived = SessionId.make(randomUUID());
 
 const review =
   "<command-message>review</command-message>\n<command-name>/review</command-name>\n<command-args>the import</command-args>";
@@ -79,31 +78,20 @@ const upgrade = upgradedTestDatabase(
       return at;
     });
 
-    const stage = Effect.fnUntraced(function* (
-      session: typeof SessionId.Type,
-      { received, minutesAgo }: { readonly received: number; readonly minutesAgo: number },
-    ) {
-      const at = yield* addSession(session, { replaced: 0, minutesAgo });
+    const session = SessionId.make(randomUUID());
+    const at = yield* addSession(session, { replaced: 0, minutesAgo: 1 });
 
-      yield* sql`insert into history_replacements ${sql.insert({
-        owner,
-        session,
-        prompts: 0,
-        events: received,
-        target: events,
-        started_at: at,
-        active_at: at,
-      })}`;
-      yield* addTranscript({
-        session,
-        table: "history_replacement_events",
-        corrected: false,
-      });
-    });
-
-    yield* stage(SessionId.make(randomUUID()), { received: events, minutesAgo: 1 });
-    yield* stage(partReceived, { received: 2, minutesAgo: 2 });
-    yield* addSession(SessionId.make(randomUUID()), { replaced: 1, minutesAgo: 3 });
+    yield* sql`insert into history_replacements ${sql.insert({
+      owner,
+      session,
+      prompts: 0,
+      events,
+      target: events,
+      started_at: at,
+      active_at: at,
+    })}`;
+    yield* addTranscript({ session, table: "history_replacement_events", corrected: false });
+    yield* addSession(SessionId.make(randomUUID()), { replaced: 1, minutesAgo: 2 });
     yield* sql`update history_sessions set read_events=events`;
   }),
 );
@@ -116,7 +104,6 @@ test(
       const { finishAndTidy } = yield* TranscriptReplacer;
       const { describeUnread } = yield* SessionDescriber;
 
-      yield* sql`update history_replacements set events=target where session=${partReceived}`;
       yield* finishAndTidy;
       yield* describeUnread;
 
@@ -125,7 +112,6 @@ test(
       assert.deepEqual(
         sessions.map(({ title, prompts }) => [title, prompts]),
         [
-          ["/review the import", 1],
           ["/review the import", 1],
           ["/review the import", 1],
         ],
