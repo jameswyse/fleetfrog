@@ -209,6 +209,7 @@ export const AppRoute = Route.union({
     search: {
       from: Schema.requiredKey(version),
       to: Schema.requiredKey(version),
+      view: Schema.optionalKey(Schema.Literal("formatted")),
       project: shownItem.project,
     },
   }),
