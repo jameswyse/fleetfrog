@@ -136,7 +136,11 @@ describe("a command that can put the session on another branch is told from one 
     "git branch -m feat/gates",
     "gh -R acme/shop pr checkout 12",
     "gh pr -R acme/shop co 12",
+    "gh pr merge 12 --squash --delete-branch",
+    "gh pr merge -sd",
+    "git checkout main 2>&1 | tail -3",
     "result=$(git switch main 2>&1)",
+    "bash -lc 'result=$(git switch main 2>&1)'",
   ];
 
   const stays = [
@@ -151,6 +155,8 @@ describe("a command that can put the session on another branch is told from one 
     "git switch --help",
     "git worktree list; git branch --show-current",
     "gh pr view 12",
+    "gh pr list --search checkout",
+    "gh pr merge 12 --squash",
     "rg 'git switch' docs",
     "git commit -m 'git switch main'",
     "cat <<EOF >notes.md\ngit switch main\nEOF",

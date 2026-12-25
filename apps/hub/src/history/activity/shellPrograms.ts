@@ -102,7 +102,7 @@ function wordEnd(script: string, start: number) {
 }
 
 const heredocOpening = /<<-?[ \t]*(["']?)([\w-]+)\1/y;
-const redirection = /&?[<>]+[&|]?[ \t]*/y;
+const redirection = /(?:\d+|&)?[<>]+[&|]?[ \t]*/y;
 
 function matchAt(pattern: RegExp, script: string, at: number) {
   pattern.lastIndex = at;
@@ -282,12 +282,15 @@ function runOf(words: readonly string[]): Run | null {
     : { kind: "program", program, args: args.map(unquoted) };
 }
 
-function runsOf(commands: readonly (readonly string[])[]) {
+function runsOf(
+  commands: readonly (readonly string[])[],
+  scriptsIn: (word: string) => readonly string[] = () => [],
+) {
   const runs: Exclude<Run, { readonly kind: "script" }>[] = [];
   let inside = commands;
 
   for (let shellsInside = 0; inside.length > 0; shellsInside++) {
-    const scripts: string[] = [];
+    const scripts = inside.flat().flatMap(scriptsIn);
 
     for (const run of inside.map(runOf)) {
       if (run?.kind === "script") {
@@ -398,6 +401,18 @@ function restoresFiles(args: readonly string[]) {
   );
 }
 
+function movesToPullRequest(args: readonly string[]) {
+  const action = args.find(
+    (arg, at) => !arg.startsWith("-") && !["-R", "--repo"].includes(args[at - 1] ?? ""),
+  );
+
+  return (
+    action === "checkout" ||
+    action === "co" ||
+    (action === "merge" && args.some((arg) => arg === "--delete-branch" || /^-\w*d/.test(arg)))
+  );
+}
+
 function movesBranch({ program, args }: ProgramRun) {
   if (args.includes("--help") || args.includes("-h")) {
     return false;
@@ -413,22 +428,20 @@ function movesBranch({ program, args }: ProgramRun) {
     case "git branch":
       return args.some((arg) => ["-m", "-M", "--move"].includes(arg));
     case "gh pr":
-      return args.some((arg) => arg === "checkout" || arg === "co");
+      return movesToPullRequest(args);
     default:
       return false;
   }
 }
 
-function substitutedCommands(word: string) {
+function substitutedScript(word: string) {
   const start = word.startsWith("'") ? -1 : word.indexOf("$(");
 
-  return start === -1 ? [] : commandsIn(word.slice(start + 2));
+  return start === -1 ? [] : [word.slice(start + 2)];
 }
 
 export function mayMoveBranch(tool: string, body: string) {
-  const commands = commandsRun(tool, body) ?? [];
-
-  return runsOf([...commands, ...commands.flat().flatMap(substitutedCommands)]).some(
+  return runsOf(commandsRun(tool, body) ?? [], substitutedScript).some(
     (run) => run.kind === "unreadable" || movesBranch(run),
   );
 }
