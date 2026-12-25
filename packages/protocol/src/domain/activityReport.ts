@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Schema, Struct } from "effect";
 
 import { Count } from "./count.ts";
 import {
@@ -19,8 +19,31 @@ import { UsageRead } from "./usage.ts";
 export const TurnGrouping = Schema.Literals(["agent", "project", "machine", "week", "day"]);
 export type TurnGrouping = typeof TurnGrouping.Type;
 
-export const CallGrouping = Schema.Literals(["tool", "program", "model", ...TurnGrouping.literals]);
+export const CallGrouping = Schema.Literals([
+  "tool",
+  "program",
+  "model",
+  "reason",
+  ...TurnGrouping.literals,
+]);
 export type CallGrouping = typeof CallGrouping.Type;
+
+export const FailureReason = Schema.Literals([
+  "missing-command",
+  "wrong-path",
+  "no-access",
+  "refused",
+  "timed-out",
+  "cancelled",
+  "network",
+  "wrong-arguments",
+  "edit-mismatch",
+  "failed-tests",
+  "failed-check",
+  "script-error",
+  "nothing-found",
+]);
+export type FailureReason = typeof FailureReason.Type;
 
 export const CallOrder = Schema.Literals([
   "calls",
@@ -156,6 +179,7 @@ export type ActivityReport = typeof ActivityReport.Type;
 
 export const FailedCallsRead = Schema.Struct({
   outcome: Schema.optionalKey(ToolFailure.fields.outcome),
+  reason: Schema.optionalKey(FailureReason),
   text: Schema.optionalKey(phrase),
   before: Schema.optionalKey(datedMatchCursor),
   ...callFilters,
@@ -179,10 +203,20 @@ const FailedCall = Schema.Struct({
   exitCode: ToolFailure.fields.exitCode,
   error: Schema.NullOr(Schema.String),
   output: Schema.NullOr(Schema.String),
+  reason: Schema.optionalKey(Schema.NullOr(FailureReason)),
+});
+
+const ReasonCount = Schema.Struct({
+  reason: Schema.NullOr(FailureReason),
+  calls: Count,
+  example: FailedCall.mapFields(
+    Struct.pick(["session", "numbering", "ordinal", "tool", "input", "output"]),
+  ),
 });
 
 export const FailedCalls = Schema.Struct({
   calls: Schema.Array(FailedCall),
+  reasons: Schema.optionalKey(Schema.Array(ReasonCount)),
   before: Schema.NullOr(datedMatchCursor),
   uncounted: Count,
 });
