@@ -113,6 +113,7 @@ const capabilities = {
   updatesItself: true,
   refreshesLimits: true,
   reportsLiveUsage: true,
+  pacesGitStatus: true,
 };
 
 const unreadablePolicy = { ...capabilities, allowedTiers: [], policyReadable: false };

@@ -1,7 +1,7 @@
 #[expect(dead_code, reason = "history tests use the rest")]
 mod support;
 
-use serde_json::json;
+use serde_json::{Value, json};
 use support::World;
 
 #[tokio::test]
@@ -75,6 +75,73 @@ async fn reports_live_usage_only_while_the_hub_asks_for_it() {
         })
         .await;
     assert_eq!(live(&world.state()), reported);
+
+    world.stop().await;
+}
+
+fn latest_status<'a>(state: &'a support::State, path: &str) -> Option<&'a Value> {
+    let lists = state
+        .reports
+        .iter()
+        .rev()
+        .filter_map(|report| report.get("changed").or_else(|| report.get("checkouts")));
+
+    lists
+        .filter_map(Value::as_array)
+        .flatten()
+        .find(|checkout| checkout["path"] == path)
+        .map(|checkout| &checkout["status"]["git"])
+}
+
+fn names(list: &Value) -> Vec<&str> {
+    list["items"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|item| item["name"].as_str().unwrap())
+        .collect()
+}
+
+#[tokio::test]
+async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
+    let mut world = World::new().await;
+    world.repository("Projects/orchard", None);
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+
+    let orchard = world.text_path("Projects/orchard");
+
+    world
+        .until("the repository has been quiet for a while", |state| {
+            state.reports.len() >= 7
+        })
+        .await;
+    world.git("Projects/orchard", &["branch", "harvest"]);
+    world
+        .until("the new branch arrives", |state| {
+            latest_status(state, &orchard)
+                .is_some_and(|git| names(&git["branches"]) == ["harvest", "main"])
+        })
+        .await;
+
+    let tree = world.text_path("trees/harvest");
+
+    world.git(
+        "Projects/orchard",
+        &["worktree", "add", "-q", &tree, "harvest"],
+    );
+    world.repository("Projects/fruit/mango", None);
+
+    let mango = world.text_path("Projects/fruit/mango");
+
+    world
+        .until("the worktree and the new repository arrive", |state| {
+            latest_status(state, &tree).is_some_and(|git| git["head"]["name"] == "harvest")
+                && latest_status(state, &mango).is_some()
+                && latest_status(state, &orchard)
+                    .is_some_and(|git| git["worktrees"][0]["path"] == tree.as_str())
+        })
+        .await;
 
     world.stop().await;
 }

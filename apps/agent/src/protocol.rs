@@ -344,6 +344,7 @@ pub struct AgentCapabilities {
     pub updates_itself: bool,
     pub refreshes_limits: bool,
     pub reports_live_usage: bool,
+    pub paces_git_status: bool,
 }
 
 // Checkouts.

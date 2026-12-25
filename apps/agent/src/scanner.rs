@@ -1,16 +1,19 @@
 //! Discovers and reads this machine's checkouts, and turns each pass into a report for the hub.
 //! Passes never overlap.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use futures_util::StreamExt;
 use futures_util::stream;
 use tokio::sync::{OnceCell, watch};
 
 use crate::actions::archive::Folders;
-use crate::discovery::{discover_checkouts, repository_checkouts, root_path};
+use crate::discovery::{
+    UnknownCheckout, discover_checkouts, find_unknown_checkouts, repository_checkouts, root_path,
+};
+use crate::git::fingerprint::{Fingerprint, fingerprint_repository};
 use crate::git::{self, CheckoutLocation, RepositoryRefs};
 use crate::github::{self, GithubReader};
 use crate::hub::rpc::HubClient;
@@ -19,15 +22,33 @@ use crate::protocol::{
     AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
     RepositoryIdentity, ScanReport,
 };
+use crate::scan_pace::{Finished, child_processor_time, pause_after_reading, pause_after_search};
 use crate::store;
 use crate::time::Utc;
 
 const READ_CONCURRENCY: usize = 4;
+const RECENTLY_CHANGED: Duration = Duration::from_secs(60 * 60);
 
 #[derive(Clone, Copy)]
 pub enum PassKind {
     Discovery,
     Status,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Refs {
+    ReadAgain,
+    ReuseUnchanged,
+}
+
+struct KnownRepository {
+    fingerprint: Fingerprint,
+    refs: Arc<OnceCell<RepositoryRefs>>,
+}
+
+struct Sent {
+    content: String,
+    changed_at: Option<Instant>,
 }
 
 #[derive(Default)]
@@ -39,7 +60,35 @@ struct State {
     started_status: u64,
     locations: Vec<CheckoutLocation>,
     /// Each checkout's content as last reported, by path.
-    sent: HashMap<String, String>,
+    sent: HashMap<String, Sent>,
+    /// By common directory.
+    repositories: HashMap<String, KnownRepository>,
+    read_everything: Option<Finished>,
+    searched: Option<Finished>,
+    /// Checkouts a search found and discovery couldn't use, such as one with no commits or origin.
+    unusable: HashSet<UnknownCheckout>,
+}
+
+impl State {
+    fn follow(&mut self, found: &[CheckoutLocation]) {
+        for location in found {
+            match self
+                .locations
+                .iter_mut()
+                .find(|known| known.path == location.path)
+            {
+                Some(known) => *known = location.clone(),
+                None => self.locations.push(location.clone()),
+            }
+        }
+    }
+
+    fn is_quiet(&self, location: &CheckoutLocation) -> bool {
+        self.sent.get(&location.path).is_some_and(|sent| {
+            sent.changed_at
+                .is_none_or(|changed_at| changed_at.elapsed() > RECENTLY_CHANGED)
+        })
+    }
 }
 
 pub struct Scanner {
@@ -157,18 +206,72 @@ impl Scanner {
         }
     }
 
+    async fn repositories_of(
+        &self,
+        targets: &[CheckoutLocation],
+        refs: Refs,
+    ) -> HashMap<String, Arc<OnceCell<RepositoryRefs>>> {
+        let directories: HashSet<String> = targets
+            .iter()
+            .map(|location| location.common_directory.clone())
+            .collect();
+        let fingerprints = tokio::task::spawn_blocking(move || {
+            directories
+                .into_iter()
+                .map(|directory| {
+                    let fingerprint = fingerprint_repository(&directory);
+
+                    (directory, fingerprint)
+                })
+                .collect::<Vec<_>>()
+        })
+        .await
+        .unwrap_or_default();
+        let mut state = self.state.lock().unwrap();
+
+        fingerprints
+            .into_iter()
+            .map(|(directory, fingerprint)| {
+                let known = state.repositories.remove(&directory);
+                let refs = match (known, &fingerprint) {
+                    (Some(known), Some(now))
+                        if refs == Refs::ReuseUnchanged
+                            && known.fingerprint.proves_unchanged(now) =>
+                    {
+                        known.refs
+                    }
+                    _ => Arc::default(),
+                };
+
+                if let Some(fingerprint) = fingerprint {
+                    let refs = refs.clone();
+
+                    state
+                        .repositories
+                        .insert(directory.clone(), KnownRepository { fingerprint, refs });
+                }
+
+                (directory, refs)
+            })
+            .collect()
+    }
+
     async fn read_all(
         &self,
         targets: &[CheckoutLocation],
         github_maximum_age: Duration,
+        refs: Refs,
     ) -> Vec<Checkout> {
-        let mut repositories: HashMap<&str, Arc<OnceCell<RepositoryRefs>>> = HashMap::new();
+        let repositories = self.repositories_of(targets, refs).await;
         let targets: Vec<_> = targets
             .iter()
             .map(|location| {
-                let repository = repositories.entry(&location.common_directory).or_default();
+                let repository = repositories
+                    .get(&location.common_directory)
+                    .cloned()
+                    .unwrap_or_default();
 
-                (location.clone(), repository.clone())
+                (location.clone(), repository)
             })
             .collect();
 
@@ -187,7 +290,12 @@ impl Scanner {
 
         checkouts
             .into_iter()
-            .filter(|checkout| state.sent.get(&checkout.path) != Some(&content_key(checkout)))
+            .filter(|checkout| {
+                state
+                    .sent
+                    .get(&checkout.path)
+                    .is_none_or(|sent| sent.content != content_key(checkout))
+            })
             .collect()
     }
 
@@ -235,7 +343,17 @@ impl Scanner {
             state.sent.remove(path);
         }
 
-        state.sent.extend(keys);
+        for (path, content) in keys {
+            let changed_at = Some(Instant::now());
+
+            state.sent.insert(
+                path,
+                Sent {
+                    content,
+                    changed_at,
+                },
+            );
+        }
 
         Ok(())
     }
@@ -293,12 +411,16 @@ impl Scanner {
         self.first_walk.send_replace(true);
         found.complete?;
 
-        let checkouts = self.read_all(&found.locations, github_maximum_age).await;
+        let before = child_processor_time();
+        let checkouts = self
+            .read_all(&found.locations, github_maximum_age, Refs::ReadAgain)
+            .await;
+        let read_everything = Finished::now(child_processor_time().saturating_sub(before));
         let mut reported_roots = roots.to_vec();
 
         reported_roots.extend(archive_folder.map(String::from));
 
-        let keys: HashMap<String, String> = checkouts
+        let contents: Vec<(String, String)> = checkouts
             .iter()
             .map(|checkout| (checkout.path.clone(), content_key(checkout)))
             .collect();
@@ -309,30 +431,167 @@ impl Scanner {
             completed_at: Utc::now(),
         })
         .await?;
-        self.state.lock().unwrap().sent = keys;
+        self.record_discovery(contents, &found.locations, read_everything);
         self.report_trash().await
     }
 
-    /// Rereads known checkouts and reports only those that changed or disappeared. Archived
-    /// checkouts are only checked for, since nothing works on them.
-    pub async fn status(&self, github_maximum_age: Duration) -> Result<(), String> {
-        let Some(_pass) = self.begin(PassKind::Status).await else {
-            return Ok(());
-        };
-        let locations = self.state.lock().unwrap().locations.clone();
-        let (present, removed): (Vec<CheckoutLocation>, Vec<CheckoutLocation>) = locations
-            .into_iter()
-            .partition(|location| std::path::Path::new(&location.path).exists());
-        let removed_paths: Vec<String> =
-            removed.into_iter().map(|location| location.path).collect();
-        let active: Vec<CheckoutLocation> = present
-            .into_iter()
-            .filter(|location| location.placement == Placement::Repositories)
-            .collect();
-        let checkouts = self.read_all(&active, github_maximum_age).await;
+    fn record_discovery(
+        &self,
+        contents: Vec<(String, String)>,
+        locations: &[CheckoutLocation],
+        read_everything: Finished,
+    ) {
+        let mut state = self.state.lock().unwrap();
+        let mut previous = std::mem::take(&mut state.sent);
 
-        self.report_status(self.changed_since_sent(checkouts), removed_paths)
+        state.sent = contents
+            .into_iter()
+            .map(|(path, content)| {
+                let changed_at = previous.remove(&path).and_then(|sent| {
+                    if sent.content == content {
+                        sent.changed_at
+                    } else {
+                        Some(Instant::now())
+                    }
+                });
+
+                (
+                    path,
+                    Sent {
+                        content,
+                        changed_at,
+                    },
+                )
+            })
+            .collect();
+        state.repositories.retain(|directory, _| {
+            locations
+                .iter()
+                .any(|location| location.common_directory == *directory)
+        });
+        state.read_everything = Some(read_everything);
+        state.unusable.clear();
+    }
+
+    /// Finds checkouts that arrived since the last discovery, and returns every checkout of their
+    /// repositories.
+    async fn find_arrivals(&self) -> Vec<CheckoutLocation> {
+        let known = {
+            let state = self.state.lock().unwrap();
+
+            if state
+                .searched
+                .is_some_and(|searched| !searched.has_rested(pause_after_search))
+            {
+                return Vec::new();
+            }
+
+            state.locations.clone()
+        };
+        let folders = self.folders.lock().unwrap().clone();
+        let Ok((unknown, archive, cost)) = tokio::task::spawn_blocking(move || {
+            let started = Instant::now();
+            let folders = folders.resolve();
+            let unknown = find_unknown_checkouts(&folders, &known);
+
+            (unknown, folders.archive, started.elapsed())
+        })
+        .await
+        else {
+            return Vec::new();
+        };
+
+        self.state.lock().unwrap().searched = Some(Finished::now(cost));
+
+        let mut arrived: Vec<CheckoutLocation> = Vec::new();
+
+        for checkout in unknown {
+            if self.state.lock().unwrap().unusable.contains(&checkout)
+                || arrived
+                    .iter()
+                    .any(|location| location.path == checkout.directory)
+            {
+                continue;
+            }
+
+            let found = repository_checkouts(&checkout.directory, archive.as_deref())
+                .await
+                .unwrap_or_default();
+
+            if !found
+                .iter()
+                .any(|location| location.path == checkout.directory)
+            {
+                self.state.lock().unwrap().unusable.insert(checkout);
+            }
+
+            arrived.extend(found);
+        }
+
+        self.state.lock().unwrap().follow(&arrived);
+        arrived
+    }
+
+    /// Rereads known checkouts and reports only those that changed or disappeared, then returns how
+    /// long to wait before the next pass. Archived checkouts are only checked for, since nothing
+    /// works on them. When Git needs longer than `interval` allows, a pass between two full ones
+    /// rereads only the checkouts that changed in the last hour.
+    pub async fn status(
+        &self,
+        github_maximum_age: Duration,
+        interval: Duration,
+    ) -> Result<Duration, String> {
+        let Some(_pass) = self.begin(PassKind::Status).await else {
+            return Ok(interval);
+        };
+        let before = child_processor_time();
+        let arrived: HashSet<String> = self
+            .find_arrivals()
             .await
+            .into_iter()
+            .map(|location| location.path)
+            .collect();
+        let (everything, targets, removed_paths) = {
+            let state = self.state.lock().unwrap();
+            let everything = state.read_everything.is_none_or(|finished| {
+                finished.has_rested(|cost| pause_after_reading(cost, interval))
+            });
+            let (present, removed): (Vec<&CheckoutLocation>, Vec<&CheckoutLocation>) = state
+                .locations
+                .iter()
+                .partition(|location| std::path::Path::new(&location.path).exists());
+            let targets: Vec<CheckoutLocation> = present
+                .into_iter()
+                .filter(|location| location.placement == Placement::Repositories)
+                .filter(|location| {
+                    everything || arrived.contains(&location.path) || !state.is_quiet(location)
+                })
+                .cloned()
+                .collect();
+            let removed_paths: Vec<String> = removed
+                .into_iter()
+                .map(|location| location.path.clone())
+                .collect();
+
+            (everything, targets, removed_paths)
+        };
+        let checkouts = self
+            .read_all(&targets, github_maximum_age, Refs::ReuseUnchanged)
+            .await;
+        let cost = child_processor_time().saturating_sub(before);
+        let pause = pause_after_reading(cost, interval);
+
+        if everything {
+            let finished = Finished::now(cost);
+
+            self.state.lock().unwrap().read_everything = Some(finished);
+            self.report_status(self.changed_since_sent(checkouts), removed_paths)
+                .await?;
+        } else {
+            self.report_changed(checkouts, removed_paths).await?;
+        }
+
+        Ok(pause)
     }
 
     /// Waits until the first discovery walk has found the checkouts.
@@ -391,7 +650,9 @@ impl Scanner {
             .filter(|location| location.common_directory == common_directory)
             .cloned()
             .collect();
-        let checkouts = self.read_all(&targets, Duration::ZERO).await;
+        let checkouts = self
+            .read_all(&targets, Duration::ZERO, Refs::ReadAgain)
+            .await;
 
         self.report_changed(checkouts, Vec::new()).await
     }
@@ -425,20 +686,11 @@ impl Scanner {
                 .map(|known| known.path.clone())
                 .collect();
 
-            for location in &found {
-                match state
-                    .locations
-                    .iter_mut()
-                    .find(|known| known.path == location.path)
-                {
-                    Some(known) => *known = location.clone(),
-                    None => state.locations.push(location.clone()),
-                }
-            }
+            state.follow(&found);
 
             removed_paths
         };
-        let checkouts = self.read_all(&found, Duration::ZERO).await;
+        let checkouts = self.read_all(&found, Duration::ZERO, Refs::ReadAgain).await;
 
         self.report_changed(checkouts, removed_paths).await
     }

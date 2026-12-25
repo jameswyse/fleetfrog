@@ -50,6 +50,8 @@ To protect a branch from **Tidy branches**, add its name in **Settings › Clean
 
 ## Change how often it checks
 
+While the dashboard is on screen, a saved file, commit or new branch shows within about 10 seconds, and a new clone within about 30. A machine with many copies can take up to 30 seconds for the ones that have been quiet.
+
 Admins can change how often machines check for changes in **Settings › Scanning**. To check now, choose **Rescan** on a machine's page.
 
 If a repo is missing, make sure it's inside one of the machine's repository folders.

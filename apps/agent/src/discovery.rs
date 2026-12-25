@@ -1,5 +1,6 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
+use std::time::SystemTime;
 
 use futures_util::StreamExt;
 use futures_util::stream;
@@ -76,6 +77,49 @@ async fn find_in_background(root: String, skipped: Option<String>) -> Vec<String
     })
     .await
     .unwrap_or_default()
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub struct UnknownCheckout {
+    pub directory: String,
+    git_changed_at: SystemTime,
+}
+
+pub fn find_unknown_checkouts(
+    folders: &LocalFolders,
+    known: &[CheckoutLocation],
+) -> Vec<UnknownCheckout> {
+    let known_paths: HashSet<&str> = known.iter().map(|known| known.path.as_str()).collect();
+    let repositories: BTreeSet<&str> = known
+        .iter()
+        .filter(|known| known.placement == Placement::Repositories)
+        .map(|known| known.common_directory.as_str())
+        .collect();
+    let linked = repositories.into_iter().flat_map(|common_directory| {
+        git::git_directories(common_directory)
+            .into_iter()
+            .skip(1)
+            .filter_map(|directory| git::linked_git_file(Path::new(&directory)).ok())
+            .filter_map(|link| Some(link.parent()?.to_str()?.to_string()))
+    });
+
+    folders
+        .roots
+        .iter()
+        .flat_map(|root| find_repository_directories(root, folders.archive.as_deref(), None))
+        .chain(linked)
+        .filter(|directory| !known_paths.contains(directory.as_str()))
+        .filter_map(|directory| {
+            let git_changed_at = std::fs::metadata(paths::join(&directory, ".git"))
+                .and_then(|found| found.modified())
+                .ok()?;
+
+            Some(UnknownCheckout {
+                directory,
+                git_changed_at,
+            })
+        })
+        .collect()
 }
 
 /// Linked worktrees of the repository at `directory`, wherever they live.

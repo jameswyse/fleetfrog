@@ -62,6 +62,8 @@ An agent stops when the hub answers a request with `Unauthorised`, which means i
 
 An agent reports its machine's readings once a minute, and the hub stores them. While a page that shows them is open and visible, the hub asks every agent for live readings every two seconds, through the same `Configure` command that sets its other timers. [`liveUsage.ts`](../../apps/hub/src/machines/liveUsage.ts) keeps those in memory only and sends each page the ones that changed, at most once a second. They aren't stored and never reach the fleet feed.
 
+While a dashboard is on screen, the hub asks for Git status every 10 seconds. The agent keeps that near 5% of one core. When a full pass costs more, it waits up to 30 seconds between full passes, and rereads only the copies that changed in the last hour in between. It always runs `git status`, but reuses a repository's branches and worktrees while [the files that hold them](../../apps/agent/src/git/fingerprint.rs) are unchanged. Agents from before 1.2 don't limit their own cost, so the hub never asks them more often than every 30 seconds.
+
 People update the hub first, so it must keep reading what every agent since 1.0 sends.
 
 ## Records, problems and sessions

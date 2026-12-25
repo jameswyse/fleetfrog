@@ -68,6 +68,7 @@ fn read_capabilities() -> AgentCapabilities {
         updates_itself: update::UPDATES_ITSELF,
         refreshes_limits: true,
         reports_live_usage: true,
+        paces_git_status: true,
     }
 }
 
@@ -148,7 +149,7 @@ struct Session {
 
 impl Session {
     /// Keeps a task the session started, so ending the session stops it.
-    fn track(&self, task: JoinHandle<()>) -> JoinHandle<()> {
+    fn track<T>(&self, task: JoinHandle<T>) -> JoinHandle<T> {
         let mut tasks = self.tasks.lock().unwrap();
 
         tasks.retain(|task| !task.is_finished());
@@ -156,7 +157,7 @@ impl Session {
         task
     }
 
-    /// Restarts both timers, keeping each on its cadence from its last completed pass.
+    /// Restarts both timers, keeping each on its cadence from its last pass.
     fn reschedule(self: &Arc<Self>, discover_now: bool) {
         let mut schedule = self.schedule.lock().unwrap();
         let Some(current) = schedule.configuration.clone() else {
@@ -211,13 +212,14 @@ impl Session {
                 loop {
                     let pass = session.clone();
                     let configuration = current.clone();
-                    let _ = session
+                    let pause = session
                         .track(tokio::spawn(
                             async move { pass.status(&configuration).await },
                         ))
-                        .await;
+                        .await
+                        .unwrap_or(Duration::from_secs(current.schedule.status_seconds));
 
-                    tokio::time::sleep(Duration::from_secs(current.schedule.status_seconds)).await;
+                    tokio::time::sleep(pause).await;
                 }
             };
 
@@ -247,15 +249,19 @@ impl Session {
         }
     }
 
-    async fn status(&self, current: &Configuration) {
-        match self
-            .scanner
-            .status(Duration::from_secs(current.schedule.github_seconds))
+    async fn status(&self, current: &Configuration) -> Duration {
+        let interval = Duration::from_secs(current.schedule.status_seconds);
+        let github_maximum_age = Duration::from_secs(current.schedule.github_seconds);
+
+        self.schedule.lock().unwrap().last_status = Some(Instant::now());
+
+        self.scanner
+            .status(github_maximum_age, interval)
             .await
-        {
-            Ok(()) => self.schedule.lock().unwrap().last_status = Some(Instant::now()),
-            Err(error) => log::warning("Status scan failed", error),
-        }
+            .unwrap_or_else(|error| {
+                log::warning("Status scan failed", error);
+                interval
+            })
     }
 
     /// Follows one command from the hub.

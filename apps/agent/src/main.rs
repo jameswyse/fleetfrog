@@ -35,6 +35,7 @@ mod processor;
 mod protocol;
 #[cfg(test)]
 mod repository_tests;
+mod scan_pace;
 mod scanner;
 mod service;
 mod store;

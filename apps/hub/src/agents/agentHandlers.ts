@@ -49,34 +49,42 @@ export const AgentHandlers = AgentRpcs.toLayer(
         Effect.gen(function* () {
           const { id } = yield* CurrentMachine;
 
-          yield* ScanReport.match(report, {
+          const recorded = yield* ScanReport.match(report, {
             Discovery: Effect.fnUntraced(
               function* ({ checkouts: inventory, roots, completedAt }) {
                 const { discoveryRoots, archiveFolder } = yield* machines.find(id);
                 const hasFolders = discoveryRoots.length > 0 || archiveFolder !== null;
 
                 if (roots.length === 0 && hasFolders) {
-                  return;
+                  return true;
                 }
 
                 yield* checkouts.replace({ machineId: id, checkouts: inventory });
                 yield* machines.recordRootStatuses({ machineId: id, roots });
                 yield* machines.recordScan({ machineId: id, kind: "discovery", completedAt });
+
+                return true;
               },
-              Effect.catchTag("MachineNotFound", () => Effect.void),
+              Effect.catchTag("MachineNotFound", () => Effect.succeed(true)),
             ),
-            Trash: ({ items }) => machines.recordTrash({ machineId: id, items }),
+            Trash: ({ items }) =>
+              machines.recordTrash({ machineId: id, items }).pipe(Effect.as(true)),
             Status: ({ changed, removedPaths, completedAt }) =>
-              checkouts
-                .apply({ machineId: id, changed, removedPaths })
-                .pipe(
-                  Effect.andThen(
-                    machines.recordScan({ machineId: id, kind: "status", completedAt }),
-                  ),
-                ),
+              changed.length === 0 && removedPaths.length === 0
+                ? machines.recordQuietScan({ machineId: id, completedAt })
+                : checkouts
+                    .apply({ machineId: id, changed, removedPaths })
+                    .pipe(
+                      Effect.andThen(
+                        machines.recordScan({ machineId: id, kind: "status", completedAt }),
+                      ),
+                      Effect.as(true),
+                    ),
           });
 
-          return yield* feed.invalidate;
+          if (recorded) {
+            yield* feed.invalidate;
+          }
         }).pipe(rpcStorage),
       ReportSessions: ({ counts }) =>
         CurrentMachine.use(({ id }) =>

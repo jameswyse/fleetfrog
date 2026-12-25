@@ -54,6 +54,8 @@ interface Session extends OnlineAgent {
   configuration: Configuration | null;
 }
 
+const shortestUnpacedStatusSeconds = 30;
+
 function sendConfiguration(session: Session, configuration: Configuration, watched: boolean) {
   const supported = supportedHistoryTools(session.capabilities);
 
@@ -63,6 +65,10 @@ function sendConfiguration(session: Session, configuration: Configuration, watch
     limitTools: configuration.limitTools.filter((tool) => supported.includes(tool)),
     schedule: {
       ...Struct.omit(configuration.schedule, ["liveUsageSeconds"]),
+      statusSeconds:
+        session.capabilities.pacesGitStatus === true
+          ? configuration.schedule.statusSeconds
+          : Math.max(configuration.schedule.statusSeconds, shortestUnpacedStatusSeconds),
       ...(watched && session.capabilities.reportsLiveUsage === true && { liveUsageSeconds }),
     },
   };
