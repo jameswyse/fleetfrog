@@ -5,6 +5,8 @@ import { readSandboxes } from "./boatApi.ts";
 import { BoatReadings, nothingRead } from "./boatReadings.ts";
 import { BoatStore } from "./boatStore.ts";
 
+const readInterval = Duration.seconds(10);
+
 export const keepReadingBoat = Effect.gen(function* () {
   const { connection } = yield* BoatStore;
   const readings = yield* BoatReadings;
@@ -23,7 +25,8 @@ export const keepReadingBoat = Effect.gen(function* () {
           ),
         ),
       ),
-    interval: Effect.succeed(Duration.seconds(10)),
+    interval: Effect.succeed(readInterval),
+    freshFor: Effect.succeed(readInterval),
     task: "Reading sandboxes from Boat",
   });
 });

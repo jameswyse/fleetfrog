@@ -23,6 +23,7 @@ export interface Readings {
   readonly rejected: ReadonlyArray<GithubConnection>;
   readonly checkedAt: DateTime.Utc | null;
   readonly failure: ConnectionFailure | null;
+  readonly nearLimit: boolean;
 }
 
 const nothingRead: Readings = {
@@ -30,6 +31,7 @@ const nothingRead: Readings = {
   rejected: [],
   checkedAt: null,
   failure: null,
+  nearLimit: false,
 };
 
 export function readingsFrom(
@@ -54,6 +56,7 @@ export function readingsFrom(
     rejected: rejected.filter(stored),
     checkedAt,
     failure: null,
+    nearLimit: false,
   };
 }
 
