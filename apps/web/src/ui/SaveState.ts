@@ -2,10 +2,12 @@ import { Effect, Schema } from "effect";
 import { Command, UiSchema } from "effect/ui";
 
 import { unreachable } from "#/rpc/dashboardClient.ts";
+import { writeProblem } from "#/rpc/Hub.ts";
 
 import type { Html } from "effect/ui/html";
 
 import type { HubRequestError, WriteRejected } from "#/rpc/Hub.ts";
+import type { WriteProblem } from "#/rpc/lateFailures.ts";
 
 export const SaveState = UiSchema.TaggedEnum({
   Idle: {},
@@ -15,16 +17,20 @@ export const SaveState = UiSchema.TaggedEnum({
 });
 export type SaveState = typeof SaveState.Type;
 
-type SaveError = HubRequestError | WriteRejected<"Disconnected" | "ViewerChanged">;
+type SaveRejection = WriteRejected<"Disconnected" | "ViewerChanged">;
+type SaveError = HubRequestError | SaveRejection;
+
+const describeRejection = ({ reason }: SaveRejection) =>
+  reason === "Disconnected" ? unreachable : "You switched accounts before this change was saved.";
+
+export const saveProblem = (error: SaveError): WriteProblem =>
+  error._tag === "WriteRejected"
+    ? { _tag: "Refused", reason: describeRejection(error) }
+    : writeProblem(error);
 
 export function saveFailure(error: SaveError) {
   if (error._tag === "WriteRejected") {
-    const message =
-      error.reason === "Disconnected"
-        ? unreachable
-        : "You switched accounts before this change was saved.";
-
-    return SaveState.Failed({ message: "Not saved. " + message });
+    return SaveState.Failed({ message: "Not saved. " + describeRejection(error) });
   }
 
   return SaveState.Failed({

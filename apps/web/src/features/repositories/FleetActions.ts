@@ -1,6 +1,7 @@
 import { Effect, Schema } from "effect";
 import { Command, Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 import {
   ArrowDownToLine,
   ChevronDown,
@@ -11,24 +12,27 @@ import {
 } from "lucide";
 
 import { AppRoute } from "#/app/routes.ts";
-import { Hub } from "#/rpc/Hub.ts";
+import { Hub, writeProblem } from "#/rpc/Hub.ts";
 import { CurrentSession } from "#/rpc/SessionService.ts";
 import { isAdmin } from "#/rpc/viewerRole.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { MachineGlyph } from "#/ui/machineIcons/MachineIcon.ts";
 import { Menu, menuItemClass } from "#/ui/Menu.ts";
 import { MenuItem } from "#/ui/MenuItem.ts";
+import { notice } from "#/ui/notice.ts";
 import { RefreshTarget } from "@fleetfrog/protocol/dashboard/rpcs";
 import { Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
 
 import { canPull, machineBlocker } from "../actions/actionAvailability.ts";
 import { PullDialog } from "../actions/PullDialog.ts";
-import { batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
+import { actionStart, batchResults, StartBatch, startBatch } from "../actions/StartBatch.ts";
 import { focusRing } from "./gridMessages.ts";
 import { RepositoryFleet } from "./repositoryFleet.ts";
 
 const trigger = Html.ref("Fleet actions", "button");
 const focusTrigger = HtmlCommand.focus(trigger, () => Component.noop);
+
+const rescan = notice("fleet-rescan");
 
 const RequestFailure = batchResults.FailedToConfirm.error;
 
@@ -45,6 +49,7 @@ const Message = UiSchema.TaggedEnum({
   RequestedPull: {},
   ClosedPull: {},
   RequestedRescan: {},
+  FailedRescan: { error: RequestFailure },
   SucceededRescan: {},
 });
 
@@ -64,10 +69,10 @@ class Rescan extends Command.Service<Rescan>()("web/RescanFleet", {
       (hub) =>
         ({ target }) =>
           hub
-            .write((client) => client.Refresh({ target }))
+            .write((client) => client.Refresh({ target }), { task: "rescan" })
             .pipe(
               Effect.match({
-                onFailure: (error) => Message.FailedToConfirm({ error }),
+                onFailure: (error) => Message.FailedRescan({ error }),
                 onSuccess: () => Message.SucceededRescan(),
               }),
             ),
@@ -84,6 +89,7 @@ export const FleetActions = Html.component({
   }),
   model: Model,
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { session: { query: CurrentSession, args: () => ({}) } },
 })
   .make({
@@ -95,16 +101,25 @@ export const FleetActions = Html.component({
     update: {
       ChangedOpen: ($, { open }) => $.evolve({ open }),
       RequestedFetch: ($) =>
-        $.evolve({ error: null }).run(
-          startBatch({ _tag: "Fetch", scope: scopeFor($.props.machine) }),
-        ),
+        $.evolve({ error: null })
+          .send(ToastProvider, actionStart.cleared)
+          .run(startBatch({ _tag: "Fetch", scope: scopeFor($.props.machine) })),
       Started: ($) =>
         $.model.open ? $.evolve({ error: null, open: false }).run(focusTrigger) : $.model,
-      FailedToConfirm: ($, { error }) => $.evolve({ error }),
+      FailedToConfirm: ($, { error }) =>
+        $.model.open
+          ? $.evolve({ error })
+          : $.send(ToastProvider, actionStart.unfinished("fetch", writeProblem(error))),
       RequestedPull: ($) => $.evolve({ open: false, pulling: true }),
       ClosedPull: ($) => $.evolve({ pulling: false }).run(focusTrigger),
       RequestedRescan: ($) =>
-        $.evolve({ error: null }).run(Rescan.make({ target: scopeFor($.props.machine) })),
+        $.evolve({ error: null })
+          .send(ToastProvider, rescan.cleared)
+          .run(Rescan.make({ target: scopeFor($.props.machine) })),
+      FailedRescan: ($, { error }) =>
+        $.model.open
+          ? $.evolve({ error })
+          : $.send(ToastProvider, rescan.unfinished("rescan", writeProblem(error))),
       SucceededRescan: ($) =>
         $.model.open ? $.evolve({ error: null, open: false }).run(focusTrigger) : $.model,
     },

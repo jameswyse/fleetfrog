@@ -34,8 +34,10 @@ import {
   type DashboardError,
 } from "./dashboardClient.ts";
 import { dashboardSocket, isSchemaMismatch } from "./dashboardSocket.ts";
-import { runWrite } from "./runWrite.ts";
+import { runWrite, type WriteOptions } from "./runWrite.ts";
 import { SessionService, viewer } from "./SessionService.ts";
+
+import type { WriteProblem } from "./lateFailures.ts";
 
 const Failed = Schema.TaggedStruct("Failed", { message: Schema.String, retrying: Schema.Boolean });
 
@@ -82,7 +84,7 @@ export class WriteRejected<const Reason> extends Data.TaggedError("WriteRejected
   }
 }
 
-type WriteError = DashboardError | WriteRejected<unknown>;
+type WriteError = DashboardError | HubRequestFailed | WriteRejected<unknown>;
 
 export function requestError<E extends WriteError>(cause: Cause.Cause<E>) {
   const error = Cause.findError(cause);
@@ -93,13 +95,32 @@ export function requestError<E extends WriteError>(cause: Cause.Cause<E>) {
 
   const failure = error.success;
 
-  if (Predicate.isTagged(failure, "WriteRejected")) {
+  if (Predicate.isTagged(failure, "WriteRejected") || failure instanceof HubRequestFailed) {
     return failure;
   }
 
   return failure._tag === "RpcClientError" || failure._tag === "StorageUnavailable"
     ? new HubRequestUnconfirmed()
     : new HubRequestFailed({ message: describeCause(Cause.fail<DashboardError>(failure)) });
+}
+
+export function writeProblem(
+  error: HubRequestError | { readonly _tag: "WriteRejected" },
+): WriteProblem {
+  switch (error._tag) {
+    case "HubRequestFailed":
+      return { _tag: "Refused", reason: error.message };
+    case "WriteRejected":
+      return { _tag: "Refused", reason: null };
+    case "HubRequestUnconfirmed":
+      return { _tag: "Unconfirmed" };
+
+    default: {
+      const _exhaustive: never = error;
+
+      return _exhaustive;
+    }
+  }
 }
 
 type Write<A, E> = (client: DashboardClient) => Effect.Effect<A, E>;
@@ -124,10 +145,13 @@ export const makeHubClient = Effect.fnUntraced(function* (
     return yield* run(yield* connected, call);
   });
 
-  const write = Effect.fn("Hub.write")(function* <A, E extends WriteError>(call: Write<A, E>) {
+  const write = Effect.fn("Hub.write")(function* <A, E extends WriteError>(
+    call: Write<A, E>,
+    options?: WriteOptions,
+  ) {
     const client = yield* connected;
 
-    return yield* runWrite(scope, run(client, call));
+    return yield* runWrite(scope, run(client, call), writeProblem, options);
   });
 
   const intervalLocks = yield* Effect.all(
@@ -164,11 +188,13 @@ export const makeHubClient = Effect.fnUntraced(function* (
     );
   }
 
-  const startBatch = Effect.fn("Hub.startBatch")(function* (batch: BatchRequest) {
-    const { batchId } = yield* write((client) =>
-      client
-        .StartBatch({ request: batch })
-        .pipe(Effect.tap((accepted) => PubSub.publish(started, accepted.batchId))),
+  const startBatch = Effect.fn("Hub.startBatch")(function* (batch: BatchRequest, task: string) {
+    const { batchId } = yield* write(
+      (client) =>
+        client
+          .StartBatch({ request: batch })
+          .pipe(Effect.tap((accepted) => PubSub.publish(started, accepted.batchId))),
+      { task },
     );
 
     return batchId;

@@ -26,7 +26,7 @@ export class ReadBackupKey extends Command.Service<ReadBackupKey>()("web/ReadBac
       Hub,
       (hub) => () =>
         hub
-          .write((client) => client.ShowBackupKey())
+          .write((client) => client.ShowBackupKey(), { whenLate: "ignore" })
           .pipe(
             Effect.match({
               onSuccess: ({ secret, recipient }) =>

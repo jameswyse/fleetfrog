@@ -598,11 +598,14 @@ export const ConversationPage = Schema.Struct({
   next: Schema.NullOr(ordinal),
 });
 
+export const LineNumber = Count.check(Schema.isGreaterThanOrEqualTo(1));
+
 export const EventBody = Schema.Struct({
   kind: Schema.String,
   body: Schema.String,
   length: Count,
   executorCalls: Schema.optionalKey(Schema.NonEmptyArray(ExecutorCallId)),
+  editedLine: Schema.optionalKey(LineNumber),
 });
 export type EventBody = typeof EventBody.Type;
 
