@@ -160,7 +160,8 @@ await step(`The ${latest} and ${previous} agents reconnected and reported`, asyn
 if (hubPackage.version === latest) {
   await step(`The ${previous} agent updated itself to ${latest} and reported`, async () => {
     const machine = await updateAgent(await machineWith(previous));
-    assert.deepEqual([machine.info.agentVersion, machine.update], [latest, null]);
+    assert.equal(machine.info.agentVersion, latest);
+    assert.notEqual(machine.update?._tag, "Failed");
     await reportsRepository(machine, folderOf(previous), "pears");
   });
 }

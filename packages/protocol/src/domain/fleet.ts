@@ -2,6 +2,7 @@ import { Schema } from "effect";
 
 import { AgentCapabilities } from "./action.ts";
 import { AgentUpdate } from "./agentUpdate.ts";
+import { AutomationSettings } from "./automation.ts";
 import { BackupFailure } from "./backup.ts";
 import { Checkout } from "./checkout.ts";
 import { CleanupSettings } from "./cleanup.ts";
@@ -120,6 +121,7 @@ export const Fleet = Schema.Struct({
   tailscaleFailure: Schema.NullOr(Schema.String),
   polling: PollingSettings,
   cleanup: CleanupSettings,
+  automation: AutomationSettings,
   prices: SetPrices,
 });
 export type Fleet = typeof Fleet.Type;

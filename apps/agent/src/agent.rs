@@ -17,6 +17,7 @@ use crate::config::{
     AgentConfig, ConfigUnavailable, load_agent_config, load_policy, policy_path,
     record_policy_defaults,
 };
+use crate::disk_use::{self, MeasuredFolders};
 use crate::folders::create_repository_folder;
 use crate::history::{Collector, Progress};
 use crate::hub::rpc::{HubClient, RpcError, StreamItem};
@@ -24,6 +25,7 @@ use crate::limits::{self, FailingHomes};
 use crate::live_usage;
 use crate::log;
 use crate::machine::{UsageReader, read_machine_info};
+use crate::process::Cancel;
 use crate::protocol::{
     ActionUpdate, AgentCapabilities, AgentRequest, AgentSchedule, Configuration, FolderOutcome,
     GithubCli, HistoryTool, HubCommand, Tier, failed,
@@ -73,6 +75,7 @@ fn read_capabilities() -> AgentCapabilities {
         refreshes_limits: true,
         reports_live_usage: true,
         paces_git_status: true,
+        measures_disk_use: true,
     }
 }
 
@@ -142,6 +145,7 @@ struct Session {
     tasks: Mutex<Vec<tokio::task::AbortHandle>>,
     /// Inspections, which the runner stops when the session ends, so any fetch stops cleanly.
     inspections: Mutex<Vec<JoinHandle<()>>>,
+    disk_use: Mutex<Cancel>,
     collected_tools: watch::Sender<Vec<HistoryTool>>,
     dashboard_visible: watch::Sender<bool>,
     limit_tools: watch::Sender<Vec<HistoryTool>>,
@@ -422,8 +426,52 @@ impl Session {
                     }
                 }));
             }
+            HubCommand::MeasureDiskUse { request_id } => self.measure_disk_use(request_id),
+            HubCommand::StopMeasuringDiskUse {} => self.disk_use.lock().unwrap().cancel(),
             HubCommand::Update { version } => self.update(version),
         }
+    }
+
+    fn measure_disk_use(self: &Arc<Self>, request_id: String) {
+        let session = self.clone();
+        let stop = Cancel::new();
+
+        std::mem::replace(&mut *self.disk_use.lock().unwrap(), stop.clone()).cancel();
+        self.track(tokio::spawn(async move {
+            let measure = async {
+                session.scanner.discovered().await;
+
+                let folders = session.folders.lock().unwrap().clone();
+                let may_read_sessions =
+                    load_policy().is_ok_and(|policy| policy.allows(Tier::Sessions));
+
+                disk_use::measure(
+                    MeasuredFolders {
+                        checkouts: session.scanner.locations(),
+                        archive: folders.resolve().await.archive,
+                        trash: default_trash_directory(),
+                        home: session.home.clone(),
+                        sessions: may_read_sessions
+                            .then(disk_use::session_places)
+                            .unwrap_or_default(),
+                    },
+                    &stop,
+                )
+                .await
+            };
+            let measured = unless_stopped(&stop, measure).await.flatten();
+            let Some(result) = measured else {
+                return;
+            };
+
+            if let Err(error) = session
+                .client
+                .call(AgentRequest::ReportDiskUse { request_id, result })
+                .await
+            {
+                log::warning("Could not report what fills the disk", error);
+            }
+        }));
     }
 
     /// Installs the hub's version beside the running session. An update the session ends before is
@@ -471,6 +519,8 @@ impl Session {
             timers.abort();
         }
 
+        self.disk_use.lock().unwrap().cancel();
+
         // Scans only read, so they stop at once.
         for task in std::mem::take(&mut *self.tasks.lock().unwrap()) {
             task.abort();
@@ -506,10 +556,7 @@ impl Session {
 }
 
 /// Waits for `future` unless the owner stops the agent first.
-async fn unless_stopped<T>(
-    stopping: &crate::process::Cancel,
-    future: impl Future<Output = T>,
-) -> Option<T> {
+async fn unless_stopped<T>(stopping: &Cancel, future: impl Future<Output = T>) -> Option<T> {
     tokio::select! {
         biased;
         () = stopping.cancelled() => None,
@@ -520,7 +567,7 @@ async fn unless_stopped<T>(
 /// One connection to the hub: follows its commands until the connection ends.
 async fn run_session(
     config: &AgentConfig,
-    stopping: &crate::process::Cancel,
+    stopping: &Cancel,
     reports: &PendingReports,
     usage_reader: &UsageReader,
     failing_limits: &FailingHomes,
@@ -576,6 +623,7 @@ async fn run_session(
         })),
         tasks: Mutex::new(Vec::new()),
         inspections: Mutex::new(Vec::new()),
+        disk_use: Mutex::new(Cancel::new()),
         collected_tools: watch::channel(Vec::new()).0,
         dashboard_visible: watch::channel(false).0,
         limit_tools: watch::channel(Vec::new()).0,
@@ -710,7 +758,7 @@ async fn run_session(
 
 /// Stays connected to the hub, reconnecting with backoff, until the machine is removed, the owner
 /// stops the agent, or it updates itself.
-pub async fn run_agent(stopping: crate::process::Cancel) -> AgentStopped {
+pub async fn run_agent(stopping: Cancel) -> AgentStopped {
     let config = match load_agent_config() {
         Err(error) => return AgentStopped::ConfigUnavailable(error),
         Ok(None) => return AgentStopped::NotPaired,

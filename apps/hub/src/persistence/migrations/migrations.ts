@@ -88,6 +88,12 @@ import { slashCommandPrompts } from "./0088_slashCommandPrompts.ts";
 import { zcodeSessions } from "./0089_zcodeSessions.ts";
 import { usageBranches } from "./0090_usageBranches.ts";
 import { clientLastUsed } from "./9000_clientLastUsed.ts";
+import { editedFiles } from "./0091_editedFiles.ts";
+import { stepsWithReceipts } from "./0092_stepsWithReceipts.ts";
+import { recordedMessages } from "./0093_recordedMessages.ts";
+import { automation } from "./0094_automation.ts";
+import { emptyTrash } from "./0095_emptyTrash.ts";
+import { diskUse } from "./0096_diskUse.ts";
 
 export const migrations = {
   "0001_initial": initial,
@@ -180,4 +186,10 @@ export const migrations = {
   "0089_zcodeSessions": zcodeSessions,
   "0090_usageBranches": usageBranches,
   "9000_clientLastUsed": clientLastUsed,
+  "0091_editedFiles": editedFiles,
+  "0092_stepsWithReceipts": stepsWithReceipts,
+  "0093_recordedMessages": recordedMessages,
+  "0094_automation": automation,
+  "0095_emptyTrash": emptyTrash,
+  "0096_diskUse": diskUse,
 };

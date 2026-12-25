@@ -197,6 +197,15 @@ fn session_folders(tool: HistoryTool) -> HashSet<PathBuf> {
         .collect()
 }
 
+pub fn folders_with_sessions(tool: HistoryTool) -> HashSet<PathBuf> {
+    match tool {
+        HistoryTool::Opencode => opencode_database::data_folders()
+            .filter_map(|folder| folder.canonicalize().ok())
+            .collect(),
+        _ => session_folders(tool),
+    }
+}
+
 pub(super) fn hashed_key(name: &str) -> String {
     let hash = crate::sha256_hex(name.as_bytes());
     let variant = 8 | (hash.as_bytes()[16] as char).to_digit(16).unwrap() & 3;

@@ -10,6 +10,7 @@ import {
 import { Count } from "../domain/count.ts";
 import {
   ConversationPage,
+  EditedFiles,
   EventBody,
   HistoryRead,
   PromptSteps,
@@ -69,7 +70,7 @@ import {
 } from "../projects/projectProblem.ts";
 import {
   ProjectRecord,
-  RecordInput,
+  DashboardRecordInput,
   RecordReceipt,
   RecordTarget,
 } from "../projects/projectRecord.ts";
@@ -83,6 +84,7 @@ import {
   ClientSignInApproval,
   ClientSignInReview,
 } from "./clientSignIn.ts";
+import { FoundNames, NamesRead } from "./foundNames.ts";
 import {
   HistoryChange,
   MachineCollection,
@@ -169,7 +171,7 @@ const grantError = Schema.Union([Conflict, InvalidSelection, ProjectsUnavailable
 export const ProjectRpcs = RpcGroup.make(
   Rpc.make("Guide", { payload: {}, success: Schema.String }),
   Rpc.make("Record", {
-    payload: RecordInput.fields,
+    payload: DashboardRecordInput.fields,
     success: RecordReceipt,
     error: Schema.Union([Conflict, LibraryVersionMissing, ProjectsUnavailable]),
   }).annotate(Changes, ["saves"]),
@@ -323,6 +325,10 @@ export const HistoryRpcs = RpcGroup.make(
     payload: HistoryRead.Outline,
     success: SessionOutline,
   }),
+  Rpc.make("EditedFiles", {
+    payload: HistoryRead.EditedFiles,
+    success: EditedFiles,
+  }),
   Rpc.make("Conversation", {
     payload: HistoryRead.Conversation,
     success: ConversationPage,
@@ -474,4 +480,11 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("MissingLibraryFiles", { payload: {}, success: MissingLibraryFiles }),
 ).middleware(ClientAuthentication);
 
-export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs);
+export const NameRpcs = RpcGroup.make(
+  Rpc.make("FindNames", { payload: NamesRead.Find, success: FoundNames }),
+  Rpc.make("ReadNames", { payload: NamesRead.Known, success: FoundNames }),
+)
+  .annotateRpcs(RequestTrace, "history")
+  .middleware(ClientAuthentication);
+
+export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs, NameRpcs);

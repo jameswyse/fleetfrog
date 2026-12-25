@@ -1,5 +1,6 @@
 import { Schema, Struct } from "effect";
 
+import { AutomationPatch } from "./automation.ts";
 import { BackupField } from "./backup.ts";
 import { CleanupChange, CleanupSettings } from "./cleanup.ts";
 import { GithubOwner, IgnoredGithubOwnerChange } from "./github.ts";
@@ -64,6 +65,7 @@ export const HubEvent = Schema.TaggedUnion({
   CleanupChanged: {
     change: Schema.Union([CleanupChange, Schema.TaggedStruct("Replaced", CleanupSettings.fields)]),
   },
+  AutomationChanged: { patch: AutomationPatch },
   PriceChanged: PriceChange.fields,
   ArchiveFolderChanged: {
     machineId: MachineId,
@@ -194,6 +196,7 @@ const eventRules = {
   PollingChanged: { kind: "Settings", audience: "Everyone" },
   IntegrationsChanged: { kind: "Settings", audience: "Everyone" },
   CleanupChanged: { kind: "Settings", audience: "Everyone" },
+  AutomationChanged: { kind: "Settings", audience: "Everyone" },
   PriceChanged: { kind: "Settings", audience: "Admins" },
   AgentUpdateStarted: { kind: "Machines", audience: "Admins" },
   SessionCollectionChanged: { kind: "Sessions", audience: "Admins" },
