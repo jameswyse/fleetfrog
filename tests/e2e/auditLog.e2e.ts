@@ -26,6 +26,7 @@ test("[deterministic] action history opens details and filters by repository and
   await screen.getByRole("checkbox", { name: "Failed", exact: true }).press("Space");
   await screen.getByRole("checkbox", { name: "Failed", exact: true }).press("Escape");
   await expect(screen.getByText("Nothing matches these filters", { exact: true })).toBeVisible();
+  await expect(screen.getByRole("dialog")).toBeHidden();
   await screen.getByRole("button", { name: "Clear filters", exact: true }).click();
   await openFilters(screen);
   await expect(

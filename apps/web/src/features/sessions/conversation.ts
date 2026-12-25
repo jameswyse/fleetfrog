@@ -4,6 +4,7 @@ import { ChevronRight } from "lucide";
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
+import { titleHeading, unclippedBody } from "#/ui/sectionBand.ts";
 import { windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { CompactionMarker } from "./CompactionMarker.ts";
@@ -25,7 +26,7 @@ import type { Message, Turn } from "./sessionTurns.ts";
 export const conversationEvent = Html.ref("Session event", "div");
 export const conversationEvents = "section > [tabindex='-1']";
 
-const anchorClass = "scroll-mt-32 rounded-lg ";
+const anchorClass = "scroll-mt-32 rounded-xl ";
 
 export function timeOf<M>(h: Html.H<M>, at: string | null, format = timeOfDay) {
   const date = instant(at)?.epochMilliseconds;
@@ -73,7 +74,10 @@ function messageHeading<M>(
 
   return h.div
     .key("heading")
-    .class("mb-1 flex min-h-7 items-center gap-2 text-xs text-ink-muted")
+    .class(
+      "text-xs text-ink-muted " +
+        (kind === "user" ? titleHeading : "mb-1 flex min-h-7 items-center gap-2"),
+    )
     .children(
       name,
       h.span.class("tabular-nums").children(timeOf(h, at)),
@@ -122,19 +126,17 @@ export function conversationTurn<M>(
     .class("space-y-3")
     .children(
       prompt !== null &&
-        anchor(h, prompt.ordinal)
-          .class("border border-line bg-surface px-4 pt-2 pb-4")
-          .children(
-            messageHeading(h, {
-              message: prompt,
-              name: h.h2.class(speaker).children(sent?.fromAgent ? "From an agent" : "You"),
-              event,
-            }),
-            h.div
-              .key("text")
-              .class("text-[0.9375rem] leading-relaxed")
-              .children(messageText(h, prompt, event)),
-          ),
+        anchor(h, prompt.ordinal).children(
+          messageHeading(h, {
+            message: prompt,
+            name: h.h2.class(speaker).children(sent?.fromAgent ? "From an agent" : "You"),
+            event,
+          }),
+          h.div
+            .key("text")
+            .class(unclippedBody + " px-4 py-3 text-[0.9375rem] leading-relaxed")
+            .children(messageText(h, prompt, event)),
+        ),
       started.length > 0 &&
         h.details
           .key("started")
