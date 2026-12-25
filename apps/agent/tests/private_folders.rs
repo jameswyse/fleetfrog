@@ -1,0 +1,604 @@
+#[expect(dead_code, reason = "history tests use the rest")]
+mod support;
+
+use std::fs;
+use std::io::Write;
+use std::os::unix::fs::symlink;
+use std::time::Duration;
+
+use serde_json::{Value, json};
+use support::{World, key};
+
+const PUBLIC: &str = "11111111-1111-4111-8111-111111111111";
+const LATER: &str = "22222222-2222-4222-8222-222222222222";
+const KIMI: &str = include_str!("fixtures/activity/kimi-code.jsonl");
+const OPENCODE: &str = include_str!("fixtures/activity/opencode.sql");
+
+fn numbered(number: usize) -> String {
+    format!("aaaaaaaa-aaaa-4aaa-8aaa-{number:012}")
+}
+
+fn codex_path(id: &str) -> String {
+    format!(".codex/sessions/2026/12/rollout-2026-12-20T00-00-00-{id}.jsonl")
+}
+
+fn lines(rows: &[Value]) -> String {
+    rows.iter().map(|row| format!("{row}\n")).collect()
+}
+
+fn codex(id: &str, folder: Option<&str>, parent: Option<&str>) -> String {
+    lines(&[
+        json!({"timestamp":"2026-12-20T00:00:00Z","type":"session_meta",
+            "payload":{"id":id,"cwd":folder,"parent_thread_id":parent}}),
+        json!({"timestamp":"2026-12-20T00:00:01Z","type":"response_item","payload":{
+            "type":"message","role":"user","content":[{"type":"input_text","text":format!("Prune {id}")}]}}),
+    ])
+}
+
+fn claude_row(id: &str, folder: &str, text: &str) -> Value {
+    json!({"type":"user","sessionId":id,"cwd":folder,"timestamp":"2026-12-20T10:02:00.000Z",
+        "message":{"role":"user","content":text}})
+}
+
+fn claude_path(id: &str) -> String {
+    format!(".claude/projects/fruit/{id}.jsonl")
+}
+
+fn append(world: &World, path: &str, row: &Value) {
+    fs::OpenOptions::new()
+        .append(true)
+        .open(world.path(path))
+        .unwrap()
+        .write_all(lines(std::slice::from_ref(row)).as_bytes())
+        .unwrap();
+}
+
+fn field(number: u8, contents: &str) -> String {
+    let length = u8::try_from(contents.len()).unwrap();
+
+    assert!(length < 0x80);
+    format!(
+        "{}{}{contents}",
+        char::from(number << 3 | 2),
+        char::from(length)
+    )
+}
+
+fn database(world: &World, path: &str) -> rusqlite::Connection {
+    let path = world.path(path);
+
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    rusqlite::Connection::open(path).unwrap()
+}
+
+async fn run(world: &World, arguments: &[&str]) {
+    let status = world.command(arguments).status().await.unwrap();
+
+    assert!(status.success(), "{arguments:?}");
+}
+
+fn never_received(world: &World, text: &str) {
+    assert!(
+        !world
+            .state()
+            .received
+            .iter()
+            .any(|message| message.contains(text)),
+        "the hub received {text}"
+    );
+}
+
+fn facts(world: &World) -> std::path::PathBuf {
+    world.path(if cfg!(target_os = "macos") {
+        "Library/Application Support/FleetFrog-dev/session-folders.json"
+    } else {
+        ".local/state/fleetfrog-dev/session-folders.json"
+    })
+}
+
+#[tokio::test]
+async fn nothing_about_a_private_folders_sessions_reaches_the_hub() {
+    let mut world = World::new().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let link = world.text_path("shortcut");
+    let worktree = world.text_path("trees/acme-topic");
+    let monorepo_tree = world.text_path("trees/shared-topic");
+
+    fs::create_dir_all(&elsewhere).unwrap();
+    world.repository("clients/acme", None);
+    symlink(&private, &link).unwrap();
+    fs::create_dir_all(world.path("trees")).unwrap();
+    world.git("clients/acme", &["worktree", "add", "-q", &worktree]);
+    world.repository("shared", None);
+    fs::create_dir_all(world.path("shared/secret")).unwrap();
+    world.git("shared", &["worktree", "add", "-q", &monorepo_tree]);
+    fs::create_dir_all(world.path("trees/shared-topic/secret")).unwrap();
+
+    world.repository("plugin", None);
+    world.repository("app", None);
+    world.git(
+        "app",
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "add",
+            &world.text_path("plugin"),
+            "plugin",
+        ],
+    );
+    world.git("app", &["commit", "-qm", "Add the plugin"]);
+
+    let app_tree = world.text_path("trees/app-topic");
+    let plugin_tree = world.text_path("trees/plugin-topic");
+
+    world.git("app", &["worktree", "add", "-q", &app_tree]);
+    world.git(
+        "trees/app-topic",
+        &[
+            "-c",
+            "protocol.file.allow=always",
+            "submodule",
+            "--quiet",
+            "update",
+            "--init",
+        ],
+    );
+    world.git("app/plugin", &["worktree", "add", "-q", &plugin_tree]);
+
+    let nested_tree = format!("{app_tree}/plugin-topic");
+    let endless = world.text_path("endless");
+
+    world.git(
+        "trees/app-topic/plugin",
+        &["worktree", "add", "-q", &nested_tree],
+    );
+    fs::create_dir_all(format!("{endless}/inner/.git/worktrees/outer")).unwrap();
+    fs::write(
+        format!("{endless}/.git"),
+        format!("gitdir: {endless}/inner/.git/worktrees/outer\n"),
+    )
+    .unwrap();
+
+    let dangling = world.text_path("dangling");
+    let emptied = world.text_path(".t3/worktrees/acme/recreated-without-git");
+
+    symlink(world.path("unmounted/acme"), &dangling).unwrap();
+    fs::create_dir_all(&emptied).unwrap();
+
+    let inside = numbered(0);
+    let folders = [
+        private.clone(),
+        format!("{private}/src/deleted"),
+        link.clone(),
+        worktree.clone(),
+        format!("{worktree}/src"),
+        format!("{monorepo_tree}/secret"),
+        world.text_path(".t3/worktrees/acme/deleted-before-anyone-looked"),
+        format!("{app_tree}/plugin/src"),
+        plugin_tree,
+        nested_tree,
+        endless,
+        dangling,
+        emptied,
+    ];
+
+    for (number, folder) in folders.iter().enumerate() {
+        let id = numbered(number);
+
+        world.write(&codex_path(&id), codex(&id, Some(folder), None), 20);
+    }
+
+    let child = numbered(20);
+    let parent = numbered(21);
+    let child_of_parent = numbered(22);
+    let unnamed = numbered(23);
+    let claude = numbered(24);
+    let claude_parent = numbered(25);
+
+    for (id, folder, of) in [
+        (&child, Some(&elsewhere), Some(&inside)),
+        (&parent, Some(&elsewhere), None),
+        (&child_of_parent, Some(&private), Some(&parent)),
+        (&unnamed, None, None),
+    ] {
+        world.write(
+            &codex_path(id),
+            codex(id, folder.map(String::as_str), of.map(String::as_str)),
+            20,
+        );
+    }
+
+    let fork = numbered(26);
+
+    world.write(
+        &codex_path(&fork),
+        lines(&[
+            json!({"timestamp":"2026-12-20T00:00:00Z","type":"session_meta",
+                "payload":{"id":fork,"cwd":elsewhere,"forked_from_id":inside}}),
+            claude_row(&fork, &elsewhere, "Copied from the original"),
+        ]),
+        20,
+    );
+    world.write(
+        &claude_path(&claude),
+        lines(&[claude_row(&claude, &private, "Graft it")]),
+        20,
+    );
+    world.write(
+        &claude_path(&claude_parent),
+        lines(&[claude_row(&claude_parent, &elsewhere, "Send a helper")]),
+        20,
+    );
+    world.write(
+        &format!(".claude/projects/fruit/{claude_parent}/subagents/agent-a1.jsonl"),
+        lines(&[claude_row(&claude_parent, &private, "Help")]),
+        20,
+    );
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some(&format!("{private}-archive")), None),
+        30,
+    );
+    world.write(
+        &codex_path(LATER),
+        codex(LATER, Some(&monorepo_tree), Some(PUBLIC)),
+        40,
+    );
+
+    run(&world, &["deny", "sessions", &link]).await;
+    run(
+        &world,
+        &["deny", "sessions", &world.text_path("shared/secret")],
+    )
+    .await;
+    run(
+        &world,
+        &["deny", "sessions", &world.text_path("app/plugin")],
+    )
+    .await;
+    world.start();
+    world
+        .until("both shared sessions are counted", |state| {
+            state.counts[0]["collected"] == 2
+        })
+        .await;
+
+    assert_eq!(
+        world.state().counts,
+        json!([
+            {"tool":"codex","found":2,"collected":2},
+            {"tool":"claude-code","found":0,"collected":0}
+        ])
+    );
+    never_received(&world, "aaaaaaaa-aaaa-4aaa-8aaa");
+}
+
+#[tokio::test]
+async fn a_session_that_moves_into_a_private_folder_sends_nothing_more() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let moving = claude_path(PUBLIC);
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    world.write(
+        &moving,
+        lines(&[claude_row(PUBLIC, &elsewhere, "Water the seedlings")]),
+        0,
+    );
+    run(&world, &["deny", "sessions", &private]).await;
+    world.start();
+    world
+        .until_collected(&[key("claude-code", PUBLIC, None)])
+        .await;
+    let before = world.stored(&key("claude-code", PUBLIC, None)).text;
+
+    append(
+        &world,
+        &moving,
+        &claude_row(PUBLIC, &private, "First secret"),
+    );
+    append(
+        &world,
+        &moving,
+        &claude_row(PUBLIC, &elsewhere, "Second secret"),
+    );
+    world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 0);
+    world.until_collected(&[key("codex", LATER, None)]).await;
+
+    never_received(&world, "secret");
+    assert_eq!(world.stored(&key("claude-code", PUBLIC, None)).text, before);
+}
+
+#[tokio::test]
+async fn a_session_that_moves_while_it_waits_to_be_sent_stays_here() {
+    let mut world = World::new().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let moving = claude_path(PUBLIC);
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    world.write(
+        &moving,
+        lines(&[claude_row(PUBLIC, &elsewhere, "Water the seedlings")]),
+        0,
+    );
+    world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 20);
+    world.state().bytes_per_second = Some(400);
+    run(&world, &["deny", "sessions", &private]).await;
+    world.start();
+
+    tokio::time::timeout(Duration::from_secs(20), async {
+        while !facts(&world).exists() {
+            tokio::time::sleep(Duration::from_millis(2)).await;
+        }
+    })
+    .await
+    .unwrap();
+    append(&world, &moving, &claude_row(PUBLIC, &private, "A secret"));
+    world.until_collected(&[key("codex", LATER, None)]).await;
+
+    never_received(&world, "A secret");
+    assert!(
+        !world
+            .state()
+            .stored
+            .contains_key(&key("claude-code", PUBLIC, None))
+    );
+}
+
+#[tokio::test]
+async fn a_worktree_and_a_parent_session_are_remembered_after_they_are_deleted() {
+    let mut world = World::new().await;
+    let elsewhere = world.text_path("work");
+    let worktree = world.text_path("trees/topic");
+    let [in_worktree, parent, child] = [1, 2, 3].map(numbered);
+
+    fs::create_dir_all(&elsewhere).unwrap();
+    fs::create_dir_all(world.path("trees")).unwrap();
+    world.repository("clients/acme", None);
+    world.git("clients/acme", &["worktree", "add", "-q", &worktree]);
+    world.write(
+        &codex_path(&in_worktree),
+        codex(&in_worktree, Some(&worktree), None),
+        20,
+    );
+    world.write(
+        &codex_path(&parent),
+        codex(&parent, Some(&world.text_path("clients/acme")), None),
+        20,
+    );
+    world.write(
+        &codex_path(&child),
+        codex(&child, Some(&elsewhere), Some(&parent)),
+        20,
+    );
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some(&elsewhere), None),
+        20,
+    );
+    run(
+        &world,
+        &["deny", "sessions", &world.text_path("clients/acme")],
+    )
+    .await;
+    world.start();
+    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+    world.stop().await;
+
+    fs::remove_file(world.path(&codex_path(&parent))).unwrap();
+    world.git("clients/acme", &["worktree", "remove", &worktree]);
+    world.write(&codex_path(LATER), codex(LATER, Some(&elsewhere), None), 30);
+    world.start();
+    world.until_collected(&[key("codex", LATER, None)]).await;
+
+    never_received(&world, "aaaaaaaa-aaaa-4aaa-8aaa");
+}
+
+#[tokio::test]
+async fn allowing_a_folder_again_sends_its_sessions_while_a_damaged_list_sends_none() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let session = numbered(1);
+    let list = world.path("config/private-folders.json");
+
+    fs::create_dir_all(&private).unwrap();
+    world.write(
+        &codex_path(&session),
+        codex(&session, Some(&private), None),
+        20,
+    );
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some("/orchard"), None),
+        20,
+    );
+    fs::write(&list, "{").unwrap();
+    world.start();
+    world
+        .until("the agent reports", |state| !state.reports.is_empty())
+        .await;
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(world.state().stored.is_empty());
+    assert!(
+        !world
+            .command(&["deny", "sessions", &private])
+            .status()
+            .await
+            .unwrap()
+            .success()
+    );
+
+    fs::remove_file(&list).unwrap();
+    run(&world, &["deny", "sessions", &private]).await;
+    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+    never_received(&world, &session);
+
+    run(&world, &["allow", "sessions", &private]).await;
+    world.until_collected(&[key("codex", &session, None)]).await;
+}
+
+#[tokio::test]
+async fn choosing_a_folder_stops_an_upload_under_way() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let uploading = numbered(1);
+    let last = "the last thing said";
+
+    fs::create_dir_all(&private).unwrap();
+
+    let noise = |seed: usize| -> String {
+        (0..4_000)
+            .map(|index| {
+                format!(
+                    "{:x} ",
+                    (index + 1) * (seed + 7) * 2_654_435_761 % 4_294_967_291
+                )
+            })
+            .collect()
+    };
+
+    world.write(
+        &claude_path(&uploading),
+        lines(
+            &(0..40)
+                .map(|row| claude_row(&uploading, &private, &noise(row)))
+                .chain([claude_row(&uploading, &private, last)])
+                .collect::<Vec<_>>(),
+        ),
+        20,
+    );
+    world.state().bytes_per_second = Some(200_000);
+    world.start();
+    world
+        .until("part of the session arrives", |state| {
+            state
+                .stored
+                .contains_key(&key("claude-code", &uploading, None))
+        })
+        .await;
+    run(&world, &["deny", "sessions", &private]).await;
+    world.state().bytes_per_second = None;
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some("/orchard"), None),
+        20,
+    );
+    world.until_collected(&[key("codex", PUBLIC, None)]).await;
+
+    never_received(&world, last);
+}
+
+#[tokio::test]
+async fn a_folder_inside_a_private_one_stays_private() {
+    let world = World::new().await;
+    let outer = world.text_path("clients");
+    let inner = world.text_path("clients/acme");
+
+    fs::create_dir_all(&inner).unwrap();
+    run(&world, &["deny", "sessions", &outer]).await;
+
+    let output = world
+        .command(&["allow", "sessions", &inner])
+        .stderr(std::process::Stdio::piped())
+        .output()
+        .await
+        .unwrap();
+
+    assert!(!output.status.success());
+    assert!(String::from_utf8(output.stderr).unwrap().contains(&outer));
+    assert!(
+        fs::read_to_string(world.path("config/private-folders.json"))
+            .unwrap()
+            .contains(&outer)
+    );
+}
+
+#[tokio::test]
+async fn every_folder_that_other_tools_record_counts() {
+    let mut world = World::with_a_dashboard_open().await;
+    let private = world.text_path("clients/acme");
+    let elsewhere = world.text_path("work");
+    let session = numbered(1);
+    let kimi = format!(".kimi-code/sessions/wd/session_{session}");
+    let antigravity = ".gemini/antigravity-cli";
+
+    fs::create_dir_all(&private).unwrap();
+    fs::create_dir_all(&elsewhere).unwrap();
+    world.collect(&["kimi-code", "antigravity", "opencode", "codex"]);
+    world.state().configuration["schedule"]["dashboardVisible"] = json!(true);
+    world.write(
+        &format!("{kimi}/state.json"),
+        json!({"id":session,"cwd":elsewhere}).to_string(),
+        20,
+    );
+    world.write(
+        &format!("{kimi}/agents/main/wire.jsonl"),
+        KIMI.replace("/orchard", &private),
+        20,
+    );
+    world.write(
+        &format!("{antigravity}/brain/{session}/.system_generated/logs/transcript_full.jsonl"),
+        include_str!("fixtures/activity/antigravity.jsonl"),
+        20,
+    );
+
+    let workspaces = [&elsewhere, &private]
+        .map(|folder| field(1, &field(1, &format!("file://{folder}"))))
+        .concat();
+    let db = database(&world, &format!("{antigravity}/conversations/{session}.db"));
+
+    db.execute_batch(
+        "create table trajectory_metadata_blob(id text,data blob);
+         create table parent_references(idx integer primary key,data blob);
+         create table steps(idx integer primary key,metadata blob);
+         create table gen_metadata(idx integer primary key,data blob,size integer);",
+    )
+    .unwrap();
+    db.execute(
+        "insert into trajectory_metadata_blob values('main',?1)",
+        [workspaces.as_bytes()],
+    )
+    .unwrap();
+    database(&world, ".local/share/opencode/opencode.db")
+        .execute_batch(&OPENCODE.replace("/home/orchard/orchard-app", &private))
+        .unwrap();
+    world.write(
+        &codex_path(PUBLIC),
+        codex(PUBLIC, Some(&elsewhere), None),
+        30,
+    );
+    run(&world, &["deny", "sessions", &private]).await;
+    world.start();
+    world
+        .until("only the shared session is counted", |state| {
+            state.counts.as_array().is_some_and(|counts| {
+                counts
+                    .iter()
+                    .map(|tool| tool["found"].as_u64())
+                    .collect::<Vec<_>>()
+                    == [Some(0), Some(0), Some(0), Some(1)]
+            })
+        })
+        .await;
+
+    assert_eq!(
+        world.state().stored.keys().collect::<Vec<_>>(),
+        [&key("codex", PUBLIC, None)]
+    );
+
+    run(&world, &["allow", "sessions", &private]).await;
+    world
+        .until("every tool's sessions are collected", |state| {
+            ["kimi-code", "antigravity", "opencode"]
+                .iter()
+                .all(|tool| state.stored.keys().any(|key| key.starts_with(tool)))
+        })
+        .await;
+}

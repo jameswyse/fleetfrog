@@ -118,12 +118,12 @@ pub fn read_origin(file: &SessionFile) -> io::Result<HistoryOrigin> {
     Ok(claude(&Value::Null, file))
 }
 
-struct ManagedWorktree {
-    path: String,
+pub(super) struct ManagedWorktree {
+    pub path: String,
     repository_name: String,
 }
 
-fn managed_worktree(folder: &str) -> Option<ManagedWorktree> {
+pub(super) fn managed_worktree(folder: &str) -> Option<ManagedWorktree> {
     for (container, name_index) in [(".t3/worktrees", 0), (".codex/worktrees", 1)] {
         let container = paths::join(&paths::home(), container);
         let Some(rest) = folder
