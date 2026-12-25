@@ -1,4 +1,4 @@
-import { DateTime, Effect, Layer, Redacted } from "effect";
+import { DateTime, Effect, Exit, Layer, Queue, Redacted } from "effect";
 import { Router } from "effect/ui";
 import { HtmlLocator, HtmlPlay, HtmlScene } from "effect/ui/html/testing";
 import { Locator, TestHost } from "effect/ui/testing";
@@ -6,6 +6,7 @@ import { assert, test } from "ubqtest";
 
 import { routing } from "#/app/routes.ts";
 import { Hub, HubRequestFailed } from "#/rpc/Hub.ts";
+import { testDashboard } from "#/rpc/testDashboard.ts";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { BucketForm, ClearSecret, SaveBucket } from "./BucketForm.ts";
@@ -44,7 +45,7 @@ const submitted = (fields: Partial<typeof typed> = {}) => ({
 test("saving keeps the stored secret when it's left blank, and sends a new one when it's typed", () => {
   const settings = { ...saved, endpoint: typed.endpoint, keep: 30 };
 
-  const kept = HtmlScene.start(BucketForm, { saved })
+  const kept = HtmlScene.start(BucketForm, { saved, part: "Bucket" })
     .expectMount(ClearSecret({ saves: 0 }))
     .fire(form, "submit", submitted())
     .expectExact(SaveBucket.make({ settings: { ...settings, secretAccessKey: null } }))
@@ -52,11 +53,22 @@ test("saving keeps the stored secret when it's left blank, and sends a new one w
 
   assert(kept.query(Locator.text("Saved")));
 
-  HtmlScene.start(BucketForm, { saved })
+  HtmlScene.start(BucketForm, { saved, part: "Bucket" })
     .expectMount(ClearSecret({ saves: 0 }))
     .fire(form, "submit", submitted({ secretAccessKey: "seed" }))
     .expectExact(
       SaveBucket.make({ settings: { ...settings, secretAccessKey: Redacted.make("seed") } }),
+    );
+});
+
+test("saving the schedule keeps the bucket and its secret", () => {
+  const scene = HtmlScene.start(BucketForm, { saved, part: "Schedule" });
+  assert(!scene.query(HtmlLocator.label("Bucket")));
+
+  scene
+    .fire(form, "submit", { fields: { hour: "22", keep: "30" }, entries: [] })
+    .expectExact(
+      SaveBucket.make({ settings: { ...saved, hour: 22, keep: 30, secretAccessKey: null } }),
     );
 });
 
@@ -66,7 +78,7 @@ test(
   "setting up a bucket names each field to correct, then shows why the hub refused it",
   testEffect(() =>
     Effect.gen(function* () {
-      const play = yield* HtmlPlay.make(BucketForm, { saved: null });
+      const play = yield* HtmlPlay.make(BucketForm, { saved: null, part: "All" });
       const shows = (text: string) => play.root.query(Locator.text(text)) !== undefined;
 
       yield* play.fire(
@@ -121,3 +133,29 @@ test("a failed backup shows its reason beside the last good one, and another can
   assert(running.query(Locator.text("300 MB saved to the bucket")));
   running.click(button("Back up now")).expectNone();
 });
+
+test(
+  "changing the bucket happens in a dialog that closes once it's saved",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { requests, hub, write } = yield* testDashboard;
+      const at = DateTime.makeUnsafe("2026-12-20T18:00:00Z");
+
+      const play = yield* HtmlPlay.make(RecentBackups, {
+        status: { settings: saved, running: null, finished: null, failed: null, next: at },
+      }).pipe(Effect.provide([Router.memory(routing), Layer.mock(Hub, hub)]));
+
+      const dialog = HtmlLocator.role("dialog", { name: "Change the bucket" });
+      assert(!play.root.query(form));
+      yield* play.click(button("Change bucket"));
+      yield* play.expect(dialog).toExist();
+      yield* play.fire(form, "submit", submitted());
+
+      const { id: requestId } = yield* Queue.take(requests);
+      yield* play.expect(dialog).toExist();
+      yield* write({ _tag: "Exit", clientId: 0, requestId, exit: Exit.void });
+      yield* play.expect(dialog).toBeAbsent();
+      yield* play.expect(button("Change bucket")).toBeFocused();
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);

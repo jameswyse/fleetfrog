@@ -5,6 +5,7 @@ import { Html, HtmlCommand } from "effect/ui/html";
 
 import { fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Button } from "#/ui/Button.ts";
+import { Dialog } from "#/ui/Dialog.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
 import { waitingForHub } from "#/ui/waitingForHub.ts";
@@ -43,38 +44,48 @@ const DisconnectBoat = disconnectDialog({
   disconnect: (client) => client.DisconnectBoat(),
 });
 
+const heading = Html.ref("BoatHeading", "h1");
+const replaceKey = Html.ref("ReplaceBoatKey", "button");
 const disconnect = Html.ref("DisconnectBoat", "button");
 
 const Message = UiSchema.TaggedEnum({
+  Connected: {},
+  RequestedKey: {},
   RequestedDisconnect: {},
+  ClosedKey: {},
   ClosedDisconnect: { disconnected: Schema.Boolean },
 });
 
 export const BoatPage = Html.component({
   name: "BoatPage",
   props: Schema.Struct({}),
-  model: Schema.Struct({ disconnecting: Schema.Boolean }),
+  model: Schema.Struct({ dialog: Schema.NullOr(Schema.Literals(["Key", "Disconnect"])) }),
   message: Message,
   queries: { fleet: fleetQuery, boat: { query: LiveBoat, args: () => ({}) } },
 })
   .make({
-    init: () => ({ disconnecting: false }),
+    init: () => ({ dialog: null }),
     update: {
-      RequestedDisconnect: ($) => $.set({ disconnecting: true }),
+      Connected: ($) => $.run(HtmlCommand.focus(heading, () => Component.noop)),
+      RequestedKey: ($) => $.set({ dialog: "Key" }),
+      RequestedDisconnect: ($) => $.set({ dialog: "Disconnect" }),
+      ClosedKey: ($) =>
+        $.set({ dialog: null }).run(HtmlCommand.focus(replaceKey, () => Component.noop)),
       ClosedDisconnect: ($, { disconnected }) => {
-        const closed = $.set({ disconnecting: false });
+        const closed = $.set({ dialog: null });
 
         return disconnected
           ? closed
           : closed.run(HtmlCommand.focus(disconnect, () => Component.noop));
       },
     },
-    view: (h, { disconnecting }) => {
+    view: (h, { dialog }) => {
       const { boat, fleet } = h.queries;
       const read = AsyncResult.isSuccess(boat) ? boat.value : null;
 
       return SidebarPage(h, {
         title: "Boat",
+        heading,
         content: [
           read === null && waitingForHub(h, fleet, "settings"),
           read?._tag === "Failed" &&
@@ -89,23 +100,46 @@ export const BoatPage = Html.component({
               reading: "Reading sandboxes…",
               readAt: read.value.reading?.readAt ?? null,
               failure: read.value.failure,
-              disconnect: Button(h, { onPress: Message.RequestedDisconnect() })
-                .ref(disconnect)
-                .children("Disconnect"),
-            }),
-          read?._tag === "Ready" &&
-            SettingsSection(h, {
-              title: read.value === null ? "Connect Boat" : "Replace the key",
-              children: [
-                h.div.class("px-5 py-4").children(
-                  KeyForm(h, {
-                    key: "key",
-                    props: { connected: read.value !== null, account: null },
-                  }),
-                ),
+              actions: [
+                Button(h, { onPress: Message.RequestedKey() })
+                  .ref(replaceKey)
+                  .children("Replace key"),
+                Button(h, { onPress: Message.RequestedDisconnect() })
+                  .ref(disconnect)
+                  .children("Disconnect"),
               ],
             }),
-          disconnecting &&
+          read?._tag === "Ready" &&
+            dialog !== "Key" &&
+            h.div.attr("hidden", read.value === null ? undefined : "").children(
+              SettingsSection(h, {
+                title: "Connect Boat",
+                children: [
+                  h.div.class("px-5 py-4").children(
+                    KeyForm(h, {
+                      key: "first",
+                      props: { connected: read.value !== null, account: null },
+                      onEmit: { Saved: () => Message.Connected() },
+                    }),
+                  ),
+                ],
+              }),
+            ),
+          dialog === "Key" &&
+            Dialog(h, {
+              key: "key",
+              title: "Replace the Boat key",
+              open: true,
+              onClose: Message.ClosedKey(),
+              content: [
+                KeyForm(h, {
+                  key: "replacement",
+                  props: { connected: true, account: null },
+                  onEmit: { Saved: () => Message.ClosedKey() },
+                }),
+              ],
+            }),
+          dialog === "Disconnect" &&
             DisconnectBoat(h, {
               key: "disconnect",
               props: { name: "Boat" },

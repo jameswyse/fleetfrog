@@ -111,7 +111,7 @@ function openPullRequests<M>(h: Html.H<M>, repositories: ReadonlyArray<Repositor
 export function GithubOwners<M>(
   h: Html.H<M>,
   {
-    status: { owners, checkedAt, failure, onlyOwn },
+    status: { owners, checkedAt, failure },
     repositories,
     onToken,
     onDisconnect,
@@ -143,12 +143,6 @@ export function GithubOwners<M>(
           }),
         ),
       ),
-      onlyOwn > 0 &&
-        h.p
-          .class("px-5 py-4 text-sm text-ink-muted")
-          .children(
-            `For ${plural(onlyOwn, "public repository", "public repositories")} the token's account can't change, the hub adds only the pull requests that account opened.`,
-          ),
       checkedAt !== null && repositories !== null && openPullRequests(h, repositories),
     ],
   });

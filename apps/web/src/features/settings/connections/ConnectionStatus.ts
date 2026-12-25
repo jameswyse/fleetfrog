@@ -14,13 +14,13 @@ export function ConnectionStatus<M, R>(
     reading,
     readAt,
     failure,
-    disconnect,
+    actions,
   }: {
     readonly title: string;
     readonly reading: string;
     readonly readAt: DateTime.Utc | null;
     readonly failure: string | null;
-    readonly disconnect: View.Content<M, R>;
+    readonly actions: View.Children<M, R>;
   },
 ) {
   return SettingsSection(h, {
@@ -38,7 +38,7 @@ export function ConnectionStatus<M, R>(
                 "Last read ",
                 RelativeTime(h, { key: "read", props: { at: readAt } }),
               ),
-        control: disconnect,
+        control: h.div.class("flex flex-wrap gap-2").children(actions),
       }),
     ],
   });

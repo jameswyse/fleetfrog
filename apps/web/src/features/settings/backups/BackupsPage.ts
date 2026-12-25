@@ -48,7 +48,13 @@ export const BackupsPage = Html.component({
             read.value.settings !== null &&
             RecentBackups(h, { key: "recent", props: { status: read.value } }),
           read?._tag === "Ready" &&
-            BucketForm(h, { key: "bucket", props: { saved: read.value.settings } }),
+            BucketForm(h, {
+              key: "settings",
+              props: {
+                saved: read.value.settings,
+                part: read.value.settings === null ? "All" : "Schedule",
+              },
+            }),
         ],
       });
     },

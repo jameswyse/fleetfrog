@@ -100,7 +100,7 @@ export const GithubPage = Html.component({
               onDisconnect: (owner) => Message.RequestedDisconnect({ owner }),
             }),
           read?._tag === "Ready" &&
-            h.div.class(status === null ? "" : "hidden").children(
+            h.div.attr("hidden", status === null ? undefined : "").children(
               SettingsSection(h, {
                 title: "Connect GitHub",
                 children: [
