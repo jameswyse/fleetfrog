@@ -2294,6 +2294,262 @@ async fn kimi_code_reads_messages_from_its_older_versions_and_keeps_repeated_cal
     assert!(!json!(events).to_string().contains("invented-marker"));
 }
 
+const ANTIGRAVITY: &str = include_str!("fixtures/activity/antigravity.jsonl");
+const ANTIGRAVITY_DATABASE: &str = include_str!("fixtures/activity/antigravity.sql");
+const ANTIGRAVITY_HOME: &str = ".gemini/antigravity-cli";
+
+fn antigravity_log(session: &str) -> String {
+    format!("{ANTIGRAVITY_HOME}/brain/{session}/.system_generated/logs/transcript_full.jsonl")
+}
+
+fn antigravity_database(world: &World, session: &str, contents: &str) -> rusqlite::Connection {
+    let path = world.path(&format!("{ANTIGRAVITY_HOME}/conversations/{session}.db"));
+
+    fs::create_dir_all(path.parent().unwrap()).unwrap();
+    let db = rusqlite::Connection::open(path).unwrap();
+    db.pragma_update(None, "journal_mode", "wal").unwrap();
+    db.execute_batch(contents).unwrap();
+    db
+}
+
+fn protobuf_text(field: u8, text: &[u8]) -> Vec<u8> {
+    [&[field << 3 | 2, text.len().try_into().unwrap()], text].concat()
+}
+
+fn antigravity_generation(step: u8, response: &str, output: u8) -> Vec<u8> {
+    let usage = [
+        vec![2 << 3, 5, 3 << 3, output],
+        protobuf_text(11, response.as_bytes()),
+    ]
+    .concat();
+    let chat = protobuf_text(4, &usage);
+
+    [protobuf_text(1, &chat), protobuf_text(2, &[step])].concat()
+}
+
+fn antigravity_step(step: u64, source: &str, kind: &str, content: &str) -> String {
+    let row = json!({"step_index":step,"source":source,"type":kind,"status":"DONE",
+        "created_at":format!("2026-12-18T09:00:{step:02}Z"),"content":content});
+
+    format!("{row}\n")
+}
+
+fn antigravity_prompt(step: u64, text: &str) -> String {
+    let content = format!("<USER_REQUEST>\n{text}\n</USER_REQUEST>");
+
+    antigravity_step(step, "USER_EXPLICIT", "USER_INPUT", &content)
+}
+
+fn antigravity_reply(step: u64, text: &str) -> String {
+    antigravity_step(step, "MODEL", "PLANNER_RESPONSE", text)
+}
+
+#[tokio::test]
+async fn antigravity_sends_a_session_its_subagent_and_its_fork_and_nothing_else_in_the_folder() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    world.state().takes_activity = true;
+    world.state().event_version = Some(2);
+    let secret = "invented-marker-1";
+    let forked = ANTIGRAVITY.to_owned() + &antigravity_prompt(27, "Rake the leaves again.");
+    let _session = antigravity_database(&world, FIXTURE_ID, ANTIGRAVITY_DATABASE);
+    let subagent = antigravity_database(&world, ONE, ANTIGRAVITY_DATABASE);
+    let fork = antigravity_database(&world, TWO, ANTIGRAVITY_DATABASE);
+    let started_by = protobuf_text(5, FIXTURE_ID.as_bytes());
+    let copied_from = [vec![5 << 3, 2], protobuf_text(6, FIXTURE_ID.as_bytes())].concat();
+
+    subagent
+        .execute("update trajectory_metadata_blob set data=?1", [&started_by])
+        .unwrap();
+    subagent.execute("delete from gen_metadata", []).unwrap();
+    fork.execute("insert into parent_references values(0,?1)", [&copied_from])
+        .unwrap();
+    world.write(&antigravity_log(FIXTURE_ID), ANTIGRAVITY, 30);
+    world.write(
+        &antigravity_log(ONE),
+        antigravity_prompt(0, "Count the limes."),
+        30,
+    );
+    world.write(&antigravity_log(TWO), forked, 20);
+    for file in [
+        format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/.system_generated/logs/transcript.jsonl"),
+        format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/.system_generated/tasks/task-15.log"),
+        format!("{ANTIGRAVITY_HOME}/brain/{FIXTURE_ID}/plan.md"),
+        format!("{ANTIGRAVITY_HOME}/conversations/{THREE}.pb"),
+        format!("{ANTIGRAVITY_HOME}/history.jsonl"),
+        antigravity_log("tempmediaStorage"),
+        ".gemini/oauth_creds.json".to_owned(),
+    ] {
+        world.write(&file, antigravity_prompt(0, secret), 20);
+    }
+    world.start();
+
+    let keys = [FIXTURE_ID, ONE, TWO].map(|session| key("antigravity", session, None));
+
+    world
+        .until("every session is described", |state| {
+            state.counts == json!([{"tool":"antigravity","found":3,"collected":3}])
+                && state
+                    .stored
+                    .get(&keys[2])
+                    .is_some_and(|stored| !stored.activity.rows.is_empty())
+        })
+        .await;
+    let [session, subagent, fork] = keys.map(|key| world.stored(&key));
+    let examples: Value = serde_json::from_str(include_str!(
+        "../../../packages/protocol/src/domain/history.recorded.json"
+    ))
+    .unwrap();
+    let copied = session.events().len();
+
+    assert_eq!(
+        bodies(&session.events()),
+        bodies(examples["antigravity"].as_array().unwrap())
+    );
+    assert_eq!(
+        session.origin,
+        json!({"folder":"/orchard one","repository":null,"parent":null,"forkedFrom":null})
+    );
+    assert_eq!(subagent.origin["parent"], FIXTURE_ID);
+    assert_eq!(subagent.origin["forkedFrom"], Value::Null);
+    assert_eq!(fork.origin["parent"], Value::Null);
+    assert_eq!(fork.origin["forkedFrom"], FIXTURE_ID);
+    assert_eq!(bodies(&fork.events()[copied..]), ["Rake the leaves again."]);
+    assert!(!json!(world.state().batches).to_string().contains(secret));
+}
+
+#[tokio::test]
+async fn antigravity_reads_past_a_damaged_row_and_without_a_readable_database() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let half_written = antigravity_reply(3, "There are 42 mangoes.");
+    let log = [
+        &antigravity_prompt(0, "Count the mangoes."),
+        "{\"step_index\":1,\"typ\u{0}\n",
+        &antigravity_reply(2, "Counting."),
+        &half_written[..half_written.len() / 2],
+    ]
+    .concat();
+    let sessions = [FIXTURE_ID, ONE, TWO, THREE];
+    let unreadable_generation = "create table trajectory_metadata_blob(id text,data blob);
+        create table gen_metadata(idx integer primary key,data blob,size integer);
+        insert into gen_metadata values(0,x'0aff',2);";
+
+    for session in sessions {
+        world.write(&antigravity_log(session), &log, 30);
+    }
+    world.write(
+        &format!("{ANTIGRAVITY_HOME}/conversations/{ONE}.db"),
+        "not a database",
+        30,
+    );
+    antigravity_database(&world, TWO, "create table later(version integer)");
+    antigravity_database(&world, THREE, unreadable_generation);
+    world.start();
+
+    let keys = sessions.map(|session| key("antigravity", session, None));
+
+    world.until_collected(&keys).await;
+
+    for key in &keys {
+        let events = world.stored(key).events();
+        let kinds: Vec<_> = events.iter().map(|event| &event["kind"]).collect();
+
+        assert_eq!(kinds, ["session", "user", "gap", "assistant"], "{key}");
+        assert_eq!(bodies(&events)[1..], ["Count the mangoes.", "Counting."]);
+    }
+}
+
+#[tokio::test]
+async fn antigravity_counts_a_reply_whose_tokens_are_saved_after_its_text() {
+    let mut world = World::new().await;
+    world.collect(&["antigravity"]);
+    let path = antigravity_log(FIXTURE_ID);
+    let db = antigravity_database(
+        &world,
+        FIXTURE_ID,
+        "create table trajectory_metadata_blob(id text,data blob);
+         create table gen_metadata(idx integer primary key,data blob,size integer);",
+    );
+    let save = |index: i64, generation: Vec<u8>| {
+        db.execute(
+            "insert into gen_metadata values(?1,?2,0)",
+            rusqlite::params![index, generation],
+        )
+        .unwrap();
+    };
+    let id = key("antigravity", FIXTURE_ID, None);
+    let outputs = |stored: &support::Stored| -> Vec<(String, u64)> {
+        stored
+            .events()
+            .iter()
+            .filter(|event| event["kind"] == "usage")
+            .map(|event| {
+                let response = &event["response"];
+
+                (
+                    response["message"].as_str().unwrap().to_owned(),
+                    response["output"].as_u64().unwrap(),
+                )
+            })
+            .collect()
+    };
+    let expected = [
+        ("antigravity:first".to_owned(), 7),
+        ("antigravity:second".to_owned(), 9),
+    ];
+
+    world.write(
+        &path,
+        antigravity_prompt(0, "Count.") + &antigravity_reply(1, "One."),
+        0,
+    );
+    world.start();
+    world.until_collected(std::slice::from_ref(&id)).await;
+    assert_eq!(outputs(&world.stored(&id)), []);
+
+    save(0, antigravity_generation(1, "first", 7));
+    save(1, antigravity_generation(3, "second", 9));
+    append(
+        &world,
+        &path,
+        &(antigravity_prompt(2, "And again.") + &antigravity_reply(3, "Two.")),
+    );
+    world.check_again();
+    world
+        .until("both replies' tokens are stored", |state| {
+            state.stored[&id].is_complete() && outputs(&state.stored[&id]) == expected
+        })
+        .await;
+
+    fs::File::options()
+        .write(true)
+        .open(world.path(&path))
+        .unwrap()
+        .set_modified(SystemTime::now() - Duration::from_secs(20 * 60))
+        .unwrap();
+    world.check_again();
+    world
+        .until("the finished session is read again in order", |state| {
+            let events = state.stored[&id].events();
+            let kinds: Vec<_> = events.iter().map(|event| &event["kind"]).collect();
+
+            state.stored[&id].is_complete()
+                && kinds
+                    == [
+                        "session",
+                        "user",
+                        "assistant",
+                        "usage",
+                        "user",
+                        "assistant",
+                        "usage",
+                    ]
+        })
+        .await;
+    assert_eq!(outputs(&world.stored(&id)), expected);
+}
+
 const OPENCODE: &str = include_str!("fixtures/activity/opencode.sql");
 const OPENCODE_DATABASE: &str = ".local/share/opencode/opencode.db";
 const OPENCODE_SESSION: &str = "ses_d56ce50b2ffeZANtbP2PZuEaa9";
