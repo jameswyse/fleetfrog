@@ -8,10 +8,10 @@ import { Icon } from "#/ui/Icon.ts";
 import { Menu } from "#/ui/Menu.ts";
 import { SearchBox } from "#/ui/SearchBox.ts";
 
-import { repositoryMatches } from "./checkoutSummary.ts";
 import { filterChoices } from "./filterChoices.ts";
 import { FleetActions } from "./FleetActions.ts";
 import { Filter, GridOptions } from "./gridLayout.ts";
+import { repositoryMatches } from "./repositoryFilter.ts";
 import { ViewControls } from "./ViewControls.ts";
 
 const search = Html.ref("Repository search", "input");

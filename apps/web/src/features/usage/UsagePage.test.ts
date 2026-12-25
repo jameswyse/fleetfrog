@@ -16,7 +16,8 @@ import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
 import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
-import { fleet, live, testPreferences } from "../fleet/testFleet.ts";
+import { fleet, machine, repository } from "../actions/testActionTargets.ts";
+import { live as liveFleet, testPreferences } from "../fleet/testFleet.ts";
 import { SavePreference } from "../preferences/SavePreference.ts";
 import { LiveProjects } from "../projects/projectCommands.ts";
 import { projectId, snapshot } from "../projects/testProjects.ts";
@@ -93,11 +94,20 @@ const RoutedUsage = Html.component({
   view: (h, route) => UsageView(h, { props: { owner: "tester", route } }),
 });
 
+const loadingFleet = (repositories: boolean): Stream.Stream<HubState> =>
+  repositories
+    ? Stream.make({ status: "Connecting" as const, snapshot: null }).pipe(
+        Stream.concat(
+          Stream.fromEffect(Effect.delay(Effect.succeed(liveFleet(fleet)), "1 second")),
+        ),
+      )
+    : Stream.make(liveFleet({ ...fleet, repositories: [] }));
+
 const openRoute = Effect.fnUntraced(function* (
   route: typeof UsageRoute.Type,
   usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
   directory: Snapshot = orchard,
-  hub: Stream.Stream<HubState> = Stream.never,
+  hub?: Stream.Stream<HubState>,
 ) {
   const preferences = yield* testPreferences;
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -108,7 +118,7 @@ const openRoute = Effect.fnUntraced(function* (
       ReadLimits.toLayer(() => Effect.succeed([])),
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
       LiveProjects.toLayer(() => Stream.make(directory).pipe(Stream.concat(Stream.never))),
-      LiveFleet.toLayer(() => hub),
+      LiveFleet.toLayer(({ repositories }) => hub ?? loadingFleet(repositories === true)),
       CurrentSession.toLayer(() =>
         Stream.make({
           _tag: "Open",
@@ -195,6 +205,56 @@ test(
       history.go(-1);
       yield* play.expect(button("Show only Orchard")).toExist();
       assert.equal(play.root.query(button("Remove project filter, Orchard")), undefined);
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+const openNamedGroups = () => {
+  const ids = { ...groupIds, repository: repository.key, machine: machine.id };
+
+  return openPage(({ by }) =>
+    Effect.succeed({ ...report(by), groups: [{ ...counts, id: ids[by] }] }),
+  );
+};
+
+test(
+  "grouping usage by repository shows the label from Repos",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openNamedGroups();
+
+      yield* play.click(button("Repository"));
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(button("Show only shop")));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "Filter keeps the machine name while it loads repository names",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openNamedGroups();
+
+      yield* play.click(button("Filter"));
+      assert(play.root.query(HtmlLocator.role("option", { name: machine.info.hostname })));
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(HtmlLocator.role("option", { name: "shop" })));
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a link filtered by repository shows the Repos label",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play } = yield* openRoute(
+        AppRoute.Usage({ search: { repository: repository.key } }),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) => Effect.succeed({ ...report(by), scope })),
+      );
+
+      yield* TestClock.adjust("1 second");
+      assert(play.root.query(button("Remove repository filter, shop")));
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
@@ -578,7 +638,7 @@ test(
         ),
         orchard,
         Stream.make(
-          live({
+          liveFleet({
             ...fleet,
             prices: ["swift", "claude-opus-4-8", "unused"].map((model) => ({
               model,
