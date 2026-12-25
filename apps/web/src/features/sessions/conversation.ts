@@ -1,5 +1,5 @@
 import { Html } from "effect/ui/html";
-import { ChevronRight } from "lucide";
+import { ChevronRight, Split } from "lucide";
 
 import { dateAndTime, timeOfDay } from "#/ui/dateFormats.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -9,12 +9,10 @@ import { windowSize } from "@fleetfrog/protocol/domain/history";
 
 import { CompactionMarker } from "./CompactionMarker.ts";
 import { CopyMessage } from "./CopyMessage.ts";
-import { numbered } from "./eventPlace.ts";
 import { EventText, type EventProps } from "./EventText.ts";
 import { FormattedReply } from "./FormattedReply.ts";
 import { startedLinks } from "./outline/startedLinks.ts";
 import { FormattedPrompt } from "./prompt/FormattedPrompt.ts";
-import { RecordDecision } from "./RecordDecision.ts";
 import { disclosureRow, SessionSteps } from "./SessionSteps.ts";
 import { instant } from "./sessionsView.ts";
 import { ordinalOf } from "./sessionTurns.ts";
@@ -22,7 +20,6 @@ import { ordinalOf } from "./sessionTurns.ts";
 import type { View } from "effect/ui";
 
 import type { SessionOrigin } from "#/app/routes.ts";
-import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 
 import type { ListedPrompt } from "./outline/promptDays.ts";
 import type { Message, Turn } from "./sessionTurns.ts";
@@ -69,18 +66,39 @@ function messageText<M>(h: Html.H<M>, message: Message, event: EventProps) {
       });
 }
 
+type RecordFrom<M> = (ordinal: number) => M;
+
+export const recordDecision = Html.ref("Record decision", "button");
+
+function recordButton<M>(
+  h: Html.H<M>,
+  options: { readonly ordinal: number; readonly label: string; readonly onPress: M },
+) {
+  const { ordinal, label, onPress } = options;
+
+  return h.button
+    .key(`record-${ordinal}`)
+    .ref(recordDecision.at(ordinal))
+    .attrs({ type: "button", "aria-label": label, title: label })
+    .on("click", () => onPress)
+    .class(
+      "relative grid size-7 place-items-center rounded-md text-ink-muted after:absolute after:-inset-y-1 hover:bg-fill-hover hover:text-ink",
+    )
+    .children(Icon(h, Split, "size-3.5"));
+}
+
 function messageHeading<M>(
   h: Html.H<M>,
   {
     message,
     name,
     event,
-    place,
+    record,
   }: {
     readonly message: Message;
     readonly name: View.Content<M>;
     readonly event: EventProps;
-    readonly place: RecordPlace;
+    readonly record: RecordFrom<M> | null;
   },
 ) {
   const { ordinal, text, length, at, kind } = message;
@@ -96,15 +114,11 @@ function messageHeading<M>(
       name,
       h.span.class("tabular-nums").children(timeOf(h, at)),
       h.span.class("-me-1.5 ms-auto inline-flex gap-1").children(
-        place.project !== null &&
-          RecordDecision(h, {
-            key: `decision-${ordinal}`,
-            props: {
-              owner,
-              project: place.project,
-              message: { session, ordinal, ...numbered(place.numbering) },
-              label: `Record a decision from this ${kind === "user" ? "prompt" : "reply"}`,
-            },
+        record !== null &&
+          recordButton(h, {
+            ordinal,
+            label: `Record a decision from this ${kind === "user" ? "prompt" : "reply"}`,
+            onPress: record(ordinal),
           }),
         CopyMessage(h, {
           key: String(ordinal),
@@ -119,11 +133,6 @@ function messageHeading<M>(
         }),
       ),
     );
-}
-
-interface RecordPlace {
-  readonly project: typeof ProjectId.Type | null;
-  readonly numbering: number | undefined;
 }
 
 const speaker = "text-[0.8125rem] font-semibold text-ink";
@@ -144,10 +153,10 @@ export function conversationTurn<M>(
     readonly agent: string;
     readonly sent: ListedPrompt | undefined;
     readonly within: SessionOrigin;
-    readonly place: RecordPlace;
+    readonly record: RecordFrom<M> | null;
   },
 ) {
-  const { agent, sent, within, place } = options;
+  const { agent, sent, within, record } = options;
   const started = sent?.started ?? [];
   const answer = blocks.at(-1);
 
@@ -161,7 +170,7 @@ export function conversationTurn<M>(
             message: prompt,
             name: h.h2.class(speaker).children(sent?.fromAgent ? "From an agent" : "You"),
             event,
-            place,
+            record,
           }),
           h.div
             .key("text")
@@ -217,7 +226,7 @@ export function conversationTurn<M>(
                   message,
                   name: h.h3.class(speaker).children(agent),
                   event,
-                  place,
+                  record,
                 })
               : h.h3.key("heading").class("sr-only").children(agent),
             h.div.key("text").children(messageText(h, message, event)),

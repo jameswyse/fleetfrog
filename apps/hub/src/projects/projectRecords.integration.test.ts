@@ -517,7 +517,7 @@ test(
         commandId: randomUUID(),
         kind: "decision" as const,
         title: "Print the lid in PETG",
-        message: { session: from, ordinal },
+        message: { session: from, ordinal, numbering: 0 },
       });
 
       const missing = [decide(3), decide(1, SessionId.make(randomUUID()))];
@@ -526,7 +526,16 @@ test(
         assert.equal((yield* Effect.flip(dashboard("Record", input)))._tag, "Denied");
       }
 
-      const { recordId } = yield* dashboard("Record", decide(1));
+      const writer = yield* hub.grant(hub.owner, "edit");
+      yield* hub.setSessionAccess(hub.owner, writer.id, true);
+      const refused = yield* Effect.flip(writer.client("Record", decide(1)));
+      assert.equal(refused._tag, "Denied");
+
+      const first = decide(1);
+      const { recordId } = yield* dashboard("Record", first);
+      const renumbered = { ...first, message: { ...first.message, numbering: 1 } };
+      assert.equal((yield* dashboard("Record", first)).status, "Unchanged");
+      assert.equal((yield* Effect.flip(dashboard("Record", renumbered)))._tag, "Conflict");
       const read = (client: typeof dashboard) => client("ReadRecords", { projectId: project });
       const source = { session, from: 1 };
       assert.match(yield* read(reader.client), [{ recordId, recordedBy: null, source }]);

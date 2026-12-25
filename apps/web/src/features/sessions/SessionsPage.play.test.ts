@@ -1456,10 +1456,34 @@ test(
           payload: {
             projectId: orchard,
             title: "Use the diaphragm pump",
-            message: { session: pumpSession, ordinal: 3 },
+            message: { session: pumpSession, ordinal: 3, numbering: 0 },
           },
         },
       );
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "a decision being written keeps its text and its message while the session grows",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const { play, hub, told } = yield* openPage(reader(500));
+      yield* play.expect(Locator.text("Ordered.")).toExist();
+      const titles = play.root.all(button("Record a decision from this reply"));
+      assert.equal(titles.length, 1);
+      yield* play.click(button("Record a decision from this reply"));
+      const title = HtmlLocator.role("textbox", { name: "Title" });
+      yield* play.type(title, "Order twice as many");
+      yield* hub.addEvent;
+      yield* told("sessions");
+      yield* play.expect(Locator.text("Later reply 1.")).toExist();
+      yield* play.expect(title).toHaveValue("Order twice as many");
+
+      yield* play.click(button("Add decision"));
+      yield* TestHost.settle;
+      const added = hub.requests.findLast(({ tag }) => tag === "Record");
+      assert.match(added, { payload: { message: { ordinal: 503 } } });
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

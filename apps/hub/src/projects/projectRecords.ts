@@ -110,16 +110,16 @@ const trashedVersion = Effect.fnUntraced(function* ({ projectId, recordId }: Tar
 
 const requireMessage = Effect.fnUntraced(function* (
   caller: CurrentCaller["Service"],
-  message: MessagePlace,
+  { session, ordinal }: MessagePlace,
 ) {
   const reader = { owner: caller.owner, projects: yield* caller.history };
-  const { events, numbering } = yield* openSession(reader, message.session);
 
-  if (message.ordinal >= events) {
-    return yield* new Denied();
-  }
-
-  return { numbering, ...message };
+  return yield* openSession(reader, session).pipe(
+    Effect.filterOrFail(
+      ({ events }) => ordinal < events,
+      () => new Denied(),
+    ),
+  );
 });
 
 const messageOf = Effect.fnUntraced(function* ({ projectId, recordId }: Target) {
@@ -158,7 +158,11 @@ export const addRecord = Effect.fn("Records.add")(function* (input: DashboardRec
       ? yield* messageOf({ projectId, recordId: replaces })
       : undefined;
 
-  const { session = null, ordinal = null } = input.message ?? kept ?? {};
+  if (input.message) {
+    yield* requireOwner;
+  }
+
+  const { session = null, ordinal = null, numbering = null } = input.message ?? kept ?? {};
 
   const [existing] = yield* sql`select record_id as "recordId",
     kind=${kind} and title=${title} and explanation is not distinct from ${explanation}
@@ -166,7 +170,8 @@ export const addRecord = Effect.fn("Records.add")(function* (input: DashboardRec
     and library_item is not distinct from ${item}
     and library_version is not distinct from ${version}
     and source_session is not distinct from ${session}
-    and source_ordinal is not distinct from ${ordinal} as matches
+    and source_ordinal is not distinct from ${ordinal}
+    and source_numbering is not distinct from ${numbering} as matches
     from project_records where owner=${owner} and project_id=${projectId} and command_id=${commandId}`;
 
   if (existing && !existing.matches) {
@@ -177,8 +182,9 @@ export const addRecord = Effect.fn("Records.add")(function* (input: DashboardRec
     yield* requireVersion(caller, library);
   }
 
-  const { numbering = null } =
-    (!existing && input.message ? yield* requireMessage(caller, input.message) : kept) ?? {};
+  if (!existing && input.message) {
+    yield* requireMessage(caller, input.message);
+  }
 
   const [saved] = existing
     ? [existing]
