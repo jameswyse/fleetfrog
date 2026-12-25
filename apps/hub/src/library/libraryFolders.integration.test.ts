@@ -8,6 +8,8 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { recordedEntries } from "../activity/testAuditLog.ts";
 import { describe, librarySetup, newest } from "./testLibrary.ts";
 
+import type { LibraryEdit } from "@fleetfrog/protocol/library/libraryItem";
+
 const contents = { "a.md": "Water the beds" };
 
 test(
@@ -26,13 +28,19 @@ test(
       const first = yield* saveAs("First", "Site Reports");
       const second = yield* saveAs("Second", "site reports");
       const third = yield* saveAs("Third");
-      const place = { item: third, title: "Third", project, folder: null, pinned: false };
 
-      assert.deepEqual(yield* editor.client("EditLibraryItem", { item: third }), place);
-      assert.deepEqual(
-        yield* editor.client("EditLibraryItem", { item: third, folder: "Drawings", pinned: true }),
-        { ...place, folder: "Drawings", pinned: true },
-      );
+      const edit = (change: typeof LibraryEdit.Type) =>
+        editor
+          .client("EditLibraryItem", change)
+          .pipe(Effect.andThen(dashboard("LibraryItem", { item: change.item })));
+
+      assert.match(yield* edit({ item: third }), { project, folder: null, pinned: false });
+      assert.match(yield* edit({ item: third, folder: "Drawings", pinned: true }), {
+        title: "Third",
+        project,
+        folder: "Drawings",
+        pinned: true,
+      });
 
       const inFolder = (folder: string | null) =>
         dashboard("LibraryItems", { sort: newest, folders: [folder] }).pipe(
@@ -40,31 +48,57 @@ test(
         );
 
       assert.deepEqual(yield* inFolder("Site Reports"), [second, first]);
+      assert.deepEqual(yield* inFolder("site reports"), [second, first]);
       assert.deepEqual(yield* inFolder(null), []);
       assert.match(yield* dashboard("LibraryCounts", {}), [
         { folder: "Drawings", items: 1 },
         { folder: "Site Reports", items: 2 },
       ]);
 
-      assert.match(yield* dashboard("EditLibraryItem", { item: first, project: other }), {
-        project: other,
+      assert.match(yield* edit({ item: first, project: other }), { project: other, folder: null });
+      yield* edit({ item: first, folder: "Site Reports" });
+      assert.match(yield* edit({ item: second, project: other }), { folder: "Site Reports" });
+      assert.match(yield* edit({ item: second, project: null, folder: "A" }), {
+        project: null,
         folder: null,
       });
-      yield* dashboard("EditLibraryItem", { item: first, folder: "Site Reports" });
-      assert.match(yield* dashboard("EditLibraryItem", { item: second, project: other }), {
-        folder: "Site Reports",
-      });
-      assert.match(
-        yield* dashboard("EditLibraryItem", { item: second, project: null, folder: "A" }),
-        {
-          project: null,
-          folder: null,
-        },
-      );
 
       assert.match((yield* recordedEntries(sql, ["Library"])).slice(3, 4), [
         { event: { _tag: "LibraryItemChanged" }, detail: { folder: "Drawings", pinned: true } },
       ]);
+    }),
+  ),
+);
+
+test(
+  "items filed at the same moment agree on one spelling of a new folder",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { dashboard, save, project } = yield* librarySetup;
+
+      const items = yield* Effect.forEach(["One", "Two", "Three", "Four"], (title) =>
+        save(contents, { to: { _tag: "New", title, project } }),
+      );
+
+      const spellings = ["Reports", "reports", "REPORTS", "rePorts"];
+
+      yield* Effect.all(
+        [
+          ...items.map(({ item }, index) =>
+            dashboard("EditLibraryItem", { item, folder: spellings[index] ?? null }),
+          ),
+          ...spellings.map((folder) =>
+            save(contents, { to: { _tag: "New", title: folder, project, folder } }),
+          ),
+        ],
+        { concurrency: "unbounded" },
+      );
+
+      const counts = yield* dashboard("LibraryCounts", {});
+      assert.deepEqual(
+        counts.map(({ items: filed }) => filed),
+        [8],
+      );
     }),
   ),
 );
@@ -190,12 +224,6 @@ test(
       assert.deepEqual(
         (yield* dashboard("LibraryItems", { sort: newest })).items.map(({ item }) => item),
         [four, three, two, one],
-      );
-      assert.deepEqual(
-        (yield* dashboard("LibraryItems", { sort: newest, pinned: true })).items.map(
-          ({ item }) => item,
-        ),
-        [three, one],
       );
     }),
   ),

@@ -6,9 +6,11 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
+import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { defaultLibraryView } from "@fleetfrog/protocol/domain/preferences";
+import { LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
 
 import { showMore } from "../../overview/overviewFeedback.ts";
 import { CurrentPreferences } from "../../preferences/PreferencesService.ts";
@@ -20,7 +22,7 @@ import { describeFailure } from "../libraryFailure.ts";
 import { listArgs, withinProject } from "../libraryListing.ts";
 import { ListItems, ReadStatus, refreshLibrary } from "../libraryQueries.ts";
 import { itemSections, waitingItems } from "./itemSections.ts";
-import { sectionItems } from "./libraryGroups.ts";
+import { expectedSections, hasNamedFolder, sectionItems } from "./libraryGroups.ts";
 
 const firstItems = 12;
 
@@ -33,6 +35,9 @@ export const LibraryGroup = Html.component({
     overview: AppRoute.subset(["Library"]),
     project: Schema.NullOr(ProjectId),
     count: Schema.Int,
+    folders: Schema.Array(
+      Schema.Struct({ folder: Schema.NullOr(LibraryFolder), items: Schema.Int }),
+    ),
   }),
   model: Schema.Null,
   message: Message,
@@ -57,7 +62,7 @@ export const LibraryGroup = Html.component({
     Retried: ($) => $.run(refreshLibrary.make({})),
   },
   view: (h) => {
-    const { overview, project, count } = h.props;
+    const { overview, project, count, folders } = h.props;
     const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
     const list = AsyncResult.isSuccess(items) ? items.value : null;
     const day = loadedValue(h.queries.day);
@@ -65,7 +70,7 @@ export const LibraryGroup = Html.component({
     const failure = failureOf(items);
     const archived = list?.pages[0]?.archived || null;
     const grid = view.layout === "grid";
-    const padded = grid ? "" : "px-4 py-2";
+    const heading = { id: `library-section-${project ?? "none"}`, heading: "h3" } as const;
 
     const body = h.div
       .key("body")
@@ -85,50 +90,58 @@ export const LibraryGroup = Html.component({
     }
 
     if (list === null || day === null) {
-      return body.children(waitingItems(h, Math.min(count, firstItems), view));
+      return body.children(
+        waitingItems(h, expectedSections({ folders, items: count }, view, firstItems), {
+          ...heading,
+          view,
+        }),
+      );
     }
 
     const remaining = count - list.items.length;
 
     return body.children(
-      itemSections(h, sectionItems(list.items, view, day), {
-        id: `library-section-${project ?? "none"}`,
-        heading: "h3",
-        places: loadedPlaces(h.queries.projects) ?? noPlaces,
-        view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
-        available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
-        project: null,
-        typed: "",
+      itemSections(
+        h,
+        sectionItems(list.items, { view, day, hasFolders: hasNamedFolder(folders) }),
+        {
+          ...heading,
+          places: loadedPlaces(h.queries.projects) ?? noPlaces,
+          view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
+          available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
+          project: null,
+          typed: "",
+        },
+      ),
+      showMore(h, {
+        more: list.more,
+        label: remaining > 0 ? `Show ${remaining.toLocaleString()} more` : "Show more",
+        className: grid ? "" : "border-t border-line px-4 py-2",
+        describe: (error) => describeFailure(error, "load more items"),
+        onPress: Message.RequestedMore(),
       }),
-      (list.more._tag !== "End" || archived !== null) &&
+      archived !== null &&
         h.div
-          .key("footer")
-          .class(
-            "flex flex-wrap items-center justify-center gap-x-3 gap-y-1 " +
-              padded +
-              (grid ? "" : " border-t border-line"),
-          )
+          .key("archived")
+          .class("text-center text-sm " + (grid ? "" : "border-t border-line px-4 py-1"))
           .children(
-            showMore(h, {
-              more: list.more,
-              label: remaining > 0 ? `Show ${remaining.toLocaleString()} more` : "Show more",
-              describe: (error) => describeFailure(error, "load more items"),
-              onPress: Message.RequestedMore(),
-            }),
-            archived !== null &&
-              h.a
-                .key("archived")
-                .attr(
-                  "href",
-                  AppRoute.Library.href({
-                    search: { ...overview.search, projects: [project], archived: true },
-                  }),
-                )
-                .class(
-                  "inline-flex min-h-9 items-center rounded-md px-2 text-sm text-ink-muted hover:text-ink hover:underline",
-                )
-                .children(`${archived.toLocaleString()} archived`),
+            h.a
+              .attr(
+                "href",
+                AppRoute.Library.href({
+                  search: { ...overview.search, projects: [project], archived: true },
+                }),
+              )
+              .class(
+                "inline-flex min-h-9 items-center rounded-md px-2 text-ink-muted hover:text-ink hover:underline",
+              )
+              .children(`${archived.toLocaleString()} archived`),
           ),
+      RefreshNotice(h, {
+        subject: "these items",
+        results: [h.queries.items],
+        onRetry: Message.Retried(),
+      }),
     );
   },
 });

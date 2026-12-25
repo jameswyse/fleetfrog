@@ -1,4 +1,4 @@
-import { Array, Effect, Schema } from "effect";
+import { Array, Effect, Predicate, Schema } from "effect";
 import { SqlClient } from "effect/sql";
 
 import { LibraryFolder } from "@fleetfrog/protocol/library/libraryItem";
@@ -14,6 +14,14 @@ const decodeFolders = Schema.decodeUnknownEffect(
 
 export const folderOf = (sql: SqlClient.SqlClient) =>
   sql`case when i.project_id is not null then i.folder end`;
+
+export function inFolder(sql: SqlClient.SqlClient, folders: ReadonlyArray<string | null>) {
+  const folder = folderOf(sql);
+
+  return sql`(lower(${folder}) in (
+      select lower(name) from unnest(${folders.filter(Predicate.isNotNull)}::text[]) name)
+    ${folders.includes(null) ? sql`or ${folder} is null` : sql``})`;
+}
 
 export const lockFolders = Effect.fnUntraced(function* (owner: UserId) {
   const sql = yield* SqlClient.SqlClient;

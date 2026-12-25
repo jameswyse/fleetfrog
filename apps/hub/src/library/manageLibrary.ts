@@ -68,7 +68,7 @@ export const editItem = Effect.fn("Library.edit")(function* ({
 }: typeof LibraryEdit.Type) {
   yield* projectsReady(project);
 
-  return yield* transaction(
+  yield* transaction(
     Effect.gen(function* () {
       const caller = yield* libraryEditor;
       const { owner } = caller;
@@ -93,19 +93,18 @@ export const editItem = Effect.fn("Library.edit")(function* ({
         pinned: pinned ?? before.pinned,
       };
 
-      const place = { item, ...after };
       const renamed = after.title !== before.title;
       const filed = after.folder !== before.folder;
       const pinChanged = after.pinned !== before.pinned;
 
       if (!renamed && !moved && !filed && !pinChanged) {
-        return place;
+        return undefined;
       }
 
       yield* sql`update library_items set title=${after.title},project_id=${after.project},
         folder=${after.folder},pinned=${after.pinned} where id=${item}`;
 
-      yield* AuditLog.use((audit) =>
+      return yield* AuditLog.use((audit) =>
         audit.recordForOwner({
           owner,
           by: requesterOf(caller),
@@ -119,8 +118,6 @@ export const editItem = Effect.fn("Library.edit")(function* ({
           },
         }),
       );
-
-      return place;
     }),
   );
 });

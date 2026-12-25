@@ -39,6 +39,14 @@ test("each filter counts what choosing it would show alongside the other filters
   assert.deepEqual(counts(described.types), { All: 7, Documents: 4, Images: 3, "3D models": 0 });
 });
 
+test("a project counts what it holds outside the chosen folder, because choosing it clears the folder", () => {
+  const filed = [{ ...rows[0], folder: "Plans" }, ...rows.slice(1)];
+  const search = { projects: [orchard], folders: ["Plans"] };
+  const { found, projects } = describeCounts(filed, search, places, null);
+  assert.equal(found, 1);
+  assert.deepEqual(counts(projects), { "No project": 16, Orchard: 7, Workshop: 8 });
+});
+
 test("a type with no items stays in the list while it is chosen", () => {
   assert.deepEqual(counts(describeCounts(rows, { type: "video" }, places, null).types), {
     All: 31,

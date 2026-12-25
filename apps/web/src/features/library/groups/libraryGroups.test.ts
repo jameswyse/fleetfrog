@@ -1,11 +1,23 @@
 import { DateTime } from "effect";
 import { assert, test } from "ubqtest";
 
-import { foldOlder, projectGroups, shownSections } from "./libraryGroups.ts";
+import { listing, savedFile, savedItem } from "../testLibrary.ts";
+import {
+  expectedSections,
+  foldOlder,
+  projectGroups,
+  sectionItems,
+  shownSections,
+} from "./libraryGroups.ts";
 
 const day = { today: "2026-09-10", zone: DateTime.zoneMakeNamedUnsafe("Australia/Brisbane") };
 
 const row = { folder: null, machine: null, kind: "document", items: 1 } as const;
+
+const asSaved = (changes: { readonly folder?: string | null; readonly pinned?: boolean }) =>
+  listing(
+    savedItem(1, { title: "Plan", kind: "document", files: [savedFile("a.md")], ...changes }),
+  );
 
 const savedOn = (days: ReadonlyArray<string>) =>
   projectGroups(
@@ -69,5 +81,55 @@ test("a project with no folders is split by date, unless another order would sca
   assert.equal(
     shownSections({ sections, sort: { by: "title", descending: false } }, false),
     "none",
+  );
+});
+
+test("folders named after the built-in sections stay apart from them", () => {
+  const sections = sectionItems(
+    [
+      asSaved({ pinned: true }),
+      asSaved({ folder: "Pinned" }),
+      asSaved({ folder: "No folder" }),
+      asSaved({ folder: null }),
+    ],
+    {
+      view: { sections: "folder", sort: { by: "saved", descending: true } },
+      day,
+      hasFolders: true,
+    },
+  );
+
+  assert.deepEqual(
+    sections.map(({ title, items }) => [title, items.length]),
+    [
+      ["Pinned", 1],
+      ["Pinned", 1],
+      ["No folder", 1],
+      ["No folder", 1],
+    ],
+  );
+  assert.equal(new Set(sections.map(({ key }) => key)).size, 4);
+});
+
+test("a loading project holds a place for each folder that its first items will fill", () => {
+  const [group] = projectGroups([
+    { ...row, project: "orchard", folder: null, items: 4 },
+    { ...row, project: "orchard", folder: "reports", items: 3 },
+    { ...row, project: "orchard", folder: "Mockups", items: 1 },
+    { ...row, project: "orchard", folder: "Mockups", kind: "image", items: 1 },
+  ]);
+
+  assert.deepEqual(
+    group &&
+      expectedSections(
+        group,
+        { sections: "folder", sort: { by: "saved", descending: true } },
+        6,
+      ).map(({ title, count }) => [title, count]),
+    [
+      ["Mockups", 2],
+      ["reports", 3],
+      ["No folder", 1],
+    ],
   );
 });

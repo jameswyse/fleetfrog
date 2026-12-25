@@ -504,6 +504,7 @@ export const testLibraryHub = Effect.fnUntraced(function* (
     UnarchiveLibraryItem: ({ item }) =>
       Ref.update(archives, (all) => all.filter((archive) => archive.item !== item)),
     EditLibraryItem: Effect.fnUntraced(function* ({ item, ...edit }) {
+      yield* answering.await;
       const found = (yield* Ref.get(items)).find((other) => other.item === item);
 
       if (found === undefined) {
@@ -512,11 +513,10 @@ export const testLibraryHub = Effect.fnUntraced(function* (
 
       const { title, project, folder, pinned } = { ...found, ...edit };
       const place = { title, project, folder, pinned };
-      yield* Ref.update(items, (all) =>
+
+      return yield* Ref.update(items, (all) =>
         all.map((other) => (other.item === item ? { ...other, ...place } : other)),
       );
-
-      return { item, ...place };
     }),
     TrashFromLibrary: (target) => Ref.update(trashed, (targets) => [...targets, target]),
     RestoreToLibrary: ({ item, version }) =>

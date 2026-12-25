@@ -11,7 +11,7 @@ import { toggled } from "../overview/overviewMenus.ts";
 import { SessionPeriod, chosenDays } from "../sessions/sessionDates.ts";
 import { machineName, projectOf } from "../sessions/sessionsView.ts";
 import { foldersIn } from "./folders/folderField.ts";
-import { projectGroups } from "./groups/libraryGroups.ts";
+import { hasNamedFolder, outsideFolders, projectGroups } from "./groups/libraryGroups.ts";
 import { kinds, LibraryType, typeNames } from "./libraryTypes.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
@@ -52,8 +52,6 @@ export const noFacets = {
   to: undefined,
   archived: undefined,
 } satisfies Record<keyof FacetPatch, undefined>;
-
-const outsideFolders = "No folder";
 
 export const addedByHand = "Saved manually";
 const unknownMachine = "Unknown";
@@ -102,12 +100,11 @@ export const onlyProject = (
 
 const isMaker = Schema.is(Schema.NullOr(MachineId));
 
-export function describeCounts(
+function narrowed(
   all: ReadonlyArray<Row> | null,
   search: LibrarySearch,
-  places: SessionPlaces,
   within: typeof ProjectId.Type | null,
-): LibraryCounted {
+) {
   const rows = within === null ? all : (all?.filter(({ project }) => project === within) ?? null);
 
   const { type } = search;
@@ -125,6 +122,31 @@ export function describeCounts(
   const kept = (...facets: ReadonlyArray<keyof typeof passes>) =>
     rows?.filter((row) => facets.every((facet) => passes[facet](row))) ?? [];
 
+  return {
+    rows,
+    projects,
+    folders,
+    machines,
+    kept,
+    found: kept("type", "projects", "folders", "machines"),
+  };
+}
+
+export const foundRows = (
+  all: ReadonlyArray<Row> | null,
+  search: LibrarySearch,
+  within: typeof ProjectId.Type | null,
+) => narrowed(all, search, within).found;
+
+export function describeCounts(
+  all: ReadonlyArray<Row> | null,
+  search: LibrarySearch,
+  places: SessionPlaces,
+  within: typeof ProjectId.Type | null,
+): LibraryCounted {
+  const { rows, projects, folders, machines, kept, found } = narrowed(all, search, within);
+  const { type } = search;
+
   const total = (counted: ReadonlyArray<Row>) =>
     rows && counted.reduce((sum, { items }) => sum + items, 0);
 
@@ -134,17 +156,15 @@ export function describeCounts(
     itemsIn,
   );
 
-  const byProject = tally(kept("type", "folders", "machines"), ({ project }) => project, itemsIn);
+  const byProject = tally(kept("type", "machines"), ({ project }) => project, itemsIn);
   const byFolder = tally(kept("type", "projects", "machines"), ({ folder }) => folder, itemsIn);
   const byMachine = tally(kept("type", "projects", "folders"), ({ machine }) => machine, itemsIn);
   const used = foldersIn(rows, onlyProject(search, within) ?? null);
   const saved = new Set(rows?.map(({ kind }) => kinds[kind].type));
 
-  const found = kept("type", "projects", "folders", "machines");
-
   return {
     groups: projectGroups(found),
-    hasFolders: rows?.some(({ folder }) => folder !== null) ?? false,
+    hasFolders: hasNamedFolder(found),
     found: total(found),
     types: [
       { selection: null, label: "All", count: total(kept("projects", "folders", "machines")) },

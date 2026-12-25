@@ -8,13 +8,13 @@ import { Button } from "#/ui/Button.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { Icon } from "#/ui/Icon.ts";
 import { Select } from "#/ui/Select.ts";
-import { LibraryPlace } from "@fleetfrog/protocol/library/libraryItem";
+import { LibraryFolder, LibraryItem } from "@fleetfrog/protocol/library/libraryItem";
 
 import { CountItems } from "../libraryQueries.ts";
 import { EditItem, EditOutcome } from "./EditItem.ts";
 import { chosenFolder, FolderChoice, folderField, foldersIn, noFolder } from "./folderField.ts";
 
-const { project: Project } = LibraryPlace.fields;
+const { project: Project } = LibraryItem.fields;
 
 const Message = UiSchema.TaggedEnum({
   Opened: {},
@@ -32,7 +32,10 @@ export const PlaceItem = Html.component({
   name: "PlaceItem",
   props: Schema.Struct({
     owner: Schema.String,
-    ...LibraryPlace.fields,
+    item: Schema.String,
+    project: Project,
+    folder: Schema.NullOr(LibraryFolder),
+    pinned: Schema.Boolean,
     projects: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
   }),
   model: Schema.Struct({
@@ -108,10 +111,12 @@ export const PlaceItem = Html.component({
             focusableWhenDisabled: true,
             onPress: Message.TogglePinned(),
           }).children(Icon(h, pinned ? PinOff : Pin), pinned ? "Unpin" : "Pin"),
-          Button(h, { tone: "quiet", onPress: Message.Opened() }).children(
-            Icon(h, FolderInput),
-            "Move",
-          ),
+          Button(h, {
+            tone: "quiet",
+            disabled: saving,
+            focusableWhenDisabled: true,
+            onPress: Message.Opened(),
+          }).children(Icon(h, FolderInput), "Move"),
         ),
         draft === null && alert.key("problem").children(problem),
         draft !== null &&

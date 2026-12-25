@@ -116,6 +116,7 @@ export function preferenceKey(key: string | null) {
       projectsCopy.key,
       sessionsCopy.key,
       libraryCopy.key,
+      openProjectsCopy.key,
       usageCopy.key,
       libraryScriptsKey,
     ].includes(key)

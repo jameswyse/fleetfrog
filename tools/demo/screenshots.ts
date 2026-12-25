@@ -207,7 +207,13 @@ async function capture(
     await page.addStyleTag({ content: pinnedFonts });
 
     if (screen.expand !== undefined) {
-      await page.getByRole("button", { name: screen.expand, expanded: false }).first().click();
+      const project = page.getByRole("button", {
+        name: new RegExp(`^${RegExp.escape(screen.expand)}\\s*\\d`),
+      });
+
+      if ((await project.getAttribute("aria-expanded")) === "false") {
+        await project.click();
+      }
     }
 
     if (screen.link !== undefined) {

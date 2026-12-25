@@ -23,7 +23,7 @@ import { transaction } from "../persistence/transaction.ts";
 import { recordsAbout } from "../projects/projectRecords.ts";
 import { describeArchived, describeArchiver, isArchived } from "./archivedItems.ts";
 import { libraryReader, openItems } from "./libraryAccess.ts";
-import { folderOf } from "./libraryFolders.ts";
+import { folderOf, inFolder } from "./libraryFolders.ts";
 import { FoundFile, matchingLine } from "./matchingLine.ts";
 
 import type { Statement } from "effect/sql";
@@ -138,9 +138,7 @@ const decisionsAbout = (sql: SqlClient.SqlClient, reader: LibraryReader) =>
 
 const itemsMatching = Effect.fnUntraced(function* (reader: LibraryReader, filter: LibraryFilter) {
   const sql = yield* SqlClient.SqlClient;
-
-  const { text, from, to, projects, kinds, machines, folders, confirmed, archived, pinned } =
-    filter;
+  const { text, from, to, projects, kinds, machines, folders, confirmed, archived } = filter;
 
   const version = sql.and([
     sql`true`,
@@ -162,8 +160,7 @@ const itemsMatching = Effect.fnUntraced(function* (reader: LibraryReader, filter
     source: latestVersions(sql, reader, searched),
     matches: sql`${archived ? sql`` : sql`not`} ${isArchived(sql)}
       ${projects ? sql`and ${oneOf(sql, sql`i.project_id`, projects)}` : sql``}
-      ${folders ? sql`and ${oneOf(sql, folderOf(sql), folders)}` : sql``}
-      ${pinned === undefined ? sql`` : sql`and i.pinned=${pinned}`}
+      ${folders ? sql`and ${inFolder(sql, folders)}` : sql``}
       and ${confirmed ? sql`searched.saves is not null` : version}`,
   };
 });

@@ -1,17 +1,28 @@
 import { cardGrid, libraryCard } from "../libraryCard.ts";
 import { libraryRow } from "../libraryRow.ts";
 
+import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
 import type { LibraryView } from "@fleetfrog/protocol/domain/preferences";
 
 import type { SessionPlaces } from "../../sessions/sessionsView.ts";
-import type { ItemSection } from "./libraryGroups.ts";
+import type { expectedSections, ItemSection } from "./libraryGroups.ts";
 
-interface SectionOptions {
+interface SectionFrame {
   readonly id: string;
   readonly heading: "h3" | "h4";
+  readonly grid: boolean;
+}
+
+interface FramedSection<M> {
+  readonly key: string;
+  readonly title: string | null;
+  readonly items: View.Children<M, never>;
+}
+
+interface SectionOptions extends Omit<SectionFrame, "grid"> {
   readonly places: SessionPlaces;
   readonly view: LibraryView;
   readonly available: boolean;
@@ -24,19 +35,18 @@ const sectionGrid =
 
 const label = "text-[0.8125rem] font-semibold text-ink-muted";
 
-export function itemSections<M>(
+function sectionsFrame<M>(
   h: Html.H<M>,
-  sections: ReadonlyArray<ItemSection>,
-  { id, heading, ...options }: SectionOptions,
+  sections: ReadonlyArray<FramedSection<M>>,
+  { id, heading, grid }: SectionFrame,
 ) {
-  const grid = options.view.layout === "grid";
   const besideEachOther = grid && sections.some(({ title }) => title !== null);
 
-  const listed = sections.map(({ title, items }, index) => {
+  const listed = sections.map(({ key, title, items }, index) => {
     const titleId = `${id}-${index}`;
 
     return h.div
-      .key(title ?? "items")
+      .key(key)
       .style(besideEachOther ? { "--items": String(items.length) } : {})
       .class(
         besideEachOther
@@ -63,38 +73,70 @@ export function itemSections<M>(
           .class(
             besideEachOther ? "col-span-full grid grid-cols-subgrid gap-y-4" : grid ? cardGrid : "",
           )
-          .children(
-            items.map((item) =>
-              grid ? libraryCard(h, item, options) : libraryRow(h, item, options),
-            ),
-          ),
+          .children(items),
       );
   });
 
   return besideEachOther ? h.div.key("sections").class(sectionGrid).children(listed) : listed;
 }
 
+export function itemSections<M>(
+  h: Html.H<M>,
+  sections: ReadonlyArray<ItemSection>,
+  { id, heading, ...options }: SectionOptions,
+) {
+  const grid = options.view.layout === "grid";
+
+  return sectionsFrame(
+    h,
+    sections.map(({ key, title, items }) => ({
+      key,
+      title,
+      items: items.map((item) =>
+        grid ? libraryCard(h, item, options) : libraryRow(h, item, options),
+      ),
+    })),
+    { id, heading, grid },
+  );
+}
+
 const waitingRows = { compact: "h-11", regular: "h-17" };
 
 export function waitingItems<M>(
   h: Html.H<M>,
-  count: number,
-  { layout, compact }: Pick<LibraryView, "layout" | "compact">,
+  sections: ReturnType<typeof expectedSections>,
+  {
+    id,
+    heading,
+    view: { layout, compact },
+  }: Pick<SectionOptions, "id" | "heading"> & {
+    readonly view: Pick<LibraryView, "layout" | "compact">;
+  },
 ) {
-  const placeholders = Array.from({ length: count }, (_, index) =>
-    layout === "grid"
-      ? h.div
+  const grid = layout === "grid";
+
+  const placeholder = (index: number) =>
+    grid
+      ? h.li
           .key(String(index))
           .class("overflow-hidden rounded-xl border border-line")
           .children(h.div.class("aspect-5/3 bg-canvas"), h.div.class("h-17"))
-      : h.div
+      : h.li
           .key(String(index))
-          .class("border-line not-first:border-t " + waitingRows[compact ? "compact" : "regular"]),
-  );
+          .class("border-line not-first:border-t " + waitingRows[compact ? "compact" : "regular"]);
 
   return h.div
     .key("waiting")
     .attr("aria-hidden", "true")
-    .class(layout === "grid" ? cardGrid : "")
-    .children(placeholders);
+    .children(
+      sectionsFrame(
+        h,
+        sections.map(({ key, title, count }) => ({
+          key,
+          title,
+          items: Array.from({ length: count }, (_, index) => placeholder(index)),
+        })),
+        { id, heading, grid },
+      ),
+    );
 }

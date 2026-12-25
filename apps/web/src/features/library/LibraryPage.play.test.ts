@@ -1078,7 +1078,10 @@ test(
   testEffect(() =>
     Effect.gen(function* () {
       const { play, hub } = yield* openPage(latest(2));
+      yield* hub.answering.close;
       yield* play.click(button("Pin"));
+      yield* play.expect(button("Move")).toHaveAttribute("aria-disabled", "true");
+      yield* hub.answering.open;
       yield* TestHost.settle;
       assert.equal((yield* savedCopy(hub, "Pump report")).pinned, true);
       yield* play.click(button("Unpin"));
@@ -1554,6 +1557,15 @@ test(
       yield* play.click(group(/^Orchard/u));
       yield* TestHost.settle;
       yield* play.expect(link("Pump report")).toBeAbsent();
+
+      const { play: reopened } = yield* openPage(AppRoute.Library(), {
+        items: [...orchardItems, ...quiet],
+        opened: [itemId(706)],
+      });
+
+      yield* reopened.expect(link("Old plan 6")).toExist();
+      yield* reopened.click(button("5 older projects"));
+      yield* reopened.expect(link("Old plan 6")).toBeAbsent();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

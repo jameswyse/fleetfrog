@@ -41,7 +41,14 @@ import { AddItem, Saving } from "./adding/AddItem.ts";
 import { groupBand } from "./groups/groupBand.ts";
 import { itemSections } from "./groups/itemSections.ts";
 import { LibraryGroup } from "./groups/LibraryGroup.ts";
-import { foldOlder, groupKey, sectionItems, shownSections } from "./groups/libraryGroups.ts";
+import {
+  countItems,
+  foldOlder,
+  groupKey,
+  projectGroups,
+  sectionItems,
+  shownSections,
+} from "./groups/libraryGroups.ts";
 import { projectPanel } from "./groups/projectPanel.ts";
 import { describeFailure } from "./libraryFailure.ts";
 import { libraryFilterMenu } from "./libraryFilterMenu.ts";
@@ -60,6 +67,7 @@ import {
   activeFacets,
   describeCounts,
   FacetPatch,
+  foundRows,
   LibraryPatch,
   noFacets,
   onlyProject,
@@ -91,7 +99,7 @@ const Message = UiSchema.TaggedEnum({
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
   ChangedView: { view: LibraryView },
   ToggledGroup: { opened: Schema.Array(Schema.NullOr(ProjectId)) },
-  ToggledOlder: {},
+  ToggledOlder: { older: Schema.Boolean },
   FinishedSave: { state: SaveState },
   Folded: { folded: Schema.Boolean },
   RequestedMore: {},
@@ -136,7 +144,7 @@ export const LibraryOverview = Html.component({
     refused: Schema.Boolean,
     refined: Schema.Boolean,
     adding: Schema.Boolean,
-    older: Schema.Boolean,
+    older: Schema.NullOr(Schema.Boolean),
   }),
   message: Message,
   events: Events,
@@ -179,11 +187,12 @@ export const LibraryOverview = Html.component({
     const { owner, overview, project } = props;
     const opened = loadedValue(queries.preferences)?.openLibraryProjects ?? [];
 
-    const { groups } = describeCounts(
-      isGrouped(settled(props, queries.typed)) ? loadedValue(queries.counts) : null,
-      overview.search,
-      noPlaces,
-      project,
+    const groups = projectGroups(
+      foundRows(
+        isGrouped(settled(props, queries.typed)) ? loadedValue(queries.counts) : null,
+        overview.search,
+        project,
+      ),
     );
 
     const open = new Map(
@@ -200,6 +209,7 @@ export const LibraryOverview = Html.component({
           overview,
           project: open.get(key)?.project ?? null,
           count: open.get(key)?.items ?? 0,
+          folders: open.get(key)?.folders ?? [],
         }),
       }),
     };
@@ -213,7 +223,7 @@ export const LibraryOverview = Html.component({
       refused: false,
       refined: false,
       adding: false,
-      older: false,
+      older: null,
     }),
     onPropsChange: ({ shown, overview, text }, previous) => {
       if (!previous.shown) {
@@ -259,7 +269,7 @@ export const LibraryOverview = Html.component({
             Message.FinishedSave({ state }),
           ),
         ),
-      ToggledOlder: ($) => $.evolve({ older: (older) => !older }),
+      ToggledOlder: ($, { older }) => $.evolve({ older }),
       FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("library", state)),
       Folded: ($, { folded }) => $.evolve({ folded }),
       RequestedMore: ($) => $.loadMore("items"),
@@ -336,7 +346,7 @@ export const LibraryOverview = Html.component({
 
       const archived =
         (grouped
-          ? describeCounts(loadedValue(h.queries.archived), search, places, project).found
+          ? countItems(foundRows(loadedValue(h.queries.archived), search, project))
           : list?.pages[0]?.archived) || null;
 
       const more = list?.more ?? { _tag: "End" as const };
@@ -366,7 +376,9 @@ export const LibraryOverview = Html.component({
         day !== null &&
         itemSections(
           h,
-          typed === "" ? sectionItems(list.items, view, day) : [{ title: null, items: list.items }],
+          typed === ""
+            ? sectionItems(list.items, { view, day, hasFolders: counted.hasFolders })
+            : [{ key: "items", title: null, items: list.items }],
           {
             id: "library-section",
             heading: project === null ? "h3" : "h4",
@@ -402,6 +414,9 @@ export const LibraryOverview = Html.component({
       const groupList = (today: Day) => {
         const folds = foldOlder(counted.groups, today);
 
+        const showsOlder =
+          older ?? folds.older.some(({ key }) => opened.some((id) => groupKey(id) === key));
+
         return h.div
           .key("groups")
           .attr("aria-busy", h.queries.counts.waiting ? "true" : undefined)
@@ -411,16 +426,16 @@ export const LibraryOverview = Html.component({
             folds.older.length > 0 &&
               h.button
                 .key("older")
-                .attrs({ type: "button", "aria-expanded": older ? "true" : "false" })
-                .on("click", Message.ToggledOlder())
+                .attrs({ type: "button", "aria-expanded": showsOlder ? "true" : "false" })
+                .on("click", Message.ToggledOlder({ older: !showsOlder }))
                 .class(
                   "flex min-h-10.5 w-full items-center gap-2.5 rounded-xl border border-dashed border-line px-4 text-start text-sm font-medium text-ink-muted hover:bg-surface-raised hover:text-ink",
                 )
                 .children(
-                  Icon(h, ChevronDown, "size-4 " + (older ? "" : "-rotate-90 rtl:rotate-90")),
+                  Icon(h, ChevronDown, "size-4 " + (showsOlder ? "" : "-rotate-90 rtl:rotate-90")),
                   plural(folds.older.length, "older project"),
                 ),
-            older && folds.older.map(band),
+            showsOlder && folds.older.map(band),
           );
       };
 
@@ -590,6 +605,11 @@ export const LibraryOverview = Html.component({
                         sections === "date" && view.sort.by !== "saved" ? newestFirst : view.sort,
                     }),
                 }),
+              typed === "" &&
+                h.p
+                  .key("date-order")
+                  .class("max-w-64 px-3 pb-1 text-xs text-ink-muted")
+                  .children("Date groups need items sorted by Saved."),
               project === null &&
                 h.div.class(menuRow + " max-lg:hidden").children(
                   h.span.attr("aria-hidden", "true").children("Project panel"),
