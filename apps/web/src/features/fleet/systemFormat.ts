@@ -68,6 +68,8 @@ function memorySize(bytes: number, gigabytes = oneDecimal): Size {
 
 export const formatMemory = (bytes: number) => formatSize(memorySize(bytes, wholeNumber));
 
+export const formatExactMemory = (bytes: number) => formatSize(memorySize(bytes));
+
 function diskSize(bytes: number): Size {
   if (bytes < 1000 ** 3) {
     return { value: wholeNumber.format(bytes / 1000 ** 2), unit: "MB" };
