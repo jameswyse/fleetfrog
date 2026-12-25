@@ -15,6 +15,7 @@ import {
 import { openedFrom } from "../projects/openedFrom.ts";
 import { projectLabel } from "../sessions/sessionRow.ts";
 import { instant, projectOf } from "../sessions/sessionsView.ts";
+import { foundTitle, matchId, matchNote } from "./foundText.ts";
 import {
   archivedNote,
   confirmedTick,
@@ -76,7 +77,7 @@ export function libraryHeader<M>(
     readonly view: LibraryView;
     readonly heading: "h2" | "h3";
     readonly defaultSort: LibrarySort;
-    readonly onSort: (sort: LibrarySort) => M;
+    readonly onSort: ((sort: LibrarySort) => M) | null;
   },
 ) {
   const { found, view, heading, defaultSort, onSort } = options;
@@ -103,7 +104,7 @@ export function libraryHeader<M>(
 
       const sorted = sortOf(column);
 
-      return sorted === undefined
+      return sorted === undefined || onSort === null
         ? h.span
             .key(column)
             .attr("aria-hidden", "true")
@@ -128,12 +129,13 @@ interface ItemRowOptions {
   readonly view: LibraryView;
   readonly available: boolean;
   readonly project: typeof ProjectId.Type | null;
+  readonly typed: string;
 }
 
 export function libraryRow<M>(
   h: Html.H<M>,
   item: LibraryListing,
-  { places, view: { compact, hiddenColumns }, available, project }: ItemRowOptions,
+  { places, view: { compact, hiddenColumns }, available, project, typed }: ItemRowOptions,
 ) {
   const result = latestResults(item).find(({ confirmed }) => confirmed || !compact);
   const decision = latestDecision(item);
@@ -178,7 +180,7 @@ export function libraryRow<M>(
       search: openedFrom(project),
     }),
     label: item.title,
-    describedBy: "kind-" + item.item,
+    describedBy: `kind-${item.item} ${matchId(item)}`,
     compact,
     grid: "wideName",
     identity: h.span
@@ -189,33 +191,33 @@ export function libraryRow<M>(
       )
       .children(
         rowPicture(h, item, { available, compact }),
-        h.span
-          .class(
-            "min-w-0 " +
-              (compact ? "@machines:flex @machines:items-baseline @machines:gap-2.5" : ""),
-          )
-          .children(
-            h.span
-              .attr("dir", "auto")
-              .class(
-                "leading-snug font-semibold text-ink group-hover:text-accent-text " +
-                  (compact
-                    ? "block truncate text-[0.9375rem]"
-                    : "line-clamp-2 text-base @machines:line-clamp-1"),
-              )
-              .children(item.title),
-            h.span
-              .attr("id", "kind-" + item.item)
-              .class(
-                "block truncate text-[0.8125rem] leading-snug text-ink-muted " +
-                  (compact ? "@machines:shrink-0" : ""),
-              )
-              .children(
-                compact ? kinds[item.kind].name : kindLabel(item),
-                item.filesMissing && [" · ", missingNote(h)],
-              ),
-            item.archived && archivedNote(h, item.archived),
-          ),
+        h.span.class("min-w-0").children(
+          h.span
+            .class(compact ? "block @machines:flex @machines:items-baseline @machines:gap-2.5" : "")
+            .children(
+              h.span
+                .attr("dir", "auto")
+                .class(
+                  "leading-snug font-semibold text-ink group-hover:text-accent-text " +
+                    (compact
+                      ? "block truncate text-[0.9375rem]"
+                      : "line-clamp-2 text-base @machines:line-clamp-1"),
+                )
+                .children(foundTitle(h, item, typed)),
+              h.span
+                .attr("id", "kind-" + item.item)
+                .class(
+                  "block truncate text-[0.8125rem] leading-snug text-ink-muted " +
+                    (compact ? "@machines:shrink-0" : ""),
+                )
+                .children(
+                  compact ? kinds[item.kind].name : kindLabel(item),
+                  item.filesMissing && [" · ", missingNote(h)],
+                ),
+              item.archived && archivedNote(h, item.archived),
+            ),
+          matchNote(h, item, typed),
+        ),
       ),
     cells:
       shown.length === 0

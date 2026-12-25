@@ -75,6 +75,7 @@ import { eventPositions } from "./0075_eventPositions.ts";
 import { flyConnection } from "./0076_flyConnection.ts";
 import { tailscale } from "./0077_tailscale.ts";
 import { backupPeriods } from "./0078_backupPeriods.ts";
+import { libraryVisibleText } from "./0079_libraryVisibleText.ts";
 import { editedFiles } from "./9000_editedFiles.ts";
 
 export const migrations = {
@@ -155,5 +156,6 @@ export const migrations = {
   "0076_flyConnection": flyConnection,
   "0077_tailscale": tailscale,
   "0078_backupPeriods": backupPeriods,
+  "0079_libraryVisibleText": libraryVisibleText,
   "9000_editedFiles": editedFiles,
 };

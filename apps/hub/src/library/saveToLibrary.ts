@@ -33,6 +33,7 @@ import { libraryEditor, projectsReady, requireProject } from "./libraryAccess.ts
 import { LibraryStorage } from "./libraryStorage.ts";
 import { describeFiles, keepsBody, readableText } from "./saveContents.ts";
 import { findSimilar } from "./similarItems.ts";
+import { visibleText } from "./visibleText.ts";
 
 import type { StorageError } from "../persistence/storageFailure.ts";
 
@@ -401,12 +402,12 @@ type FinishedFile = Result.Result<
 
 const finishFile = Effect.fnUntraced(function* (
   upload: OpenSave,
-  { path, body, address }: { path: string; body: Statement.Fragment; address: string },
+  { path, text, address }: { path: string; text: Statement.Fragment; address: string },
 ): Effect.fn.Return<FinishedFile, StorageError, SqlClient.SqlClient | AuditLog | ChangeNotices> {
   const sql = yield* SqlClient.SqlClient;
   const { save, item, folder } = upload;
   yield* sql`select 1 from library_items where id=${item} for update`;
-  yield* sql`update library_files f set received=true,body=${body}
+  yield* sql`update library_files f set received=true,(body,visible_text)=(${text})
     from library_versions v where v.save_id=f.save_id and v.folder=${folder} and path=${path}`;
 
   const [found] =
@@ -474,11 +475,11 @@ const reuseUnchanged = Effect.fnUntraced(function* (
     const copied = yield* storage.copy({ item, folder: previous, path, size }, { item, folder });
 
     if (copied) {
-      const body = sql`(select was.body from library_files was
+      const text = sql`select was.body,was.visible_text from library_files was
         join library_versions old on old.save_id=was.save_id
-        where old.folder=${previous} and was.path=${path})`;
+        where old.folder=${previous} and was.path=${path}`;
 
-      const finished = yield* finishFile({ save, item, folder, owner }, { path, body, address });
+      const finished = yield* finishFile({ save, item, folder, owner }, { path, text, address });
 
       progress = yield* Effect.fromResult(finished).pipe(
         Effect.catchTag("LibraryUploadClosed", () => Effect.fail(new LibraryItemMissing())),
@@ -571,10 +572,11 @@ export const receiveFile = Effect.fn("Library.receiveFile")(function* <E, R>(
   yield* agreeOnContents(upload, path, received.sha256);
   yield* received.place({ item, folder });
   const sql = yield* SqlClient.SqlClient;
+  const body = keep ? readableText(kept) : null;
 
   return yield* finishFile(upload, {
     path,
     address: uploadAddress(token),
-    body: sql`${keep ? readableText(kept) : null}`,
+    text: sql`select ${body}::text,${visibleText(path, body)}::text`,
   }).pipe(Effect.flatMap(Effect.fromResult));
 }, Effect.scoped);

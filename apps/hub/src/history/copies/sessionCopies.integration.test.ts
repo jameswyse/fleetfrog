@@ -332,7 +332,8 @@ test(
   "what only an earlier copy holds is found once and named in the latest",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, newer, older, latest } = yield* interrupted;
+      const hub = yield* interrupted;
+      const { reader, database, project, otherProject, newer, older, latest } = hub;
       const { client } = reader;
       const search = { text: "heron nest" };
       const only = { session: newer.id, ordinal: 9 };
@@ -352,6 +353,44 @@ test(
       ]);
       assert.match((yield* client("Search", { ...search, session: older.id })).hits, [
         { session: older.id, ordinal: 9 },
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set title='Check the heron nest' where session=${latest.id}`,
+      ).pipe(Effect.provide(database));
+
+      const { sessions } = yield* client("Sessions", search);
+      assert.deepEqual(
+        sessions.map(({ session, match }) => ({ session, match })),
+        [{ session: latest.id, match: undefined }],
+      );
+      assert.match(yield* client("SessionCounts", search), [{ sessions: 1 }]);
+      assert.match((yield* client("Sessions", { ...search, saidBy: "person" })).sessions, [
+        { session: newer.id, match: { ordinal: 9 } },
+      ]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set assigned_project=${otherProject} where session=${latest.id}`,
+      ).pipe(Effect.provide(database));
+
+      assert.match((yield* client("Sessions", { ...search, projects: [project] })).sessions, [
+        { session: newer.id, match: { ordinal: 9 } },
+      ]);
+      assert.match((yield* client("Sessions", { ...search, projects: [otherProject] })).sessions, [
+        { session: latest.id },
+      ]);
+
+      const starter = yield* hub.record([start, prompt("Fetch the ladder")]);
+
+      yield* SqlClient.SqlClient.use(
+        (sql) =>
+          sql`update history_sessions set started_by=${starter.id} where session=${newer.id}`,
+      ).pipe(Effect.provide(database));
+
+      assert.match((yield* client("Sessions", { ...search, startedBy: starter.id })).sessions, [
+        { session: newer.id, match: { ordinal: 9 } },
       ]);
     }),
   ),
@@ -430,18 +469,22 @@ test(
   "a conversation that moved to another folder is found in each folder it ran in",
   liveEffect(() =>
     Effect.gen(function* () {
-      const { reader, record } = yield* recordings;
+      const { reader, record, database } = yield* recordings;
       const { client } = reader;
       const first = yield* record(turns(2), { startedIn: "/srv/orchard" });
 
       const second = yield* record(turns(3), { from: first, startedIn: "/srv/orchard-two" });
+
+      yield* SqlClient.SqlClient.use(
+        (sql) => sql`update history_sessions set title='Drain the pond'`,
+      ).pipe(Effect.provide(database));
 
       for (const [startedIn, { id }] of [
         ["/srv/orchard", first],
         ["/srv/orchard-two", second],
         ["/srv", second],
       ] as const) {
-        for (const search of [{}, { text: "Question 1" }]) {
+        for (const search of [{}, { text: "Question 1" }, { text: "Drain the pond" }]) {
           const asked = { ...search, folder: startedIn };
 
           assert.deepEqual(
