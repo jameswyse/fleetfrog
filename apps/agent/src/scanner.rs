@@ -326,6 +326,14 @@ impl Scanner {
         self.report_status(changed, removed_paths).await
     }
 
+    fn forget_sent<'a>(&self, paths: impl Iterator<Item = &'a String>) {
+        let mut state = self.state.lock().unwrap();
+
+        for path in paths {
+            state.sent.remove(path);
+        }
+    }
+
     async fn report_status(
         &self,
         changed: Vec<Checkout>,
@@ -336,6 +344,7 @@ impl Scanner {
             .map(|checkout| (checkout.path.clone(), content_key(checkout)))
             .collect();
 
+        self.forget_sent(keys.iter().map(|(path, _)| path).chain(&removed_paths));
         self.report(ScanReport::Status {
             changed,
             removed_paths: removed_paths.clone(),
@@ -350,10 +359,6 @@ impl Scanner {
         state
             .locations
             .retain(|location| !removed_paths.contains(&location.path));
-
-        for path in &removed_paths {
-            state.sent.remove(path);
-        }
 
         for (path, content) in keys {
             let changed_at = Some(Instant::now());

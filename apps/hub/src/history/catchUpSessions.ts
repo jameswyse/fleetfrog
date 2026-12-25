@@ -4,6 +4,7 @@ import { SqlClient } from "effect/sql";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
 import { UserId } from "@fleetfrog/protocol/domain/user";
 
+import { ChangeNotices } from "../dashboard/changeNotices.ts";
 import {
   isDatabaseUnavailable,
   logStorageFailure,
@@ -20,16 +21,20 @@ export type StaleSession = Effect.Success<ReturnType<typeof decodeStale>>[number
 
 const sessionsPerRead = 100;
 
-export function catchUpSessions(
-  isStale: (sql: SqlClient.SqlClient) => Statement.Fragment,
-  catchUp: (
+export function catchUpSessions({
+  isStale,
+  catchUp,
+}: {
+  readonly isStale: (sql: SqlClient.SqlClient) => Statement.Fragment;
+  readonly catchUp: (
     session: StaleSession,
-  ) => Effect.Effect<StorageError | null, StorageError, SqlClient.SqlClient>,
-) {
+  ) => Effect.Effect<StorageError | null, StorageError, SqlClient.SqlClient>;
+}) {
   let previousFailures = new Map<string, StaleSession>();
 
   return Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    const notices = yield* ChangeNotices;
     const failed = new Map<string, StaleSession>();
     let sqlFailure: StorageError | undefined;
 
@@ -54,6 +59,7 @@ export function catchUpSessions(
         const error = yield* catchUp(item).pipe(Effect.catch(Effect.succeed));
 
         if (!error) {
+          yield* notices.publish(item.owner, ["sessions"]);
           continue;
         }
 

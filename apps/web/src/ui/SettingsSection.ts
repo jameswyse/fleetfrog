@@ -1,3 +1,5 @@
+import { sectionBody, sectionHeading } from "./sectionBand.ts";
+
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 
@@ -15,11 +17,12 @@ export function SettingsSection<M, R = never>(
 ) {
   return h.section(
     h.div
-      .class("mb-2 flex items-baseline justify-between gap-4 px-1")
-      .children(h.h2.class("text-sm text-ink-muted").children(title), status),
-    h.div
-      .class("divide-y divide-line overflow-hidden rounded-xl border border-line bg-surface")
-      .children(children),
+      .class(`flex justify-between gap-4 px-5 ${sectionHeading}`)
+      .children(
+        h.h2.class("flex min-h-9 items-center text-base font-semibold").children(title),
+        status,
+      ),
+    h.div.class(`divide-y divide-line ${sectionBody}`).children(children),
   );
 }
 

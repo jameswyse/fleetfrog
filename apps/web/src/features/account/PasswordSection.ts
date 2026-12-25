@@ -115,7 +115,7 @@ export const PasswordSection = Html.component({
       Changed: ($) =>
         $.evolve({
           pending: false,
-          result: "Password changed. You've been signed out everywhere else.",
+          result: "Password changed.",
         }).run(Command.asNoop(ResetPasswords.make({}))),
     },
     view: (h, model) =>
@@ -163,6 +163,7 @@ export const PasswordSection = Html.component({
                 ),
               ),
               h.div.class("flex flex-wrap items-center justify-between gap-3").children(
+                h.p.class("text-sm text-ink-muted").children("This signs you out everywhere else."),
                 h.p
                   .attrs({ role: "status", id: "password-result" })
                   .class("text-sm empty:hidden")

@@ -119,7 +119,7 @@ export const MachinePage = Html.component({
             SettingsRow(h, {
               title: "Pair again",
               description:
-                "Reconnect this machine when the hub has a new address, or after you reinstall its system. It keeps its name, settings and history.",
+                "For when the hub has a new address, or after you reinstall its system. The machine keeps its name, settings and history.",
               control: h.a
                 .attr("href", AppRoute.Pair.href({ search: { machine: machineId } }))
                 .class(
