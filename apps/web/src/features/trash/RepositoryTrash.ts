@@ -17,7 +17,7 @@ import { ActionRun, type RunsSnapshot } from "@fleetfrog/protocol/domain/activit
 import { trashKeptUntil } from "@fleetfrog/protocol/domain/automation";
 import { DeletedBranch, DroppedStash } from "@fleetfrog/protocol/domain/checkout";
 import { Fleet, Machine, machineLabel } from "@fleetfrog/protocol/domain/fleet";
-import { TrashedCheckout } from "@fleetfrog/protocol/domain/trash";
+import { RecordedTrashedCheckout } from "@fleetfrog/protocol/domain/trash";
 
 import { machineBlocker } from "../actions/actionAvailability.ts";
 import { describeActiveRunBriefly } from "../actions/actionCopy.ts";
@@ -116,7 +116,7 @@ function whenEmptied({ machine, item }: TrashEntry, automation: Fleet["automatio
 
   return item._tag !== "Checkout" || refuses
     ? null
-    : (trashKeptUntil(item.checkout, automation)?.epochMilliseconds ?? null);
+    : (trashKeptUntil(item.checkout, machine, automation)?.epochMilliseconds ?? null);
 }
 
 const Message = UiSchema.TaggedEnum({
@@ -144,7 +144,7 @@ const TrashRow = Html.component({
       item: Schema.TaggedUnion({
         Branch: { branch: DeletedBranch },
         Stash: { stash: DroppedStash },
-        Checkout: { checkout: TrashedCheckout },
+        Checkout: { checkout: RecordedTrashedCheckout },
       }),
     }),
     run: Schema.UndefinedOr(ActionRun),

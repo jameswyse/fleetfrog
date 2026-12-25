@@ -37,6 +37,21 @@ const trashedDaysAgo = (days: number): TrashedCheckout => ({
   worktrees: [],
 });
 
+const inDays = (days: number) =>
+  Effect.updateService(Clock.Clock, (clock): Clock.Clock => {
+    const millis = () => clock.currentTimeMillisUnsafe() + Duration.toMillis(Duration.days(days));
+
+    return {
+      currentTimeMillisUnsafe: millis,
+      currentTimeMillis: Effect.sync(millis),
+      currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
+      currentTimeNanos: clock.currentTimeNanos,
+      monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
+      monotonicTimeNanos: clock.monotonicTimeNanos,
+      sleep: (duration) => clock.sleep(duration),
+    };
+  });
+
 const setUp = Effect.gen(function* () {
   const machines = yield* MachineStore;
   const sessions = yield* AgentSessions;
@@ -50,6 +65,10 @@ const setUp = Effect.gen(function* () {
   const addMachine = Effect.fnUntraced(function* (
     allowedTiers: ReadonlyArray<Tier>,
     items: ReadonlyArray<TrashedCheckout>,
+    {
+      firstReportedDaysAgo = 90,
+      repositories = true,
+    }: { readonly firstReportedDaysAgo?: number; readonly repositories?: boolean } = {},
   ) {
     const id = MachineId.make(randomUUID());
 
@@ -57,13 +76,13 @@ const setUp = Effect.gen(function* () {
       id,
       owner: null,
       purpose: null,
-      features: { repositories: true, sessions: false },
+      features: { repositories, sessions: false },
       tokenHash: id,
       info: machineInfo(spec, now, "1.2.0"),
       discoveryRoots: [],
       pairedAt: now,
     });
-    yield* machines.recordTrash({ machineId: id, items });
+    yield* machines.recordTrash({ machineId: id, items }).pipe(inDays(-firstReportedDaysAgo));
 
     const commands = yield* sessions.connect({
       machineId: id,
@@ -88,21 +107,6 @@ const setUp = Effect.gen(function* () {
   return { addMachine, deletions };
 });
 
-const inDays = (days: number) =>
-  Effect.updateService(Clock.Clock, (clock): Clock.Clock => {
-    const millis = () => clock.currentTimeMillisUnsafe() + Duration.toMillis(Duration.days(days));
-
-    return {
-      currentTimeMillisUnsafe: millis,
-      currentTimeMillis: Effect.sync(millis),
-      currentTimeNanosUnsafe: () => clock.currentTimeNanosUnsafe(),
-      currentTimeNanos: clock.currentTimeNanos,
-      monotonicTimeNanosUnsafe: () => clock.monotonicTimeNanosUnsafe(),
-      monotonicTimeNanos: clock.monotonicTimeNanos,
-      sleep: (duration) => clock.sleep(duration),
-    };
-  });
-
 const hub = HubServices.pipe(Layer.provide(testHubConfig({ demo: true })));
 
 test(
@@ -122,6 +126,42 @@ test(
 
       assert.match(started, [{ machineId, trashed: old.id }]);
       assert.match(batches, [{ requestedBy: fleetFrog }]);
+    }).pipe(Effect.scoped, Effect.provide(hub)),
+  ),
+);
+
+test(
+  "keeps a checkout for the whole period when its machine's clock is behind, however often it's reported",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { addMachine, deletions } = yield* setUp;
+      const trashed = trashedDaysAgo(8);
+      const { machineId } = yield* addMachine(["cleanup"], [trashed], { firstReportedDaysAgo: 0 });
+
+      yield* emptyOldTrash(7);
+      yield* emptyOldTrash(7).pipe(inDays(6));
+      assert.deepEqual(yield* deletions, []);
+
+      yield* MachineStore.use((machines) =>
+        machines.recordTrash({ machineId, items: [trashedDaysAgo(0), trashed] }),
+      ).pipe(inDays(6));
+      yield* FleetFeed.use((feed) => feed.invalidate);
+
+      yield* emptyOldTrash(7).pipe(inDays(7));
+      assert.match(yield* deletions, [{ machineId, trashed: trashed.id }]);
+    }).pipe(Effect.scoped, Effect.provide(hub)),
+  ),
+);
+
+test(
+  "deletes nothing on a machine whose repositories are off",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { addMachine, deletions } = yield* setUp;
+      yield* addMachine(["cleanup"], [trashedDaysAgo(30)], { repositories: false });
+
+      yield* emptyOldTrash(7);
+      assert.deepEqual(yield* deletions, []);
     }).pipe(Effect.scoped, Effect.provide(hub)),
   ),
 );
