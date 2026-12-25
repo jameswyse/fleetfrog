@@ -84,6 +84,7 @@ import {
   ClientSignInApproval,
   ClientSignInReview,
 } from "./clientSignIn.ts";
+import { FoundNames, NamesRead } from "./foundNames.ts";
 import {
   HistoryChange,
   MachineCollection,
@@ -476,4 +477,11 @@ export const LibraryRpcs = RpcGroup.make(
   Rpc.make("MissingLibraryFiles", { payload: {}, success: MissingLibraryFiles }),
 ).middleware(ClientAuthentication);
 
-export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs);
+export const NameRpcs = RpcGroup.make(
+  Rpc.make("FindNames", { payload: NamesRead.Find, success: FoundNames }),
+  Rpc.make("ReadNames", { payload: NamesRead.Known, success: FoundNames }),
+)
+  .annotateRpcs(RequestTrace, "history")
+  .middleware(ClientAuthentication);
+
+export const ClientRpcs = ProjectRpcs.merge(HistoryRpcs, LibraryRpcs, NameRpcs);

@@ -11,6 +11,7 @@ import type { Html } from "effect/ui/html";
 
 import type { LibraryPageRoute } from "#/features/library/LibraryPage.ts";
 import type { ProjectsRoute } from "#/features/projects/projectSelection.ts";
+import type { AskedSearch } from "#/features/sessions/askedSearch.ts";
 import type { SessionsPageRoute } from "#/features/sessions/SessionsPage.ts";
 import type { User } from "@fleetfrog/protocol/domain/user";
 
@@ -119,6 +120,7 @@ export function page<M>(
   current: AppRoute,
   user: Pick<User, "id" | "role"> | null,
   revision: number,
+  asked: AskedSearch | null,
 ) {
   const owner = user?.id ?? null;
   const key = `${revision}:${AppRoute.printPath(current)}`;
@@ -141,7 +143,7 @@ export function page<M>(
   const sessions = (route: typeof SessionsPageRoute.Type) =>
     owner === null
       ? null
-      : SessionsPage(h, { fallback, key: `${revision}:sessions`, props: { owner, route } });
+      : SessionsPage(h, { fallback, key: `${revision}:sessions`, props: { owner, route, asked } });
 
   const library = (route: LibraryPageRoute) =>
     owner === null
