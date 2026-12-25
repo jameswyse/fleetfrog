@@ -263,7 +263,7 @@ export function withRichDirectives(source: string, unsupportedLines: ReadonlySet
   }
 
   const definitions: Array<string> = [];
-  const written: Array<string> = [];
+  const written: Array<ReadonlyArray<string>> = [];
 
   for (let index = 0; index < lines.length; index += 1) {
     const tags = tagged.get(index);
@@ -273,20 +273,20 @@ export function withRichDirectives(source: string, unsupportedLines: ReadonlySet
       const definition = definitions.push(footnote.id) - 1;
 
       written.push(
-        `${fence(deepestSection)}Footnote{definition="${definition}"}`,
-        ...footnote.body,
-        fence(deepestSection),
+        [`${fence(deepestSection)}Footnote{definition="${definition}"}`],
+        footnote.body,
+        [fence(deepestSection)],
       );
       index = footnote.end - 1;
     } else if (tags?.pieces.some((piece) => paired.has(piece))) {
-      written.push(...sectionLines(tags, paired, fence));
+      written.push(sectionLines(tags, paired, fence));
     } else {
-      written.push(lines[index] ?? "");
+      written.push([lines[index] ?? ""]);
     }
   }
 
   return {
-    source: written.join("\n"),
+    source: written.flat().join("\n"),
     footnotes: definitions,
     islands:
       Array.from(paired.keys()).filter(({ tag }) => tag === "section" || tag === "summary").length +

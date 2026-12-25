@@ -398,6 +398,7 @@ testOwner(
         "[^lift]: From the low water mark.",
       ].join("\n\n"),
       "dam.svg": lowerDam,
+      "spare.md": `# Spare\n\n${filler}\n\n## Flow`,
     });
 
     const dam = screen.getByRole("img", { name: "Lower dam" });
@@ -432,6 +433,8 @@ testOwner(
 
     await browser.reload();
     await expect(losses).toBeInViewport();
+    await browser.back();
+    await expect(link(screen, "the losses")).toBeInViewport();
 
     await button(screen, "Contents").click();
     await screen.getByRole("link", { name: "Flow", exact: true }).click();
@@ -441,6 +444,12 @@ testOwner(
     await expect(screen.getByText("From the low water mark.")).toBeInViewport();
     await link(screen, "Back to footnote 1 in the text").click();
     await expect(link(screen, "Footnote 1")).toBeFocused();
+
+    await button(screen, "Contents").click();
+    await screen.getByRole("link", { name: "Flow", exact: true }).click();
+    await screen.getByRole("button", { name: /^spare\.md/ }).click();
+    await expect(screen.getByRole("heading", { name: "Spare" })).toBeInViewport();
+    expect(new URL(await browser.url()).hash).toBe("");
   },
 );
 

@@ -108,7 +108,17 @@ ${bundle ? `      - ${replacement}:${bundle.file}:ro\n` : ""}  storage:
 
 export const publishedComposeFile = fileURLToPath(new URL("../../compose.yaml", import.meta.url));
 
+function ignoreOwnDataFolders() {
+  for (const name of Object.keys(process.env)) {
+    if (/^XDG_\w+_HOME$/.test(name)) {
+      delete process.env[name];
+    }
+  }
+}
+
 export async function temporaryInstallations() {
+  ignoreOwnDataFolders();
+
   const prefix = `fleetfrog-test-${process.pid}`;
   const directory = mkdtempSync(path.join(tmpdir(), `${prefix}-`));
 

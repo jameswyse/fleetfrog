@@ -15,6 +15,7 @@ export const followLinks = Mount.make(
     Effect.gen(function* () {
       const scroller = content.closest(`[${linkScroller}]`);
       const positions = new Map<string, number>();
+      let shownFragment = window.location.hash;
 
       const targetOf = (hash: string) => {
         const target = document.getElementById(decodedAddress(hash.slice(1)));
@@ -29,11 +30,16 @@ export const followLinks = Mount.make(
           return;
         }
 
-        const link = event.target instanceof Element ? event.target.closest("a[href^='#']") : null;
+        const link =
+          event.target instanceof Element
+            ? event.target.closest<HTMLAnchorElement>("a[href^='#']")
+            : null;
+
         const target = targetOf(link?.getAttribute("href") ?? "");
 
-        if (target !== null) {
+        if (link && target !== null) {
           positions.set(window.location.hash, scroller?.scrollTop ?? 0);
+          shownFragment = link.hash;
           openAround(target);
 
           if (!changesAddress) {
@@ -45,14 +51,25 @@ export const followLinks = Mount.make(
         }
       };
 
-      const returnTo = () => {
-        const { hash } = window.location;
-        const position = positions.get(hash);
+      const reveal = (target: HTMLElement) => {
+        openAround(target);
+        target.scrollIntoView();
+      };
 
-        if (position === undefined) {
-          targetOf(hash)?.scrollIntoView();
+      const returnTo = () => {
+        const { hash: fragment } = window.location;
+
+        if (fragment === shownFragment) {
+          return;
+        }
+
+        shownFragment = fragment;
+        const target = positions.has(fragment) ? null : targetOf(fragment);
+
+        if (target === null) {
+          scroller?.scrollTo(0, positions.get(fragment) ?? 0);
         } else {
-          scroller?.scrollTo(0, position);
+          reveal(target);
         }
       };
 
@@ -78,8 +95,7 @@ export const followLinks = Mount.make(
         const target = targetOf(window.location.hash);
 
         if (target !== null) {
-          openAround(target);
-          target.scrollIntoView();
+          reveal(target);
         }
       }
 

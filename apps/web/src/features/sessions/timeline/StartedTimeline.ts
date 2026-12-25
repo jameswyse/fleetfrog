@@ -3,15 +3,15 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { SessionOrigin } from "#/app/routes.ts";
 import { MachineIcons } from "#/rpc/Hub.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
 import { Count } from "@fleetfrog/protocol/domain/count";
-import { HistoryTool, ProjectId, SessionId } from "@fleetfrog/protocol/domain/history";
+import { HistoryTool, SessionId } from "@fleetfrog/protocol/domain/history";
 
-import { openedFrom } from "../../projects/openedFrom.ts";
 import { LiveProjects } from "../../projects/projectCommands.ts";
 import { plusMeaning } from "../../usage/usageLabels.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
@@ -34,7 +34,7 @@ export const StartedTimeline = Html.component({
     session: SessionId,
     tool: HistoryTool,
     machine: Schema.String,
-    project: Schema.NullOr(ProjectId),
+    within: SessionOrigin,
   }),
   model: Schema.Struct({ limit: Count }),
   message: Message,
@@ -66,7 +66,7 @@ export const StartedTimeline = Html.component({
       Retried: ($) => $.run(refreshReader.make({})),
     },
     view: (h, { limit }) => {
-      const { tool, machine, project } = h.props;
+      const { tool, machine, within } = h.props;
       const started = keepLoaded(h.queries.started);
       const prompts = keepLoaded(h.queries.prompts);
       const failure = failureOf(started, prompts);
@@ -112,7 +112,7 @@ export const StartedTimeline = Html.component({
           own: { tool, machine },
           places,
           icons: loadedValue(h.queries.icons) ?? [],
-          within: openedFrom(project),
+          within,
         }),
         left > 0 &&
           Button(h, { onPress: Message.RequestedMore() })
