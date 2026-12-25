@@ -103,6 +103,16 @@ export function sessionFilterMenu<M>(
     onOpenChange,
     onClear: onChange(noFacets),
     content: [
+      dateFacet(h, { id: "sessions-period", legend: "Active", dates: search, onChange }),
+      textFacet(h, {
+        id: "sessions-edited",
+        legend: "Edited file",
+        example: "src/index.ts",
+        value: path.typed ?? search.edited ?? "",
+        error: path.refused ? "Enter a file name, or a path that ends with one." : null,
+        onType: onTypePath,
+        onEnter: onEnterPath,
+      }),
       searchFacet(h, {
         noun: "project",
         legend: "Projects",
@@ -124,16 +134,6 @@ export function sessionFilterMenu<M>(
         active: search.agents,
         onChange: (agents) => onChange({ agents }),
       }),
-      textFacet(h, {
-        id: "sessions-edited",
-        legend: "Edited file",
-        example: "src/index.ts",
-        value: path.typed ?? search.edited ?? "",
-        error: path.refused ? "Enter a file name, or a path that ends with one." : null,
-        onType: onTypePath,
-        onEnter: onEnterPath,
-      }),
-      dateFacet(h, { id: "sessions-period", legend: "Active", dates: search, onChange }),
     ],
   });
 }

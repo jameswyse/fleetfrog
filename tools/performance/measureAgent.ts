@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import path from "node:path";
 import { setTimeout } from "node:timers/promises";
+import { parseArgs } from "node:util";
 
 import { Effect, Schedule, Stream } from "effect";
 
@@ -37,7 +38,15 @@ if (process.platform !== "linux") {
   throw new Error("Measure the agent on Linux, which reports what each process reads and writes.");
 }
 
-const binary = path.resolve(process.argv[2] ?? agentBinary);
+const { values: options, positionals } = parseArgs({
+  allowPositionals: true,
+  options: {
+    checkouts: { type: "string", default: "100" },
+    sessions: { type: "string", default: "5000" },
+  },
+});
+
+const binary = path.resolve(positionals[0] ?? agentBinary);
 const ticksPerSecond = Number(execFileSync("getconf", ["CLK_TCK"], { encoding: "utf8" }));
 
 const temporary = mkdtempDisposableSync(path.join(tmpdir(), "fleetfrog-performance-"));
@@ -72,7 +81,11 @@ for (const signal of ["SIGINT", "SIGTERM"] as const) {
   });
 }
 
-const sample = createSampleHome(home);
+const sample = createSampleHome(home, {
+  checkouts: Number(options.checkouts),
+  sessions: Number(options.sessions),
+});
+
 const database = startPostgres();
 
 process.once("exit", () => {
@@ -194,9 +207,26 @@ function agentCounters(pid: number) {
 
 const megabytes = (bytes: number) => Number((bytes / 1e6).toFixed(1));
 const results: Record<string, Record<string, number>> = {};
+const gitCommands: Record<string, Record<string, number>> = {};
+
+function countGitCommands() {
+  const counts: Record<string, number> = {};
+
+  for (const run of readdirSync(gitRuns)) {
+    const [, command = "unknown"] =
+      /"event":"cmd_name".*?"name":"([^"]+)"/.exec(readFileSync(path.join(gitRuns, run), "utf8")) ??
+      [];
+
+    counts[command] = (counts[command] ?? 0) + 1;
+  }
+
+  return counts;
+}
 
 async function measure(phase: string, agent: ChildProcess, work: () => Promise<void>) {
   const pid = processId(agent);
+
+  process.stdout.write(`Measuring ${phase}.\n`);
 
   for (const run of readdirSync(gitRuns)) {
     rmSync(path.join(gitRuns, run));
@@ -208,6 +238,7 @@ async function measure(phase: string, agent: ChildProcess, work: () => Promise<v
   await work();
   const after = agentCounters(pid);
 
+  gitCommands[phase] = countGitCommands();
   results[phase] = {
     seconds: Math.round(after.at - before.at),
     "agent CPU s": Number((after.agent - before.agent).toFixed(2)),
@@ -222,20 +253,8 @@ async function measure(phase: string, agent: ChildProcess, work: () => Promise<v
   };
 }
 
-async function caughtUp(agent: ChildProcess, times: number) {
+async function untilQuiet(agent: ChildProcess) {
   const pid = processId(agent);
-
-  const finished = () =>
-    readFileSync(agentLog, "utf8").split("Session collection is up to date").length > times;
-
-  while (!finished()) {
-    if (hasStopped(agent)) {
-      throw new Error(`The agent stopped:\n${readFileSync(agentLog, "utf8")}`);
-    }
-
-    await setTimeout(200);
-  }
-
   let quietSeconds = 0;
 
   while (quietSeconds < 3) {
@@ -247,6 +266,21 @@ async function caughtUp(agent: ChildProcess, times: number) {
     quietSeconds =
       after.agent + after.git - before.agent - before.git < 0.05 ? quietSeconds + 1 : 0;
   }
+}
+
+async function caughtUp(agent: ChildProcess, times: number) {
+  const finished = () =>
+    readFileSync(agentLog, "utf8").split("Session collection is up to date").length > times;
+
+  while (!finished()) {
+    if (hasStopped(agent)) {
+      throw new Error(`The agent stopped:\n${readFileSync(agentLog, "utf8")}`);
+    }
+
+    await setTimeout(200);
+  }
+
+  await untilQuiet(agent);
 }
 
 const hub = await startHub();
@@ -296,10 +330,17 @@ await measure("Fleet open", agent, async () => {
 
   process.stdout.write(`Live readings arrived in ${batches} batches.\n`);
 });
+await measure("search again", agent, async () => {
+  await withDashboard(url, (client) => client.Refresh({ target: { _tag: "All" } }), { cookie });
+  await untilQuiet(agent);
+});
 await setTimeout(15_000);
 await measure("session being written", agent, async () => {
   const session = "00000002-0000-4000-8000-000000000001";
-  const file = path.join(home, ".claude/projects/project-0", `${session}.jsonl`);
+  const project = path.join(home, ".claude/projects/project-0");
+  const file = path.join(project, `${session}.jsonl`);
+
+  mkdirSync(project, { recursive: true });
 
   for (let turn = 0; turn < 30; turn += 1) {
     appendFileSync(file, claudeTurn(session, sample.folder, turn, 6_000));
@@ -316,3 +357,4 @@ await startHub();
 await measure("hub back", restarted, () => caughtUp(restarted, 3));
 
 new Console(process.stdout).table(results);
+new Console(process.stdout).table(gitCommands);

@@ -7,8 +7,6 @@ import { Icon } from "#/ui/Icon.ts";
 import { plural } from "#/ui/plural.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
 
-import { describeNearlyFullDisk } from "./nearlyFullDisk.ts";
-
 import type { View } from "effect/ui";
 import type { Html } from "effect/ui/html";
 import type { IconNode } from "lucide";
@@ -17,9 +15,9 @@ import type { FleetMachine } from "./fleetView.ts";
 
 export function MachineNotices<M>(
   h: Html.H<M>,
-  { machine, nearlyFullDisks, repositories, agentUpdate: update, endingKey }: FleetMachine,
+  { machine, repositories, agentUpdate: update, endingKey }: FleetMachine,
 ) {
-  const { connection, usage } = machine;
+  const { connection } = machine;
 
   const tab = (name: "repos" | "settings") =>
     AppRoute.Machine.href({ params: { machineId: machine.id }, search: { tab: name } });
@@ -65,15 +63,6 @@ export function MachineNotices<M>(
                 ],
           ),
         ),
-      ...nearlyFullDisks.map((disk) =>
-        notice(
-          "disk:" + disk.name,
-          TriangleAlert,
-          "danger",
-          describeNearlyFullDisk(disk, usage?.disks.length ?? 1),
-          disk.holdsHome ? forwardLink(h, AppRoute.Trash.href(), "Open Trash") : undefined,
-        ),
-      ),
       endingKey !== null &&
         notice(
           "tailscale",

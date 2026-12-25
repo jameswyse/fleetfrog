@@ -235,7 +235,7 @@ export function dateFacet<M>(
 
   return h.fieldset
     .key(id)
-    .class(menuDivider)
+    .class(facetClass)
     .children(
       h.legend.class("float-start w-full " + menuLegend).children(legend),
       h.div.class(menuRow + " w-full text-sm").children(

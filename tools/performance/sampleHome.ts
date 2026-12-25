@@ -149,30 +149,53 @@ function createRepository(projects: string, index: number) {
   return repository;
 }
 
-function addWorktree(repository: string, name: string) {
+function addWorktree(repository: string, name: string, head: "branch" | "detached") {
   const folder = path.join(path.dirname(repository), "worktrees", name);
+  const checkedOut = head === "branch" ? ["-b", name] : ["--detach"];
 
-  git(repository, "worktree", "add", "--quiet", "-b", name, folder);
+  git(repository, "worktree", "add", "--quiet", ...checkedOut, folder);
   git(folder, "commit", "--quiet", "--allow-empty", `--message=Work on ${name}`);
 }
 
-export function createSampleHome(home: string) {
-  const projects = path.join(home, "Projects");
-  const repositories = Array.from({ length: 30 }, (_, index) => createRepository(projects, index));
+function addStash(repository: string) {
+  writeFileSync(path.join(repository, "src/0.txt"), prose(1, 400));
+  git(repository, "stash", "push", "--quiet");
+}
 
-  for (const [index, repository] of repositories.slice(0, 10).entries()) {
-    for (let tree = 0; tree < 7; tree += 1) {
-      addWorktree(repository, `work-${index}-${tree}`);
+export interface SampleSize {
+  readonly checkouts: number;
+  readonly sessions: number;
+}
+
+export function createSampleHome(home: string, { checkouts, sessions }: SampleSize) {
+  const projects = path.join(home, "Projects");
+  const clones = Math.ceil(checkouts * 0.3);
+  const clonesWithWorktrees = Math.ceil(clones / 3);
+
+  const repositories = Array.from({ length: clones }, (_, index) =>
+    createRepository(projects, index),
+  );
+
+  for (let tree = 0; tree < checkouts - clones; tree += 1) {
+    const index = tree % clonesWithWorktrees;
+    const repository = repositories[index];
+
+    if (repository !== undefined) {
+      addWorktree(repository, `work-${index}-${tree}`, tree % 4 === 0 ? "detached" : "branch");
     }
+  }
+
+  for (const repository of repositories.slice(0, Math.ceil(clonesWithWorktrees / 3))) {
+    addStash(repository);
   }
 
   const [folder = projects] = repositories;
 
-  for (let index = 0; index < 5_000; index += 1) {
+  for (let index = 0; index < sessions; index += 1) {
     writeClaudeSession(home, folder, index);
   }
 
-  for (let index = 0; index < 110; index += 1) {
+  for (let index = 0; index < Math.round(sessions * 0.022); index += 1) {
     writeGrokSession(home, folder, index);
   }
 

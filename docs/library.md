@@ -6,7 +6,7 @@ Your Library is private. Other people on the same hub can't see it.
 
 ## Save something
 
-Choose **Save item** to add files yourself, or ask an agent, such as "Save that report to the Library". Agents need to be [connected](mcp.md) and allowed to save.
+Choose **Save item** to add files or a folder yourself, or ask an agent, such as "Save that report to the Library". Agents need to be [connected](mcp.md) and allowed to save.
 
 An item can have one file or several. FleetFrog doesn't collect files by itself, so only what you or an agent saves is here.
 
@@ -18,7 +18,7 @@ Items are grouped by project, with the latest activity first. Open a project to 
 
 Filter by type, project or machine, or search by title, file name and the text inside common text files. A search lists the best matches first, from every project your filters allow.
 
-Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else.
+Open an item to view it. Next to it you can see its project, its versions and the session that made it. Documents, images, videos, PDFs, web pages and 3D models (STL and 3MF) open in the dashboard. You can download anything else. When an item has several files, **Download all** puts them in one zip.
 
 A Markdown document shows pictures saved with it. Pictures from other sites appear as links, because loading one would tell that site you opened the document.
 
@@ -40,7 +40,7 @@ An open item follows new versions by itself. When an agent saves a change, the d
 
 To read an earlier version, choose it under **Versions**. The page stays on it when a new one arrives. **Follow the latest** takes you back. Versions saved a few minutes apart share a line, and choosing **+3**, or however many there are, shows each one.
 
-To see what changed, choose **Compare** beside **Versions**, then pick any two. Text files of up to 512 KB show each changed line with the changed words marked. Other files are listed as added, removed or changed.
+To see what changed, choose **Compare** beside **Versions**, then pick any two. Text files of up to 512 KB show each changed line with the changed words marked. For Markdown, choose **Formatted** to see the changes marked in the formatted document. Other files are listed as added, removed or changed.
 
 You can edit a Markdown or plain text file of up to 512 KB on its page. Choose **Edit**, change the text, then choose **Save**, which adds a new version. Your browser keeps what you typed until you save or discard it, so you can close the editor and choose **Continue editing** later. If a newer version arrives while you type, the editor tells you before you save. You can also tick tasks in a Markdown document without opening the editor.
 

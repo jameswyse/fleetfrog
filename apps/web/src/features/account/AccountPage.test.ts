@@ -13,6 +13,7 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferenceSettings } from "../preferences/PreferenceSettings.ts";
 import { CurrentPreferences, PreferencesService } from "../preferences/PreferencesService.ts";
+import { LinkedAccounts } from "./LinkedAccounts.ts";
 import { PasswordSection } from "./PasswordSection.ts";
 import { ProfileSection } from "./ProfileSection.ts";
 
@@ -109,4 +110,71 @@ test("a pending name save keeps the field focusable but prevents a lost correcti
   const scene = HtmlScene.start(ProfileSection, { user: admin }).type(name, "Beth").blur(name);
   assert.equal(scene.get(name).attrs?.disabled, undefined);
   assert.notEqual(scene.get(name).attrs?.readonly, undefined);
+});
+
+for (const { hasPassword, passwords, asks } of [
+  { hasPassword: true, passwords: true, asks: true },
+  { hasPassword: false, passwords: true, asks: false },
+  { hasPassword: true, passwords: false, asks: false },
+]) {
+  test(`linking a provider ${asks ? "asks for" : "doesn't ask for"} a password with passwords ${passwords ? "on" : "off"} and ${hasPassword ? "one" : "none"} set`, () => {
+    const scene = HtmlScene.start(LinkedAccounts, {
+      user: { ...admin, hasPassword, linkedToProvider: false },
+      provider: "Greenhouse",
+      tailscale: null,
+      passwords,
+    }).click(HtmlLocator.role("button", { name: "Link… Greenhouse" }));
+
+    assert.equal(scene.query(HtmlLocator.label("Your FleetFrog password")) !== undefined, asks);
+    assert.equal(scene.get(Locator.attr("action", "/auth/oidc/link")).attrs?.method, "post");
+  });
+}
+
+const theirs = { login: "ada@tailnet.example", isOwn: true };
+const another = { login: "bo@tailnet.example", isOwn: false };
+
+for (const { hasPassword, tailscale, visiting, offered } of [
+  { hasPassword: true, tailscale: null, visiting: "with Tailscale off", offered: true },
+  { hasPassword: false, tailscale: null, visiting: "with Tailscale off", offered: false },
+  { hasPassword: false, tailscale: theirs, visiting: "with their Tailscale login", offered: true },
+  { hasPassword: false, tailscale: another, visiting: "with another login", offered: false },
+]) {
+  test(`someone ${hasPassword ? "with" : "without"} a password ${offered ? "can" : "can't"} link the provider again ${visiting}`, () => {
+    const scene = HtmlScene.start(LinkedAccounts, {
+      user: { ...admin, linkedToProvider: true, hasPassword, linkedToTailscale: true },
+      provider: "Greenhouse",
+      passwords: true,
+      tailscale,
+    });
+
+    const again = HtmlLocator.role("button", { name: "Link again… Greenhouse" });
+    assert.equal(scene.query(again) !== undefined, offered);
+  });
+}
+
+test("someone the provider created confirms a Tailscale login there, and only from their tailnet", () => {
+  const props = {
+    user: { ...admin, hasPassword: false },
+    provider: "Greenhouse",
+    passwords: true,
+  };
+
+  const link = HtmlLocator.role("button", { name: "Link… Tailscale" });
+
+  const scene = HtmlScene.start(LinkedAccounts, {
+    ...props,
+    tailscale: { login: "ada@tailnet.example", isOwn: false },
+  }).click(link);
+
+  assert(scene.query(Locator.text("ada@tailnet.example")));
+  assert(scene.query(HtmlLocator.role("button", { name: "Continue to Greenhouse" })));
+  assert(!scene.query(HtmlLocator.label("Your FleetFrog password")));
+  assert(scene.query(Locator.attr("action", "/auth/tailscale/link")));
+
+  const elsewhere = HtmlScene.start(LinkedAccounts, {
+    ...props,
+    tailscale: { login: null, isOwn: false },
+  });
+
+  assert(!elsewhere.query(link));
 });

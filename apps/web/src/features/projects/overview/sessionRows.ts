@@ -53,7 +53,7 @@ export function sessionRows<M>(
                     h.span
                       .attr("dir", "auto")
                       .class(
-                        "line-clamp-2 font-semibold max-xs:line-clamp-4 max-xs:wrap-break-word @min-[34rem]:line-clamp-1",
+                        "line-clamp-2 font-semibold max-xs:line-clamp-4 max-xs:wrap-break-word @min-[34rem]:block @min-[34rem]:truncate",
                       )
                       .children(sessionTitle(item)),
                   ),
