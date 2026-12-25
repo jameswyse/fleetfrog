@@ -7,7 +7,7 @@ use tokio::sync::mpsc;
 use super::super::sources::{SessionFile, Source, session_file};
 use super::super::transcript::{Checkpoint, EventForm, Reading, read};
 use super::super::upload::Ended;
-use super::super::{grok, opencode_database};
+use super::super::{antigravity, grok, opencode_database, zcode_database};
 use super::upload::{ActivityUpload, Batch};
 use super::{beginning, shortened};
 use crate::protocol::{HistoryTool, Recording};
@@ -18,13 +18,16 @@ const RECORDED: &str = concat!(
     "/../../packages/protocol/src/domain/sessionActivity.recorded.json"
 );
 
-const TOOLS: [HistoryTool; 6] = [
+const TOOLS: [HistoryTool; 9] = [
     HistoryTool::Codex,
     HistoryTool::ClaudeCode,
     HistoryTool::Deepseek,
     HistoryTool::GrokBuild,
     HistoryTool::Pi,
     HistoryTool::Opencode,
+    HistoryTool::KimiCode,
+    HistoryTool::Antigravity,
+    HistoryTool::Zcode,
 ];
 
 fn fixture(name: &str) -> String {
@@ -40,8 +43,15 @@ fn name(tool: HistoryTool) -> String {
 }
 
 fn file(tool: HistoryTool, home: &Sandbox) -> SessionFile {
+    if tool == HistoryTool::Zcode {
+        return zcode_database::example(home);
+    }
     if tool == HistoryTool::Opencode {
         return opencode_database::example(home);
+    }
+
+    if tool == HistoryTool::Antigravity {
+        return antigravity::example(home);
     }
 
     let log = fixture(&format!("{}.jsonl", name(tool)));
@@ -163,6 +173,9 @@ fn stopping_after_any_row_and_saving_the_checkpoint_changes_nothing() {
         HistoryTool::Deepseek,
         HistoryTool::Pi,
         HistoryTool::Opencode,
+        HistoryTool::KimiCode,
+        HistoryTool::Antigravity,
+        HistoryTool::Zcode,
     ] {
         let file = file(tool, &home);
         let (whole, end) = facts_from(&file, &Checkpoint::start(tool, EventForm::Extended), None);

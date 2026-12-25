@@ -1,9 +1,11 @@
+import { Option } from "effect";
 import { Link } from "lucide";
 
 import { Icon } from "#/ui/Icon.ts";
 
 import { headingLinkedBy } from "../../../markdown/documentHeadings.ts";
 import { markdownViews } from "../../../markdown/markdownViews.ts";
+import { wordsIn } from "../../../markdown/tasks.ts";
 import { fileBeside } from "../fileBeside.ts";
 import { pictureBeside } from "./pictureBeside.ts";
 
@@ -11,7 +13,7 @@ import type { Html, Markdown } from "effect/ui/html";
 
 import type { Highlighter } from "../../../sessions/highlighted.ts";
 import type { PictureSize } from "./measurePictures.ts";
-import type { SavedDocument } from "./ReadDocument.ts";
+import type { SavedDocument } from "./prepareDocument.ts";
 
 const headingTags = { 1: "h2", 2: "h3", 3: "h4", 4: "h5", 5: "h6", 6: "h6" } as const;
 
@@ -48,11 +50,13 @@ export function documentViews<M>(
     linksHeadings,
     drawsDiagrams,
     openFile,
+    tick,
   }: {
     readonly path: string;
     readonly linksHeadings: boolean;
     readonly drawsDiagrams: boolean;
-    readonly openFile: (path: string) => M;
+    readonly openFile: ((path: string) => M) | null;
+    readonly tick: ((item: Markdown.ListItem, done: boolean) => M | undefined) | null;
   },
 ): Partial<Markdown.Views<M>> {
   const views = markdownViews<M>(highlighter, { drawsDiagrams });
@@ -61,6 +65,23 @@ export function documentViews<M>(
 
   return {
     ...views,
+    ListItem: (h, item, blocks) =>
+      tick === null || Option.isNone(item.checked)
+        ? views.ListItem(h, item, blocks)
+        : h.li.class("-ms-6 flex list-none gap-2").children(
+            h.label
+              .class(
+                "relative mt-1 size-4 shrink-0 cursor-pointer after:absolute after:-inset-x-2.5 after:-inset-y-1.5",
+              )
+              .children(
+                h.input
+                  .attrs({ type: "checkbox", "aria-label": wordsIn(item) || "Task" })
+                  .checked(item.checked.value)
+                  .on("change", ({ checked }) => tick(item, checked))
+                  .class("block size-4 cursor-pointer accent-accent"),
+              ),
+            h.div.class("min-w-0 space-y-1").children(blocks),
+          ),
     Heading: (h, { level }, content) => {
       const heading = headings[headingsShown];
       headingsShown += 1;
@@ -108,8 +129,12 @@ export function documentViews<M>(
 
       const file = fileBeside(files, path, link.url);
 
-      return file === undefined
-        ? views.Link(h, link, content)
+      if (file === undefined) {
+        return views.Link(h, link, content);
+      }
+
+      return openFile === null
+        ? h.span.children(content)
         : h.button
             .attr("type", "button")
             .on("click", openFile(file.path))

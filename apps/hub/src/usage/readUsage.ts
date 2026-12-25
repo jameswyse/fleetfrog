@@ -49,9 +49,12 @@ const usageReport = Effect.fnUntraced(function* (
   const format = from === to ? 'YYYY-MM-DD"T"HH24:00' : "YYYY-MM-DD";
   const local = sql`(u.start at time zone ${timeZone}::text)`;
 
+  const branch = sql`coalesce(s.repository,'') || ':' || u.branch`;
+
   const groupings = {
     project: sql`s.project`,
     repository: sql`s.repository`,
+    branch,
     machine: sql`s.machine`,
     model: sql`u.model`,
     agent: sql`s.tool`,
@@ -60,8 +63,10 @@ const usageReport = Effect.fnUntraced(function* (
 
   const chosen = chosenSessions(sql, filters);
 
-  const chosenModel =
-    filters.model === undefined ? [] : [sql`u.model is not distinct from ${filters.model}::text`];
+  const chosenResponses = [
+    filters.model !== undefined && sql`u.model is not distinct from ${filters.model}::text`,
+    filters.branch !== undefined && sql`${branch} is not distinct from ${filters.branch}::text`,
+  ].filter((condition) => condition !== false);
 
   const rows = sql`select u.session,coalesce(${latestCopy(sql, reader, "s")},u.session) as conversation,
       s.tool as agent,${groupings[by]} as id,
@@ -76,7 +81,7 @@ const usageReport = Effect.fnUntraced(function* (
       sql`u.start<(${to}::date + 2)::timestamp at time zone 'UTC'`,
       sql`${local}::date between ${from}::date and ${to}::date`,
       ...chosen,
-      ...chosenModel,
+      ...chosenResponses,
     ])} group by 1,2,3,4,5`;
 
   const firstDay = sql`(c.observed_at at time zone ${timeZone}::text)::date`;
@@ -90,7 +95,7 @@ const usageReport = Effect.fnUntraced(function* (
         select 1 from retained_history_sessions s join history_usage u using(owner,session)
         where s.claude_collector=c.machine
           and u.start + make_interval(secs => ${bucketMillis / 1000}) <= c.observed_at
-          and ${sql.and([visible, ...chosen, ...chosenModel])}
+          and ${sql.and([visible, ...chosen, ...chosenResponses])}
       )`;
 
   const [{ totals, series, topSessions, uncounted, claudeUsageMayBeIncompleteBefore }] =

@@ -1,5 +1,6 @@
 import { ArrowDown, ArrowUp } from "lucide";
 
+import { Button } from "#/ui/Button.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import { AmountFigure } from "./AmountFigure.ts";
@@ -101,10 +102,25 @@ export function UsageTable<M>(
     readonly sort: UsageSort;
     readonly ascending: boolean;
     readonly onSort: (sort: UsageSort) => M;
+    readonly rows: number;
+    readonly onShowMore: M;
     readonly onDrill: ((id: string | null) => M) | null;
   },
 ) {
-  const { period, measure, names, colors, columns, sort, ascending, onSort, onDrill } = options;
+  const {
+    period,
+    measure,
+    names,
+    colors,
+    columns,
+    sort,
+    ascending,
+    rows,
+    onSort,
+    onShowMore,
+    onDrill,
+  } = options;
+
   const { by, groups, total } = period;
   const all = amountOf(measure, total).value;
   const { label } = groupingLabels[by];
@@ -221,8 +237,8 @@ export function UsageTable<M>(
                   ),
               ),
         ),
-        ordered.map((group) => {
-          const { id } = group;
+        ordered.slice(0, rows).map((group) => {
+          const { id, pullRequest } = group;
           const name = groupName(by, id, names);
           const amount = amountOf(measure, group);
           const share = all === 0 ? 0 : amount.value / all;
@@ -256,14 +272,31 @@ export function UsageTable<M>(
                       h.span
                         .class("grid w-7 shrink-0 place-items-center text-ink-muted max-sm:hidden")
                         .children(GroupPicture(h, { key: id ?? "none", by, id, names })),
-                      onDrill === null
-                        ? h.span.class("min-w-0 wrap-anywhere").children(name)
-                        : h.button
-                            .attrs({ type: "button", "aria-label": `Show only ${name}` })
+                      h.span.class("flex min-w-0 flex-wrap items-center gap-x-3").children(
+                        onDrill === null
+                          ? h.span.class("min-w-0 wrap-anywhere").children(name)
+                          : h.button
+                              .attrs({ type: "button", "aria-label": `Show only ${name}` })
+                              .class(
+                                "min-w-0 text-start wrap-anywhere group-hover:text-accent-text after:pointer-events-none after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
+                              )
+                              .children(name),
+                        pullRequest !== undefined &&
+                          h.a
+                            .attrs({
+                              href: pullRequest.url,
+                              target: "_blank",
+                              rel: "noreferrer",
+                            })
+                            .on("click", () => undefined)
                             .class(
-                              "min-w-0 text-start wrap-anywhere group-hover:text-accent-text after:pointer-events-none after:absolute after:inset-0 focus-visible:outline-0 focus-visible:after:rounded-sm focus-visible:after:outline-2 focus-visible:after:-outline-offset-2 focus-visible:after:outline-accent",
+                              "inline-flex min-h-6 shrink-0 items-center font-normal text-accent-text hover:underline",
                             )
-                            .children(name),
+                            .children(
+                              `#${pullRequest.number}`,
+                              h.span.class("sr-only").children(" (opens in a new tab)"),
+                            ),
+                      ),
                     ),
                 ),
               amounts(group, "font-semibold"),
@@ -312,6 +345,10 @@ export function UsageTable<M>(
     .class("space-y-2")
     .children(
       table,
+      ordered.length > rows &&
+        Button(h, { onPress: onShowMore }).children(
+          `Show more, ${wholeNumber.format(ordered.length - rows)} left`,
+        ),
       isMinimum(amountOf("cost", total)) &&
         h.p.class("text-[0.8125rem] text-ink-muted").children(plusMeaning),
     );

@@ -2,11 +2,13 @@ import type { SqlClient, Statement } from "effect/sql";
 
 import type { ModelResponse } from "./modelResponses.ts";
 
-interface UsageTotal<Group> extends Omit<ModelResponse, "key" | "at" | "reports"> {
+export type UsageAmounts = Omit<ModelResponse, "key" | "at" | "reports">;
+
+interface UsageTotal<Group> extends UsageAmounts {
   readonly group: Group;
 }
 
-export function totalsBy<Response extends ModelResponse, Group extends string | number>(
+export function totalsBy<Response extends UsageAmounts, Group extends string | number>(
   responses: readonly Response[],
   groupOf: (response: Response) => Group,
 ) {

@@ -583,6 +583,16 @@ fn update_command(arguments: &[String]) -> ExitCode {
     }
 }
 
+fn checked_version(mode: update::Check) -> ExitCode {
+    match runtime().block_on(update::check(mode)) {
+        Ok(()) => {
+            println!("{}", machine::AGENT_VERSION);
+            ExitCode::SUCCESS
+        }
+        Err(message) => report_failure(message),
+    }
+}
+
 fn main() -> ExitCode {
     let arguments: Vec<String> = std::env::args().skip(1).collect();
     let rest = arguments.get(1..).unwrap_or_default();
@@ -602,7 +612,14 @@ fn main() -> ExitCode {
         Some("allow") => set_tier(rest, true),
         Some("deny") => set_tier(rest, false),
         Some("update") => update_command(rest),
+        Some("check-update") => checked_version(update::Check::Update),
         Some("-v" | "--version") => {
+            if let Some(mode) = update::staged_check() {
+                return checked_version(match rest.first().map(String::as_str) {
+                    Some("--pair") => update::Check::Pair,
+                    _ => mode,
+                });
+            }
             println!("{}", machine::AGENT_VERSION);
             ExitCode::SUCCESS
         }

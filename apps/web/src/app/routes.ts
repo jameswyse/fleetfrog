@@ -13,10 +13,12 @@ import { UsageMeasure, UsageRange, UsageSort } from "#/features/usage/usageView.
 import { authorizePath, ClientSignIn } from "@fleetfrog/protocol/dashboard/clientSignIn";
 import { OutcomeKind } from "@fleetfrog/protocol/domain/action";
 import { BatchId } from "@fleetfrog/protocol/domain/activity";
+import { BranchKey } from "@fleetfrog/protocol/domain/branchKey";
 import { CalendarDay } from "@fleetfrog/protocol/domain/calendarDay";
 import { Count } from "@fleetfrog/protocol/domain/count";
 import {
   BodyWindow,
+  HistoryRead,
   HistoryTool,
   ProjectId,
   SessionId,
@@ -147,6 +149,8 @@ export const AppRoute = Route.union({
       period: Schema.optionalKey(SessionPeriod),
       from: Schema.optionalKey(CalendarDay),
       to: Schema.optionalKey(CalendarDay),
+      edited: HistoryRead.Sessions.fields.edited,
+      folder: HistoryRead.Sessions.fields.folder,
       archived: Schema.optionalKey(Schema.Literal(true)),
       measure: Schema.optionalKey(UsageMeasure),
     },
@@ -161,6 +165,8 @@ export const AppRoute = Route.union({
       period: Schema.optionalKey(SessionPeriod),
       from: Schema.optionalKey(CalendarDay),
       to: Schema.optionalKey(CalendarDay),
+      edited: HistoryRead.Sessions.fields.edited,
+      folder: HistoryRead.Sessions.fields.folder,
     },
   }),
   Session: Route.make("/sessions/:session", {
@@ -197,6 +203,14 @@ export const AppRoute = Route.union({
     params: { item, version: Schema.requiredKey(version) },
     search: shownItem,
   }),
+  LibraryCompare: Route.make("/library/:item/compare", {
+    params: { item },
+    search: {
+      from: Schema.requiredKey(version),
+      to: Schema.requiredKey(version),
+      project: shownItem.project,
+    },
+  }),
   Usage: Route.make("/usage", {
     search: {
       by: Schema.optionalKey(UsageGrouping),
@@ -206,6 +220,7 @@ export const AppRoute = Route.union({
       to: Schema.optionalKey(UsageDay),
       project: Schema.optionalKey(orNone(ProjectId)),
       repository: Schema.optionalKey(orNone(RepositoryKey)),
+      branch: Schema.optionalKey(orNone(BranchKey)),
       machine: Schema.optionalKey(MachineId),
       model: Schema.optionalKey(orNone(Schema.String)),
       agent: Schema.optionalKey(HistoryTool),
@@ -232,6 +247,7 @@ export const AppRoute = Route.union({
   FlySettings: Route.make("/settings/fly"),
   TailscaleSettings: Route.make("/settings/tailscale"),
   CleanupSettings: Route.make("/settings/cleanup"),
+  PriceSettings: Route.make("/settings/prices"),
   AuditLog: Route.make("/settings/audit-log", { search: auditLog }),
   Running: Route.make("/settings/audit-log/running", { search: auditLog }),
   Authentication: Route.make("/settings/authentication", { search: { failure } }),
@@ -280,6 +296,7 @@ export const titles = {
   FlySettings: "Fly.io",
   TailscaleSettings: "Tailscale",
   CleanupSettings: "Cleanup",
+  PriceSettings: "Prices",
   SessionSettings: "Sessions",
   LibrarySettings: "Library",
   BackupSettings: "Backups",
@@ -301,6 +318,7 @@ export const titles = {
   LibraryTrash: "Trash",
   LibraryItem: "Library item",
   LibraryVersion: "Library item",
+  LibraryCompare: "Compare versions",
   Usage: "Usage",
   Projects: "Projects",
   Project: "Project",

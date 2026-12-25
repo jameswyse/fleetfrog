@@ -946,6 +946,7 @@ export const SessionReader = Html.component({
                       key: id,
                       props: {
                         owner,
+                        purges,
                         id,
                         session,
                         otherCopies,

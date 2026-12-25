@@ -217,17 +217,19 @@ export const Projects = Html.component({
             const { name } = submission;
             const command = projectChange(page, target, name);
 
-            if (command) {
-              const appearance = appearanceChange(page, submission, command.projectId);
+            const appearance = appearanceChange(page, submission);
 
+            if (command) {
               return $.evolve({ pending: submission, edit: Edit.Saving() }).run(
-                Save.make({ owner, command, ...(appearance && { appearance }) }),
+                Save.make({ owner, command: appearance ? { ...command, appearance } : command }),
               );
             }
 
             const created = page._tag === "Create" ? page.created : undefined;
             const id = created?.receipt.projectId ?? target;
-            const change = id && appearanceChange(page, submission, id);
+
+            const change = id &&
+              appearance && { _tag: "SetAppearance" as const, projectId: id, ...appearance };
 
             return change
               ? $.evolve({

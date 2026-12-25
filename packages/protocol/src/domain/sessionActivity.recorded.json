@@ -1,4 +1,105 @@
 {
+  "antigravity": [
+    {
+      "at": "2026-12-18T09:00:09.000Z",
+      "event": 9,
+      "key": "antigravity:5:1:634255aac945",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "0:6e18ab670362",
+      "until": "2026-12-18T09:00:10.000Z"
+    },
+    {
+      "at": "2026-12-18T09:00:14.000Z",
+      "event": 13,
+      "files": [
+        {
+          "added": 2,
+          "path": "/orchard/count.txt",
+          "removed": 0
+        }
+      ],
+      "key": "antigravity:8:0:318ecdd9f95d",
+      "kind": "tool",
+      "outcome": "ok",
+      "turn": "0:6e18ab670362",
+      "until": "2026-12-18T09:00:15.000Z"
+    },
+    {
+      "at": "2026-12-18T09:00:19.000Z",
+      "event": 16,
+      "files": [
+        {
+          "added": 3,
+          "path": "/orchard/count.txt",
+          "removed": 2
+        }
+      ],
+      "key": "antigravity:10:0:e9ef8520d077",
+      "kind": "tool",
+      "outcome": "ok",
+      "turn": "0:6e18ab670362",
+      "until": "2026-12-18T09:00:20.000Z"
+    },
+    {
+      "at": "2026-12-18T09:00:24.000Z",
+      "event": 19,
+      "exitCode": 1,
+      "key": "antigravity:12:0:2e843cf0290f",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "0:6e18ab670362",
+      "until": "2026-12-18T09:00:25.000Z"
+    },
+    {
+      "at": "2026-12-18T09:00:29.000Z",
+      "background": true,
+      "event": 22,
+      "key": "antigravity:14:0:90fc1f6f0b97",
+      "kind": "tool",
+      "turn": "0:6e18ab670362"
+    },
+    {
+      "at": "2026-12-18T09:00:35.000Z",
+      "call": "antigravity:16:0:898cf1dc8b14",
+      "event": 25,
+      "key": "7c9e6679-7425-40de-944b-e07fc1f90ae7",
+      "kind": "subagent",
+      "turn": "0:6e18ab670362"
+    },
+    {
+      "at": "2026-12-18T09:00:00.000Z",
+      "event": 1,
+      "key": "0:6e18ab670362",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-18T09:00:40.000Z"
+    },
+    {
+      "at": "2026-12-18T09:01:01.000Z",
+      "event": 31,
+      "key": "20",
+      "kind": "compaction",
+      "turn": "19:46257956f1bf"
+    },
+    {
+      "at": "2026-12-18T09:01:00.000Z",
+      "event": 29,
+      "key": "19:46257956f1bf",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-18T09:01:10.000Z"
+    },
+    {
+      "at": "2026-12-18T09:01:30.000Z",
+      "error": "The model is overloaded.",
+      "event": 39,
+      "key": "25:bab0cbc1e8d1",
+      "kind": "turn",
+      "outcome": "failed",
+      "until": "2026-12-18T09:01:31.000Z"
+    }
+  ],
   "claude-code": [
     {
       "at": "2026-12-20T10:00:01.000Z",
@@ -754,6 +855,248 @@
       "until": "2026-12-20T10:00:40.000Z"
     }
   ],
+  "kimi-code": [
+    {
+      "at": "2026-12-18T10:00:01.060Z",
+      "effort": "high",
+      "key": "2026-12-18T10:00:01.060Z",
+      "kind": "settings",
+      "mode": "manual"
+    },
+    {
+      "at": "2026-12-18T10:00:01.968Z",
+      "event": 6,
+      "key": "00000005-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "0",
+      "until": "2026-12-18T10:00:02.048Z"
+    },
+    {
+      "at": "2026-12-18T10:00:02.963Z",
+      "event": 10,
+      "files": [
+        {
+          "added": 2,
+          "path": "/orchard/basket.txt",
+          "removed": 1
+        }
+      ],
+      "key": "00000007-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "outcome": "ok",
+      "turn": "0",
+      "until": "2026-12-18T10:00:03.006Z"
+    },
+    {
+      "at": "2026-12-18T10:00:02.966Z",
+      "event": 11,
+      "files": [
+        {
+          "added": 2,
+          "path": "/orchard/labels.txt",
+          "removed": 0
+        }
+      ],
+      "key": "00000008-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "outcome": "ok",
+      "turn": "0",
+      "until": "2026-12-18T10:00:03.046Z"
+    },
+    {
+      "at": "2026-12-18T10:00:01.030Z",
+      "event": 1,
+      "key": "0",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-18T10:00:03.964Z"
+    },
+    {
+      "at": "2026-12-18T10:00:07.894Z",
+      "event": 19,
+      "exitCode": 3,
+      "key": "0000000d-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "outcome": "failed",
+      "permission": "approved",
+      "turn": "1",
+      "until": "2026-12-18T10:00:07.940Z"
+    },
+    {
+      "at": "2026-12-18T10:00:07.897Z",
+      "event": 20,
+      "key": "0000000e-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "outcome": "timed-out",
+      "turn": "1",
+      "until": "2026-12-18T10:00:08.940Z"
+    },
+    {
+      "at": "2026-12-18T10:00:07.900Z",
+      "event": 21,
+      "key": "0000000f-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "outcome": "denied",
+      "permission": "rejected",
+      "turn": "1",
+      "until": "2026-12-18T10:00:09.480Z"
+    },
+    {
+      "at": "2026-12-18T10:00:10.395Z",
+      "event": 25,
+      "key": "00000010-0a0b-4c0d-8e0f-000000000001",
+      "kind": "response",
+      "stop": "max_tokens",
+      "turn": "1"
+    },
+    {
+      "at": "2026-12-18T10:00:04.964Z",
+      "event": 16,
+      "key": "1",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-18T10:00:10.398Z"
+    },
+    {
+      "at": "2026-12-18T10:00:11.433Z",
+      "effort": "low",
+      "key": "2026-12-18T10:00:11.433Z",
+      "kind": "settings",
+      "mode": "auto"
+    },
+    {
+      "at": "2026-12-18T10:00:12.344Z",
+      "call": "00000013-0a0b-4c0d-8e0f-000000000001",
+      "effort": "low",
+      "event": 29,
+      "key": "agent-0",
+      "kind": "subagent",
+      "model": "kimi-code/k3",
+      "turn": "2",
+      "type": "coder"
+    },
+    {
+      "at": "2026-12-18T10:00:12.339Z",
+      "background": true,
+      "event": 30,
+      "key": "00000014-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "turn": "2"
+    },
+    {
+      "at": "2026-12-18T10:00:12.344Z",
+      "call": "00000013-0a0b-4c0d-8e0f-000000000001",
+      "effort": "low",
+      "event": 29,
+      "key": "agent-0",
+      "kind": "subagent",
+      "model": "kimi-code/k3",
+      "outcome": "finished",
+      "turn": "2",
+      "type": "coder",
+      "until": "2026-12-18T10:00:15.351Z"
+    },
+    {
+      "at": "2026-12-18T10:00:11.418Z",
+      "event": 27,
+      "key": "2",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-18T10:00:16.374Z"
+    },
+    {
+      "at": "2026-12-18T10:00:15.458Z",
+      "key": "msg_4",
+      "kind": "message",
+      "outcome": "delivered",
+      "turn": "2",
+      "until": "2026-12-18T10:00:16.382Z"
+    },
+    {
+      "at": "2026-12-18T10:00:16.377Z",
+      "event": 35,
+      "key": "3",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-18T10:00:17.298Z"
+    },
+    {
+      "at": "2026-12-18T10:00:12.339Z",
+      "background": true,
+      "event": 30,
+      "exitCode": 4,
+      "key": "00000014-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "2",
+      "until": "2026-12-18T10:00:21.288Z"
+    },
+    {
+      "at": "2026-12-18T10:00:21.300Z",
+      "key": "4",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-18T10:00:22.221Z"
+    },
+    {
+      "after": 310,
+      "at": "2026-12-18T10:00:24.226Z",
+      "before": 2270,
+      "event": 42,
+      "key": "2026-12-18T10:00:24.226Z",
+      "kind": "compaction",
+      "trigger": "requested"
+    },
+    {
+      "at": "2026-12-18T10:00:25.227Z",
+      "event": 43,
+      "key": "5",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-12-18T10:00:26.148Z"
+    },
+    {
+      "at": "2026-12-18T10:00:28.867Z",
+      "event": 50,
+      "key": "0000001f-0a0b-4c0d-8e0f-000000000001",
+      "kind": "tool",
+      "outcome": "cancelled",
+      "turn": "6",
+      "until": "2026-12-18T10:00:29.572Z"
+    },
+    {
+      "at": "2026-12-18T10:00:29.574Z",
+      "event": 48,
+      "key": "0000001d-0a0b-4c0d-8e0f-000000000001",
+      "kind": "response",
+      "stop": "interrupted",
+      "turn": "6"
+    },
+    {
+      "at": "2026-12-18T10:00:27.948Z",
+      "event": 46,
+      "key": "6",
+      "kind": "turn",
+      "outcome": "interrupted",
+      "until": "2026-12-18T10:00:29.577Z"
+    },
+    {
+      "at": "2026-12-18T10:00:30.592Z",
+      "key": "orchard.raked:",
+      "kind": "unread",
+      "row": "orchard.raked"
+    },
+    {
+      "at": "2026-12-18T10:00:30.577Z",
+      "error": "The model is busy. Try again later.",
+      "event": 52,
+      "key": "7",
+      "kind": "turn",
+      "outcome": "failed",
+      "until": "2026-12-18T10:00:30.595Z"
+    }
+  ],
   "opencode": [
     {
       "at": "2026-12-24T17:55:36.459Z",
@@ -1050,6 +1393,93 @@
       "kind": "turn",
       "outcome": "interrupted",
       "until": "2026-12-24T16:08:53.053Z"
+    }
+  ],
+  "zcode": [
+    {
+      "at": "2026-06-03T10:00:01.000Z",
+      "effort": "high",
+      "key": "2026-06-03T10:00:01.000Z",
+      "kind": "settings",
+      "mode": "build",
+      "version": "1.0"
+    },
+    {
+      "at": "2026-06-03T10:00:03.000Z",
+      "event": 5,
+      "key": "572e9b2350cb2e8a6c419a33628cce4a96ade17f0eb12b0a7e92f7b28442e02a",
+      "kind": "tool",
+      "outcome": "failed",
+      "turn": "e65b18041f4c03ae5803f6babcb05751da6ecf0e7a4f18b5caff0930cedbc351",
+      "until": "2026-06-03T10:00:04.000Z"
+    },
+    {
+      "at": "2026-06-03T10:00:03.000Z",
+      "call": "eb6bbb284a255a6a50a1c09707ac673268fd11340a13b8137616ba314a6dda1d",
+      "event": 6,
+      "key": "bf74d092-014c-8e4a-9949-0e021eb7d5c1",
+      "kind": "subagent",
+      "turn": "e65b18041f4c03ae5803f6babcb05751da6ecf0e7a4f18b5caff0930cedbc351"
+    },
+    {
+      "at": "2026-06-03T10:00:07.000Z",
+      "key": "2026-06-03T10:00:07.000Z",
+      "kind": "settings",
+      "mode": "build",
+      "version": "1.0"
+    },
+    {
+      "at": "2026-06-03T10:00:00.000Z",
+      "event": 2,
+      "key": "e65b18041f4c03ae5803f6babcb05751da6ecf0e7a4f18b5caff0930cedbc351",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-06-03T10:00:08.000Z"
+    },
+    {
+      "at": "2026-06-03T10:00:09.000Z",
+      "event": 11,
+      "key": "25a1951136dc461ddf2d8e5395acfa4deaa07461be014353cebf0fdca98992cd",
+      "kind": "compaction",
+      "trigger": "automatic"
+    },
+    {
+      "at": "2026-06-03T10:00:11.000Z",
+      "key": "2026-06-03T10:00:11.000Z",
+      "kind": "settings",
+      "version": "1.0"
+    },
+    {
+      "at": "2026-06-03T10:00:12.000Z",
+      "event": 14,
+      "files": [
+        {
+          "added": 1,
+          "path": "trees",
+          "removed": 1
+        }
+      ],
+      "key": "eb8822125e77d97a09646d575056dc61f26103066d5408d200f81626ad8934f3",
+      "kind": "tool",
+      "outcome": "ok",
+      "turn": "ca662776a15fc2c57be86a8acfa9054eb7862a52ec2a102712bb98323847f06a",
+      "until": "2026-06-03T10:00:13.000Z"
+    },
+    {
+      "at": "2026-06-03T10:00:10.000Z",
+      "event": 12,
+      "key": "ca662776a15fc2c57be86a8acfa9054eb7862a52ec2a102712bb98323847f06a",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-06-03T10:00:15.000Z"
+    },
+    {
+      "at": "2026-06-03T10:00:16.000Z",
+      "event": 18,
+      "key": "1102233ec3270436d19dd0a91f3a091391c0f7cc5d6ba42d5631e3b91aa064d2",
+      "kind": "turn",
+      "outcome": "finished",
+      "until": "2026-06-03T10:00:17.000Z"
     }
   ]
 }

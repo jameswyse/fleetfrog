@@ -11,7 +11,7 @@ import { dateOnly } from "#/ui/dateFormats.ts";
 import { Dialog } from "#/ui/Dialog.ts";
 import { formatBytes } from "#/ui/formatBytes.ts";
 import { Icon } from "#/ui/Icon.ts";
-import { pageLoadingMark, PanelLoading } from "#/ui/Loading.ts";
+import { PanelLoading } from "#/ui/Loading.ts";
 import { notice } from "#/ui/notice.ts";
 import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { RelativeTime } from "#/ui/RelativeTime.ts";
@@ -27,7 +27,7 @@ import { kinds } from "../library/libraryTypes.ts";
 import { ChangeItem, ChangeOutcome, ItemChange } from "../library/trash/ChangeItem.ts";
 import { failureOf } from "../sessions/sessionFailure.ts";
 import { instant } from "../sessions/sessionsView.ts";
-import { emptyTrash, trashList, trashSection } from "./trashSection.ts";
+import { emptyTrash, LoadingTrash, trashList, trashSection } from "./trashSection.ts";
 
 type Trashed = (typeof TrashedItems.Type)[number];
 
@@ -149,6 +149,10 @@ export const LibraryTrash = Html.component({
       const failure = failureOf(trash);
       const busy = h.isRunning(ChangeItem);
 
+      if (h.props.holdsPage && failure === undefined && entries === null) {
+        return LoadingTrash(h, { key: "loading" });
+      }
+
       return trashSection(h, {
         id: libraryTrashId,
         title: "Library",
@@ -171,12 +175,7 @@ export const LibraryTrash = Html.component({
               ),
           failure === undefined &&
             entries === null &&
-            (h.props.holdsPage
-              ? pageLoadingMark(h)
-              : h.div
-                  .key("loading")
-                  .class(sectionBody)
-                  .children(PanelLoading(h, "Loading the trash…"))),
+            h.div.key("loading").class(sectionBody).children(PanelLoading(h, "Loading the trash…")),
           entries !== null &&
             (entries.length === 0
               ? emptyTrash(h, "No deleted items or versions.")

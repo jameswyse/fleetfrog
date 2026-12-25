@@ -194,7 +194,7 @@ const describeStarted = Effect.fnUntraced(function* (
       started_sessions.started
     from ${startedBeneath(sql, reader, sql`${starters}::uuid[]`)} beneath
     join retained_history_sessions s on s.owner=${reader.owner} and s.session=beneath.session
-    cross join ${startedSessions(sql, reader, readableBy(sql, reader, "c"))}
+    cross join ${startedSessions(sql, reader)}
     where not ${isEarlierCopy(sql, reader, "s")}
     order by beneath.started_at nulls last,s.session`.pipe(Effect.flatMap(decodeStarted));
 

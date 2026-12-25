@@ -80,6 +80,7 @@ pub struct State {
     pub held: Vec<String>,
     pub batches: Vec<Value>,
     pub requests: Vec<String>,
+    pub target_version: Option<&'static str>,
     pub reports: Vec<Value>,
     pub unanswered_report: Option<String>,
     pub limits: Option<Value>,
@@ -262,6 +263,7 @@ impl State {
         let payload = &request["payload"];
         self.requests.push(tag.to_string());
         match tag {
+            "TargetVersion" => Answer::Reply(json!({"version": self.target_version})),
             "HistoryPositions" => self.positions(payload),
             "HistoryBatch" => self.append(payload),
             "HistoryActivity" => self.save_activity(payload),
@@ -592,6 +594,7 @@ async fn serve(
         let reply = match request["_tag"].as_str().unwrap() {
             "Ping" => json!({"_tag":"Pong"}),
             "Request" if request["tag"] == "Connect" => {
+                state.lock().unwrap().requests.push("Connect".into());
                 commands = Some(request["id"].clone());
                 sending.mark_changed();
                 continue;

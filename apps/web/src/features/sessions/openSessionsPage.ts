@@ -38,7 +38,7 @@ const Page = Html.component({
     view: (h, route) =>
       route._tag === "Project"
         ? ProjectSessions(h, { props: { owner: "tester", route } })
-        : SessionsPage(h, { props: { owner: "tester", route } }),
+        : SessionsPage(h, { props: { owner: "tester", route, asked: null } }),
   })
   .pipe(
     Component.provide([

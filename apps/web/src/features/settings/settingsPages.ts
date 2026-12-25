@@ -1,5 +1,6 @@
 import {
   BrushCleaning,
+  CircleDollarSign,
   Cloud,
   DatabaseBackup,
   GitPullRequest,
@@ -17,6 +18,7 @@ import {
 
 import { redirectFor } from "#/app/redirectFor.ts";
 import { AppRoute } from "#/app/routes.ts";
+import { wordsIn } from "@fleetfrog/protocol/domain/wordsIn";
 
 import type { IconNode } from "lucide";
 
@@ -107,7 +109,8 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         settings: [
           {
             name: "Collection",
-            synonyms: "machines agents providers codex claude code deepseek grok build pi opencode",
+            synonyms:
+              "machines agents providers codex claude code deepseek grok build pi opencode kimi antigravity gemini google zcode zai glm",
           },
         ],
       },
@@ -126,6 +129,16 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
         name: "Cleanup",
         icon: BrushCleaning,
         settings: [{ name: "Ignored branches", synonyms: "branch to ignore tidy skip" }],
+      },
+      {
+        route: AppRoute.PriceSettings(),
+        name: "Prices",
+        icon: CircleDollarSign,
+        synonyms: "costs usage money",
+        settings: [
+          { name: "Set prices", synonyms: "tokens private deployment" },
+          { name: "Models without a price", synonyms: "unpriced missing" },
+        ],
       },
     ],
   },
@@ -231,6 +244,7 @@ const settingsGroups = (access: Role | "Open"): ReadonlyArray<SettingsGroup> => 
           { name: "Secret access key", synonyms: "credentials" },
           { name: "Schedule", synonyms: "every day at time hour frequency" },
           { name: "Backups to keep", synonyms: "latest daily weekly monthly yearly retention" },
+          { name: "Encryption", synonyms: "encrypt backup key restore" },
         ],
       },
       {
@@ -262,12 +276,6 @@ export function visibleSettings(access: Role | "Open"): ReadonlyArray<SettingsGr
 export function isPageOpen({ route }: SettingsPage, current: AppRoute) {
   return route._tag === (current._tag === "Running" ? "AuditLog" : current._tag);
 }
-
-const wordsIn = (text: string) =>
-  text
-    .toLowerCase()
-    .split(/[^\p{L}\p{N}]+/u)
-    .filter((word) => word !== "");
 
 const mentions = (text: string, term: string) =>
   wordsIn(text).some((word) => word.startsWith(term));

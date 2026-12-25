@@ -1,4 +1,4 @@
-import { pairSame } from "../../markdown/pairSame.ts";
+import { pairSame } from "../../diff/pairSame.ts";
 
 export interface ChangedText {
   readonly from: number;

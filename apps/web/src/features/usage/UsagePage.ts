@@ -1,4 +1,4 @@
-import { Equal, Schema } from "effect";
+import { Equal, Predicate, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
@@ -71,6 +71,7 @@ const Message = UiSchema.TaggedEnum({
   Sorted: { sort: UsageSort, ascending: Schema.Boolean },
   Received: { period: UsagePeriod },
   Refined: {},
+  ShowedMore: {},
   ToggledMenu: { menu: OpenMenu, open: Schema.Boolean },
   ChoseColumns: { columns: Schema.Array(Schema.Literals(usageColumns)) },
   FinishedSave: { state: SaveState },
@@ -86,20 +87,24 @@ const showFilter = HtmlCommand.scrollIntoView(filterRef, () => Component.noop, {
 
 const pageClass = `${clearsAppHeader} w-full space-y-4 px-4 py-5 text-sm sm:px-8 sm:py-6`;
 
+const rowsAtOnce = 100;
+
 const nothingFiltered = {
   project: undefined,
   repository: undefined,
+  branch: undefined,
   machine: undefined,
   model: undefined,
   agent: undefined,
 };
 
 function filtersOf({
-  search: { project, repository, machine, model, agent },
+  search: { project, repository, branch, machine, model, agent },
 }: UsageRoute): UsageFilters {
   return {
     ...(project !== undefined && { project }),
     ...(repository !== undefined && { repository }),
+    ...(branch !== undefined && { branch }),
     ...(machine !== undefined && { machine }),
     ...(model !== undefined && { model }),
     ...(agent !== undefined && { agent }),
@@ -164,6 +169,7 @@ export const UsageView = Html.component({
     colored: Schema.NullOr(UsageGrouping),
     colors: SeriesColors,
     refined: Schema.Boolean,
+    rows: Schema.Int,
   }),
   message: Message,
   reads: { toasts: { provider: ToastProvider, optional: true } },
@@ -172,11 +178,13 @@ export const UsageView = Html.component({
     details: {
       ...repositoryQuery,
       args: ({ props: { route }, model: { menu } }) => {
-        const { by, repository } = route.search;
+        const { by, repository, branch } = route.search;
 
         return menu === "filter" ||
           by === "repository" ||
-          (repository !== undefined && repository !== null)
+          by === "branch" ||
+          Predicate.isNotNullish(repository) ||
+          Predicate.isNotNullish(branch)
           ? repositoryQuery.args()
           : undefined;
       },
@@ -218,6 +226,7 @@ export const UsageView = Html.component({
     colored: null,
     colors: {},
     refined: false,
+    rows: rowsAtOnce,
   }),
   onPropsChange: ({ route }, previous) =>
     Equal.equals(route, previous.route) ? undefined : Message.Refined(),
@@ -290,7 +299,8 @@ export const UsageView = Html.component({
           shownMeasure(period, $.props.route.search.measure),
         ),
       }),
-    Refined: ($) => $.evolve({ refined: true }),
+    Refined: ($) => $.evolve({ refined: true, rows: rowsAtOnce }),
+    ShowedMore: ($) => $.evolve({ rows: (rows) => rows + rowsAtOnce }),
     ToggledMenu: ($, { menu, open }) =>
       $.evolve({ menu: (current) => (open ? menu : current === menu ? null : current) }),
     ChoseColumns: ($, { columns }) =>
@@ -302,7 +312,7 @@ export const UsageView = Html.component({
     FinishedSave: ($, { state }) => $.send(ToastProvider, viewSaveNotice("usage", state)),
     Retried: ($) => $.run(refreshUsage.make({})),
   },
-  view: (h, { menu, colored, colors: held, refined }) => {
+  view: (h, { menu, colored, colors: held, refined, rows }) => {
     const { route } = h.props;
     const { by = defaultGrouping, range = defaultRange } = route.search;
     const { projects, repositories, models, machines, preferences } = h.queries;
@@ -457,7 +467,14 @@ export const UsageView = Html.component({
     return page.children(
       report.children(
         UsagePanel(h, {
-          props: { period, measure, names, colors, outdated: isOutdated([h.queries.usage]) },
+          props: {
+            owner: h.props.owner,
+            period,
+            measure,
+            names,
+            colors,
+            outdated: isOutdated([h.queries.usage]),
+          },
           onEmit: (event) => event,
         }),
         UsageTable(h, {
@@ -472,6 +489,8 @@ export const UsageView = Html.component({
               sort,
               ascending: sort === sorting.sort ? !sorting.ascending : sort === "name",
             }),
+          rows,
+          onShowMore: Message.ShowedMore(),
           onDrill: drillable ? (id) => Message.Drilled({ by: period.by, id }) : null,
         }),
         TopSessions(h, { period, measure, names, project: null }),

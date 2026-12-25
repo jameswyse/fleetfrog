@@ -7,7 +7,7 @@ import { HubConfig } from "../hubConfig.ts";
 import { itemsFolder, markerFile } from "../library/folderStorage.ts";
 import { readInstalled, requireLibrary } from "../library/installedLibrary.ts";
 import { certificateFolder } from "../pairing/agentCertificate.ts";
-import { detailsFile, dumpFile, saveDatabase } from "./databaseBackup.ts";
+import { detailsFile, dumpFile, saveDatabase, type BackupDetails } from "./databaseBackup.ts";
 import { InstallationFailure } from "./installationFailure.ts";
 
 const complete = 0;
@@ -38,7 +38,7 @@ const requireFiles = Effect.gen(function* () {
 
 export const prepareArchive = Effect.fn("Installation.prepareArchive")(function* (
   directory: string,
-  migration: number,
+  details: Omit<BackupDetails, "takenAt">,
 ) {
   const fs = yield* FileSystem.FileSystem;
   const { dataDirectory, libraryDirectory } = yield* HubConfig;
@@ -47,7 +47,7 @@ export const prepareArchive = Effect.fn("Installation.prepareArchive")(function*
   yield* fs.makeDirectory(path.join(directory, itemsFolder));
   yield* fs.writeFileString(path.join(directory, markerFile), "");
 
-  yield* saveDatabase(directory, migration);
+  yield* saveDatabase(directory, details);
   const hasCertificate = yield* fs.exists(path.join(dataDirectory, certificateFolder));
   const hasFiles = yield* requireFiles;
 

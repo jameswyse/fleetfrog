@@ -48,7 +48,7 @@ export function workingTreeChanges(directory: string) {
 }
 
 export function fixturePaths(directory: string) {
-  const projects = path.join(directory, "projects");
+  const projects = path.join(directory, "fixture-repos");
   const archive = path.join(directory, "archive");
 
   return {
