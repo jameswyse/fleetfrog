@@ -71,7 +71,7 @@ await using machines = new AsyncDisposableStack();
 for (const release of [latest, previous]) {
   await step(`A machine with the ${release} agent connected to the earlier version`, async () => {
     mkdirSync(folderOf(release));
-    installReleasedAgent(release, path.dirname(earlierAgent));
+    installReleasedAgent(release, path.dirname(earlierAgent), folderOf(release));
     machines.use(await tests.pairMachine(earlier, orchard, folderOf(release)));
     await tests.machineConnects(earlier, orchard);
   });
