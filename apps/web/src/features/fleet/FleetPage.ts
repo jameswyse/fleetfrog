@@ -5,12 +5,13 @@ import { Html } from "effect/ui/html";
 import { AppRoute } from "#/app/routes.ts";
 import { ListPanelLayout } from "#/ui/ListPanelLayout.ts";
 
+import { CompareVersions } from "./CompareVersions.ts";
 import { FleetOverview, OverviewRoute } from "./FleetOverview.ts";
 import { MachinePage } from "./MachinePage.ts";
 import { MachineSidebar } from "./MachineSidebar.ts";
 import { PairMachine } from "./PairMachine.ts";
 
-export const FleetRoute = AppRoute.subset(["Fleet", "Machine", "Pair"]);
+export const FleetRoute = AppRoute.subset(["Fleet", "Machine", "Pair", "Versions"]);
 
 const Message = UiSchema.TaggedEnum({ LeftOverview: { overview: OverviewRoute } });
 
@@ -64,10 +65,12 @@ export const FleetPage = Html.component({
               key: current.params.machineId,
               props: { route: current, owner, overview: model.overview },
             })
-          : PairMachine(h, {
-              key: current.search.machine ?? "new",
-              props: { route: current },
-            }),
+          : current._tag === "Versions"
+            ? CompareVersions(h, { key: "versions", props: { route: current, owner } })
+            : PairMachine(h, {
+                key: current.search.machine ?? "new",
+                props: { route: current },
+              }),
       ],
     });
   },
