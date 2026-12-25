@@ -8,7 +8,7 @@ import { expect } from "e2e";
 import { Predicate } from "effect";
 
 import { startChatHost } from "../../tools/e2e/chatHost.ts";
-import { openPage } from "./testFleet.ts";
+import { actionResult, openPage } from "./testFleet.ts";
 import { button, link, testOwner } from "./testOwner.ts";
 
 import type { Browser } from "@e2e-dev/web";
@@ -80,6 +80,9 @@ testOwner(
     await link(screen, "trash").click();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
+    await actionResult(screen, "Restored Pump lid")
+      .getByRole("button", { name: "Dismiss" })
+      .click();
     await openPage(screen, "Library");
     const lid = screen.getByRole("link", { name: /^Pump lid/ });
     await expect(lid).toBeVisible();
