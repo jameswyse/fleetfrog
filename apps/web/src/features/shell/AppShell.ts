@@ -1,4 +1,4 @@
-import { Effect, Schema, Stream } from "effect";
+import { Schema, Stream } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Router, Subscription, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
@@ -6,6 +6,7 @@ import { ToastProvider } from "effect/ui/kit";
 
 import { page } from "#/app/page.ts";
 import { startPage } from "#/app/redirectFor.ts";
+import { Reload } from "#/app/reload.ts";
 import { AppRoute, besideSettingsMenu } from "#/app/routes.ts";
 import { LiveFleet, LiveRuns } from "#/rpc/Hub.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
@@ -25,10 +26,6 @@ import { Toasts } from "./Toasts.ts";
 import { UserMenu } from "./UserMenu.ts";
 
 const Message = UiSchema.TaggedEnum({ RequestedReload: {}, ChangedViewer: {} });
-
-export const Reload = Command.make("web/Reload", { args: {} }, () =>
-  Effect.sync(() => window.location.reload()),
-);
 
 const args = () => ({});
 

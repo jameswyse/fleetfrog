@@ -66,6 +66,37 @@ async function itemIdFromAddress(browser: Browser) {
 }
 
 testOwner(
+  "[deterministic] a missing page after a version check reloads the requested section",
+  async ({ fleet, screen, browser }) => {
+    const home = /^https?:\/\/[^/]+\/$/;
+    const checked = browser.waitForResponse(home);
+
+    await browser.goto(`${fleet.url}/library`);
+    await checked;
+    await browser.evaluate(
+      `void (document.querySelector('script[type="module"][src]').src = "/previous.js")`,
+    );
+
+    let missing = true;
+    await browser.route(/\/TrashPage-[^/]+\.js$/, (route) => {
+      if (!missing) {
+        return route.continue();
+      }
+
+      missing = false;
+
+      return route.abort();
+    });
+
+    await screen.getByRole("main").getByRole("link", { name: "Trash", exact: true }).click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
+    expect(
+      await browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
+    ).toBe("reload");
+  },
+);
+
+testOwner(
   "[deterministic] Library adds a PDF and a 3D model by hand, shows both, and restores a deleted item",
   async ({ fleet, browser, screen }) => {
     await addItem({ fleet, browser, screen }, "Pump notes", { "notes.md": "Check the lid." });
@@ -78,6 +109,7 @@ testOwner(
 
     await button(screen, "Move item to the trash").click();
     await link(screen, "trash").click();
+    await expect(screen.getByRole("heading", { name: "Library", exact: true })).toBeFocused();
     await button(screen, "Restore Pump lid").click();
     await expect(screen.getByText("No deleted items or versions.")).toBeVisible();
 

@@ -24,7 +24,7 @@ If the counting rules change, add a migration that sets `counted_chain` to null 
 
 ## Timing the steps of a prompt
 
-A session's timeline shows one prompt at a time. `PromptTotals` gives how long each prompt took and what it cost, and `PromptSteps` gives one prompt's replies, tool calls and subagents. The [hub works both out](../../apps/hub/src/history/timeline) from the stored events when someone opens the timeline, and saves nothing extra. The [usage format for each agent](../../apps/hub/src/history/usageFormats.ts) determines whether the timeline can assign reports to prompts.
+A session's timeline shows one prompt at a time. `PromptTotals` gives how long each prompt took and what it cost, and `PromptSteps` gives one prompt's replies, tool calls and subagents. The [hub](../../apps/hub/src/history/timeline) reads the stored events when someone opens the timeline. For a subagent whose work and usage belong to one prompt, it can [reuse the session's working time and token counts](../../apps/hub/src/history/timeline/readSinglePromptUsage.ts). It still applies current prices. The [usage format for each agent](../../apps/hub/src/history/usageFormats.ts) determines whether the timeline can assign reports to prompts.
 
 - A reply starts when the step before it ends, because agents record only when a reply finishes. A tool's time runs from its call to its result, so it includes any wait for approval.
 - A time that is missing, or earlier than the one it follows, stays unknown. So does the start of a reply that follows a step with an unknown end. When the prompt itself has no time, none of its steps do.

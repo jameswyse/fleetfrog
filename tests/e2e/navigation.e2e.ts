@@ -211,6 +211,23 @@ test("[deterministic] leaving a page saves none of its data in browser history",
   expect(pagesWithSavedData).toEqual([]);
 });
 
+const incompatibleFleet = `
+    globalThis.WebSocket = class extends WebSocket {
+      constructor(url) {
+        super(url);
+        globalThis.attempts++;
+        this.addEventListener("message", (event) => {
+          if (event.data.includes('"hubVersion"')) {
+            const data = event.data.replaceAll('"hubVersion"', '"renamed"');
+
+            event.stopImmediatePropagation();
+            this.dispatchEvent(new MessageEvent("message", { data }));
+          }
+        });
+      }
+    };
+`;
+
 test("[deterministic] a page left open through a hub update waits to be reloaded", async ({
   app,
   screen,
@@ -225,20 +242,7 @@ test("[deterministic] a page left open through a hub update waits to be reloaded
 
       return request(...arguments_);
     };
-    globalThis.WebSocket = class extends WebSocket {
-      constructor(url) {
-        super(url);
-        attempts++;
-        this.addEventListener("message", (event) => {
-          if (event.data.includes('"hubVersion"')) {
-            const data = event.data.replaceAll('"hubVersion"', '"renamed"');
-
-            event.stopImmediatePropagation();
-            this.dispatchEvent(new MessageEvent("message", { data }));
-          }
-        });
-      }
-    };
+    ${incompatibleFleet}
   `);
   await browser.clock.install();
   await app.open("/repos");
@@ -254,4 +258,28 @@ test("[deterministic] a page left open through a hub update waits to be reloaded
 
   await browser.clock.runFor(10_000);
   expect(await browser.evaluate<number>("() => attempts")).toBe(attempts);
+});
+
+test("[deterministic] an incompatible dashboard reloads when the hub serves a new version", async ({
+  app,
+  screen,
+  browser,
+}) => {
+  await browser.addInitScript(`
+    if (performance.getEntriesByType("navigation")[0]?.type !== "reload") {
+      globalThis.attempts = 0;
+      ${incompatibleFleet}
+      const request = globalThis.fetch;
+
+      globalThis.fetch = (...args) =>
+        new Request(...args).url === location.origin + "/"
+          ? Promise.resolve(new Response('<script type="module" src="/new.js"></script>'))
+          : request(...args);
+    }
+  `);
+  await app.open("/repos");
+  await expect(screen.getByRole("row").filter({ hasText: "clean-project" })).toBeVisible();
+  expect(
+    await browser.evaluate<string>('() => performance.getEntriesByType("navigation")[0].type'),
+  ).toBe("reload");
 });

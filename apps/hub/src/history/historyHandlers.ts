@@ -1,8 +1,9 @@
 import { Cache, Effect } from "effect";
-import { SqlClient } from "effect/sql";
+import { SqlClient, SqlError } from "effect/sql";
 
 import { HubCommand } from "@fleetfrog/protocol/agent/rpcs";
 import { HistoryRpcs, CurrentCaller, Denied } from "@fleetfrog/protocol/dashboard/clientRpcs";
+import { StorageUnavailable } from "@fleetfrog/protocol/domain/storageUnavailable";
 
 import { AgentSessions } from "../agents/agentSessions.ts";
 import { requireOwner } from "../client/clientAuthenticationLive.ts";
@@ -40,17 +41,34 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
     const timeZones = yield* databaseTimeZones;
     const knownTimeZone = (name: string) => Cache.get(timeZones, name).pipe(rpcStorage);
 
+    const asReader = Effect.fnUntraced(function* <A, E>(
+      run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,
+    ) {
+      const caller = yield* CurrentCaller;
+      const projects = yield* caller.history;
+
+      return yield* run({ owner: caller.owner, projects });
+    });
+
     const read = <A, E>(run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>) =>
+      sql.withTransaction(asReader(run)).pipe(rpcStorage);
+
+    const readSnapshot = <A, E>(
+      run: (reader: HistoryReader) => Effect.Effect<A, E, SqlClient.SqlClient>,
+    ) =>
       sql
         .withTransaction(
-          Effect.gen(function* () {
-            const caller = yield* CurrentCaller;
-            const projects = yield* caller.history;
-
-            return yield* run({ owner: caller.owner, projects });
-          }),
+          Effect.andThen(sql`set transaction isolation level repeatable read`, asReader(run)),
         )
-        .pipe(rpcStorage);
+        .pipe(
+          Effect.retry({
+            times: 2,
+            while: (error) =>
+              error instanceof StorageUnavailable ||
+              (SqlError.isSqlError(error) && error.reason._tag === "SerializationError"),
+          }),
+          rpcStorage,
+        );
 
     const manage = <A, E>(
       run: (owner: UserId) => Effect.Effect<A, E, SqlClient.SqlClient | AuditLog>,
@@ -77,10 +95,10 @@ export const HistoryHandlers = HistoryRpcs.toLayer(
       Outline: (input) => read((reader) => readOutline(reader, input)),
       Conversation: (input) => read((reader) => readConversation(reader, input)),
       Event: (input) => read((reader) => readEvent(reader, input)),
-      PromptTotals: (input) => read((reader) => readPromptTotals(reader, input)),
+      PromptTotals: (input) => readSnapshot((reader) => readPromptTotals(reader, input)),
       StartedTotals: (input) => read((reader) => readStartedTotals(reader, input)),
       PromptSteps: (input) => read((reader) => readPromptSteps(reader, input)),
-      Timeline: (input) => read((reader) => readTimeline(reader, input)),
+      Timeline: (input) => readSnapshot((reader) => readTimeline(reader, input)),
       Usage: (input) =>
         knownTimeZone(input.timeZone).pipe(
           Effect.flatMap((timeZone) => read((reader) => readUsage(reader, { ...input, timeZone }))),
