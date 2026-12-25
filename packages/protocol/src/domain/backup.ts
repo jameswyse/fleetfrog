@@ -112,7 +112,11 @@ export const BackupFailure = Schema.Struct({ at: Schema.DateTimeUtc, reason: Sch
 
 export const BackupStatus = Schema.Struct({
   settings: Schema.NullOr(BackupSummary),
-  running: Schema.NullOr(Schema.Struct({ startedAt: Schema.DateTimeUtc, sent: Count })),
+  encrypted: Schema.Boolean,
+  running: Schema.NullOr(
+    Schema.Struct({ startedAt: Schema.DateTimeUtc, sent: Count, checking: Schema.Boolean }),
+  ),
+  checked: Schema.NullOr(Schema.Struct({ at: Schema.DateTimeUtc })),
   finished: Schema.NullOr(Schema.Struct({ at: Schema.DateTimeUtc, bytes: Count })),
   failed: Schema.NullOr(BackupFailure),
   next: Schema.NullOr(Schema.DateTimeUtc),

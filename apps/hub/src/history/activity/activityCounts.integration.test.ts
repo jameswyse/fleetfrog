@@ -215,7 +215,7 @@ test(
       });
 
       const unprepared = yield* listFailures(reader.client);
-      assert.deepEqual(unprepared, { calls: [], before: null, uncounted: 1 });
+      assert.deepEqual(unprepared, { calls: [], reasons: [], before: null, uncounted: 1 });
       yield* prepare;
 
       const newest = yield* listFailures(reader.client, { limit: 2 });
@@ -267,6 +267,124 @@ test(
       assert.equal(calls[0]?.input, longCommand.slice(start, start + 170));
       assert.deepEqual(yield* only({ text: "Permission" }), []);
       assert.deepEqual(yield* only({ to: "2026-06-09" }), []);
+    }),
+  ),
+);
+
+test(
+  "a long Codex script's failure is explained by the end of what the failed command printed",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      const script = (...commands: readonly object[]) =>
+        ["Script completed", "Output:", ...commands.map((command) => JSON.stringify(command))].join(
+          "\n",
+        );
+
+      const output = script(
+        { exit_code: 0, output: "Permission denied\n".repeat(20) },
+        { exit_code: 1, output: `${"pond ".repeat(180)}\nTypeError: the valve is undefined\n` },
+        { exit_code: 0, output: "ok ".repeat(350) },
+      );
+
+      yield* upload({
+        events: [said("user", 0), ...ran("one", "node pond.js", minute(1), output)],
+        rows: [failed("one", 2)],
+      });
+
+      yield* prepare;
+
+      const { calls } = yield* listFailures(reader.client, {});
+      assert.match(calls, [{ reason: "script-error" }]);
+    }),
+  ),
+);
+
+test(
+  "failures are counted by why they happened, with the newest example of each",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const { upload, prepare, reader } = yield* countedHub;
+
+      const { session } = yield* upload({
+        events: [
+          said("user", 0),
+          ...ran("one", "pnpn test", minute(1), "zsh: command not found: pnpn"),
+          ...ran("two", "cargo-nope", minute(2), "zsh: command not found: cargo-nope"),
+          ...ran("three", "git push", minute(3), "The person said no"),
+          ...ran("four", "./pump", minute(4), "The pump stopped"),
+          ...ran("five", "git status", minute(5)),
+        ],
+        rows: [
+          failed("one", 2),
+          failed("two", 4),
+          { kind: "tool", key: "three", event: 6, outcome: "denied" },
+          failed("four", 8),
+        ],
+      });
+
+      yield* prepare;
+
+      const { calls, reasons } = yield* listFailures(reader.client, { limit: 1 });
+      assert.match(calls, [{ ordinal: 8, reason: null }]);
+      assert.deepEqual(reasons, [
+        {
+          reason: "missing-command",
+          calls: 2,
+          example: {
+            session,
+            numbering: 0,
+            ordinal: 4,
+            tool: "Bash",
+            input: "cargo-nope",
+            output: "zsh: command not found: cargo-nope",
+          },
+        },
+        {
+          reason: "refused",
+          calls: 1,
+          example: {
+            session,
+            numbering: 0,
+            ordinal: 6,
+            tool: "Bash",
+            input: "git push",
+            output: "The person said no",
+          },
+        },
+        {
+          reason: null,
+          calls: 1,
+          example: {
+            session,
+            numbering: 0,
+            ordinal: 8,
+            tool: "Bash",
+            input: "./pump",
+            output: "The pump stopped",
+          },
+        },
+      ]);
+
+      const missing = yield* listFailures(reader.client, { reason: "missing-command" });
+      assert.deepEqual(
+        missing.calls.map(({ ordinal }) => ordinal),
+        [4, 2],
+      );
+      assert.equal(missing.reasons, undefined);
+
+      const { total, groups } = yield* countCalls(reader.client, { by: "reason", order: "calls" });
+      assert.match(total, { calls: 4, failed: 3, denied: 1, failureRate: null });
+      assert.match(groups, [
+        { id: "missing-command", calls: 2, failureRate: null, example: { session, from: 4 } },
+        { calls: 1 },
+        { calls: 1 },
+      ]);
+      assert.deepEqual(
+        new Set(groups.map(({ id }) => id)),
+        new Set(["missing-command", "refused", null]),
+      );
     }),
   ),
 );

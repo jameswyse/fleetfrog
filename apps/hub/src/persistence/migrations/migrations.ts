@@ -79,6 +79,12 @@ import { libraryVisibleText } from "./0079_libraryVisibleText.ts";
 import { libraryFolders } from "./0080_libraryFolders.ts";
 import { kimiCodeSessions } from "./0081_kimiCodeSessions.ts";
 import { antigravitySessions } from "./0082_antigravitySessions.ts";
+import { failureReasons } from "./0083_failureReasons.ts";
+import { sessionMoves } from "./0084_sessionMoves.ts";
+import { setPrices } from "./0085_setPrices.ts";
+import { backupRecipient } from "./0086_backupRecipient.ts";
+import { backupCheck } from "./0087_backupCheck.ts";
+import { slashCommandPrompts } from "./0088_slashCommandPrompts.ts";
 import { editedFiles } from "./9000_editedFiles.ts";
 
 export const migrations = {
@@ -163,5 +169,11 @@ export const migrations = {
   "0080_libraryFolders": libraryFolders,
   "0081_kimiCodeSessions": kimiCodeSessions,
   "0082_antigravitySessions": antigravitySessions,
+  "0083_failureReasons": failureReasons,
+  "0084_sessionMoves": sessionMoves,
+  "0085_setPrices": setPrices,
+  "0086_backupRecipient": backupRecipient,
+  "0087_backupCheck": backupCheck,
+  "0088_slashCommandPrompts": slashCommandPrompts,
   "9000_editedFiles": editedFiles,
 };

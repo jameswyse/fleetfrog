@@ -58,7 +58,7 @@ export const copyBeforeUpgrade = Effect.gen(function* () {
 
   yield* discardCopy.pipe(
     Effect.andThen(fs.makeDirectory(directory, { recursive: true, mode: 0o700 })),
-    Effect.andThen(saveDatabase(directory, current)),
+    Effect.andThen(saveDatabase(directory, { migration: current })),
     Effect.catch((error) =>
       Effect.logWarning(
         "Couldn't save a copy of the database, so this upgrade can only be undone with a backup",

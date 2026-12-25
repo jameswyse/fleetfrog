@@ -36,7 +36,9 @@ export const PlaceItem = Html.component({
     project: Project,
     folder: Schema.NullOr(LibraryFolder),
     pinned: Schema.Boolean,
-    projects: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    projects: Schema.NullOr(
+      Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String })),
+    ),
   }),
   model: Schema.Struct({
     draft: Schema.NullOr(Draft),
@@ -113,7 +115,7 @@ export const PlaceItem = Html.component({
           }).children(Icon(h, pinned ? PinOff : Pin), pinned ? "Unpin" : "Pin"),
           Button(h, {
             tone: "quiet",
-            disabled: saving,
+            disabled: saving || projects === null,
             focusableWhenDisabled: true,
             onPress: Message.Opened(),
           }).children(Icon(h, FolderInput), "Move"),
@@ -145,7 +147,7 @@ export const PlaceItem = Html.component({
                           ),
                         children: [
                           h.option.key("none").attr("value", "").children("No project"),
-                          ...projects.map(({ id, name }) =>
+                          ...(projects ?? []).map(({ id, name }) =>
                             h.option.key(id).attr("value", id).children(name),
                           ),
                         ],

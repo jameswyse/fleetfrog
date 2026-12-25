@@ -7,11 +7,13 @@ import { drawMarkdown } from "../../../markdown/drawMarkdown.ts";
 import { followBlocks } from "../../../markdown/followBlocks.ts";
 import { followLinks } from "../../../markdown/followLinks.ts";
 import { readMarkdown } from "../../../markdown/readMarkdown.ts";
+import { tasksIn, tickOf, Tick } from "../../../markdown/tasks.ts";
+import { withoutTicked, withTicks } from "../../../markdown/withTicks.ts";
 import { countingHighlighter } from "../../../sessions/highlighted.ts";
 import { holdPlace } from "../holdPlace.ts";
 import { PreviewPlace } from "../previewPlace.ts";
 import { documentViews } from "./documentViews.ts";
-import { SavedDocument } from "./ReadDocument.ts";
+import { SavedDocument } from "./prepareDocument.ts";
 
 import type { FollowedDocument } from "../../../markdown/followBlocks.ts";
 
@@ -23,47 +25,101 @@ const Followed = Schema.declare(
 const Message = UiSchema.TaggedEnum({
   Followed: {},
   OpenedFile: { path: Schema.String },
+  Ticked: { tick: Tick },
 });
 type Message = typeof Message.Type;
 
 const Events = UiSchema.TaggedEnum({
   Changed: { marked: Schema.Boolean },
+  Shown: { version: Schema.Int, freshly: Schema.Boolean },
   OpenedFile: { path: Schema.String },
+  Ticked: { tick: Tick },
 });
+
+export const ShownTicks = Schema.Struct({
+  waiting: Schema.Array(Tick),
+  saved: Schema.Array(Schema.Struct({ tick: Tick, version: Schema.Int })),
+});
+type ShownTicks = typeof ShownTicks.Type;
+
+const ticksAfter = (ticks: ShownTicks | null, version: number) =>
+  ticks === null
+    ? []
+    : [
+        ...ticks.saved.filter((saved) => saved.version > version).map(({ tick }) => tick),
+        ...ticks.waiting,
+      ];
+
+const versionOf = ({ files }: SavedDocument, path: string) =>
+  files.find((file) => file.path === path)?.version ?? 0;
 
 const read = ({ text, emoji }: SavedDocument) => readMarkdown(text, emoji);
 
 export const MarkdownDocument = Html.component({
   name: "MarkdownDocument",
-  props: Schema.Struct({ saved: SavedDocument, path: Schema.String, place: PreviewPlace }),
-  model: Schema.Struct({ followed: Followed }),
+  props: Schema.Struct({
+    saved: SavedDocument,
+    path: Schema.String,
+    place: PreviewPlace,
+    ticks: Schema.NullOr(ShownTicks),
+    isDraft: Schema.Boolean,
+  }),
+  model: Schema.Struct({ followed: Followed, version: Schema.Int }),
   message: Message,
   events: Events,
 }).make({
-  init: ($) => ({ followed: followBlocks(read($.props.saved)) }),
+  init: ($) => {
+    const { saved, path } = $.props;
+    const version = versionOf(saved, path);
+
+    return $.set({ followed: followBlocks(read(saved)), version }).emit(
+      Events.Shown({ version, freshly: true }),
+    );
+  },
   onPropsChange: ({ saved }, previous) =>
     saved.text === previous.saved.text ? undefined : Message.Followed(),
   update: {
     Followed: ($) => {
-      const followed = followBlocks(read($.props.saved), $.model.followed);
+      const { props, model } = $;
+      const { saved, ticks } = props;
+      const before = withTicks(model.followed, ticksAfter(ticks, model.version));
+      const version = versionOf(saved, props.path);
+      const after = followBlocks(read(saved), before);
 
-      return $.evolve({ followed }).emit(Events.Changed({ marked: followed.changed.size > 0 }));
+      const followed = props.isDraft
+        ? { ...after, changed: new Set<number>() }
+        : withoutTicked(after, ticksAfter(ticks, version));
+
+      return $.evolve({ followed, version })
+        .emit(Events.Changed({ marked: followed.changed.size > 0 }))
+        .emit(Events.Shown({ version, freshly: false }));
     },
     OpenedFile: ($, opened) => $.emit(opened),
+    Ticked: ($, ticked) => $.emit(ticked),
   },
-  view: (h, { followed }) => {
-    const { saved, path, place } = h.props;
+  view: (h, { followed, version }) => {
+    const { saved, path, place, ticks, isDraft } = h.props;
+    const shown = withTicks(followed, ticksAfter(ticks, version));
+    const list = tasksIn(shown);
     const highlighter = countingHighlighter("");
 
     const views = documentViews<Message>(highlighter, saved, {
       path,
       linksHeadings: place === "dashboard",
       drawsDiagrams: place === "dashboard",
-      openFile: (opened) => Message.OpenedFile({ path: opened }),
+      openFile: isDraft ? null : (opened) => Message.OpenedFile({ path: opened }),
+      tick:
+        ticks === null
+          ? null
+          : (item, done) => {
+              const tick = tickOf(list, item, done);
+
+              return tick && Message.Ticked({ tick });
+            },
     });
 
     return h.div.onMount(holdPlace()).children(
-      drawMarkdown(h, followed, { highlighter, anchor: documentAnchor, views })
+      drawMarkdown(h, shown, { highlighter, anchor: documentAnchor, views })
         .attr("dir", "auto")
         .class("space-y-3 wrap-break-word")
         .onMount(followLinks({ changesAddress: place === "dashboard" })),

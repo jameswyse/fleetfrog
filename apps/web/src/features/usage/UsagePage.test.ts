@@ -9,8 +9,11 @@ import { assert, test } from "ubqtest";
 
 import { AppRoute, routing } from "#/app/routes.ts";
 import { LiveFleet } from "#/rpc/Hub.ts";
+import { CurrentSession } from "#/rpc/SessionService.ts";
 import { Denied, ProjectsUnavailable } from "@fleetfrog/protocol/dashboard/clientRpcs";
 import { SessionId } from "@fleetfrog/protocol/domain/history";
+import { defaultPreferences } from "@fleetfrog/protocol/domain/preferences";
+import { unsavedRepositoryLayout } from "@fleetfrog/protocol/domain/repositoryLayout";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { fleet, machine, repository } from "../actions/testActionTargets.ts";
@@ -26,6 +29,7 @@ import { ReadUsage } from "./readUsage.ts";
 import { money, percent, wholeNumber } from "./usageLabels.ts";
 import { UsageView } from "./UsagePage.ts";
 
+import type { HubState } from "#/rpc/Hub.ts";
 import type { ClientError } from "#/rpc/OwnerClient.ts";
 import type { UsageGrouping } from "@fleetfrog/protocol/domain/usage";
 
@@ -90,10 +94,20 @@ const RoutedUsage = Html.component({
   view: (h, route) => UsageView(h, { props: { owner: "tester", route } }),
 });
 
+const loadingFleet = (repositories: boolean): Stream.Stream<HubState> =>
+  repositories
+    ? Stream.make({ status: "Connecting" as const, snapshot: null }).pipe(
+        Stream.concat(
+          Stream.fromEffect(Effect.delay(Effect.succeed(liveFleet(fleet)), "1 second")),
+        ),
+      )
+    : Stream.make(liveFleet({ ...fleet, repositories: [] }));
+
 const openRoute = Effect.fnUntraced(function* (
   route: typeof UsageRoute.Type,
   usage: Layer.Layer<Layer.Success<typeof ReadUsage.layer>>,
-  live: Snapshot = orchard,
+  directory: Snapshot = orchard,
+  hub?: Stream.Stream<HubState>,
 ) {
   const preferences = yield* testPreferences;
   const history = Router.memoryHistory(AppRoute.print(route));
@@ -103,15 +117,14 @@ const openRoute = Effect.fnUntraced(function* (
       usage,
       ReadLimits.toLayer(() => Effect.succeed([])),
       RefreshLimits.toLayer(() => Effect.succeed({ asked: true })),
-      LiveProjects.toLayer(() => Stream.make(live).pipe(Stream.concat(Stream.never))),
-      LiveFleet.toLayer(({ repositories }) =>
-        repositories
-          ? Stream.make({ status: "Connecting" as const, snapshot: null }).pipe(
-              Stream.concat(
-                Stream.fromEffect(Effect.delay(Effect.succeed(liveFleet(fleet)), "1 second")),
-              ),
-            )
-          : Stream.make(liveFleet({ ...fleet, repositories: [] })),
+      LiveProjects.toLayer(() => Stream.make(directory).pipe(Stream.concat(Stream.never))),
+      LiveFleet.toLayer(({ repositories }) => hub ?? loadingFleet(repositories === true)),
+      CurrentSession.toLayer(() =>
+        Stream.make({
+          _tag: "Open",
+          preferences: defaultPreferences,
+          repositoryLayout: unsavedRepositoryLayout,
+        }),
       ),
       Reactivity.layer,
       Today.toLayer(() =>
@@ -589,6 +602,63 @@ test(
       yield* play.expect(chart("Daily tokens")).toExist();
       yield* play.expect(HtmlLocator.role("cell", { name: percent.format(0.8) })).toBeAbsent();
       assert.equal(history.entries().at(-1), "/usage?measure=tokens");
+    }).pipe(Effect.provide(TestHost.layer())),
+  ),
+);
+
+test(
+  "the note on cost names each model without a price and each set price, and takes an admin to both",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const group = (id: string, cost: number | null, unpriced: number) => ({
+        ...counts,
+        id,
+        cost,
+        unpriced,
+      });
+
+      const { play } = yield* openRoute(
+        AppRoute.Usage(),
+        ReadUsage.toLayer(({ owner: _, by, ...scope }) =>
+          Effect.succeed({
+            ...report(by),
+            total: { ...counts, unpriced: 75 },
+            groups:
+              by === "model"
+                ? [
+                    group("heron-20260101", null, 20),
+                    group("heron", null, 30),
+                    group("grok-4.7", 2, 25),
+                    group("swift", 4, 0),
+                    group("claude-opus-4-8", 6.5, 0),
+                  ]
+                : report(by).groups,
+            scope,
+          }),
+        ),
+        orchard,
+        Stream.make(
+          liveFleet({
+            ...fleet,
+            prices: ["swift", "claude-opus-4-8", "unused"].map((model) => ({
+              model,
+              input: 1,
+              output: 2,
+              cacheRead: null,
+              cacheWrite: null,
+            })),
+          }),
+        ).pipe(Stream.concat(Stream.never)),
+      );
+
+      yield* play.click(button("Some tokens have no price"));
+      const note = Locator.textOf(play.root.get(HtmlLocator.role("dialog")));
+
+      assert.contains(note, "An admin set the price of swift and claude-opus-4-8.");
+      assert.contains(note, "FleetFrog has its own price for claude-opus-4-8, which isn’t used.");
+      assert.contains(note, "heron50");
+      assert.contains(note, "grok-4.7 (some tokens)25");
+      yield* play.expect(HtmlLocator.role("link", { name: "Set prices" })).toExist();
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );
