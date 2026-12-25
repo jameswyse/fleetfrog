@@ -42,6 +42,7 @@ interface TestItem {
   readonly excerpt: string | null;
   readonly versions: readonly [Version, ...Version[]];
   readonly files: Files;
+  readonly earlierFiles?: ReadonlyMap<number, Files>;
   readonly decisions?: LibraryItem["decisions"];
   readonly folder: string | null;
   readonly pinned: boolean;
@@ -113,13 +114,14 @@ export function savedItem(
 export const withVersion = (item: TestItem, files: Files): TestItem => ({
   ...item,
   files,
+  earlierFiles: new Map([...(item.earlierFiles ?? []), [item.versions[0].version, item.files]]),
   versions: [
     { ...item.versions[0], version: item.versions[0].version + 1, results: [] },
     ...item.versions,
   ],
 });
 
-export function listing({ versions, files, ...item }: TestItem): LibraryListing {
+export function listing({ versions, files, earlierFiles: _, ...item }: TestItem): LibraryListing {
   const [latest] = versions;
 
   const results = versions.flatMap(({ version, filesMissing, results: about }) =>
@@ -421,6 +423,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         return yield* new LibraryVersionMissing();
       }
 
+      const files = found.earlierFiles?.get(shown.version) ?? found.files;
+
       return {
         item,
         title: found.title,
@@ -436,8 +440,8 @@ export const testLibraryHub = Effect.fnUntraced(function* (
         decisions: found.decisions ?? [],
         shown: {
           version: shown.version,
-          lead: leadOf(found.kind, found.files),
-          files: found.files,
+          lead: leadOf(found.kind, files),
+          files,
           preview: false,
         },
       };
