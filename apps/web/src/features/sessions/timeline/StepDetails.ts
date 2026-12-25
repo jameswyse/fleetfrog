@@ -1,6 +1,6 @@
 import { X } from "lucide";
 
-import { AppRoute } from "#/app/routes.ts";
+import { AppRoute, type SessionOrigin } from "#/app/routes.ts";
 import { Icon } from "#/ui/Icon.ts";
 
 import { numbered } from "../eventPlace.ts";
@@ -12,8 +12,6 @@ import { ordinalOf, type TimelineRow } from "./timelineRows.ts";
 import type { Html } from "effect/ui/html";
 
 import type { SessionId } from "@fleetfrog/protocol/domain/history";
-
-import type { OpenedFrom } from "../../projects/openedFrom.ts";
 
 function recordedText<M>(
   h: Html.H<M>,
@@ -90,7 +88,7 @@ export function StepDetails<M>(
     readonly row: TimelineRow;
     readonly opened: typeof SessionId.Type;
     readonly numbering: number;
-    readonly within: OpenedFrom;
+    readonly within: SessionOrigin;
     readonly event: Omit<EventProps, "session" | "target">;
     readonly onClose: M;
   },
