@@ -3,7 +3,7 @@ use std::time::{Duration, Instant};
 pub const LONGEST_STRETCH: Duration = Duration::from_secs(30);
 
 const GIT_SHARE_OF_A_CORE: f64 = 0.05;
-const SEARCH_SHARE_OF_A_CORE: f64 = 0.005;
+const SEARCH_SHARE_OF_TIME: f64 = 0.02;
 const SHORTEST_SEARCH_PAUSE: Duration = Duration::from_secs(15);
 const LONGEST_SEARCH_PAUSE: Duration = Duration::from_secs(30 * 60);
 
@@ -13,7 +13,7 @@ pub fn pause_after_reading(cost: Duration, interval: Duration) -> Duration {
 }
 
 pub fn pause_after_search(cost: Duration) -> Duration {
-    cost.div_f64(SEARCH_SHARE_OF_A_CORE)
+    cost.div_f64(SEARCH_SHARE_OF_TIME)
         .clamp(SHORTEST_SEARCH_PAUSE, LONGEST_SEARCH_PAUSE)
 }
 

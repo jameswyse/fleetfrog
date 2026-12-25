@@ -102,20 +102,98 @@ fn names(list: &Value) -> Vec<&str> {
         .collect()
 }
 
+fn log_git_and_make_quiet_repositories_costly(world: &World) {
+    let log = world.text_path("git.log");
+
+    world.program(
+        "git",
+        &format!(
+            r#"#!/bin/sh
+echo "$(basename "$(pwd)") $*" >> "{log}"
+case "$(pwd) $*" in *quiet*status*) i=0; while [ $i -lt 300000 ]; do i=$((i + 1)); done ;; esac
+PATH="${{PATH#*:}}" exec git "$@"
+"#
+        ),
+    );
+}
+
+fn count_git(world: &World, folder: &str, command: &str) -> usize {
+    std::fs::read_to_string(world.path("git.log"))
+        .unwrap()
+        .lines()
+        .filter(|line| line.starts_with(&format!("{folder} ")) && line.contains(command))
+        .count()
+}
+
+#[tokio::test]
+async fn keeps_checking_a_repository_in_use_while_quiet_ones_cost_too_much() {
+    let mut world = World::new().await;
+    log_git_and_make_quiet_repositories_costly(&world);
+    world.repository("Projects/orchard", None);
+    world.repository("Projects/quiet", None);
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+
+    let orchard = world.text_path("Projects/orchard");
+    let untracked = |state: &support::State, file: &str| {
+        latest_status(state, &orchard)
+            .is_some_and(|git| git["untracked"].to_string().contains(file))
+    };
+
+    world
+        .until("the first scan arrives", |state| {
+            latest_status(state, &orchard).is_some()
+        })
+        .await;
+    world.write("Projects/orchard/first.txt", "1", 0);
+    world
+        .until("the first file arrives", |state| {
+            untracked(state, "first.txt")
+        })
+        .await;
+
+    let costly = count_git(&world, "quiet", " status ");
+
+    for file in ["second.txt", "third.txt"] {
+        world.write(&format!("Projects/orchard/{file}"), "1", 0);
+        world
+            .until("the next file arrives", |state| untracked(state, file))
+            .await;
+    }
+
+    assert_eq!(count_git(&world, "quiet", " status "), costly);
+    world.stop().await;
+}
+
 #[tokio::test]
 async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
     let mut world = World::new().await;
+    log_git_and_make_quiet_repositories_costly(&world);
     world.repository("Projects/orchard", None);
     world.state().configuration["schedule"]["statusSeconds"] = json!(1);
     world.start();
 
     let orchard = world.text_path("Projects/orchard");
+    let counts = || ["status", "for-each-ref"].map(|command| count_git(&world, "orchard", command));
 
     world
         .until("the repository has been quiet for a while", |state| {
             state.reports.len() >= 7
         })
         .await;
+
+    let [status, refs] = counts();
+
+    world
+        .until("the repository is checked twice more", |state| {
+            state.reports.len() >= 9
+        })
+        .await;
+
+    let [status_later, refs_later] = counts();
+
+    assert!(status_later > status);
+    assert_eq!(refs_later, refs);
     world.git("Projects/orchard", &["branch", "harvest"]);
     world
         .until("the new branch arrives", |state| {

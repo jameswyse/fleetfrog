@@ -22,7 +22,9 @@ use crate::protocol::{
     AgentRequest, Checkout, CheckoutStatus, FolderStatus, Placement, ReportedRoot,
     RepositoryIdentity, ScanReport,
 };
-use crate::scan_pace::{Finished, child_processor_time, pause_after_reading, pause_after_search};
+use crate::scan_pace::{
+    Finished, LONGEST_STRETCH, child_processor_time, pause_after_reading, pause_after_search,
+};
 use crate::store;
 use crate::time::Utc;
 
@@ -177,11 +179,15 @@ impl Scanner {
     ) -> Checkout {
         let git = git::read_worktree_status(location, repository).await;
         // Archived checkouts don't need GitHub's view, which costs a request per repository.
-        let github = match (&self.github, &git) {
-            (Some(reader), Ok(status)) if location.placement == Placement::Repositories => {
+        let github = match (&self.github, &git, repository.get()) {
+            (Some(reader), Ok(status), Some(refs))
+                if location.placement == Placement::Repositories =>
+            {
                 let branches = github::local_branch_names(status);
 
-                reader.read(location, &branches, github_maximum_age).await
+                reader
+                    .read(location, &branches, refs, github_maximum_age)
+                    .await
             }
             _ => None,
         };
@@ -549,47 +555,54 @@ impl Scanner {
         let Some(_pass) = self.begin(PassKind::Status).await else {
             return Ok(interval);
         };
-        let before = child_processor_time();
-        let arrived: HashSet<String> = self
-            .find_arrived_repositories()
-            .await
-            .into_iter()
-            .map(|location| location.path)
-            .collect();
-        let (everything, targets, removed_paths) = {
+        let arrived: HashSet<String> = if interval <= LONGEST_STRETCH {
+            self.find_arrived_repositories()
+                .await
+                .into_iter()
+                .map(|location| location.path)
+                .collect()
+        } else {
+            HashSet::new()
+        };
+        let (recent, quiet, removed_paths) = {
             let state = self.state.lock().unwrap();
-            let everything = state.read_everything.is_none_or(|finished| {
-                finished.has_rested(|cost| pause_after_reading(cost, interval))
-            });
             let (present, removed): (Vec<&CheckoutLocation>, Vec<&CheckoutLocation>) = state
                 .locations
                 .iter()
                 .partition(|location| std::path::Path::new(&location.path).exists());
-            let targets: Vec<CheckoutLocation> = present
+            let (quiet, recent): (Vec<CheckoutLocation>, Vec<CheckoutLocation>) = present
                 .into_iter()
                 .filter(|location| location.placement == Placement::Repositories)
-                .filter(|location| {
-                    everything || arrived.contains(&location.path) || !state.is_quiet(location)
-                })
                 .cloned()
-                .collect();
+                .partition(|location| {
+                    state.is_quiet(location) && !arrived.contains(&location.path)
+                });
             let removed_paths: Vec<String> = removed
                 .into_iter()
                 .map(|location| location.path.clone())
                 .collect();
 
-            (everything, targets, removed_paths)
+            (recent, quiet, removed_paths)
         };
-        let checkouts = self
-            .read_all(&targets, github_maximum_age, Refs::ReuseUnchanged)
+        let before = child_processor_time();
+        let cost = || child_processor_time().saturating_sub(before);
+        let mut checkouts = self
+            .read_all(&recent, github_maximum_age, Refs::ReuseUnchanged)
             .await;
-        let cost = child_processor_time().saturating_sub(before);
-        let pause = pause_after_reading(cost, interval);
+        let pause = pause_after_reading(cost(), interval);
+        let quiet_ones_are_due = self
+            .state
+            .lock()
+            .unwrap()
+            .read_everything
+            .is_none_or(|finished| finished.has_rested(|cost| pause_after_reading(cost, interval)));
 
-        if everything {
-            let finished = Finished::now(cost);
-
-            self.state.lock().unwrap().read_everything = Some(finished);
+        if quiet_ones_are_due {
+            checkouts.extend(
+                self.read_all(&quiet, github_maximum_age, Refs::ReuseUnchanged)
+                    .await,
+            );
+            self.state.lock().unwrap().read_everything = Some(Finished::now(cost()));
             self.report_status(self.changed_since_sent(checkouts), removed_paths)
                 .await?;
         } else {

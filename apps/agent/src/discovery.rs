@@ -100,7 +100,8 @@ pub fn find_unknown_checkouts(
             .into_iter()
             .skip(1)
             .filter_map(|directory| git::linked_git_file(Path::new(&directory)).ok())
-            .filter_map(|link| Some(link.parent()?.to_str()?.to_string()))
+            .filter_map(|link| std::fs::canonicalize(link.parent()?).ok())
+            .filter_map(|directory| directory.into_os_string().into_string().ok())
     });
 
     folders
@@ -110,7 +111,9 @@ pub fn find_unknown_checkouts(
         .chain(linked)
         .filter(|directory| !known_paths.contains(directory.as_str()))
         .filter_map(|directory| {
-            let git_changed_at = std::fs::metadata(paths::join(&directory, ".git"))
+            let git_directory = git::git_file_target(&directory)
+                .unwrap_or_else(|| Path::new(&directory).join(".git"));
+            let git_changed_at = std::fs::metadata(git_directory)
                 .and_then(|found| found.modified())
                 .ok()?;
 

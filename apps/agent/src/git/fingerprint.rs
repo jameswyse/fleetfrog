@@ -24,7 +24,13 @@ pub fn fingerprint_repository(common_directory: &str) -> Option<Fingerprint> {
     let common = Path::new(common_directory);
     let mut reading = Reading::default();
 
-    for name in ["config", "packed-refs", "shallow", "reftable/tables.list"] {
+    for name in [
+        "config",
+        "config.worktree",
+        "packed-refs",
+        "shallow",
+        "reftable/tables.list",
+    ] {
         reading.add_file(&common.join(name)).ok()?;
     }
 
@@ -149,11 +155,11 @@ mod tests {
         let home = Sandbox::new();
         let main = home.path("main");
         let linked = home.path("linked");
-        let format = format!("--ref-format={format}");
+        let format = format!("init.defaultRefFormat={format}");
 
         git(
             &home.path(""),
-            &["init", "-q", "-b", "main", &format, &main],
+            &["-c", &format, "init", "-q", "-b", "main", &main],
         )
         .await;
         git(&main, &["config", "user.name", "Fixture"]).await;
@@ -162,7 +168,7 @@ mod tests {
         let common = home.path("main/.git");
         let read = || fingerprint_repository(&common).unwrap().digest;
         let mut before = read();
-        let changes: [(&str, &[&str]); 18] = [
+        let changes: [(&str, &[&str]); 20] = [
             (&main, &["commit", "--allow-empty", "-m", "one"]),
             (&main, &["commit", "--allow-empty", "-m", "two"]),
             (&main, &["branch", "group/topic", "HEAD~1"]),
@@ -180,6 +186,16 @@ mod tests {
             ),
             (&main, &["config", "branch.main.remote", "origin"]),
             (&main, &["config", "branch.main.merge", "refs/heads/main"]),
+            (&main, &["config", "extensions.worktreeConfig", "true"]),
+            (
+                &main,
+                &[
+                    "config",
+                    "--worktree",
+                    "branch.main.merge",
+                    "refs/heads/next",
+                ],
+            ),
             (&main, &["pack-refs", "--all"]),
             (&main, &["update-ref", "-d", "refs/remotes/origin/next"]),
             (&main, &["worktree", "add", &linked, "topic"]),

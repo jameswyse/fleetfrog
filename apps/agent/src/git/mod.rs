@@ -453,6 +453,19 @@ pub struct RepositoryRefs {
     refs: ParsedRefs,
 }
 
+impl RepositoryRefs {
+    pub fn remote_commit(&self, branch: &str) -> Option<String> {
+        let name = format!("refs/remotes/origin/{branch}");
+
+        self.refs
+            .remote_refs
+            .iter()
+            .filter_map(|remote| remote.split_once(' '))
+            .find(|(remote, _)| *remote == name)
+            .map(|(_, sha)| sha.to_string())
+    }
+}
+
 async fn read_repository_refs(
     location: &CheckoutLocation,
 ) -> Result<RepositoryRefs, CommandFailed> {
