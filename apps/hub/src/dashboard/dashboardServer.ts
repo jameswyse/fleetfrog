@@ -17,6 +17,7 @@ import { HubConfig } from "../hubConfig.ts";
 import { MachineImageRoute } from "../machines/machineImageRoute.ts";
 import { dashboardFiles } from "./dashboardFiles.ts";
 import { DashboardSocket } from "./dashboardSocket.ts";
+import { ServiceWorkerRoute } from "./serviceWorker.ts";
 
 const maximumBodyBytes = ByteSize.kibibytes(64);
 const longestUpload = Duration.toMillis(Duration.days(1));
@@ -38,6 +39,7 @@ export const DashboardServer = Layer.unwrap(
       AuthRoutes,
       HealthRoute,
       MachineImageRoute,
+      ServiceWorkerRoute,
       ClientServer,
       CompressedResponses,
       securityHeaders({ scriptHashes }),
