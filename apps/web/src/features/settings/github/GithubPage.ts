@@ -2,9 +2,11 @@ import { Effect, Schema } from "effect";
 import { AsyncResult } from "effect/reactivity";
 import { Command, Component, Query, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
+import { ToastProvider } from "effect/ui/kit";
 
 import { currentFleet, fleetQuery } from "#/rpc/fleetQuery.ts";
 import { Hub, watchResult } from "#/rpc/Hub.ts";
+import { notice } from "#/ui/notice.ts";
 import { save, SaveState } from "#/ui/SaveState.ts";
 import { SettingsSection } from "#/ui/SettingsSection.ts";
 import { SidebarPage } from "#/ui/SidebarLayout.ts";
@@ -47,6 +49,7 @@ const DisconnectOwner = disconnectDialog({
   disconnect: (client, owner) => client.DisconnectGithub({ owner: GithubOwner.make(owner) }),
 });
 
+const ignoredChange = notice("ignored-github-owners");
 const heading = Html.ref("GithubHeading", "h1");
 
 const Message = UiSchema.TaggedEnum({
@@ -73,12 +76,13 @@ const OwnerDialog = Schema.TaggedUnion({
 export const GithubPage = Html.component({
   name: "GithubPage",
   props: Schema.Struct({}),
-  model: Schema.Struct({ dialog: Schema.NullOr(OwnerDialog), change: SaveState }),
+  model: Schema.Struct({ dialog: Schema.NullOr(OwnerDialog), saving: Schema.Boolean }),
   message: Message,
+  reads: { toasts: { provider: ToastProvider, optional: true } },
   queries: { fleet: fleetQuery, github: { query: LiveGithub, args: () => ({}) } },
 })
   .make({
-    init: () => ({ dialog: null, change: SaveState.Idle() }),
+    init: () => ({ dialog: null, saving: false }),
     update: {
       RequestedToken: ($, { owner }) => $.evolve({ dialog: { _tag: "Token", owner } }),
       RequestedDisconnect: ($, { owner }) => $.evolve({ dialog: { _tag: "Disconnect", owner } }),
@@ -89,21 +93,23 @@ export const GithubPage = Html.component({
           disconnected ? focusHeading : focusButton(disconnectButton.at(owner)),
         ),
       PressedIgnore: ($, change) =>
-        $.model.change._tag === "Saving"
+        $.model.saving
           ? $.model
-          : $.evolve({ change: SaveState.Saving() }).run(
-              ChangeIgnoredOwners.make(change).pipe(
-                Command.map((state) => Message.FinishedIgnoring({ state })),
+          : $.evolve({ saving: true })
+              .send(ToastProvider, ignoredChange.cleared)
+              .run(
+                ChangeIgnoredOwners.make(change).pipe(
+                  Command.map((state) => Message.FinishedIgnoring({ state })),
+                ),
               ),
-            ),
       FinishedIgnoring: ($, { state }) =>
         state._tag === "Failed"
-          ? $.evolve({ change: state })
-          : $.evolve({ change: state }).run(focusHeading),
+          ? $.evolve({ saving: false }).send(ToastProvider, ignoredChange.failed(state.message))
+          : $.evolve({ saving: false }).run(focusHeading),
       FoundNoButton: ($) => $.run(focusHeading),
       Connected: ($) => $.run(focusHeading),
     },
-    view: (h, { dialog, change }) => {
+    view: (h, { dialog, saving }) => {
       const github = h.queries.github;
       const read = AsyncResult.isSuccess(github) ? github.value : null;
       const status = read?._tag === "Ready" ? read.value : null;
@@ -126,7 +132,7 @@ export const GithubPage = Html.component({
             GithubOwners(h, {
               status,
               repositories: currentFleet(h.queries.fleet)?.repositories ?? null,
-              change,
+              saving,
               onChangeIgnored: (ignored) => Message.PressedIgnore(ignored),
               onToken: (owner) => Message.RequestedToken({ owner }),
               onDisconnect: (owner) => Message.RequestedDisconnect({ owner }),

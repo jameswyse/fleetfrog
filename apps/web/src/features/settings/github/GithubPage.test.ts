@@ -5,6 +5,7 @@ import { assert, test } from "ubqtest";
 
 import { Hub, LiveFleet } from "#/rpc/Hub.ts";
 import { testDashboard } from "#/rpc/testDashboard.ts";
+import { playWithToasts } from "#/ui/testToasts.ts";
 import { Forbidden } from "@fleetfrog/protocol/dashboard/rpcs";
 import { buildFleet } from "@fleetfrog/protocol/domain/buildFleet";
 import { GithubOwner } from "@fleetfrog/protocol/domain/github";
@@ -67,7 +68,7 @@ test(
     Effect.gen(function* () {
       const { requests, hub, write } = yield* testDashboard;
 
-      const play = yield* HtmlPlay.make(GithubPage, {}).pipe(
+      const play = yield* playWithToasts((h) => GithubPage(h, { props: {} })).pipe(
         Effect.provide([Layer.mock(Hub, hub), LiveFleet.toLayer(() => Stream.never)]),
       );
 
@@ -103,8 +104,10 @@ test(
         requestId: restoring.id,
         exit: Exit.fail(new Forbidden()),
       });
-      yield* play.expect(restore).toExist();
-      assert.match(play.root.text(), /Not saved/);
+      const failure = Locator.and(Locator.tag("p"), Locator.text("Not saved"));
+      yield* play.expect(failure).toExist();
+      yield* play.click(restore);
+      yield* play.expect(failure).toHaveCount(0);
     }).pipe(Effect.provide(TestHost.layer())),
   ),
 );

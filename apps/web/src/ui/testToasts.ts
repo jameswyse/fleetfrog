@@ -11,7 +11,9 @@ export const besideToasts = <M, R>(h: Html.H<M>, content: View.Content<M, R>) =>
       h.div.children(
         content,
         viewport(h.div).children(
-          toasts.map((toast) => title({ element: h.p.key(toast.id), toast }).children(toast.title)),
+          toasts
+            .filter(({ transitionStatus }) => transitionStatus !== "ending")
+            .map((toast) => title({ element: h.p.key(toast.id), toast }).children(toast.title)),
         ),
       ),
   });

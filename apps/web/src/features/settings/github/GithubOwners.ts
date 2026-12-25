@@ -10,7 +10,6 @@ import { githubSummary } from "../../repositories/githubSummary.ts";
 import { ShortList } from "../../repositories/panel/ShortList.ts";
 import { FailureNotice } from "../connections/FailureNotice.ts";
 
-import type { SaveState } from "#/ui/SaveState.ts";
 import type { Repository } from "@fleetfrog/protocol/domain/fleet";
 import type {
   GithubOwner,
@@ -151,7 +150,7 @@ export function GithubOwners<M>(
   {
     status: { owners, checkedAt, failure, ignored },
     repositories,
-    change,
+    saving,
     onToken,
     onDisconnect,
     onChangeIgnored,
@@ -159,13 +158,11 @@ export function GithubOwners<M>(
     readonly status: GithubStatus;
     readonly repositories: ReadonlyArray<Repository> | null;
     readonly onToken: (owner: GithubOwner) => M;
-    readonly change: SaveState;
+    readonly saving: boolean;
     readonly onDisconnect: (owner: GithubOwner) => M;
     readonly onChangeIgnored: (change: IgnoredGithubOwnerChange) => M;
   },
 ) {
-  const saving = change._tag === "Saving";
-
   return SettingsSection(h, {
     title: "Repository owners",
     status: h.p
@@ -179,7 +176,6 @@ export function GithubOwners<M>(
       ),
     children: [
       FailureNotice(h, failure),
-      FailureNotice(h, change._tag === "Failed" ? change.message : null),
       h.ul.class("divide-y divide-line").children(
         owners.map((status) =>
           ownerRow(h, status, saving, {
