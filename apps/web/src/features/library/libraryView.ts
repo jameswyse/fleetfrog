@@ -67,12 +67,18 @@ const hasItems = <Item>(
   items: ReadonlyArray<Item> | undefined,
 ): items is readonly [Item, ...Item[]] => items !== undefined && items.length > 0;
 
+export function chosenKinds(type: LibraryType | undefined): LibraryFilter["kinds"] {
+  const wanted = type && kindsOf(type);
+
+  return hasItems(wanted) ? wanted : undefined;
+}
+
 export function libraryFilter(search: LibrarySearch, day: Day): LibraryFilter {
   const { type, projects, folders, machines, archived } = search;
-  const wanted = type === undefined ? undefined : kindsOf(type);
+  const wanted = chosenKinds(type);
 
   return {
-    ...(hasItems(wanted) && { kinds: wanted }),
+    ...(wanted && { kinds: wanted }),
     ...(hasItems(projects) && { projects }),
     ...(hasItems(folders) && { folders }),
     ...(hasItems(machines) && { machines }),
@@ -100,16 +106,12 @@ export const onlyProject = (
 
 const isMaker = Schema.is(Schema.NullOr(MachineId));
 
-export const isOfType =
-  ({ type }: LibrarySearch) =>
-  ({ kind }: { readonly kind: LibraryKind }) =>
-    type === undefined || kinds[kind].type === type;
-
 function narrowed(
   all: ReadonlyArray<Row> | null,
   search: LibrarySearch,
   within: typeof ProjectId.Type | null,
 ) {
+  const { type } = search;
   const projects: ReadonlyArray<string | null> = search.projects ?? [];
   const folders = search.folders ?? [];
   const machines: ReadonlyArray<string | null> = search.machines ?? [];
@@ -123,7 +125,7 @@ function narrowed(
       .map((row) => ({ ...row, folder: asChosen(row.folder) })) ?? null;
 
   const passes = {
-    type: isOfType(search),
+    type: ({ kind }: Row) => type === undefined || kinds[kind].type === type,
     projects: ({ project }: Row) => projects.length === 0 || projects.includes(project),
     folders: ({ folder }: Row) => folders.length === 0 || folders.includes(folder),
     machines: ({ machine }: Row) => machines.length === 0 || machines.includes(machine),

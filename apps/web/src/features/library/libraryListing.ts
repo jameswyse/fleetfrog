@@ -1,9 +1,10 @@
+import { Equal } from "effect";
 import { AsyncResult } from "effect/reactivity";
 
 import { chosenDays } from "../sessions/sessionDates.ts";
 import { inProject, noText } from "../sessions/sessionList.ts";
 import { typedText } from "./libraryQueries.ts";
-import { isOfType, libraryFilter, onlyProject } from "./libraryView.ts";
+import { chosenKinds, libraryFilter, onlyProject } from "./libraryView.ts";
 
 import type { AppRoute } from "#/app/routes.ts";
 import type { ProjectId } from "@fleetfrog/protocol/domain/history";
@@ -35,19 +36,25 @@ export const settled = (
   typed: AsyncResult.AsyncResult<typeof SearchText.Type, unknown>,
 ) => ({ ...listing, text: AsyncResult.isSuccess(typed) ? typed.value : noText });
 
-export function itemsOfType<
-  List extends { readonly items: ReadonlyArray<LibraryListing> },
-  Failure,
->(result: AsyncResult.AsyncResult<List, Failure>, search: LibrarySearch) {
-  if (!AsyncResult.isSuccess(result) || result.value.items.length === 0) {
-    return result;
+interface LoadedItems {
+  readonly items: ReadonlyArray<LibraryListing>;
+  readonly pages: ReadonlyArray<Pick<LibraryFilter, "kinds">>;
+}
+
+export function itemsToShow(
+  { items, pages }: LoadedItems,
+  { type }: LibrarySearch,
+  expected: number,
+): ReadonlyArray<LibraryListing> | null {
+  const wanted = chosenKinds(type);
+
+  if (Equal.equals(pages[0]?.kinds, wanted)) {
+    return items;
   }
 
-  const items = result.value.items.filter(isOfType(search));
+  const matching = wanted ? items.filter(({ kind }) => wanted.includes(kind)) : items;
 
-  return items.length === 0
-    ? AsyncResult.initial<List, Failure>(true)
-    : AsyncResult.map(result, (list) => ({ ...list, items }));
+  return matching.length < expected ? null : matching.slice(0, expected);
 }
 
 const arrangement = ({ sort, sections }: LibraryView) => ({

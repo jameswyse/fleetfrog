@@ -18,7 +18,7 @@ import { failureOf } from "../../sessions/sessionFailure.ts";
 import { loadedPlaces, noPlaces, noText } from "../../sessions/sessionList.ts";
 import { Today } from "../../sessions/sessionQueries.ts";
 import { describeFailure } from "../libraryFailure.ts";
-import { itemsOfType, listArgs, withinProject } from "../libraryListing.ts";
+import { itemsToShow, listArgs, withinProject } from "../libraryListing.ts";
 import { ListItems, ReadStatus, refreshLibrary } from "../libraryQueries.ts";
 import { itemSections, waitingItems } from "./itemSections.ts";
 import { expectedSections, hasNamedFolder, sectionItems } from "./libraryGroups.ts";
@@ -62,16 +62,12 @@ export const LibraryGroup = Html.component({
   },
   view: (h) => {
     const { overview, project, count, folders } = h.props;
-
-    const items = itemsOfType(
-      keepLoadedPages(h.queries.items, ({ next }) => next !== null),
-      overview.search,
-    );
-
+    const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
     const list = AsyncResult.isSuccess(items) ? items.value : null;
+    const shown = list && itemsToShow(list, overview.search, Math.min(count, firstItems));
     const day = loadedValue(h.queries.day);
     const view = loadedValue(h.queries.preferences)?.library ?? defaultLibraryView;
-    const failure = failureOf(items);
+    const failure = failureOf(shown === null ? h.queries.items : items);
     const archived = list?.pages[0]?.archived || null;
     const grid = view.layout === "grid";
     const heading = { id: `library-section-${project ?? "none"}`, heading: "h3" } as const;
@@ -93,7 +89,7 @@ export const LibraryGroup = Html.component({
       );
     }
 
-    if (list === null || day === null) {
+    if (list === null || shown === null || day === null) {
       return body.children(
         waitingItems(h, expectedSections({ folders, items: count }, view, firstItems), {
           ...heading,
@@ -102,21 +98,17 @@ export const LibraryGroup = Html.component({
       );
     }
 
-    const next = Math.min(count - list.items.length, itemsPerPage);
+    const next = Math.min(count - shown.length, itemsPerPage);
 
     return body.children(
-      itemSections(
-        h,
-        sectionItems(list.items, { view, day, hasFolders: hasNamedFolder(folders) }),
-        {
-          ...heading,
-          places: loadedPlaces(h.queries.projects) ?? noPlaces,
-          view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
-          available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
-          project: null,
-          typed: "",
-        },
-      ),
+      itemSections(h, sectionItems(shown, { view, day, hasFolders: hasNamedFolder(folders) }), {
+        ...heading,
+        places: loadedPlaces(h.queries.projects) ?? noPlaces,
+        view: { ...view, hiddenColumns: [...view.hiddenColumns, "project"] },
+        available: (loadedValue(h.queries.status)?.unavailable ?? null) === null,
+        project: null,
+        typed: "",
+      }),
       showMore(h, {
         more: list.more,
         label: next > 0 ? `Show ${next.toLocaleString()} more` : "Show more",

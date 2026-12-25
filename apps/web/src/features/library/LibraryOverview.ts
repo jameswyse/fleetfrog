@@ -23,7 +23,7 @@ import {
   LibraryView,
   type LibraryColumn,
 } from "@fleetfrog/protocol/domain/preferences";
-import { LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
+import { itemsPerPage, LibraryTarget, longestTitle } from "@fleetfrog/protocol/library/libraryItem";
 
 import { emptyPanel, facetChips, searchingStatus, showMore } from "../overview/overviewFeedback.ts";
 import { menuChoice, menuRow, sortControl, toggled, ViewMenu } from "../overview/overviewMenus.ts";
@@ -39,10 +39,11 @@ import { SearchText, Today, TypedText } from "../sessions/sessionQueries.ts";
 import { projectOf } from "../sessions/sessionsView.ts";
 import { AddItem, Saving } from "./adding/AddItem.ts";
 import { groupBand } from "./groups/groupBand.ts";
-import { itemSections } from "./groups/itemSections.ts";
+import { itemSections, waitingItems } from "./groups/itemSections.ts";
 import { LibraryGroup } from "./groups/LibraryGroup.ts";
 import {
   countItems,
+  expectedSections,
   foldOlder,
   groupKey,
   projectGroups,
@@ -55,7 +56,7 @@ import { libraryFilterMenu } from "./libraryFilterMenu.ts";
 import {
   countArgs,
   isGrouped,
-  itemsOfType,
+  itemsToShow,
   listArgs,
   newestFirst,
   settled,
@@ -296,12 +297,7 @@ export const LibraryOverview = Html.component({
       const { overview, text, project } = h.props;
       const { search } = overview;
       const { preferences, projects, status: checked } = h.queries;
-
-      const items = itemsOfType(
-        keepLoadedPages(h.queries.items, ({ next }) => next !== null),
-        search,
-      );
-
+      const items = keepLoadedPages(h.queries.items, ({ next }) => next !== null);
       const places = loadedPlaces(projects) ?? noPlaces;
       const view = loadedValue(preferences)?.library ?? defaultLibraryView;
       const heading = project === null ? "h2" : "h3";
@@ -347,15 +343,21 @@ export const LibraryOverview = Html.component({
       const facets = activeFacets(search, places);
       const narrowed = typed !== "" || facets.length > 0;
       const list = AsyncResult.isSuccess(items) ? items.value : null;
+
+      const shownItems =
+        list === null || counted.found === null
+          ? (list?.items ?? null)
+          : itemsToShow(list, search, Math.min(counted.found, itemsPerPage));
+
       const loaded = grouped ? counts !== null && loadedValue(preferences) !== null : list !== null;
-      const empty = loaded && (grouped ? counted.groups.length === 0 : list?.items.length === 0);
+      const empty = loaded && (grouped ? counted.groups.length === 0 : shownItems?.length === 0);
 
       const archived =
         (grouped
           ? countItems(foundRows(loadedValue(h.queries.archived), search, project))
           : list?.pages[0]?.archived) || null;
 
-      const more = list?.more ?? { _tag: "End" as const };
+      const more = (shownItems && list?.more) ?? { _tag: "End" as const };
       const searching = typed !== "" && (h.queries.typed.waiting || items.waiting);
       const within = search.type === undefined ? "" : ` in ${typeNames[search.type]}`;
 
@@ -377,24 +379,43 @@ export const LibraryOverview = Html.component({
         .class(addButtonClass)
         .on("click", Message.OpenedAdd());
 
+      const frame = {
+        id: "library-section",
+        heading: project === null ? "h3" : "h4",
+      } as const;
+
+      const waitingFor = {
+        folders: counted.groups.flatMap(({ folders }) => folders),
+        items: counted.found ?? 0,
+      };
+
       const listed =
         list !== null &&
         day !== null &&
-        itemSections(
-          h,
-          typed === ""
-            ? sectionItems(list.items, { view, day, hasFolders: counted.hasFolders })
-            : [{ key: "items", title: null, items: list.items }],
-          {
-            id: "library-section",
-            heading: project === null ? "h3" : "h4",
-            places,
-            view: shownView,
-            available,
-            project,
-            typed,
-          },
-        );
+        (shownItems === null
+          ? waitingItems(
+              h,
+              expectedSections(
+                waitingFor,
+                typed === "" ? view : { ...view, sections: "none" },
+                itemsPerPage,
+              ),
+              { ...frame, view },
+            )
+          : itemSections(
+              h,
+              typed === ""
+                ? sectionItems(shownItems, { view, day, hasFolders: counted.hasFolders })
+                : [{ key: "items", title: null, items: shownItems }],
+              {
+                ...frame,
+                places,
+                view: shownView,
+                available,
+                project,
+                typed,
+              },
+            ));
 
       const opened = loadedValue(preferences)?.openLibraryProjects ?? [];
 
@@ -458,7 +479,7 @@ export const LibraryOverview = Html.component({
         grouped && loaded && day !== null && groupList(day),
         !grouped &&
           list !== null &&
-          list.items.length > 0 &&
+          !empty &&
           (view.layout === "grid"
             ? h.div
                 .key("grid")

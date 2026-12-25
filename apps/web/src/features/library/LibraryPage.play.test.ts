@@ -25,6 +25,8 @@ import { openPage } from "./testLibraryPage.ts";
 
 import type { Preferences } from "@fleetfrog/protocol/domain/preferences";
 
+import type { LibrarySearch } from "./libraryView.ts";
+
 const savedPage = (scripts: PageScripts) => () =>
   SavedPage.cases.Page.make({ address: "/library-pages/index.html", scripts });
 
@@ -121,36 +123,66 @@ test(
   ),
 );
 
-test(
-  "choosing a type hides loaded items of other types before the answer arrives",
-  testEffect(() =>
-    Effect.gen(function* () {
-      const photo = savedItem(5, {
-        title: "Pump photo",
-        kind: "image",
-        files: [savedFile("pump.png")],
-      });
+const typedItems = (kind: "document" | "image", from: number, count: number) =>
+  Array.from({ length: count }, (_, index) =>
+    savedItem(from + index, {
+      title: `${kind} ${from + index}`,
+      kind,
+      files: [savedFile(kind === "image" ? "pump.png" : "report.md")],
+      project: orchard,
+    }),
+  );
 
-      const filed = savedItem(6, {
-        title: "Tank photo",
-        kind: "image",
-        files: [savedFile("tank.png")],
-        project: orchard,
-      });
+const whileLoading = [
+  {
+    where: "a project's group",
+    search: {},
+    documents: { documents: 0, images: 0, waiting: 3 },
+    images: { documents: 0, images: 0, waiting: 12 },
+    all: { documents: 0, images: 12, waiting: 0 },
+  },
+  {
+    where: "one project's list",
+    search: { projects: [ProjectId.make(orchard)] },
+    documents: { documents: 3, images: 0, waiting: 0 },
+    images: { documents: 0, images: 0, waiting: 14 },
+    all: { documents: 0, images: 0, waiting: 17 },
+  },
+];
 
-      const { play, hub, visit } = yield* openPage(AppRoute.Library(), {
-        items: [...orchardItems, photo, filed],
-      });
+for (const { where, search, ...expected } of whileLoading) {
+  test(
+    `choosing a type in ${where} keeps room for its items until they arrive`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, hub, visit } = yield* openPage(AppRoute.Library({ search }), {
+          items: [...typedItems("image", 1, 14), ...typedItems("document", 20, 3)],
+        });
 
-      yield* play.expect(link("Pump report")).toExist();
-      yield* hub.answering.close;
-      yield* visit(AppRoute.Library.href({ search: { type: "images" } }));
-      assert.equal(play.root.all(link(/^Pump report/u)).length, 0);
-      yield* play.expect(link("Pump photo")).toExist();
-      yield* play.expect(link("Tank photo")).toExist();
-    }).pipe(Effect.provide(TestHost.layer())),
-  ),
-);
+        const choose = Effect.fnUntraced(function* (chosen: LibrarySearch) {
+          yield* hub.answering.close;
+          yield* visit(AppRoute.Library.href({ search: chosen }));
+
+          const seen = {
+            documents: play.root.all(link(/^document /u)).length,
+            images: play.root.all(link(/^image /u)).length,
+            waiting: play.root.all(Locator.tag("li")).filter((row) => Locator.textOf(row) === "")
+              .length,
+          };
+
+          yield* hub.answering.open;
+          yield* TestHost.settle;
+
+          return seen;
+        });
+
+        assert.deepEqual(yield* choose({ ...search, type: "documents" }), expected.documents);
+        assert.deepEqual(yield* choose({ ...search, type: "images" }), expected.images);
+        assert.deepEqual(yield* choose(search), expected.all);
+      }).pipe(Effect.provide(TestHost.layer())),
+    ),
+  );
+}
 
 test(
   "a document with several files says how many it has, and a website doesn't",
