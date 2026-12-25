@@ -32,6 +32,7 @@ import type {
   ConversationEntry,
   EventMoves,
   ListedSession,
+  PromptSender,
   PromptSteps,
   ReplyStep,
   SessionMatches,
@@ -186,7 +187,7 @@ const longResult = {
 const conversation: ReadonlyArray<ConversationEntry> = [
   said(0, "user", "Which pump suits the orchard?"),
   { ordinal: 1, kind: "call", name: "Read", summary: "pumps.csv", result: 2, failure: null },
-  said(3, "assistant", "The diaphragm pump."),
+  said(3, "assistant", "The **diaphragm** pump."),
   said(4, "assistant", "It lifts 40 m."),
   said(500, "user", "Order the spare valves"),
   {
@@ -233,6 +234,12 @@ function outline(session: ListedSession): SessionOutline {
     counted: true,
   };
 }
+
+const sentBySession = ({ session, title, tool }: ListedSession): PromptSender => ({
+  kind: "agent",
+  app: "T3 Code",
+  session: { session, title, tool },
+});
 
 const span = (start: number, end: number) => ({ start: start * 1000, end: end * 1000 });
 
@@ -345,6 +352,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
   const matches = yield* Ref.make<typeof SessionMatches.Type>([{ ordinal: 502, offset: 6 }]);
   const copied = yield* Ref.make(false);
   const agentMessages = yield* Ref.make<ReadonlyArray<number>>([]);
+  const sender = yield* Ref.make<typeof SessionId.Type | null>(null);
   const continued = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
   const held = new Map<string, Deferred.Deferred<void>>();
 
@@ -697,11 +705,18 @@ export const makeTestHub = Effect.fnUntraced(function* (
             text: `Agent message ${ordinal}`,
           }));
 
+          const from = yield* Ref.get(sender);
+          const sentBy = (yield* visible).find(({ session: id }) => id === from);
+
           return {
             ...recorded,
-            prompts: [...recorded.prompts, ...fromAgents].toSorted(
-              (one, other) => one.ordinal - other.ordinal,
-            ),
+            prompts: [...recorded.prompts, ...fromAgents]
+              .map((prompt) =>
+                prompt.ordinal === 500 && sentBy
+                  ? { ...prompt, fromAgent: true, sender: sentBySession(sentBy) }
+                  : prompt,
+              )
+              .toSorted((one, other) => one.ordinal - other.ordinal),
             moves: moved,
             started: (yield* visible)
               .filter(({ startedBy }) => startedBy?.session === session)
@@ -928,6 +943,7 @@ export const makeTestHub = Effect.fnUntraced(function* (
       Ref.update(continued, (latest) => new Map(latest).set(session, at)),
     renumber: Ref.set(moves, [[{ from: 100, by: 10 }]]),
     addAgentMessages: (...ordinals: ReadonlyArray<number>) => Ref.set(agentMessages, ordinals),
+    sendFrom: (session: typeof SessionId.Type) => Ref.set(sender, session),
     addEvent: Ref.update(added, (count) => count + 1),
     recordFailure: Ref.set(recordsFailure, true),
     addSubagentEvent: Ref.update(addedBySubagent, (count) => count + 1),
