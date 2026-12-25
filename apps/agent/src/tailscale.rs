@@ -42,21 +42,34 @@ async fn ask() -> Option<String> {
 
 #[derive(Default)]
 pub struct NodeReader {
-    last: Option<(String, Instant)>,
+    node: Option<String>,
+    looked_at: Option<Instant>,
 }
 
 impl NodeReader {
     pub async fn read(&mut self) -> Option<String> {
-        let is_recent = self
-            .last
-            .as_ref()
-            .is_some_and(|(_, read_at)| read_at.elapsed() < READ_INTERVAL);
+        self.read_at(Instant::now(), ask()).await
+    }
 
-        if !is_recent && let Ok(Some(node)) = tokio::time::timeout(PATIENCE, ask()).await {
-            self.last = Some((node, Instant::now()));
+    async fn read_at(
+        &mut self,
+        now: Instant,
+        answer: impl Future<Output = Option<String>>,
+    ) -> Option<String> {
+        let is_recent = self
+            .looked_at
+            .is_some_and(|looked_at| now.duration_since(looked_at) < READ_INTERVAL);
+
+        if !is_recent {
+            let found = tokio::time::timeout(PATIENCE, answer).await;
+            self.looked_at = Some(now);
+
+            if let Ok(Some(node)) = found {
+                self.node = Some(node);
+            }
         }
 
-        self.last.as_ref().map(|(node, _)| node.clone())
+        self.node.clone()
     }
 }
 
@@ -78,5 +91,31 @@ mod tests {
             parse_node(r#"{"BackendState":"NoState","Self":null}"#),
             None
         );
+    }
+
+    #[tokio::test]
+    async fn tailscale_is_asked_every_ten_minutes_whatever_it_answers() {
+        let mut reader = NodeReader::default();
+        let mut now = Instant::now();
+        let mut asked = 0;
+        let mut seen = Vec::new();
+
+        for answer in [None, Some("n1CNTRL"), None] {
+            for _ in 0..10 {
+                let node = reader
+                    .read_at(now, async {
+                        asked += 1;
+                        answer.map(String::from)
+                    })
+                    .await;
+
+                seen.push(node);
+                now += Duration::from_secs(60);
+            }
+        }
+
+        assert_eq!(asked, 3);
+        assert_eq!(seen[..10], vec![None; 10]);
+        assert_eq!(seen[10..], vec![Some("n1CNTRL".to_string()); 20]);
     }
 }
