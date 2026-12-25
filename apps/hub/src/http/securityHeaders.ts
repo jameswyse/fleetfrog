@@ -32,6 +32,7 @@ function contentSecurityPolicy(origin: Option.Option<string>, scriptHashes: Read
     "default-src 'self'",
     ["script-src 'self'", ...scriptHashes].join(" "),
     "style-src 'self'",
+    "style-src-attr 'unsafe-inline'",
     "img-src 'self' data: https: http:",
     `connect-src 'self'${sockets}`,
     `frame-src ${pages}`,
