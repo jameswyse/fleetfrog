@@ -4,9 +4,8 @@ import { UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 
 import { AppRoute } from "#/app/routes.ts";
-import { keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
+import { isOutdated, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button } from "#/ui/Button.ts";
-import { RefreshNotice } from "#/ui/RefreshNotice.ts";
 import { sectionBody, unclippedBody } from "#/ui/sectionBand.ts";
 import { ProjectId } from "@fleetfrog/protocol/domain/history";
 import { defaultLibraryView } from "@fleetfrog/protocol/domain/preferences";
@@ -137,11 +136,24 @@ export const LibraryGroup = Html.component({
               )
               .children(`${archived.toLocaleString()} archived`),
           ),
-      RefreshNotice(h, {
-        subject: "these items",
-        results: [h.queries.items],
-        onRetry: Message.Retried(),
-      }),
+      isOutdated([h.queries.items]) &&
+        h.div
+          .key("outdated")
+          .class(
+            "flex flex-wrap items-center justify-center gap-3 text-sm " +
+              (grid ? "" : "border-t border-line px-4 py-2"),
+          )
+          .children(
+            h.p
+              .attr("role", "alert")
+              .children("Couldn’t refresh these items. They may be out of date."),
+            Button(h, {
+              size: "compact",
+              disabled: h.queries.items.waiting,
+              focusableWhenDisabled: true,
+              onPress: Message.Retried(),
+            }).children("Try again"),
+          ),
     );
   },
 });
