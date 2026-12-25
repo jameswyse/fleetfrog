@@ -20,7 +20,6 @@ import { IsResultShown } from "../actions/shownResult.ts";
 const Message = UiSchema.TaggedEnum({
   ChangedRuns: { active: Schema.Array(ActionBatch) },
   StartedBatch: { batchId: BatchId },
-  StillRunning: { batchId: BatchId },
   ReadResult: { batch: ActionBatch, description: Schema.String },
   ResultNotNeeded: {},
   ChangedPage: {},
@@ -42,30 +41,31 @@ class ReadResult extends Command.Service<ReadResult>()("web/ReadBatchResult", {
         isShown(batch.id) || (runs.length > 0 && runs.every(({ run }) => isShown(run.id)));
 
       return ({ batchId }) =>
-        hub
-          .watch((client) => client.WatchBatch({ batchId }))
-          .pipe(
-            Stream.filter((result) => result._tag === "Ready" || !result.retrying),
-            Stream.runHead,
-            Effect.map((result) => {
-              if (result._tag === "None" || result.value._tag === "Failed") {
-                return Message.ResultNotNeeded();
-              }
+        hub.runs.pipe(
+          Stream.map(({ activeBatches }) => activeBatches.some(({ id }) => id === batchId)),
+          Stream.changes,
+          Stream.switchMap((listedAsRunning) =>
+            listedAsRunning ? Stream.empty : hub.watch((client) => client.WatchBatch({ batchId })),
+          ),
+          Stream.filter((result) =>
+            result._tag === "Ready" ? result.value.batch.finishedAt !== null : !result.retrying,
+          ),
+          Stream.runHead,
+          Effect.map((result) => {
+            if (result._tag === "None" || result.value._tag === "Failed") {
+              return Message.ResultNotNeeded();
+            }
 
-              const detail = result.value.value;
+            const detail = result.value.value;
 
-              if (detail.batch.finishedAt === null) {
-                return Message.StillRunning({ batchId });
-              }
-
-              return isOnPage(detail)
-                ? Message.ResultNotNeeded()
-                : Message.ReadResult({
-                    batch: detail.batch,
-                    description: describeBatchResult(detail),
-                  });
-            }),
-          );
+            return isOnPage(detail)
+              ? Message.ResultNotNeeded()
+              : Message.ReadResult({
+                  batch: detail.batch,
+                  description: describeBatchResult(detail),
+                });
+          }),
+        );
     }),
   );
 }
@@ -77,10 +77,22 @@ const startedBatches = Subscription.make(
   ),
 );
 
+function follow(
+  { followed }: { readonly followed: ReadonlyArray<BatchId> },
+  batches: ReadonlyArray<BatchId>,
+) {
+  const unfollowed = batches.filter((id) => !followed.includes(id));
+
+  return {
+    followed: [...followed, ...unfollowed],
+    started: unfollowed.map((batchId) => ReadResult.make({ batchId })),
+  };
+}
+
 export const BatchResults = Html.component({
   name: "BatchResults",
   props: Schema.Struct({ route: AppRoute, userId: Schema.NullOr(UserId) }),
-  model: Schema.Struct({ awaited: Schema.Array(BatchId) }),
+  model: Schema.Struct({ followed: Schema.Array(BatchId) }),
   message: Message,
   reads: { toasts: ToastProvider },
   queries: {
@@ -95,26 +107,26 @@ export const BatchResults = Html.component({
   },
 })
   .make({
-    init: () => ({ awaited: [] }),
+    init: () => ({ followed: [] }),
     subscriptions: () => [startedBatches],
     onPropsChange: ({ route }, previous) =>
       route === previous.route ? undefined : Message.ChangedPage(),
     update: {
       ChangedRuns: ($, { active }) => {
-        const { userId } = $.props;
-        const running = new Set(active.map(({ id }) => id));
-        const own = active.filter(({ requestedBy }) => startedBy(userId, requestedBy));
-        const ended = $.model.awaited.filter((id) => !running.has(id));
+        const own = active.filter(({ requestedBy }) => startedBy($.props.userId, requestedBy));
 
-        return $.set({ awaited: own.map(({ id }) => id) }).run(
-          ...ended.map((batchId) => ReadResult.make({ batchId })),
+        const { followed, started } = follow(
+          $.model,
+          own.map(({ id }) => id),
         );
+
+        return $.set({ followed }).run(...started);
       },
-      StartedBatch: ($, { batchId }) => $.run(ReadResult.make({ batchId })),
-      StillRunning: ($, { batchId }) =>
-        $.model.awaited.includes(batchId)
-          ? $.model
-          : $.set({ awaited: [...$.model.awaited, batchId] }),
+      StartedBatch: ($, { batchId }) => {
+        const { followed, started } = follow($.model, [batchId]);
+
+        return $.set({ followed }).run(...started);
+      },
       ReadResult: ($, { batch, description }) => {
         const { Failed, Interrupted, Succeeded, Cancelled } = batch.counts;
         const problem = Failed + Interrupted > 0 || Succeeded + Cancelled === 0;

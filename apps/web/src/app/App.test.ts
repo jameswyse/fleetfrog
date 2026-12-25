@@ -1,4 +1,4 @@
-import { Context, Effect, Exit, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { Context, Effect, Exit, Fiber, Layer, Queue, Stream, SubscriptionRef } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { TestClock } from "effect/testing";
 import { Router } from "effect/ui";
@@ -45,6 +45,8 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 import { App } from "./App.ts";
 import { AppRoute, routing } from "./routes.ts";
 
+import type { RpcMessage } from "effect/rpc";
+
 const open = { preferences: defaultPreferences, repositoryLayout: unsavedRepositoryLayout };
 
 function signedIn(role: Role): SessionState {
@@ -88,7 +90,11 @@ const dashboard = Effect.fnUntraced(function* (
     }),
     Layer.mock(PreferencesService, {}),
     Layer.mock(RepositoryLayoutService, {}),
-    Layer.mock(Hub, { ...hub, fleet: SubscriptionRef.changes(hubState) }),
+    Layer.mock(Hub, {
+      ...hub,
+      fleet: SubscriptionRef.changes(hubState),
+      runs: SubscriptionRef.changes(runs),
+    }),
     CurrentSession.toLayer(() => SubscriptionRef.changes(session)),
     CurrentPreferences.toLayer(() => Stream.make(defaultPreferences)),
     CurrentPolling.toLayer(() => Stream.never),
@@ -284,13 +290,17 @@ const slowFetch = Effect.fnUntraced(function* (
 
   yield* app.settle;
 
+  let openReads: ReadonlyArray<RpcMessage.RequestId> = [];
+
   const answerReads = Effect.fnUntraced(function* (
     counts: Partial<ActionBatch["counts"]>,
     finishedAt: ActionBatch["finishedAt"] = active.requestedAt,
   ) {
     const reads = (yield* Queue.clear(app.requests)).filter(({ tag }) => tag === "WatchBatch");
 
-    for (const [index, { id }] of reads.entries()) {
+    openReads = reads.length === 0 ? openReads : reads.map(({ id }) => id);
+
+    for (const [index, id] of openReads.entries()) {
       yield* app.write({
         _tag: "Chunk",
         clientId: 0,
@@ -480,11 +490,21 @@ for (const { who, actions, on, reported } of [
   );
 }
 
-const quickFetch = Effect.gen(function* () {
+const quickFetch = Effect.fnUntraced(function* ({
+  leavesFirst = false,
+}: { readonly leavesFirst?: boolean } = {}) {
   const app = yield* slowFetch({}, { batches: [] });
   yield* Queue.clear(app.requests);
-  yield* app.hub.startBatch({ _tag: "Fetch", scope: { _tag: "All" } }).pipe(Effect.forkChild);
+
+  const starting = yield* app.hub
+    .startBatch({ _tag: "Fetch", scope: { _tag: "All" } })
+    .pipe(Effect.forkChild);
+
   const { id } = yield* Queue.take(app.requests);
+
+  if (leavesFirst) {
+    yield* Fiber.interrupt(starting);
+  }
 
   yield* app.write({
     _tag: "Exit",
@@ -498,29 +518,45 @@ const quickFetch = Effect.gen(function* () {
   return app;
 });
 
+for (const leavesFirst of [false, true]) {
+  test(
+    `an action that ends before it's seen running is reported to someone who ${leavesFirst ? "has left its page" : "is still on its page"}`,
+    testEffect(() =>
+      Effect.gen(function* () {
+        const { play, answerReads } = yield* quickFetch({ leavesFirst });
+        yield* answerReads({ MachineOffline: 3 });
+        assert(play.root.query(result));
+      }),
+    ),
+  );
+}
+
 test(
-  "an action that ends before it's seen running is reported to the person who started it",
+  "a result waits until the whole action has finished",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, answerReads } = yield* quickFetch;
-      yield* answerReads({ MachineOffline: 3 });
+      const { play, answerReads } = yield* quickFetch();
+      yield* answerReads({ Running: 1, Failed: 2 }, null);
+      assert.equal(play.root.query(result), undefined);
+
+      yield* answerReads({ Succeeded: 1, Failed: 2 });
       assert(play.root.query(result));
     }),
   ),
 );
 
 test(
-  "a result waits until the whole action has finished",
+  "a dismissed result stays away when the list of running actions catches up",
   testEffect(() =>
     Effect.gen(function* () {
-      const { play, runs, settle, answerReads, finish } = yield* quickFetch;
-      yield* answerReads({ Running: 1, Failed: 2 }, null);
-      assert.equal(play.root.query(result), undefined);
+      const { play, runs, settle, answerReads, finish } = yield* quickFetch();
+      yield* answerReads({ Failed: 3 });
+      yield* play.click(HtmlLocator.role("button", { name: "Dismiss" }));
 
       yield* SubscriptionRef.update(runs, (r) => ({ ...r, activeBatches: [batch] }));
       yield* settle;
-      yield* finish({ Succeeded: 1, Failed: 2 });
-      assert(play.root.query(result));
+      yield* finish({ Failed: 3 });
+      assert.equal(play.root.get(result).attrs?.["data-ending-style"], "");
     }),
   ),
 );

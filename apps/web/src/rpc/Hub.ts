@@ -151,8 +151,11 @@ export const makeHubClient = Effect.fnUntraced(function* (
   }
 
   const startBatch = Effect.fn("Hub.startBatch")(function* (batch: BatchRequest) {
-    const { batchId } = yield* write((client) => client.StartBatch({ request: batch }));
-    yield* PubSub.publish(started, batchId);
+    const { batchId } = yield* write((client) =>
+      client
+        .StartBatch({ request: batch })
+        .pipe(Effect.tap((accepted) => PubSub.publish(started, accepted.batchId))),
+    );
 
     return batchId;
   });
