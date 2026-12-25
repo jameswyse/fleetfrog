@@ -51,7 +51,7 @@ FleetFrog only looks. It never starts, stops or changes a sandbox. Only admins s
 
 ## Watch your Tailscale network
 
-A machine drops off your Tailscale network when its key expires, after 180 days by default. Connect Tailscale in **Settings › Tailscale** and FleetFrog warns admins 14 days before. To renew a key, run `tailscale up --force-reauth` on the machine, or [turn off its key expiry](https://tailscale.com/docs/features/access-control/key-expiry) on Tailscale.
+A machine drops off your Tailscale network when its key expires, after 180 days by default. Connect Tailscale in **Settings › Tailscale** and FleetFrog warns admins 14 days before. To renew a key, run `tailscale up --force-reauth` on the machine, or [turn off its key expiry](https://tailscale.com/docs/features/access-control/key-expiry) on Tailscale. The command can drop the machine's connection, so don't run it over Tailscale unless you have another way in.
 
 You need an OAuth credential with only **Read** for **Core**, under **Devices**, so FleetFrog can look but not change anything. An Owner, Admin or IT admin of the network can create one.
 

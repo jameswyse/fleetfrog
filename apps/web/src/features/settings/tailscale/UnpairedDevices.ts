@@ -98,7 +98,7 @@ export function UnpairedDevices<M>(
         .class("px-5 py-4 max-xs:px-3 text-sm text-ink-muted")
         .children(
           unpaired.length === 0
-            ? "Every Linux and macOS device on your network is in Fleet or ignored."
+            ? "No devices to add."
             : "Linux and macOS devices on your network that aren't in Fleet.",
         ),
       unpaired.length > 0 && h.ul.class("divide-y divide-line").children(unpaired.map(unpairedRow)),

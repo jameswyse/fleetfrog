@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 
-import { DateTime, Effect, Layer, Queue, Stream, SubscriptionRef } from "effect";
+import { DateTime, Effect, Layer, Option, Queue, Stream, SubscriptionRef } from "effect";
 import { RpcTest } from "effect/rpc";
 import { assert, test } from "ubqtest";
 
@@ -8,6 +8,7 @@ import { AgentRpcs } from "@fleetfrog/protocol/agent/rpcs";
 import { FleetRpcs } from "@fleetfrog/protocol/dashboard/rpcs";
 import { fleetsFrom } from "@fleetfrog/protocol/domain/fleetChange";
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
+import { TailscaleNodeId } from "@fleetfrog/protocol/domain/tailscale";
 import { TrashId } from "@fleetfrog/protocol/domain/trash";
 import { Email } from "@fleetfrog/protocol/domain/user";
 import { liveEffect } from "@fleetfrog/testing/effectTest";
@@ -24,6 +25,7 @@ import { machineInfo, sampleUsage } from "../demo/demoWorld.ts";
 import { HubServices } from "../hubServices.ts";
 import { MachineStore } from "../machines/machineStore.ts";
 import { issueAgentToken } from "../pairing/agentTokens.ts";
+import { TailscaleReadings } from "../tailscale/tailscaleReadings.ts";
 import { testHubConfig } from "../testHubConfig.ts";
 import { DashboardPresence } from "./dashboardPresence.ts";
 import { FleetHandlers } from "./fleetHandlers.ts";
@@ -31,12 +33,18 @@ import { FleetHandlers } from "./fleetHandlers.ts";
 import type { Checkout } from "@fleetfrog/protocol/domain/checkout";
 import type { Fleet } from "@fleetfrog/protocol/domain/fleet";
 
-const dashboard = Layer.mergeAll(
+const handlers = Layer.mergeAll(
   FleetHandlers,
   DashboardAuthenticationLive,
   AgentHandlers,
   AgentAuthenticationLive,
-).pipe(Layer.provideMerge(HubServices), Layer.provide(testHubConfig({ demo: true })));
+).pipe(Layer.provideMerge(HubServices));
+
+const dashboard = handlers.pipe(Layer.provide(testHubConfig({ demo: true })));
+
+const openDashboard = handlers.pipe(
+  Layer.provide(testHubConfig({ demo: true, authModeOverride: "none" })),
+);
 
 const signIn = Effect.fnUntraced(function* (role: "admin" | "user") {
   const users = yield* UserStore;
@@ -302,5 +310,56 @@ test(
         shownTo("second"),
       );
     }).pipe(Effect.provide(dashboard)),
+  ),
+);
+
+test(
+  "a visitor to a hub without sign-in doesn't see a machine's Tailscale device",
+  liveEffect(() =>
+    Effect.gen(function* () {
+      const client = yield* RpcTest.makeClient(FleetRpcs);
+      const { machineId, spec, now } = yield* addMachine;
+
+      const device = {
+        nodeId: TailscaleNodeId.make("ngreenhouseCNTRL"),
+        name: "greenhouse.tail1234.ts.net",
+        addresses: ["100.64.0.1"],
+        os: "linux",
+        version: "1.98.2",
+        updateAvailable: false,
+        connection: { _tag: "Online" },
+        keyExpiresAt: null,
+        canBeAdded: true,
+      } as const;
+
+      yield* MachineStore.use((machines) =>
+        machines.recordUsage({
+          machineId,
+          usage: sampleUsage(spec, now),
+          tailscaleNode: device.nodeId,
+        }),
+      );
+      yield* TailscaleReadings.use((readings) =>
+        SubscriptionRef.set(readings, {
+          reading: {
+            clientSecret: "tskey-client-kSeed1CNTRL-seedseedseed",
+            devices: new Map([[device.nodeId, device]]),
+            readAt: now,
+          },
+          failure: null,
+        }),
+      );
+
+      const known = yield* FleetFeed.use((feed) => feed.current("admin"));
+      assert.equal(known.machines[0]?.tailscale?.name, device.name);
+
+      const shown = yield* client
+        .WatchFleet()
+        .pipe(fleetsFrom, Stream.runHead, Effect.map(Option.getOrThrow));
+      assert.deepEqual(
+        shown.machines.map(({ id, tailscale }) => [id, tailscale]),
+        [[machineId, null]],
+      );
+    }).pipe(Effect.provide(openDashboard)),
   ),
 );
