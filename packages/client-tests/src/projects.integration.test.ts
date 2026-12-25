@@ -402,6 +402,9 @@ test(
             worktree: { _tag: "Linked", mainPath: "/work/orchard" },
             git: { stashes: { items: [], total: 1 } },
           }),
+          copy("orchard", "bare-tree", {
+            worktree: { _tag: "Linked", mainPath: "/work/orchard.git" },
+          }),
           copy("orchard", "old-orchard", {
             placement: { _tag: "Archive", originalPath: null, archivedAt: null },
             status: { _tag: "Failed", message: "Unreadable" },
@@ -530,9 +533,9 @@ test(
           },
           orchard,
         ],
-        clean: 4,
+        clean: 5,
       });
-      assert.match(yield* ask({ machineId }), { clean: 4 });
+      assert.match(yield* ask({ machineId }), { clean: 5 });
       assert.deepEqual(yield* ask({ machineId: crypto.randomUUID() }), {
         repositories: [],
         clean: 0,
@@ -564,7 +567,11 @@ test(
       });
 
       const mainClones = {
-        copies: [{ path: "/work/orchard" }, { path: "/work/old-orchard" }],
+        copies: [
+          { path: "/work/bare-tree" },
+          { path: "/work/orchard" },
+          { path: "/work/old-orchard" },
+        ],
         worktrees: 1,
       };
 
@@ -572,7 +579,7 @@ test(
       assert.match(yield* linksFrom("read", { project: projectId }), { links: [mainClones] });
       assert.match(yield* linksFrom("locate", { remote }), { matches: [{ links: [mainClones] }] });
 
-      const everyCopy = { copies: [{}, { path: "/work/orchard-tree" }, {}] };
+      const everyCopy = { copies: [{}, {}, { path: "/work/orchard-tree" }, {}] };
       assert.match(yield* linksFrom("read", { project: projectId, worktrees: true }), {
         links: [everyCopy],
       });
@@ -582,7 +589,7 @@ test(
 
       const limited = yield* askWith((yield* grant(owner, "read", [projectId])).env);
       const seen = yield* limited({});
-      assert.match(seen, { repositories: [orchard], clean: 1 });
+      assert.match(seen, { repositories: [orchard], clean: 2 });
       assert.notContains(JSON.stringify(seen), "cellar");
     }).pipe(Effect.provide(NodeServices.layer)),
   ),

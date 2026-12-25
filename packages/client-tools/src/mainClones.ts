@@ -1,8 +1,7 @@
 import type { ProjectCopy, ProjectLink } from "@fleetfrog/protocol/projects";
 
 const isLinkedToListedClone = (copy: ProjectCopy, copies: readonly ProjectCopy[]) =>
-  copy.worktree !== null &&
-  copies.some(({ machineId, worktree }) => machineId === copy.machineId && worktree === null);
+  copies.some(({ machineId, path }) => machineId === copy.machineId && path === copy.worktree);
 
 export const withMainClones = <Found extends { readonly links: readonly ProjectLink[] }>(
   project: Found,
