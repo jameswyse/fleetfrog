@@ -12,6 +12,7 @@ import { keepReadingBoat } from "./keepReadingBoat.ts";
 import { testBoat } from "./testBoat.ts";
 
 const key = "boat_seed";
+const measuredDisk = { share: 0.184, totalBytes: 50_000_000_000 };
 
 const setUp = Effect.fnUntraced(function* () {
   const boat = testBoat(key, [
@@ -216,11 +217,8 @@ test(
           vcpus: 8,
           memoryBytes: 17_179_869_184,
           dollarsPerHour: 0.072,
-          usage: {
-            cpuShare: 0.125,
-            memoryShare: 0.312,
-            disk: { share: 0.184, totalBytes: 50_000_000_000 },
-          },
+          usage: { cpuShare: 0.125, memoryShare: 0.312 },
+          disk: measuredDisk,
         },
       ]);
     }),
@@ -253,7 +251,7 @@ test(
 );
 
 test(
-  "sandboxes that stopped in the last day are listed, latest first, with how long they ran",
+  "sandboxes that stopped in the last day are listed, latest first, with what they came to over their life",
   testEffect(() =>
     Effect.gen(function* () {
       const boat = yield* setUp();
@@ -269,6 +267,8 @@ test(
           stoppedAt: "2026-12-05T08:05:00Z",
           multiplier: 2,
           seconds: 600,
+          sampledAt: "2026-12-05T08:04:40Z",
+          lifetime: { seconds: 7200, peakCpu: 91, peakMemoryBytes: 8 * 1024 ** 3 },
         },
         { name: "earlier", awakeSince: "2026-12-04T08:00:00Z", stoppedAt: "2026-12-04T09:00:00Z" },
       );
@@ -279,7 +279,19 @@ test(
         ["today", "2026-12-05T08:05:00.000Z"],
         ["yesterday", "2026-12-04T10:30:00.000Z"],
       ]);
-      assert.equal(current.reading?.ended[0]?.ranSecondsThisMonth, 300);
+      assert.deepEqual(current.reading?.ended[0]?.lifetime, {
+        ranSeconds: 3600,
+        peakCpuShare: 0.91,
+        peakMemoryShare: 0.5,
+      });
+      assert.deepEqual(current.reading?.ended[0]?.disk, measuredDisk);
+
+      const asked = () =>
+        boat.requests.filter(({ url }) => url.pathname === "/api/v1/sandboxes/bx_today/usage");
+
+      assert.equal(asked().length, 1);
+      yield* nextReading(boat);
+      assert.equal(asked().length, 1);
     }),
   ),
 );
@@ -305,10 +317,38 @@ test(
         ["seedling", "2026-12-05T09:30:00.000Z"],
       ]);
       assert.match(deleted.reading?.ended[0], {
-        ranSecondsThisMonth: 14_400,
         dollarsThisMonth: 0.144,
+        lifetime: { ranSeconds: 14_400 },
       });
       assert.deepEqual(endings(yield* nextReading(boat)), endings(deleted));
+    }),
+  ),
+);
+
+test(
+  "a deleted sandbox keeps its last disk reading through requests that fail",
+  testEffect(() =>
+    Effect.gen(function* () {
+      const boat = yield* setUp();
+      const [greenhouse] = boat.sandboxes;
+      assert(greenhouse);
+      boat.sandboxes[0] = { ...greenhouse, sampledAt: "2026-12-05T09:29:50Z" };
+      yield* openAt("2026-12-05T09:30:00Z", boat);
+
+      boat.refuseWith(503, "unavailable", "/api/v1/sandboxes/bx_greenhouse/metrics");
+      yield* nextReading(boat);
+
+      boat.refuseWith(503, "unavailable", "/api/v1/sandboxes/bx_greenhouse/usage");
+      boat.remove("greenhouse", { deletedAt: "2026-12-05T09:30:14.000Z", seconds: 14_400 });
+      yield* nextReading(boat);
+
+      boat.answerAgain();
+      const { reading } = yield* nextReading(boat);
+      assert.match(reading?.ended[0], {
+        name: "greenhouse",
+        lifetime: { ranSeconds: 14_400 },
+        disk: measuredDisk,
+      });
     }),
   ),
 );

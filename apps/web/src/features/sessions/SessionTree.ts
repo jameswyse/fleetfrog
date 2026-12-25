@@ -4,7 +4,8 @@ import { Component, UiSchema } from "effect/ui";
 import { Html } from "effect/ui/html";
 import { ChevronRight } from "lucide";
 
-import { isNextRefused, keepLoadedPages } from "#/rpc/keepLoaded.ts";
+import { MachineIcons } from "#/rpc/Hub.ts";
+import { isNextRefused, keepLoadedPages, loadedValue } from "#/rpc/keepLoaded.ts";
 import { Button, Spinner } from "#/ui/Button.ts";
 import { focusNewRows, rowControls } from "#/ui/focusNewRows.ts";
 import { Icon } from "#/ui/Icon.ts";
@@ -69,6 +70,7 @@ const StartedSessions = Html.component({
   events: Events,
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    icons: { query: MachineIcons, args: () => ({}) },
     day: { query: Today, args: () => ({}) },
     started: {
       query: ListStarted,
@@ -111,6 +113,7 @@ const StartedSessions = Html.component({
             sessionBranch(h, item, {
               ...h.props,
               places,
+              icons: loadedValue(h.queries.icons) ?? [],
               zone: day.zone,
               text: noText,
               onToggle: (id) => Message.Toggled({ session: id }),
@@ -195,7 +198,7 @@ export function sessionBranch<M>(
   h: Html.H<M>,
   item: ListedSession,
   branch: Branch<M>,
-): View.Content<M, OwnerClient> {
+): View.Content<M, MachineIcons | OwnerClient> {
   const { owner, purges, filter, text, view, depth, date, opened, project, onToggle } = branch;
   const { conversation, started } = item;
   const listId = `started-${conversation}`;

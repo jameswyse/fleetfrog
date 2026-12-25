@@ -99,7 +99,11 @@ export function IconArt<M>(
 
 export function MachineArt<M>(
   h: Html.H<M>,
-  { key, machine, className }: { key: string; machine: Machine; className: string },
+  {
+    key,
+    machine,
+    className,
+  }: { key: string; machine: Pick<Machine, "customIcon" | "info">; className: string },
 ) {
   return IconArt(h, { key, icon: shownIcon(machine), className });
 }

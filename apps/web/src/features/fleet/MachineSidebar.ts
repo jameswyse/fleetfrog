@@ -50,7 +50,7 @@ function machineLink(
     readonly compact: boolean;
   },
 ) {
-  const { machine, name, online } = described;
+  const { machine, name } = described;
   const diskNearlyFull = described.nearlyFullDisks.length > 0;
   const current = open?.params.machineId === machine.id;
   const { tab: openTab, ...charted } = open?.search ?? {};
@@ -65,7 +65,8 @@ function machineLink(
         }),
         "aria-current": current ? "page" : undefined,
         "aria-label": name,
-        "aria-describedby": `machine-note-${machine.id} sidebar-${machine.id}`,
+        "aria-describedby":
+          `machine-note-${machine.id}` + (diskNearlyFull ? ` sidebar-${machine.id}` : ""),
       })
       .on("click", Message.ChoseMachine())
       .class(
@@ -73,22 +74,15 @@ function machineLink(
           sidebarList.row(current),
       )
       .children(
-        machineIdentity(h, described, { hubVersion, compact }),
-        h.span
-          .attr("id", "sidebar-" + machine.id)
-          .class("ms-auto shrink-0")
-          .children(
-            h.span
-              .class(online ? "sr-only" : "text-xs text-ink-muted")
-              .children(online ? "Online" : "Offline"),
-            diskNearlyFull
-              ? [
-                  h.span.class("sr-only").children(", disk nearly full"),
-                  Icon(h, TriangleAlert, "size-3.75 text-danger"),
-                ]
-              : online &&
-                  h.span.attr("aria-hidden", "true").class("block size-2 rounded-full bg-clean"),
-          ),
+        machineIdentity(h, described, { hubVersion, compact, marksStatus: true }),
+        diskNearlyFull &&
+          h.span
+            .attr("id", "sidebar-" + machine.id)
+            .class("ms-auto shrink-0")
+            .children(
+              h.span.class("sr-only").children("Disk nearly full"),
+              Icon(h, TriangleAlert, "size-3.75 text-danger"),
+            ),
       ),
   );
 }

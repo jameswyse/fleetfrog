@@ -19,7 +19,7 @@ import {
 } from "./features/repositories/RepositoryLayoutService.ts";
 import { pollingLayer } from "./features/settings/scanning/Polling.ts";
 import { DashboardVersion } from "./rpc/DashboardVersion.ts";
-import { Hub, LiveFleet, LiveRuns } from "./rpc/Hub.ts";
+import { Hub, LiveFleet, LiveRuns, MachineIcons } from "./rpc/Hub.ts";
 import { hubQueryCache } from "./rpc/hubQueryCache.ts";
 import { refreshOnChange } from "./rpc/refreshOnChange.ts";
 import { reportPresence } from "./rpc/reportPresence.ts";
@@ -42,6 +42,7 @@ const dashboard = Layer.mergeAll(
   CurrentSession.layer,
   DashboardVersion.layer.pipe(Layer.provide(FetchHttpClient.layer)),
   LiveFleet.layer,
+  MachineIcons.layer,
   LiveRuns.layer,
   CurrentPreferences.layer,
   CurrentLayout.layer,

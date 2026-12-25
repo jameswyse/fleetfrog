@@ -112,7 +112,7 @@ test(
           order: "active",
           nested: true,
           compact: true,
-          hiddenColumns: hidden,
+          hiddenColumns: [...hidden, "agent"],
         });
       }
 
@@ -120,6 +120,7 @@ test(
         "started",
         "duration",
         "working",
+        "agent",
       ]);
       assert.deepEqual(yield* get(owner), defaultPreferences);
     }).pipe(

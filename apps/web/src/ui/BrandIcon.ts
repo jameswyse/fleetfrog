@@ -73,9 +73,9 @@ function mark<M>(h: Html.H<M>, brand: Brand) {
   }
 }
 
-export function BrandIcon<M>(h: Html.H<M>, brand: Brand, className = "") {
+export function BrandIcon<M>(h: Html.H<M>, brand: Brand, className = "size-4") {
   return h.svg
-    .class(`size-4 shrink-0 ${colors[brand]} ${className}`)
+    .class(`shrink-0 ${colors[brand]} ${className}`)
     .attrs({
       viewBox: "0 0 24 24",
       fill: "none",

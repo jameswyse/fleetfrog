@@ -77,9 +77,9 @@ const failedRequests = Effect.gen(function* () {
     yield* reader.client("Session", { session: key.session });
     yield* reader.client("Usage", usageRead);
     const next = { ...start, session: randomUUID() };
-    yield* SqlClient.SqlClient.use((sql) => sql`drop table history_events`).pipe(
-      Effect.provide(database),
-    );
+    yield* SqlClient.SqlClient.use(
+      (sql) => sql`alter table history_events rename to offline_events`,
+    ).pipe(Effect.provide(database));
     assert.deepEqual(yield* history.append(machineId, next), { _tag: "Unavailable" });
     assert.deepEqual(yield* history.position(machineId, { ...key, session: next.session }), {
       _tag: "Position",

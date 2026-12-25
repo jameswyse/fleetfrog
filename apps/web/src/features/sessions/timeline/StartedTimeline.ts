@@ -3,8 +3,8 @@ import { AsyncResult } from "effect/reactivity";
 import { Component, UiSchema } from "effect/ui";
 import { Html, HtmlCommand } from "effect/ui/html";
 
+import { MachineIcons } from "#/rpc/Hub.ts";
 import { isOutdated, keepLoaded, loadedValue } from "#/rpc/keepLoaded.ts";
-import { agentNames } from "#/ui/agentNames.ts";
 import { Button } from "#/ui/Button.ts";
 import { paneLoadingMark } from "#/ui/Loading.ts";
 import { plural } from "#/ui/plural.ts";
@@ -17,7 +17,6 @@ import { plusMeaning } from "../../usage/usageLabels.ts";
 import { describeFailure, failureOf } from "../sessionFailure.ts";
 import { loadedPlaces, noPlaces } from "../sessionList.ts";
 import { ReadPromptTotals, ReadStartedTotals, refreshReader } from "../sessionQueries.ts";
-import { machineName } from "../sessionsView.ts";
 import { sessionGroups } from "./sessionGroups.ts";
 import { sessionName, startedTable } from "./StartedTable.ts";
 import { briefCost } from "./timelineLabels.ts";
@@ -41,6 +40,7 @@ export const StartedTimeline = Html.component({
   message: Message,
   queries: {
     projects: { query: LiveProjects, args: ({ props }) => ({ owner: props.owner }) },
+    icons: { query: MachineIcons, args: () => ({}) },
     started: {
       query: ReadStartedTotals,
       args: ({ props: { owner, purges, session } }) => ({ owner, purges, session }),
@@ -109,8 +109,9 @@ export const StartedTimeline = Html.component({
         startedTable(h, {
           groups: sessionGroups(started.value, prompts.value),
           limit,
-          where: `${agentNames[tool]} on ${machineName(places, machine)}`,
+          own: { tool, machine },
           places,
+          icons: loadedValue(h.queries.icons) ?? [],
           within: openedFrom(project),
         }),
         left > 0 &&

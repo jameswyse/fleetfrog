@@ -1,5 +1,6 @@
 export const logos = {
   "arch-linux": "Arch Linux",
+  boat: "Boat",
   "debian-linux": "Debian",
   docker: "Docker",
   fedora: "Fedora",
