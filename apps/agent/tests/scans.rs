@@ -447,6 +447,77 @@ async fn follows_a_repository_that_has_been_quiet_and_checkouts_that_arrive() {
 }
 
 #[tokio::test]
+async fn rereads_stashes_and_a_detached_commit_only_after_they_change() {
+    let mut world = World::new().await;
+    log_git(&world, "orchard");
+    world.repository("Projects/orchard", None);
+
+    for name in ["older", "newer"] {
+        world.write("Projects/orchard/notes.txt", name, 0);
+        world.git("Projects/orchard", &["stash", "push", "-u", "-m", name]);
+    }
+
+    world.git("Projects/orchard", &["switch", "--detach"]);
+    world.git(
+        "Projects/orchard",
+        &["commit", "--allow-empty", "-m", "detached"],
+    );
+    world.state().configuration["schedule"]["statusSeconds"] = json!(1);
+    world.start();
+
+    let orchard = world.text_path("Projects/orchard");
+    let unpushed = |state: &support::State| {
+        latest_status(state, &orchard).map(|git| git["head"]["unpushedCommits"].clone())
+    };
+    let counts = || {
+        ["status", "stash list", "rev-list", "log -1"]
+            .map(|command| count_git(&world, "orchard", command))
+    };
+
+    world
+        .until("the repository has been quiet for a while", |state| {
+            state.reports.len() >= 7
+        })
+        .await;
+    assert_eq!(unpushed(&world.state()), Some(json!(1)));
+
+    let [status, reads @ ..] = counts();
+
+    world
+        .until("the repository is checked twice more", |state| {
+            state.reports.len() >= 9
+        })
+        .await;
+
+    let [status_later, reads_later @ ..] = counts();
+
+    assert!(status_later > status);
+    assert_eq!(reads_later, reads);
+
+    world.git("Projects/orchard", &["stash", "drop", "stash@{1}"]);
+    world
+        .until("only the newer stash is left", |state| {
+            latest_status(state, &orchard).is_some_and(|git| {
+                git["stashes"]["total"] == 1
+                    && git["stashes"]["items"][0]["message"] == "On main: newer"
+            })
+        })
+        .await;
+
+    world.git(
+        "Projects/orchard",
+        &["update-ref", "refs/remotes/origin/main", "HEAD"],
+    );
+    world
+        .until("the detached commit is on a remote", |state| {
+            unpushed(state) == Some(json!(0))
+        })
+        .await;
+
+    world.stop().await;
+}
+
+#[tokio::test]
 async fn keeps_new_worktrees_with_a_main_checkout_whose_git_directory_moved() {
     let mut world = World::new().await;
     world.repository("Projects/orchard", None);
