@@ -100,7 +100,7 @@ Encrypted backups use the [age](https://age-encryption.org) format. The database
 
 Before new migrations run, the hub saves the same dump in its data folder, and `fleetfrog-hub undo-upgrade` returns to it. The hub refuses to start on a database that a newer version has changed.
 
-When you merge `main` into a branch, Git keeps the migrations from both without a conflict, so check that yours still has the highest number in `migrations.ts` and renumber it if not.
+When you merge `main` into a branch, Git keeps the migrations from both without a conflict. Give each of yours a number higher than every migration on `main`, in its file name, its test and `migrations.ts`.
 
 ## Conventions
 
