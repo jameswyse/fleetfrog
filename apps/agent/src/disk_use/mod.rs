@@ -46,7 +46,6 @@ struct Starts {
 
 struct Claims<'a> {
     disk: &'a HomeDisk,
-    home: PathBuf,
     claimed: HashSet<PathBuf>,
 }
 
@@ -60,8 +59,9 @@ impl Claims<'_> {
             }
             Err(error) => (path.into(), error.kind() != ErrorKind::NotFound),
         };
-        let is_wanted =
-            may_be_measured && !self.home.starts_with(&path) && self.claimed.insert(path.clone());
+        let is_wanted = may_be_measured
+            && !self.disk.home.starts_with(&path)
+            && self.claimed.insert(path.clone());
 
         is_wanted.then_some(Start { path, of })
     }
@@ -76,12 +76,9 @@ impl Claims<'_> {
 
 impl Starts {
     fn claim(folders: MeasuredFolders, disk: &HomeDisk) -> (Starts, HashSet<PathBuf>) {
-        let home = Path::new(&folders.home)
-            .canonicalize()
-            .unwrap_or_else(|_| folders.home.clone().into());
+        let home = &disk.home;
         let mut claims = Claims {
             disk,
-            home: home.clone(),
             claimed: HashSet::new(),
         };
         let mut checkouts: Vec<CheckoutLocation> = folders
@@ -96,7 +93,7 @@ impl Starts {
 
         let starts = Starts {
             skipped_checkouts: checkouts.len() < known_checkouts,
-            package_caches: claims.claim_places(places::package_caches(&home)),
+            package_caches: claims.claim_places(places::package_caches(home)),
             checkouts: checkouts
                 .into_iter()
                 .filter_map(|checkout| claims.claim(Path::new(&checkout.path.clone()), checkout))
@@ -262,10 +259,14 @@ pub async fn measure(folders: MeasuredFolders, stop: &Cancel) -> Option<DiskUseR
             message: message.into(),
         })
     };
-    let Some(space) = read_disks().await.into_iter().find(|disk| disk.holds_home) else {
+    let disk = HomeDisk::read(&folders.home);
+    let Some(space) = read_disks(&disk)
+        .await
+        .into_iter()
+        .find(|disk| disk.holds_home)
+    else {
         return failed("The agent couldn't read this disk's size.");
     };
-    let disk = HomeDisk::read(&folders.home);
     let shares_blocks = disk.shares_blocks();
     let containers = containers::measure(&folders.home, &disk).await;
     let limit = stop.child();
