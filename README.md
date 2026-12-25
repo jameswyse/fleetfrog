@@ -35,7 +35,7 @@ See all your computers in one place. Check which are online, how busy they are a
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/fleet-dark.webp">
-  <img alt="The Fleet page, with five machines in three groups. Each row shows the machine's status, CPU, memory, disk, repos and cost." src="docs/images/fleet-light.webp">
+  <img alt="The Fleet page, with machines in groups. Each row shows the machine's CPU, memory, disk, network speed, temperature, repos and cost." src="docs/images/fleet-light.webp">
 </picture>
 
 Open a machine to see its history, projects, usage and repos, and to change its settings.
@@ -76,7 +76,7 @@ Keep the things your agents make, such as documents, images, videos and 3D model
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/library-dark.webp">
-  <img alt="The Library page, with a list of saved documents, images, videos and models." src="docs/images/library-light.webp">
+  <img alt="The Library page, with a grid of saved documents, images, videos and models." src="docs/images/library-light.webp">
 </picture>
 
 Open an item to view or download it. FleetFrog keeps every version and shows which session made it.

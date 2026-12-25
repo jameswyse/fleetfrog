@@ -62,10 +62,10 @@ export const sessionColumnWidths = {
   machine: "@machines:basis-40 ",
   agent: "@machines:basis-36 @min-[68rem]:basis-44 @machines:shrink-0 ",
   prompts: "@machines:basis-14 @machines:shrink-0 ",
-  active: "@machines:basis-30 @machines:shrink-0 ",
+  active: "@machines:basis-26 @min-[68rem]:basis-30 @machines:shrink-0 ",
   started: "@machines:basis-20 @machines:shrink-0 ",
-  duration: "@machines:basis-27 @machines:shrink-0 ",
-  working: "@machines:basis-27 @machines:shrink-0 ",
+  duration: "@machines:basis-22 @min-[68rem]:basis-27 @machines:shrink-0 ",
+  working: "@machines:basis-24 @min-[68rem]:basis-27 @machines:shrink-0 ",
 } satisfies Record<SessionColumn, string>;
 
 export function projectLabel<M>(h: Html.H<M>, key: string, { name, icon, group }: SessionProject) {
@@ -222,7 +222,12 @@ function identity<M>(
               "shrink-0 text-[0.8125rem] text-ink-muted tabular-nums " +
                 (nested ? "@max-machines:hidden" : ""),
             )
-            .children(startedCount(started)),
+            .children(
+              `+${started.toLocaleString()}`,
+              h.span
+                .class("@machines:@max-[68rem]:sr-only")
+                .children(started === 1 ? " session" : " sessions"),
+            ),
       ),
     match === undefined
       ? !nested && summary(h, item, compact)

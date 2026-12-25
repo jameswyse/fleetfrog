@@ -6,8 +6,6 @@ import { assert, test } from "ubqtest";
 
 import { MachineId } from "@fleetfrog/protocol/domain/machine";
 import {
-  defaultFleetView,
-  defaultProjectsView,
   defaultLibraryView,
   defaultSessionsView,
   defaultUsageView,
@@ -17,7 +15,11 @@ import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { MachineStore } from "../../machines/machineStore.ts";
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
-import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
+import {
+  upgradedFleetView,
+  upgradedProjectsView,
+  upgradedTestDatabase,
+} from "./testDatabaseUpgrade.ts";
 
 const owner = UserId.make(randomUUID());
 const stored = JSON.stringify({ colorScheme: "dark", blurPersonal: true });
@@ -56,8 +58,8 @@ test(
       const expected = {
         colorScheme: "dark",
         blurPersonal: true,
-        fleet: defaultFleetView,
-        projects: defaultProjectsView,
+        fleet: upgradedFleetView,
+        projects: upgradedProjectsView,
         sessions: defaultSessionsView,
         library: defaultLibraryView,
         usage: defaultUsageView,

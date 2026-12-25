@@ -9,14 +9,14 @@ import { UserId } from "@fleetfrog/protocol/domain/user";
 import { testEffect } from "@fleetfrog/testing/effectTest";
 
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
-import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
+import { upgradedFleetView, upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const darkOnly = UserId.make(randomUUID());
 const chooser = UserId.make(randomUUID());
 const beforeUsage = UserId.make(randomUUID());
 const newcomer = UserId.make(randomUUID());
 
-const dark = { ...defaultPreferences, colorScheme: "dark" } as const;
+const dark = { ...defaultPreferences, colorScheme: "dark", fleet: upgradedFleetView } as const;
 const unchosen = { ...dark, usage: { columns: [] } };
 const chosen = { ...dark, usage: { columns: ["reasoning"] } } as const;
 

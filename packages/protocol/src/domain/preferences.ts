@@ -49,7 +49,8 @@ export type FleetView = typeof FleetView.Type;
 
 export const defaultFleetView: FleetView = {
   ...standardView,
-  hiddenColumns: ["network", "temperature", "status"],
+  hideEmptyGroups: true,
+  hiddenColumns: ["status"],
 };
 
 export const projectColumns = ["repositories", "machines", "services", "activity", "cost"] as const;
@@ -61,6 +62,7 @@ export const defaultProjectsView: ProjectsView = {
   ...standardView,
   sort: { by: "name", descending: false },
   compact: true,
+  hiddenColumns: ["services"],
 };
 
 export const sessionColumns = [
@@ -86,8 +88,8 @@ export type SessionsView = typeof SessionsView.Type;
 export const defaultSessionsView: SessionsView = {
   order: "active",
   nested: true,
-  compact: false,
-  hiddenColumns: ["started", "duration", "working", "agent"],
+  compact: true,
+  hiddenColumns: ["started", "agent"],
 };
 
 export const libraryColumns = ["project", "version", "machine", "files", "size", "saved"] as const;
@@ -102,9 +104,9 @@ export const LibraryView = Schema.Struct({
 export type LibraryView = typeof LibraryView.Type;
 
 export const defaultLibraryView: LibraryView = {
-  layout: "list",
+  layout: "grid",
   sort: { by: "saved", descending: true },
-  compact: false,
+  compact: true,
   hiddenColumns: ["size"],
 };
 
@@ -123,7 +125,6 @@ export const UsageView = Schema.Struct({
 });
 export type UsageView = typeof UsageView.Type;
 export const defaultUsageView: UsageView = {};
-export const defaultUsageColumns: ReadonlyArray<UsageColumn> = ["input", "cacheRead", "output"];
 
 const preferences = {
   colorScheme: ColorScheme,

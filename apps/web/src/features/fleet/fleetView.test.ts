@@ -54,8 +54,8 @@ function shown(
 const nas = named(1, "nas", { groupId: homelab.id });
 const laptop = named(2, "laptop");
 
-test("machines without a group follow the groups, and an empty group stays visible", () => {
-  assert.deepEqual(shown([laptop, nas]), [
+test("machines without a group follow the groups, and an empty group shows unless it's hidden", () => {
+  assert.deepEqual(shown([laptop, nas], { hideEmptyGroups: false }), [
     ["Cloud", []],
     ["Homelab", ["nas"]],
     [null, ["laptop"]],

@@ -12,11 +12,11 @@ import { liveEffect } from "@fleetfrog/testing/effectTest";
 import { readSessions } from "../../history/listSessions.ts";
 import { SessionDescriber } from "../../history/sessionDescriber.ts";
 import { PreferencesStore } from "../../settings/preferencesStore.ts";
-import { upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
+import { upgradedFleetView, upgradedTestDatabase } from "./testDatabaseUpgrade.ts";
 
 const session = SessionId.make(randomUUID());
 
-const oldFleet = { ...defaultPreferences.fleet, hiddenColumns: [] };
+const oldFleet = { ...upgradedFleetView, hiddenColumns: [] };
 
 const savedView = (hiddenColumns: readonly string[]) => ({
   ...defaultPreferences,
@@ -122,7 +122,7 @@ test(
         "working",
         "agent",
       ]);
-      assert.deepEqual(yield* get(owner), defaultPreferences);
+      assert.deepEqual(yield* get(owner), { ...defaultPreferences, fleet: upgradedFleetView });
     }).pipe(
       Effect.provide(
         Layer.mergeAll(SessionDescriber.layer, PreferencesStore.layer).pipe(

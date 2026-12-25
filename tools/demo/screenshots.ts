@@ -52,7 +52,7 @@ const screens = {
     link: 'main a[href^="/projects/"]',
     ready: "Claude Code on MacBook Pro",
   },
-  library: { path: "/library", ready: "Watering log" },
+  library: { path: "/library", ready: "Watering log", height: 700 },
   "library-item": {
     path: "/library",
     link: 'main a[href^="/library/"]',
